@@ -4,8 +4,9 @@ mod mapping;
 mod open;
 
 use crate::label::LvmLabel;
-use crate::metadata::{LvMeta, VolumeGroup};
+use crate::metadata::VolumeGroup;
 use evidence_core::EvidenceReader;
+use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 
 pub(crate) type SharedReader = Arc<Mutex<Box<dyn EvidenceReader>>>;
@@ -29,21 +30,32 @@ pub struct LvInfo {
 }
 
 pub struct LvmPool {
-    pub(crate) volume_group: VolumeGroup,
+    metadata: LvmPoolPlan,
     pub(crate) device_readers: Vec<SharedReader>,
-    pub(crate) pv_start_offsets: Vec<(String, u64)>,
-    pub(crate) pv_data_offsets: Vec<(String, u64)>,
-    pub(crate) logical_volumes: Vec<LvMeta>,
-    pub(crate) warnings: Vec<String>,
 }
 
 #[derive(Clone)]
 pub struct LvmPoolPlan {
-    pub(crate) volume_group: VolumeGroup,
-    pv_start_offsets: Vec<(String, u64)>,
-    pub(crate) pv_data_offsets: Vec<(String, u64)>,
-    pub(crate) logical_volumes: Vec<LvMeta>,
-    warnings: Vec<String>,
+    pub(crate) volume_group: Arc<VolumeGroup>,
+    pv_start_offsets: Arc<Vec<(String, u64)>>,
+    pub(crate) pv_data_offsets: Arc<Vec<(String, u64)>>,
+    warnings: Arc<Vec<String>>,
+}
+
+impl Deref for LvmPool {
+    type Target = LvmPoolPlan;
+
+    fn deref(&self) -> &Self::Target {
+        &self.metadata
+    }
+}
+
+impl Deref for LvmPoolPlan {
+    type Target = VolumeGroup;
+
+    fn deref(&self) -> &Self::Target {
+        &self.volume_group
+    }
 }
 
 pub(crate) use info::lv_info_from_meta;

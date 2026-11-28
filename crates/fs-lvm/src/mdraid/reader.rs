@@ -11,6 +11,7 @@ mod raid0;
 mod raid10;
 
 use parity::ParityState;
+pub(super) use parity::{rebuild_recovery_range, recovery_slot_role};
 use parity_mirror::MirrorState;
 use raid0::Raid0State;
 use raid10::Raid10State;

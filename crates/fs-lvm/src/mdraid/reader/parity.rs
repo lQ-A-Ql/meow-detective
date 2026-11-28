@@ -6,6 +6,70 @@ use crate::mdraid::read_plan::{
 
 mod reconstruct;
 
+pub(in crate::mdraid) fn recovery_slot_role(
+    parameters: &MdParityParameters,
+    slot: u32,
+) -> Option<MdHelperRole> {
+    if slot == parameters.p_slot {
+        return Some(MdHelperRole::P);
+    }
+    if Some(slot) == parameters.q_slot {
+        return Some(MdHelperRole::Q);
+    }
+    (0..parameters.data_disks).find_map(|position| {
+        let placement = parity_placement(
+            parameters.level,
+            parameters.layout,
+            parameters.raid_disks as usize,
+            parameters.row,
+            position as usize,
+        );
+        (placement.column == slot as usize).then_some(MdHelperRole::Data {
+            position,
+            q_exponent: placement.q_exponent as u32,
+        })
+    })
+}
+
+pub(in crate::mdraid) fn rebuild_recovery_range(
+    parameters: &MdParityParameters,
+    columns: &[Option<Vec<u8>>],
+    output: &mut [u8],
+) -> std::io::Result<bool> {
+    let target = (0..parameters.data_disks)
+        .map(|position| {
+            parity_placement(
+                parameters.level,
+                parameters.layout,
+                parameters.raid_disks as usize,
+                parameters.row,
+                position as usize,
+            )
+        })
+        .find(|placement| placement.column == parameters.target_slot as usize)
+        .ok_or(MdReadPlanError::InvalidMapping)?;
+    if target.p != parameters.p_slot as usize
+        || target.q != parameters.q_slot.map(|slot| slot as usize)
+        || target.q_exponent != parameters.target_q_exponent as usize
+    {
+        return Err(MdReadPlanError::InvalidMapping.into());
+    }
+    if let Some(bytes) = &columns[target.column] {
+        output.copy_from_slice(bytes);
+        return Ok(true);
+    }
+    reconstruct::rebuild(
+        parameters.level,
+        parameters.layout,
+        parameters.raid_disks as usize,
+        parameters.data_disks as usize,
+        parameters.row,
+        target,
+        columns,
+        output,
+    )
+}
+
 pub(super) struct ParityState {
     level: i32,
     layout: u32,

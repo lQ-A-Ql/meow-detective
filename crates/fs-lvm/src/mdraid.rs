@@ -6,6 +6,7 @@ use evidence_core::EvidenceReader;
 
 pub mod read_plan;
 mod reader;
+pub mod recovery;
 mod v090;
 
 pub use reader::{MdRaidReader, RaidMemberGeometry};

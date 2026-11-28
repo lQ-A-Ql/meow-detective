@@ -8,6 +8,8 @@ use crate::error::{LvmError, Result};
 
 mod access;
 mod integrity;
+pub(crate) mod mapping;
+pub(crate) mod plan_reader;
 mod space_map;
 mod superblock;
 use access::{checked_add, checked_mul, lock_mutex, metadata_error, read_u32, read_u64};
@@ -77,6 +79,13 @@ pub struct ThinMetadata {
 }
 
 impl ThinMetadata {
+    pub(crate) fn validate_read_scope(&self) -> std::io::Result<()> {
+        self.reader
+            .lock()
+            .map_err(|_| std::io::Error::other("thin metadata reader lock poisoned"))?
+            .validate_read_scope()
+    }
+
     pub(crate) fn open_for_pool(
         mut reader: Box<dyn EvidenceReader>,
         expected: u64,

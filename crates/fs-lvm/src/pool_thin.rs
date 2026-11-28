@@ -41,91 +41,18 @@ impl LvmPool {
     }
 
     fn open_thin_volume(&self, index: usize) -> Result<ThinLvReader> {
-        let lv = self
-            .logical_volumes
-            .get(index)
-            .ok_or(LvmError::LvIndexOutOfRange {
-                index,
-                count: self.logical_volumes.len(),
-            })?;
-        let thin_deps = thin_volume_dependencies(lv)?;
-        if let Some((origin_kind, origin)) = thin_snapshot_origin(thin_deps) {
-            return Err(LvmError::UnsupportedThinSnapshotOrigin {
-                lv_name: lv.name.clone(),
-                origin_kind,
-                origin: origin.to_string(),
-            });
-        }
-        let device_id = thin_deps.device_id.ok_or_else(|| {
-            metadata_error(format!(
-                "thin logical volume '{}' is missing device_id",
-                lv.name
-            ))
-        })?;
-        let thin_pool_name = thin_deps.thin_pool.as_deref().ok_or_else(|| {
-            metadata_error(format!(
-                "thin logical volume '{}' is missing thin_pool dependency",
-                lv.name
-            ))
-        })?;
-        let thin_pool = self.find_lv_by_name(thin_pool_name).ok_or_else(|| {
-            metadata_error(format!(
-                "thin logical volume '{}' references unknown thin pool '{}'",
-                lv.name, thin_pool_name
-            ))
-        })?;
-        let pool_deps = thin_pool_dependencies(thin_pool)?;
-        let metadata_name = pool_deps.metadata.as_deref().ok_or_else(|| {
-            metadata_error(format!(
-                "thin pool '{}' is missing metadata dependency",
-                thin_pool.name
-            ))
-        })?;
-        let data_name = pool_deps.pool.as_deref().ok_or_else(|| {
-            metadata_error(format!(
-                "thin pool '{}' is missing data dependency",
-                thin_pool.name
-            ))
-        })?;
-
-        let metadata_index = self.find_lv_index_by_name(metadata_name).ok_or_else(|| {
-            metadata_error(format!(
-                "thin pool '{}' metadata LV '{}' was not found",
-                thin_pool.name, metadata_name
-            ))
-        })?;
-        let data_index = self.find_lv_index_by_name(data_name).ok_or_else(|| {
-            metadata_error(format!(
-                "thin pool '{}' data LV '{}' was not found",
-                thin_pool.name, data_name
-            ))
-        })?;
-
+        let selected = select_thin_volume(&self.logical_volumes, index)?;
         let metadata_reader: Box<dyn EvidenceReader> =
-            Box::new(self.open_mapped_volume(metadata_index)?);
-        let data_reader: Box<dyn EvidenceReader> = Box::new(self.open_mapped_volume(data_index)?);
-        let thin_metadata = ThinMetadata::open_for_pool(
-            metadata_reader,
-            pool_deps
-                .transaction_id
-                .ok_or(LvmError::MissingThinPoolTransaction)?,
-        )?;
-        if let Some(chunk_size) = pool_deps.chunk_size {
-            let data_block_size = thin_metadata.superblock().data_block_size_sectors as u64;
-            if data_block_size != chunk_size {
-                return Err(metadata_error(format!(
-                    "thin pool '{}' chunk_size {} does not match metadata data_block_size {}",
-                    thin_pool.name, chunk_size, data_block_size
-                )));
-            }
-        }
-
+            Box::new(self.open_mapped_volume(selected.metadata_index)?);
+        let thin_metadata = selected.open_metadata(metadata_reader)?;
+        let data_reader: Box<dyn EvidenceReader> =
+            Box::new(self.open_mapped_volume(selected.data_index)?);
         ThinLvReader::new(
             thin_metadata,
             data_reader,
-            lv.name.clone(),
-            lv.size_bytes,
-            device_id,
+            selected.volume.name.clone(),
+            selected.volume.size_bytes,
+            selected.device_id,
         )
     }
 
@@ -133,39 +60,111 @@ impl LvmPool {
         if !lv.is_visible() || !matches!(lv.role, LvRole::ThinVolume) {
             return false;
         }
-        let Ok(thin_deps) = thin_volume_dependencies(lv) else {
-            return false;
-        };
-        if thin_snapshot_origin(thin_deps).is_some() {
-            return false;
+        self.logical_volumes
+            .iter()
+            .position(|candidate| std::ptr::eq(candidate, lv))
+            .is_some_and(|index| select_thin_volume(&self.logical_volumes, index).is_ok())
+    }
+}
+
+pub(crate) struct ThinVolumeSelection<'a> {
+    pub(crate) volume: &'a LvMeta,
+    pub(crate) pool: &'a LvMeta,
+    pub(crate) metadata: &'a LvMeta,
+    pub(crate) data: &'a LvMeta,
+    pub(crate) metadata_index: usize,
+    pub(crate) data_index: usize,
+    pub(crate) device_id: u64,
+    pub(crate) transaction_id: u64,
+    chunk_size: Option<u64>,
+}
+
+impl ThinVolumeSelection<'_> {
+    pub(crate) fn open_metadata(&self, reader: Box<dyn EvidenceReader>) -> Result<ThinMetadata> {
+        let metadata = ThinMetadata::open_for_pool(reader, self.transaction_id)?;
+        if self
+            .chunk_size
+            .is_some_and(|size| size != u64::from(metadata.superblock().data_block_size_sectors))
+        {
+            return Err(metadata_error(format!(
+                "thin pool '{}' chunk size differs from its metadata block size",
+                self.pool.name
+            )));
         }
-        let Some(pool_name) = thin_deps.thin_pool.as_deref() else {
-            return false;
-        };
-        let Some(pool_lv) = self.find_lv_by_name(pool_name) else {
-            return false;
-        };
-        let Ok(pool_deps) = thin_pool_dependencies(pool_lv) else {
-            return false;
-        };
-        pool_deps
-            .metadata
-            .as_deref()
-            .is_some_and(|name| self.find_lv_index_by_name(name).is_some())
-            && pool_deps
-                .pool
-                .as_deref()
-                .is_some_and(|name| self.find_lv_index_by_name(name).is_some())
-            && thin_deps.device_id.is_some()
+        Ok(metadata)
     }
+}
 
-    fn find_lv_by_name(&self, name: &str) -> Option<&LvMeta> {
-        self.logical_volumes.iter().find(|lv| lv.name == name)
+pub(crate) fn select_thin_volume(
+    volumes: &[LvMeta],
+    index: usize,
+) -> Result<ThinVolumeSelection<'_>> {
+    let volume = volumes.get(index).ok_or(LvmError::LvIndexOutOfRange {
+        index,
+        count: volumes.len(),
+    })?;
+    let dependencies = thin_volume_dependencies(volume)?;
+    if let Some((origin_kind, origin)) = thin_snapshot_origin(dependencies) {
+        return Err(LvmError::UnsupportedThinSnapshotOrigin {
+            lv_name: volume.name.clone(),
+            origin_kind,
+            origin: origin.to_owned(),
+        });
     }
+    let pool_name = dependencies.thin_pool.as_deref().ok_or_else(|| {
+        metadata_error(format!(
+            "thin volume '{}' has no pool dependency",
+            volume.name
+        ))
+    })?;
+    let (_, pool) = find_dependency(volumes, pool_name)?;
+    let pool_dependencies = thin_pool_dependencies(pool)?;
+    let metadata_name = pool_dependencies
+        .metadata
+        .as_deref()
+        .ok_or_else(|| metadata_error("thin pool metadata dependency is missing".into()))?;
+    let data_name = pool_dependencies
+        .pool
+        .as_deref()
+        .ok_or_else(|| metadata_error("thin pool data dependency is missing".into()))?;
+    let (metadata_index, metadata) = find_dependency(volumes, metadata_name)?;
+    let (data_index, data) = find_dependency(volumes, data_name)?;
+    if metadata_index == data_index || metadata.uuid == data.uuid {
+        return Err(metadata_error(
+            "thin metadata and data dependencies coincide".into(),
+        ));
+    }
+    Ok(ThinVolumeSelection {
+        volume,
+        pool,
+        metadata,
+        data,
+        metadata_index,
+        data_index,
+        device_id: dependencies
+            .device_id
+            .ok_or_else(|| metadata_error("thin device ID is missing".into()))?,
+        transaction_id: pool_dependencies
+            .transaction_id
+            .ok_or(LvmError::MissingThinPoolTransaction)?,
+        chunk_size: pool_dependencies.chunk_size,
+    })
+}
 
-    fn find_lv_index_by_name(&self, name: &str) -> Option<usize> {
-        self.logical_volumes.iter().position(|lv| lv.name == name)
+fn find_dependency<'a>(volumes: &'a [LvMeta], name: &str) -> Result<(usize, &'a LvMeta)> {
+    let mut matching = volumes
+        .iter()
+        .enumerate()
+        .filter(|(_, volume)| volume.name == name);
+    let selected = matching
+        .next()
+        .ok_or_else(|| metadata_error(format!("thin dependency '{name}' was not found")))?;
+    if matching.next().is_some() {
+        return Err(metadata_error(format!(
+            "thin dependency '{name}' is ambiguous"
+        )));
     }
+    Ok(selected)
 }
 
 fn thin_snapshot_origin(dependencies: &SegmentDependencies) -> Option<(&'static str, &str)> {
@@ -179,7 +178,10 @@ fn thin_snapshot_origin(dependencies: &SegmentDependencies) -> Option<(&'static 
 }
 
 fn thin_volume_dependencies(lv: &LvMeta) -> Result<&SegmentDependencies> {
-    if !matches!(lv.role, LvRole::ThinVolume) {
+    if !matches!(lv.role, LvRole::ThinVolume)
+        || lv.segments.len() != 1
+        || lv.segments[0].start_extent != 0
+    {
         return Err(metadata_error(format!(
             "logical volume '{}' is not a thin volume",
             lv.name
@@ -195,7 +197,10 @@ fn thin_volume_dependencies(lv: &LvMeta) -> Result<&SegmentDependencies> {
 }
 
 fn thin_pool_dependencies(lv: &LvMeta) -> Result<&SegmentDependencies> {
-    if !matches!(lv.role, LvRole::ThinPool) {
+    if !matches!(lv.role, LvRole::ThinPool)
+        || lv.segments.len() != 1
+        || lv.segments[0].start_extent != 0
+    {
         return Err(metadata_error(format!(
             "logical volume '{}' is not a thin pool",
             lv.name

@@ -60,12 +60,8 @@ impl super::LvmPoolPlan {
             NativeLvReadPlanLimits::STANDARD,
         )?;
         Ok(LvmPool {
-            volume_group: self.volume_group.clone(),
+            metadata: self.clone(),
             device_readers,
-            pv_start_offsets: self.pv_start_offsets.clone(),
-            pv_data_offsets: self.pv_data_offsets.clone(),
-            logical_volumes: self.logical_volumes.clone(),
-            warnings: self.warnings.clone(),
         })
     }
 }
@@ -96,7 +92,6 @@ impl LvmPool {
             device_readers.push(matched.reader.clone());
         }
 
-        let logical_volumes = volume_group.logical_volumes.clone();
         let pv_start_offsets = mappings
             .iter()
             .map(|mapping| (mapping.name.clone(), mapping.start_offset))
@@ -117,12 +112,13 @@ impl LvmPool {
         )?;
 
         Ok(Self {
-            volume_group,
+            metadata: super::LvmPoolPlan {
+                volume_group: Arc::new(volume_group),
+                pv_start_offsets: Arc::new(pv_start_offsets),
+                pv_data_offsets: Arc::new(pv_data_offsets),
+                warnings: Arc::new(warnings),
+            },
             device_readers,
-            pv_start_offsets,
-            pv_data_offsets,
-            logical_volumes,
-            warnings,
         })
     }
 }

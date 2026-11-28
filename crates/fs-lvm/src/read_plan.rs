@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::LvmError;
 
+pub(crate) use mapping::plan_mapped_volume_read_budget;
 pub use mapping::{plan_mapped_volume_read, plan_mapped_volume_read_with_limits};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -100,6 +101,35 @@ pub struct NativeThinReadWitness {
     pub transaction_id: u64,
     pub device_id: u64,
     pub data_block_size: u64,
+    pub mapping_root: u64,
+    pub details_root: u64,
+    pub metadata_snapshot: u64,
+    pub device_transaction_id: u64,
+    pub mapped_blocks: u64,
+    /// Actual checked metadata reads, with metadata-LV and physical-PV paths.
+    pub metadata_spans: Vec<NativeLvReadSpan>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeThinReadContinuation {
+    pub vg_uuid: String,
+    pub vg_seqno: u64,
+    pub lv_uuid: String,
+    pub volume_index: usize,
+    pub requested: NativeLvRange,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeThinMetadataDemand {
+    pub continuation: NativeThinReadContinuation,
+    pub pool_lv_uuid: String,
+    pub data_lv_uuid: String,
+    pub device_id: u64,
+    pub expected_transaction_id: u64,
+    /// The metadata device required to reopen and continue this exact request.
+    pub metadata_view: NativeLvReadPlan,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +180,12 @@ pub enum NativeLvReadPlanError {
     InvalidLimits,
     #[error("thin mapping requires the actual admitted thin metadata")]
     ThinMetadataRequired,
+    #[error("thin range planning requires the identified metadata device")]
+    MetadataReadRequired {
+        demand: Box<NativeThinMetadataDemand>,
+    },
+    #[error("thin metadata continuation differs from the admitted pool version")]
+    ThinContinuationChanged,
     #[error("unsupported logical volume read mapping for {lv_uuid}: {feature}")]
     Unsupported { lv_uuid: String, feature: String },
     #[error(transparent)]
@@ -168,13 +204,6 @@ impl MappingBudget {
             visits: limits.max_visits,
             spans: limits.max_spans,
         })
-    }
-
-    pub(crate) fn complete_reader() -> Self {
-        Self {
-            visits: u64::MAX,
-            spans: usize::MAX,
-        }
     }
 
     pub(crate) fn visit(&mut self) -> Result<(), NativeLvReadPlanError> {

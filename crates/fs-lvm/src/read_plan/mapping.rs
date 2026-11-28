@@ -1,12 +1,12 @@
 use crate::{
-    metadata::{LvMeta, VolumeGroup},
-    segment::build_traced_extent_range,
+    metadata::{LvMeta, LvRole, VolumeGroup},
+    segment::build_traced_extent_range_with_budget,
     LvmError, LvmPool, LvmPoolPlan,
 };
 
 use super::{
-    native_error, NativeLvRange, NativeLvReadPlan, NativeLvReadPlanError, NativeLvReadPlanLimits,
-    NativeLvReadSpan, NativeLvReadTarget,
+    native_error, MappingBudget, NativeLvRange, NativeLvReadPlan, NativeLvReadPlanError,
+    NativeLvReadPlanLimits, NativeLvReadSpan, NativeLvReadTarget, NativeThinMetadataDemand,
 };
 
 impl LvmPoolPlan {
@@ -42,6 +42,14 @@ impl LvmPoolPlan {
     }
 }
 impl LvmPool {
+    pub fn continue_thin_volume_read(
+        &self,
+        demand: &NativeThinMetadataDemand,
+        limits: NativeLvReadPlanLimits,
+    ) -> Result<NativeLvReadPlan, NativeLvReadPlanError> {
+        crate::thin_plan::continue_volume_read(self, demand, limits)
+    }
+
     /// Resolve a range using this pool's PV reader order and absolute coordinates.
     pub fn plan_volume_read(
         &self,
@@ -64,6 +72,9 @@ impl LvmPool {
                 index,
                 count: self.logical_volumes.len(),
             })?;
+        if matches!(volume.role, LvRole::ThinVolume) {
+            return crate::thin_plan::plan_volume_read(self, index, requested, limits);
+        }
         plan_mapped_volume_read_with_limits(
             &self.volume_group,
             volume,
@@ -98,12 +109,58 @@ pub fn plan_mapped_volume_read_with_limits(
     requested: NativeLvRange,
     limits: NativeLvReadPlanLimits,
 ) -> Result<NativeLvReadPlan, NativeLvReadPlanError> {
-    let extents =
-        build_traced_extent_range(volume_group, volume, pv_data_offsets, requested, limits)
-            .map_err(|error| match error {
-                NativeLvReadPlanError::Native(error) => native_error(error, &volume.uuid),
-                error => error,
-            })?;
+    let mut budget = MappingBudget::new(limits)?;
+    if matches!(volume.role, LvRole::ThinVolume) {
+        requested.validate(volume.size_bytes)?;
+        let mut index = None;
+        for (position, selected) in volume_group.logical_volumes.iter().enumerate() {
+            budget.visit()?;
+            if selected.uuid == volume.uuid && selected.name == volume.name {
+                index = Some(position);
+                break;
+            }
+        }
+        let index = index.ok_or_else(|| LvmError::MetadataParseError {
+            line: 0,
+            message: "thin request does not identify a volume in this metadata view".into(),
+        })?;
+        return Err(NativeLvReadPlanError::MetadataReadRequired {
+            demand: Box::new(crate::thin_plan::metadata_demand(
+                volume_group,
+                index,
+                pv_data_offsets,
+                requested,
+                &mut budget,
+            )?),
+        });
+    }
+    plan_mapped_volume_read_budget(
+        volume_group,
+        volume,
+        pv_data_offsets,
+        requested,
+        &mut budget,
+    )
+}
+
+pub(crate) fn plan_mapped_volume_read_budget(
+    volume_group: &VolumeGroup,
+    volume: &LvMeta,
+    pv_data_offsets: &[(String, u64)],
+    requested: NativeLvRange,
+    budget: &mut MappingBudget,
+) -> Result<NativeLvReadPlan, NativeLvReadPlanError> {
+    let extents = build_traced_extent_range_with_budget(
+        volume_group,
+        volume,
+        pv_data_offsets,
+        requested,
+        budget,
+    )
+    .map_err(|error| match error {
+        NativeLvReadPlanError::Native(error) => native_error(error, &volume.uuid),
+        error => error,
+    })?;
     let spans = extents
         .into_iter()
         .map(|mapped| {

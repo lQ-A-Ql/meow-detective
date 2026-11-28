@@ -103,67 +103,26 @@ pub fn validate_direct_metadata(
     Ok(())
 }
 
-/// Build every native extent using the same range formulas as bounded plans.
-pub fn build_extent_map(
-    volume_group: &VolumeGroup,
-    logical_volume: &LvMeta,
-    pv_data_offsets: &[(String, u64)],
-) -> Result<Vec<LvExtent>> {
-    let mut budget = MappingBudget::complete_reader();
-    let result = (|| {
-        let context = prepare_context(
-            volume_group,
-            logical_volume,
-            pv_data_offsets,
-            false,
-            MappingPurpose::MetadataValidation,
-            &mut budget,
-        )?;
-        let size = context.volumes[logical_volume.name.as_str()].size;
-        let requested = NativeLvRange::new(0, size)?;
-        build_extent_map_inner(&context, &logical_volume.name, requested, &mut budget)
-    })();
-    result
-        .map(|map| map.into_iter().map(|mapped| mapped.extent).collect())
-        .map_err(|error| reader_error(error, logical_volume))
-}
-
-pub(crate) fn build_traced_extent_range(
+pub(crate) fn build_traced_extent_range_with_budget(
     volume_group: &VolumeGroup,
     logical_volume: &LvMeta,
     pv_data_offsets: &[(String, u64)],
     requested: NativeLvRange,
-    limits: NativeLvReadPlanLimits,
+    budget: &mut MappingBudget,
 ) -> MappingResult<Vec<TracedLvExtent>> {
-    let mut budget = MappingBudget::new(limits)?;
     requested.validate(logical_volume.size_bytes)?;
-    let context = prepare_context(
-        volume_group,
-        logical_volume,
-        pv_data_offsets,
-        true,
-        MappingPurpose::ReadPlan,
-        &mut budget,
-    )?;
-    build_extent_map_inner(&context, &logical_volume.name, requested, &mut budget)
+    let context = prepare_context(volume_group, logical_volume, pv_data_offsets, budget)?;
+    build_extent_map_inner(&context, &logical_volume.name, requested, budget)
 }
 
 fn prepare_context<'a>(
     vg: &'a VolumeGroup,
     volume: &'a LvMeta,
     pv_data_offsets: &'a [(String, u64)],
-    verify_root_size: bool,
-    purpose: MappingPurpose,
     budget: &mut MappingBudget,
 ) -> MappingResult<MapContext<'a>> {
-    let mut context = new_context(vg, pv_data_offsets, None, purpose)?;
-    prepare_volume(
-        &mut context,
-        volume,
-        &mut Vec::new(),
-        verify_root_size,
-        budget,
-    )?;
+    let mut context = new_context(vg, pv_data_offsets, None, MappingPurpose::ReadPlan)?;
+    prepare_volume(&mut context, volume, &mut Vec::new(), true, budget)?;
     Ok(context)
 }
 

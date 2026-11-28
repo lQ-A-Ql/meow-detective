@@ -11,6 +11,7 @@ mod pool_thin;
 pub mod read_plan;
 pub mod segment;
 pub mod thin;
+mod thin_plan;
 pub mod thin_reader;
 
 pub use error::LvmError;

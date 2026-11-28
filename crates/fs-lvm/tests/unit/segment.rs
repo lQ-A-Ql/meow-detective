@@ -2,6 +2,36 @@ use super::*;
 use crate::metadata::{
     LvMeta, PvMeta, SegmentArea, SegmentDependencies, SegmentMeta, SegmentType, VolumeGroup,
 };
+use crate::read_plan::{
+    plan_mapped_volume_read, NativeLvReadPlan, NativeLvReadSpan, NativeLvReadTarget,
+};
+
+fn physical(span: &NativeLvReadSpan) -> (u64, u64, usize, u64) {
+    let NativeLvReadTarget::PhysicalVolume {
+        pv_index,
+        source_range,
+        ..
+    } = &span.target
+    else {
+        panic!("linear and striped plans must identify physical bytes");
+    };
+    assert_eq!(source_range.length, span.logical_range.length);
+    (
+        span.logical_range.start,
+        span.logical_range.length,
+        *pv_index,
+        source_range.start,
+    )
+}
+
+fn plan(
+    vg: &VolumeGroup,
+    lv: &LvMeta,
+    offsets: &[(String, u64)],
+    requested: NativeLvRange,
+) -> std::result::Result<NativeLvReadPlan, NativeLvReadPlanError> {
+    plan_mapped_volume_read(vg, lv, offsets, requested)
+}
 
 fn pv_area(name: &str, start_extent: u64) -> SegmentArea {
     SegmentArea::PhysicalVolume {
@@ -40,7 +70,7 @@ fn linear_lv(name: &str, extent_count: u64, start_extent: u64) -> LvMeta {
             areas: vec![pv_area("pv0", start_extent)],
             dependencies: SegmentDependencies::default(),
         }],
-        size_bytes: 0,
+        size_bytes: extent_count * 8192 * 512,
     }
 }
 
@@ -48,21 +78,25 @@ fn linear_lv(name: &str, extent_count: u64, start_extent: u64) -> LvMeta {
 fn linear_single_pv_mapping() {
     let vg = make_test_vg();
     let lv = linear_lv("root", 10, 0);
-    let map = build_extent_map(&vg, &lv, &[("pv0".into(), 2048 * 512)]).unwrap();
-    assert_eq!(map.len(), 1);
-    assert_eq!(map[0].logical_start, 0);
-    assert_eq!(map[0].physical_offset, 2048 * 512);
-    assert_eq!(map[0].length, 10 * 8192 * 512);
-    assert_eq!(map[0].pv_index, 0);
+    let requested = NativeLvRange::new(123, 777).unwrap();
+    let plan = plan(&vg, &lv, &[("pv0".into(), 2048 * 512)], requested).unwrap();
+    assert_eq!(plan.requested, requested);
+    assert_eq!(plan.spans.len(), 1);
+    assert_eq!(physical(&plan.spans[0]), (123, 777, 0, 2048 * 512 + 123));
+    assert_eq!(plan.spans[0].lv_path[0].range, requested);
 }
 
 #[test]
 fn linear_with_offset() {
     let vg = make_test_vg();
     let lv = linear_lv("home", 5, 1280);
-    let map = build_extent_map(&vg, &lv, &[("pv0".into(), 2048 * 512)]).unwrap();
-    assert_eq!(map.len(), 1);
-    assert_eq!(map[0].physical_offset, 2048 * 512 + 1280 * 8192 * 512);
+    let requested = NativeLvRange::new(2047, 1025).unwrap();
+    let plan = plan(&vg, &lv, &[("pv0".into(), 2048 * 512)], requested).unwrap();
+    assert_eq!(plan.spans.len(), 1);
+    assert_eq!(
+        physical(&plan.spans[0]),
+        (2047, 1025, 0, 2048 * 512 + 1280 * 8192 * 512 + 2047)
+    );
 }
 
 #[test]
@@ -83,10 +117,19 @@ fn unsupported_segment_type() {
             areas: vec![],
             dependencies: SegmentDependencies::default(),
         }],
-        size_bytes: 0,
+        size_bytes: 10 * 8192 * 512,
     };
-    let error = build_extent_map(&vg, &lv, &[("pv0".into(), 2048 * 512)]).unwrap_err();
-    assert!(error.to_string().contains("thin-pool"));
+    let error = plan(
+        &vg,
+        &lv,
+        &[("pv0".into(), 2048 * 512)],
+        NativeLvRange::new(0, 512).unwrap(),
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        NativeLvReadPlanError::Unsupported { feature, .. } if feature.contains("thin-pool")
+    ));
 }
 
 #[test]
@@ -108,21 +151,25 @@ fn striped_two_pv_mapping() {
             areas: vec![pv_area("pv0", 0), pv_area("pv1", 0)],
             dependencies: SegmentDependencies::default(),
         }],
-        size_bytes: 0,
+        size_bytes: 4 * 8192 * 512,
     };
-    let map = build_extent_map(
+    let requested = NativeLvRange::new(8192 * 512 - 73, 2 * 8192 * 512 + 257).unwrap();
+    let plan = plan(
         &vg,
         &lv,
         &[("pv0".into(), 2048 * 512), ("pv1".into(), 2048 * 512)],
+        requested,
     )
     .unwrap();
-    assert_eq!(map.len(), 4);
-    assert_eq!((map[0].logical_start, map[0].pv_index), (0, 0));
-    assert_eq!((map[1].logical_start, map[1].pv_index), (8192 * 512, 1));
-    assert_eq!((map[2].logical_start, map[2].pv_index), (2 * 8192 * 512, 0));
-    assert_eq!((map[3].logical_start, map[3].pv_index), (3 * 8192 * 512, 1));
-    assert_eq!(map[2].physical_offset, 2048 * 512 + 8192 * 512);
-    assert_eq!(map[3].physical_offset, 2048 * 512 + 8192 * 512);
+    assert_eq!(
+        plan.spans.iter().map(physical).collect::<Vec<_>>(),
+        vec![
+            (8192 * 512 - 73, 73, 0, 2048 * 512 + 8192 * 512 - 73),
+            (8192 * 512, 8192 * 512, 1, 2048 * 512),
+            (2 * 8192 * 512, 8192 * 512, 0, 2048 * 512 + 8192 * 512),
+            (3 * 8192 * 512, 184, 1, 2048 * 512 + 8192 * 512),
+        ]
+    );
 }
 
 #[test]
@@ -144,16 +191,24 @@ fn striped_mapping_uses_stripe_size_chunks() {
             areas: vec![pv_area("pv0", 0), pv_area("pv1", 10)],
             dependencies: SegmentDependencies::default(),
         }],
-        size_bytes: 0,
+        size_bytes: 2 * 8 * 512,
     };
-    let map = build_extent_map(&vg, &lv, &[("pv0".into(), 0), ("pv1".into(), 1_000_000)]).unwrap();
-    assert_eq!(map.len(), 8);
-    assert_eq!((map[0].logical_start, map[0].pv_index), (0, 0));
-    assert_eq!(map[0].physical_offset, 0);
-    assert_eq!(map[0].length, 1024);
-    assert_eq!((map[1].logical_start, map[1].pv_index), (1024, 1));
-    assert_eq!(map[1].physical_offset, 1_000_000 + 10 * 4096);
-    assert_eq!(map[2].physical_offset, 1024);
+    let plan = plan(
+        &vg,
+        &lv,
+        &[("pv0".into(), 0), ("pv1".into(), 1_000_000)],
+        NativeLvRange::new(511, 3074).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        plan.spans.iter().map(physical).collect::<Vec<_>>(),
+        vec![
+            (511, 513, 0, 511),
+            (1024, 1024, 1, 1_000_000 + 10 * 4096),
+            (2048, 1024, 0, 1024),
+            (3072, 513, 1, 1_000_000 + 10 * 4096 + 1024),
+        ]
+    );
 }
 
 #[test]
@@ -182,22 +237,37 @@ fn multi_segment_linear() {
                 dependencies: SegmentDependencies::default(),
             },
         ],
-        size_bytes: 0,
+        size_bytes: 8 * 8192 * 512,
     };
-    let map = build_extent_map(&vg, &lv, &[("pv0".into(), 2048 * 512)]).unwrap();
-    assert_eq!(map.len(), 2);
-    assert_eq!(map[0].length, 5 * 8192 * 512);
-    assert_eq!(map[1].logical_start, 5 * 8192 * 512);
-    assert_eq!(map[1].physical_offset, 2048 * 512 + 128 * 8192 * 512);
-    assert_eq!(map[1].length, 3 * 8192 * 512);
+    let boundary = 5 * 8192 * 512;
+    let plan = plan(
+        &vg,
+        &lv,
+        &[("pv0".into(), 2048 * 512)],
+        NativeLvRange::new(boundary - 73, 257).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        plan.spans.iter().map(physical).collect::<Vec<_>>(),
+        vec![
+            (boundary - 73, 73, 0, 2048 * 512 + boundary - 73),
+            (boundary, 184, 0, 2048 * 512 + 128 * 8192 * 512),
+        ]
+    );
 }
 
 #[test]
 fn unsupported_gap_segment_does_not_build_partial_map() {
     let vg = make_test_vg();
     let lv = unsupported_lv("gapped", "gap in segment layout");
-    let error = build_extent_map(&vg, &lv, &[("pv0".into(), 2048 * 512)]).unwrap_err();
-    assert!(matches!(error, LvmError::UnsupportedSegment { .. }));
+    let error = plan(
+        &vg,
+        &lv,
+        &[("pv0".into(), 2048 * 512)],
+        NativeLvRange::new(0, 512).unwrap(),
+    )
+    .unwrap_err();
+    assert!(matches!(error, NativeLvReadPlanError::Unsupported { .. }));
 }
 
 #[test]
@@ -219,12 +289,18 @@ fn raid0_fails_closed_instead_of_mapping_as_striped() {
             areas: vec![pv_area("pv0", 0), pv_area("pv0", 100)],
             dependencies: SegmentDependencies::default(),
         }],
-        size_bytes: 0,
+        size_bytes: 2 * 8192 * 512,
     };
-    let error = build_extent_map(&vg, &lv, &[("pv0".into(), 2048 * 512)]).unwrap_err();
+    let error = plan(
+        &vg,
+        &lv,
+        &[("pv0".into(), 2048 * 512)],
+        NativeLvRange::new(0, 512).unwrap(),
+    )
+    .unwrap_err();
     assert!(matches!(
         error,
-        LvmError::UnsupportedSegment { seg_type, .. } if seg_type.contains("raid0")
+        NativeLvReadPlanError::Unsupported { feature, .. } if feature.contains("raid0")
     ));
 }
 
@@ -244,18 +320,19 @@ fn raid1_fails_closed_until_component_lv_graph_is_supported() {
             areas: vec![pv_area("pv0", 0), pv_area("pv1", 0)],
             dependencies: SegmentDependencies::default(),
         }],
-        size_bytes: 0,
+        size_bytes: 10 * 4096 * 512,
     };
-    let error = build_extent_map(
+    let error = plan(
         &vg,
         &lv,
         &[("pv0".into(), 2048 * 512), ("pv1".into(), 4096 * 512)],
+        NativeLvRange::new(0, 512).unwrap(),
     )
     .unwrap_err();
     assert!(matches!(
         error,
-        LvmError::UnsupportedSegment { seg_type, .. }
-            if seg_type.contains("component LV graph")
+        NativeLvReadPlanError::Unsupported { feature, .. }
+            if feature.contains("component LV graph")
     ));
 }
 
@@ -287,7 +364,7 @@ fn component_lv_chain_reports_unsupported_dependency_path() {
                 ..SegmentDependencies::default()
             },
         }],
-        size_bytes: 0,
+        size_bytes: 8192 * 512,
     };
     let lv = LvMeta {
         name: "component_backed".into(),
@@ -305,17 +382,23 @@ fn component_lv_chain_reports_unsupported_dependency_path() {
             }],
             dependencies: SegmentDependencies::default(),
         }],
-        size_bytes: 0,
+        size_bytes: 8192 * 512,
     };
     let mut vg = make_test_vg();
     vg.logical_volumes = vec![component, lv.clone()];
-    let error = build_extent_map(&vg, &lv, &[("pv0".into(), 2048 * 512)]).unwrap_err();
+    let error = plan(
+        &vg,
+        &lv,
+        &[("pv0".into(), 2048 * 512)],
+        NativeLvRange::new(0, 512).unwrap(),
+    )
+    .unwrap_err();
     assert!(matches!(
         error,
-        LvmError::UnsupportedSegment { lv_name, seg_type }
-            if lv_name == "cache_component"
-                && seg_type.contains("cache")
-                && seg_type.contains("component_backed -> cache_component")
+        NativeLvReadPlanError::Unsupported { lv_uuid, feature }
+            if lv_uuid == "lv-uuid"
+                && feature.contains("cache")
+                && feature.contains("component_backed -> cache_component")
     ));
 }
 
@@ -347,16 +430,24 @@ fn nested_logical_volume_mapping_is_bounded() {
                 areas: vec![area],
                 dependencies: SegmentDependencies::default(),
             }],
-            size_bytes: 0,
+            size_bytes: 8192 * 512,
         });
     }
     let root = volumes[0].clone();
     vg.logical_volumes = volumes;
 
-    let error = build_extent_map(&vg, &root, &[("pv0".into(), 0)]).unwrap_err();
-    assert!(error
-        .to_string()
-        .contains("logical-volume dependency chain exceeds maximum depth"));
+    let error = plan(
+        &vg,
+        &root,
+        &[("pv0".into(), 0)],
+        NativeLvRange::new(0, 512).unwrap(),
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        NativeLvReadPlanError::Native(LvmError::MetadataParseError { message, .. })
+            if message.contains("logical-volume dependency chain exceeds maximum depth")
+    ));
 }
 
 fn two_pv_vg(name: &str, extent_size: u64) -> VolumeGroup {
@@ -399,6 +490,6 @@ fn unsupported_lv(name: &str, reason: &str) -> LvMeta {
             areas: Vec::new(),
             dependencies: SegmentDependencies::default(),
         }],
-        size_bytes: 0,
+        size_bytes: 7 * 8192 * 512,
     }
 }

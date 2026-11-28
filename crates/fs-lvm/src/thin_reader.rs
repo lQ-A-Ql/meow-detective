@@ -4,7 +4,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use evidence_core::{EvidenceReader, ReaderInfo};
 
 use crate::error::{LvmError, Result};
-use crate::thin::ThinMetadata;
+use crate::thin::{
+    mapping::{map_window, validate_device},
+    ThinMetadata,
+};
 
 type SharedReader = Arc<Mutex<Box<dyn EvidenceReader>>>;
 
@@ -22,7 +25,6 @@ pub struct ThinLvReader {
     current_pos: u64,
     total_size: u64,
     device_id: u64,
-    data_block_size: u64,
     preferred_read_granularity: usize,
 }
 
@@ -34,34 +36,10 @@ impl ThinLvReader {
         total_size: u64,
         device_id: u64,
     ) -> Result<Self> {
+        data_reader.validate_read_scope()?;
         let preferred_read_granularity = data_reader.preferred_read_granularity();
-        let data_block_size = metadata.data_block_size_bytes()?;
-        if data_block_size == 0 {
-            return Err(metadata_error(
-                "thin data block size resolved to zero bytes".to_string(),
-            ));
-        }
-        let detail = metadata.device_detail(device_id)?.ok_or_else(|| {
-            metadata_error(format!(
-                "thin metadata has no device detail record for device_id {device_id}"
-            ))
-        })?;
-        if detail.transaction_id > metadata.superblock().transaction_id {
-            return Err(LvmError::ThinDeviceTransaction {
-                device_id,
-                actual: detail.transaction_id,
-                maximum: metadata.superblock().transaction_id,
-            });
-        }
-        let logical_blocks = total_size.div_ceil(data_block_size);
-        if detail.mapped_blocks > logical_blocks {
-            return Err(LvmError::ThinDeviceCapacity {
-                device_id,
-                mapped_blocks: detail.mapped_blocks,
-                logical_blocks,
-            });
-        }
-        metadata.validate_device_capacity(device_id, logical_blocks)?;
+        validate_device(&metadata, total_size, device_id)?;
+        data_reader.validate_read_scope()?;
         let info = ReaderInfo {
             path: std::path::PathBuf::from(format!("lvm+thin://{}", lv_name)),
             size: total_size,
@@ -75,74 +53,62 @@ impl ThinLvReader {
             current_pos: 0,
             total_size,
             device_id,
-            data_block_size,
             preferred_read_granularity,
         })
     }
 
     fn read_at(&self, mut logical_offset: u64, mut buf: &mut [u8]) -> std::io::Result<usize> {
+        self.validate_read_scope()?;
         if logical_offset >= self.total_size {
             return Ok(0);
         }
 
         let mut total_read = 0usize;
         while !buf.is_empty() && logical_offset < self.total_size {
-            let thin_block = logical_offset / self.data_block_size;
-            let offset_in_block = logical_offset % self.data_block_size;
-            let remaining_in_block = self.data_block_size - offset_in_block;
-            let remaining_in_volume = self.total_size - logical_offset;
-            let to_read = buf
-                .len()
-                .min(remaining_in_block.min(remaining_in_volume) as usize);
+            let mut reader = lock_data_reader(&self.data_reader)?;
+            reader.validate_read_scope()?;
+            let window = map_window(
+                &self.metadata,
+                self.device_id,
+                self.total_size,
+                reader.info().size,
+                logical_offset,
+                u64::try_from(buf.len()).map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "thin read length exceeds u64",
+                    )
+                })?,
+            )
+            .map_err(mapping_io_error)?;
+            let to_read = usize::try_from(window.length).map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "thin mapping window exceeds host size",
+                )
+            })?;
             if to_read == 0 {
                 break;
             }
-
-            match self.metadata.lookup_data_block(self.device_id, thin_block) {
-                Ok(Some(mapping)) => {
-                    let data_offset = mapping
-                        .block
-                        .checked_mul(self.data_block_size)
-                        .and_then(|base| base.checked_add(offset_in_block))
-                        .ok_or_else(|| {
-                            std::io::Error::new(
-                                std::io::ErrorKind::InvalidData,
-                                "thin data block offset overflows u64",
-                            )
-                        })?;
-                    let mut reader = lock_data_reader(&self.data_reader)?;
-                    let block_end = mapping
-                        .block
-                        .checked_add(1)
-                        .and_then(|block| block.checked_mul(self.data_block_size))
-                        .ok_or_else(|| {
-                            std::io::Error::new(
-                                std::io::ErrorKind::InvalidData,
-                                "thin data block end overflows",
-                            )
-                        })?;
-                    if block_end > reader.info().size {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            "thin mapping exceeds data device capacity",
-                        ));
-                    }
+            match window.data_offset {
+                Some(data_offset) => {
                     reader.seek(SeekFrom::Start(data_offset))?;
                     reader.read_exact(&mut buf[..to_read])?;
                 }
-                Ok(None) => {
+                None => {
                     buf[..to_read].fill(0);
                 }
-                Err(error) => {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("thin metadata lookup failed: {error}"),
-                    ));
-                }
             }
-
+            reader.validate_read_scope()?;
+            drop(reader);
+            self.metadata.validate_read_scope()?;
             total_read += to_read;
-            logical_offset += to_read as u64;
+            logical_offset = logical_offset.checked_add(window.length).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "thin read position overflows u64",
+                )
+            })?;
             let (_, rest) = buf.split_at_mut(to_read);
             buf = rest;
         }
@@ -154,7 +120,12 @@ impl ThinLvReader {
 impl Read for ThinLvReader {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let read = self.read_at(self.current_pos, buf)?;
-        self.current_pos += read as u64;
+        self.current_pos = self.current_pos.checked_add(read as u64).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "thin reader position overflows u64",
+            )
+        })?;
         Ok(read)
     }
 }
@@ -177,6 +148,19 @@ impl Seek for ThinLvReader {
 }
 
 impl EvidenceReader for ThinLvReader {
+    fn validate_read_scope(&self) -> std::io::Result<()> {
+        self.metadata.validate_read_scope()?;
+        lock_data_reader(&self.data_reader)?.validate_read_scope()
+    }
+
+    fn reserve_work(
+        &self,
+        bytes: u64,
+    ) -> std::io::Result<Option<Arc<dyn evidence_core::reader::ReaderResourceHold>>> {
+        self.validate_read_scope()?;
+        lock_data_reader(&self.data_reader)?.reserve_work(bytes)
+    }
+
     fn info(&self) -> &ReaderInfo {
         &self.info
     }
@@ -186,8 +170,11 @@ impl EvidenceReader for ThinLvReader {
     }
 }
 
-fn metadata_error(message: String) -> LvmError {
-    LvmError::MetadataParseError { line: 0, message }
+fn mapping_io_error(error: LvmError) -> std::io::Error {
+    match error {
+        LvmError::Io(error) => error,
+        error => std::io::Error::new(std::io::ErrorKind::InvalidData, error),
+    }
 }
 
 fn lock_data_reader(

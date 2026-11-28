@@ -104,35 +104,47 @@ fn native_cross_pv_plan_preserves_both_sources_and_matches_the_kernel_byte_oracl
 }
 
 #[test]
-fn native_partial_range_crossing_pvs_matches_the_existing_production_reader() {
+fn native_partial_range_crossing_pvs_matches_independent_kernel_boundary_files() {
     let root = workspace();
     let paths = (0..2)
-        .map(|index| fixture(&format!("shared-ext4/pv-{index}"), root.path()))
+        .map(|index| fixture(&format!("mdraid-cross-pv-ext4/pv-{index}"), root.path()))
         .collect::<Vec<_>>();
     let pool = open_pool(&paths);
-    let index = pool
-        .list_volumes()
-        .iter()
-        .position(|volume| volume.name == "logical")
+    let range = NativeLvRange::new(8 * 1024 * 1024 - 8193, 16386).unwrap();
+    let ordered = pv_order(&pool, &paths);
+    for member in 0..2 {
+        let index = pool
+            .list_volumes()
+            .iter()
+            .position(|volume| volume.name == format!("member{member}"))
+            .unwrap();
+        let plan = pool.plan_volume_read(index, range).unwrap();
+        assert_eq!(plan.requested, range);
+        assert_eq!(plan.spans.len(), 2);
+        assert_eq!(
+            plan.spans[0].logical_range,
+            NativeLvRange::new(range.start, 8193).unwrap()
+        );
+        assert_eq!(
+            plan.spans[1].logical_range,
+            NativeLvRange::new(8 * 1024 * 1024, 8193).unwrap()
+        );
+        let expected = std::fs::read(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+                "../../testdata/fixtures/public-small/lvm-native/mdraid-cross-pv-ext4/member-{member}.boundary.bin"
+            )),
+        )
         .unwrap();
-    let range = NativeLvRange::new(63 * 1024 * 1024 - 73, 257).unwrap();
-    let plan = pool.plan_volume_read(index, range).unwrap();
-    assert_eq!(plan.spans.len(), 2);
-    assert_eq!(plan.spans[0].logical_range.length, 73);
-    assert_eq!(plan.spans[1].logical_range.length, 184);
-    let bytes = execute_plan(&plan, &pv_order(&pool, &paths));
-    let mut reader = pool.open_volume_reader(index).unwrap();
-    reader.seek(SeekFrom::Start(range.start)).unwrap();
-    let mut expected = vec![0; range.length as usize];
-    reader.read_exact(&mut expected).unwrap();
-    assert_eq!(bytes, expected);
+        assert_eq!(expected.len(), range.length as usize);
+        assert_eq!(execute_plan(&plan, &ordered), expected);
+    }
 }
 
 #[test]
 fn native_embedded_pvs_preserve_absolute_coordinates_in_a_shared_source() {
     let root = workspace();
     let paths = (0..2)
-        .map(|index| fixture(&format!("shared-ext4/pv-{index}"), root.path()))
+        .map(|index| fixture(&format!("mdraid-cross-pv-ext4/pv-{index}"), root.path()))
         .collect::<Vec<_>>();
     let source = root.path().join("embedded-pvs.raw");
     let starts = [1024 * 1024, 67 * 1024 * 1024];
@@ -143,54 +155,59 @@ fn native_embedded_pvs_preserve_absolute_coordinates_in_a_shared_source() {
             std::io::copy(&mut File::open(path).unwrap(), &mut output).unwrap();
         }
     }
-    let plain = open_pool(&paths);
     let embedded =
         LvmPool::discover(readers(&[source.clone(), source.clone()]), starts.to_vec()).unwrap();
-    let index = plain
+    let index = embedded
         .list_volumes()
         .iter()
-        .position(|volume| volume.name == "logical")
+        .position(|volume| volume.name == "member0")
         .unwrap();
-    let range = NativeLvRange::new(63 * 1024 * 1024 - 73, 257).unwrap();
-    let reference = plain.plan_volume_read(index, range).unwrap();
+    let range = NativeLvRange::new(8 * 1024 * 1024 - 8193, 16386).unwrap();
     let plan = embedded.plan_volume_read(index, range).unwrap();
-    let ordered_paths = pv_order(&plain, &paths);
     assert_eq!(plan.spans.len(), 2);
-    for (actual, expected) in plan.spans.iter().zip(&reference.spans) {
-        assert_eq!(actual.logical_range, expected.logical_range);
-        assert_eq!(actual.lv_path, expected.lv_path);
-        let (
-            NativeLvReadTarget::PhysicalVolume {
-                pv_index,
-                pv_uuid,
-                source_range,
-            },
-            NativeLvReadTarget::PhysicalVolume {
-                pv_uuid: expected_uuid,
-                source_range: expected_range,
-                ..
-            },
-        ) = (&actual.target, &expected.target)
+    let mut actual = Vec::new();
+    for (span, (source_index, logical_start, physical_start)) in plan.spans.iter().zip([
+        (0, range.start, starts[0] + 1024 * 1024 + range.start),
+        (1, 8 * 1024 * 1024, starts[1] + 1024 * 1024),
+    ]) {
+        assert_eq!(
+            span.logical_range,
+            NativeLvRange::new(logical_start, 8193).unwrap()
+        );
+        assert_eq!(span.lv_path[0].range, span.logical_range);
+        let NativeLvReadTarget::PhysicalVolume {
+            pv_index,
+            pv_uuid,
+            source_range,
+        } = &span.target
         else {
             panic!("native embedded PV must retain its physical source");
         };
-        let source_index = paths
-            .iter()
-            .position(|path| path == &ordered_paths[*pv_index])
-            .unwrap();
-        assert_eq!(pv_uuid, expected_uuid);
+        let mut original = File::open(&paths[source_index]).unwrap();
+        let label = fs_lvm::label::parse_pv_label(&mut original, 0).unwrap();
+        assert_eq!(pv_uuid.replace('-', ""), label.pv_uuid.replace('-', ""));
+        assert_eq!(
+            pv_uuid,
+            &embedded.volume_group().physical_volumes[*pv_index].uuid
+        );
         assert_eq!(
             *source_range,
-            NativeLvRange::new(
-                expected_range.start + starts[source_index],
-                expected_range.length
-            )
-            .unwrap()
+            NativeLvRange::new(physical_start, 8193).unwrap()
         );
+        let mut file = File::open(&source).unwrap();
+        file.seek(SeekFrom::Start(source_range.start)).unwrap();
+        let mut bytes = vec![0; source_range.length as usize];
+        file.read_exact(&mut bytes).unwrap();
+        actual.extend(bytes);
     }
     assert_eq!(
-        execute_plan(&plan, &[source.clone(), source]),
-        execute_plan(&reference, &ordered_paths)
+        actual,
+        std::fs::read(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+                "../../testdata/fixtures/public-small/lvm-native/mdraid-cross-pv-ext4/member-0.boundary.bin",
+            ),
+        )
+        .unwrap()
     );
 }
 
@@ -233,10 +250,10 @@ fn native_plan_reopen_retains_identity_and_rejects_ranges_beyond_the_lv() {
 }
 
 #[test]
-fn native_thin_planning_requires_metadata_and_does_not_change_admitted_reads() {
+fn native_thin_planning_declares_metadata_demand_and_resolves_admitted_pool_bytes() {
     let root = workspace();
     let path = fixture("thin/pv", root.path());
-    let pool = open_pool(&[path]);
+    let pool = open_pool(std::slice::from_ref(&path));
     let index = pool
         .list_volumes()
         .iter()
@@ -248,18 +265,57 @@ fn native_thin_planning_requires_metadata_and_does_not_change_admitted_reads() {
     );
     let requested = NativeLvRange::new(0, 8).unwrap();
     let metadata = pool.metadata_plan();
+    let plan = pool.plan_volume_read(index, requested).unwrap();
+    assert_eq!(plan.requested, requested);
+    assert_eq!(plan.lv_uuid, pool.list_volumes()[index].uuid);
+    let witness = plan.thin_witness.as_ref().unwrap();
+    assert_eq!(witness.transaction_id, 1);
+    assert_eq!(witness.device_id, 1);
+    assert_eq!(witness.data_block_size, 65536);
+    assert_eq!(witness.mapped_blocks, 9);
+    assert!(!witness.metadata_spans.is_empty());
+    assert_eq!(
+        plan,
+        pool.plan_volume_read_with_limits(index, requested, NativeLvReadPlanLimits::STANDARD)
+            .unwrap()
+    );
     for result in [
-        pool.plan_volume_read(index, requested),
         metadata.plan_volume_read(index, requested),
-        pool.plan_volume_read_with_limits(index, requested, NativeLvReadPlanLimits::STANDARD),
         metadata.plan_volume_read_with_limits(index, requested, NativeLvReadPlanLimits::STANDARD),
     ] {
-        assert!(
-            matches!(&result, Err(NativeLvReadPlanError::ThinMetadataRequired)),
-            "{result:?}"
+        let Err(NativeLvReadPlanError::MetadataReadRequired { demand }) = result else {
+            panic!("metadata-only thin planning must return its exact metadata demand");
+        };
+        assert_eq!(demand.continuation.requested, requested);
+        assert_eq!(demand.continuation.volume_index, index);
+        assert_eq!(demand.continuation.lv_uuid, plan.lv_uuid);
+        assert_eq!(demand.continuation.vg_uuid, plan.vg_uuid);
+        assert_eq!(demand.continuation.vg_seqno, plan.vg_seqno);
+        assert_eq!(demand.expected_transaction_id, witness.transaction_id);
+        assert_eq!(demand.device_id, witness.device_id);
+        assert_eq!(demand.pool_lv_uuid, witness.pool_lv_uuid);
+        assert_eq!(demand.data_lv_uuid, witness.data_lv_uuid);
+        assert_eq!(demand.metadata_view.lv_uuid, witness.metadata_lv_uuid);
+        assert_eq!(demand.metadata_view.requested.start, 0);
+        assert_eq!(demand.metadata_view.requested.length, 4 * 1024 * 1024);
+        assert!(!demand.metadata_view.spans.is_empty());
+        assert!(demand
+            .metadata_view
+            .spans
+            .iter()
+            .all(|span| matches!(span.target, NativeLvReadTarget::PhysicalVolume { .. })));
+        assert_eq!(
+            plan,
+            pool.continue_thin_volume_read(&demand, NativeLvReadPlanLimits::STANDARD)
+                .unwrap()
         );
     }
+    let planned = execute_plan(&plan, std::slice::from_ref(&path));
     let mut reader = pool.open_volume_reader(index).unwrap();
+    let mut actual = [0; 8];
+    reader.read_exact(&mut actual).unwrap();
+    assert_eq!(planned, actual);
+    reader.seek(SeekFrom::Start(0)).unwrap();
     let mut digest = Sha256::new();
     let mut bytes = vec![0; 64 * 1024];
     loop {
@@ -656,12 +712,6 @@ fn mathematical_nested_lv_rejects_ambiguous_or_incomplete_child_layouts() {
                 fs_lvm::LvmError::MetadataParseError { .. }
             ))
         ));
-        assert!(fs_lvm::segment::build_extent_map(
-            &group,
-            &outer,
-            &[("pv0".into(), 4096), ("pv1".into(), 8192)],
-        )
-        .is_err());
     }
 }
 
@@ -900,14 +950,24 @@ fn mathematical_partial_last_stripe_validates_exact_member_capacities() {
         NativeLvReadTarget::PhysicalVolume { pv_index: 1, source_range, .. }
             if *source_range == NativeLvRange::new(10239, 1).unwrap()
     ));
-    let complete = fs_lvm::segment::build_extent_map(&group, &volume, &offsets).unwrap();
-    assert_eq!(
-        complete
-            .iter()
-            .map(|extent| extent.length)
-            .collect::<Vec<_>>(),
-        vec![1536, 1536, 1536, 512]
-    );
+    for (start, length, index, physical) in [
+        (0, 1536, 0, 4096),
+        (1536, 1536, 1, 8192),
+        (3072, 1536, 0, 5632),
+        (4608, 512, 1, 9728),
+    ] {
+        let requested = NativeLvRange::new(start, length).unwrap();
+        let plan = plan_mapped_volume_read(&group, &volume, &offsets, requested).unwrap();
+        assert_eq!(plan.requested, requested);
+        assert_eq!(plan.spans.len(), 1);
+        assert_eq!(plan.spans[0].logical_range, requested);
+        assert!(matches!(
+            &plan.spans[0].target,
+            NativeLvReadTarget::PhysicalVolume { pv_index, source_range, .. }
+                if *pv_index == index
+                    && *source_range == NativeLvRange::new(physical, length).unwrap()
+        ));
+    }
     group.physical_volumes[1].pe_count = 1;
     assert!(matches!(
         plan_mapped_volume_read(&group, &volume, &offsets, NativeLvRange::new(0, 1).unwrap()),
@@ -943,7 +1003,7 @@ fn mathematical_unrequested_segments_and_dependencies_are_validated_before_mappi
 }
 
 #[test]
-fn mathematical_complete_reader_and_lazy_plan_share_every_stripe_boundary() {
+fn mathematical_stripe_boundaries_match_explicit_physical_coordinates() {
     let group = group();
     let volume = lv(
         "striped",
@@ -955,22 +1015,25 @@ fn mathematical_complete_reader_and_lazy_plan_share_every_stripe_boundary() {
         4,
     );
     let offsets = [("pv0".into(), 4096), ("pv1".into(), 8192)];
-    let complete = fs_lvm::segment::build_extent_map(&group, &volume, &offsets).unwrap();
-    for start in [0, 1, 511, 512, 1023, 2047, 4095] {
-        let span = fs_lvm::segment::map_extent_window(&complete, start, 1).unwrap();
-        let plan = plan_mapped_volume_read(
-            &group,
-            &volume,
-            &offsets,
-            NativeLvRange::new(start, 1).unwrap(),
-        )
-        .unwrap();
+    for (start, index, physical) in [
+        (0, 0, 6144),
+        (1, 0, 6145),
+        (511, 0, 6655),
+        (512, 1, 11264),
+        (1023, 1, 11775),
+        (2047, 1, 12287),
+        (4095, 1, 13311),
+    ] {
+        let requested = NativeLvRange::new(start, 1).unwrap();
+        let plan = plan_mapped_volume_read(&group, &volume, &offsets, requested).unwrap();
+        assert_eq!(plan.requested, requested);
         assert_eq!(plan.spans.len(), 1);
+        assert_eq!(plan.spans[0].logical_range, requested);
         assert!(matches!(
             &plan.spans[0].target,
             NativeLvReadTarget::PhysicalVolume { pv_index, source_range, .. }
-                if *pv_index == span.pv_index && source_range.start == span.physical_offset
-                    && source_range.length == 1
+                if *pv_index == index
+                    && *source_range == NativeLvRange::new(physical, 1).unwrap()
         ));
     }
 }
@@ -1146,9 +1209,9 @@ fn mathematical_vg_validation_preserves_unsupported_child_identity_and_path() {
             if lv_name == "cache" && seg_type.contains("outer -> cache")
     ));
     assert!(matches!(
-        fs_lvm::segment::build_extent_map(&group, &outer, &offsets),
-        Err(LvmError::UnsupportedSegment { lv_name, seg_type })
-            if lv_name == "cache" && seg_type.contains("outer -> cache")
+        plan_mapped_volume_read(&group, &outer, &offsets, NativeLvRange::new(0, 1).unwrap()),
+        Err(NativeLvReadPlanError::Unsupported { lv_uuid, feature })
+            if lv_uuid == "outer-uuid" && feature.contains("outer -> cache")
     ));
 }
 
@@ -1183,11 +1246,6 @@ fn mathematical_vg_validation_preserves_nested_thin_classification_and_path() {
             &[32 * 1024; 2],
             NativeLvReadPlanLimits::STANDARD,
         ),
-        Err(LvmError::UnsupportedSegment { lv_name, seg_type })
-            if lv_name == "thin" && seg_type.contains("outer -> thin")
-    ));
-    assert!(matches!(
-        fs_lvm::segment::build_extent_map(&group, &outer, &offsets),
         Err(LvmError::UnsupportedSegment { lv_name, seg_type })
             if lv_name == "thin" && seg_type.contains("outer -> thin")
     ));
