@@ -6,10 +6,7 @@ use std::{
     },
 };
 
-use domain::{
-    structure::{ReadIntent, ReadPriority},
-    CaseId, DataSourceId, DataSourceKind,
-};
+use domain::{CaseId, DataSourceId, DataSourceKind};
 use persistence_sqlite::repositories::{
     catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo,
@@ -20,7 +17,7 @@ pub enum SourceProcessingError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Structure(#[from] crate::structure_analysis::StructureAnalysisError),
+    Namespace(#[from] crate::structure_runtime::NamespaceProcessingError),
     #[error(transparent)]
     Access(#[from] evidence_access::structure_access::TargetAccessError),
     #[error(transparent)]
@@ -116,30 +113,13 @@ fn admit_processing(
     let reference = SourceRevisionRepo::new(conn)
         .current(&case_id.0, &source.0)?
         .0;
-    let verified = crate::structure_analysis::execute_structure_analysis(
-        conn,
-        root,
-        &crate::structure_analysis::StructureAnalysisRequest {
-            case_id: case_id.clone(),
-            source_ids: vec![source.0.clone()],
-            intent: ReadIntent::MetadataInspection,
-            priority: ReadPriority::Normal,
-            consumers: vec!["source-processing".into()],
-            attempt: None,
-            required_features: Default::default(),
-        },
-        cancel,
-    )?;
+    let proof =
+        crate::structure_runtime::validate_namespace_for_processing(root, &reference, cancel)?;
     let scope =
         evidence_access::structure_access::acquire_registered_scope(conn, root, &reference)?;
-    let lease = verified
-        .permit
-        .bind_publication(
-            source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(scope)?,
-        )
-        .map_err(|error| {
-            std::io::Error::other(format!("source processing receipt binding failed: {error}"))
-        })?;
+    let lease =
+        source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(scope)?;
+    proof.validate()?;
     lease.validate().map_err(|error| {
         std::io::Error::other(format!(
             "source processing initial validation failed: {error}"
@@ -164,5 +144,6 @@ fn admit_processing(
             .commit()
             .map_err(persistence_sqlite::DbError::from)?;
     }
+    proof.validate()?;
     Ok(reference)
 }

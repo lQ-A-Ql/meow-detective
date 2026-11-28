@@ -23,15 +23,6 @@ pub fn run_structure_analysis(
     request: &StructureAnalysisRequest,
     cancel: &AtomicBool,
 ) -> Result<StructureAnalysisRun, StructureAnalysisError> {
-    Ok(execute_structure_analysis(conn, case_root, request, cancel)?.report)
-}
-
-pub(crate) fn execute_structure_analysis(
-    conn: &rusqlite::Connection,
-    case_root: &std::path::Path,
-    request: &StructureAnalysisRequest,
-    cancel: &AtomicBool,
-) -> Result<super::execution_permit::VerifiedStructureAnalysis, StructureAnalysisError> {
     let mut plan = plan_structure_analysis(conn, case_root, request)?;
     let batch = if request.intent == domain::structure::ReadIntent::ContentRead {
         VerificationBatch::new_deep(request.attempt.clone())?
@@ -70,13 +61,10 @@ pub(crate) fn execute_structure_analysis(
     for proof in &proofs {
         proof.validate()?;
     }
-    Ok(super::execution_permit::VerifiedStructureAnalysis {
-        report: StructureAnalysisRun {
-            plan,
-            work_results,
-            verification_stats: batch.stats()?,
-        },
-        permit: super::execution_permit::StructureVerificationPermit { proofs },
+    Ok(StructureAnalysisRun {
+        plan,
+        work_results,
+        verification_stats: batch.stats()?,
     })
 }
 

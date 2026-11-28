@@ -1,6 +1,5 @@
 mod adapter;
 mod execution;
-mod execution_permit;
 mod graph_builder;
 mod planner;
 mod query;
@@ -18,7 +17,6 @@ pub use evidence_access::structure_access::{
     AccessTarget, RegisteredAccessRequest, TargetAccessError, TargetAccessPlan,
     TargetAccessRequest, VerifiedView,
 };
-pub(crate) use execution::execute_structure_analysis;
 pub use execution::run_structure_analysis;
 pub use planner::plan_structure_analysis;
 pub use query::get_structure_graph;
