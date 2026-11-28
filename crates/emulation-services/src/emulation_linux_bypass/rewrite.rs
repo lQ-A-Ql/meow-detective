@@ -159,13 +159,18 @@ fn extent_range_patches(
 }
 
 pub(crate) fn validate_rewrite_plan(
+    disk: &Arc<CowDisk>,
     mapping: &WriteMapping,
     patches: &[VolumePatch],
 ) -> Result<(), EmulationBypassError> {
     for patch in patches {
         let mut mapped = 0usize;
         while mapped < patch.bytes.len() {
-            let (_, run) = mapping.translate_run(patch.volume_offset + mapped as u64)?;
+            let position = patch
+                .volume_offset
+                .checked_add(mapped as u64)
+                .ok_or_else(|| EmulationBypassError::Edit("rewrite address overflows".into()))?;
+            let (_, run) = mapping.translate_run(disk, position, patch.bytes.len() - mapped)?;
             let chunk = usize::try_from(run)
                 .unwrap_or(usize::MAX)
                 .min(patch.bytes.len() - mapped);
@@ -199,7 +204,11 @@ fn write_patch(
 ) -> Result<(), EmulationBypassError> {
     let mut written = 0usize;
     while written < patch.bytes.len() {
-        let (absolute, run) = mapping.translate_run(patch.volume_offset + written as u64)?;
+        let position = patch
+            .volume_offset
+            .checked_add(written as u64)
+            .ok_or_else(|| EmulationBypassError::Edit("rewrite address overflows".into()))?;
+        let (absolute, run) = mapping.translate_run(disk, position, patch.bytes.len() - written)?;
         let chunk = usize::try_from(run)
             .unwrap_or(usize::MAX)
             .min(patch.bytes.len() - written);
@@ -228,7 +237,12 @@ fn verify_patch(
 ) -> Result<(), EmulationBypassError> {
     let mut verified = 0usize;
     while verified < patch.bytes.len() {
-        let (absolute, run) = mapping.translate_run(patch.volume_offset + verified as u64)?;
+        let position = patch
+            .volume_offset
+            .checked_add(verified as u64)
+            .ok_or_else(|| EmulationBypassError::Edit("rewrite address overflows".into()))?;
+        let (absolute, run) =
+            mapping.translate_run(disk, position, patch.bytes.len() - verified)?;
         let chunk = usize::try_from(run)
             .unwrap_or(usize::MAX)
             .min(patch.bytes.len() - verified);

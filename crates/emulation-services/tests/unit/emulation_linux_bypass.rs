@@ -90,7 +90,7 @@ fn shadow_bypass_sets_password_hash_through_the_overlay() {
         .err()
         .expect("ext4 rewrites must not change the inode size");
     assert!(resize_error.to_string().contains("must preserve its size"));
-    validate_rewrite_plan(&partition.mapping, &plan).unwrap();
+    validate_rewrite_plan(&disk, &partition.mapping, &plan).unwrap();
     apply_rewrite_plan(&disk, &partition.mapping, &plan).unwrap();
     verify_patch_bytes(&disk, &partition.mapping, &plan).unwrap();
 
@@ -293,35 +293,15 @@ fn extent_map_reports_physical_layout_of_shadow() {
 
 #[test]
 fn direct_mapping_bounds_writes_to_the_partition() {
-    let mapping = WriteMapping::Direct {
-        partition_offset: 512,
-        partition_length: 4096,
-    };
-    assert_eq!(mapping.translate_run(0).unwrap(), (512, 4096));
-    assert_eq!(mapping.translate_run(4095).unwrap(), (512 + 4095, 1));
-    assert!(mapping.translate_run(4096).is_err());
-}
-
-#[test]
-fn lvm_mapping_splits_runs_at_extent_boundaries() {
-    let extents = vec![
-        fs_lvm::LvExtent {
-            logical_start: 0,
-            physical_offset: 10_000,
-            length: 100,
-            pv_index: 0,
-        },
-        fs_lvm::LvExtent {
-            logical_start: 100,
-            physical_offset: 20_000,
-            length: 100,
-            pv_index: 0,
-        },
-    ];
-    let mapping = WriteMapping::Lvm { extents };
-    assert_eq!(mapping.translate_run(50).unwrap(), (10_050, 50));
-    assert_eq!(mapping.translate_run(100).unwrap(), (20_000, 100));
-    assert!(mapping.translate_run(200).is_err());
+    assert_eq!(
+        super::volume::translate_direct(512, 4096, 0).unwrap(),
+        (512, 4096)
+    );
+    assert_eq!(
+        super::volume::translate_direct(512, 4096, 4095).unwrap(),
+        (4607, 1)
+    );
+    assert!(super::volume::translate_direct(512, 4096, 4096).is_err());
 }
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use transport::dto::EmulationLinuxBypassBlockerDto;
 
 use crate::emulation_bypass::{BypassCaseContext, EmulationBypassError};
+use crate::lvm_mapping::LvmCowMapping;
 
 pub(crate) enum LinuxFilesystem {
     Ext4(Box<fs_ext4::Ext4Reader>),
@@ -76,26 +77,28 @@ pub(crate) enum WriteMapping {
         partition_length: u64,
     },
     Lvm {
-        extents: Vec<fs_lvm::LvExtent>,
+        mapping: LvmCowMapping,
     },
 }
 
 impl WriteMapping {
     pub(crate) fn translate_run(
         &self,
+        disk: &Arc<CowDisk>,
         volume_offset: u64,
+        requested: usize,
     ) -> Result<(u64, u64), EmulationBypassError> {
         match self {
             Self::Direct {
                 partition_offset,
                 partition_length,
             } => translate_direct(*partition_offset, *partition_length, volume_offset),
-            Self::Lvm { extents } => translate_lvm(extents, volume_offset),
+            Self::Lvm { mapping } => mapping.translate_run(disk, volume_offset, requested),
         }
     }
 }
 
-fn translate_direct(
+pub(super) fn translate_direct(
     partition_offset: u64,
     partition_length: u64,
     volume_offset: u64,
@@ -109,31 +112,6 @@ fn translate_direct(
         .checked_add(volume_offset)
         .ok_or_else(|| EmulationBypassError::Edit("extent address overflows".into()))?;
     Ok((absolute, partition_length - volume_offset))
-}
-
-fn translate_lvm(
-    extents: &[fs_lvm::LvExtent],
-    volume_offset: u64,
-) -> Result<(u64, u64), EmulationBypassError> {
-    let index = extents
-        .partition_point(|extent| extent.logical_start <= volume_offset)
-        .checked_sub(1)
-        .ok_or_else(|| EmulationBypassError::Edit("offset below the LV extent map".into()))?;
-    let extent = &extents[index];
-    let extent_end = extent
-        .logical_start
-        .checked_add(extent.length)
-        .ok_or_else(|| EmulationBypassError::Edit("LV extent overflows".into()))?;
-    if volume_offset >= extent_end {
-        return Err(EmulationBypassError::Edit(
-            "offset is not covered by the LV extent map".to_string(),
-        ));
-    }
-    let absolute = extent
-        .physical_offset
-        .checked_add(volume_offset - extent.logical_start)
-        .ok_or_else(|| EmulationBypassError::Edit("extent address overflows".into()))?;
-    Ok((absolute, extent_end - volume_offset))
 }
 
 #[derive(Clone, Copy)]
@@ -152,7 +130,7 @@ pub(crate) fn open_linux_partition(
     let count = lvm_reader_count(&record)?;
     let readers = open_readers(&source, overlay, count)?;
     if record.lvm_lv_name.is_some() {
-        open_lvm_partition(readers, &record, kind)
+        open_lvm_partition(readers, &record, kind, overlay)
     } else {
         open_direct_partition(readers, &record, kind)
     }
@@ -283,6 +261,7 @@ fn open_lvm_partition(
     readers: Vec<Box<dyn EvidenceReader>>,
     record: &evidence_access::partition_query_service::PartitionRecord,
     kind: FilesystemKind,
+    overlay: Option<&Arc<CowDisk>>,
 ) -> Result<LinuxPartition, EmulationBypassError> {
     let pv_offsets: Vec<u64> = record
         .lvm_pv_offsets_json
@@ -312,10 +291,10 @@ fn open_lvm_partition(
     let lv = pool
         .open_volume(lv_index)
         .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
-    let extents = lv.extent_map().to_vec();
+    let mapping = LvmCowMapping::new(&pool, lv_index, overlay)?;
     Ok(LinuxPartition {
         fs: open_filesystem(Box::new(lv), kind)?,
-        mapping: WriteMapping::Lvm { extents },
+        mapping: WriteMapping::Lvm { mapping },
     })
 }
 

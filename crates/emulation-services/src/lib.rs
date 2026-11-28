@@ -12,3 +12,4 @@ pub mod emulation_ext4_repair;
 pub mod emulation_fs_repair;
 pub mod emulation_linux_bypass;
 pub mod emulation_osdata;
+mod lvm_mapping;

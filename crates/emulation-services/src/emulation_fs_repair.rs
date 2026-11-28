@@ -25,6 +25,7 @@ use transport::dto::{
 
 use crate::emulation_bypass::{BypassCaseContext, EmulationBypassError};
 use crate::emulation_cow_reader::CowDiskReader;
+use crate::lvm_mapping::LvmCowMapping;
 
 /// Assess and repair Linux filesystem journals through one session operation.
 /// Ext4 is checkpointed first because a later XFS failure must invalidate the
@@ -83,15 +84,20 @@ enum VolumeMapping {
         partition_offset: u64,
         partition_length: u64,
     },
-    /// LVM extent physical offsets are already disk-absolute in the
-    /// coordinate space of the reader the pool was discovered from.
-    Lvm { extents: Vec<fs_lvm::LvExtent> },
+    Lvm {
+        mapping: LvmCowMapping,
+    },
 }
 
 impl VolumeMapping {
     /// Translate `volume_offset` to an absolute offset plus the contiguous
     /// run length the mapping covers from it.
-    fn translate_run(&self, volume_offset: u64) -> Result<(u64, u64), EmulationBypassError> {
+    fn translate_run(
+        &self,
+        disk: &Arc<CowDisk>,
+        volume_offset: u64,
+        requested: usize,
+    ) -> Result<(u64, u64), EmulationBypassError> {
         match self {
             Self::Direct {
                 partition_offset,
@@ -107,29 +113,7 @@ impl VolumeMapping {
                     .ok_or_else(|| EmulationBypassError::Edit("address overflow".into()))?;
                 Ok((absolute, partition_length - volume_offset))
             }
-            Self::Lvm { extents } => {
-                let index = extents
-                    .partition_point(|extent| extent.logical_start <= volume_offset)
-                    .checked_sub(1)
-                    .ok_or_else(|| {
-                        EmulationBypassError::Edit("offset below the LV extent map".into())
-                    })?;
-                let extent = &extents[index];
-                let extent_end = extent
-                    .logical_start
-                    .checked_add(extent.length)
-                    .ok_or_else(|| EmulationBypassError::Edit("LV extent overflow".into()))?;
-                if volume_offset >= extent_end {
-                    return Err(EmulationBypassError::Edit(
-                        "offset is not covered by the LV extent map".to_string(),
-                    ));
-                }
-                let absolute = extent
-                    .physical_offset
-                    .checked_add(volume_offset - extent.logical_start)
-                    .ok_or_else(|| EmulationBypassError::Edit("address overflow".into()))?;
-                Ok((absolute, extent_end - volume_offset))
-            }
+            Self::Lvm { mapping } => mapping.translate_run(disk, volume_offset, requested),
         }
     }
 }
@@ -137,7 +121,7 @@ impl VolumeMapping {
 fn open_lv(
     disk: &Arc<CowDisk>,
     record: &evidence_access::partition_query_service::PartitionRecord,
-) -> Result<fs_lvm::LvReader, EmulationBypassError> {
+) -> Result<(fs_lvm::LvReader, LvmCowMapping), EmulationBypassError> {
     let pv_offsets: Vec<u64> = record
         .lvm_pv_offsets_json
         .as_deref()
@@ -163,8 +147,10 @@ fn open_lv(
         .ok_or_else(|| EmulationBypassError::PartitionNotFound {
             partition_index: record.partition_index,
         })?;
-    pool.open_volume(lv_index)
-        .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))
+    let reader = pool
+        .open_volume(lv_index)
+        .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
+    Ok((reader, LvmCowMapping::new(&pool, lv_index, Some(disk))?))
 }
 
 /// Open an XFS volume through the session overlay, so assessment observes
@@ -174,13 +160,12 @@ fn open_xfs_volume(
     record: &evidence_access::partition_query_service::PartitionRecord,
 ) -> Result<XfsVolume, EmulationBypassError> {
     if record.lvm_lv_name.is_some() {
-        let lv = open_lv(disk, record)?;
-        let extents = lv.extent_map().to_vec();
+        let (lv, mapping) = open_lv(disk, record)?;
         let fs = fs_xfs::XfsReader::open(Box::new(lv), 0)
             .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
         Ok(XfsVolume {
             fs,
-            mapping: VolumeMapping::Lvm { extents },
+            mapping: VolumeMapping::Lvm { mapping },
         })
     } else {
         if record.length == 0 {
@@ -210,8 +195,13 @@ fn apply_patch(
 ) -> Result<(), EmulationBypassError> {
     let mut written = 0u64;
     while (written as usize) < patch.bytes.len() {
-        let (absolute, run) = mapping.translate_run(patch.offset + written)?;
         let remaining = patch.bytes.len() - written as usize;
+        let position = patch
+            .offset
+            .checked_add(written)
+            .ok_or_else(|| EmulationBypassError::Edit("repair address overflows".into()))?;
+        let (absolute, run) =
+            mapping.translate_run(disk, position, remaining.min(REPAIR_WRITE_CHUNK_BYTES))?;
         let chunk = (run as usize).min(remaining).min(REPAIR_WRITE_CHUNK_BYTES);
         if chunk == 0 {
             return Err(EmulationBypassError::Edit(
@@ -229,13 +219,18 @@ fn apply_patch(
 }
 
 fn validate_patch_mapping(
+    disk: &Arc<CowDisk>,
     mapping: &VolumeMapping,
     patch: &fs_xfs::XfsRepairPatch,
 ) -> Result<(), EmulationBypassError> {
     let mut mapped = 0u64;
     while (mapped as usize) < patch.bytes.len() {
-        let (_, run) = mapping.translate_run(patch.offset + mapped)?;
         let remaining = patch.bytes.len() - mapped as usize;
+        let position = patch
+            .offset
+            .checked_add(mapped)
+            .ok_or_else(|| EmulationBypassError::Edit("repair address overflows".into()))?;
+        let (_, run) = mapping.translate_run(disk, position, remaining)?;
         let chunk = (run as usize).min(remaining);
         if chunk == 0 {
             return Err(EmulationBypassError::Edit(
@@ -297,7 +292,7 @@ pub fn repair_xfs_logs(
         })
         .collect::<Vec<_>>();
     for volume in &planned {
-        validate_volume_plan(volume)?;
+        validate_volume_plan(disk, volume)?;
     }
     for volume in &planned {
         if let Err(error) = apply_volume_plan(disk, volume) {
@@ -319,10 +314,13 @@ pub fn repair_xfs_logs(
     Ok(repair_result(case_context, items))
 }
 
-fn validate_volume_plan(volume: &PlannedVolume) -> Result<(), EmulationBypassError> {
+fn validate_volume_plan(
+    disk: &Arc<CowDisk>,
+    volume: &PlannedVolume,
+) -> Result<(), EmulationBypassError> {
     if let Some(plan) = &volume.plan {
         for patch in &plan.patches {
-            validate_patch_mapping(&volume.volume.mapping, patch)?;
+            validate_patch_mapping(disk, &volume.volume.mapping, patch)?;
         }
     }
     Ok(())

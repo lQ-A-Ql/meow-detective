@@ -50,7 +50,7 @@ fn prepare_network_partition(
         return Ok(false);
     };
     let plan = rewrite::plan_file_rewrite(&partition, &path, rewritten.as_bytes())?;
-    rewrite::validate_rewrite_plan(&partition.mapping, &plan)?;
+    rewrite::validate_rewrite_plan(disk, &partition.mapping, &plan)?;
     rewrite::apply_rewrite_plan(disk, &partition.mapping, &plan)?;
     rewrite::verify_patch_bytes(disk, &partition.mapping, &plan)?;
     Ok(true)

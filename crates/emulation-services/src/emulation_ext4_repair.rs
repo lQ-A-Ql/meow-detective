@@ -19,6 +19,7 @@ use transport::dto::{
 
 use crate::emulation_bypass::{BypassCaseContext, EmulationBypassError};
 use crate::emulation_cow_reader::CowDiskReader;
+use crate::lvm_mapping::LvmCowMapping;
 
 const MAX_JOURNAL_BYTES: usize = 256 * 1024 * 1024;
 const WRITE_CHUNK_BYTES: usize = 8 * 1024 * 1024;
@@ -41,12 +42,17 @@ enum VolumeMapping {
         partition_length: u64,
     },
     Lvm {
-        extents: Vec<fs_lvm::LvExtent>,
+        mapping: LvmCowMapping,
     },
 }
 
 impl VolumeMapping {
-    fn translate_run(&self, offset: u64) -> Result<(u64, u64), EmulationBypassError> {
+    fn translate_run(
+        &self,
+        disk: &Arc<CowDisk>,
+        offset: u64,
+        requested: usize,
+    ) -> Result<(u64, u64), EmulationBypassError> {
         match self {
             Self::Direct {
                 partition_offset,
@@ -62,27 +68,7 @@ impl VolumeMapping {
                     .ok_or_else(|| EmulationBypassError::Edit("address overflow".into()))?;
                 Ok((absolute, partition_length - offset))
             }
-            Self::Lvm { extents } => {
-                let index = extents
-                    .partition_point(|extent| extent.logical_start <= offset)
-                    .checked_sub(1)
-                    .ok_or_else(|| EmulationBypassError::Edit("offset below LV map".into()))?;
-                let extent = &extents[index];
-                let end = extent
-                    .logical_start
-                    .checked_add(extent.length)
-                    .ok_or_else(|| EmulationBypassError::Edit("LV extent overflow".into()))?;
-                if offset >= end {
-                    return Err(EmulationBypassError::Edit(
-                        "ext4 journal patch crosses an LV mapping gap".into(),
-                    ));
-                }
-                let absolute = extent
-                    .physical_offset
-                    .checked_add(offset - extent.logical_start)
-                    .ok_or_else(|| EmulationBypassError::Edit("address overflow".into()))?;
-                Ok((absolute, end - offset))
-            }
+            Self::Lvm { mapping } => mapping.translate_run(disk, offset, requested),
         }
     }
 }
@@ -116,7 +102,7 @@ pub fn repair_ext4_journals(
         planned.push(plan_volume(disk, record)?);
     }
     for volume in &planned {
-        validate_plan(&volume.volume.mapping, volume.plan.as_ref())?;
+        validate_plan(disk, &volume.volume.mapping, volume.plan.as_ref())?;
     }
     for volume in &planned {
         apply_plan(disk, &volume.volume.mapping, volume.plan.as_ref())?;
@@ -187,7 +173,7 @@ fn open_volume(
             .open_volume(index)
             .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
         let mapping = VolumeMapping::Lvm {
-            extents: lv.extent_map().to_vec(),
+            mapping: LvmCowMapping::new(&pool, index, Some(disk))?,
         };
         let fs = fs_ext4::Ext4Reader::open(Box::new(lv), 0)
             .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
@@ -214,6 +200,7 @@ fn open_volume(
 }
 
 fn validate_plan(
+    disk: &Arc<CowDisk>,
     mapping: &VolumeMapping,
     plan: Option<&fs_ext4::journal::Ext4JournalRepairPlan>,
 ) -> Result<(), EmulationBypassError> {
@@ -223,7 +210,13 @@ fn validate_plan(
     for patch in &plan.patches {
         let mut offset = 0usize;
         while offset < patch.bytes.len() {
-            let (_, run) = mapping.translate_run(patch.volume_offset + offset as u64)?;
+            let position = patch
+                .volume_offset
+                .checked_add(offset as u64)
+                .ok_or_else(|| {
+                    EmulationBypassError::Edit("journal patch address overflows".into())
+                })?;
+            let (_, run) = mapping.translate_run(disk, position, patch.bytes.len() - offset)?;
             let chunk = usize::try_from(run)
                 .unwrap_or(usize::MAX)
                 .min(patch.bytes.len() - offset);
@@ -249,7 +242,17 @@ fn apply_plan(
     for patch in &plan.patches {
         let mut offset = 0usize;
         while offset < patch.bytes.len() {
-            let (absolute, run) = mapping.translate_run(patch.volume_offset + offset as u64)?;
+            let position = patch
+                .volume_offset
+                .checked_add(offset as u64)
+                .ok_or_else(|| {
+                    EmulationBypassError::Edit("journal patch address overflows".into())
+                })?;
+            let (absolute, run) = mapping.translate_run(
+                disk,
+                position,
+                (patch.bytes.len() - offset).min(WRITE_CHUNK_BYTES),
+            )?;
             let chunk = usize::try_from(run)
                 .unwrap_or(usize::MAX)
                 .min(patch.bytes.len() - offset)

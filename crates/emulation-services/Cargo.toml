@@ -27,6 +27,8 @@ fs-ntfs.workspace = true
 fs-xfs.workspace = true
 
 [dev-dependencies]
+flate2.workspace = true
+sha2.workspace = true
 chrono.workspace = true
 tempfile.workspace = true
 evidence-block.workspace = true

@@ -99,7 +99,7 @@ fn apply_host_in_place(
     }
 
     let partition = open_linux_partition(case_context, partition_index, Some(disk))?;
-    validate_rewrite_plan(&partition.mapping, &plan.patches)?;
+    validate_rewrite_plan(disk, &partition.mapping, &plan.patches)?;
     if let Err(error) = apply_rewrite_plan(disk, &partition.mapping, &plan.patches) {
         disk.invalidate();
         return Err(error);
