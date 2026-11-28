@@ -33,8 +33,8 @@ pub use coverage::{
     TargetCoverage,
 };
 pub use operation::{
-    NativeAlgorithmRef, NativeMappingRef, OperationInput, OperationModelError, OrderingRequirement,
-    ReadOperation, ReadOperationNode, ReadOperationPlan, WorkIdentity,
+    NativeAlgorithmRef, NativeMappingRef, NativeZeroReason, OperationInput, OperationModelError,
+    OrderingRequirement, ReadOperation, ReadOperationNode, ReadOperationPlan, WorkIdentity,
 };
 pub use outcome::{
     ActivityState, CancellationScope, ConflictReason, EvidenceRequirement, MetadataFailure,

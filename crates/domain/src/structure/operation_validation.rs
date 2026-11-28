@@ -6,8 +6,13 @@ use super::operation::{
 };
 use super::{AddressSpace, ByteRange};
 
+mod native;
+
 pub(super) fn validate_operation(operation: &ReadOperation) -> Result<(), OperationModelError> {
     validate_inputs(operation)?;
+    if let Some(mapping) = operation.mapping() {
+        validate_mapping(mapping)?;
+    }
     match operation {
         ReadOperation::ReadBackingRange { backing, range } => {
             backing.validate()?;
@@ -16,18 +21,21 @@ pub(super) fn validate_operation(operation: &ReadOperation) -> Result<(), Operat
         ReadOperation::Window {
             input,
             output_range,
+            ..
         } => {
             validate_range(*output_range)?;
             if input.range.length() != output_range.length() {
                 return Err(OperationModelError::InvalidRange);
             }
         }
-        ReadOperation::MapExtents { mapping, inputs }
-        | ReadOperation::Interleave { mapping, inputs }
-        | ReadOperation::ResolveReference { mapping, inputs } => {
-            validate_mapping(mapping)?;
+        ReadOperation::MapExtents { inputs, .. }
+        | ReadOperation::Interleave { inputs, .. }
+        | ReadOperation::ResolveReference { inputs, .. } => {
             require_inputs(inputs)?;
         }
+        ReadOperation::NativeReplicaComparison { .. }
+        | ReadOperation::NativeRecovery { .. }
+        | ReadOperation::NativeZero { .. } => native::validate_operation(operation)?,
         ReadOperation::SelectReplica { witness_sha256, .. } => validate_digest(witness_sha256)?,
         ReadOperation::RecoverRange { helpers, algorithm } => {
             require_inputs(helpers)?;
@@ -79,39 +87,55 @@ pub(super) fn validate_plan(plan: &ReadOperationPlan) -> Result<(), OperationMod
     let mut nodes = BTreeMap::new();
     for node in &plan.operations {
         require_text(&node.id, "operation_id")?;
+        require_text(&node.view_id, "node_view_id")?;
         validate_range(node.output_range)?;
         node.operation.validate()?;
         if nodes.insert(node.id.as_str(), node).is_some() {
             return Err(OperationModelError::DuplicateOperation);
         }
     }
-    if !nodes.contains_key(plan.root_operation_id.as_str()) {
-        return Err(OperationModelError::MissingDependency);
+    let root = nodes
+        .get(plan.root_operation_id.as_str())
+        .ok_or(OperationModelError::MissingDependency)?;
+    if root.view_id != plan.view_id {
+        return Err(OperationModelError::RootViewMismatch);
     }
     for node in &plan.operations {
+        validate_mapping_view(&node.operation, &node.view_id)?;
         validate_node_dependencies(node, &nodes)?;
         validate_node_output(node)?;
-        validate_mapping_view(&node.operation, &plan.view_id)?;
     }
     validate_dependency_graph(plan)
 }
 
 fn validate_inputs(operation: &ReadOperation) -> Result<(), OperationModelError> {
-    let mut references = BTreeSet::new();
-    let mut helpers = BTreeSet::new();
-    for input in operation.inputs() {
+    let inputs = operation.inputs();
+    if inputs.len() > 16_384 {
+        return Err(OperationModelError::PlanLimit);
+    }
+    for input in &inputs {
         validate_input(input)?;
+    }
+    // Direct and recovery are separate attempts, including identical role/range.
+    let duplicate_scope = match operation {
+        ReadOperation::NativeRecovery {
+            direct: Some(_), ..
+        } => &inputs[1..],
+        _ => &inputs[..],
+    };
+    let mut references = BTreeSet::new();
+    for input in duplicate_scope {
         if !references.insert((&input.operation_id, &input.role, input.range)) {
             return Err(OperationModelError::DuplicateInput);
         }
-        if matches!(operation, ReadOperation::RecoverRange { .. })
-            && !helpers.insert((&input.operation_id, input.range))
-        {
-            return Err(OperationModelError::DuplicateRecoveryHelper);
-        }
-        if references.len() > 16_384 {
-            return Err(OperationModelError::PlanLimit);
-        }
+    }
+    if let ReadOperation::RecoverRange { helpers, .. }
+    | ReadOperation::NativeRecovery { helpers, .. } = operation
+    {
+        native::validate_distinct(helpers, OperationModelError::DuplicateRecoveryHelper)?;
+    }
+    if let ReadOperation::NativeReplicaComparison { copies, .. } = operation {
+        native::validate_distinct(copies, OperationModelError::DuplicateReplica)?;
     }
     Ok(())
 }
@@ -129,6 +153,18 @@ fn validate_node_dependencies(
         {
             return Err(OperationModelError::InvalidRange);
         }
+        if node.view_id != parent.view_id
+            && !matches!(
+                &node.operation,
+                ReadOperation::Window {
+                    mapping: Some(_),
+                    ..
+                } | ReadOperation::MapExtents { .. }
+                    | ReadOperation::ResolveReference { .. }
+            )
+        {
+            return Err(OperationModelError::InputViewMismatch);
+        }
         if matches!(
             &node.operation,
             ReadOperation::VerifyUnit { .. } | ReadOperation::SelectReplica { .. }
@@ -136,6 +172,7 @@ fn validate_node_dependencies(
         {
             return Err(OperationModelError::InvalidOutputSpace);
         }
+        native::validate_input_coordinates(node, parent, input)?;
     }
     Ok(())
 }
@@ -151,23 +188,21 @@ fn validate_node_output(node: &ReadOperationNode) -> Result<(), OperationModelEr
         ReadOperation::Window { output_range, .. } => Some(*output_range),
         ReadOperation::VerifyUnit { input, .. } => Some(input.range),
         ReadOperation::SelectReplica { selected, .. } => Some(selected.range),
+        ReadOperation::NativeZero { range, .. } => Some(*range),
         _ => None,
     };
     if declared.is_some_and(|range| range != node.output_range) {
         return Err(OperationModelError::InvalidRange);
     }
-    Ok(())
+    native::validate_output(node)
 }
 
 fn validate_mapping_view(
     operation: &ReadOperation,
     view_id: &str,
 ) -> Result<(), OperationModelError> {
-    let mapping = match operation {
-        ReadOperation::MapExtents { mapping, .. }
-        | ReadOperation::Interleave { mapping, .. }
-        | ReadOperation::ResolveReference { mapping, .. } => mapping,
-        _ => return Ok(()),
+    let Some(mapping) = operation.mapping() else {
+        return Ok(());
     };
     if mapping.view_id != view_id {
         return Err(OperationModelError::MappingViewMismatch);

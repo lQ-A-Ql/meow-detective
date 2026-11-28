@@ -7,6 +7,7 @@ use super::{AddressSpace, BackingVersionRef, ByteRange, ReadVerification};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeMappingRef {
+    /// Owner of the native mapping; input nodes retain their own view identities.
     pub view_id: String,
     pub adapter_id: String,
     pub adapter_version: String,
@@ -31,6 +32,12 @@ pub struct NativeAlgorithmRef {
     pub version_witness_sha256: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeZeroReason {
+    UnmappedThinBlock,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -46,6 +53,8 @@ pub enum ReadOperation {
     Window {
         input: OperationInput,
         output_range: ByteRange,
+        /// Required when translating an input from another view.
+        mapping: Option<NativeMappingRef>,
     },
     MapExtents {
         mapping: NativeMappingRef,
@@ -62,6 +71,32 @@ pub enum ReadOperation {
     RecoverRange {
         helpers: Vec<OperationInput>,
         algorithm: NativeAlgorithmRef,
+    },
+    /// Attempt every copy in native order, compare all successful reads, and fail
+    /// on disagreement or if none can be read. Inputs use the output coordinates.
+    NativeReplicaComparison {
+        mapping: NativeMappingRef,
+        /// Native order; each input has role `replica`.
+        copies: Vec<OperationInput>,
+        algorithm: NativeAlgorithmRef,
+    },
+    /// Return a successful direct read immediately. Only its failure (or absence)
+    /// activates the native algorithm's helper attempts. A helper may retry direct.
+    NativeRecovery {
+        mapping: NativeMappingRef,
+        /// Role `direct` or native `data`; success bypasses all helpers.
+        direct: Option<OperationInput>,
+        /// Roles `data`, `p`, or `q`; native parameters bind slot and coefficient.
+        helpers: Vec<OperationInput>,
+        algorithm: NativeAlgorithmRef,
+    },
+    /// Emit zero bytes only for a native hole proved by the mapping and evidence.
+    NativeZero {
+        mapping: NativeMappingRef,
+        range: ByteRange,
+        reason: NativeZeroReason,
+        /// Digest of the admitted native metadata's hole evidence for this range.
+        evidence_sha256: String,
     },
     ResolveReference {
         mapping: NativeMappingRef,
@@ -91,7 +126,7 @@ pub enum ReadOperation {
 impl ReadOperation {
     pub fn inputs(&self) -> Vec<&OperationInput> {
         match self {
-            Self::ReadBackingRange { .. } => Vec::new(),
+            Self::ReadBackingRange { .. } | Self::NativeZero { .. } => Vec::new(),
             Self::Window { input, .. } | Self::VerifyUnit { input, .. } => vec![input],
             Self::SelectReplica { selected, .. } => vec![selected],
             Self::MapExtents { inputs, .. }
@@ -99,6 +134,10 @@ impl ReadOperation {
             | Self::ResolveReference { inputs, .. }
             | Self::DecodeContent { inputs, .. }
             | Self::LookupNamespace { inputs, .. } => inputs.iter().collect(),
+            Self::NativeReplicaComparison { copies, .. } => copies.iter().collect(),
+            Self::NativeRecovery {
+                direct, helpers, ..
+            } => direct.iter().chain(helpers.iter()).collect(),
             Self::RecoverRange { helpers, .. } => helpers.iter().collect(),
             Self::ApplyOverlay { ordered_layers, .. } => ordered_layers.iter().collect(),
         }
@@ -107,12 +146,26 @@ impl ReadOperation {
     pub fn validate(&self) -> Result<(), OperationModelError> {
         super::operation_validation::validate_operation(self)
     }
+
+    pub fn mapping(&self) -> Option<&NativeMappingRef> {
+        match self {
+            Self::Window { mapping, .. } => mapping.as_ref(),
+            Self::MapExtents { mapping, .. }
+            | Self::Interleave { mapping, .. }
+            | Self::ResolveReference { mapping, .. }
+            | Self::NativeReplicaComparison { mapping, .. }
+            | Self::NativeRecovery { mapping, .. }
+            | Self::NativeZero { mapping, .. } => Some(mapping),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReadOperationNode {
     pub id: String,
+    pub view_id: String,
     pub output_space: AddressSpace,
     pub output_range: ByteRange,
     pub operation: ReadOperation,
@@ -277,12 +330,20 @@ pub enum OperationModelError {
     DuplicateInput,
     #[error("recovery helper aliases the same operation and range")]
     DuplicateRecoveryHelper,
+    #[error("replica aliases the same operation and range")]
+    DuplicateReplica,
+    #[error("native operation input role does not match its purpose")]
+    InvalidInputRole,
     #[error("operation identifier is duplicated")]
     DuplicateOperation,
     #[error("operation output address space does not match its input semantics")]
     InvalidOutputSpace,
-    #[error("native mapping belongs to a different view from the operation plan")]
+    #[error("native mapping belongs to a different view from its operation node")]
     MappingViewMismatch,
+    #[error("root operation belongs to a different view from the operation plan")]
+    RootViewMismatch,
+    #[error("operation input crosses views without an explicit mapping translation")]
+    InputViewMismatch,
     #[error("operation dependency is absent from the plan")]
     MissingDependency,
     #[error("operation dependency graph contains a cycle")]
