@@ -210,9 +210,12 @@ impl SourcePublicationLease {
     }
 }
 
-struct PublicationHook {
-    lease: SourcePublicationLease,
-    rollback: fn(&SourcePublicationLease) -> bool,
+enum PublicationHook {
+    Publication {
+        lease: SourcePublicationLease,
+        rollback: fn(&SourcePublicationLease) -> bool,
+    },
+    ReadScope(super::read_scope::SourceReadScope),
 }
 
 /// SQLite keeps one commit hook per connection. rusqlite 0.41 requires
@@ -228,8 +231,9 @@ unsafe extern "C" fn commit_hook_callback(data: *mut std::ffi::c_void) -> std::f
     let hook = unsafe { &*data.cast::<PublicationHook>() };
     // An unwind must never cross the SQLite C frame; rolling back is the safe
     // fallback if the predicate panics.
-    let rollback = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        (hook.rollback)(&hook.lease)
+    let rollback = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match hook {
+        PublicationHook::Publication { lease, rollback } => rollback(lease),
+        PublicationHook::ReadScope(scope) => scope.validate_epoch().is_err(),
     }))
     .unwrap_or(true);
     rollback as std::ffi::c_int
@@ -246,7 +250,18 @@ impl<'a> SourcePublicationFence<'a> {
         lease: SourcePublicationLease,
         rollback: fn(&SourcePublicationLease) -> bool,
     ) -> Self {
-        let hook = Box::into_raw(Box::new(PublicationHook { lease, rollback }));
+        Self::install_hook(connection, PublicationHook::Publication { lease, rollback })
+    }
+
+    pub(crate) fn install_read_scope(
+        connection: &'a rusqlite::Connection,
+        scope: super::read_scope::SourceReadScope,
+    ) -> Self {
+        Self::install_hook(connection, PublicationHook::ReadScope(scope))
+    }
+
+    fn install_hook(connection: &'a rusqlite::Connection, validation: PublicationHook) -> Self {
+        let hook = Box::into_raw(Box::new(validation));
         // SAFETY: the SQLite handle is live for `'a`; the registration points at
         // `hook`, which this guard clears in Drop before freeing the allocation.
         unsafe {

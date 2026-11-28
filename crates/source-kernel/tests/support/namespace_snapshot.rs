@@ -1,0 +1,223 @@
+use std::{collections::BTreeSet, path::PathBuf};
+
+use chrono::Utc;
+use domain::{
+    structure::{
+        AcquisitionId, NamespaceOrdering, NamespaceQuery, SourceRevisionContent, SourceRevisionRef,
+    },
+    CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType,
+    FileEntry, FileEntryId,
+};
+use persistence_source::{fjall, repositories::file_repo::FileRepo};
+use persistence_sqlite::repositories::{
+    case_repo::CaseRepo,
+    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    source_revision_repo::SourceRevisionRepo,
+};
+use sha2::{Digest, Sha256};
+use source_kernel::source_runtime::namespace_snapshot::{
+    FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
+};
+
+pub struct Fixture {
+    pub root: tempfile::TempDir,
+    pub case: rusqlite::Connection,
+    pub source: SourceRevisionRef,
+}
+
+impl Fixture {
+    pub fn new(count: usize) -> Self {
+        Self::with_entries((0..count).map(|index| entry(index, None, false)).collect())
+    }
+
+    pub fn with_entries(mut entries: Vec<FileEntry>) -> Self {
+        let parent =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-namespace-snapshot");
+        std::fs::create_dir_all(&parent).unwrap();
+        let root = tempfile::tempdir_in(parent).unwrap();
+        std::fs::create_dir_all(root.path().join("artifacts/objects")).unwrap();
+        let case = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
+        persistence_sqlite::runner::run_all(&case).unwrap();
+        let case_id = CaseId(uuid::Uuid::new_v4().to_string());
+        CaseRepo::new(&case)
+            .create(&CaseMeta {
+                id: case_id.clone(),
+                name: "Namespace catalog".into(),
+                number: None,
+                examiner: None,
+                notes: None,
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+            })
+            .unwrap();
+        let source_id = DataSourceId(uuid::Uuid::new_v4().to_string());
+        let input = root.path().join("evidence-directory");
+        std::fs::create_dir_all(&input).unwrap();
+        let source = DataSource {
+            id: source_id.clone(),
+            name: "Catalog input".into(),
+            kind: DataSourceKind::LogicalDirectory,
+            source_path: input,
+            imported_at: Utc::now(),
+            provenance: DataSourceProvenance::unknown(),
+        };
+        let mut storage = DataSourceStorage::source_db(&source_id.0, None, None);
+        storage.import_state = "ready".into();
+        DataSourceRepo::new(&case)
+            .insert_with_storage(&case_id, &source, &storage)
+            .unwrap();
+        let control = source_kernel::source_db::open_source_db(root.path(), &source_id).unwrap();
+        DataSourceRepo::new(&control)
+            .upsert_source_local_metadata(&case_id, &source)
+            .unwrap();
+        for entry in &mut entries {
+            entry.data_source_id = source_id.clone();
+        }
+        for batch in entries.chunks(512) {
+            FileRepo::new(&control)
+                .insert_batch_unchecked(batch)
+                .unwrap();
+        }
+        let projection = seal(&control, &source_id.0, "catalog-import");
+        let reference = SourceRevisionRepo::new(&case)
+            .bind(
+                &case_id.0,
+                &source_id.0,
+                &SourceRevisionContent::observed(
+                    AcquisitionId::new(format!("capture:{}", source_id.0)).unwrap(),
+                    entries.iter().filter_map(|entry| entry.size).sum(),
+                    Some(projection),
+                ),
+                true,
+            )
+            .unwrap();
+        drop(control);
+        Self {
+            root,
+            case,
+            source: reference,
+        }
+    }
+
+    pub fn control(&self) -> rusqlite::Connection {
+        source_kernel::source_db::open_registered_source_db(
+            &self.case,
+            self.root.path(),
+            &DataSourceId(self.source.source_id.clone()),
+        )
+        .unwrap()
+    }
+
+    pub fn replace_revision(&self) -> SourceRevisionRef {
+        let control = self.control();
+        let mut replacement = entry(0, None, false);
+        replacement.data_source_id = DataSourceId(self.source.source_id.clone());
+        replacement.size = Some(128);
+        FileRepo::new(&control)
+            .insert_batch_unchecked(&[replacement])
+            .unwrap();
+        let digest = seal(&control, &self.source.source_id, "revision-replacement");
+        let (_, mut content) = SourceRevisionRepo::new(&self.case)
+            .current(&self.source.case_id, &self.source.source_id)
+            .unwrap();
+        content.metadata_identity = Some(digest);
+        content.logical_size += 64;
+        SourceRevisionRepo::new(&self.case)
+            .bind(&self.source.case_id, &self.source.source_id, &content, true)
+            .unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        drop(persistence_source::runtime::close_case_source_stores(self.root.path()).unwrap());
+    }
+}
+
+pub fn seal(control: &rusqlite::Connection, source: &str, attempt: &str) -> String {
+    let store = persistence_source::detail::open_store_for_write(control)
+        .unwrap()
+        .unwrap();
+    let catalog = fjall::CatalogRecordStore::from_source_store((*store).clone());
+    let snapshot = catalog.read_snapshot();
+    let mut hash = Sha256::new();
+    let mut cursor = None;
+    loop {
+        let page = catalog
+            .list_all(
+                &snapshot,
+                source,
+                cursor.as_deref(),
+                fjall::ScanDirection::Forward,
+                512,
+            )
+            .unwrap();
+        for record in page.records {
+            hash.update(serde_json::to_vec(&record).unwrap());
+        }
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    let digest = hex::encode(hash.finalize());
+    fjall::replace_source_generation(&store, source, attempt, &digest).unwrap();
+    let key = fjall::encode_key("projection", &[fjall::KeyPart::Text(source.into())]).unwrap();
+    store
+        .write_envelope(
+            fjall::KeyspaceName::Meta,
+            key,
+            &fjall::VersionedEnvelope::new(
+                "source_projection_complete",
+                1,
+                format!("projection:{source}"),
+                source,
+                1,
+                digest.as_bytes().to_vec(),
+            ),
+            fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
+    digest
+}
+
+pub fn entry(index: usize, parent: Option<&str>, directory: bool) -> FileEntry {
+    FileEntry {
+        id: FileEntryId(format!("entry-{index:06}")),
+        parent_id: parent.map(|id| FileEntryId(id.into())),
+        data_source_id: DataSourceId("fixture-source".into()),
+        path: format!("tree/item-{index:06}.dat"),
+        name: format!("item-{index:06}.dat"),
+        entry_type: if directory {
+            EntryType::Directory
+        } else {
+            EntryType::File
+        },
+        size: (!directory).then_some(64),
+        ext: (!directory).then(|| "dat".into()),
+        deleted: false,
+        hidden: false,
+        system: false,
+        encrypted: false,
+        read_only: true,
+        archive: false,
+        unix_mode: Some(0o644),
+        created_at: None,
+        modified_at: None,
+        accessed_at: None,
+        changed_at: None,
+        hash_sha256: None,
+    }
+}
+
+pub fn query(page_size: u32) -> NamespaceQuery {
+    NamespaceQuery {
+        filters: BTreeSet::new(),
+        fields: BTreeSet::from([FILE_NAMESPACE_PROJECTION.into()]),
+        ordering: NamespaceOrdering::Native {
+            ordering_id: FILE_NAMESPACE_ORDERING_ID.into(),
+        },
+        page_size,
+        cursor: None,
+    }
+}

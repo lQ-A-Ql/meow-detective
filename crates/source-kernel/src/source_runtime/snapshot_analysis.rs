@@ -112,6 +112,13 @@ impl std::fmt::Debug for SnapshotAnalysisProof {
 }
 
 impl SnapshotAnalysisProof {
+    pub fn fence_connection<'a>(
+        &self,
+        connection: &'a rusqlite::Connection,
+    ) -> super::lease::SourcePublicationFence<'a> {
+        super::lease::SourcePublicationFence::install_read_scope(connection, self.scope.clone())
+    }
+
     pub fn receipt(&self) -> &SnapshotAnalysisReceipt {
         &self.receipt
     }
