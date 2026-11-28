@@ -1,0 +1,26 @@
+{
+  "pv_bytes": 33554432,
+  "pe_start_bytes": 1048576,
+  "extent_bytes": 1048576,
+  "member_bytes": 16777216,
+  "member_segment_boundary_bytes": 8388608,
+  "md_metadata": "1.2",
+  "md_level": 0,
+  "md_chunk_bytes": 4096,
+  "member_data_offset_bytes": 1048576,
+  "md_bytes": 31457280,
+  "md_segment_boundary_bytes": 14680064,
+  "md_member_segment_boundary_bytes": [
+    14680064,
+    14684160
+  ],
+  "evidence_bytes": 21233664,
+  "md_boundary_range": {
+    "start": 14671871,
+    "length": 16386
+  },
+  "member_boundary_range": {
+    "start": 8380415,
+    "length": 16386
+  }
+}

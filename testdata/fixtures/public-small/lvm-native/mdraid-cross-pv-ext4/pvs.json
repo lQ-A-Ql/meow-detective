@@ -1,0 +1,13 @@
+  {
+      "report": [
+          {
+              "pv": [
+                  {"pv_name":"/dev/loop0", "pv_uuid":"kp1SRJ-xoor-6xQx-PQEf-nzg3-1rHF-MmrR0a", "pv_mda_count":"1", "dev_size":"33554432", "pv_size":"32505856", "pe_start":"1048576", "pv_pe_count":"31"},
+                  {"pv_name":"/dev/loop1", "pv_uuid":"I0rlU2-6D4A-T1Iw-VO50-xBCm-9IWn-FEc0t1", "pv_mda_count":"0", "dev_size":"33554432", "pv_size":"32505856", "pe_start":"1048576", "pv_pe_count":"31"}
+              ]
+          }
+      ]
+      ,
+      "log": [
+      ]
+  }

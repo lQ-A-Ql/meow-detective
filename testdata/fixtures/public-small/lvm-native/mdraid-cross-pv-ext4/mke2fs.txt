@@ -1,0 +1,12 @@
+mke2fs 1.47.4 (6-Mar-2025)
+Creating filesystem with 30720 1k blocks and 7680 inodes
+Filesystem UUID: 6002e2b6-34f9-451b-8d5c-f6a604ac417e
+Superblock backups stored on blocks: 
+	8193, 24577
+
+Allocating group tables: 0/4   done                            
+Writing inode tables: 0/4   done                            
+Creating journal (1024 blocks): done
+Copying files into the device: done
+Writing superblocks and filesystem accounting information: 0/4   done
+

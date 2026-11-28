@@ -1,0 +1,183 @@
++ trap on_exit EXIT
++ date -u --iso-8601=seconds
++ uname -a
++ lvm version
++ mdadm --version
++ mke2fs -V
++ debugfs -V
++ losetup --version
++ dmsetup version
++ modprobe dm_mod
++ modprobe raid0
++ for index in 0 1
++ truncate -s 32M /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-0.raw
++ loops+=("$(losetup --find --show "$workspace/pv-$index.raw")")
+++ losetup --find --show /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-0.raw
++ for index in 0 1
++ truncate -s 32M /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-1.raw
++ loops+=("$(losetup --find --show "$workspace/pv-$index.raw")")
+++ losetup --find --show /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-1.raw
++ devices=/dev/loop0,/dev/loop1
++ printf 'VG=%s\nMD=%s\nPV0=%s\nPV1=%s\n' forensic-cross-pv-384 /dev/md/forensic-cross-pv-384 /dev/loop0 /dev/loop1
++ pvcreate --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 --metadatacopies 1 -y /dev/loop0
+File descriptor 3 (pipe:[35377]) leaked on pvcreate invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on pvcreate invocation. Parent PID 384: /bin/bash
+  Physical volume "/dev/loop0" successfully created.
++ pvcreate --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 --metadatacopies 0 -y /dev/loop1
+File descriptor 3 (pipe:[35377]) leaked on pvcreate invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on pvcreate invocation. Parent PID 384: /bin/bash
+  Physical volume "/dev/loop1" successfully created.
++ vgcreate --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 -s 1M forensic-cross-pv-384 /dev/loop0 /dev/loop1
+File descriptor 3 (pipe:[35377]) leaked on vgcreate invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on vgcreate invocation. Parent PID 384: /bin/bash
+  WARNING: This metadata update is NOT backed up.
+  Volume group "forensic-cross-pv-384" successfully created
++ vg_owned=true
++ lvcreate --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 --type linear -l 8 -n member0 forensic-cross-pv-384 /dev/loop0:0-7
+File descriptor 3 (pipe:[35377]) leaked on lvcreate invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on lvcreate invocation. Parent PID 384: /bin/bash
+  Logical volume "member0" created.
+  WARNING: This metadata update is NOT backed up.
++ lvextend --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 --type linear -l +8 forensic-cross-pv-384/member0 /dev/loop1:0-7
+File descriptor 3 (pipe:[35377]) leaked on lvextend invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on lvextend invocation. Parent PID 384: /bin/bash
+  Size of logical volume forensic-cross-pv-384/member0 changed from 8.00 MiB (8 extents) to 16.00 MiB (16 extents).
+  Logical volume forensic-cross-pv-384/member0 successfully resized.
+  WARNING: This metadata update is NOT backed up.
++ lvcreate --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 --type linear -l 8 -n member1 forensic-cross-pv-384 /dev/loop1:8-15
+File descriptor 3 (pipe:[35377]) leaked on lvcreate invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on lvcreate invocation. Parent PID 384: /bin/bash
+  Logical volume "member1" created.
+  WARNING: This metadata update is NOT backed up.
++ lvextend --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 --type linear -l +8 forensic-cross-pv-384/member1 /dev/loop0:8-15
+File descriptor 3 (pipe:[35377]) leaked on lvextend invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on lvextend invocation. Parent PID 384: /bin/bash
+  Size of logical volume forensic-cross-pv-384/member1 changed from 8.00 MiB (8 extents) to 16.00 MiB (16 extents).
+  Logical volume forensic-cross-pv-384/member1 successfully resized.
+  WARNING: This metadata update is NOT backed up.
++ pvs --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 --units b --nosuffix --reportformat json -o pv_name,pv_uuid,pv_mda_count,dev_size,pv_size,pe_start,pv_pe_count /dev/loop0 /dev/loop1
+File descriptor 3 (pipe:[35377]) leaked on pvs invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on pvs invocation. Parent PID 384: /bin/bash
++ vgs --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 --units b --nosuffix --reportformat json -o vg_name,vg_uuid,vg_seqno,vg_extent_size,pv_count,lv_count forensic-cross-pv-384
+File descriptor 3 (pipe:[35377]) leaked on vgs invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on vgs invocation. Parent PID 384: /bin/bash
++ lvs --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 --segments --units b --nosuffix --reportformat json -o lv_name,lv_uuid,lv_size,segtype,seg_start,seg_size,seg_start_pe,seg_size_pe,devices forensic-cross-pv-384
+File descriptor 3 (pipe:[35377]) leaked on lvs invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on lvs invocation. Parent PID 384: /bin/bash
++ jq -e --arg first /dev/loop0 --arg second /dev/loop1 $'\n    [.report[0].seg[] | {\n        lv_name, segtype, start: (.seg_start_pe | tonumber),\n        size: (.seg_size_pe | tonumber), bytes: (.lv_size | tonumber), devices\n    }] | sort_by(.lv_name, .start) == [\n        {lv_name:"member0", segtype:"linear", start:0, size:8, bytes:16777216, devices:($first + "(0)")},\n        {lv_name:"member0", segtype:"linear", start:8, size:8, bytes:16777216, devices:($second + "(0)")},\n        {lv_name:"member1", segtype:"linear", start:0, size:8, bytes:16777216, devices:($second + "(8)")},\n        {lv_name:"member1", segtype:"linear", start:8, size:8, bytes:16777216, devices:($first + "(8)")}\n    ]' /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/publish/lvs.json
+true
++ vgcfgbackup --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 -f /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/publish/vg-metadata.txt forensic-cross-pv-384
+File descriptor 3 (pipe:[35377]) leaked on vgcfgbackup invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on vgcfgbackup invocation. Parent PID 384: /bin/bash
+  Volume group "forensic-cross-pv-384" successfully backed up.
++ for index in 0 1
++ dmsetup table /dev/forensic-cross-pv-384/member0
++ for index in 0 1
++ dmsetup table /dev/forensic-cross-pv-384/member1
++ printf 'DEVICE /dev/%s/member0 /dev/%s/member1\nAUTO -all\n' forensic-cross-pv-384 forensic-cross-pv-384
++ mdadm --create /dev/md/forensic-cross-pv-384 --config=/mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/mdadm.conf --run --assume-clean --force --metadata=1.2 --level=0 --raid-devices=2 --chunk=4 --data-offset=1M --homehost=forensic-fixture --name=cross-pv-ext4 /dev/forensic-cross-pv-384/member0 /dev/forensic-cross-pv-384/member1
+mdadm: array /dev/md/forensic-cross-pv-384 started.
++ md_owned=true
++++ readlink -f /dev/md/forensic-cross-pv-384
+++ basename /dev/md127
++ array_name=md127
++ sys=/sys/class/block/md127/md
+++ blockdev --getsize64 /dev/md/forensic-cross-pv-384
++ md_size=31457280
++ [[ 31457280 == 31457280 ]]
++ for index in 0 1
+++ lsblk --nodeps --noheadings --output KNAME /dev/forensic-cross-pv-384/member0
++ member=dm-0
+++ cat /sys/class/block/md127/md/dev-dm-0/offset
++ [[ 2048 == 2048 ]]
+++ blockdev --getsize64 /dev/forensic-cross-pv-384/member0
++ [[ 16777216 == 16777216 ]]
++ for index in 0 1
+++ lsblk --nodeps --noheadings --output KNAME /dev/forensic-cross-pv-384/member1
++ member=dm-1
+++ cat /sys/class/block/md127/md/dev-dm-1/offset
++ [[ 2048 == 2048 ]]
+++ blockdev --getsize64 /dev/forensic-cross-pv-384/member1
++ [[ 16777216 == 16777216 ]]
++ LC_ALL=C
++ seq -f cross-pv-evidence-%08g 0 786431
+++ stat -c %s /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/files/evidence.bin
++ [[ 21233664 == 21233664 ]]
++ mke2fs -F -t ext4 -b 1024 -m 0 -L CROSS_PV_MD -E lazy_itable_init=0,lazy_journal_init=0 -d /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/files /dev/md/forensic-cross-pv-384
++ blockdev --flushbufs /dev/md/forensic-cross-pv-384
++ e2fsck -fn /dev/md/forensic-cross-pv-384
++ dumpe2fs -h /dev/md/forensic-cross-pv-384
++ debugfs -R 'stat /evidence.bin' /dev/md/forensic-cross-pv-384
++ debugfs -R 'cat /evidence.bin' /dev/md/forensic-cross-pv-384
++ cmp /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/files/evidence.bin /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/evidence-readback.bin
++ dd if=/dev/md/forensic-cross-pv-384 of=/mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/md-readback.raw bs=1M status=none conv=fsync
+++ stat -c %s /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/md-readback.raw
++ [[ 31457280 == 31457280 ]]
++ boundary=14680064
++ boundary_start=14671871
++ boundary_length=16386
++ dd if=/dev/md/forensic-cross-pv-384 of=/mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/publish/md-boundary.bin bs=64K iflag=skip_bytes,count_bytes skip=14671871 count=16386 status=none
++ for index in 0 1
++ dd if=/dev/forensic-cross-pv-384/member0 of=/mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/publish/member-0.boundary.bin bs=64K iflag=skip_bytes,count_bytes skip=8380415 count=16386 status=none
++ mdadm --examine /dev/forensic-cross-pv-384/member0
++ for index in 0 1
++ dd if=/dev/forensic-cross-pv-384/member1 of=/mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/publish/member-1.boundary.bin bs=64K iflag=skip_bytes,count_bytes skip=8380415 count=16386 status=none
++ mdadm --examine /dev/forensic-cross-pv-384/member1
++ mdadm --detail /dev/md/forensic-cross-pv-384
++ mdadm --detail --export /dev/md/forensic-cross-pv-384
++ cd /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384
++ sha256sum md-readback.raw
++ sha256sum evidence-readback.bin
++ cd /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/files
++ sha256sum evidence.bin
++ jq -n --argjson md_bytes 31457280 --argjson start 14671871 --argjson length 16386 $'{\n        pv_bytes:33554432, pe_start_bytes:1048576, extent_bytes:1048576,\n        member_bytes:16777216, member_segment_boundary_bytes:8388608,\n        md_metadata:"1.2", md_level:0, md_chunk_bytes:4096,\n        member_data_offset_bytes:1048576, md_bytes:$md_bytes,\n        md_segment_boundary_bytes:14680064, evidence_bytes:21233664,\n        md_boundary_range:{start:$start, length:$length},\n        member_boundary_range:{start:8380415, length:$length}\n    }'
++ mdadm --stop /dev/md/forensic-cross-pv-384
+mdadm: stopped /dev/md/forensic-cross-pv-384
++ md_owned=false
++ vgchange --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 -an forensic-cross-pv-384
+File descriptor 3 (pipe:[35377]) leaked on vgchange invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on vgchange invocation. Parent PID 384: /bin/bash
+  0 logical volume(s) in volume group "forensic-cross-pv-384" now active
++ for index in 0 1
++ gzip -n -9 -c /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-0.raw
++ for index in 0 1
++ gzip -n -9 -c /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-1.raw
++ gzip -n -9 -c /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/md-readback.raw
++ cd /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384
++ sha256sum pv-0.raw pv-1.raw
++ cd /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/publish
++ sha256sum md-boundary.bin member-0.boundary.bin member-1.boundary.bin
++ sha256sum pv-0.raw.gz pv-1.raw.gz md-readback.raw.gz
++ cleanup
++ [[ false == true ]]
++ [[ true == true ]]
++ vgchange --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 -an forensic-cross-pv-384
+File descriptor 3 (pipe:[35377]) leaked on vgchange invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on vgchange invocation. Parent PID 384: /bin/bash
+  0 logical volume(s) in volume group "forensic-cross-pv-384" now active
++ vgremove --config 'backup { backup=0 archive=0 } devices { use_devicesfile=0 } activation { udev_sync=0 udev_rules=0 }' --devices /dev/loop0,/dev/loop1 -ff -y forensic-cross-pv-384
+File descriptor 3 (pipe:[35377]) leaked on vgremove invocation. Parent PID 384: /bin/bash
+File descriptor 4 (pipe:[35378]) leaked on vgremove invocation. Parent PID 384: /bin/bash
+  Logical volume "member0" successfully removed.
+  Logical volume "member1" successfully removed.
+  Volume group "forensic-cross-pv-384" successfully removed
+  WARNING: This metadata update is NOT backed up.
++ vg_owned=false
++ for index in "${!loops[@]}"
++ device=/dev/loop0
+++ losetup --noheadings --output BACK-FILE /dev/loop0
++ backing=/mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-0.raw
+++ realpath -e /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-0.raw
++ [[ /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-0.raw != /mnt/d/process/forensic/\.codex\-tmp/g05\-lvm\-md\-cross\-pv\-20261128T162357Z\-384/pv\-0\.raw ]]
++ losetup -d /dev/loop0
++ for index in "${!loops[@]}"
++ device=/dev/loop1
+++ losetup --noheadings --output BACK-FILE /dev/loop1
++ backing=/mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-1.raw
+++ realpath -e /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-1.raw
++ [[ /mnt/d/process/forensic/.codex-tmp/g05-lvm-md-cross-pv-20261128T162357Z-384/pv-1.raw != /mnt/d/process/forensic/\.codex\-tmp/g05\-lvm\-md\-cross\-pv\-20261128T162357Z\-384/pv\-1\.raw ]]
++ losetup -d /dev/loop1
++ loops=()
++ trap - EXIT
++ set +x
+Native creation, full MD readback, file comparison and resource cleanup passed

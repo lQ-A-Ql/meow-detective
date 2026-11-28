@@ -1,0 +1,27 @@
+/dev/forensic-cross-pv-384/member0:
+          Magic : a92b4efc
+        Version : 1.2
+    Feature Map : 0x1000
+     Array UUID : b5442e9e:d6c9d90c:08dfc930:58bc1149
+           Name : forensic-fixture:cross-pv-ext4
+  Creation Time : Sun Nov 29 00:23:58 2026
+     Raid Level : raid0
+   Raid Devices : 2
+
+ Avail Dev Size : 30720 sectors (15.00 MiB 15.73 MB)
+    Data Offset : 2048 sectors
+   Super Offset : 8 sectors
+   Unused Space : before=1968 sectors, after=0 sectors
+          State : clean
+    Device UUID : 88a6192e:9d529509:b98aa366:afe853b0
+
+    Update Time : Sun Nov 29 00:23:58 2026
+  Bad Block Log : 512 entries available at offset 8 sectors
+       Checksum : f191ed5e - correct
+         Events : 0
+
+         Layout : original
+     Chunk Size : 4K
+
+   Device Role : Active device 0
+   Array State : AA ('A' == active, '.' == missing, 'R' == replacing)

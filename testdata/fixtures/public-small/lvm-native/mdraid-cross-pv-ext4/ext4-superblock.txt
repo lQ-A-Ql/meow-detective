@@ -1,0 +1,59 @@
+dumpe2fs 1.47.4 (6-Mar-2025)
+Filesystem volume name:   CROSS_PV_MD
+Last mounted on:          <not available>
+Filesystem UUID:          6002e2b6-34f9-451b-8d5c-f6a604ac417e
+Filesystem magic number:  0xEF53
+Filesystem revision #:    1 (dynamic)
+Filesystem features:      has_journal ext_attr resize_inode dir_index orphan_file filetype extent 64bit flex_bg metadata_csum_seed sparse_super large_file huge_file dir_nlink extra_isize metadata_csum
+Filesystem flags:         signed_directory_hash 
+Default mount options:    user_xattr acl
+Filesystem state:         clean
+Errors behavior:          Continue
+Filesystem OS type:       Linux
+Inode count:              7680
+Block count:              30720
+Reserved block count:     0
+Overhead clusters:        3676
+Free blocks:              6262
+Free inodes:              7667
+First block:              1
+Block size:               1024
+Fragment size:            1024
+Group descriptor size:    64
+Reserved GDT blocks:      239
+Blocks per group:         8192
+Fragments per group:      8192
+Inodes per group:         1920
+Inode blocks per group:   480
+RAID stride:              4
+Flex block group size:    16
+Filesystem created:       Sun Nov 29 00:23:59 2026
+Last mount time:          n/a
+Last write time:          Sun Nov 29 00:24:02 2026
+Mount count:              0
+Maximum mount count:      -1
+Last checked:             Sun Nov 29 00:23:59 2026
+Check interval:           0 (<none>)
+Lifetime writes:          21 MB
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+First inode:              11
+Inode size:               256
+Required extra isize:     32
+Desired extra isize:      32
+Journal inode:            8
+Default directory hash:   half_md4
+Directory Hash Seed:      6dd0288d-695f-4f4f-b2db-cd11f2df52b1
+Journal backup:           inode blocks
+Checksum type:            crc32c
+Checksum:                 0x3b5aa109
+Checksum seed:            0x8ab684e3
+Orphan file inode:        12
+Journal features:         (none)
+Total journal size:       1024k
+Total journal blocks:     1024
+Max transaction length:   1024
+Fast commit length:       0
+Journal sequence:         0x00000001
+Journal start:            0
+

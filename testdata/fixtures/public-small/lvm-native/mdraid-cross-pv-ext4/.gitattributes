@@ -1,0 +1,5 @@
+*.bin binary
+*.gz binary
+# Preserve native tool output byte for byte, including terminal control bytes.
+*.txt -text -whitespace
+*.log -text -whitespace

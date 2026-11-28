@@ -1,0 +1,15 @@
+  {
+      "report": [
+          {
+              "seg": [
+                  {"lv_name":"member0", "lv_uuid":"XAuNp3-37fR-V73p-sSQk-PpxK-pKaA-478CpY", "lv_size":"16777216", "segtype":"linear", "seg_start":"0", "seg_size":"8388608", "seg_start_pe":"0", "seg_size_pe":"8", "devices":"/dev/loop0(0)"},
+                  {"lv_name":"member0", "lv_uuid":"XAuNp3-37fR-V73p-sSQk-PpxK-pKaA-478CpY", "lv_size":"16777216", "segtype":"linear", "seg_start":"8388608", "seg_size":"8388608", "seg_start_pe":"8", "seg_size_pe":"8", "devices":"/dev/loop1(0)"},
+                  {"lv_name":"member1", "lv_uuid":"LCQq3n-lQy6-2aOg-m7nQ-crxX-wxVn-eFJcOU", "lv_size":"16777216", "segtype":"linear", "seg_start":"0", "seg_size":"8388608", "seg_start_pe":"0", "seg_size_pe":"8", "devices":"/dev/loop1(8)"},
+                  {"lv_name":"member1", "lv_uuid":"LCQq3n-lQy6-2aOg-m7nQ-crxX-wxVn-eFJcOU", "lv_size":"16777216", "segtype":"linear", "seg_start":"8388608", "seg_size":"8388608", "seg_start_pe":"8", "seg_size_pe":"8", "devices":"/dev/loop0(8)"}
+              ]
+          }
+      ]
+      ,
+      "log": [
+      ]
+  }

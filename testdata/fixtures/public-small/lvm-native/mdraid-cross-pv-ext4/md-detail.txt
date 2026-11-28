@@ -1,0 +1,28 @@
+/dev/md/forensic-cross-pv-384:
+           Version : 1.2
+     Creation Time : Sun Nov 29 00:23:58 2026
+        Raid Level : raid0
+        Array Size : 30720 (30.00 MiB 31.46 MB)
+      Raid Devices : 2
+     Total Devices : 2
+       Persistence : Superblock is persistent
+
+       Update Time : Sun Nov 29 00:23:58 2026
+             State : clean 
+    Active Devices : 2
+   Working Devices : 2
+    Failed Devices : 0
+     Spare Devices : 0
+
+            Layout : original
+        Chunk Size : 4K
+
+Consistency Policy : none
+
+              Name : forensic-fixture:cross-pv-ext4
+              UUID : b5442e9e:d6c9d90c:08dfc930:58bc1149
+            Events : 0
+
+    Number   Major   Minor   RaidDevice State
+       0     254        0        0      active sync   /dev/dm-0
+       1     254        1        1      active sync   /dev/dm-1
