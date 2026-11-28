@@ -624,9 +624,9 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     assert!(!source_db::source_dir(&case.case_root, &replacement.id).exists());
     assert_eq!(receipt.bytes_verified, 4096);
     assert_eq!(receipt.source_revision, logical_revision);
-    assert!(receipt.dependency_revisions.iter().any(|parent| {
-        version.parent_source_revisions.contains(parent)
-    }));
+    for parent in &version.parent_source_revisions {
+        assert!(receipt.dependency_revisions.contains(parent));
+    }
     assert_eq!(
         DataSourceRepo::new(&connection)
             .find_by_case(&case.meta.id)
