@@ -282,11 +282,12 @@ pub fn open_host_evidence_reader(
             .map_err(|error| {
                 crate::file_service::FileServiceError::Io(std::io::Error::other(error))
             }),
-        "md_raid" => crate::mdraid::open_persisted_mdraid_reader(source_path)
-            .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
-            .map_err(|error| {
-                crate::file_service::FileServiceError::Io(std::io::Error::other(error))
-            }),
+        "md_raid" => crate::mdraid::open_persisted_mdraid_reader(
+            source_path,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
+        .map_err(|error| crate::file_service::FileServiceError::Io(error.into_io())),
         "lvm_logical_volume" => {
             let plan = crate::lvm::read_lvm_descriptor(source_path).map_err(|error| {
                 crate::file_service::FileServiceError::Io(std::io::Error::other(error))

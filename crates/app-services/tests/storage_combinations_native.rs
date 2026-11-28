@@ -10,6 +10,9 @@ use persistence_sqlite::repositories::{
 use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, path::PathBuf, sync::atomic::AtomicBool};
 
+#[path = "support/registered_block_verification.rs"]
+mod registered_block_verification;
+
 fn exercise(name: &str, filesystem: &str) {
     let fixtures =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/fixtures/public-small");
@@ -41,7 +44,8 @@ fn exercise(name: &str, filesystem: &str) {
     let arrays = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
     assert_eq!(arrays.len(), 1);
     let array = &arrays[0];
-    let mut logical = cluster_service::open_mdraid_reader(array).unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut logical = cluster_service::open_mdraid_reader(array, &cancel).unwrap();
     let mut digest = Sha256::new();
     let mut bytes = vec![0; 1024 * 1024];
     loop {
@@ -162,27 +166,33 @@ fn exercise(name: &str, filesystem: &str) {
     assert_eq!(actual, expected);
     let range = file_service::read_file_bytes_for_case(&mut context, &file.id, 65530, 27).unwrap();
     assert_eq!(range, expected[65530..65557]);
-    let request = app_services::structure_analysis::StructureAnalysisRequest {
-        case_id: case.meta.id.clone(),
-        source_ids: vec![source.id.0.clone()],
-        intent: domain::structure::ReadIntent::MetadataInspection,
-        priority: domain::structure::ReadPriority::Interactive,
-        consumers: vec!["native-combination".into()],
-        attempt: None,
-        required_features: Default::default(),
-    };
-    let run = app_services::structure_analysis::run_structure_analysis(
+    let reference = SourceRevisionRepo::new(&connection)
+        .current(&case.meta.id.0, &source.id.0)
+        .unwrap()
+        .0;
+    let (receipt, stats) = registered_block_verification::verify_range(
         &connection,
         &case.case_root,
-        &request,
-        &AtomicBool::new(false),
+        &reference,
+        domain::structure::ByteRange::new(partition.offset, partition.length.min(4096)).unwrap(),
+        false,
+        domain::structure::StructureAttemptRef {
+            attempt_id: format!("combination-{name}"),
+            owner: "native-combination".into(),
+        },
+    );
+    assert_eq!(stats.verified_bytes, receipt.bytes_verified);
+    for input in &inputs {
+        assert!(receipt.dependency_revisions.contains(input));
+    }
+    let mapping = evidence_access::structure_access::plan_registered_md_mapping(
+        &connection,
+        &reference,
+        domain::structure::ByteRange::new(0, 4096).unwrap(),
+        &cancel,
     )
     .unwrap();
-    assert!(run
-        .work_results
-        .iter()
-        .all(|result| result.bytes_read == result.receipt.ranges.covered_bytes()));
-    assert!(!run.plan.graph.mappings.is_empty());
+    assert!(!mapping.members.is_empty());
 }
 
 #[test]

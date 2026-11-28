@@ -1,3 +1,4 @@
+mod canonical_digest;
 mod canonical_identity;
 mod capability;
 mod coverage;
@@ -10,18 +11,19 @@ mod operation;
 mod operation_validation;
 mod outcome;
 mod physical_content;
-mod plan;
 mod range;
 mod read_demand;
 mod relation;
 mod request;
 mod revocation;
 mod snapshot_receipt;
+mod stage;
 mod target;
 mod target_query;
 mod verification;
 mod version_selection;
 mod view;
+pub use canonical_digest::canonical_identity_digest;
 pub use canonical_identity::{canonical_identity, CanonicalIdentityError};
 pub use capability::{CapabilityError, CapabilityIntegrity, CapabilityKind, CapabilityRef};
 pub use coverage::{
@@ -69,17 +71,14 @@ pub use observation::{
     NativeObservation, ObservationDetail, ObservationId, ObservationIndex, ObservationIndexError,
     ObservationLocation,
 };
-pub use plan::{
-    AdapterOperation, StructureAdapterDescriptor, StructureAnalysisPlan, StructurePlanError,
-    StructureStage, StructureWorkItem,
-};
 pub use range::{ByteRange, ByteRangeError, ByteRangeSet, ByteRangeSetError};
 pub use read_demand::{
     ReadDemand, ReadDemandError, ReadIntent, ReadPriority, ReadVerification, StructureAttemptRef,
 };
 pub use relation::{
-    AddressMapping, AddressSpace, CoverageReport, RecoveryGroup, RecoveryHelper, RecoveryRelation,
-    StructureEdge, StructureGraph, StructureGraphError, StructureNode, StructureNodeId,
-    StructureNodeKind, StructureRelationKind, MAX_GRAPH_EDGES, MAX_GRAPH_MAPPINGS, MAX_GRAPH_NODES,
+    AddressMapping, AddressSpace, RecoveryGroup, RecoveryHelper, RecoveryRelation, StructureEdge,
+    StructureGraph, StructureGraphError, StructureNode, StructureNodeId, StructureNodeKind,
+    StructureRelationKind, MAX_GRAPH_EDGES, MAX_GRAPH_MAPPINGS, MAX_GRAPH_NODES,
     MAX_GRAPH_RECOVERY_RELATIONS,
 };
+pub use stage::StructureStage;

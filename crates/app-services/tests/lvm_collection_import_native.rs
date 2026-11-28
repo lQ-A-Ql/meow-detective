@@ -24,6 +24,11 @@ use persistence_sqlite::repositories::{
     structure_view_attempt_repo::StructureViewAttemptRepo,
 };
 
+#[path = "support/registered_block_verification.rs"]
+mod registered_block_verification;
+#[path = "support/registered_native_mapping.rs"]
+pub mod registered_native_mapping;
+
 #[test]
 fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle() {
     let workspace = tempfile::Builder::new()
@@ -342,58 +347,35 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .acquisition_ids(&version.parent_source_revisions)
             .unwrap()
     );
-    let graph = app_services::structure_analysis::get_structure_graph(
+    let logical_revision = SourceRevisionRepo::new(&connection)
+        .current(&case.meta.id.0, &logical.id.0)
+        .unwrap()
+        .0;
+    registered_native_mapping::assert_lvm_mapping(
+        &connection,
+        &version,
+        &logical_revision,
+        &logical.source_path,
+    );
+    let (receipt, stats) = registered_block_verification::verify_range(
         &connection,
         &case.case_root,
-        &app_services::structure_analysis::StructureGraphRequest {
-            case_id: case.meta.id.clone(),
-            source_ids: vec![logical.id.0.clone()],
+        &logical_revision,
+        domain::structure::ByteRange::new(0, 4096).unwrap(),
+        false,
+        domain::structure::StructureAttemptRef {
+            attempt_id: "lvm-range-attempt".into(),
+            owner: "lvm-range-test".into(),
         },
-    )
-    .unwrap();
-    let request = app_services::structure_analysis::StructureAnalysisRequest {
-        case_id: case.meta.id.clone(),
-        source_ids: vec![logical.id.0.clone()],
-        intent: domain::structure::ReadIntent::MetadataInspection,
-        priority: domain::structure::ReadPriority::Interactive,
-        consumers: vec!["lvm-range-test".into()],
-        required_features: Default::default(),
-        attempt: None,
-    };
-    let run = app_services::structure_analysis::run_structure_analysis(
-        &connection,
-        &case.case_root,
-        &request,
-        &AtomicBool::new(false),
-    )
-    .unwrap();
-    assert!(run
-        .plan
-        .work_items
-        .iter()
-        .any(|item| item.adapter_id == app_services::structure_analysis::LVM_ADAPTER_ID));
-    assert!(run.work_results.iter().all(|result| result.bytes_read
-        == result.receipt.ranges.covered_bytes()
-        && result.receipt.output_sha256.len() == 64
-        && result.coverage.covered.covered_bytes()
-            + result
-                .coverage
-                .missing
-                .iter()
-                .map(|range| range.length())
-                .sum::<u64>()
-            == result.receipt.ranges.target_size()));
-    assert!(graph
-        .mappings
-        .iter()
-        .any(|mapping| mapping.target_node.0 == format!("version:{}", version.id.0)));
-    assert!(graph.edges.iter().any(|edge| {
-        edge.kind == domain::structure::StructureRelationKind::ContentDependency
-            && version
-                .parent_source_revisions
-                .iter()
-                .any(|parent| edge.to.0.contains(&parent.source_id))
-    }));
+    );
+    assert_eq!(stats.verified_bytes, 4096);
+    assert_eq!(
+        receipt.dependency_revisions.len(),
+        version.parent_source_revisions.len() + 1
+    );
+    for parent in &version.parent_source_revisions {
+        assert!(receipt.dependency_revisions.contains(parent));
+    }
 
     app_services::source_processing::finalize_source_processing_with_cancel(
         &connection,
@@ -530,6 +512,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .require_current_inputs(&case.meta.id.0, &logical.id.0)
         .is_err());
     assert!(
+        evidence_access::structure_access::plan_registered_lvm_mapping(
+            &connection,
+            &logical_revision,
+            domain::structure::ByteRange::new(0, 4096).unwrap(),
+            &cancel,
+        )
+        .is_err()
+    );
+    assert!(
         file_service::FileHeaderReadCache::new(case.meta.id.0.clone())
             .read_file_header_by_id(&source_conn, &file.id, 1024)
             .is_err()
@@ -631,10 +622,11 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     assert!(revisions.inputs(&case.meta.id.0, &logical.id.0).is_err());
     case_service::delete_data_source_in(&connection, &case.case_root, &replacement.id.0).unwrap();
     assert!(!source_db::source_dir(&case.case_root, &replacement.id).exists());
-    assert!(run
-        .work_results
-        .iter()
-        .all(|result| result.receipt.bytes_verified > 0));
+    assert_eq!(receipt.bytes_verified, 4096);
+    assert_eq!(receipt.source_revision, logical_revision);
+    assert!(receipt.dependency_revisions.iter().any(|parent| {
+        version.parent_source_revisions.contains(parent)
+    }));
     assert_eq!(
         DataSourceRepo::new(&connection)
             .find_by_case(&case.meta.id)

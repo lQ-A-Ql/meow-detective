@@ -3,13 +3,13 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::model::{Evidence, FactProjection};
-use crate::structure_analysis::StructureAnalysisError;
+use super::StructureFactError;
 
 pub(super) fn project(
     artifact: &Artifact,
     source: &Evidence,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     let parser = artifact.extractor_id.as_deref();
     if parser != Some("linux.pve_config") {
         return Ok(());

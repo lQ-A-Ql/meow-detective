@@ -6,7 +6,10 @@ use std::{
 };
 
 use domain::{
-    structure::{ByteRange, ReadIntent, ReadPriority, ReadVerification, SourceRevisionRef},
+    structure::{
+        canonical_identity, ByteRange, ReadIntent, ReadPriority, ReadVerification,
+        SourceRevisionRef,
+    },
     DataSourceKind,
 };
 use evidence_access::{
@@ -18,6 +21,7 @@ use evidence_access::{
     },
 };
 use evidence_core::EvidenceReader;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 fn native_members(workspace: &Path) -> Vec<PathBuf> {
@@ -205,6 +209,12 @@ fn multiple_ranges_are_merged_and_read_as_one_ordered_view() {
 
 #[test]
 fn collection_ranges_reject_unknown_members_bounds_cancellation_and_content_changes() {
+    #[derive(Serialize)]
+    struct CollectionSourceIdentity<'a> {
+        collection_fingerprint: &'a str,
+        logical_sha256: &'a str,
+        source_path: &'a str,
+    }
     let workspace = workspace();
     let paths = native_members(workspace.path());
     let sources = paths
@@ -270,6 +280,18 @@ fn collection_ranges_reject_unknown_members_bounds_cancellation_and_content_chan
         &cancel,
     )
     .unwrap();
+    let content = collection.source_content(&paths[0], &kind).unwrap();
+    let collection_fingerprint = collection.content_fingerprint();
+    let expected_fingerprint = canonical_identity(
+        "collection-source-v3",
+        &CollectionSourceIdentity {
+            collection_fingerprint: &collection_fingerprint,
+            logical_sha256: &content.logical_sha256,
+            source_path: &content.source_path,
+        },
+    )
+    .unwrap();
+    assert_eq!(access.demand().target_fingerprint, expected_fingerprint);
     let mut view = open_verified_view(access, &cancel).unwrap();
     let mut expected = File::open(&paths[0]).unwrap();
     expected.seek(SeekFrom::Start(range.start())).unwrap();
@@ -290,6 +312,7 @@ fn collection_ranges_reject_unknown_members_bounds_cancellation_and_content_chan
         &cancel,
     )
     .unwrap();
+    assert_eq!(access.demand().target_fingerprint, expected_fingerprint);
     let mut view = open_verified_view(access, &cancel).unwrap();
     use std::io::Write;
     let mut changed = std::fs::OpenOptions::new()

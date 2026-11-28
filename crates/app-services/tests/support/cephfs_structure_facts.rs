@@ -38,13 +38,11 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
         result.data_source.id.0.clone(),
         workload_source.id.0.clone(),
     ];
-    let graph = source_reconstruction::structure_analysis::get_structure_graph(
+    let graph = source_reconstruction::structure_facts::get_structure_fact_graph(
         &fixture.case_conn,
         fixture.root.path(),
-        &source_reconstruction::structure_analysis::StructureGraphRequest {
-            case_id: fixture.case_id.clone(),
-            source_ids: selected,
-        },
+        &fixture.case_id,
+        &selected,
     )
     .unwrap();
     let binding = graph

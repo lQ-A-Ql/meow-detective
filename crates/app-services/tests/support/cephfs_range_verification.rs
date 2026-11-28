@@ -1,61 +1,184 @@
 use super::*;
-use domain::structure::{ReadIntent, ReadPriority, StructureAttemptRef};
-use source_reconstruction::structure_analysis::{
-    run_structure_analysis, StructureAnalysisRequest, CEPHFS_ADAPTER_ID,
+use domain::structure::{
+    ByteRangeSet, ReadDemand, ReadIntent, ReadPriority, ReadVerification, SourceRevisionRef,
+    StructureAttemptRef,
 };
+use evidence_access::structure_access::{
+    verify_registered_access, RegisteredAccessRequest, RegisteredFileSession,
+    CEPHFS_FILE_TARGET_PREFIX,
+};
+use source_kernel::source_runtime::verification::VerificationBatch;
+
+fn file_request(
+    source: &SourceRevisionRef,
+    attempt: &StructureAttemptRef,
+    intent: ReadIntent,
+) -> RegisteredAccessRequest {
+    RegisteredAccessRequest {
+        demand: ReadDemand::new(
+            source.clone(),
+            format!("{CEPHFS_FILE_TARGET_PREFIX}{FILE_ENTRY_ID}"),
+            intent,
+            ByteRangeSet::full(FILE_CONTENT.len() as u64).unwrap(),
+            ReadPriority::Interactive,
+            None,
+            false,
+            vec!["cephfs-range-test".into()],
+            ReadVerification::ContentDigest,
+        )
+        .unwrap()
+        .with_attempt(attempt.clone())
+        .unwrap(),
+        file_id: Some(domain::FileEntryId(FILE_ENTRY_ID.into())),
+    }
+}
 
 #[test]
 fn cephfs_structure_execution_verifies_actual_file_bytes_and_records_complete_coverage() {
     let fixture = fixture();
     let source = materialize(&fixture, true);
-    let request = StructureAnalysisRequest {
-        case_id: fixture.case_id.clone(),
-        source_ids: vec![source.data_source.id.0],
-        intent: ReadIntent::MetadataInspection,
-        priority: ReadPriority::Interactive,
-        consumers: vec!["cephfs-range-test".into()],
-        required_features: Default::default(),
-        attempt: Some(StructureAttemptRef {
-            attempt_id: "cephfs-verification".into(),
-            owner: "range-owner".into(),
-        }),
-    };
-    let run = run_structure_analysis(
+    let revisions = SourceRevisionRepo::new(&fixture.case_conn);
+    let (reference, _) = revisions
+        .current(&fixture.case_id.0, &source.data_source.id.0)
+        .unwrap();
+    let dependencies = revisions.dependency_revisions(&reference).unwrap();
+    assert_eq!(dependencies.len(), 4);
+    assert!(dependencies.contains(&reference));
+    for parent in ["osd-0", "osd-1", "osd-2"] {
+        assert!(dependencies.contains(&revisions.current(&fixture.case_id.0, parent).unwrap().0));
+    }
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let session = RegisteredFileSession::open(
         &fixture.case_conn,
         fixture.root.path(),
-        &request,
-        &std::sync::atomic::AtomicBool::new(false),
+        reference.clone(),
+        &cancel,
     )
     .unwrap();
-    assert_eq!(run.work_results.len(), 1);
-    assert!(run
-        .plan
-        .work_items
-        .iter()
-        .all(|item| item.adapter_id == CEPHFS_ADAPTER_ID));
-    let result = &run.work_results[0];
-    assert_eq!(result.bytes_read, FILE_CONTENT.len() as u64);
+    assert_eq!(session.target_prefix(), CEPHFS_FILE_TARGET_PREFIX);
+    let file = session
+        .file_entry(&domain::FileEntryId(FILE_ENTRY_ID.into()))
+        .unwrap();
+    assert_eq!(file.data_source_id, source.data_source.id);
+    assert_eq!(file.size, Some(FILE_CONTENT.len() as u64));
+    let attempt = StructureAttemptRef {
+        attempt_id: "cephfs-verification".into(),
+        owner: "range-owner".into(),
+    };
+    let batch = VerificationBatch::new(Some(attempt.clone())).unwrap();
+    let expected_sha256 = hex::encode(sha2::Sha256::digest(FILE_CONTENT));
+    let proof = session
+        .verify(
+            &fixture.case_conn,
+            fixture.root.path(),
+            file_request(&reference, &attempt, ReadIntent::MetadataInspection),
+            &batch,
+            Some(&expected_sha256),
+            false,
+            &cancel,
+        )
+        .unwrap();
+    proof.validate().unwrap();
+    let receipt = proof.receipt();
+    assert_eq!(receipt.source_revision, reference);
+    assert_eq!(receipt.bytes_verified, FILE_CONTENT.len() as u64);
+    assert_eq!(receipt.output_sha256, expected_sha256);
     assert_eq!(
-        result.receipt.output_sha256,
-        hex::encode(sha2::Sha256::digest(FILE_CONTENT))
+        receipt.expected_sha256.as_deref(),
+        Some(expected_sha256.as_str())
     );
-    assert_eq!(result.receipt.dependency_revisions.len(), 4);
-    assert_eq!(result.receipt.attempt.owner, "range-owner");
+    assert_eq!(receipt.dependency_revisions, dependencies);
+    assert_eq!(receipt.attempt, attempt);
+    assert!(receipt.ranges.is_full());
+    assert_eq!(receipt.ranges.covered_bytes(), FILE_CONTENT.len() as u64);
+    let version = persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(
+        &fixture.case_conn,
+    )
+    .version_for_source(&fixture.case_id.0, &source.data_source.id.0)
+    .unwrap()
+    .unwrap();
+    assert_eq!(receipt.adapter_version, version.adapter_version);
+    let repeated = verify_registered_access(
+        &fixture.case_conn,
+        fixture.root.path(),
+        file_request(&reference, &attempt, ReadIntent::MetadataInspection),
+        &batch,
+        &version.adapter_version,
+        Some(&expected_sha256),
+        false,
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(repeated.receipt(), proof.receipt());
     assert_eq!(
-        run.verification_stats.verified_bytes,
+        batch.stats().unwrap().verified_bytes,
         FILE_CONTENT.len() as u64
     );
-    let mut deep = request;
-    deep.intent = ReadIntent::ContentRead;
-    let deep_run = run_structure_analysis(
-        &fixture.case_conn,
-        fixture.root.path(),
-        &deep,
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .unwrap();
-    assert_eq!(deep_run.work_results.len(), 1);
-    assert!(deep_run.work_results[0].coverage.complete);
+    for foreign_attempt in [
+        StructureAttemptRef {
+            attempt_id: "another-attempt".into(),
+            owner: attempt.owner.clone(),
+        },
+        StructureAttemptRef {
+            attempt_id: attempt.attempt_id.clone(),
+            owner: "another-owner".into(),
+        },
+    ] {
+        assert!(session
+            .verify(
+                &fixture.case_conn,
+                fixture.root.path(),
+                file_request(&reference, &foreign_attempt, ReadIntent::MetadataInspection),
+                &batch,
+                Some(&expected_sha256),
+                false,
+                &cancel,
+            )
+            .is_err());
+    }
+    proof.validate().unwrap();
+    let deep_attempt = StructureAttemptRef {
+        attempt_id: "cephfs-deep-verification".into(),
+        owner: "range-owner".into(),
+    };
+    let deep_batch = VerificationBatch::new_deep(Some(deep_attempt.clone())).unwrap();
+    let deep = session
+        .verify(
+            &fixture.case_conn,
+            fixture.root.path(),
+            file_request(&reference, &deep_attempt, ReadIntent::ContentRead),
+            &deep_batch,
+            Some(&expected_sha256),
+            false,
+            &cancel,
+        )
+        .unwrap();
+    deep.validate().unwrap();
+    assert_eq!(deep.receipt().output_sha256, expected_sha256);
+    assert_eq!(deep.receipt().bytes_verified, FILE_CONTENT.len() as u64);
+    assert_eq!(deep.receipt().dependency_revisions, dependencies);
+    assert_eq!(deep.receipt().attempt, deep_attempt);
+    assert!(deep.receipt().ranges.is_full());
+    let ancestor_bytes = dependencies
+        .iter()
+        .filter(|parent| *parent != &reference)
+        .map(|parent| {
+            assert!(revisions
+                .inputs(&parent.case_id, &parent.source_id)
+                .unwrap()
+                .is_empty());
+            revisions
+                .current(&parent.case_id, &parent.source_id)
+                .unwrap()
+                .1
+                .logical_size
+        })
+        .sum::<u64>();
+    assert!(ancestor_bytes > 0);
+    assert_eq!(
+        deep_batch.stats().unwrap().verified_bytes,
+        ancestor_bytes + FILE_CONTENT.len() as u64
+    );
 }
 
 #[test]
@@ -76,6 +199,36 @@ fn cached_cephfs_file_reader_rejects_a_changed_parent_after_its_first_success() 
         &source.data_source.id,
     );
     let file_id = domain::FileEntryId(FILE_ENTRY_ID.into());
+    let reference = SourceRevisionRepo::new(&fixture.case_conn)
+        .current(&fixture.case_id.0, &source.data_source.id.0)
+        .unwrap()
+        .0;
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let session = RegisteredFileSession::open(
+        &fixture.case_conn,
+        fixture.root.path(),
+        reference.clone(),
+        &cancel,
+    )
+    .unwrap();
+    let attempt = StructureAttemptRef {
+        attempt_id: "cephfs-parent-lifecycle".into(),
+        owner: "range-owner".into(),
+    };
+    let batch = VerificationBatch::new(Some(attempt.clone())).unwrap();
+    let expected = hex::encode(sha2::Sha256::digest(FILE_CONTENT));
+    let proof = session
+        .verify(
+            &fixture.case_conn,
+            fixture.root.path(),
+            file_request(&reference, &attempt, ReadIntent::ContentRead),
+            &batch,
+            Some(&expected),
+            false,
+            &cancel,
+        )
+        .unwrap();
+    proof.validate().unwrap();
     assert_eq!(
         context
             .read_extraction_chunk_by_id(&file_id, 0, 4096)
@@ -92,4 +245,24 @@ fn cached_cephfs_file_reader_rejects_a_changed_parent_after_its_first_success() 
     assert!(context
         .read_extraction_chunk_by_id(&file_id, 0, 4096)
         .is_err());
+    assert!(proof.validate().is_err());
+    assert!(session.file_entry(&file_id).is_err());
+    assert!(session
+        .verify(
+            &fixture.case_conn,
+            fixture.root.path(),
+            file_request(&reference, &attempt, ReadIntent::ContentRead),
+            &batch,
+            Some(&expected),
+            false,
+            &cancel,
+        )
+        .is_err());
+    assert!(RegisteredFileSession::open(
+        &fixture.case_conn,
+        fixture.root.path(),
+        reference,
+        &cancel,
+    )
+    .is_err());
 }

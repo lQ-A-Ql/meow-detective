@@ -5,13 +5,13 @@ use std::{
 
 use domain::{
     structure::{
-        ByteRange, ByteRangeSet, ReadDemand, ReadDemandError, ReadIntent, ReadPriority,
-        ReadVerification, SourceRevisionRef, StructureAttemptRef,
+        canonical_identity, ByteRange, ByteRangeSet, ReadDemand, ReadDemandError, ReadIntent,
+        ReadPriority, ReadVerification, SourceRevisionRef, StructureAttemptRef,
     },
     DataSourceKind,
 };
 use evidence_core::EvidenceReader;
-use sha2::{Digest, Sha256};
+use serde::Serialize;
 
 use super::VerifiedView;
 use crate::{
@@ -168,17 +168,28 @@ fn open_target(
             kind,
         } => {
             let content = collection.source_content(path, kind)?;
-            let mut identity = Sha256::new();
-            identity.update(collection.content_fingerprint().as_bytes());
-            identity.update(content.logical_sha256.as_bytes());
-            identity.update(content.source_path.as_bytes());
-            let fingerprint = format!("collection-source-v2:{}", hex::encode(identity.finalize()));
+            #[derive(Serialize)]
+            struct CollectionSourceIdentity<'a> {
+                collection_fingerprint: &'a str,
+                logical_sha256: &'a str,
+                source_path: &'a str,
+            }
+            let collection_fingerprint = collection.content_fingerprint();
+            let fingerprint = canonical_identity(
+                "collection-source-v3",
+                &CollectionSourceIdentity {
+                    collection_fingerprint: &collection_fingerprint,
+                    logical_sha256: &content.logical_sha256,
+                    source_path: &content.source_path,
+                },
+            )
+            .map_err(std::io::Error::other)?;
             let factory = collection.verified_factory(path, kind, cancel)?;
             Ok((fingerprint, factory.open_reader_with_cancel(cancel)?))
         }
         AccessTarget::MdRaid(plan) => Ok((
             format!("mdraid-v2:{}", mdraid_array_fingerprint(plan)?),
-            Box::new(open_mdraid_reader(plan)?),
+            Box::new(open_mdraid_reader(plan, cancel)?),
         )),
     }
 }

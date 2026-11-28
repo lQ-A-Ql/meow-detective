@@ -1,13 +1,15 @@
 use std::io;
 
-use domain::{structure::SourceRevisionRef, DataSourceId};
+use domain::{
+    structure::{canonical_identity_digest, SourceRevisionRef},
+    DataSourceId,
+};
 use persistence_sqlite::repositories::{
     catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo, storage_object_repo::StorageObjectRepo,
     structure_view_attempt_repo::StructureViewAttemptRepo,
 };
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 #[derive(PartialEq, Eq)]
 pub(super) struct ScopeSnapshot {
@@ -22,13 +24,6 @@ pub(super) fn capture(
     dependencies: &[SourceRevisionRef],
 ) -> io::Result<ScopeSnapshot> {
     let revisions = SourceRevisionRepo::new(conn);
-    if revisions
-        .dependency_revisions(source)
-        .map_err(io::Error::other)?
-        != dependencies
-    {
-        return Err(io::Error::other("source dependency revisions changed"));
-    }
     let sources = DataSourceRepo::new(conn);
     let source_id = DataSourceId(source.source_id.clone());
     let bindings = dependencies
@@ -36,8 +31,11 @@ pub(super) fn capture(
         .map(|reference| {
             let id = DataSourceId(reference.source_id.clone());
             let storage = sources.find_storage(&id).map_err(io::Error::other)?
-                .ok_or_else(|| io::Error::other("source dependency registration is missing"))?;
-            let (_, revision) = revisions.current(&reference.case_id, &reference.source_id).map_err(io::Error::other)?;
+                .ok_or_else(|| io::Error::other(super::super::SourceInvalidated))?;
+            let (current, revision) = revisions.current(&reference.case_id, &reference.source_id).map_err(io::Error::other)?;
+            if current != *reference {
+                return Err(io::Error::other(super::super::SourceInvalidated));
+            }
             let physical = matches!(sources.source_kind(&id).map_err(io::Error::other)?,
                 domain::DataSourceKind::Raw | domain::DataSourceKind::E01)
                 && revision.logical_sha256_status == domain::structure::DigestVerification::Verified;
@@ -62,6 +60,13 @@ pub(super) fn capture(
             ))
         })
         .collect::<io::Result<Vec<_>>>()?;
+    if revisions
+        .dependency_revisions(source)
+        .map_err(io::Error::other)?
+        != dependencies
+    {
+        return Err(io::Error::other(super::super::SourceInvalidated));
+    }
     let versions = StorageObjectRepo::new(conn)
         .versions_for_source(&source.case_id, &source.source_id)
         .map_err(io::Error::other)?;
@@ -124,13 +129,15 @@ pub(super) fn fingerprint(snapshot: &ScopeSnapshot) -> io::Result<String> {
         versions: &'identity str,
         publication: &'identity str,
     }
-    let bytes = serde_json::to_vec(&Identity {
-        dependencies: &snapshot.dependencies,
-        versions: &snapshot.versions,
-        publication: &snapshot.publication,
-    })
-    .map_err(io::Error::other)?;
-    Ok(hex::encode(Sha256::digest(bytes)))
+    canonical_identity_digest(
+        "source-read-scope-v1",
+        &Identity {
+            dependencies: &snapshot.dependencies,
+            versions: &snapshot.versions,
+            publication: &snapshot.publication,
+        },
+    )
+    .map_err(io::Error::other)
 }
 
 pub(super) fn manifest_identity(

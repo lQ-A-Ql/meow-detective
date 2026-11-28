@@ -52,7 +52,7 @@ fn populate_and_seal(
         request.cancel,
     )?;
     ensure_not_cancelled(request.cancel)?;
-    drop(open_mdraid_reader(request.plan)?);
+    drop(open_mdraid_reader(request.plan, request.cancel)?);
     request
         .attempt
         .refresh(request.case_conn, &request.source.id, request.fingerprint)?;

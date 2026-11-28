@@ -37,13 +37,13 @@ fn independently_complete_cloned_vgs_bind_only_their_own_physical_snapshots() {
     assert_eq!(arrays.len(), 1);
     let first = workspace.path().join("clone-a.raw");
     let second = workspace.path().join("clone-b.raw");
+    let cancel = AtomicBool::new(false);
     std::io::copy(
-        &mut evidence_access::mdraid::open_mdraid_reader(&arrays[0]).unwrap(),
+        &mut evidence_access::mdraid::open_mdraid_reader(&arrays[0], &cancel).unwrap(),
         &mut File::create(&first).unwrap(),
     )
     .unwrap();
     std::fs::copy(&first, &second).unwrap();
-    let cancel = AtomicBool::new(false);
     let collection = ImageCollectionPlan::prepare(
         &[
             LvmDiscoverySource::new(&first, kind.clone()),

@@ -174,7 +174,15 @@ fn open_inputs(
 ) -> io::Result<Vec<Box<dyn EvidenceReader>>> {
     inputs
         .iter()
-        .map(|(_, _, content)| {
+        .map(|(offset, declared_uuid, content)| {
+            check_cancel(cancel)?;
+            let expected = crate::datasource_service::normalize_lvm_uuid_for_match(declared_uuid);
+            if expected.is_empty() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "LVM declared PV UUID is empty",
+                ));
+            }
             let factory = crate::source_runtime::open_factory_with_cancel(
                 Path::new(&content.source_path),
                 &content.source_kind,
@@ -183,10 +191,34 @@ fn open_inputs(
             if let Some(scope) = &scope {
                 factory.bind_reader_scope(scope.clone());
             }
-            Ok(Box::new(ContentVerifiedReader::new(
+            let mut reader = ContentVerifiedReader::new(
                 factory.open_reader_with_cancel(cancel)?,
                 Arc::new(content.clone()),
-            )?) as Box<dyn EvidenceReader>)
+            )?;
+            if offset
+                .checked_add(4 * 512)
+                .is_none_or(|end| end > reader.info().size)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "LVM PV label scan exceeds the source range",
+                ));
+            }
+            let label =
+                fs_lvm::label::parse_pv_label(&mut reader, *offset).map_err(
+                    |error| match error {
+                        fs_lvm::LvmError::Io(error) => error,
+                        error => io::Error::new(io::ErrorKind::InvalidData, error),
+                    },
+                )?;
+            if crate::datasource_service::normalize_lvm_uuid_for_match(&label.pv_uuid) != expected {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "LVM declared PV UUID differs from its source label",
+                ));
+            }
+            check_cancel(cancel)?;
+            Ok(Box::new(reader) as Box<dyn EvidenceReader>)
         })
         .collect()
 }

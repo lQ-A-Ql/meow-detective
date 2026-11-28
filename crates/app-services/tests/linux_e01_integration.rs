@@ -3353,7 +3353,8 @@ fn pve_cluster_mdraid_reader_exposes_btrfs_root() {
         .into_iter()
         .find(|array| array.name == "mac:0")
         .expect("mac:0 RAID array should be discovered");
-    let mut reader = open_mdraid_reader(&array).expect("open MD RAID reader");
+    let mut reader = open_mdraid_reader(&array, &std::sync::atomic::AtomicBool::new(false))
+        .expect("open MD RAID reader");
     reader
         .seek(std::io::SeekFrom::Start(0x10000 + 0x40))
         .expect("seek to Btrfs superblock magic");

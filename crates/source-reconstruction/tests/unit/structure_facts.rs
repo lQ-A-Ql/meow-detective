@@ -4,7 +4,80 @@ mod fixture;
 use domain::structure::{StructureNodeKind, StructureRelationKind};
 use serde_json::json;
 
+use super::{get_structure_fact_graph, StructureFactError};
 use fixture::{audit_event, CaseFixture};
+
+#[test]
+fn missing_requested_source_retains_its_typed_identity() {
+    let fixture = CaseFixture::new();
+    let result = get_structure_fact_graph(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+        &["missing-source".into()],
+    );
+    assert!(matches!(
+        result,
+        Err(StructureFactError::MissingSource(source)) if source == "missing-source",
+    ));
+}
+
+#[test]
+fn unavailable_fact_schema_preserves_the_database_error() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let result = get_structure_fact_graph(
+        &connection,
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
+        &domain::CaseId("missing-schema-case".into()),
+        &[],
+    );
+    assert!(matches!(
+        result,
+        Err(StructureFactError::Database(
+            persistence_sqlite::DbError::Sqlite(_)
+        )),
+    ));
+    let missing = connection
+        .query_row("SELECT 1 WHERE 0", [], |row| row.get::<_, i64>(0))
+        .unwrap_err();
+    assert!(matches!(
+        StructureFactError::from(missing),
+        StructureFactError::Database(persistence_sqlite::DbError::Sqlite(
+            rusqlite::Error::QueryReturnedNoRows
+        )),
+    ));
+}
+
+#[test]
+fn invalid_resource_json_preserves_the_parser_error() {
+    let fixture = CaseFixture::new();
+    fixture.source(
+        "control-plane",
+        &[("etc/kubernetes/resources.json", b"{invalid-json}")],
+    );
+    let result = get_structure_fact_graph(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+        &[],
+    );
+    assert!(matches!(
+        result,
+        Err(StructureFactError::Json(error)) if error.is_syntax(),
+    ));
+}
+
+#[test]
+fn invalid_fact_time_uses_the_graph_error_variant() {
+    assert!(matches!(
+        super::model::normalized_time(Some("invalid-timestamp")),
+        Err(StructureFactError::Graph(message)) if message.contains("invalid evidence timestamp"),
+    ));
+    assert_eq!(
+        super::model::normalized_time(Some("2026-11-29T02:00:00+00:00")).unwrap(),
+        Some("2026-11-29T02:00:00.000000000Z".into()),
+    );
+}
 
 #[test]
 fn identical_names_and_uuids_in_independent_acquisitions_remain_separate() {

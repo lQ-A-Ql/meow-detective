@@ -31,6 +31,16 @@ impl VerifiedFactory {
             failed_reads,
         })
     }
+
+    fn wrap_reader(&self, source: Box<dyn EvidenceReader>) -> io::Result<Box<dyn EvidenceReader>> {
+        let memory = source.reserve_work(CONTENT_CHUNK_BYTES as u64)?;
+        Ok(Box::new(HeldReader {
+            reader: ContentVerifiedReader::new(source, Arc::clone(&self.content))?,
+            _memory: memory,
+            _manifest: self._manifest.clone(),
+            failed_reads: self.failed_reads.clone(),
+        }))
+    }
 }
 
 impl EvidenceReaderFactory for VerifiedFactory {
@@ -45,14 +55,23 @@ impl EvidenceReaderFactory for VerifiedFactory {
     }
     fn open_reader(&self) -> io::Result<Box<dyn EvidenceReader>> {
         self.inner.validate_snapshot()?;
-        let source = self.inner.open_reader()?;
-        let memory = source.reserve_work(CONTENT_CHUNK_BYTES as u64)?;
-        Ok(Box::new(HeldReader {
-            reader: ContentVerifiedReader::new(source, Arc::clone(&self.content))?,
-            _memory: memory,
-            _manifest: self._manifest.clone(),
-            failed_reads: self.failed_reads.clone(),
-        }))
+        self.wrap_reader(self.inner.open_reader()?)
+    }
+    fn open_reader_with_cancel(&self, cancel: &AtomicBool) -> io::Result<Box<dyn EvidenceReader>> {
+        loop {
+            check_cancel(cancel)?;
+            self.inner.validate_snapshot()?;
+            let source = self.inner.open_reader_with_cancel(cancel)?;
+            check_cancel(cancel)?;
+            let result = self.wrap_reader(source);
+            check_cancel(cancel)?;
+            match result {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                result => return result,
+            }
+        }
     }
     fn logical_size(&self) -> u64 {
         self.inner.logical_size()
@@ -74,6 +93,17 @@ impl EvidenceReaderFactory for VerifiedFactory {
     }
     fn metadata_identity(&self) -> Option<&str> {
         self.inner.metadata_identity()
+    }
+}
+
+fn check_cancel(cancel: &AtomicBool) -> io::Result<()> {
+    if cancel.load(Ordering::Acquire) {
+        Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "verified reader opening cancelled",
+        ))
+    } else {
+        Ok(())
     }
 }
 

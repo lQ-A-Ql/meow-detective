@@ -9,7 +9,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::model::{Evidence, FactProjection};
-use crate::structure_analysis::StructureAnalysisError;
+use super::StructureFactError;
 
 const MAX_FILES: usize = 256;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -22,7 +22,7 @@ pub(super) fn collect_source(
     source: &DataSource,
     state: &str,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     let revisions = SourceRevisionRepo::new(conn);
     let (reference, revision) = match revisions.current(&case_id.0, &source.id.0) {
         Ok(revision) => revision,
@@ -76,7 +76,7 @@ pub(super) fn collect_source(
         })?;
         journal.project(&evidence, graph)?;
         if artifacts.cursor_revision()? != cursor_revision {
-            return Err(StructureAnalysisError::Graph(
+            return Err(StructureFactError::Graph(
                 "source artifacts changed during projection".into(),
             ));
         }
@@ -99,7 +99,7 @@ fn project_ceph(
     source: &DataSource,
     evidence: &Evidence,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     for inventory in CephOsdRepo::new(conn).find_by_data_source(&source.id.0)? {
         let scope = inventory
             .ceph_fsid
@@ -138,7 +138,7 @@ fn project_files(
     source_conn: &rusqlite::Connection,
     evidence: &Evidence,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     let mut files = Vec::new();
     FileRepo::new(source_conn).visit_all(Some(&source.id.0), |entry| {
         if entry.entry_type == EntryType::File && candidate(&entry.path) {
@@ -189,20 +189,20 @@ fn read_entry(
     context: &mut SourceReadContext<'_>,
     entry: &FileEntry,
     total: &mut u64,
-) -> Result<Vec<u8>, StructureAnalysisError> {
+) -> Result<Vec<u8>, StructureFactError> {
     let size = entry
         .size
-        .ok_or_else(|| StructureAnalysisError::Graph("evidence size is missing".into()))?;
+        .ok_or_else(|| StructureFactError::Graph("evidence size is missing".into()))?;
     *total = total
         .checked_add(size)
-        .ok_or_else(|| StructureAnalysisError::Graph("evidence size overflow".into()))?;
+        .ok_or_else(|| StructureFactError::Graph("evidence size overflow".into()))?;
     if size > MAX_FILE_BYTES || *total > MAX_SOURCE_BYTES {
-        return Err(StructureAnalysisError::Graph(
+        return Err(StructureFactError::Graph(
             "structure evidence byte bound exceeded".into(),
         ));
     }
     if entry.deleted || entry.encrypted {
-        return Err(StructureAnalysisError::Graph(
+        return Err(StructureFactError::Graph(
             "structure evidence requires an accessible live file".into(),
         ));
     }
@@ -210,9 +210,9 @@ fn read_entry(
     while (bytes.len() as u64) < size {
         let length = (size - bytes.len() as u64).min(1024 * 1024) as u32;
         let chunk = read_file_bytes_for_case(&mut *context, &entry.id, bytes.len() as u64, length)
-            .map_err(|error| StructureAnalysisError::Graph(error.to_string()))?;
+            .map_err(|error| StructureFactError::Graph(error.to_string()))?;
         if chunk.len() != length as usize {
-            return Err(StructureAnalysisError::Graph(
+            return Err(StructureFactError::Graph(
                 "structure evidence read is incomplete".into(),
             ));
         }
@@ -220,7 +220,7 @@ fn read_entry(
     }
     if let Some(expected) = &entry.hash_sha256 {
         if hex::encode(Sha256::digest(&bytes)) != *expected {
-            return Err(StructureAnalysisError::Graph(
+            return Err(StructureFactError::Graph(
                 "structure evidence digest changed".into(),
             ));
         }

@@ -109,8 +109,10 @@ impl FileNamespaceSnapshot {
                 catalog_revision,
             ),
         )?;
-        let query_sha256 =
-            cursor::digest("file-namespace-query-v1", &(&query, root_id, page_bytes))?;
+        let query_sha256 = domain::structure::canonical_identity_digest(
+            "file-namespace-query-v1",
+            &(&query, root_id, page_bytes),
+        )?;
         let cursors = CursorBook::new(
             &source,
             &manifest,

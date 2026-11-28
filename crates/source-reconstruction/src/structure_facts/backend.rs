@@ -10,7 +10,7 @@ use persistence_sqlite::repositories::{
 use serde_json::{json, Value};
 
 use super::model::{Evidence, FactProjection};
-use crate::structure_analysis::StructureAnalysisError;
+use super::StructureFactError;
 
 pub(super) struct Backend {
     pub cluster: String,
@@ -44,7 +44,7 @@ pub(super) fn project(
     source: &DataSource,
     state: &str,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     if !matches!(
         source.kind,
         DataSourceKind::CephFs | DataSourceKind::CephRbd
@@ -59,12 +59,12 @@ pub(super) fn project(
             ceph_reconstruction::ceph_reconstruction::verify_cephfs_published_source(
                 conn, root, source,
             )
-            .map_err(|error| StructureAnalysisError::Graph(error.to_string()))?;
+            .map_err(|error| StructureFactError::Graph(error.to_string()))?;
         }
         persistence_source::publication::catalog_publication::verify_registered_catalog(
             conn, root, case_id, &source.id,
         )
-        .map_err(|error| StructureAnalysisError::Graph(error.to_string()))?;
+        .map_err(|error| StructureFactError::Graph(error.to_string()))?;
         published = CatalogPublicationRepo::new(conn).find(&source.id)?;
     }
     for version in versions
@@ -92,9 +92,7 @@ pub(super) fn project(
         };
         let object = StorageObjectRepo::new(conn)
             .find(&version.storage_object_id)?
-            .ok_or_else(|| {
-                StructureAnalysisError::Graph("Ceph storage object is missing".into())
-            })?;
+            .ok_or_else(|| StructureFactError::Graph("Ceph storage object is missing".into()))?;
         if object.identity_state != "proven" {
             continue;
         }
@@ -104,11 +102,11 @@ pub(super) fn project(
         if source.kind == DataSourceKind::CephFs {
             let lineage = CephFsDerivedLineageRepo::new(conn)
                 .find_by_data_source(&source.id.0)?
-                .ok_or_else(|| StructureAnalysisError::Graph("CephFS lineage is missing".into()))?;
+                .ok_or_else(|| StructureFactError::Graph("CephFS lineage is missing".into()))?;
             if lineage.lineage.parent_storage_object_id != version.storage_object_id
                 || lineage.lineage.lineage_fingerprint != version.mapping_sha256
             {
-                return Err(StructureAnalysisError::Graph(
+                return Err(StructureFactError::Graph(
                     "CephFS public object binding differs from lineage".into(),
                 ));
             }
@@ -129,7 +127,7 @@ pub(super) fn project(
     Ok(())
 }
 
-pub(super) fn resolve(graph: &mut FactProjection) -> Result<(), StructureAnalysisError> {
+pub(super) fn resolve(graph: &mut FactProjection) -> Result<(), StructureFactError> {
     let requests = std::mem::take(&mut graph.backend_requests);
     for request in requests {
         let matching = graph

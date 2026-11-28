@@ -7,8 +7,12 @@ use std::{
     },
 };
 
-use domain::structure::{ReadDemand, StructureAttemptRef, VerificationReceipt};
+use domain::structure::{
+    canonical_identity_digest, ByteRangeSet, ReadDemand, ReadVerification, StructureAttemptRef,
+    VerificationReceipt,
+};
 use evidence_core::{reader::ReaderResourceHold, EvidenceReader};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -328,15 +332,33 @@ fn key(
     request: &VerificationRequest<'_>,
     attempt: &StructureAttemptRef,
 ) -> io::Result<String> {
-    let bytes = serde_json::to_vec(&serde_json::json!({
-        "scope": scope.fingerprint(), "generation": scope.generation_identity(),
-        "target": request.demand.target_fingerprint, "ranges": request.demand.ranges,
-        "adapter": request.adapter_version, "policy": request.policy_version,
-        "verification": request.demand.verification, "expected": request.expected_sha256,
-        "attempt": attempt,
-    }))
-    .map_err(io::Error::other)?;
-    Ok(hex::encode(Sha256::digest(bytes)))
+    #[derive(Serialize)]
+    struct ReceiptIdentity<'a> {
+        scope: &'a str,
+        generation: &'a str,
+        target: &'a str,
+        ranges: &'a ByteRangeSet,
+        adapter: &'a str,
+        policy: &'a str,
+        verification: ReadVerification,
+        expected: Option<&'a str>,
+        attempt: &'a StructureAttemptRef,
+    }
+    canonical_identity_digest(
+        "registered-verification-receipt-v1",
+        &ReceiptIdentity {
+            scope: scope.fingerprint(),
+            generation: scope.generation_identity(),
+            target: &request.demand.target_fingerprint,
+            ranges: &request.demand.ranges,
+            adapter: request.adapter_version,
+            policy: request.policy_version,
+            verification: request.demand.verification,
+            expected: request.expected_sha256,
+            attempt,
+        },
+    )
+    .map_err(io::Error::other)
 }
 
 fn lock_error<T>(_: std::sync::PoisonError<T>) -> io::Error {

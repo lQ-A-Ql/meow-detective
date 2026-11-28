@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::structure_analysis::StructureAnalysisError;
+use super::StructureFactError;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -95,7 +95,7 @@ impl FactProjection {
         relation: &str,
         evidence: &Evidence,
         attributes: Value,
-    ) -> Result<String, StructureAnalysisError> {
+    ) -> Result<String, StructureFactError> {
         let details = json!({
             "subjectId": subject,
             "targetId": target,
@@ -167,7 +167,7 @@ impl FactProjection {
             .insert(StructureNodeId(host.into()));
     }
 
-    pub fn finish(mut self) -> Result<StructureGraph, StructureAnalysisError> {
+    pub fn finish(mut self) -> Result<StructureGraph, StructureFactError> {
         super::backend::resolve(&mut self)?;
         for placements in self.placements.values() {
             let targets = placements
@@ -201,13 +201,13 @@ impl FactProjection {
         };
         graph
             .validate()
-            .map_err(|error| StructureAnalysisError::Graph(error.to_string()))?;
+            .map_err(|error| StructureFactError::Graph(error.to_string()))?;
         Ok(graph)
     }
 
-    fn check_bounds(&self) -> Result<(), StructureAnalysisError> {
+    fn check_bounds(&self) -> Result<(), StructureFactError> {
         if self.nodes.len() > MAX_GRAPH_NODES || self.edges.len() > MAX_GRAPH_EDGES {
-            return Err(StructureAnalysisError::Graph(
+            return Err(StructureFactError::Graph(
                 "structure fact bound exceeded".into(),
             ));
         }
@@ -225,9 +225,7 @@ pub(super) fn key(prefix: &str, values: &[&str]) -> String {
     format!("{prefix}:{}", hex::encode(digest.finalize()))
 }
 
-pub(super) fn normalized_time(
-    value: Option<&str>,
-) -> Result<Option<String>, StructureAnalysisError> {
+pub(super) fn normalized_time(value: Option<&str>) -> Result<Option<String>, StructureFactError> {
     value
         .map(chrono::DateTime::parse_from_rfc3339)
         .transpose()
@@ -238,9 +236,7 @@ pub(super) fn normalized_time(
                     .to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)
             })
         })
-        .map_err(|error| {
-            StructureAnalysisError::Graph(format!("invalid evidence timestamp: {error}"))
-        })
+        .map_err(|error| StructureFactError::Graph(format!("invalid evidence timestamp: {error}")))
 }
 
 pub(super) fn normalized_path(path: &str) -> String {

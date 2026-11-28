@@ -1,12 +1,41 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::DataSourceKind;
 use evidence_access::mdraid::{
     discover_linux_evidence_set_mdraid, open_mdraid_filesystem, open_mdraid_reader,
     probe_mdraid_filesystems, write_mdraid_descriptor, MdRaidDiscoveryMember,
 };
+
+#[test]
+fn mdraid_open_errors_preserve_cancellation_and_other_io_kinds() {
+    use evidence_access::mdraid::MdRaidPlanError;
+    use transport::ServiceErrorCategory;
+
+    let cancelled = MdRaidPlanError::from(std::io::Error::new(
+        std::io::ErrorKind::Interrupted,
+        "operation cancelled",
+    ));
+    assert!(matches!(
+        cancelled.category(),
+        transport::ErrorCategory::Cancelled
+    ));
+    assert!(matches!(cancelled, MdRaidPlanError::Cancelled));
+    let unavailable = MdRaidPlanError::from(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        "source unavailable",
+    ));
+    assert!(matches!(
+        unavailable.category(),
+        transport::ErrorCategory::Io
+    ));
+    assert!(matches!(
+        unavailable,
+        MdRaidPlanError::Io(error) if error.kind() == std::io::ErrorKind::NotFound,
+    ));
+}
 
 #[test]
 fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
@@ -39,6 +68,11 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
         .collect::<Vec<_>>();
     let plans = discover_linux_evidence_set_mdraid(&members).unwrap();
     assert_eq!(plans.len(), 1);
+    let cancel = AtomicBool::new(false);
+    assert!(matches!(
+        open_mdraid_reader(&plans[0], &AtomicBool::new(true)),
+        Err(evidence_access::mdraid::MdRaidPlanError::Cancelled),
+    ));
     let collection = evidence_access::datasource_service::ImageCollectionPlan::prepare(
         &paths
             .iter()
@@ -59,14 +93,53 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
     );
     let mut changed_plan = plans[0].clone();
     changed_plan.layout += 1;
-    assert!(open_mdraid_reader(&changed_plan).is_err());
+    assert!(open_mdraid_reader(&changed_plan, &cancel).is_err());
     let mut duplicate_slot = plans[0].clone();
     duplicate_slot.members[1].superblock.dev_number =
         duplicate_slot.members[0].superblock.dev_number;
     duplicate_slot.members[1].superblock.dev_roles =
         duplicate_slot.members[0].superblock.dev_roles.clone();
-    assert!(open_mdraid_reader(&duplicate_slot).is_err());
+    assert!(open_mdraid_reader(&duplicate_slot, &cancel).is_err());
     let descriptor = write_mdraid_descriptor(workspace.path(), &plans[0]).unwrap();
+    let logical_size = open_mdraid_reader(&plans[0], &cancel)
+        .unwrap()
+        .logical_size();
+    let factory = evidence_access::source_runtime::open_factory_with_cancel(
+        &descriptor,
+        &DataSourceKind::MdRaid,
+        &cancel,
+    )
+    .unwrap();
+    cancel.store(true, Ordering::Release);
+    assert_eq!(
+        factory
+            .open_reader_with_cancel(&cancel)
+            .err()
+            .unwrap()
+            .kind(),
+        std::io::ErrorKind::Interrupted,
+    );
+    assert_eq!(
+        evidence_access::source_runtime::open_factory_with_cancel(
+            &descriptor,
+            &DataSourceKind::MdRaid,
+            &cancel,
+        )
+        .err()
+        .unwrap()
+        .kind(),
+        std::io::ErrorKind::Interrupted,
+    );
+    cancel.store(false, Ordering::Release);
+    assert_eq!(
+        factory
+            .open_reader_with_cancel(&cancel)
+            .unwrap()
+            .info()
+            .size,
+        logical_size,
+    );
+    drop(factory);
     let mut tampered = plans[0].clone();
     tampered.source_content[0].logical_sha256 = "a".repeat(64);
     std::fs::write(&descriptor, serde_json::to_vec(&tampered).unwrap()).unwrap();
@@ -169,6 +242,11 @@ fn native_lvm_members_include_a_pv_without_metadata_and_preserve_file_bytes() {
         .collect::<Vec<_>>();
     let plans = discover_linux_evidence_set_mdraid(&members).unwrap();
     assert_eq!(plans.len(), 1);
+    let cancel = AtomicBool::new(false);
+    assert!(matches!(
+        open_mdraid_reader(&plans[0], &AtomicBool::new(true)),
+        Err(evidence_access::mdraid::MdRaidPlanError::Cancelled),
+    ));
     let collection = evidence_access::datasource_service::ImageCollectionPlan::prepare(
         &paths
             .iter()
@@ -212,7 +290,9 @@ fn native_lvm_members_include_a_pv_without_metadata_and_preserve_file_bytes() {
                 && identity.pv_sources[0].source_path != identity.pv_sources[1].source_path
     )));
     assert_eq!(
-        open_mdraid_reader(&plans[0]).unwrap().logical_size(),
+        open_mdraid_reader(&plans[0], &cancel)
+            .unwrap()
+            .logical_size(),
         14 * 1024 * 1024
     );
     let descriptor = write_mdraid_descriptor(workspace.path(), &plans[0]).unwrap();
@@ -253,5 +333,5 @@ fn native_lvm_members_include_a_pv_without_metadata_and_preserve_file_bytes() {
         )
         .unwrap()
     );
-    assert!(open_mdraid_reader(&plans[0]).is_err());
+    assert!(open_mdraid_reader(&plans[0], &cancel).is_err());
 }

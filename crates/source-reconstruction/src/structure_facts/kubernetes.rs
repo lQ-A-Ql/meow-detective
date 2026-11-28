@@ -3,27 +3,27 @@ use serde_json::{json, Value};
 use super::{
     backend,
     model::{normalized_time, Evidence, FactProjection},
+    StructureFactError,
 };
-use crate::structure_analysis::StructureAnalysisError;
 
 pub(super) fn project_file(
     path: &str,
     bytes: &[u8],
     source: &Evidence,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     if path.ends_with(".json") && path.contains("/etc/kubernetes/") {
         let object: Value = serde_json::from_slice(bytes)?;
         let mut evidence = source.clone();
         evidence.assertion_kind = "declared_configuration".into();
         return project_document(&object, &evidence, graph);
     }
-    let input = std::str::from_utf8(bytes)
-        .map_err(|error| StructureAnalysisError::Graph(error.to_string()))?;
+    let input =
+        std::str::from_utf8(bytes).map_err(|error| StructureFactError::Graph(error.to_string()))?;
     let parsed = crate::cluster_service::parse_kubernetes_audit_log(input)
-        .map_err(|error| StructureAnalysisError::Graph(error.to_string()))?;
+        .map_err(|error| StructureFactError::Graph(error.to_string()))?;
     if parsed.truncated || parsed.invalid_lines > 0 {
-        return Err(StructureAnalysisError::Graph(
+        return Err(StructureFactError::Graph(
             "Kubernetes audit evidence is incomplete".into(),
         ));
     }
@@ -46,7 +46,7 @@ pub(super) fn project_file(
             if expected
                 .is_some_and(|expected| !expected.is_empty() && text(&object, pointer) != expected)
             {
-                return Err(StructureAnalysisError::Graph(
+                return Err(StructureFactError::Graph(
                     "Kubernetes audit resource identity conflicts with its response".into(),
                 ));
             }
@@ -68,7 +68,7 @@ pub(super) fn project_file(
             .zip(evidence.observed_at.as_ref())
             .is_some_and(|(start, end)| start > end)
         {
-            return Err(StructureAnalysisError::Graph(
+            return Err(StructureFactError::Graph(
                 "Kubernetes audit timestamps are reversed".into(),
             ));
         }
@@ -81,10 +81,10 @@ fn project_document(
     object: &Value,
     evidence: &Evidence,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     if let Some(items) = object.get("items").and_then(Value::as_array) {
         if items.len() > 1024 {
-            return Err(StructureAnalysisError::Graph(
+            return Err(StructureFactError::Graph(
                 "Kubernetes resource bound exceeded".into(),
             ));
         }
@@ -106,7 +106,7 @@ fn project_resource(
     object: &Value,
     evidence: &Evidence,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     let kind = text(object, "/kind");
     if !matches!(
         kind,
@@ -190,7 +190,7 @@ fn project_pod(
     pod: &str,
     evidence: &Evidence,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     let scope = scope(evidence);
     let node_name = text(object, "/spec/nodeName");
     if !node_name.is_empty() {
@@ -266,7 +266,7 @@ fn project_volume(
     volume: &str,
     evidence: &Evidence,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     let spec = object.get("spec").unwrap_or(&Value::Null);
     let claim_uid = text(spec, "/claimRef/uid");
     let claim = if claim_uid.is_empty() {

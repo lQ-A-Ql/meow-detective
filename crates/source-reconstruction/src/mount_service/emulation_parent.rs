@@ -34,9 +34,11 @@ pub fn prepare_emulation_parent(
             open_block_provider(&prepared.source_path, EvidenceImageKind::Raw)?
         }
         PreparedPhysicalImageKind::MdRaid => {
-            let reader =
-                crate::cluster_service::open_persisted_mdraid_reader(&prepared.source_path)
-                    .map_err(|error| MountServiceError::Unsupported(error.to_string()))?;
+            let reader = crate::cluster_service::open_persisted_mdraid_reader(
+                &prepared.source_path,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .map_err(|error| MountServiceError::Unsupported(error.to_string()))?;
             Arc::new(EvidenceReaderBlockProvider::new(reader))
         }
     };

@@ -15,9 +15,12 @@ pub fn open_evidence_reader(
         DataSourceKind::AndroidSparse => image_android::AndroidSparseReader::open(source_path)
             .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
             .map_err(std::io::Error::other),
-        DataSourceKind::MdRaid => crate::mdraid::open_persisted_mdraid_reader(source_path)
-            .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
-            .map_err(std::io::Error::other),
+        DataSourceKind::MdRaid => crate::mdraid::open_persisted_mdraid_reader(
+            source_path,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
+        .map_err(crate::mdraid::MdRaidPlanError::into_io),
         DataSourceKind::LvmLogicalVolume => {
             let plan =
                 crate::lvm::read_lvm_descriptor(source_path).map_err(std::io::Error::other)?;

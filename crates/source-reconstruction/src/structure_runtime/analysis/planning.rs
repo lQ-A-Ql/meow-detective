@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use domain::structure::canonical_identity_digest as identity_digest;
 use domain::structure::{
     canonical_identity, CapabilityIntegrity, CapabilityKind, CapabilityRef, CoverageContext,
     KeyBoundary, KeyCoverage, KeyOrdering, NamespaceCoverage, NamespaceOrdering, NamespaceQuery,
@@ -10,8 +11,8 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use serde::{Deserialize, Serialize};
 
 use super::super::{
-    activity::identity_digest, frontier::CapabilityEntry, ActivityDefinition, BindingContext,
-    BindingDecision, ExecutableDescriptor, RuntimeError,
+    frontier::CapabilityEntry, ActivityDefinition, BindingContext, BindingDecision,
+    ExecutableDescriptor, RuntimeError,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

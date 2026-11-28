@@ -46,7 +46,8 @@ fn materialize_mdraid_array_with_cancel(
     cancel: &AtomicBool,
 ) -> Result<DataSource, MdRaidPlanError> {
     ensure_not_cancelled(cancel)?;
-    let source = registration::register_mdraid_array(conn, case_root, case_id, plan, inputs)?;
+    let source =
+        registration::register_mdraid_array(conn, case_root, case_id, plan, inputs, cancel)?;
     materialize_mdraid_source_catalog_with_cancel(conn, case_root, &source.id, cancel)?;
     Ok(source)
 }
@@ -91,7 +92,7 @@ pub fn materialize_mdraid_source_catalog_with_cancel(
     }
     inputs::validate(conn, &source)?;
     object_version::validate(conn, &case_id.0, &source.id.0, &fingerprint)?;
-    drop(open_mdraid_reader(&plan)?);
+    drop(open_mdraid_reader(&plan, cancel)?);
     let owner = uuid::Uuid::new_v4().to_string();
     let claim = DataSourceProcessingPhaseRepo::new(conn).claim(
         &source.id,

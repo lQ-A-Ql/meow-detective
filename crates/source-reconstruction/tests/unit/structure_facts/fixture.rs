@@ -133,9 +133,7 @@ impl CaseFixture {
         self.try_graph().unwrap()
     }
 
-    pub fn try_graph(
-        &self,
-    ) -> Result<StructureGraph, crate::structure_analysis::StructureAnalysisError> {
+    pub fn try_graph(&self) -> Result<StructureGraph, crate::structure_facts::StructureFactError> {
         crate::structure_facts::get_structure_fact_graph(
             &self.connection,
             self.root.path(),

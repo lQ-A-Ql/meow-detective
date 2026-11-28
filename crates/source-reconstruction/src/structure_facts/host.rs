@@ -3,7 +3,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::model::{key, Evidence, FactProjection};
-use crate::structure_analysis::StructureAnalysisError;
+use super::StructureFactError;
 
 const UUID_PATH: &str = "/sys/class/dmi/id/product_uuid";
 const SERIAL_PATH: &str = "/sys/class/dmi/id/board_serial";
@@ -19,7 +19,7 @@ pub(super) fn project(
     files: Vec<(FileEntry, Vec<u8>, Evidence)>,
     source: &Evidence,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     let mut by_root = std::collections::BTreeMap::<String, Vec<_>>::new();
     for (entry, bytes, evidence) in files {
         let path = super::model::normalized_path(&entry.path);
@@ -43,7 +43,7 @@ fn project_host(
     files: &[(&str, Vec<u8>, Evidence)],
     source: &Evidence,
     graph: &mut FactProjection,
-) -> Result<(), StructureAnalysisError> {
+) -> Result<(), StructureFactError> {
     let text = |suffix: &str| {
         files
             .iter()

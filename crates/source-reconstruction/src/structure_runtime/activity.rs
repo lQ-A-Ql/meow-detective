@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use domain::structure::canonical_identity_digest as identity_digest;
 use domain::structure::{
     canonical_identity, CanonicalIdentityError, CapabilityKind, StructureRequest, StructureStage,
     TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus, WorkIdentity,
@@ -73,16 +74,8 @@ impl ActivityDefinition {
     }
 
     pub fn definition_digest(&self) -> Result<String, RuntimeError> {
-        identity_digest("structure-activity-definition-v1", self)
+        Ok(identity_digest("structure-activity-definition-v1", self)?)
     }
-}
-
-pub(super) fn identity_digest<T: Serialize + ?Sized>(
-    domain: &str,
-    value: &T,
-) -> Result<String, RuntimeError> {
-    let identity = canonical_identity(domain, value)?;
-    Ok(identity[domain.len() + 1..].to_owned())
 }
 
 pub fn source_scope_id(request: &StructureRequest) -> Result<String, RuntimeError> {

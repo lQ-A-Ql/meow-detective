@@ -1,8 +1,9 @@
+use domain::structure::canonical_identity_digest as digest;
 use domain::FileEntry;
 use persistence_source::fjall::{CatalogPage, ScanDirection};
 
 use super::{
-    cursor::{digest, CursorState, Position, CURSOR_TOKEN_LENGTH},
+    cursor::{CursorState, Position, CURSOR_TOKEN_LENGTH},
     query::IndexedQuery,
     FileNamespaceSnapshot, NamespaceSnapshotError, NamespaceSnapshotPage,
 };
@@ -215,7 +216,7 @@ pub(super) fn page_digest(
     entries: &[FileEntry],
     eof: bool,
 ) -> Result<String, NamespaceSnapshotError> {
-    digest(
+    Ok(digest(
         "file-namespace-page-v1",
         &(
             &owner.snapshot_id,
@@ -225,7 +226,7 @@ pub(super) fn page_digest(
             entries,
             eof,
         ),
-    )
+    )?)
 }
 
 fn finish(

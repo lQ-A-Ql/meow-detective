@@ -1,6 +1,9 @@
 use std::io;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use domain::DataSourceKind;
 use evidence_core::{
@@ -22,9 +25,36 @@ struct OpenFactory<F> {
     )>,
 }
 
+impl<F, R> OpenFactory<F>
+where
+    F: Fn(&AtomicBool) -> io::Result<R> + Send + Sync + 'static,
+    R: EvidenceReader + 'static,
+{
+    fn try_open_reader(&self, cancel: &AtomicBool) -> io::Result<Box<dyn EvidenceReader>> {
+        check_cancel(cancel)?;
+        let hold = self
+            .resources
+            .as_ref()
+            .map(|(budget, _)| evidence_core::reader::ReaderAdmission::acquire(budget))
+            .transpose()?;
+        let reader = Box::new((self.opener)(cancel)?) as Box<dyn EvidenceReader>;
+        check_cancel(cancel)?;
+        if let (Some(hold), Some((budget, metadata))) = (hold, &self.resources) {
+            Ok(Box::new(super::resources::BudgetedReader {
+                reader,
+                _hold: hold,
+                _metadata: metadata.clone(),
+                budget: budget.clone(),
+            }))
+        } else {
+            Ok(reader)
+        }
+    }
+}
+
 impl<F, R> EvidenceReaderFactory for OpenFactory<F>
 where
-    F: Fn() -> io::Result<R> + Send + Sync + 'static,
+    F: Fn(&AtomicBool) -> io::Result<R> + Send + Sync + 'static,
     R: EvidenceReader + 'static,
 {
     fn bind_reader_scope(&self, scope: Arc<dyn evidence_core::reader::ReaderAllocationScope>) {
@@ -37,21 +67,16 @@ where
         self.route.scope()
     }
     fn open_reader(&self) -> io::Result<Box<dyn EvidenceReader>> {
-        let hold = self
-            .resources
-            .as_ref()
-            .map(|(budget, _)| evidence_core::reader::ReaderAdmission::acquire(budget))
-            .transpose()?;
-        let reader = Box::new((self.opener)()?) as Box<dyn EvidenceReader>;
-        if let (Some(hold), Some((budget, metadata))) = (hold, &self.resources) {
-            Ok(Box::new(super::resources::BudgetedReader {
-                reader,
-                _hold: hold,
-                _metadata: metadata.clone(),
-                budget: budget.clone(),
-            }))
-        } else {
-            Ok(reader)
+        self.try_open_reader(&AtomicBool::new(false))
+    }
+    fn open_reader_with_cancel(&self, cancel: &AtomicBool) -> io::Result<Box<dyn EvidenceReader>> {
+        loop {
+            match self.try_open_reader(cancel) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                result => return result,
+            }
         }
     }
     fn logical_size(&self) -> u64 {
@@ -83,7 +108,7 @@ pub fn open_factory_with_cancel(
         DataSourceKind::E01 => e01_factory(path, cancel, None),
         DataSourceKind::Raw => raw_factory(path, cancel),
         DataSourceKind::LocalDisk => device_factory(path, cancel),
-        DataSourceKind::MdRaid => mdraid_factory(path),
+        DataSourceKind::MdRaid => mdraid_factory(path, cancel),
         DataSourceKind::LvmLogicalVolume => lvm_factory(path),
         _ => Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -92,12 +117,14 @@ pub fn open_factory_with_cancel(
     }
 }
 
-fn mdraid_factory(path: &Path) -> io::Result<SharedReaderFactory> {
+fn mdraid_factory(path: &Path, cancel: &AtomicBool) -> io::Result<SharedReaderFactory> {
+    check_cancel(cancel)?;
     let path = path.to_path_buf();
     let descriptor_snapshot =
         super::snapshot::SourceSnapshot::capture(std::slice::from_ref(&path))?;
     let plan = crate::mdraid::read_mdraid_descriptor(&path).map_err(io::Error::other)?;
-    let template = crate::mdraid::open_mdraid_reader(&plan).map_err(io::Error::other)?;
+    let template = crate::mdraid::open_mdraid_reader(&plan, cancel)
+        .map_err(crate::mdraid::MdRaidPlanError::into_io)?;
     let size = template.info().size;
     let metadata_identity =
         crate::mdraid::mdraid_array_fingerprint(&plan).map_err(io::Error::other)?;
@@ -106,7 +133,10 @@ fn mdraid_factory(path: &Path) -> io::Result<SharedReaderFactory> {
     let plan = Arc::new(plan);
     let validation_plan = plan.clone();
     Ok(Arc::new(OpenFactory {
-        opener: move || crate::mdraid::open_mdraid_reader(&plan).map_err(io::Error::other),
+        opener: move |cancel: &AtomicBool| {
+            crate::mdraid::open_mdraid_reader(&plan, cancel)
+                .map_err(crate::mdraid::MdRaidPlanError::into_io)
+        },
         validator: Box::new(move || {
             descriptor_snapshot.validate()?;
             validation_plan.source_snapshot.validate()
@@ -137,9 +167,14 @@ fn lvm_factory(path: &Path) -> io::Result<SharedReaderFactory> {
     let plan = Arc::new(plan);
     let validation_plan = plan.clone();
     Ok(Arc::new(OpenFactory {
-        opener: move || {
-            crate::lvm::open_lvm_reader(&plan, &std::sync::atomic::AtomicBool::new(false))
-                .map_err(io::Error::other)
+        opener: move |cancel: &AtomicBool| {
+            crate::lvm::open_lvm_reader(&plan, cancel).map_err(|error| match error {
+                crate::lvm::LvmPlanError::Cancelled => {
+                    io::Error::new(io::ErrorKind::Interrupted, error)
+                }
+                crate::lvm::LvmPlanError::Io(error) => error,
+                error => io::Error::other(error),
+            })
         },
         validator: Box::new(move || {
             descriptor_snapshot.validate()?;
@@ -193,7 +228,7 @@ fn e01_factory(
     }
     let opener_plan = Arc::clone(&plan);
     Ok(Arc::new(OpenFactory {
-        opener: move || image_e01::E01Reader::from_open_plan(&opener_plan.plan),
+        opener: move |_: &AtomicBool| image_e01::E01Reader::from_open_plan(&opener_plan.plan),
         validator: Box::new(move || {
             snapshot.validate()?;
             plan.plan.validate_snapshot()
@@ -249,7 +284,7 @@ fn raw_factory(
     let route = super::resources::ResourceRoute::default();
     let opener_snapshot = snapshot.clone();
     Ok(Arc::new(OpenFactory {
-        opener: move || {
+        opener: move |_: &AtomicBool| {
             opener_snapshot.validate()?;
             let reader = evidence_core::RawImageReader::open(&path)?;
             if reader.info().size != size {
@@ -301,7 +336,7 @@ fn device_factory(
     );
     let route = super::resources::ResourceRoute::default();
     Ok(Arc::new(OpenFactory {
-        opener: move || evidence_core::LocalDiskReader::open(&path),
+        opener: move |_: &AtomicBool| evidence_core::LocalDiskReader::open(&path),
         // A live device has no immutable metadata snapshot guarantee.
         validator: Box::new(|| Ok(())),
         metadata_identity: None,
@@ -323,4 +358,15 @@ fn device_factory(
             metadata,
         )),
     }))
+}
+
+fn check_cancel(cancel: &AtomicBool) -> io::Result<()> {
+    if cancel.load(Ordering::Acquire) {
+        Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "reader opening cancelled",
+        ))
+    } else {
+        Ok(())
+    }
 }

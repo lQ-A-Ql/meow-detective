@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use domain::structure::SourceRevisionRef;
+use domain::structure::{canonical_identity_digest, SourceRevisionRef};
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
@@ -94,7 +94,11 @@ impl SourceReadScope {
         let physical = physical::PhysicalScope::acquire(paths)?;
         let scope = Arc::get_mut(&mut self.0)
             .ok_or_else(|| io::Error::other("physical scope must be bound before sharing"))?;
-        scope.fingerprint = format!("{}:{}", scope.fingerprint, physical.fingerprint());
+        scope.fingerprint = canonical_identity_digest(
+            "source-backed-read-scope-v1",
+            &(&scope.fingerprint, physical.fingerprint()?),
+        )
+        .map_err(io::Error::other)?;
         scope.physical = Some(physical);
         self.validate()?;
         Ok(self)

@@ -113,7 +113,7 @@ fn exercise(variable: &str, members: usize) {
             array.raid_disks,
             hex::encode(array.array_uuid)
         );
-        let mut reader = mdraid::open_mdraid_reader(array).unwrap();
+        let mut reader = mdraid::open_mdraid_reader(array, &cancel).unwrap();
         let mut header = [0; 4096];
         reader.read_exact(&mut header).unwrap();
     }

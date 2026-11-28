@@ -52,6 +52,16 @@ pub fn open_lvm_reader(
     plan: &LvmVolumePlan,
     cancel: &AtomicBool,
 ) -> Result<LvmVolumeReader, LvmPlanError> {
+    let (pool, index) = validated_pool(plan, cancel)?;
+    Ok(LvmVolumeReader {
+        inner: pool.open_volume(index)?,
+    })
+}
+
+pub(super) fn validated_pool(
+    plan: &LvmVolumePlan,
+    cancel: &AtomicBool,
+) -> Result<(Arc<super::mapping_cache::SharedLvmPool>, usize), LvmPlanError> {
     check_cancel(cancel)?;
     plan.validate()?;
     plan.source_snapshot.validate()?;
@@ -85,6 +95,7 @@ pub fn open_lvm_reader(
     let volume_group = pool.volume_group();
     if crate::datasource_service::normalize_lvm_uuid_for_match(&volume_group.id)
         != crate::datasource_service::normalize_lvm_uuid_for_match(&plan.vg_uuid)
+        || volume_group.seqno != plan.vg_seqno
     {
         return Err(LvmPlanError::SourceContentChanged);
     }
@@ -103,9 +114,7 @@ pub fn open_lvm_reader(
         return Err(LvmPlanError::SourceContentChanged);
     }
     check_cancel(cancel)?;
-    Ok(LvmVolumeReader {
-        inner: pool.open_volume(index)?,
-    })
+    Ok((pool, index))
 }
 
 pub fn open_lvm_volume_reader(
@@ -113,6 +122,41 @@ pub fn open_lvm_volume_reader(
     cancel: &AtomicBool,
 ) -> Result<Box<dyn EvidenceReader>, LvmPlanError> {
     Ok(Box::new(open_lvm_reader(plan, cancel)?))
+}
+
+pub(crate) fn open_lvm_identity_reader(
+    identity: &crate::datasource_service::LvmLogicalVolumeIdentity,
+    contents: &[crate::source_runtime::content::SourceContent],
+    cancel: &AtomicBool,
+) -> Result<Box<dyn EvidenceReader>, LvmPlanError> {
+    let (pool, index) = validated_identity_pool(identity, contents, cancel)?;
+    Ok(pool.open_volume(index)?)
+}
+
+pub(super) fn validated_identity_pool(
+    identity: &crate::datasource_service::LvmLogicalVolumeIdentity,
+    contents: &[crate::source_runtime::content::SourceContent],
+    cancel: &AtomicBool,
+) -> Result<(Arc<super::mapping_cache::SharedLvmPool>, usize), LvmPlanError> {
+    check_cancel(cancel)?;
+    let pool = super::mapping_cache::open(
+        &identity.pv_sources,
+        |source| {
+            contents
+                .iter()
+                .find(|content| {
+                    content.source_path == source.source_path
+                        && source.source_kind.as_ref() == Some(&content.source_kind)
+                })
+                .cloned()
+                .ok_or_else(|| std::io::Error::other("LVM source content is absent"))
+        },
+        cancel,
+        None,
+    )?;
+    let index = pool.volume_index(&identity.vg_uuid, &identity.lv_uuid)?;
+    check_cancel(cancel)?;
+    Ok((pool, index))
 }
 
 pub fn verify_lvm_source_content(

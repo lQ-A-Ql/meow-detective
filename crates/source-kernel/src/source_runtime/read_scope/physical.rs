@@ -5,7 +5,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use sha2::{Digest, Sha256};
+use domain::structure::canonical_identity_digest;
 
 pub(super) struct PhysicalScope {
     files: Vec<(File, Vec<u8>)>,
@@ -40,13 +40,13 @@ impl PhysicalScope {
         })
     }
 
-    pub(super) fn fingerprint(&self) -> String {
-        let mut digest = Sha256::new();
-        for (_, identity) in &self.files {
-            digest.update((identity.len() as u64).to_le_bytes());
-            digest.update(identity);
-        }
-        hex::encode(digest.finalize())
+    pub(super) fn fingerprint(&self) -> io::Result<String> {
+        let identities = self
+            .files
+            .iter()
+            .map(|(_, identity)| identity)
+            .collect::<Vec<_>>();
+        canonical_identity_digest("physical-read-scope-v1", &identities).map_err(io::Error::other)
     }
 
     pub(super) fn validate(&self) -> io::Result<()> {

@@ -185,11 +185,3 @@ impl CursorBook {
         Ok(())
     }
 }
-
-pub(super) fn digest<T: Serialize + ?Sized>(
-    domain: &str,
-    value: &T,
-) -> Result<String, NamespaceSnapshotError> {
-    let identity = canonical_identity(domain, value)?;
-    Ok(identity[domain.len() + 1..].to_owned())
-}

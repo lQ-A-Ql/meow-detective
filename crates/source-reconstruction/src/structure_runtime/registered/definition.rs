@@ -1,3 +1,4 @@
+use domain::structure::canonical_identity_digest as identity_digest;
 use std::collections::BTreeSet;
 
 use domain::structure::{
@@ -6,8 +7,7 @@ use domain::structure::{
 };
 
 use super::super::{
-    activity::identity_digest, frontier::CapabilityEntry, ActivityDefinition, ExecutableDescriptor,
-    RuntimeError,
+    frontier::CapabilityEntry, ActivityDefinition, ExecutableDescriptor, RuntimeError,
 };
 
 pub(super) fn definition(

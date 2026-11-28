@@ -1,3 +1,5 @@
+use std::sync::atomic::AtomicBool;
+
 use chrono::Utc;
 use domain::{
     CaseId, DataSource, DataSourceHashStatus, DataSourceId, DataSourceKind, DataSourceProvenance,
@@ -27,9 +29,11 @@ pub(super) fn register_mdraid_array(
     case_id: &CaseId,
     plan: &MdRaidArrayPlan,
     inputs: &[domain::structure::SourceRevisionRef],
+    cancel: &AtomicBool,
 ) -> Result<DataSource, MdRaidPlanError> {
+    super::ensure_not_cancelled(cancel)?;
     super::inputs::validate_registered(conn, case_id, plan, inputs)?;
-    let logical_size = open_mdraid_reader(plan)?.logical_size();
+    let logical_size = open_mdraid_reader(plan, cancel)?.logical_size();
     let fingerprint = mdraid_array_fingerprint(plan)?;
     let id = source_id(plan, &fingerprint, inputs);
     let repo = DataSourceRepo::new(conn);

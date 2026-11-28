@@ -7,7 +7,6 @@ use std::{
 use domain::DataSourceKind;
 
 use super::{MdRaidArrayPlan, MdRaidMemberOrigin, MdRaidPlanError};
-use crate::datasource_service;
 use crate::source_runtime::content::{ContentError, ContentVerifiedReader, CONTENT_CHUNK_BYTES};
 
 pub fn mdraid_reader_content_bytes(plan: &MdRaidArrayPlan) -> u64 {
@@ -106,14 +105,18 @@ pub(super) fn open_verified_source(
     plan: &MdRaidArrayPlan,
     path: &Path,
     kind: &DataSourceKind,
+    cancel: &AtomicBool,
 ) -> Result<Box<dyn evidence_core::EvidenceReader>, MdRaidPlanError> {
+    super::check_cancel(cancel)?;
     let canonical = path.canonicalize()?.to_string_lossy().into_owned();
     let identity = plan
         .source_content
         .iter()
         .find(|content| content.source_path == canonical && content.source_kind == *kind)
         .ok_or(MdRaidPlanError::InvalidContentIdentity)?;
-    let source = datasource_service::open_evidence_reader(path, kind)?;
+    let factory = crate::source_runtime::open_factory_with_cancel(path, kind, cancel)?;
+    let source = factory.open_reader_with_cancel(cancel)?;
+    super::check_cancel(cancel)?;
     Ok(Box::new(ContentVerifiedReader::new(
         source,
         Arc::new(identity.clone()),
@@ -125,7 +128,7 @@ fn map_content_error(error: ContentError) -> MdRaidPlanError {
         ContentError::Cancelled => MdRaidPlanError::Cancelled,
         ContentError::Changed => MdRaidPlanError::SourceContentChanged,
         ContentError::InvalidIdentity => MdRaidPlanError::InvalidContentIdentity,
-        ContentError::Io(error) => MdRaidPlanError::Io(error),
+        ContentError::Io(error) => error.into(),
         error => MdRaidPlanError::Io(std::io::Error::other(error)),
     }
 }

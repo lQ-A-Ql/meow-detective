@@ -12,6 +12,7 @@ use std::{
 use evidence_access::structure_access::{
     open_verified_view, plan_registered_access, verify_registered_access, RegisteredAccessRequest,
 };
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::{
     lease::{invalidate_case, invalidate_source},
@@ -711,4 +712,184 @@ fn one_deep_window_verifies_shared_physical_dependencies_once_for_multiple_targe
         (2 * bytes.len() + 4096) as u64
     );
     assert_eq!(batch.stats().unwrap().reused_receipts, 2);
+}
+
+#[test]
+fn registered_receipt_identity_is_canonical_and_retains_owner_and_attempt_boundaries() {
+    use domain::structure::{
+        canonical_identity_digest, ByteRangeSet, ReadVerification, StructureAttemptRef,
+    };
+    #[derive(Serialize)]
+    struct ReceiptIdentity<'a> {
+        scope: &'a str,
+        generation: &'a str,
+        target: &'a str,
+        ranges: &'a ByteRangeSet,
+        adapter: &'a str,
+        policy: &'a str,
+        verification: ReadVerification,
+        expected: Option<&'a str>,
+        attempt: &'a StructureAttemptRef,
+    }
+    let fixture = Fixture::new();
+    let bytes = bytes();
+    let source = fixture.source("canonical-receipt", &bytes, &[]);
+    let expected = hex::encode(Sha256::digest(&bytes));
+    let windows = [
+        attempt(),
+        attempt(),
+        StructureAttemptRef {
+            attempt_id: "another-attempt".into(),
+            ..attempt()
+        },
+        StructureAttemptRef {
+            owner: "another-owner".into(),
+            ..attempt()
+        },
+    ];
+    let mut ids = Vec::new();
+    for window in windows {
+        let batch = VerificationBatch::new(Some(window.clone())).unwrap();
+        let requested = demand(
+            &source,
+            bytes.len() as u64,
+            &[(0, bytes.len() as u64)],
+            "canonical-receipt",
+        )
+        .with_attempt(window)
+        .unwrap();
+        let proof = verify_registered_access(
+            &fixture.conn,
+            fixture.root.path(),
+            RegisteredAccessRequest {
+                demand: requested,
+                file_id: None,
+            },
+            &batch,
+            "registered-source/1",
+            Some(&expected),
+            false,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let receipt = proof.receipt();
+        let identity = ReceiptIdentity {
+            scope: &receipt.scope_fingerprint,
+            generation: &receipt.generation_identity,
+            target: &receipt.target_fingerprint,
+            ranges: &receipt.ranges,
+            adapter: &receipt.adapter_version,
+            policy: &receipt.policy_version,
+            verification: receipt.verification,
+            expected: receipt.expected_sha256.as_deref(),
+            attempt: &receipt.attempt,
+        };
+        assert_eq!(
+            receipt.id,
+            canonical_identity_digest("registered-verification-receipt-v1", &identity).unwrap()
+        );
+        assert_eq!(receipt.id.len(), 64);
+        assert!(receipt
+            .id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+        assert_eq!(receipt.output_sha256, expected);
+        ids.push(receipt.id.clone());
+    }
+    assert_eq!(ids[0], ids[1]);
+    assert_ne!(ids[0], ids[2]);
+    assert_ne!(ids[0], ids[3]);
+}
+
+#[test]
+fn canonical_digest_preserves_exact_u64_ranges_and_domain_boundaries() {
+    use domain::structure::{
+        canonical_identity, canonical_identity_digest, ByteRangeSet, CanonicalIdentityError,
+    };
+    #[derive(Serialize)]
+    struct IntegerIdentity {
+        revision: u64,
+        ranges: ByteRangeSet,
+    }
+    let mut value = IntegerIdentity {
+        revision: 9_007_199_254_740_992,
+        ranges: ByteRangeSet::full(u64::MAX).unwrap(),
+    };
+    let first = canonical_identity_digest("exact-range-v1", &value).unwrap();
+    assert_eq!(
+        canonical_identity("exact-range-v1", &value).unwrap(),
+        format!("exact-range-v1-{first}")
+    );
+    value.revision += 1;
+    let next = canonical_identity_digest("exact-range-v1", &value).unwrap();
+    assert_ne!(first, next);
+    assert_eq!(
+        canonical_identity_digest("exact-range-v1", &value).unwrap(),
+        next
+    );
+    value.revision = u64::MAX;
+    let maximum = canonical_identity_digest("exact-range-v1", &value).unwrap();
+    assert_ne!(maximum, next);
+    value.ranges = ByteRangeSet::full(u64::MAX - 1).unwrap();
+    let smaller = canonical_identity_digest("exact-range-v1", &value).unwrap();
+    assert_ne!(maximum, smaller);
+    assert_ne!(
+        smaller,
+        canonical_identity_digest("exact-range-v2", &value).unwrap()
+    );
+    assert!(matches!(
+        canonical_identity_digest("", &value),
+        Err(CanonicalIdentityError::EmptyDomain)
+    ));
+    assert!(matches!(
+        canonical_identity_digest("exact-range-v1", &1.0f64),
+        Err(CanonicalIdentityError::FloatingPoint)
+    ));
+}
+
+#[test]
+fn scope_fingerprint_is_stable_and_binds_the_registered_source_path() {
+    let fixture = Fixture::new();
+    let bytes = bytes();
+    let source = fixture.source("scope-path", &bytes, &[]);
+    let original = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
+    let repeated = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
+    assert_eq!(original.fingerprint(), repeated.fingerprint());
+    assert_eq!(original.fingerprint().len(), 64);
+    let replacement_path = fixture.root.path().join("relocated.raw");
+    std::fs::write(&replacement_path, &bytes).unwrap();
+    fixture
+        .conn
+        .execute(
+            "UPDATE data_sources SET source_path=?1 WHERE id=?2",
+            rusqlite::params![replacement_path.to_str().unwrap(), source.source_id],
+        )
+        .unwrap();
+    let relocated = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
+    assert_ne!(original.fingerprint(), relocated.fingerprint());
+    assert!(original.validate().is_err());
+    assert!(repeated.validate().is_err());
+    relocated.validate().unwrap();
+}
+
+#[test]
+fn physical_scope_fingerprint_is_stable_and_rejects_changed_backing_bytes() {
+    let fixture = Fixture::new();
+    let content = bytes();
+    let source = fixture.source("physical-scope-identity", &content, &[]);
+    let acquire = || {
+        SourceReadScope::acquire(fixture.root.path(), &source)
+            .unwrap()
+            .with_backing_files(&[fixture.path("physical-scope-identity")])
+            .unwrap()
+    };
+    let first = acquire();
+    let second = acquire();
+    assert_eq!(first.fingerprint().len(), 64);
+    assert_eq!(first.fingerprint(), second.fingerprint());
+    first.validate().unwrap();
+    second.validate().unwrap();
+    replace_raw_bytes(&fixture.path("physical-scope-identity"));
+    assert!(first.validate().is_err());
+    assert!(second.validate().is_err());
 }

@@ -1,24 +1,24 @@
 mod backend;
 mod collect;
+mod error;
 mod host;
 mod journal;
 mod kubernetes;
 mod model;
 mod pve;
 mod source_index;
+pub use error::StructureFactError;
 pub(crate) use source_index::index_source_scopes;
 
 use domain::{structure::StructureGraph, CaseId};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-
-use crate::structure_analysis::StructureAnalysisError;
 
 pub fn get_structure_fact_graph(
     conn: &rusqlite::Connection,
     case_root: &std::path::Path,
     case_id: &CaseId,
     source_ids: &[String],
-) -> Result<StructureGraph, StructureAnalysisError> {
+) -> Result<StructureGraph, StructureFactError> {
     let transaction = conn
         .is_autocommit()
         .then(|| conn.unchecked_transaction())
@@ -28,7 +28,7 @@ pub fn get_structure_fact_graph(
     let sources = DataSourceRepo::new(conn).find_by_case(case_id)?;
     for requested in source_ids {
         if !sources.iter().any(|source| source.id.0 == *requested) {
-            return Err(StructureAnalysisError::MissingSource(requested.clone()));
+            return Err(StructureFactError::MissingSource(requested.clone()));
         }
     }
     for source in sources {

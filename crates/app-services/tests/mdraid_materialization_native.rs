@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
@@ -7,18 +7,29 @@ use app_services::{case_service, cluster_service, file_service, source_db};
 use domain::DataSourceKind;
 use evidence_access::mdraid::MdRaidDiscoveryMember;
 use persistence_source::repositories::file_repo::FileRepo;
+use sha2::{Digest, Sha256};
+
+#[path = "support/registered_block_verification.rs"]
+mod registered_block_verification;
+#[path = "support/registered_native_mapping.rs"]
+pub mod registered_native_mapping;
 
 #[test]
 fn native_md_ext4_catalog_publishes_and_previews_through_file_identity() {
-    exercise_native_catalog("mdraid/raid0-ext4", "member");
+    exercise_native_catalog("mdraid/raid0-ext4", "member", 1);
 }
 
 #[test]
 fn native_multi_pv_lvm_md_ext4_catalog_publishes_and_previews_through_file_identity() {
-    exercise_native_catalog("lvm-native/mdraid-ext4", "pv");
+    exercise_native_catalog("lvm-native/mdraid-ext4", "pv", 1);
 }
 
-fn exercise_native_catalog(fixture: &str, member_prefix: &str) {
+#[test]
+fn native_md_members_cross_both_pvs_and_match_the_complete_kernel_oracle() {
+    exercise_native_catalog("lvm-native/mdraid-cross-pv-ext4", "pv", 2);
+}
+
+fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_member: usize) {
     let fixtures =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/fixtures/public-small");
     let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-workspaces");
@@ -179,105 +190,63 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str) {
     assert!(!view_attempt.attempt_id.is_empty());
     assert!(!view_attempt.owner_id.is_empty());
     assert_eq!(view_attempt.receipt.len(), 64);
-    let graph = app_services::structure_analysis::get_structure_graph(
-        &connection,
-        &case.case_root,
-        &app_services::structure_analysis::StructureGraphRequest {
-            case_id: case.meta.id.clone(),
-            source_ids: vec![source.id.0.clone()],
-        },
-    )
-    .unwrap();
-    assert!(graph
-        .mappings
-        .iter()
-        .any(|mapping| { mapping.target_node.0 == format!("version:{}", version.id.0) }));
-    assert!(!graph.recovery_relations.is_empty());
-    assert!(graph
-        .edges
-        .iter()
-        .any(|edge| edge.kind == domain::structure::StructureRelationKind::ContentDependency));
-    let analysis_request = app_services::structure_analysis::StructureAnalysisRequest {
-        case_id: case.meta.id.clone(),
-        source_ids: vec![source.id.0.clone()],
-        intent: domain::structure::ReadIntent::MetadataInspection,
-        priority: domain::structure::ReadPriority::Interactive,
-        consumers: vec!["native-structure-test".into()],
-        attempt: Some(domain::structure::StructureAttemptRef {
-            attempt_id: "structure-attempt".into(),
-            owner: "native-structure-test".into(),
-        }),
-        required_features: Default::default(),
-    };
-    let mut unsupported = analysis_request.clone();
-    unsupported
-        .required_features
-        .insert("unknown-feature".into());
-    assert!(matches!(
-        app_services::structure_analysis::plan_structure_analysis(
+    let source_revision =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
             &connection,
-            &case.case_root,
-            &unsupported,
-        ),
-        Err(app_services::structure_analysis::StructureAnalysisError::UnsupportedFeature { .. })
-    ));
-    let analysis = app_services::structure_analysis::plan_structure_analysis(
+        )
+        .current(&case.meta.id.0, &source.id.0)
+        .unwrap()
+        .0;
+    let mapping_sha256 = registered_native_mapping::assert_md_mapping(
+        &connection,
+        &version,
+        &source_revision,
+        &plans[0],
+        sources_per_member,
+    );
+    if sources_per_member == 2 {
+        assert_eq!(
+            mapping_sha256,
+            "120e0787dfd4c42c09b97c85df2ff146b37341d1cdbbd94a81d188f97ab1fb49"
+        );
+    }
+    let attempt = domain::structure::StructureAttemptRef {
+        attempt_id: "structure-attempt".into(),
+        owner: "native-structure-test".into(),
+    };
+    let (ordinary, ordinary_stats) = registered_block_verification::verify_range(
         &connection,
         &case.case_root,
-        &analysis_request,
-    )
-    .unwrap();
-    assert!(analysis
-        .adapters
-        .iter()
-        .any(|adapter| adapter.id == app_services::structure_analysis::MDRAID_ADAPTER_ID));
-    assert!(analysis.work_items.iter().any(|item| {
-        item.adapter_id == app_services::structure_analysis::MDRAID_ADAPTER_ID
-            && item
-                .demand
-                .as_ref()
-                .and_then(|demand| demand.attempt.as_ref())
-                .is_some_and(|attempt| attempt.attempt_id == "structure-attempt")
-    }));
-    assert!(analysis.work_items.iter().any(|item| {
-        item.adapter_id == app_services::structure_analysis::FILESYSTEM_ADAPTER_ID
-    }));
-    let run = app_services::structure_analysis::run_structure_analysis(
+        &source_revision,
+        domain::structure::ByteRange::new(0, 4096).unwrap(),
+        false,
+        attempt.clone(),
+    );
+    assert_eq!(ordinary_stats.verified_bytes, ordinary.bytes_verified);
+    for parent in &version.parent_source_revisions {
+        assert!(ordinary.dependency_revisions.contains(parent));
+    }
+    let (_, content) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &connection,
+        )
+        .current(&case.meta.id.0, &source.id.0)
+        .unwrap();
+    let (deep, deep_stats) = registered_block_verification::verify_range(
         &connection,
         &case.case_root,
-        &analysis_request,
-        &AtomicBool::new(false),
-    )
-    .unwrap();
-    assert_eq!(run.work_results.len(), run.plan.work_items.len());
-    assert!(run.work_results.iter().all(|result| result.bytes_read > 0));
-    let mut deep_request = analysis_request.clone();
-    deep_request.intent = domain::structure::ReadIntent::ContentRead;
-    let deep = app_services::structure_analysis::run_structure_analysis(
-        &connection,
-        &case.case_root,
-        &deep_request,
-        &AtomicBool::new(false),
-    )
-    .unwrap();
+        &source_revision,
+        domain::structure::ByteRange::new(0, content.logical_size).unwrap(),
+        true,
+        attempt,
+    );
     let input_bytes = plans[0]
         .source_content
         .iter()
         .map(|content| content.logical_size)
         .sum::<u64>();
-    let output_bytes = deep
-        .work_results
-        .iter()
-        .map(|result| result.bytes_read)
-        .sum::<u64>();
-    assert_eq!(
-        deep.verification_stats.verified_bytes,
-        input_bytes + output_bytes
-    );
-    assert!(deep
-        .work_results
-        .iter()
-        .all(|result| result.bytes_read == result.receipt.ranges.covered_bytes()));
+    assert_eq!(deep_stats.verified_bytes, input_bytes + deep.bytes_verified);
+    assert_eq!(deep.output_sha256, mapping_sha256);
     let import = registered_collection(&connection, &case.meta.id, &plans[0], "physical", &inputs);
     let from_collection = cluster_service::materialize_linux_evidence_set_mdraid(
         &connection,
@@ -388,11 +357,29 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str) {
         .find_by_partition_and_path(&source.id, 1, "evidence.bin")
         .unwrap()
         .unwrap();
-    let expected = std::fs::read(fixtures.join("mdraid/oracle.bin")).unwrap();
+    let expected = if sources_per_member == 2 {
+        (0..786432)
+            .flat_map(|index| format!("cross-pv-evidence-{index:08}\n").into_bytes())
+            .collect::<Vec<_>>()
+    } else {
+        std::fs::read(fixtures.join("mdraid/oracle.bin")).unwrap()
+    };
     let preview = file_service::FileHeaderReadCache::new(case.meta.id.0.clone())
         .read_file_header_by_id(&source_connection, &file.id, 1024)
         .unwrap();
     assert_eq!(preview, expected[..1024]);
+    let mut file_reader =
+        file_service::open_file_content_by_id(&source_connection, &file.id).unwrap();
+    let mut complete = Vec::new();
+    file_reader.read_to_end(&mut complete).unwrap();
+    assert_eq!(complete, expected);
+    if sources_per_member == 2 {
+        assert_eq!(
+            hex::encode(Sha256::digest(&complete)),
+            "0511250ddb3c0739f369c8b318bec2a0c26707981bdd020e9f2bcde9268bb3e9"
+        );
+    }
+    drop(file_reader);
     let independent_connection =
         source_db::open_source_db(&case.case_root, &independent.id).unwrap();
     let independent_file = FileRepo::new(&independent_connection)
@@ -524,12 +511,15 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str) {
     assert!(revisions
         .require_current_inputs(&case.meta.id.0, &source.id.0)
         .is_err());
-    assert!(app_services::structure_analysis::plan_structure_analysis(
-        &connection,
-        &case.case_root,
-        &analysis_request,
-    )
-    .is_err());
+    assert!(
+        evidence_access::structure_access::plan_registered_md_mapping(
+            &connection,
+            &source_revision,
+            domain::structure::ByteRange::new(0, 4096).unwrap(),
+            &AtomicBool::new(false),
+        )
+        .is_err()
+    );
     revisions
         .require_current_inputs(&case.meta.id.0, &independent.id.0)
         .unwrap();

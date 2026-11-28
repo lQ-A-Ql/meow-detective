@@ -1,0 +1,206 @@
+use std::{collections::BTreeMap, path::PathBuf, sync::atomic::AtomicBool};
+
+use domain::structure::{canonical_identity, ByteRange, ByteRangeSet, SourceRevisionRef};
+use fs_lvm::mdraid::read_plan::{MdReadLeaf, MdReadOperation, MdReadPlan};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
+    storage_object_repo::StorageObjectRepo,
+};
+use serde::Serialize;
+
+use super::{
+    lvm_mapping::{bind_lvm_spans, LvmMappedSpan, LvmMappedTarget},
+    source_binding::bind_version_sources,
+    RegisteredMappingError,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MdMemberMapping {
+    pub slot: u32,
+    pub requested: ByteRange,
+    pub layer_view_id: String,
+    pub spans: Vec<LvmMappedSpan>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisteredMdMapping {
+    pub view_id: String,
+    pub source: SourceRevisionRef,
+    pub mapping_sha256: String,
+    pub native: MdReadPlan,
+    pub members: Vec<MdMemberMapping>,
+}
+
+pub fn plan_registered_md_mapping(
+    connection: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    requested: ByteRange,
+    cancel: &AtomicBool,
+) -> Result<RegisteredMdMapping, RegisteredMappingError> {
+    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    SourceRevisionRepo::new(connection).require_current(source)?;
+    let id = domain::DataSourceId(source.source_id.clone());
+    let sources = DataSourceRepo::new(connection);
+    if sources.source_kind(&id)? != domain::DataSourceKind::MdRaid {
+        return Err(RegisteredMappingError::Unsupported);
+    }
+    let version = StorageObjectRepo::new(connection)
+        .version_for_source(&source.case_id, &source.source_id)?
+        .ok_or(RegisteredMappingError::MissingVersion)?;
+    let plan = crate::mdraid::read_mdraid_descriptor(&PathBuf::from(sources.source_path(&id)?))?;
+    if crate::mdraid::mdraid_array_fingerprint(&plan)? != version.mapping_sha256 {
+        return Err(RegisteredMappingError::Changed);
+    }
+    let native = {
+        let reader = crate::mdraid::open_mdraid_reader(&plan, cancel)?;
+        reader.plan_range(requested.start(), requested.length())?
+    };
+    let leaves = collect_leaves(&native)?;
+    let physical = plan
+        .source_content
+        .iter()
+        .map(|content| {
+            (
+                PathBuf::from(&content.source_path),
+                content.source_kind.clone(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let bound = bind_version_sources(connection, &version, &physical)?;
+    let mut members = Vec::with_capacity(leaves.len());
+    for leaf in leaves {
+        source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+        let member = plan
+            .members
+            .iter()
+            .find(|member| {
+                member.superblock.slot_index() == Some(leaf.slot)
+                    && member.superblock.device_uuid == leaf.device_uuid
+            })
+            .ok_or(RegisteredMappingError::MissingInput)?;
+        let range = ByteRange::new(leaf.source_offset, leaf.length)?;
+        let (layer_view_id, spans) = member_spans(&plan, member, range, &bound, cancel)?;
+        members.push(MdMemberMapping {
+            slot: leaf.slot,
+            requested: range,
+            layer_view_id,
+            spans,
+        });
+    }
+    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    SourceRevisionRepo::new(connection).require_current(source)?;
+    Ok(RegisteredMdMapping {
+        view_id: canonical_identity(
+            "registered-md-view-v1",
+            &(
+                source,
+                &version.id,
+                fs_lvm::mdraid::read_plan::MD_READ_PLAN_VERSION,
+            ),
+        )?,
+        source: source.clone(),
+        mapping_sha256: version.mapping_sha256,
+        native,
+        members,
+    })
+}
+
+fn collect_leaves(plan: &MdReadPlan) -> Result<Vec<MdReadLeaf>, RegisteredMappingError> {
+    let mut leaves = BTreeMap::<(u32, [u8; 16]), Vec<ByteRange>>::new();
+    for step in &plan.steps {
+        let mut candidates = Vec::new();
+        match &step.operation {
+            MdReadOperation::Direct { input } => candidates.push(input),
+            MdReadOperation::CompareReadableReplicas { copies, .. } => candidates.extend(copies),
+            MdReadOperation::Parity { target, recovery } => {
+                candidates.extend(target);
+                candidates.extend(recovery.helpers.iter().map(|helper| &helper.input));
+            }
+        }
+        for input in candidates {
+            leaves
+                .entry((input.slot, input.device_uuid))
+                .or_default()
+                .push(ByteRange::new(input.source_offset, input.length)?);
+        }
+    }
+    let mut merged = Vec::new();
+    for ((slot, device_uuid), ranges) in leaves {
+        let ranges = ByteRangeSet::new(u64::MAX, ranges)?;
+        merged.extend(ranges.ranges().iter().map(|range| MdReadLeaf {
+            slot,
+            device_uuid,
+            source_offset: range.start(),
+            length: range.length(),
+        }));
+    }
+    Ok(merged)
+}
+
+fn member_spans(
+    plan: &crate::mdraid::MdRaidArrayPlan,
+    member: &crate::mdraid::MdRaidMemberPlan,
+    range: ByteRange,
+    bound: &BTreeMap<PathBuf, super::BoundMappingSource>,
+    cancel: &AtomicBool,
+) -> Result<(String, Vec<LvmMappedSpan>), RegisteredMappingError> {
+    match &member.origin {
+        crate::mdraid::MdRaidMemberOrigin::Direct {
+            source_path,
+            byte_offset,
+            byte_length,
+            ..
+        } => {
+            range.validate(*byte_length)?;
+            let source = bound
+                .get(&PathBuf::from(source_path).canonicalize()?)
+                .ok_or(RegisteredMappingError::MissingInput)?;
+            let start = byte_offset
+                .checked_add(range.start())
+                .ok_or(RegisteredMappingError::Changed)?;
+            let source_range = ByteRange::new(start, range.length())?;
+            source_range.validate(source.logical_size)?;
+            Ok((
+                canonical_identity("md-member-source-v1", &source.source)?,
+                vec![LvmMappedSpan {
+                    logical_range: range,
+                    lv_path: vec![],
+                    target: LvmMappedTarget::PhysicalVolume {
+                        source: source.clone(),
+                        pv_uuid: None,
+                        source_range,
+                    },
+                }],
+            ))
+        }
+        crate::mdraid::MdRaidMemberOrigin::Lvm { identity, .. } => {
+            let native =
+                crate::lvm::plan_lvm_identity_range(identity, &plan.source_content, range, cancel)?;
+            let mut inputs = native
+                .sources
+                .iter()
+                .map(|input| {
+                    let source = bound
+                        .get(&PathBuf::from(&input.source_path).canonicalize()?)
+                        .ok_or(RegisteredMappingError::MissingInput)?;
+                    Ok((&input.pv_uuid, input.offset, source))
+                })
+                .collect::<Result<Vec<_>, RegisteredMappingError>>()?;
+            inputs.sort_by(|left, right| left.0.cmp(right.0).then(left.1.cmp(&right.1)));
+            let layer = canonical_identity(
+                "md-member-lv-view-v1",
+                &(
+                    &native.native.vg_uuid,
+                    native.native.vg_seqno,
+                    &native.native.lv_uuid,
+                    &inputs,
+                ),
+            )?;
+            Ok((layer, bind_lvm_spans(native, bound)?))
+        }
+    }
+}

@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use domain::DataSourceKind;
 use fs_lvm::mdraid::MdRaidSuperblock;
 use sha2::Digest;
@@ -25,7 +27,7 @@ pub use native_version::mdraid_native_version;
 #[derive(Debug, Error)]
 pub enum MdRaidPlanError {
     #[error("evidence source could not be opened: {0}")]
-    Io(#[from] std::io::Error),
+    Io(#[source] std::io::Error),
     #[error("LVM metadata could not be parsed: {0}")]
     Lvm(#[from] fs_lvm::LvmError),
     #[error("evidence source classification failed: {0}")]
@@ -77,6 +79,26 @@ impl transport::ServiceErrorCategory for MdRaidPlanError {
 impl From<rusqlite::Error> for MdRaidPlanError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Database(error.into())
+    }
+}
+
+impl From<std::io::Error> for MdRaidPlanError {
+    fn from(error: std::io::Error) -> Self {
+        if error.kind() == std::io::ErrorKind::Interrupted {
+            Self::Cancelled
+        } else {
+            Self::Io(error)
+        }
+    }
+}
+
+impl MdRaidPlanError {
+    pub(crate) fn into_io(self) -> std::io::Error {
+        match self {
+            Self::Cancelled => std::io::Error::new(std::io::ErrorKind::Interrupted, self),
+            Self::Io(error) => error,
+            error => std::io::Error::other(error),
+        }
     }
 }
 
@@ -158,15 +180,20 @@ pub struct MdRaidArrayPlan {
 
 pub fn open_mdraid_reader(
     plan: &MdRaidArrayPlan,
+    cancel: &AtomicBool,
 ) -> Result<fs_lvm::mdraid::MdRaidReader, MdRaidPlanError> {
+    check_cancel(cancel)?;
     validate_plan_shape(plan)?;
     validate_source_snapshot(plan)?;
     content::validate_content_bindings(plan)?;
     let mut members = Vec::with_capacity(plan.members.len());
     for member in &plan.members {
-        let mut reader = open_member_reader(plan, &member.origin)?;
+        check_cancel(cancel)?;
+        let mut reader = open_member_reader(plan, &member.origin, cancel)?;
         let size = reader.info().size;
-        let current = fs_lvm::mdraid::probe_superblock(&mut *reader, size)
+        let current = fs_lvm::mdraid::probe_superblock(&mut *reader, size);
+        check_cancel(cancel)?;
+        let current = current
             .ok_or_else(|| {
                 fs_lvm::mdraid::MdRaidError::MetadataConflict(
                     "member metadata is no longer readable".to_string(),
@@ -184,7 +211,17 @@ pub fn open_mdraid_reader(
             reader,
         ));
     }
-    Ok(fs_lvm::mdraid::MdRaidReader::open(members)?)
+    let reader = fs_lvm::mdraid::MdRaidReader::open(members)?;
+    check_cancel(cancel)?;
+    Ok(reader)
+}
+
+fn check_cancel(cancel: &AtomicBool) -> Result<(), MdRaidPlanError> {
+    if cancel.load(Ordering::Acquire) {
+        Err(MdRaidPlanError::Cancelled)
+    } else {
+        Ok(())
+    }
 }
 
 fn validate_source_snapshot(plan: &MdRaidArrayPlan) -> Result<(), MdRaidPlanError> {
@@ -216,45 +253,29 @@ pub fn mdraid_array_fingerprint(plan: &MdRaidArrayPlan) -> Result<String, MdRaid
 fn open_member_reader(
     plan: &MdRaidArrayPlan,
     origin: &MdRaidMemberOrigin,
+    cancel: &AtomicBool,
 ) -> Result<Box<dyn evidence_core::EvidenceReader>, MdRaidPlanError> {
+    check_cancel(cancel)?;
     match origin {
         MdRaidMemberOrigin::Lvm {
             lv_uuid,
-            lv_name,
+            vg_uuid,
             identity,
             ..
         } => {
-            let pool = crate::lvm::mapping_cache::open(
-                &identity.pv_sources,
-                |source| {
-                    plan.source_content
-                        .iter()
-                        .find(|known| {
-                            known.source_path == source.source_path
-                                && source.source_kind.as_ref() == Some(&known.source_kind)
-                        })
-                        .cloned()
-                        .ok_or_else(|| std::io::Error::other("MD LVM source content is missing"))
-                },
-                &std::sync::atomic::AtomicBool::new(false),
-                None,
-            )?;
-            if identity.vg_uuid.is_empty() || pool.volume_group().id != identity.vg_uuid {
+            if identity.lv_uuid != *lv_uuid || identity.vg_uuid != *vg_uuid {
                 return Err(fs_lvm::mdraid::MdRaidError::MetadataConflict(
-                    "logical volume group identity does not match the read plan".to_string(),
+                    "logical volume identity does not match its MD member".to_string(),
                 )
                 .into());
             }
-            let volumes = pool.list_volumes();
-            let index = volumes
-                .iter()
-                .position(|volume| !lv_uuid.is_empty() && volume.uuid == *lv_uuid)
-                .ok_or_else(|| {
-                    MdRaidPlanError::Classification(datasource_service::DataSourceError::Evidence(
-                        format!("LVM logical volume '{lv_name}' was not found"),
-                    ))
-                })?;
-            Ok(pool.open_volume(index)?)
+            crate::lvm::open_lvm_identity_reader(identity, &plan.source_content, cancel).map_err(
+                |error| match error {
+                    crate::lvm::LvmPlanError::Cancelled => MdRaidPlanError::Cancelled,
+                    crate::lvm::LvmPlanError::Io(error) => error.into(),
+                    error => MdRaidPlanError::Io(std::io::Error::other(error)),
+                },
+            )
         }
         MdRaidMemberOrigin::Direct {
             source_path,
@@ -266,6 +287,7 @@ fn open_member_reader(
                 plan,
                 std::path::Path::new(source_path),
                 source_kind,
+                cancel,
             )?;
             Ok(Box::new(evidence_core::PartitionWindowReader::new(
                 reader,
@@ -320,8 +342,10 @@ pub fn write_mdraid_descriptor(
 
 pub fn open_persisted_mdraid_reader(
     descriptor_path: &std::path::Path,
+    cancel: &AtomicBool,
 ) -> Result<fs_lvm::mdraid::MdRaidReader, MdRaidPlanError> {
-    open_mdraid_reader(&read_mdraid_descriptor(descriptor_path)?)
+    check_cancel(cancel)?;
+    open_mdraid_reader(&read_mdraid_descriptor(descriptor_path)?, cancel)
 }
 
 pub fn read_mdraid_descriptor(

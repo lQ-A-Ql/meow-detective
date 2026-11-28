@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{ByteRange, ByteRangeSet};
+use super::ByteRange;
 
 pub const MAX_GRAPH_NODES: usize = 4096;
 pub const MAX_GRAPH_EDGES: usize = 16384;
@@ -112,16 +112,6 @@ pub struct RecoveryRelation {
     pub target_node: StructureNodeId,
     pub groups: Vec<RecoveryGroup>,
     pub verification: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CoverageReport {
-    pub target_node: StructureNodeId,
-    pub covered: ByteRangeSet,
-    pub complete: bool,
-    pub missing: Vec<ByteRange>,
-    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

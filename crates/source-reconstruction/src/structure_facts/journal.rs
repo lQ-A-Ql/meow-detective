@@ -4,7 +4,7 @@ use domain::Artifact;
 use serde_json::{json, Value};
 
 use super::model::{normalized_time, Evidence, FactProjection};
-use crate::structure_analysis::StructureAnalysisError;
+use super::StructureFactError;
 
 #[derive(Default)]
 pub(super) struct JournalIdentities(BTreeMap<(String, String, String), JournalIdentity>);
@@ -70,7 +70,7 @@ impl JournalIdentities {
         self,
         source: &Evidence,
         graph: &mut FactProjection,
-    ) -> Result<(), StructureAnalysisError> {
+    ) -> Result<(), StructureFactError> {
         for ((machine, boot, hostname), identity) in self.0 {
             let os = graph.entity(
                 &source.acquisition_id,

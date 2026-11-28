@@ -6,6 +6,7 @@ pub(crate) mod mapping_cache;
 pub use mapping_cache::mapping_discovery_count;
 pub(crate) mod persisted_inputs;
 mod plan;
+mod read_plan;
 mod reader;
 
 pub use descriptor::{lvm_descriptor_path, read_lvm_descriptor, write_lvm_descriptor};
@@ -16,6 +17,9 @@ pub use plan::{
     lvm_native_version, lvm_volume_fingerprint, LvmPlanError, LvmVolumePlan, LvmVolumeSourcePlan,
     LVM_ADAPTER_VERSION, LVM_POLICY_VERSION,
 };
+pub(crate) use read_plan::plan_lvm_identity_range;
+pub use read_plan::{plan_lvm_range, LvmRangePlan, LvmRangePlanError, LvmRangeSource};
+pub(crate) use reader::open_lvm_identity_reader;
 pub use reader::{
     lvm_reader_content_bytes, open_lvm_reader, open_lvm_volume_reader, verify_lvm_source_content,
     LvmVolumeReader,
