@@ -1,8 +1,8 @@
-use super::mapping::{resolve_pv_mapping, validate_extent_map};
+use super::mapping::resolve_pv_mapping;
 use super::{DiscoveredPv, LvmPool, SharedReader};
 use crate::error::{LvmError, Result};
 use crate::metadata::VolumeGroup;
-use crate::{label, metadata, segment};
+use crate::{label, metadata, read_plan::NativeLvReadPlanLimits, segment};
 use evidence_core::EvidenceReader;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -20,6 +20,7 @@ impl super::LvmPoolPlan {
         }
         let entries = discover_physical_volumes(readers, pv_offsets)?;
         let mut device_readers = Vec::new();
+        let mut pv_data_sizes = Vec::new();
         for pv in &self.volume_group.physical_volumes {
             let mut matching = entries
                 .iter()
@@ -50,7 +51,14 @@ impl super::LvmPoolPlan {
                 });
             }
             device_readers.push(entry.reader.clone());
+            pv_data_sizes.push(mapping.data_size);
         }
+        segment::validate_direct_metadata(
+            &self.volume_group,
+            &self.pv_data_offsets,
+            &pv_data_sizes,
+            NativeLvReadPlanLimits::STANDARD,
+        )?;
         Ok(LvmPool {
             volume_group: self.volume_group.clone(),
             device_readers,
@@ -97,25 +105,16 @@ impl LvmPool {
             .iter()
             .map(|mapping| (mapping.name.clone(), mapping.data_offset))
             .collect::<Vec<_>>();
-        let pv_bounds = mappings
+        let pv_data_sizes = mappings
             .iter()
-            .map(|mapping| {
-                (
-                    mapping.name.clone(),
-                    mapping.data_offset,
-                    mapping.data_size,
-                    mapping.pv_size,
-                )
-            })
+            .map(|mapping| mapping.data_size)
             .collect::<Vec<_>>();
-
-        for logical_volume in &logical_volumes {
-            if logical_volume.is_directly_mappable() {
-                let extent_map =
-                    segment::build_extent_map(&volume_group, logical_volume, &pv_data_offsets)?;
-                validate_extent_map(logical_volume, &extent_map, &pv_bounds)?;
-            }
-        }
+        segment::validate_direct_metadata(
+            &volume_group,
+            &pv_data_offsets,
+            &pv_data_sizes,
+            NativeLvReadPlanLimits::STANDARD,
+        )?;
 
         Ok(Self {
             volume_group,

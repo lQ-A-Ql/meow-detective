@@ -38,6 +38,12 @@ pub enum LvmError {
     #[error("unsupported segment type '{seg_type}' in logical volume '{lv_name}'")]
     UnsupportedSegment { lv_name: String, seg_type: String },
 
+    #[error("LVM metadata validation or mapping exceeds its traversal budget")]
+    MappingTraversalLimit,
+
+    #[error("LVM mapping exceeds its output span budget")]
+    MappingSpanLimit,
+
     /// Referenced physical volume not found in volume group.
     #[error("unknown physical volume '{name}' referenced in segment mapping")]
     UnknownPhysicalVolume { name: String },

@@ -1,4 +1,5 @@
 use super::{read_member, MdRaidError, MdRaidMember};
+use crate::mdraid::read_plan::{self, MdReadLeaf, MdReadOperation, MdReadPlanError, MdReadStep};
 
 pub(super) struct Raid10State {
     geometry: Geometry,
@@ -20,8 +21,49 @@ impl Raid10State {
         self.geometry.logical_size
     }
 
-    pub(super) fn covered_by(&self, slots: &[u64]) -> bool {
+    pub(super) fn covered_by(&self, slots: &[u64]) -> Result<bool, MdRaidError> {
         self.geometry.covered_by(slots)
+    }
+
+    pub(super) fn map_piece(
+        &self,
+        members: &[MdRaidMember],
+        slots: &[Option<usize>],
+        logical: u64,
+        length: u64,
+    ) -> Result<MdReadStep, MdReadPlanError> {
+        let chunk = logical / self.geometry.chunk_bytes;
+        let within = logical % self.geometry.chunk_bytes;
+        let count = (self.geometry.chunk_bytes - within)
+            .min(
+                self.geometry
+                    .logical_size
+                    .checked_sub(logical)
+                    .ok_or(MdReadPlanError::InvalidRange)?,
+            )
+            .min(length);
+        let mut copies = Vec::new();
+        let mapped = self.geometry.copies(chunk).map_err(|error| match error {
+            MdRaidError::SizeOverflow => MdReadPlanError::Overflow,
+            _ => MdReadPlanError::InvalidMapping,
+        })?;
+        for (slot, copy_offset) in mapped {
+            if slots.get(slot).copied().flatten().is_some() {
+                let offset = copy_offset
+                    .checked_add(within)
+                    .ok_or(MdReadPlanError::Overflow)?;
+                copies.push(read_plan::leaf(members, slots, slot, offset, count)?);
+            }
+        }
+        let preferred_slot = copies.first().ok_or(MdReadPlanError::InvalidMapping)?.slot;
+        Ok(MdReadStep {
+            logical_start: logical,
+            length: count,
+            operation: MdReadOperation::CompareReadableReplicas {
+                preferred_slot,
+                copies,
+            },
+        })
     }
 
     pub(super) fn read(
@@ -33,18 +75,13 @@ impl Raid10State {
     ) -> std::io::Result<usize> {
         let mut total = 0usize;
         while total < output.len() {
-            let chunk = logical / self.geometry.chunk_bytes;
-            let within = logical % self.geometry.chunk_bytes;
-            let count = (self.geometry.chunk_bytes - within)
-                .min(self.geometry.logical_size - logical)
-                .min((output.len() - total) as u64) as usize;
-            let read = self.read_chunk(
-                members,
-                slots,
-                chunk,
-                within,
-                &mut output[total..total + count],
-            )?;
+            let step = self.map_piece(members, slots, logical, (output.len() - total) as u64)?;
+            let MdReadOperation::CompareReadableReplicas { copies, .. } = step.operation else {
+                unreachable!("RAID10 mapping must select replica comparisons");
+            };
+            let count = step.length as usize;
+            let read =
+                self.read_chunk(members, slots, &copies, &mut output[total..total + count])?;
             logical += read as u64;
             total += read;
         }
@@ -55,23 +92,18 @@ impl Raid10State {
         &self,
         members: &mut [MdRaidMember],
         slots: &[Option<usize>],
-        chunk: u64,
-        within: u64,
+        copies: &[MdReadLeaf],
         output: &mut [u8],
     ) -> std::io::Result<usize> {
         let mut last_error = None;
         let mut first_read = false;
         let mut candidate = vec![0; output.len()];
-        for (slot, copy_offset) in self.geometry.copies(chunk) {
-            let Some(member) = slots.get(slot).and_then(|member| *member) else {
-                continue;
-            };
-            let data_offset = members[member].superblock.data_offset_sectors * super::SECTOR_SIZE;
+        for copy in copies {
             match read_member(
                 members,
                 slots,
-                slot,
-                data_offset + copy_offset + within,
+                copy.slot as usize,
+                copy.source_offset,
                 &mut candidate,
             ) {
                 Ok(()) if first_read && output != candidate => {
@@ -169,18 +201,24 @@ impl Geometry {
         })
     }
 
-    fn copies(&self, chunk: u64) -> Vec<(usize, u64)> {
-        let scaled = chunk * self.near;
+    fn copies(&self, chunk: u64) -> Result<Vec<(usize, u64)>, MdRaidError> {
+        let scaled = chunk
+            .checked_mul(self.near)
+            .ok_or(MdRaidError::SizeOverflow)?;
         let mut stripe = scaled / self.raid_disks;
         let mut device = scaled % self.raid_disks;
         if self.offset {
-            stripe *= self.far;
+            stripe = stripe
+                .checked_mul(self.far)
+                .ok_or(MdRaidError::SizeOverflow)?;
         }
-        let mut base = stripe * self.chunk_bytes;
+        let mut base = stripe
+            .checked_mul(self.chunk_bytes)
+            .ok_or(MdRaidError::SizeOverflow)?;
         let last_set_start = (self.raid_disks / self.far_set_size - 1) * self.far_set_size;
         let last_set_size = self.far_set_size + self.raid_disks % self.far_set_size;
         let mut output = Vec::with_capacity((self.near * self.far) as usize);
-        for _ in 0..self.near {
+        for near_copy in 0..self.near {
             let mut copy_device = device;
             let mut copy_offset = base;
             output.push((copy_device as usize, copy_offset));
@@ -197,23 +235,34 @@ impl Geometry {
                     copy_device %= self.far_set_size;
                     copy_device += self.far_set_size * set;
                 }
-                copy_offset += self.stride_bytes;
+                copy_offset = copy_offset
+                    .checked_add(self.stride_bytes)
+                    .ok_or(MdRaidError::SizeOverflow)?;
                 output.push((copy_device as usize, copy_offset));
             }
             device += 1;
             if device >= self.raid_disks {
                 device = 0;
-                base += self.chunk_bytes;
+                if near_copy + 1 < self.near {
+                    base = base
+                        .checked_add(self.chunk_bytes)
+                        .ok_or(MdRaidError::SizeOverflow)?;
+                }
             }
         }
-        output
+        Ok(output)
     }
 
-    fn covered_by(&self, slots: &[u64]) -> bool {
-        (0..self.raid_disks).all(|chunk| {
-            self.copies(chunk)
+    fn covered_by(&self, slots: &[u64]) -> Result<bool, MdRaidError> {
+        for chunk in 0..self.raid_disks {
+            if !self
+                .copies(chunk)?
                 .iter()
                 .any(|(slot, _)| slots.contains(&(*slot as u64)))
-        })
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }

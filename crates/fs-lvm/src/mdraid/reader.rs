@@ -1,3 +1,4 @@
+use super::read_plan::{MdReadPlanError, MdReadStep};
 use super::{format_hex, signed_seek, MdRaidError, MdRaidMember, MdRaidSuperblock, SECTOR_SIZE};
 use evidence_core::{EvidenceReader, ReaderInfo};
 use std::io::{Read, Seek, SeekFrom};
@@ -5,10 +6,12 @@ use std::path::PathBuf;
 
 mod linear;
 mod parity;
+mod parity_mirror;
 mod raid0;
 mod raid10;
 
-use parity::{MirrorState, ParityState};
+use parity::ParityState;
+use parity_mirror::MirrorState;
 use raid0::Raid0State;
 use raid10::Raid10State;
 
@@ -68,13 +71,36 @@ impl MdRaidReader {
         self.logical_size
     }
 
+    pub(super) fn read_plan_metadata(&self) -> &MdRaidSuperblock {
+        &self.members[0].superblock
+    }
+
+    pub(super) fn map_piece(
+        &self,
+        logical: u64,
+        length: u64,
+    ) -> Result<MdReadStep, MdReadPlanError> {
+        match &self.backend {
+            Backend::Linear(state) => state.map_piece(&self.members, &self.slots, logical, length),
+            Backend::Raid0(state) => state.map_piece(&self.members, &self.slots, logical, length),
+            Backend::Mirror(state) => state.map_piece(&self.members, &self.slots, logical, length),
+            Backend::Parity(state) => state.plan_piece(&self.members, &self.slots, logical, length),
+            Backend::Raid10(state) => state.map_piece(&self.members, &self.slots, logical, length),
+        }
+    }
+
     fn read_at_inner(&mut self, logical: u64, output: &mut [u8]) -> std::io::Result<usize> {
         if logical >= self.logical_size || output.is_empty() {
             return Ok(0);
         }
         let limit = (self.logical_size - logical).min(output.len() as u64) as usize;
         match &mut self.backend {
-            Backend::Linear(state) => state.read(&mut self.members, logical, &mut output[..limit]),
+            Backend::Linear(state) => state.read(
+                &mut self.members,
+                &self.slots,
+                logical,
+                &mut output[..limit],
+            ),
             Backend::Raid0(state) => state.read(
                 &mut self.members,
                 &self.slots,
@@ -286,7 +312,7 @@ impl PreparedMembers {
                     .enumerate()
                     .filter_map(|(slot, member)| member.is_some().then_some(slot as u64))
                     .collect::<Vec<_>>();
-                if !state.covered_by(&present_slots) {
+                if !state.covered_by(&present_slots)? {
                     return Err(MdRaidError::MetadataConflict(
                         "RAID10 has logical chunks with no available copy".to_string(),
                     ));
@@ -343,6 +369,12 @@ fn validate_layout(sb: &MdRaidSuperblock) -> Result<(), MdRaidError> {
         0 => matches!(sb.layout, 0..=2),
         4 => sb.layout == 0,
         5 => matches!(sb.layout, 0..=5),
+        // GF(256) provides 255 distinct nonzero coefficients for data columns.
+        6 if sb.raid_disks > 257 => {
+            return Err(MdRaidError::UnsupportedState(
+                "RAID6 data columns exceed the GF(256) coefficient period".to_string(),
+            ));
+        }
         6 => matches!(sb.layout, 0..=5 | 8..=10 | 16..=20),
         10 => sb.layout & !0x7ffff == 0,
         _ => false,

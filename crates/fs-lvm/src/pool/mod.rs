@@ -39,10 +39,10 @@ pub struct LvmPool {
 
 #[derive(Clone)]
 pub struct LvmPoolPlan {
-    volume_group: VolumeGroup,
+    pub(crate) volume_group: VolumeGroup,
     pv_start_offsets: Vec<(String, u64)>,
-    pv_data_offsets: Vec<(String, u64)>,
-    logical_volumes: Vec<LvMeta>,
+    pub(crate) pv_data_offsets: Vec<(String, u64)>,
+    pub(crate) logical_volumes: Vec<LvMeta>,
     warnings: Vec<String>,
 }
 

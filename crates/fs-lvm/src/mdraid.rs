@@ -4,6 +4,7 @@ use std::io::{Read, Seek, SeekFrom};
 
 use evidence_core::EvidenceReader;
 
+pub mod read_plan;
 mod reader;
 mod v090;
 

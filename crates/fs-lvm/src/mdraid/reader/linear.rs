@@ -1,4 +1,5 @@
-use super::{read_member, MdRaidError, MdRaidMember, SECTOR_SIZE};
+use super::{read_member, MdRaidError, MdRaidMember};
+use crate::mdraid::read_plan::{self, MdReadOperation, MdReadPlanError, MdReadStep};
 
 pub(super) struct LinearState {
     starts: Vec<(u64, usize)>,
@@ -21,61 +22,64 @@ impl LinearState {
         })
     }
 
+    pub(super) fn map_piece(
+        &self,
+        members: &[MdRaidMember],
+        slots: &[Option<usize>],
+        logical: u64,
+        length: u64,
+    ) -> Result<MdReadStep, MdReadPlanError> {
+        let (index, &(start, slot)) = self
+            .starts
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, (start, _))| logical >= *start)
+            .ok_or(MdReadPlanError::InvalidRange)?;
+        let next = self
+            .starts
+            .get(index + 1)
+            .map_or(self.size, |(start, _)| *start);
+        let count = next
+            .checked_sub(logical)
+            .ok_or(MdReadPlanError::InvalidRange)?
+            .min(length);
+        let input = read_plan::leaf(members, slots, slot, logical - start, count)?;
+        Ok(MdReadStep {
+            logical_start: logical,
+            length: count,
+            operation: MdReadOperation::Direct { input },
+        })
+    }
+
     pub(super) fn read(
         &mut self,
         members: &mut [MdRaidMember],
+        slots: &[Option<usize>],
         logical: u64,
         output: &mut [u8],
     ) -> std::io::Result<usize> {
-        let slots = linear_slots(members);
         let mut total = 0usize;
         while total < output.len() {
-            let absolute = logical + total as u64;
-            let (start, slot) = self
-                .starts
-                .iter()
-                .rev()
-                .find(|(start, _)| absolute >= *start)
-                .copied()
-                .ok_or_else(|| std::io::Error::other("linear RAID offset is outside members"))?;
-            let member_offset = absolute - start;
-            let next = self
-                .starts
-                .iter()
-                .filter(|(candidate, _)| *candidate > start)
-                .map(|(candidate, _)| *candidate)
-                .min()
-                .unwrap_or(self.size);
-            let count = (next - absolute).min((output.len() - total) as u64) as usize;
-            let member = slots
-                .get(slot)
-                .and_then(|member| *member)
-                .ok_or_else(|| std::io::Error::other("linear RAID member metadata is missing"))?;
-            let data_offset = members[member].superblock.data_offset_sectors * SECTOR_SIZE;
+            let step = self.map_piece(
+                members,
+                slots,
+                logical + total as u64,
+                (output.len() - total) as u64,
+            )?;
+            let MdReadOperation::Direct { input } = step.operation else {
+                unreachable!("linear mapping must select a direct member");
+            };
+            let count = step.length as usize;
             read_member(
                 members,
-                &slots,
-                slot,
-                data_offset + member_offset,
+                slots,
+                input.slot as usize,
+                input.source_offset,
                 &mut output[total..total + count],
             )?;
             total += count;
         }
         Ok(total)
     }
-}
-
-fn linear_slots(members: &[MdRaidMember]) -> Vec<Option<usize>> {
-    let count = members
-        .iter()
-        .map(|member| member.superblock.raid_disks as usize)
-        .max()
-        .unwrap_or_default();
-    let mut slots = vec![None; count];
-    for (index, member) in members.iter().enumerate() {
-        if let Some(slot) = member.superblock.slot_index() {
-            slots[slot as usize] = Some(index);
-        }
-    }
-    slots
 }

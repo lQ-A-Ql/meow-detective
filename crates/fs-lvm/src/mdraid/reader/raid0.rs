@@ -1,4 +1,5 @@
 use super::{read_member, MdRaidError, MdRaidMember};
+use crate::mdraid::read_plan::{self, MdReadOperation, MdReadPlanError, MdReadStep};
 
 pub(super) struct Raid0State {
     zones: Vec<Raid0Zone>,
@@ -27,6 +28,45 @@ impl Raid0State {
         })
     }
 
+    pub(super) fn map_piece(
+        &self,
+        members: &[MdRaidMember],
+        slots: &[Option<usize>],
+        logical: u64,
+        length: u64,
+    ) -> Result<MdReadStep, MdReadPlanError> {
+        let zone = self
+            .zones
+            .iter()
+            .find(|zone| logical >= zone.logical_start && logical < zone.logical_end)
+            .ok_or(MdReadPlanError::InvalidRange)?;
+        let zone_logical = logical - zone.logical_start;
+        let stripe = zone_logical / self.chunk_bytes;
+        let within = zone_logical % self.chunk_bytes;
+        let selected = if self.layout == 1 {
+            logical / self.chunk_bytes
+        } else {
+            stripe
+        };
+        let index = (selected % zone.slots.len() as u64) as usize;
+        let slot = zone.slots[index] as usize;
+        let member_chunk = stripe / zone.slots.len() as u64;
+        let relative = member_chunk
+            .checked_mul(self.chunk_bytes)
+            .and_then(|offset| offset.checked_add(zone.device_start))
+            .and_then(|offset| offset.checked_add(within))
+            .ok_or(MdReadPlanError::Overflow)?;
+        let count = (self.chunk_bytes - within)
+            .min(zone.logical_end - logical)
+            .min(length);
+        let input = read_plan::leaf(members, slots, slot, relative, count)?;
+        Ok(MdReadStep {
+            logical_start: logical,
+            length: count,
+            operation: MdReadOperation::Direct { input },
+        })
+    }
+
     pub(super) fn read(
         &mut self,
         members: &mut [MdRaidMember],
@@ -36,36 +76,16 @@ impl Raid0State {
     ) -> std::io::Result<usize> {
         let mut total = 0usize;
         while total < output.len() {
-            let zone = self
-                .zones
-                .iter()
-                .find(|zone| logical < zone.logical_end)
-                .ok_or_else(|| std::io::Error::other("RAID0 logical offset is outside zones"))?;
-            let zone_logical = logical - zone.logical_start;
-            let stripe = zone_logical / self.chunk_bytes;
-            let within = zone_logical % self.chunk_bytes;
-            let global_stripe = logical / self.chunk_bytes;
-            let index = if self.layout == 1 {
-                global_stripe as usize % zone.slots.len()
-            } else {
-                stripe as usize % zone.slots.len()
+            let step = self.map_piece(members, slots, logical, (output.len() - total) as u64)?;
+            let MdReadOperation::Direct { input } = step.operation else {
+                unreachable!("RAID0 mapping must select a direct member");
             };
-            let slot = zone.slots[index] as usize;
-            let member_index = slots[slot]
-                .ok_or_else(|| std::io::Error::other(format!("RAID0 slot {slot} is missing")))?;
-            let member_chunk = stripe / zone.slots.len() as u64;
-            let data_offset =
-                members[member_index].superblock.data_offset_sectors * super::SECTOR_SIZE;
-            let member_offset =
-                data_offset + zone.device_start + member_chunk * self.chunk_bytes + within;
-            let count = (self.chunk_bytes - within)
-                .min(zone.logical_end - logical)
-                .min((output.len() - total) as u64) as usize;
+            let count = step.length as usize;
             read_member(
                 members,
                 slots,
-                slot,
-                member_offset,
+                input.slot as usize,
+                input.source_offset,
                 &mut output[total..total + count],
             )?;
             logical += count as u64;

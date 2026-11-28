@@ -98,24 +98,6 @@ impl LvReader {
         &self.extent_map
     }
 
-    /// Find the extent that contains the given logical byte offset.
-    /// Returns `(extent_index, offset_within_extent)`.
-    fn locate(&self, logical_offset: u64) -> Option<(usize, u64)> {
-        let idx = self
-            .extent_map
-            .partition_point(|ext| ext.logical_start <= logical_offset)
-            .checked_sub(1)?;
-
-        self.extent_map.get(idx).and_then(|ext| {
-            let logical_end = ext.logical_start.checked_add(ext.length)?;
-            if logical_offset < logical_end {
-                Some((idx, logical_offset - ext.logical_start))
-            } else {
-                None
-            }
-        })
-    }
-
     fn read_contiguous(
         &self,
         mut logical_offset: u64,
@@ -124,27 +106,21 @@ impl LvReader {
         let mut total_read = 0usize;
 
         while !buf.is_empty() && logical_offset < self.total_size {
-            let (ext_idx, offset_in_ext) = self.locate(logical_offset).ok_or_else(|| {
+            let remaining_in_volume = self.total_size.saturating_sub(logical_offset);
+            let requested = (buf.len() as u64).min(remaining_in_volume);
+            let ext =
+                crate::segment::map_extent_window(&self.extent_map, logical_offset, requested)
+                    .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+            let to_read = usize::try_from(ext.length).map_err(|_| {
                 std::io::Error::new(
-                    std::io::ErrorKind::UnexpectedEof,
-                    format!(
-                        "logical offset {} is not covered by any extent",
-                        logical_offset
-                    ),
+                    std::io::ErrorKind::InvalidData,
+                    "LV read exceeds host buffer",
                 )
             })?;
-
-            let ext = &self.extent_map[ext_idx];
-            let available_in_ext = ext.length.saturating_sub(offset_in_ext);
-            let remaining_in_volume = self.total_size.saturating_sub(logical_offset);
-            let to_read = buf
-                .len()
-                .min(available_in_ext.min(remaining_in_volume) as usize);
             if to_read == 0 {
                 break;
             }
 
-            let physical_offset = ext.physical_offset + offset_in_ext;
             let device_reader = self.device_readers.get(ext.pv_index).ok_or_else(|| {
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
@@ -158,7 +134,7 @@ impl LvReader {
             let mut reader = device_reader
                 .lock()
                 .map_err(|_| std::io::Error::other("LVM physical volume reader lock poisoned"))?;
-            reader.seek(SeekFrom::Start(physical_offset))?;
+            reader.seek(SeekFrom::Start(ext.physical_offset))?;
             reader.read_exact(&mut buf[..to_read])?;
             drop(reader);
 
@@ -194,21 +170,21 @@ impl Seek for LvReader {
         self.current_pos = match pos {
             SeekFrom::Start(o) => o,
             SeekFrom::End(o) => {
-                let abs = self.total_size as i64 + o;
-                if abs < 0 {
+                let abs = i128::from(self.total_size) + i128::from(o);
+                if abs < 0 || abs > i128::from(u64::MAX) {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
-                        "seek before start of volume",
+                        "seek position is outside the u64 byte range",
                     ));
                 }
                 abs as u64
             }
             SeekFrom::Current(o) => {
-                let abs = self.current_pos as i64 + o;
-                if abs < 0 {
+                let abs = i128::from(self.current_pos) + i128::from(o);
+                if abs < 0 || abs > i128::from(u64::MAX) {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
-                        "seek before start of volume",
+                        "seek position is outside the u64 byte range",
                     ));
                 }
                 abs as u64

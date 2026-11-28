@@ -1,48 +1,10 @@
 use super::{read_member, MdRaidMember};
+use crate::mdraid::read_plan::{
+    self, MdHelperRole, MdParityParameters, MdReadHelper, MdReadOperation, MdReadPlanError,
+    MdReadStep, MdRecoveryAlgorithm, MdRecoveryPlan, MD_READ_PLAN_VERSION,
+};
 
 mod reconstruct;
-
-pub(super) struct MirrorState {
-    pub(super) size: u64,
-}
-
-impl MirrorState {
-    pub(super) fn read(
-        &mut self,
-        members: &mut [MdRaidMember],
-        slots: &[Option<usize>],
-        logical: u64,
-        output: &mut [u8],
-    ) -> std::io::Result<usize> {
-        let count = (self.size - logical).min(output.len() as u64) as usize;
-        let mut last_error = None;
-        let mut first_read = false;
-        let mut candidate = vec![0; count];
-        for (slot, member) in slots.iter().enumerate() {
-            let Some(member) = member else {
-                continue;
-            };
-            let data_offset = members[*member].superblock.data_offset_sectors * super::SECTOR_SIZE;
-            match read_member(members, slots, slot, data_offset + logical, &mut candidate) {
-                Ok(()) if first_read && output[..count] != candidate => {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        "RAID1 readable replicas disagree",
-                    ));
-                }
-                Ok(()) => {
-                    output[..count].copy_from_slice(&candidate);
-                    first_read = true;
-                }
-                Err(error) => last_error = Some(error),
-            }
-        }
-        if first_read {
-            return Ok(count);
-        }
-        Err(last_error.unwrap_or_else(|| std::io::Error::other("RAID1 has no readable mirror")))
-    }
-}
 
 pub(super) struct ParityState {
     level: i32,
@@ -51,6 +13,15 @@ pub(super) struct ParityState {
     data_disks: usize,
     chunk_bytes: u64,
     size: u64,
+}
+
+struct ParityPiece {
+    logical: u64,
+    length: u64,
+    row: u64,
+    within: u64,
+    relative_offset: u64,
+    placement: Placement,
 }
 
 impl ParityState {
@@ -72,6 +43,140 @@ impl ParityState {
         }
     }
 
+    fn map_piece(&self, logical: u64, length: u64) -> Result<ParityPiece, MdReadPlanError> {
+        let chunk = logical / self.chunk_bytes;
+        let within = logical % self.chunk_bytes;
+        let row = chunk / self.data_disks as u64;
+        let position = (chunk % self.data_disks as u64) as usize;
+        let placement = parity_placement(self.level, self.layout, self.raid_disks, row, position);
+        let count = (self.chunk_bytes - within)
+            .min(
+                self.size
+                    .checked_sub(logical)
+                    .ok_or(MdReadPlanError::InvalidRange)?,
+            )
+            .min(length);
+        let relative_offset = row
+            .checked_mul(self.chunk_bytes)
+            .and_then(|offset| offset.checked_add(within))
+            .ok_or(MdReadPlanError::Overflow)?;
+        Ok(ParityPiece {
+            logical,
+            length: count,
+            row,
+            within,
+            relative_offset,
+            placement,
+        })
+    }
+
+    pub(super) fn plan_piece(
+        &self,
+        members: &[MdRaidMember],
+        slots: &[Option<usize>],
+        logical: u64,
+        length: u64,
+    ) -> Result<MdReadStep, MdReadPlanError> {
+        let piece = self.map_piece(logical, length)?;
+        let target = slots
+            .get(piece.placement.column)
+            .copied()
+            .flatten()
+            .map(|_| {
+                read_plan::leaf(
+                    members,
+                    slots,
+                    piece.placement.column,
+                    piece.relative_offset,
+                    piece.length,
+                )
+            })
+            .transpose()?;
+        let roles = self.helper_roles(piece.row, piece.placement)?;
+        let mut helpers = Vec::new();
+        for (slot, member) in slots.iter().enumerate() {
+            if member.is_some() {
+                helpers.push(MdReadHelper {
+                    input: read_plan::leaf(
+                        members,
+                        slots,
+                        slot,
+                        piece.relative_offset,
+                        piece.length,
+                    )?,
+                    role: roles
+                        .get(slot)
+                        .cloned()
+                        .flatten()
+                        .ok_or(MdReadPlanError::InvalidMapping)?,
+                });
+            }
+        }
+        let recovery = MdRecoveryPlan {
+            algorithm: if self.level == 6 {
+                MdRecoveryAlgorithm::Raid6Pq
+            } else {
+                MdRecoveryAlgorithm::Xor
+            },
+            algorithm_version: MD_READ_PLAN_VERSION,
+            parameters: MdParityParameters {
+                level: self.level,
+                layout: self.layout,
+                raid_disks: self.raid_disks as u32,
+                data_disks: self.data_disks as u32,
+                chunk_bytes: self.chunk_bytes,
+                row: piece.row,
+                within_chunk: piece.within,
+                p_slot: piece.placement.p as u32,
+                q_slot: piece.placement.q.map(|q| q as u32),
+                target_slot: piece.placement.column as u32,
+                target_q_exponent: piece.placement.q_exponent as u32,
+            },
+            missing_slots: slots
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, member)| member.is_none().then_some(slot as u32))
+                .collect(),
+            helpers,
+        };
+        Ok(MdReadStep {
+            logical_start: piece.logical,
+            length: piece.length,
+            operation: MdReadOperation::Parity { target, recovery },
+        })
+    }
+
+    fn helper_roles(
+        &self,
+        row: u64,
+        target: Placement,
+    ) -> Result<Vec<Option<MdHelperRole>>, MdReadPlanError> {
+        let mut roles = vec![None; self.raid_disks];
+        *roles
+            .get_mut(target.p)
+            .ok_or(MdReadPlanError::InvalidMapping)? = Some(MdHelperRole::P);
+        if let Some(q) = target.q {
+            *roles.get_mut(q).ok_or(MdReadPlanError::InvalidMapping)? = Some(MdHelperRole::Q);
+        }
+        for position in 0..self.data_disks {
+            let placement =
+                parity_placement(self.level, self.layout, self.raid_disks, row, position);
+            let role = roles
+                .get_mut(placement.column)
+                .ok_or(MdReadPlanError::InvalidMapping)?;
+            if role
+                .replace(MdHelperRole::Data {
+                    position: position as u32,
+                    q_exponent: placement.q_exponent as u32,
+                })
+                .is_some()
+            {
+                return Err(MdReadPlanError::InvalidMapping);
+            }
+        }
+        Ok(roles)
+    }
+
     pub(super) fn read(
         &mut self,
         members: &mut [MdRaidMember],
@@ -81,17 +186,10 @@ impl ParityState {
     ) -> std::io::Result<usize> {
         let mut total = 0usize;
         while total < output.len() {
-            let chunk = logical / self.chunk_bytes;
-            let within = logical % self.chunk_bytes;
-            let row = chunk / self.data_disks as u64;
-            let position = (chunk % self.data_disks as u64) as usize;
-            let placement =
-                parity_placement(self.level, self.layout, self.raid_disks, row, position);
-            let count = (self.chunk_bytes - within)
-                .min(self.size - logical)
-                .min((output.len() - total) as u64) as usize;
+            let piece = self.map_piece(logical, (output.len() - total) as u64)?;
+            let count = piece.length as usize;
             let destination = &mut output[total..total + count];
-            if !self.read_or_rebuild(members, slots, row, within, placement, destination)? {
+            if !self.read_or_rebuild(members, slots, &piece, destination)? {
                 return Err(std::io::Error::other("RAID parity reconstruction failed"));
             }
             logical += count as u64;
@@ -104,13 +202,17 @@ impl ParityState {
         &self,
         members: &mut [MdRaidMember],
         slots: &[Option<usize>],
-        row: u64,
-        within: u64,
-        target: Placement,
+        piece: &ParityPiece,
         output: &mut [u8],
     ) -> std::io::Result<bool> {
         if self
-            .read_column(members, slots, row, within, target.column, output)
+            .read_column(
+                members,
+                slots,
+                piece.relative_offset,
+                piece.placement.column,
+                output,
+            )
             .is_ok()
         {
             return Ok(true);
@@ -125,7 +227,7 @@ impl ParityState {
         }
         let columns = (0..self.raid_disks)
             .map(|column| {
-                self.read_column_buffer(members, slots, row, within, column, output.len())
+                self.read_column_buffer(members, slots, piece.relative_offset, column, output.len())
                     .ok()
             })
             .collect::<Vec<_>>();
@@ -134,8 +236,8 @@ impl ParityState {
             self.layout,
             self.raid_disks,
             self.data_disks,
-            row,
-            target,
+            piece.row,
+            piece.placement,
             &columns,
             output,
         )
@@ -145,13 +247,12 @@ impl ParityState {
         &self,
         members: &mut [MdRaidMember],
         slots: &[Option<usize>],
-        row: u64,
-        within: u64,
+        relative_offset: u64,
         column: usize,
         count: usize,
     ) -> std::io::Result<Vec<u8>> {
         let mut output = vec![0u8; count];
-        self.read_column(members, slots, row, within, column, &mut output)?;
+        self.read_column(members, slots, relative_offset, column, &mut output)?;
         Ok(output)
     }
 
@@ -159,23 +260,12 @@ impl ParityState {
         &self,
         members: &mut [MdRaidMember],
         slots: &[Option<usize>],
-        row: u64,
-        within: u64,
+        relative_offset: u64,
         column: usize,
         output: &mut [u8],
     ) -> std::io::Result<()> {
-        let member_index = slots
-            .get(column)
-            .and_then(|member| *member)
-            .ok_or_else(|| std::io::Error::other(format!("RAID column {column} is missing")))?;
-        let data_offset = members[member_index].superblock.data_offset_sectors * super::SECTOR_SIZE;
-        read_member(
-            members,
-            slots,
-            column,
-            data_offset + row * self.chunk_bytes + within,
-            output,
-        )
+        let input = read_plan::leaf(members, slots, column, relative_offset, output.len() as u64)?;
+        read_member(members, slots, column, input.source_offset, output)
     }
 }
 

@@ -8,6 +8,7 @@ pub mod mdraid;
 pub mod metadata;
 mod pool;
 mod pool_thin;
+pub mod read_plan;
 pub mod segment;
 pub mod thin;
 pub mod thin_reader;
