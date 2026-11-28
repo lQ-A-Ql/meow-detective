@@ -1,4 +1,5 @@
 mod deep;
+mod file_session;
 mod plan;
 mod registered;
 pub use registered::{
@@ -7,6 +8,7 @@ pub use registered::{
     REGISTERED_READ_POLICY,
 };
 
+pub use file_session::{RegisteredFileSession, RegisteredFileSessionError};
 pub(crate) use plan::{open_discovery_view, plan_discovery_access};
 pub use plan::{
     open_verified_view, plan_target_access, AccessTarget, TargetAccessError, TargetAccessPlan,

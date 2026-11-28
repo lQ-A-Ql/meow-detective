@@ -61,8 +61,44 @@ pub fn verify_registered_access(
         cancel,
         request.demand.deadline_unix_ms,
     )?;
-    validate_target(conn, &request)?;
     let scope = acquire_registered_scope(conn, root, &request.demand.source_revision)?;
+    verify_registered_access_in_scope(
+        conn,
+        root,
+        &request,
+        scope,
+        batch,
+        adapter_version,
+        expected_sha256,
+        fresh,
+        cancel,
+        || open_reader(conn, root, &request, cancel),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn verify_registered_access_in_scope(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    request: &RegisteredAccessRequest,
+    scope: SourceReadScope,
+    batch: &VerificationBatch,
+    adapter_version: &str,
+    expected_sha256: Option<&str>,
+    fresh: bool,
+    cancel: &AtomicBool,
+    open: impl FnOnce() -> Result<Box<dyn EvidenceReader>, TargetAccessError>,
+) -> Result<Arc<ValidatedReceipt>, TargetAccessError> {
+    super::plan::check_cancel(cancel)?;
+    source_kernel::source_runtime::range_view::check_active(
+        cancel,
+        request.demand.deadline_unix_ms,
+    )?;
+    validate_target(conn, request)?;
+    if scope.source() != &request.demand.source_revision {
+        return Err(TargetAccessError::UnsupportedTarget);
+    }
+    scope.validate()?;
     if fresh || batch.requires_input_verification() {
         super::deep::verify_inputs(conn, root, &request.demand, batch, cancel)?;
     }
@@ -76,7 +112,7 @@ pub fn verify_registered_access(
             fresh,
         },
         cancel,
-        || open_reader(conn, root, &request, cancel).map_err(std::io::Error::other),
+        || open().map_err(std::io::Error::other),
     )?)
 }
 

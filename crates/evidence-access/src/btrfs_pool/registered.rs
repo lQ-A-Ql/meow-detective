@@ -98,15 +98,30 @@ pub(crate) fn open_registered_filesystem(
     root: &Path,
     source: &SourceRevisionRef,
 ) -> Result<(fs_btrfs::BtrfsReader, SourceReadScope), BtrfsSourceError> {
+    let scope = SourceReadScope::acquire(root, source)?;
+    let filesystem =
+        open_registered_filesystem_in_scope(conn, source, &scope, &AtomicBool::new(false))?;
+    Ok((filesystem, scope))
+}
+
+pub(crate) fn open_registered_filesystem_in_scope(
+    conn: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    scope: &SourceReadScope,
+    cancel: &AtomicBool,
+) -> Result<fs_btrfs::BtrfsReader, BtrfsSourceError> {
     let id = DataSourceId(source.source_id.clone());
-    if DataSourceRepo::new(conn).source_kind(&id)? != DataSourceKind::BtrfsPool {
+    if scope.source() != source
+        || DataSourceRepo::new(conn).source_kind(&id)? != DataSourceKind::BtrfsPool
+    {
         return Err(BtrfsSourceError::Identity);
     }
-    let scope = SourceReadScope::acquire(root, source)?;
+    scope.validate()?;
     let plan = super::read_descriptor(Path::new(&DataSourceRepo::new(conn).source_path(&id)?))?;
     validate_registered(conn, source, &plan)?;
-    let filesystem = super::open_filesystem(&plan, &AtomicBool::new(false))?;
-    Ok((filesystem, scope))
+    let filesystem = super::open_filesystem(&plan, cancel)?;
+    scope.validate()?;
+    Ok(filesystem)
 }
 
 pub fn open_file(
@@ -118,17 +133,34 @@ pub fn open_file(
 ) -> Result<Box<dyn EvidenceReader>, BtrfsSourceError> {
     let (filesystem, scope) = open_registered_filesystem(conn, root, source)?;
     scope
-        .wrap(Box::new(PoolFileReader {
-            filesystem,
-            path: path.into(),
-            position: 0,
-            info: ReaderInfo {
-                path: "btrfs-file".into(),
-                size,
-                kind: "btrfs_pool".into(),
-            },
-        }))
+        .wrap(open_file_in_filesystem(&filesystem, path, size)?)
         .map_err(Into::into)
+}
+
+pub(crate) fn open_file_in_filesystem(
+    filesystem: &fs_btrfs::BtrfsReader,
+    path: &str,
+    size: u64,
+) -> io::Result<Box<dyn EvidenceReader>> {
+    let actual_size = filesystem
+        .open_file_seekable(path)?
+        .seek(SeekFrom::End(0))?;
+    if actual_size != size {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Btrfs file differs from its registered namespace entry",
+        ));
+    }
+    Ok(Box::new(PoolFileReader {
+        filesystem: filesystem.clone(),
+        path: path.into(),
+        position: 0,
+        info: ReaderInfo {
+            path: "btrfs-file".into(),
+            size,
+            kind: "btrfs_pool".into(),
+        },
+    }))
 }
 
 struct PoolFileReader {
@@ -149,7 +181,7 @@ impl Read for PoolFileReader {
 }
 impl Seek for PoolFileReader {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
-        self.position = match position {
+        let next = match position {
             SeekFrom::Start(position) => Some(position),
             SeekFrom::Current(delta) => self.position.checked_add_signed(delta),
             SeekFrom::End(delta) => self.info.size.checked_add_signed(delta),
@@ -161,7 +193,8 @@ impl Seek for PoolFileReader {
                 "Btrfs file seek exceeds file bounds",
             )
         })?;
-        Ok(self.position)
+        self.position = next;
+        Ok(next)
     }
 }
 impl EvidenceReader for PoolFileReader {

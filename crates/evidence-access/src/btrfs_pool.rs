@@ -12,5 +12,7 @@ pub use model::{
 };
 pub(crate) use observations::append_observations;
 pub use reader::open_filesystem;
-pub(crate) use registered::open_registered_filesystem;
 pub use registered::{open_file, validate_inputs, validate_registered};
+pub(crate) use registered::{
+    open_file_in_filesystem, open_registered_filesystem, open_registered_filesystem_in_scope,
+};

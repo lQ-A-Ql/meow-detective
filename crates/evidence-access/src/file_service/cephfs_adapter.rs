@@ -43,13 +43,25 @@ pub(crate) fn open_evidence_file(
         case_conn, case_root, &case_id, &source_id,
     )
     .map_err(|error| FileServiceError::other(error.to_string()))?;
-    let mut context = super::SourceReadContext::new(
-        &ready.connection,
-        case_conn,
-        case_root,
-        &case_id,
-        &source_id,
-    );
+    open_evidence_file_with_control(case_conn, case_root, source, &ready.connection, file_id)
+}
+
+pub(crate) fn open_evidence_file_with_control(
+    case_conn: &rusqlite::Connection,
+    case_root: &std::path::Path,
+    source: &domain::structure::SourceRevisionRef,
+    control: &rusqlite::Connection,
+    file_id: &domain::FileEntryId,
+) -> Result<Box<dyn evidence_core::EvidenceReader>, FileServiceError> {
+    let case_id = domain::CaseId(source.case_id.clone());
+    let source_id = domain::DataSourceId(source.source_id.clone());
+    if persistence_source::detail::source_id(control)?.as_deref() != Some(source_id.0.as_str()) {
+        return Err(FileServiceError::security(
+            "CephFS source control belongs to another source",
+        ));
+    }
+    let mut context =
+        super::SourceReadContext::new(control, case_conn, case_root, &case_id, &source_id);
     let descriptor = super::viewer::descriptor_for_file_with_cache(&mut context, file_id)?;
     if descriptor.data_source_id != source.source_id {
         return Err(FileServiceError::security(
