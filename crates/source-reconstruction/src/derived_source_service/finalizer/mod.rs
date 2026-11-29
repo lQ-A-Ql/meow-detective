@@ -13,7 +13,6 @@ mod phase_execution;
 mod phase_runner;
 mod platform;
 mod projections;
-mod queue;
 
 pub(super) use catalog::{
     begin_catalog_phase, complete_catalog_phase, defer_catalog_phase, fail_catalog_phase,
@@ -21,9 +20,8 @@ pub(super) use catalog::{
 };
 pub(crate) use coordinator::finalize_derived_source;
 pub(super) use fingerprint::catalog_phase_is_current;
-pub(super) use outcome::DerivedFinalizationReport;
+pub use outcome::{DerivedFinalizationPhaseOutcome, DerivedFinalizationReport};
 pub(super) use phase_runner::{PhaseClaim, ProcessingPhaseAttempt};
-pub(crate) use queue::queue_post_catalog_phases;
 
 pub(super) struct DerivedSourceContext<'a> {
     pub(super) case_conn: &'a rusqlite::Connection,

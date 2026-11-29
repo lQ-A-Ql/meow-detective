@@ -256,7 +256,7 @@ fn ready_phase_is_idempotent_and_does_not_rerun_work() {
 }
 
 #[test]
-fn catalog_completion_queues_the_complete_post_processing_graph() {
+fn catalog_completion_does_not_prequeue_dependent_phases() {
     let conn = setup_case_db();
     let source_id = DataSourceId(SOURCE_ID.to_string());
     let runner = ProcessingPhaseRunner::new(&conn, &source_id, FINGERPRINT);
@@ -271,19 +271,12 @@ fn catalog_completion_queues_the_complete_post_processing_graph() {
         .ready(&attempt, r#"{"recordCount":42}"#)
         .expect("complete catalog phase");
 
-    queue_post_catalog_phases(&conn, &source_id, FINGERPRINT).expect("queue post-Catalog phases");
-
     let phases = DataSourceProcessingPhaseRepo::new(&conn)
         .list_for_data_source(&source_id)
         .expect("list processing phases");
-    assert_eq!(
-        phases.iter().map(|phase| phase.phase).collect::<Vec<_>>(),
-        ProcessingPhase::ALL
-    );
+    assert_eq!(phases.len(), 1);
+    assert_eq!(phases[0].phase, ProcessingPhase::Catalog);
     assert_eq!(phases[0].state, ProcessingPhaseState::Ready);
-    assert!(phases[1..]
-        .iter()
-        .all(|phase| phase.state == ProcessingPhaseState::Pending));
 }
 
 #[test]

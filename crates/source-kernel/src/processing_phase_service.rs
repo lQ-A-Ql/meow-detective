@@ -27,20 +27,7 @@ pub fn retryable_derived_sources(
     let phase_repo = DataSourceProcessingPhaseRepo::new(connection);
     let source_repo = DataSourceRepo::new(connection);
     let mut retryable = Vec::new();
-    for source in source_repo
-        .find_by_case(case_id)?
-        .into_iter()
-        .filter(|source| {
-            matches!(
-                source.kind,
-                domain::DataSourceKind::CephRbd
-                    | domain::DataSourceKind::CephFs
-                    | domain::DataSourceKind::MdRaid
-                    | domain::DataSourceKind::LvmLogicalVolume
-                    | domain::DataSourceKind::BtrfsPool
-            )
-        })
-    {
+    for source in source_repo.find_by_case(case_id)?.into_iter() {
         let Some(storage) = source_repo.find_storage(&source.id)? else {
             continue;
         };
@@ -60,9 +47,7 @@ pub fn retryable_derived_sources(
                     != persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase::Catalog
             })
             .collect::<Vec<_>>();
-        let post_catalog_incomplete = post_catalog.len()
-            != persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase::ALL.len()
-                - 1
+        let post_catalog_incomplete = post_catalog.is_empty()
             || post_catalog
                 .iter()
                 .any(|phase| phase.state != ProcessingPhaseState::Ready);

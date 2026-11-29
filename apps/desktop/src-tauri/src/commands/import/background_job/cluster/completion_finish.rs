@@ -1,6 +1,9 @@
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
+use std::{
+    collections::BTreeMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 use super::super::{
@@ -17,9 +20,7 @@ use tauri::AppHandle;
 use transport::CommandError;
 
 pub(super) struct ReadyImportState {
-    pub(super) mdraid_sources: Vec<domain::DataSource>,
-    pub(super) lvm_sources: Vec<domain::DataSource>,
-    pub(super) btrfs_sources: Vec<domain::DataSource>,
+    pub(super) materialized_sources: BTreeMap<&'static str, Vec<domain::DataSource>>,
     pub(super) ceph_scope_id: Option<String>,
 }
 
@@ -57,10 +58,9 @@ pub(super) fn finish_ready_import(
     }
     let derived_note = materialization_note(&state);
     let mut processing_sources = state
-        .mdraid_sources
-        .iter()
-        .chain(&state.lvm_sources)
-        .chain(&state.btrfs_sources)
+        .materialized_sources
+        .values()
+        .flatten()
         .map(|source| source.id.clone())
         .collect::<Vec<_>>();
     let Some(ceph_scope_id) = state.ceph_scope_id else {
@@ -104,8 +104,11 @@ pub(super) fn finish_ready_import(
         import_set_id = %job.plan.import_set_id,
         members = total_members,
         imported = summary.ready_count,
-        mdraid_sources = state.mdraid_sources.len(),
-        lvm_sources = state.lvm_sources.len(),
+        materialized = ?state
+            .materialized_sources
+            .iter()
+            .map(|(layer, sources)| (*layer, sources.len()))
+            .collect::<BTreeMap<_, _>>(),
         derived_sources = derived_sources.len(),
         summaries = ?summary.member_messages,
         "Linux evidence-set import is browseable and awaiting derived-task admission"
@@ -123,25 +126,12 @@ pub(super) fn finish_ready_import(
 }
 
 fn materialization_note(state: &ReadyImportState) -> String {
-    let mut notes = Vec::new();
-    if !state.btrfs_sources.is_empty() {
-        notes.push(format!(
-            "{} Btrfs filesystem source(s)",
-            state.btrfs_sources.len()
-        ));
-    }
-    if !state.mdraid_sources.is_empty() {
-        notes.push(format!(
-            "{} nested MD RAID catalog(s)",
-            state.mdraid_sources.len()
-        ));
-    }
-    if !state.lvm_sources.is_empty() {
-        notes.push(format!(
-            "{} LVM logical volume source(s)",
-            state.lvm_sources.len()
-        ));
-    }
+    let notes = state
+        .materialized_sources
+        .iter()
+        .filter(|(_, sources)| !sources.is_empty())
+        .map(|(layer, sources)| format!("{} {} source(s)", sources.len(), layer))
+        .collect::<Vec<_>>();
     if notes.is_empty() {
         String::new()
     } else {

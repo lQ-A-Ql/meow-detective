@@ -400,7 +400,7 @@ pub(super) fn finalize_ready_source(
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     cancel_token: Arc<AtomicBool>,
-) -> DerivedSourceResult<()> {
+) -> DerivedSourceResult<super::DerivedFinalizationReport> {
     if cancel_token.load(Ordering::Relaxed) {
         return Err(DerivedSourceError::ProcessingCancelled);
     }
@@ -423,15 +423,7 @@ pub(super) fn finalize_ready_source(
     if cancel_token.load(Ordering::Relaxed) {
         return Err(DerivedSourceError::ProcessingCancelled);
     }
-    if report.all_ready() {
-        Ok(())
-    } else {
-        Err(DerivedSourceError::IncompleteProcessing {
-            failed_count: report.failed_count(),
-            deferred_count: report.deferred_count(),
-            unfinished_count: report.unfinished_count(),
-        })
-    }
+    Ok(report)
 }
 
 pub(super) fn ready_source_summary_if_current(

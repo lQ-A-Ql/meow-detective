@@ -131,7 +131,7 @@ fn summary_aggregates_backend_phase_state_without_frontend_inference() {
 }
 
 #[test]
-fn retryable_derived_sources_requires_ready_catalog_and_incomplete_post_catalog_work() {
+fn retryable_derived_sources_tracks_observed_phase_states_without_fixed_completion() {
     let connection = persistence_sqlite::open_in_memory().expect("open database");
     let source_id = insert_derived_source(&connection);
     let case_id = CaseId("processing-phase-case".to_string());
@@ -145,12 +145,22 @@ fn retryable_derived_sources_requires_ready_catalog_and_incomplete_post_catalog_
         vec![source_id.clone()]
     );
 
-    for phase in ProcessingPhase::ALL.into_iter().skip(1) {
-        finish_ready(&connection, &source_id, phase);
-    }
+    finish_ready(&connection, &source_id, ProcessingPhase::Graph);
     assert!(retryable_derived_sources(&connection, &case_id)
         .expect("find completed sources")
         .is_empty());
+}
+
+#[test]
+fn catalog_without_any_started_post_catalog_phase_remains_retryable() {
+    let connection = persistence_sqlite::open_in_memory().expect("open database");
+    let source_id = insert_derived_source(&connection);
+    let case_id = CaseId("processing-phase-case".to_string());
+    finish_ready(&connection, &source_id, ProcessingPhase::Catalog);
+    assert_eq!(
+        retryable_derived_sources(&connection, &case_id).expect("find unstarted processing"),
+        vec![source_id]
+    );
 }
 
 #[test]

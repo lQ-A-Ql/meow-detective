@@ -35,8 +35,7 @@ impl DerivedFinalizationReport {
     }
 
     pub fn unfinished_count(&self) -> usize {
-        let observed = self
-            .phases
+        self.phases
             .iter()
             .filter(|outcome| {
                 !matches!(
@@ -46,15 +45,6 @@ impl DerivedFinalizationReport {
                         | ProcessingPhaseState::Deferred
                 )
             })
-            .count();
-        observed + (ProcessingPhase::ALL.len() - 1).saturating_sub(self.phases.len())
-    }
-
-    pub fn all_ready(&self) -> bool {
-        self.phases.len() == ProcessingPhase::ALL.len() - 1
-            && self
-                .phases
-                .iter()
-                .all(|outcome| outcome.state == ProcessingPhaseState::Ready)
+            .count()
     }
 }

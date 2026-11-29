@@ -11,6 +11,7 @@ pub(crate) mod finalizer;
 mod materialization;
 mod orchestration;
 
+pub use finalizer::{DerivedFinalizationPhaseOutcome, DerivedFinalizationReport};
 pub use orchestration::{
     finalize_rbd_source_processing, finalize_rbd_source_processing_with_cancel,
     materialize_rbd_sources_for_scope, materialize_rbd_sources_for_scope_with_cancel,
@@ -43,14 +44,6 @@ pub enum DerivedSourceError {
     ProcessingBusy { phase: &'static str },
     #[error("RBD derived source processing was cancelled")]
     ProcessingCancelled,
-    #[error(
-        "RBD derived source post-Catalog processing is incomplete: {failed_count} failed, {deferred_count} deferred, {unfinished_count} unfinished"
-    )]
-    IncompleteProcessing {
-        failed_count: usize,
-        deferred_count: usize,
-        unfinished_count: usize,
-    },
     #[error("RBD derived source state is inconsistent: {0}")]
     InconsistentState(String),
     #[error(

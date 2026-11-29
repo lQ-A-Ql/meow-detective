@@ -293,7 +293,7 @@ pub fn finalize_rbd_source_processing(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
-) -> DerivedSourceResult<()> {
+) -> DerivedSourceResult<super::DerivedFinalizationReport> {
     finalize_rbd_source_processing_with_cancel(
         case_conn,
         case_root,
@@ -309,7 +309,7 @@ pub fn finalize_rbd_source_processing_with_cancel(
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     cancel_token: Arc<AtomicBool>,
-) -> DerivedSourceResult<()> {
+) -> DerivedSourceResult<super::DerivedFinalizationReport> {
     let belongs_to_case = DataSourceRepo::new(case_conn)
         .find_by_case(case_id)?
         .into_iter()

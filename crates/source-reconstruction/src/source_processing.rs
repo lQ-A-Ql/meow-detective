@@ -12,6 +12,10 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
 };
 
+pub use crate::derived_source_service::{
+    DerivedFinalizationPhaseOutcome, DerivedFinalizationReport,
+};
+
 #[derive(Debug, thiserror::Error)]
 pub enum SourceProcessingError {
     #[error(transparent)]
@@ -30,12 +34,6 @@ pub enum SourceProcessingError {
     Unsupported,
     #[error("source processing was cancelled")]
     Cancelled,
-    #[error("source processing is incomplete: {failed} failed, {deferred} deferred, {unfinished} unfinished")]
-    Incomplete {
-        failed: usize,
-        deferred: usize,
-        unfinished: usize,
-    },
 }
 
 impl transport::ServiceErrorCategory for SourceProcessingError {
@@ -54,21 +52,12 @@ pub fn finalize_source_processing_with_cancel(
     case_id: &CaseId,
     source: &DataSourceId,
     cancel: Arc<AtomicBool>,
-) -> Result<(), SourceProcessingError> {
+) -> Result<DerivedFinalizationReport, SourceProcessingError> {
     if cancel.load(Ordering::Acquire) {
         return Err(SourceProcessingError::Cancelled);
     }
     let sources = DataSourceRepo::new(conn);
-    if sources.case_id(source)? != *case_id
-        || !matches!(
-            sources.source_kind(source)?,
-            DataSourceKind::MdRaid
-                | DataSourceKind::LvmLogicalVolume
-                | DataSourceKind::BtrfsPool
-                | DataSourceKind::CephRbd
-                | DataSourceKind::CephFs
-        )
-    {
+    if sources.case_id(source)? != *case_id {
         return Err(SourceProcessingError::Unsupported);
     }
     drop(
@@ -84,7 +73,7 @@ pub fn finalize_source_processing_with_cancel(
     } else {
         publication.input_fingerprint.clone()
     };
-    let reference = admit_processing(conn, root, case_id, source, &seed, &cancel)?;
+    let reference = admit_processing(conn, root, case_id, source, &cancel)?;
     let report = crate::derived_source_service::finalizer::finalize_derived_source(
         conn, root, case_id, source, &seed, &cancel,
     );
@@ -92,14 +81,7 @@ pub fn finalize_source_processing_with_cancel(
         return Err(SourceProcessingError::Cancelled);
     }
     SourceRevisionRepo::new(conn).require_current(&reference)?;
-    if !report.all_ready() {
-        return Err(SourceProcessingError::Incomplete {
-            failed: report.failed_count(),
-            deferred: report.deferred_count(),
-            unfinished: report.unfinished_count(),
-        });
-    }
-    Ok(())
+    Ok(report)
 }
 
 fn admit_processing(
@@ -107,7 +89,6 @@ fn admit_processing(
     root: &Path,
     case_id: &CaseId,
     source: &DataSourceId,
-    seed: &str,
     cancel: &AtomicBool,
 ) -> Result<domain::structure::SourceRevisionRef, SourceProcessingError> {
     let reference = SourceRevisionRepo::new(conn)
@@ -134,11 +115,6 @@ fn admit_processing(
             &transaction,
             case_id,
             &[(0, source.0.clone(), source.0.clone())],
-        )?;
-        crate::derived_source_service::finalizer::queue_post_catalog_phases(
-            &transaction,
-            source,
-            seed,
         )?;
         transaction
             .commit()

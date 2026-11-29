@@ -1,7 +1,4 @@
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::{atomic::AtomicBool, Arc};
 
 use app_services::derived_source_service::{DerivedSourceError, MaterializedRbdSource};
 use persistence_sqlite::repositories::job_repo::JobRepo;
@@ -10,8 +7,7 @@ use transport::CommandError;
 
 use super::status::{cancel_job, fail_linux_evidence_set_job};
 use super::types::{
-    BackgroundDerivedSourceProcessingJob, BackgroundLinuxEvidenceSetImportJob,
-    BrowseableEvidenceSetImport, EvidenceSetImportSummary,
+    BackgroundLinuxEvidenceSetImportJob, BrowseableEvidenceSetImport, EvidenceSetImportSummary,
 };
 use crate::events::event_bridge;
 
@@ -148,38 +144,4 @@ pub(super) fn materialize_ceph_scope_rbd_sources(
             .map(|()| None)
         }
     }
-}
-
-pub(crate) fn continue_derived_source_processing(
-    job: &BackgroundDerivedSourceProcessingJob,
-    cancel_token: &Arc<AtomicBool>,
-) -> Result<(), CommandError> {
-    let connection = app_services::connection::open_existing_case_db(&job.db_path)
-        .map_err(app_services::connection::command_error_from_db)?;
-    for data_source_id in &job.source_ids {
-        if cancel_token.load(Ordering::Relaxed) {
-            tracing::info!(
-                import_set_id = %job.import_set_id,
-                data_source_id = %data_source_id.0,
-                "Stopped derived-source post-Catalog processing after cancellation"
-            );
-            return Ok(());
-        }
-        if let Err(error) = app_services::source_processing::finalize_source_processing_with_cancel(
-            &connection,
-            &job.case_root,
-            &job.case_id,
-            data_source_id,
-            cancel_token.clone(),
-        ) {
-            tracing::warn!(
-                import_set_id = %job.import_set_id,
-                data_source_id = %data_source_id.0,
-                error = %error,
-                "Browseable derived source has incomplete background processing"
-            );
-            return Err(CommandError::internal(error.to_string()));
-        }
-    }
-    Ok(())
 }

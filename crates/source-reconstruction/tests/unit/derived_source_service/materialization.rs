@@ -92,11 +92,6 @@ fn complete_catalog_for_test(
         attempt,
         summary,
     )?;
-    crate::derived_source_service::finalizer::queue_post_catalog_phases(
-        &transaction,
-        &source.id,
-        fingerprint,
-    )?;
     DataSourceRepo::new(&transaction).update_import_state(&source.id, "ready", None)?;
     transaction
         .commit()
@@ -462,7 +457,7 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
 }
 
 #[test]
-fn catalog_phase_queue_and_ready_state_publish_atomically() {
+fn catalog_phase_and_ready_state_publish_atomically_without_prequeueing() {
     let connection = setup_case_db();
     let source = data_source();
     let attempt = start_catalog(&connection, &source.id, FINGERPRINT).expect("claim catalog");
@@ -531,11 +526,9 @@ fn catalog_phase_queue_and_ready_state_publish_atomically() {
     let phases = DataSourceProcessingPhaseRepo::new(&connection)
         .list_for_data_source(&source.id)
         .expect("list published phases");
-    assert_eq!(phases.len(), ProcessingPhase::ALL.len());
+    assert_eq!(phases.len(), 1);
+    assert_eq!(phases[0].phase, ProcessingPhase::Catalog);
     assert_eq!(phases[0].state, ProcessingPhaseState::Ready);
-    assert!(phases[1..]
-        .iter()
-        .all(|phase| phase.state == ProcessingPhaseState::Pending));
     assert_eq!(
         DataSourceRepo::new(&connection)
             .find_storage(&source.id)
@@ -678,11 +671,12 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
             .state,
         "published"
     );
-    assert!(DataSourceProcessingPhaseRepo::new(&connection)
+    let phases = DataSourceProcessingPhaseRepo::new(&connection)
         .list_for_data_source(&source.id)
-        .unwrap()
-        .iter()
-        .any(|phase| phase.phase == ProcessingPhase::Search));
+        .unwrap();
+    assert_eq!(phases.len(), 1);
+    assert_eq!(phases[0].phase, ProcessingPhase::Catalog);
+    assert_eq!(phases[0].state, ProcessingPhaseState::Ready);
 }
 
 #[test]
@@ -741,11 +735,9 @@ fn failed_catalog_publication_reuses_persisted_manifest_without_reenumeration() 
     let phases = DataSourceProcessingPhaseRepo::new(&connection)
         .list_for_data_source(&source.id)
         .expect("list recovered phases");
-    assert_eq!(phases.len(), ProcessingPhase::ALL.len());
+    assert_eq!(phases.len(), 1);
+    assert_eq!(phases[0].phase, ProcessingPhase::Catalog);
     assert_eq!(phases[0].state, ProcessingPhaseState::Ready);
-    assert!(phases[1..]
-        .iter()
-        .all(|phase| phase.state == ProcessingPhaseState::Pending));
     assert!(source_kernel::source_db::source_db_path(temp.path(), &source.id).is_file());
 }
 

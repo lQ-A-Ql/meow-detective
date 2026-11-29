@@ -5,6 +5,7 @@ mod execution;
 mod failures;
 mod ledger;
 mod lvm;
+mod materialization;
 mod mdraid;
 mod startup;
 mod topology;

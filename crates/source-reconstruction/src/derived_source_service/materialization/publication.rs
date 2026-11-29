@@ -13,8 +13,8 @@ use super::DerivedSourceError;
 use crate::derived_source_service::{
     catalog_manifest::{catalog_fingerprint_for_source, load_current_source_summary},
     finalizer::{
-        complete_catalog_phase, defer_catalog_phase, fail_catalog_phase, queue_post_catalog_phases,
-        refresh_catalog_claim, ProcessingPhaseAttempt,
+        complete_catalog_phase, defer_catalog_phase, fail_catalog_phase, refresh_catalog_claim,
+        ProcessingPhaseAttempt,
     },
     MaterializedRbdSource,
 };
@@ -58,9 +58,7 @@ impl StructurePublicationAttempt for RbdPublicationAttempt<'_> {
             self.attempt,
             self.summary,
         )
-        .map_err(StructurePublicationError::Database)?;
-        queue_post_catalog_phases(conn, source, self.lineage_fingerprint)
-            .map_err(StructurePublicationError::Database)
+        .map_err(StructurePublicationError::Database)
     }
 
     fn finish_failed(
