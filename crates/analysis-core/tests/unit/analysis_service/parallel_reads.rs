@@ -1,0 +1,266 @@
+use super::*;
+use domain::{DataSource, DataSourceProvenance, EntryType, FileEntry, FileEntryId};
+use persistence_source::repositories::file_repo::FileRepo;
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceStorage};
+use sha2::{Digest, Sha256};
+
+struct Fixture {
+    root: tempfile::TempDir,
+    conn: rusqlite::Connection,
+    source: DataSourceId,
+    case: CaseId,
+    candidates: Vec<EvidenceCandidate>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-workspaces/parallel-artifacts");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let root = tempfile::tempdir_in(scratch).unwrap();
+        let evidence = root.path().join("evidence");
+        std::fs::create_dir_all(evidence.join("var/log")).unwrap();
+        let conn = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
+        persistence_sqlite::runner::run_all(&conn).unwrap();
+        let case = CaseId("parallel-case".into());
+        let now = chrono::Utc::now();
+        CaseRepo::new(&conn)
+            .create(&domain::CaseMeta {
+                id: case.clone(),
+                name: "Parallel evidence".into(),
+                number: None,
+                examiner: None,
+                notes: None,
+                created_at: now,
+                updated_at: now,
+            })
+            .unwrap();
+        let source = DataSourceId("parallel-source".into());
+        let record = DataSource {
+            id: source.clone(),
+            name: "Linux".into(),
+            kind: DataSourceKind::LogicalDirectory,
+            source_path: evidence.clone(),
+            imported_at: now,
+            provenance: DataSourceProvenance::unknown(),
+        };
+        let mut storage = DataSourceStorage::source_db(&source.0, Some("linux"), None);
+        storage.import_state = "ready".into();
+        DataSourceRepo::new(&conn)
+            .insert_with_storage(&case, &record, &storage)
+            .unwrap();
+        let control = source_kernel::source_db::open_source_db(root.path(), &source).unwrap();
+        DataSourceRepo::new(&control)
+            .upsert_source_local_metadata(&case, &record)
+            .unwrap();
+        let mut candidates = Vec::new();
+        let mut digest = Sha256::new();
+        let content = b"2026-11-29T00:00:00Z host daemon: actual log line\n".repeat(128);
+        for index in 0..4 {
+            let path = format!("var/log/messages.{index}");
+            std::fs::write(evidence.join(&path), &content).unwrap();
+            digest.update(&content);
+            let id = FileEntryId(format!("log-{index}"));
+            FileRepo::new(&control)
+                .insert_batch(&[FileEntry {
+                    id: id.clone(),
+                    parent_id: None,
+                    data_source_id: source.clone(),
+                    path: path.clone(),
+                    name: format!("messages.{index}"),
+                    entry_type: EntryType::File,
+                    size: Some(content.len() as u64),
+                    ext: None,
+                    deleted: false,
+                    hidden: false,
+                    system: false,
+                    encrypted: false,
+                    read_only: true,
+                    archive: false,
+                    unix_mode: Some(0o100644),
+                    created_at: None,
+                    modified_at: Some(now),
+                    accessed_at: None,
+                    changed_at: None,
+                    hash_sha256: None,
+                }])
+                .unwrap();
+            candidates.push(EvidenceCandidate {
+                file_id: id,
+                data_source_id: source.0.clone(),
+                partition_index: None,
+                path,
+                size: content.len() as u64,
+                encrypted: false,
+                content_identity: hex::encode(Sha256::digest(&content)),
+                companions: Vec::new(),
+                modified_at: Some(now),
+                evidence_kind: "log".into(),
+                parser: "linux.text_log".into(),
+                category: "LinuxArtifacts".into(),
+            });
+        }
+        SourceRevisionRepo::new(&conn)
+            .bind(
+                &case.0,
+                &source.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId::new("parallel-capture").unwrap(),
+                    content.len() as u64 * 4,
+                    Some(hex::encode(digest.finalize())),
+                ),
+                true,
+            )
+            .unwrap();
+        let store = persistence_source::detail::require_source_store(&control).unwrap();
+        persistence_source::fjall::replace_source_generation(
+            &store,
+            &source.0,
+            "import",
+            &"a".repeat(64),
+        )
+        .unwrap();
+        let key = persistence_source::fjall::encode_key(
+            "projection",
+            &[persistence_source::fjall::KeyPart::Text(source.0.clone())],
+        )
+        .unwrap();
+        store
+            .write_envelope(
+                persistence_source::fjall::KeyspaceName::Meta,
+                key,
+                &persistence_source::fjall::VersionedEnvelope::new(
+                    "source_projection_complete",
+                    1,
+                    format!("projection:{}", source.0),
+                    &source.0,
+                    1,
+                    source.0.as_bytes().to_vec(),
+                ),
+                persistence_source::fjall::PersistMode::SyncAll,
+            )
+            .unwrap();
+        Self {
+            root,
+            conn,
+            source,
+            case,
+            candidates,
+        }
+    }
+
+    fn reads(&self, cancel: Arc<AtomicBool>) -> ParallelArtifactReads {
+        ParallelArtifactReads::new(
+            &self.conn,
+            self.root.path(),
+            &self.case,
+            &self.source,
+            &AnalysisSourceReadRuntime::default(),
+            cancel,
+        )
+        .unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        drop(persistence_source::runtime::close_case_source_stores(self.root.path()).unwrap());
+    }
+}
+
+#[test]
+fn independent_native_log_readers_run_concurrently_and_keep_exact_source_bytes() {
+    let fixture = Fixture::new();
+    let reads = fixture.reads(Arc::new(AtomicBool::new(false)));
+    let barrier = std::sync::Barrier::new(4);
+    std::thread::scope(|scope| {
+        let mut threads = Vec::new();
+        for candidate in &fixture.candidates {
+            let CandidateSource::Deferred(open) =
+                reads.deferred(candidate, candidate.size as usize).unwrap()
+            else {
+                panic!("log must be submitted as an independent read");
+            };
+            let barrier = &barrier;
+            threads.push(scope.spawn(move || {
+                let mut reader: Box<dyn Read> = match open().unwrap() {
+                    CandidateSource::Seekable(reader) => reader,
+                    CandidateSource::Reader(reader) => reader,
+                    _ => panic!("native log uses a stream"),
+                };
+                barrier.wait();
+                let mut bytes = Vec::new();
+                reader.read_to_end(&mut bytes).unwrap();
+                assert_eq!(
+                    bytes,
+                    b"2026-11-29T00:00:00Z host daemon: actual log line\n".repeat(128)
+                );
+            }));
+        }
+        for thread in threads {
+            thread.join().unwrap();
+        }
+    });
+    assert_eq!(reads.metrics.peak.load(Ordering::Relaxed), 4);
+    assert_eq!(reads.metrics.active.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn active_parallel_streams_reject_cancellation_and_source_revocation() {
+    for revoked in [false, true] {
+        let fixture = Fixture::new();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let reads = fixture.reads(cancel.clone());
+        let CandidateSource::Deferred(open) = reads.deferred(&fixture.candidates[0], 64).unwrap()
+        else {
+            panic!("deferred log")
+        };
+        let mut reader: Box<dyn Read> = match open().unwrap() {
+            CandidateSource::Seekable(reader) => reader,
+            CandidateSource::Reader(reader) => reader,
+            _ => panic!("native stream"),
+        };
+        if revoked {
+            source_kernel::source_runtime::invalidate_source(&fixture.case.0, &fixture.source.0);
+        } else {
+            cancel.store(true, Ordering::Release);
+        }
+        assert!(reader.read(&mut [0u8; 16]).is_err());
+    }
+}
+
+#[test]
+fn production_parallel_extraction_publishes_every_log_line_and_reuses_complete_checkpoints() {
+    let fixture = Fixture::new();
+    let run = || {
+        crate::analysis_service::run_source_analysis_extraction_execution_with_cancel(
+            &fixture.conn,
+            fixture.root.path(),
+            &fixture.case,
+            &fixture.source,
+            &["LinuxArtifacts"],
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap()
+    };
+    let first = run();
+    assert_eq!(first.retryable_failure_count, 0, "{:?}", first.dto.warnings);
+    assert_eq!(first.dto.artifact_count, 512);
+    assert_eq!(first.dto.scanned_count, 4);
+    assert_eq!(first.dto.checkpoint_hit_count, 0);
+    let second = run();
+    assert_eq!(second.retryable_failure_count, 0);
+    assert_eq!(second.dto.checkpoint_hit_count, 4);
+    let control = source_kernel::source_db::open_registered_source_db_read_only(
+        &fixture.conn,
+        fixture.root.path(),
+        &fixture.source,
+    )
+    .unwrap();
+    assert_eq!(
+        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
+            .count()
+            .unwrap(),
+        512
+    );
+}

@@ -54,6 +54,7 @@ pub(super) fn prepare_registry_preload(
             CandidateSource::Seekable(reader) => reader as Box<dyn Read>,
             CandidateSource::Reader(reader) => reader,
             CandidateSource::Bytes(bytes) => Box::new(Cursor::new(bytes)) as Box<dyn Read>,
+            CandidateSource::Deferred(_) => unreachable!("registry preloads use coordinator reads"),
         })
     };
     preload_registry_context(

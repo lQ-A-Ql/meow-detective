@@ -1,0 +1,222 @@
+use super::runtime::AnalysisSourceReadRuntime;
+use crate::analysis_service::{
+    candidates::EvidenceCandidate,
+    extraction::{AnalysisExtractionExecution, CandidateSource},
+    AnalysisServiceError,
+};
+use domain::{CaseId, DataSourceId, DataSourceKind};
+use evidence_access::file_service::{FileServiceError, RangeContentReader, SourceReadContext};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
+};
+use source_kernel::{
+    resource_budget::{ResourcePermit, Resources, MIB},
+    source_runtime::read_scope::SourceReadScope,
+};
+use std::{
+    io::{self, Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc,
+    },
+    time::Instant,
+};
+
+#[derive(Default)]
+struct Metrics {
+    opens: AtomicU64,
+    open_micros: AtomicU64,
+    active: AtomicU64,
+    peak: AtomicU64,
+}
+
+#[derive(Clone)]
+pub(super) struct ParallelArtifactReads {
+    root: PathBuf,
+    case: CaseId,
+    source: DataSourceId,
+    runtime: AnalysisSourceReadRuntime,
+    scope: SourceReadScope,
+    cancel: Arc<AtomicBool>,
+    metrics: Arc<Metrics>,
+    independent: bool,
+}
+
+impl ParallelArtifactReads {
+    pub(super) fn new(
+        conn: &rusqlite::Connection,
+        root: &Path,
+        case: &CaseId,
+        source: &DataSourceId,
+        runtime: &AnalysisSourceReadRuntime,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Self, AnalysisServiceError> {
+        let reference = SourceRevisionRepo::new(conn).current(&case.0, &source.0)?.0;
+        Ok(Self {
+            root: root.into(),
+            case: case.clone(),
+            source: source.clone(),
+            runtime: runtime.clone(),
+            scope: SourceReadScope::acquire(root, &reference)?,
+            cancel,
+            metrics: Arc::default(),
+            independent: DataSourceRepo::new(conn).source_kind(source)?
+                != DataSourceKind::LocalDisk,
+        })
+    }
+
+    pub(super) fn deferred(
+        &self,
+        candidate: &EvidenceCandidate,
+        limit: usize,
+    ) -> Option<CandidateSource> {
+        if !self.independent
+            || !matches!(candidate.category.as_str(), "EventLogs" | "LinuxArtifacts")
+            || crate::analysis_service::extraction::containerd_images::is_metadata_path(
+                &crate::analysis_service::candidates::normalize_evidence_path(&candidate.path),
+            )
+        {
+            return None;
+        }
+        let owner = self.clone();
+        let candidate = candidate.clone();
+        Some(CandidateSource::Deferred(Box::new(move || {
+            owner.open(&candidate, limit)
+        })))
+    }
+
+    fn open(
+        &self,
+        candidate: &EvidenceCandidate,
+        limit: usize,
+    ) -> Result<CandidateSource, FileServiceError> {
+        self.scope.validate()?;
+        self.runtime.validate_publication()?;
+        let pool = self.runtime.resource_pool();
+        let permit = pool
+            .acquire(
+                Resources {
+                    bytes: 2 * MIB,
+                    readers: 1,
+                    handles: 2,
+                    workers: 1,
+                    cpu: u64::from(pool.limits().cpu > 0),
+                    ..Default::default()
+                },
+                Some(&self.cancel),
+            )
+            .map_err(|error| FileServiceError::Io(error.into_io()))?;
+        let started = Instant::now();
+        let case = persistence_sqlite::open_existing_case_read_only(&self.root.join("app.db"))?;
+        let source = source_kernel::source_db::open_registered_source_db_read_only(
+            &case,
+            &self.root,
+            &self.source,
+        )?;
+        let mut context = self.runtime.bind(SourceReadContext::new(
+            &source,
+            &case,
+            &self.root,
+            &self.case,
+            &self.source,
+        ));
+        let result = super::candidate_reader::read(&mut context, candidate, limit);
+        self.metrics.opens.fetch_add(1, Ordering::Relaxed);
+        self.metrics.open_micros.fetch_add(
+            started.elapsed().as_micros().try_into().unwrap_or(u64::MAX),
+            Ordering::Relaxed,
+        );
+        let reader = match result? {
+            CandidateSource::Bytes(bytes) => return Ok(CandidateSource::Bytes(bytes)),
+            CandidateSource::Seekable(reader) => RangeContentReader::Seekable(reader),
+            CandidateSource::Reader(reader) => RangeContentReader::Streaming(reader),
+            CandidateSource::Deferred(_) => unreachable!("worker reader opens source content"),
+        };
+        self.scope.validate()?;
+        let active = self.metrics.active.fetch_add(1, Ordering::AcqRel) + 1;
+        self.metrics.peak.fetch_max(active, Ordering::Relaxed);
+        let seekable = matches!(reader, RangeContentReader::Seekable(_));
+        let reader = WorkerReader {
+            reader,
+            owner: self.clone(),
+            _permit: permit,
+        };
+        Ok(if seekable {
+            CandidateSource::Seekable(Box::new(reader))
+        } else {
+            CandidateSource::Reader(Box::new(reader))
+        })
+    }
+
+    pub(super) fn record(&self, execution: &mut AnalysisExtractionExecution) {
+        let count = self.metrics.opens.load(Ordering::Relaxed);
+        let micros = self.metrics.open_micros.load(Ordering::Relaxed);
+        execution.source_read_count = execution.source_read_count.saturating_add(count);
+        execution.source_read_elapsed_ms = execution
+            .source_read_elapsed_ms
+            .saturating_add(micros / 1000);
+        tracing::info!(
+            parallel_stream_opens = count,
+            peak_parallel_streams = self.metrics.peak.load(Ordering::Relaxed),
+            open_elapsed_micros = micros,
+            "Parallel artifact source reads completed"
+        );
+    }
+}
+
+struct WorkerReader {
+    reader: RangeContentReader,
+    owner: ParallelArtifactReads,
+    _permit: ResourcePermit,
+}
+
+impl WorkerReader {
+    fn validate(&self) -> io::Result<()> {
+        if self.owner.cancel.load(Ordering::Acquire) {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "artifact stream cancelled",
+            ));
+        }
+        self.owner.runtime.validate_publication()?;
+        self.owner.scope.validate()
+    }
+}
+
+impl Read for WorkerReader {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.validate()?;
+        let count = match &mut self.reader {
+            RangeContentReader::Seekable(reader) => reader.read(bytes)?,
+            RangeContentReader::Streaming(reader) => reader.read(bytes)?,
+        };
+        self.validate()?;
+        Ok(count)
+    }
+}
+
+impl Seek for WorkerReader {
+    fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+        self.validate()?;
+        let RangeContentReader::Seekable(reader) = &mut self.reader else {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "artifact reader is streaming",
+            ));
+        };
+        let position = reader.seek(from)?;
+        self.validate()?;
+        Ok(position)
+    }
+}
+
+impl Drop for WorkerReader {
+    fn drop(&mut self) {
+        self.owner.metrics.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/analysis_service/parallel_reads.rs"]
+mod tests;

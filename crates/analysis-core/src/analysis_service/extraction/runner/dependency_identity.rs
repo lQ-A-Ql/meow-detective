@@ -160,6 +160,9 @@ fn fingerprint_input(
         CandidateSource::Seekable(reader) => reader,
         CandidateSource::Reader(reader) => reader,
         CandidateSource::Bytes(bytes) => Box::new(std::io::Cursor::new(bytes)),
+        CandidateSource::Deferred(_) => {
+            unreachable!("dependency identity reads do not use stream tasks")
+        }
     };
     let mut limited = reader.take(MAX_REGISTRY_ANALYSIS_BYTES as u64 + 1);
     let mut buffer = [0u8; 64 * 1024];

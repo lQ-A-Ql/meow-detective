@@ -12,6 +12,8 @@ RAW/E01 导入采用作业级 SourceRuntime、独立 reader 与共享 E01 OpenPl
 
 分析结果 generation 直接引用同一来源的不可变文件目录与分区数据，结果更新只复制可变 keyspace。目录摘要绑定不可变写入 epoch，后处理准入复用已经验证的目录身份；Linux 事实通过名称与路径前缀索引定位所需文件。结果发布、来源失效、活动读取保护和 generation 回收继续使用统一生命周期管理。
 
+artifacts 阶段将独立 Linux 候选及可寻址 EVTX 的读取、解析与分批写入交给受限工作线程；每个线程独立打开只读来源连接和文件游标，完成结果依照候选顺序提交。来源撤销、取消、读取器与内存额度继续控制活动任务。
+
 > [!IMPORTANT]
 > **Windows 权限与系统服务特别说明**：发布版桌面应用使用 Windows manifest 的
 > `requireAdministrator`，启动时会触发 UAC 并以管理员令牌运行。物理磁盘挂载会使用系统

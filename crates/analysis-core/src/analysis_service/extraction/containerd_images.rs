@@ -9,7 +9,7 @@ use evidence_access::bolt_reader_service::{decode, BoltReadMode};
 use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
 use transport::dto::bolt_reader::BoltReadReportDto;
 
-pub(super) fn is_metadata_path(path: &str) -> bool {
+pub(crate) fn is_metadata_path(path: &str) -> bool {
     path.ends_with("/io.containerd.metadata.v1.bolt/meta.db")
 }
 

@@ -1,10 +1,13 @@
 mod android;
+mod candidate_execution;
+mod candidate_reader;
 mod classification;
 mod completion;
 mod evidence;
 mod extraction;
 mod extraction_progress;
 mod generation_gc;
+mod parallel_reads;
 mod queries;
 mod runtime;
 mod source;

@@ -32,7 +32,10 @@ pub(super) fn estimated_input_weight(item: &CandidateWorkItem) -> usize {
         })
 }
 
-fn candidate_read_limit(candidate: &EvidenceCandidate, capability: AnalysisCapability) -> usize {
+pub(super) fn candidate_read_limit(
+    candidate: &EvidenceCandidate,
+    capability: AnalysisCapability,
+) -> usize {
     if capability.key == "BrowserHistory" && super::super::browser::is_sqlite_path(&candidate.path)
     {
         return artifacts_browser::sqlite::MAX_DATABASE_BYTES;
@@ -83,8 +86,15 @@ where
         return super::linux_text_log::prepare(coordinator, candidate, capability);
     }
 
-    let bytes = match read_candidate_bytes(coordinator, &candidate, capability, read_limit) {
-        Ok(bytes) => bytes,
+    let bytes = match read_candidate_input(coordinator, &candidate, capability, read_limit) {
+        Ok(PreparedCandidateInput::Bytes(bytes)) => bytes,
+        Ok(PreparedCandidateInput::Stream(open)) => {
+            let weight = candidate.size.min(read_limit as u64) as usize;
+            return Ok(super::streaming::prepare(
+                candidate, capability, open, weight,
+            ));
+        }
+        Ok(_) => unreachable!("candidate input contains bytes or an unopened source"),
         Err(error) => return super::result::ready_read_error(candidate, capability, error),
     };
     if capability.read_policy == CandidateReadPolicy::Full && bytes.len() as u64 != candidate.size {
@@ -152,6 +162,7 @@ fn prepared_input_bytes(input: &PreparedCandidateInput) -> usize {
         }),
         PreparedCandidateInput::Bytes(bytes) => bytes.len(),
         PreparedCandidateInput::Registry | PreparedCandidateInput::Extraction(_) => 0,
+        PreparedCandidateInput::Stream(_) => 2 * 1024 * 1024,
         PreparedCandidateInput::Browser { .. } => {
             unreachable!("browser candidates use the dedicated preparation path")
         }
@@ -281,6 +292,7 @@ where
                 Err(_) => return Ok(image_read_failure(candidate, capability)),
             }
         }
+        CandidateSource::Deferred(_) => unreachable!("image structure reads are prepared locally"),
     };
     let report = match analyze_image(
         &mut *source,
@@ -338,6 +350,14 @@ where
         }
     };
     let source = match source {
+        CandidateSource::Deferred(open) => {
+            return Ok(super::streaming::prepare(
+                candidate,
+                capability,
+                open,
+                2 * 1024 * 1024,
+            ))
+        }
         CandidateSource::Seekable(reader) => {
             let result = super::super::evtx::persist_reader(
                 coordinator.context.output,
@@ -413,26 +433,37 @@ where
     })
 }
 
-fn read_candidate_bytes<F>(
+fn read_candidate_input<F>(
     coordinator: &mut CandidateCoordinator<'_, '_, '_, F>,
     candidate: &EvidenceCandidate,
     capability: AnalysisCapability,
     read_limit: usize,
-) -> Result<Vec<u8>, CandidateExtractionError>
+) -> Result<PreparedCandidateInput, CandidateExtractionError>
 where
     F: FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
 {
-    read_candidate_bytes_with_progress(
+    let source = (coordinator.file_reader)(candidate, read_limit).map_err(|error| {
+        if super::super::reader::corrupt_read(&error) {
+            CandidateExtractionError::CorruptInput(error.to_string())
+        } else {
+            CandidateExtractionError::Warning(error.to_string())
+        }
+    })?;
+    if let CandidateSource::Deferred(open) = source {
+        return Ok(PreparedCandidateInput::Stream(open));
+    }
+    read_candidate_source_with_progress(
         candidate,
+        source,
         read_limit,
         coordinator.context.cancel_token,
-        coordinator.file_reader,
         |bytes_read| {
             coordinator
                 .progress
                 .report_read_progress(capability, candidate, bytes_read, read_limit);
         },
     )
+    .map(PreparedCandidateInput::Bytes)
 }
 
 pub(super) fn ready_deferred(

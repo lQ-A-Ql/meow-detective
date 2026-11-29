@@ -42,6 +42,7 @@ mod browser_preparation;
 mod checkpoint;
 mod completion;
 mod image_metadata;
+mod input;
 mod linux_text_log;
 mod output;
 mod panic_diagnostics;
@@ -49,6 +50,7 @@ mod registry_input;
 mod result;
 mod routing;
 mod source_preparation;
+mod streaming;
 
 use completion::{
     extract_bytes, is_unsupported_linux_candidate, log_scheduler_snapshot,
@@ -56,6 +58,7 @@ use completion::{
 };
 
 use checkpoint::checkpoint_key;
+use input::{PreparedCandidate, PreparedCandidateInput};
 use panic_diagnostics::PanicDiagnostics;
 use result::{CandidateCompletion, CandidateCompletionKind};
 pub(super) use routing::{capability_for_candidate, discovery_categories};
@@ -145,7 +148,7 @@ where
         max_in_flight_items = policy.max_in_flight_items,
         max_in_flight_bytes = policy.max_in_flight_bytes,
         candidate_count = work_items.len(),
-        scheduling = "serial-read-bounded-parallel-parse-ordered-merge",
+        scheduling = "bounded-parallel-candidates-ordered-merge",
         "Analysis extraction scheduler started"
     );
 
@@ -204,26 +207,6 @@ struct CandidateCoordinator<'context, 'work, 'callback, F> {
 struct CandidateWorkItem {
     candidate: EvidenceCandidate,
     capability: AnalysisCapability,
-}
-
-struct PreparedCandidate {
-    candidate: EvidenceCandidate,
-    capability: AnalysisCapability,
-    input: PreparedCandidateInput,
-}
-
-enum PreparedCandidateInput {
-    Registry,
-    Bytes(Vec<u8>),
-    Extraction(ExtractionOutcome),
-    Browser {
-        primary: Vec<u8>,
-        companions: Vec<ArtifactCompanion>,
-    },
-    Plugin {
-        primary: Vec<u8>,
-        companions: Vec<ArtifactCompanion>,
-    },
 }
 
 fn prepare_candidate<F>(
@@ -341,6 +324,14 @@ fn parse_candidate(
         };
     }
     let kind = match input {
+        PreparedCandidateInput::Stream(open) => streaming::parse(
+            &candidate,
+            capability,
+            open,
+            output,
+            linux_log_time,
+            cancel_token,
+        ),
         PreparedCandidateInput::Registry => registry_input::parse(&candidate, preload, output),
         PreparedCandidateInput::Bytes(_) if capability.key == PLUGIN_CAPABILITY_KEY => {
             unreachable!("plugin candidates use PreparedCandidateInput::Plugin")

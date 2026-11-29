@@ -31,7 +31,9 @@ where
             CandidateSource::Bytes(bytes) => Ok(file_magic::detect(&bytes, "")
                 .filter(|magic| magic.family == "images")
                 .map(|magic| magic.file_type)),
-            CandidateSource::Seekable(_) | CandidateSource::Reader(_) => Ok(None),
+            CandidateSource::Seekable(_)
+            | CandidateSource::Reader(_)
+            | CandidateSource::Deferred(_) => Ok(None),
         }
     }
 }

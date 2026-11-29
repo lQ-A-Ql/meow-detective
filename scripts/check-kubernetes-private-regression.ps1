@@ -300,7 +300,7 @@ try {
         exitCode = $process.ExitCode
         fixtureRoot = $resolvedFixtureRoot
         logicalProcessors = $logicalProcessors
-        caseRoot = if ($Mode -eq "Import") { $caseRoot } elseif ($Mode -in @("Retained", "Services")) { $ExistingCaseRoot } else { $null }
+        caseRoot = if ($Mode -eq "Import") { Join-Path $caseRoot "k8s" } elseif ($Mode -in @("Retained", "Services")) { $ExistingCaseRoot } else { $null }
         averages = $averages
         stdout = $stdoutPath
         stderr = $stderrPath

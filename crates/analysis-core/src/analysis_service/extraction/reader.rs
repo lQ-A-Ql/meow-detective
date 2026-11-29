@@ -25,6 +25,7 @@ pub(crate) enum CandidateSource {
     Seekable(Box<dyn evidence_core::ReadSeek>),
     Reader(Box<dyn Read>),
     Bytes(Vec<u8>),
+    Deferred(Box<dyn FnOnce() -> CandidateReadResult + Send>),
 }
 
 pub(crate) type CandidateReadResult = Result<CandidateSource, FileServiceError>;
@@ -70,6 +71,12 @@ pub(super) fn read_candidate_source_with_progress(
     if let Some(warning) = encrypted_candidate_warning(candidate) {
         return Err(CandidateExtractionError::Warning(warning));
     }
+    let source = match source {
+        CandidateSource::Deferred(open) => open().map_err(|error| {
+            CandidateExtractionError::Warning(format!("{} read failed: {error}", candidate.path))
+        })?,
+        source => source,
+    };
     let mut reader = match source {
         CandidateSource::Seekable(reader) => reader as Box<dyn Read>,
         CandidateSource::Reader(reader) => reader,
@@ -78,6 +85,7 @@ pub(super) fn read_candidate_source_with_progress(
             on_read(bytes.len());
             return Ok(bytes);
         }
+        CandidateSource::Deferred(_) => unreachable!("deferred source opens an evidence reader"),
     };
     let mut bytes = Vec::with_capacity(read_limit.min(READ_BUFFER_BYTES));
     let mut buffer = [0u8; READ_BUFFER_BYTES];

@@ -21,10 +21,19 @@ where
                 ));
             }
         };
+    if let CandidateSource::Deferred(open) = source {
+        return Ok(super::streaming::prepare(
+            candidate,
+            capability,
+            open,
+            2 * 1024 * 1024,
+        ));
+    }
     let reader: Box<dyn std::io::Read> = match source {
         CandidateSource::Seekable(reader) => reader,
         CandidateSource::Reader(reader) => reader,
         CandidateSource::Bytes(bytes) => Box::new(Cursor::new(bytes)),
+        CandidateSource::Deferred(_) => unreachable!("deferred source was submitted to a worker"),
     };
     let result = super::super::linux::persist_text_log_reader(
         coordinator.context.output,

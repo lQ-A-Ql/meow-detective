@@ -8,15 +8,11 @@ use rusqlite::Connection;
 
 use super::source::open_ready_analysis_source;
 use crate::analysis_service::extraction::{
-    encrypted_candidate_warning, run_analysis_extraction_with_source_and_progress,
-    AnalysisExtractionExecution, CandidateSource, ExtractionProgressUpdate, PluginExtractFailure,
-    PluginLoadRecord,
+    AnalysisExtractionExecution, ExtractionProgressUpdate, PluginExtractFailure, PluginLoadRecord,
 };
 use crate::analysis_service::AnalysisServiceError;
 use analysis_plugins::plugin_loader::PluginRejection;
-use evidence_access::file_service::{
-    FileServiceError, RangeContentReader, SourceReadContext, SourceReadFileHint,
-};
+use evidence_access::file_service::SourceReadContext;
 use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
 use transport::dto::{
     AnalysisExtractionProgressDto, AnalysisExtractionRunDto, AnalysisWorkProgressDto,
@@ -226,6 +222,20 @@ fn run_source_analysis_extraction_execution_with_progress(
     // behavior is unchanged (see WeChatKeysEnvGuard for the process-level env
     // concurrency argument).
     let _wechat_keys = infrastructure::wechat_keys_env::WeChatKeysEnvGuard::activate(case_root);
+    let parallel = (source.platform == domain::DataSourcePlatform::Linux
+        || categories.is_empty()
+        || categories.contains(&"EventLogs"))
+    .then(|| {
+        super::parallel_reads::ParallelArtifactReads::new(
+            case_conn,
+            case_root,
+            case_id,
+            data_source_id,
+            control.source_runtime,
+            control.cancel_token.clone(),
+        )
+    })
+    .transpose()?;
     let mut source_reader = control.source_runtime.bind(SourceReadContext::new(
         &source.connection,
         case_conn,
@@ -233,42 +243,20 @@ fn run_source_analysis_extraction_execution_with_progress(
         case_id,
         data_source_id,
     ));
-    let mut source_read_count = 0u64;
-    let mut source_read_elapsed = Duration::ZERO;
     let progress = control.progress;
-    let mut terminal = Vec::new();
-    let mut extraction = {
-        let mut forward_progress = |update: ExtractionProgressUpdate| {
-            if matches!(
-                update.phase,
-                transport::dto::AnalysisExtractionPhaseDto::Completed
-                    | transport::dto::AnalysisExtractionPhaseDto::Failed
-            ) {
-                terminal.push(update);
-            } else {
-                progress(update);
-            }
-        };
-        run_analysis_extraction_with_source_and_progress(
-            &source.connection,
-            &case_id.0,
-            source.platform,
+    let processing = super::candidate_execution::run(
+        super::candidate_execution::CandidateExecutionRequest {
+            source: &source,
+            case_id: &case_id.0,
             categories,
-            control.cancel_token.as_ref(),
-            control.browser_password,
-            &mut forward_progress,
-            |candidate, read_limit| -> Result<CandidateSource, FileServiceError> {
-                if let Some(warning) = encrypted_candidate_warning(candidate) {
-                    return Err(FileServiceError::Unsupported(warning));
-                }
-                let started = Instant::now();
-                let result = read_candidate_source(&mut source_reader, candidate, read_limit);
-                source_read_count = source_read_count.saturating_add(1);
-                source_read_elapsed = source_read_elapsed.saturating_add(started.elapsed());
-                result
-            },
-        )
-    };
+            cancel: &control.cancel_token,
+            password: control.browser_password,
+            parallel: parallel.as_ref(),
+        },
+        &mut source_reader,
+        progress,
+    );
+    let mut extraction = processing.result;
     super::completion::finish(
         super::completion::CompletionContext {
             case_conn,
@@ -277,14 +265,17 @@ fn run_source_analysis_extraction_execution_with_progress(
             source_id: data_source_id,
             runtime: control.source_runtime,
             admission_ms,
-            source_read_count,
-            source_read_elapsed,
+            source_read_count: processing.read_count,
+            source_read_elapsed: processing.read_elapsed,
         },
         &mut extraction,
         &mut source_reader,
         progress,
-        terminal,
+        processing.terminal,
     )?;
+    if let (Ok(execution), Some(parallel)) = (&mut extraction, parallel) {
+        parallel.record(execution);
+    }
     extraction
 }
 
@@ -363,47 +354,6 @@ pub fn run_import_source_extraction(
             browser_password: None,
         },
     )
-}
-
-fn read_candidate_source(
-    reader: &mut SourceReadContext<'_>,
-    candidate: &crate::analysis_service::candidates::EvidenceCandidate,
-    limit: usize,
-) -> Result<CandidateSource, FileServiceError> {
-    let hint = SourceReadFileHint::new(
-        candidate.file_id.clone(),
-        DataSourceId(candidate.data_source_id.clone()),
-        candidate.partition_index,
-        candidate.path.clone(),
-        candidate.size,
-        candidate.encrypted,
-    );
-    if matches!(
-        candidate.category.as_str(),
-        "EventLogs"
-            | "ImageMetadata"
-            | "ProgramExecution"
-            | "UserActivity"
-            | "RecycleBin"
-            | "Thumbnails"
-            | "ResourceUsage"
-    ) || crate::analysis_service::extraction::uses_streaming_text_log(candidate)
-    {
-        reader
-            .open_file_range_with_metadata(hint)
-            .map(candidate_source_from_range_reader)
-    } else {
-        reader
-            .read_file_header_with_metadata(hint, limit)
-            .map(CandidateSource::Bytes)
-    }
-}
-
-fn candidate_source_from_range_reader(reader: RangeContentReader) -> CandidateSource {
-    match reader {
-        RangeContentReader::Seekable(reader) => CandidateSource::Seekable(reader),
-        RangeContentReader::Streaming(reader) => CandidateSource::Reader(reader),
-    }
 }
 
 /// Write the plugin audit trail of one extraction run into the case audit
