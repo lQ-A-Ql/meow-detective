@@ -23,6 +23,7 @@ impl<'a> SourceReadContext<'a> {
             cephfs_readers: HashMap::new(),
             bitlocker_runtime: None,
             read_scope: None,
+            prepared_lvm: None,
         }
     }
 

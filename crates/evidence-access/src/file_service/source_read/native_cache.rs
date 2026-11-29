@@ -25,6 +25,9 @@ impl SourceReadContext<'_> {
         descriptor: &PreviewDescriptor,
         maximum: usize,
     ) -> Result<Option<Vec<u8>>, FileServiceError> {
+        if self.prepared_lvm.is_some() {
+            return self.prepared_lvm_header(descriptor, maximum);
+        }
         if descriptor.source_kind == "btrfs_pool" {
             return self.read_btrfs_header(descriptor, maximum).map(Some);
         }

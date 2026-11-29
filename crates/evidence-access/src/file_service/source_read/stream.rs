@@ -26,6 +26,9 @@ impl SourceReadContext<'_> {
         file_id: &FileEntryId,
     ) -> Result<RangeContentReader, FileServiceError> {
         let descriptor = descriptor_for_file_with_cache(&mut *self, file_id)?;
+        if let Some(reader) = self.prepared_lvm_range(&descriptor)? {
+            return self.wrap_range(reader);
+        }
         let reader = open_range_content_for_descriptor_with_context(self, &descriptor)?;
         self.wrap_range(reader)
     }
@@ -45,6 +48,9 @@ impl SourceReadContext<'_> {
         let (source_kind, source_path) = self.source_location()?.clone();
         let descriptor =
             self.descriptor_for_hint(&hint, partition_index, source_kind, source_path)?;
+        if let Some(reader) = self.prepared_lvm_range(&descriptor)? {
+            return self.wrap_range(reader);
+        }
         let reader = open_range_content_for_descriptor_with_context(self, &descriptor)?;
         self.wrap_range(reader)
     }

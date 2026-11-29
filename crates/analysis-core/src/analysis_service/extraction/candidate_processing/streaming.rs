@@ -30,7 +30,12 @@ pub(super) fn parse(
     }
     let source = match open() {
         Ok(source) => source,
-        Err(error) => return CandidateCompletionKind::Deferred(error.to_string()),
+        Err(error) => {
+            return CandidateCompletionKind::Deferred(format!(
+                "{} read failed: {error}",
+                candidate.path
+            ))
+        }
     };
     let result = if candidate.category == "EventLogs" {
         match source {

@@ -16,13 +16,18 @@ use super::plan::LvmPlanError;
 pub struct PreparedLvmFilesystem {
     pool: Arc<super::mapping_cache::SharedLvmPool>,
     index: usize,
+    descriptor: std::path::PathBuf,
 }
 
 impl PreparedLvmFilesystem {
     pub fn open(descriptor_path: &Path, cancel: &AtomicBool) -> Result<Self, LvmPlanError> {
         let plan = super::descriptor::read_lvm_descriptor(descriptor_path)?;
         let (pool, index) = super::reader::validated_pool(&plan, cancel)?;
-        Ok(Self { pool, index })
+        Ok(Self {
+            pool,
+            index,
+            descriptor: descriptor_path.canonicalize()?,
+        })
     }
 
     pub fn probe(&self) -> Result<ImageFilesystemProbe, LvmPlanError> {
@@ -37,6 +42,23 @@ impl PreparedLvmFilesystem {
         let reader = self.pool.open_volume(self.index)?;
         let preview = preview_candidate_for_locator(candidate)?;
         open_block_filesystem(&preview.filesystem_kind, reader, preview.offset)
+    }
+
+    pub fn preview_filesystem(
+        &self,
+        candidate: &crate::file_service::PreviewPartitionCandidate,
+    ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
+        let reader = self.pool.open_volume(self.index)?;
+        open_block_filesystem(&candidate.filesystem_kind, reader, candidate.offset)
+    }
+
+    pub fn validate_descriptor(&self, path: &Path) -> Result<(), FileServiceError> {
+        if path.canonicalize()? != self.descriptor {
+            return Err(FileServiceError::security(
+                "prepared LVM reader belongs to another descriptor",
+            ));
+        }
+        Ok(())
     }
 }
 

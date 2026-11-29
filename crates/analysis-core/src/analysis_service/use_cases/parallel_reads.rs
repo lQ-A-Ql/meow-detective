@@ -41,6 +41,7 @@ pub(super) struct ParallelArtifactReads {
     cancel: Arc<AtomicBool>,
     metrics: Arc<Metrics>,
     independent: bool,
+    prepared_lvm: Option<Arc<evidence_access::lvm::PreparedLvmFilesystem>>,
 }
 
 impl ParallelArtifactReads {
@@ -60,6 +61,16 @@ impl ParallelArtifactReads {
         cancel: Arc<AtomicBool>,
     ) -> Result<Self, AnalysisServiceError> {
         let reference = SourceRevisionRepo::new(conn).current(&case.0, &source.0)?.0;
+        let sources = DataSourceRepo::new(conn);
+        let kind = sources.source_kind(source)?;
+        let prepared_lvm = (kind == DataSourceKind::LvmLogicalVolume)
+            .then(|| -> Result<_, AnalysisServiceError> {
+                let path = sources.source_path(source)?;
+                evidence_access::lvm::PreparedLvmFilesystem::open(Path::new(&path), &cancel)
+                    .map(Arc::new)
+                    .map_err(|error| AnalysisServiceError::Other(error.to_string()))
+            })
+            .transpose()?;
         Ok(Self {
             root: root.into(),
             case: case.clone(),
@@ -68,9 +79,16 @@ impl ParallelArtifactReads {
             scope: SourceReadScope::acquire(root, &reference)?,
             cancel,
             metrics: Arc::default(),
-            independent: DataSourceRepo::new(conn).source_kind(source)?
-                != DataSourceKind::LocalDisk,
+            independent: kind != DataSourceKind::LocalDisk,
+            prepared_lvm,
         })
+    }
+
+    pub(super) fn bind<'a>(&self, context: SourceReadContext<'a>) -> SourceReadContext<'a> {
+        match &self.prepared_lvm {
+            Some(filesystem) => context.with_prepared_lvm(filesystem.clone()),
+            None => context,
+        }
     }
 
     pub(super) fn deferred(
@@ -121,13 +139,13 @@ impl ParallelArtifactReads {
             &self.root,
             &self.source,
         )?;
-        let mut context = self.runtime.bind(SourceReadContext::new(
+        let mut context = self.bind(self.runtime.bind(SourceReadContext::new(
             &source,
             &case,
             &self.root,
             &self.case,
             &self.source,
-        ));
+        )));
         let result = super::candidate_reader::read(&mut context, candidate, limit);
         self.metrics.opens.fetch_add(1, Ordering::Relaxed);
         self.metrics.open_micros.fetch_add(
@@ -198,7 +216,10 @@ impl Read for WorkerReader {
             RangeContentReader::Seekable(reader) => reader.read(bytes)?,
             RangeContentReader::Streaming(reader) => reader.read(bytes)?,
         };
-        self.validate()?;
+        if let Err(error) = self.validate() {
+            bytes[..count].fill(0);
+            return Err(error);
+        }
         Ok(count)
     }
 }

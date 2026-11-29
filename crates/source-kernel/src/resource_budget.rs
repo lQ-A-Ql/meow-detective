@@ -183,6 +183,7 @@ impl ResourcePool {
         (state.current, state.peak)
     }
     /// None is a nonblocking request, used while holding preview/cache locks.
+    #[track_caller]
     pub fn acquire(
         &self,
         request: Resources,
@@ -209,6 +210,13 @@ impl ResourcePool {
                 });
             }
             if cancel.is_none() || self.0.parent.is_some() {
+                tracing::debug!(
+                    request = ?request,
+                    current = ?state.current,
+                    limits = ?self.0.limits,
+                    caller = %std::panic::Location::caller(),
+                    "Evidence resource admission is busy"
+                );
                 return Err(ResourceError::Busy);
             }
             state = self

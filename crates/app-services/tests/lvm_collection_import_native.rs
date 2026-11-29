@@ -24,6 +24,8 @@ use persistence_sqlite::repositories::{
     structure_view_attempt_repo::StructureViewAttemptRepo,
 };
 
+#[path = "support/prepared_lvm_analysis.rs"]
+mod prepared_lvm_analysis;
 #[path = "support/registered_block_verification.rs"]
 mod registered_block_verification;
 #[path = "support/registered_native_mapping.rs"]
@@ -144,9 +146,10 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     let logical = &lv_sources[0];
     assert_eq!(logical.kind, domain::DataSourceKind::LvmLogicalVolume);
     {
-        let prepared =
+        let prepared = Arc::new(
             evidence_access::lvm::PreparedLvmFilesystem::open(&logical.source_path, &cancel)
-                .unwrap();
+                .unwrap(),
+        );
         let probe = prepared.probe().unwrap();
         let pool = app_services::resource_budget::global_pool();
         let available = pool.limits().bytes - pool.snapshot().0.bytes;
@@ -166,6 +169,14 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .iter()
             .any(|entry| entry.name == "evidence.bin"));
         assert!(prepared.probe().is_ok());
+        let expected = std::fs::read(fixtures.join("mdraid/oracle.bin")).unwrap();
+        prepared_lvm_analysis::verify(
+            &case.case_root,
+            &case.meta.id,
+            &logical.id,
+            prepared.clone(),
+            &expected,
+        );
     }
     assert_eq!(
         DataSourceRepo::new(&connection)

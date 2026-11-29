@@ -247,6 +247,9 @@ fn run_source_analysis_extraction_execution_with_progress(
         case_id,
         data_source_id,
     ));
+    if let Some(parallel) = &parallel {
+        source_reader = parallel.bind(source_reader);
+    }
     let progress = control.progress;
     let processing = super::candidate_execution::run(
         super::candidate_execution::CandidateExecutionRequest {

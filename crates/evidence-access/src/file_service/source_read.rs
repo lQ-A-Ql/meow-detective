@@ -25,6 +25,7 @@ mod metadata;
 mod native_cache;
 mod parallel;
 mod prepared;
+mod prepared_lvm;
 mod preview_context;
 mod scope;
 mod stream;
@@ -68,6 +69,7 @@ pub struct SourceReadContext<'a> {
     cephfs_readers: HashMap<String, PreparedCephFsFileReader>,
     bitlocker_runtime: Option<Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
     read_scope: Option<source_kernel::source_runtime::read_scope::SourceReadScope>,
+    prepared_lvm: Option<Arc<crate::lvm::PreparedLvmFilesystem>>,
 }
 
 /// Per-worker state for reading a derived source through one shared runtime.
