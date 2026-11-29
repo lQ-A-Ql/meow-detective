@@ -64,6 +64,8 @@ fn systemd_preparation_collects_dracut_symlink_targets_outside_systemd_directori
     directory.entry_type = EntryType::Directory;
     insert_file(&connection, directory);
     let inputs = [
+        ("escaped-unit", r"usr/lib/systemd/system/run-vmblock\x2dfuse.mount",
+            "[Unit]\nDescription=Escaped unit name\n[Mount]\nWhat=vmblock\nWhere=/run/vmblock-fuse\n", 0o100644),
         ("unit", "usr/lib/systemd/system/dracut-cmdline.service",
             "../../dracut/modules.d/98systemd/dracut-cmdline.service", 0o120777),
         ("target", "usr/lib/dracut/modules.d/98systemd/dracut-cmdline.service",

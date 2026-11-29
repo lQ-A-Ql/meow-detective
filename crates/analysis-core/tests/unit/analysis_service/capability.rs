@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn extraction_policy_identity_binds_capabilities_and_their_read_policy() {
+    let original = LINUX_CAPABILITIES.to_vec();
+    let mut changed = original.clone();
+    changed[0].read_policy = CandidateReadPolicy::Bounded(1024);
+    assert_ne!(policy_identity(original.clone()), policy_identity(changed));
+    assert_ne!(
+        policy_identity(original.clone()),
+        policy_identity(original.into_iter().skip(1))
+    );
+    assert_eq!(analysis_extraction_policy_identity().len(), 64);
+    assert_ne!(
+        analysis_extraction_policy_identity(),
+        super::super::ANALYSIS_EXTRACTOR_VERSION
+    );
+}
+
+#[test]
 fn plugin_capability_is_selectable_on_both_platforms() {
     let windows = select_capabilities(
         DataSourcePlatform::Windows,

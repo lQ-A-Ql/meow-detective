@@ -122,7 +122,9 @@ fn phase_policy_version(phase: ProcessingPhase) -> &'static str {
         ProcessingPhase::Catalog => source_kernel::derived_source_catalog::CATALOG_POLICY_VERSION,
         ProcessingPhase::Graph => "source-file-graph-v1",
         ProcessingPhase::Platform => "registered-platform-v1",
-        ProcessingPhase::Artifacts => analysis_core::analysis_service::ANALYSIS_EXTRACTOR_VERSION,
+        ProcessingPhase::Artifacts => {
+            analysis_core::analysis_service::analysis_extraction_policy_identity()
+        }
         ProcessingPhase::Timeline => "macb-only-timeline-v2",
         ProcessingPhase::Search => "complete-file-metadata-index-v3",
     }

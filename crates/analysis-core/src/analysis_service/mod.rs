@@ -26,6 +26,7 @@ pub use candidates::{
     evidence_candidates_for_categories, evidence_category_defs,
     get_evidence_classification_summary, EvidenceCandidate, EvidenceCategoryDef,
 };
+pub use capability::analysis_extraction_policy_identity;
 pub use classification::{classify_files_by_magic, classify_files_by_metadata};
 pub use error::AnalysisServiceError;
 pub use extraction::run_analysis_extraction_execution_with_cancel;

@@ -209,7 +209,7 @@ fn prepare_scope(
     Ok(())
 }
 fn unit_path(row: &SystemdCatalogRow) -> String {
-    crate::analysis_service::candidates::evidence_relative_path(&row.path)
+    infrastructure::paths::evidence_relative_unix_path(&row.path)
 }
 fn reader_candidate(row: &SystemdCatalogRow) -> EvidenceCandidate {
     EvidenceCandidate {

@@ -29,6 +29,8 @@ struct Metrics {
     open_micros: AtomicU64,
     active: AtomicU64,
     peak: AtomicU64,
+    opening: AtomicU64,
+    peak_opening: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -116,6 +118,7 @@ impl ParallelArtifactReads {
         candidate: &EvidenceCandidate,
         limit: usize,
     ) -> Result<CandidateSource, FileServiceError> {
+        let _activity = OpeningActivity::new(self.metrics.clone());
         self.scope.validate()?;
         self.runtime.validate_publication()?;
         let pool = self.runtime.resource_pool();
@@ -182,11 +185,28 @@ impl ParallelArtifactReads {
             .source_read_elapsed_ms
             .saturating_add(micros / 1000);
         tracing::info!(
-            parallel_stream_opens = count,
+            parallel_source_opens = count,
+            peak_parallel_opens = self.metrics.peak_opening.load(Ordering::Relaxed),
             peak_parallel_streams = self.metrics.peak.load(Ordering::Relaxed),
             open_elapsed_micros = micros,
             "Parallel artifact source reads completed"
         );
+    }
+}
+
+struct OpeningActivity(Arc<Metrics>);
+
+impl OpeningActivity {
+    fn new(metrics: Arc<Metrics>) -> Self {
+        let opening = metrics.opening.fetch_add(1, Ordering::AcqRel) + 1;
+        metrics.peak_opening.fetch_max(opening, Ordering::Relaxed);
+        Self(metrics)
+    }
+}
+
+impl Drop for OpeningActivity {
+    fn drop(&mut self) {
+        self.0.opening.fetch_sub(1, Ordering::AcqRel);
     }
 }
 

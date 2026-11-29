@@ -10,7 +10,7 @@ const ANDROID_PACKAGES_KEY: &str = "AndroidPackages";
 const RETIRED_MACOS_KEY: &str = "MacArtifacts";
 pub(crate) const REGISTRY_EXTRACTOR_VERSION: &str = "2.1.0";
 pub(crate) const CONTAINERD_EXTRACTOR_VERSION: &str = "2.0.0";
-pub(crate) const LINUX_SYSTEM_CONFIG_VERSION: &str = "2.0.0";
+pub(crate) const LINUX_SYSTEM_CONFIG_VERSION: &str = "2.0.1";
 pub(crate) const LINUX_LOGIN_EXTRACTOR_VERSION: &str = "2.0.0";
 pub(crate) const EMAIL_EXTRACTOR_VERSION: &str = "2.0.1";
 pub(crate) const BROWSER_EXTRACTOR_VERSION: &str = "2.0.0";
@@ -26,7 +26,7 @@ pub(crate) fn producer_version(producer: &str) -> &'static str {
         IMAGE_METADATA_EXTRACTOR_VERSION
     } else if producer == "linux.docker_image" {
         CONTAINERD_EXTRACTOR_VERSION
-    } else if producer == "linux.os_release" {
+    } else if matches!(producer, "linux.os_release" | "linux.systemd_unit") {
         LINUX_SYSTEM_CONFIG_VERSION
     } else if producer == "linux.lastlog" {
         LINUX_LOGIN_EXTRACTOR_VERSION
@@ -46,6 +46,38 @@ pub(crate) fn checkpoint_versions() -> std::collections::BTreeSet<&'static str> 
         .chain(ANDROID_CAPABILITIES)
         .map(|capability| capability.extractor_version())
         .collect()
+}
+
+pub fn analysis_extraction_policy_identity() -> &'static str {
+    static POLICY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        policy_identity(
+            WINDOWS_CAPABILITIES
+                .iter()
+                .chain(LINUX_CAPABILITIES)
+                .chain(ANDROID_CAPABILITIES)
+                .copied(),
+        )
+    });
+    POLICY.as_str()
+}
+
+fn policy_identity(capabilities: impl IntoIterator<Item = AnalysisCapability>) -> String {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    digest.update(b"analysis-extraction-policy-v1");
+    digest.update(super::ANALYSIS_EXTRACTOR_VERSION.as_bytes());
+    for capability in capabilities {
+        for value in [
+            capability.key.to_owned(),
+            capability.extractor_version().into(),
+            format!("{:?}", capability.platform),
+            format!("{:?}", capability.read_policy),
+        ] {
+            digest.update((value.len() as u64).to_be_bytes());
+            digest.update(value.as_bytes());
+        }
+    }
+    hex::encode(digest.finalize())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -418,6 +418,26 @@ fn processing_phase_fingerprints_are_phase_scoped() {
 }
 
 #[test]
+fn artifact_phase_identity_includes_the_complete_extraction_policy() {
+    let actual =
+        super::fingerprint::phase_input_fingerprint(FINGERPRINT, ProcessingPhase::Artifacts);
+    let expected = super::fingerprint::phase_input_fingerprint_with_contract(
+        FINGERPRINT,
+        ProcessingPhase::Artifacts,
+        super::fingerprint::phase_schema_dependency(ProcessingPhase::Artifacts),
+        analysis_core::analysis_service::analysis_extraction_policy_identity(),
+    );
+    let generic = super::fingerprint::phase_input_fingerprint_with_contract(
+        FINGERPRINT,
+        ProcessingPhase::Artifacts,
+        super::fingerprint::phase_schema_dependency(ProcessingPhase::Artifacts),
+        analysis_core::analysis_service::ANALYSIS_EXTRACTOR_VERSION,
+    );
+    assert_eq!(actual, expected);
+    assert_ne!(actual, generic);
+}
+
+#[test]
 fn unrelated_source_schema_migration_does_not_invalidate_catalog_fingerprint() {
     let current =
         super::fingerprint::phase_input_fingerprint(FINGERPRINT, ProcessingPhase::Catalog);
