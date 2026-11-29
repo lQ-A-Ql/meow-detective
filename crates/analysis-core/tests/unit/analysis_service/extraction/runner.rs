@@ -442,6 +442,61 @@ fn insert_file(connection: &Connection, file: FileEntry) {
     reseal_native_generation(connection);
 }
 
+fn publish_catalog_change(connection: &Connection, file: FileEntry) {
+    use persistence_source::fjall::{
+        ArtifactRecordStore, CatalogRecordStore, DatabaseConfig, PersistMode, ScanDirection,
+        SourceStore, TimelineRecordStore,
+    };
+    let current = persistence_source::detail::require_source_store(connection).unwrap();
+    let catalog = CatalogRecordStore::from_source_store((*current).clone());
+    let page = catalog
+        .list_all(
+            &catalog.read_snapshot(),
+            "source-linux",
+            None,
+            ScanDirection::Forward,
+            8191,
+        )
+        .unwrap();
+    assert!(page.next_cursor.is_none());
+    let mut records = page.records;
+    records.retain(|record| record.id != file.id.0);
+    records.push(persistence_source::detail::file_record(&file));
+    let artifacts = native_files(connection)
+        .iter()
+        .map(|artifact| persistence_source::detail::artifact_record(artifact, "source-linux"))
+        .collect::<Vec<_>>();
+    let events = native_events(connection)
+        .iter()
+        .map(|event| persistence_source::detail::timeline_record(event, "source-linux"))
+        .collect::<Vec<_>>();
+    let original = persistence_source::detail::generation_name(connection).unwrap();
+    let name = format!("source.fjall.build.catalog-{}", uuid::Uuid::new_v4());
+    let path = current.database().path().parent().unwrap().join(&name);
+    let next = SourceStore::open(path, DatabaseConfig::default()).unwrap();
+    CatalogRecordStore::from_source_store(next.clone())
+        .upsert_batch(&records, PersistMode::Buffer)
+        .unwrap();
+    ArtifactRecordStore::from_source_store(next.clone())
+        .upsert_batch(&artifacts, PersistMode::Buffer)
+        .unwrap();
+    TimelineRecordStore::from_source_store(next.clone())
+        .upsert_batch(&events, PersistMode::Buffer)
+        .unwrap();
+    next.database().persist(PersistMode::SyncAll).unwrap();
+    persistence_source::fjall::seal_source_generation_with_control(
+        &next,
+        "source-linux",
+        &name,
+        &"a".repeat(64),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
+    drop(next);
+    persistence_source::detail::bind_generation_if_current(connection, &original, &name).unwrap();
+}
+
 fn insert_partitioned_file(connection: &Connection, file: FileEntry, partition: usize) {
     persistence_source::detail::upsert_files_with_partition(connection, &[file], partition)
         .expect("insert partitioned native file catalog entry");
@@ -524,7 +579,7 @@ fn unreadable_changed_candidate_preserves_last_published_records() {
         .set_modified(modified)
         .unwrap();
     file.modified_at = Some(modified.into());
-    insert_file(&connection, file);
+    publish_catalog_change(&connection, file);
     let _exclusive = OpenOptions::new()
         .read(true)
         .share_mode(0)
@@ -1985,7 +2040,7 @@ fn changed_image_content_replaces_the_previous_artifact() {
     let second_bytes = jpeg_with_trailing(9);
     entry.size = Some(second_bytes.len() as u64);
     entry.modified_at = Some(Utc::now());
-    insert_file(&connection, entry);
+    publish_catalog_change(&connection, entry);
     let second = run_analysis_extraction_with_source(
         &connection,
         "case-1",
