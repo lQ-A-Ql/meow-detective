@@ -90,8 +90,8 @@ fn run_member_import(
     let connection = app_services::connection::open_existing_case_db(&execution.db_path)
         .map_err(app_services::connection::command_error_from_db)?;
     let event_sink = execution.app.as_ref().map(TauriImportEventSink::new);
-    match app_services::import_job_coordinator::run_member_import(
-        app_services::import_job_coordinator::MemberImportRequest {
+    match app_services::import_job_coordinator::run_source_import(
+        app_services::import_job_coordinator::SourceImportRequest {
             connection: &connection,
             case_id: &execution.case_id,
             case_root: &execution.case_root,
@@ -106,13 +106,13 @@ fn run_member_import(
                 .map(|sink| sink as &dyn app_services::import_pipeline::ImportEventSink),
         },
     ) {
-        Ok(app_services::import_job_coordinator::MemberImportOutcome::Completed(message)) => {
+        Ok(app_services::import_job_coordinator::ImportOutcome::Completed(message)) => {
             if let Some(app) = execution.app.as_ref() {
                 event_bridge::emit_job_completed(app, &job_id.0, &message);
             }
             Ok(message)
         }
-        Ok(app_services::import_job_coordinator::MemberImportOutcome::Cancelled(message)) => {
+        Ok(app_services::import_job_coordinator::ImportOutcome::Cancelled(message)) => {
             Err(CommandError::cancelled(message))
         }
         Err(error) => Err(error),

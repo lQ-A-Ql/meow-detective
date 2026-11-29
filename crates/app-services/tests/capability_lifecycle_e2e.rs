@@ -14,9 +14,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use app_services::import_analysis::ImportAnalysisMode;
-use app_services::import_job_coordinator::{
-    run_single_import, SingleImportOutcome, SingleImportRequest,
-};
+use app_services::import_job_coordinator::{run_single_import, ImportOutcome, SingleImportRequest};
 use app_services::post_import_service::{self, PostImportRuntime};
 use app_services::task_runtime::TaskManager;
 use domain::DataSourcePlatform;
@@ -148,10 +146,10 @@ fn detached_import_lifecycle_capability_matrix() {
         .expect("detached import completes");
 
     match outcome {
-        SingleImportOutcome::Completed(message) => {
+        ImportOutcome::Completed(message) => {
             eprintln!("detached import completed: {message}");
         }
-        SingleImportOutcome::Cancelled(reason) => {
+        ImportOutcome::Cancelled(reason) => {
             panic!("detached import was cancelled: {reason}");
         }
     }

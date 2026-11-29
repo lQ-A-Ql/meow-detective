@@ -33,7 +33,7 @@ pub(crate) fn run_background_import_job(
             .map(|sink| sink as &dyn app_services::import_pipeline::ImportEventSink),
     };
     match app_services::import_job_coordinator::run_single_import(request) {
-        Ok(app_services::import_job_coordinator::SingleImportOutcome::Completed(message)) => {
+        Ok(app_services::import_job_coordinator::ImportOutcome::Completed(message)) => {
             if let Some(app) = app {
                 event_bridge::emit_job_completed(app, &job.job_id.0, &message);
                 crate::post_import_scheduler::enqueue_case_pending(
@@ -51,7 +51,7 @@ pub(crate) fn run_background_import_job(
             }
             Ok(())
         }
-        Ok(app_services::import_job_coordinator::SingleImportOutcome::Cancelled(message)) => {
+        Ok(app_services::import_job_coordinator::ImportOutcome::Cancelled(message)) => {
             if let Some(app) = app {
                 event_bridge::emit_job_cancelled(app, &job.job_id.0, &message);
             }

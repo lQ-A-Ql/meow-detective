@@ -81,8 +81,6 @@ impl<'a, 'db> MemberCoordinator<'a, 'db> {
         member_index: usize,
         message: String,
     ) -> Result<(), super::CommandError> {
-        // `run_member_import` commits the member job before returning
-        // `Completed`; this coordinator only records the aggregate result.
         summary.ready_count = summary.ready_count.saturating_add(1);
         summary
             .member_messages
@@ -105,11 +103,6 @@ impl<'a, 'db> MemberCoordinator<'a, 'db> {
             .push(format!("member {}: {}", member_index + 1, error.message));
         if is_import_cancelled_message(&error.message) {
             cancel_member_job(self.job_repo, self.app, &member_job_id, &error.message);
-        } else if let Err(update_error) = self.job_repo.fail(&member_job_id, &error.message) {
-            tracing::warn!(error = %update_error, "Failed to mark cluster member job as failed");
-            if let Some(app) = self.app {
-                event_bridge::emit_job_failed(app, &member_job_id.0, &error.message);
-            }
         } else if let Some(app) = self.app {
             event_bridge::emit_job_failed(app, &member_job_id.0, &error.message);
         }

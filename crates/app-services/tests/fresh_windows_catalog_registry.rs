@@ -3,7 +3,7 @@ use app_services::{
     bitlocker_runtime::BitLockerUnlockRegistry,
     file_service::{self, PreviewRuntimeRegistry},
     import_analysis::ImportAnalysisMode,
-    import_job_coordinator::{run_single_import, SingleImportOutcome, SingleImportRequest},
+    import_job_coordinator::{run_single_import, ImportOutcome, SingleImportRequest},
     import_precheck,
     registry_browser_service::{self, RegistryBrowserContext, RegistryBrowserRegistry},
     source_db,
@@ -91,7 +91,7 @@ fn run_fresh(build_timeline: bool) {
                 event_sink: None,
             })
             .unwrap();
-            assert!(matches!(outcome, SingleImportOutcome::Completed(_)));
+            assert!(matches!(outcome, ImportOutcome::Completed(_)));
             let source_id = DataSourceRepo::new(connection)
                 .find_by_case(&active.meta.id)?
                 .first()

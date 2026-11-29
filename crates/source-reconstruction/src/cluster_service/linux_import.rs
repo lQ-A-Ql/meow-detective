@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use evidence_access::datasource_service;
-use import_core::import_precheck::{ImportSetMemberConfig, ImportSourceConfig, ImportSourceMode};
+use import_core::import_precheck::{
+    prepare_import_source_config_with_kind, ImportSetMemberConfig, ImportSourceConfig,
+};
 
 use super::{ClusterServiceError, Result};
 
@@ -127,28 +129,24 @@ impl LinuxEvidenceSetImportPlan {
         self.members
             .iter()
             .map(|member| {
-                let staging_kind = match member.source_kind {
-                    DataSourceKind::E01 => "E01",
-                    DataSourceKind::Raw => "Raw",
+                match member.source_kind {
+                    DataSourceKind::E01 | DataSourceKind::Raw => {}
                     _ => return Err(ClusterServiceError::Unsupported),
-                };
-                Ok(ImportSourceConfig {
-                    existing_data_source_id: None,
-                    source_path: member.source_path.clone(),
-                    source_path_display: member.source_path.display().to_string(),
-                    source_name: member.source_name.clone(),
-                    kind: member.source_kind.clone(),
-                    platform: DataSourcePlatform::Linux,
-                    profile: None,
-                    mode: ImportSourceMode::Image { staging_kind },
-                    import_set: Some(ImportSetMemberConfig {
-                        import_set_id: self.import_set_id.clone(),
-                        member_index: member.member_index,
-                        member_count,
-                    }),
-                    collection_plan: Some(std::sync::Arc::clone(&collection_plan)),
-                    prepared_probe: None,
-                })
+                }
+                let mut config = prepare_import_source_config_with_kind(
+                    &member.source_path.to_string_lossy(),
+                    DataSourcePlatform::Linux,
+                    None,
+                    Some(member.source_kind.clone()),
+                )?;
+                config.source_name = member.source_name.clone();
+                config.import_set = Some(ImportSetMemberConfig {
+                    import_set_id: self.import_set_id.clone(),
+                    member_index: member.member_index,
+                    member_count,
+                });
+                config.collection_plan = Some(std::sync::Arc::clone(&collection_plan));
+                Ok(config)
             })
             .collect()
     }
