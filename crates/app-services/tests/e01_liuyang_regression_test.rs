@@ -409,18 +409,15 @@ fn liuyang_e01_parallel_mft_backfill_surfaces_users_tree() {
         })
         .unwrap();
 
-    let fs: Box<dyn FileSystemReader + Send> = Box::new(
-        fs_ntfs::NtfsReader::open(
-            Box::new(E01Reader::open(&fixture_path).unwrap()),
-            ntfs.offset,
-        )
-        .unwrap(),
-    );
     let work = parallel_enum::PartitionWork {
         index: partition_index,
         name: partition_name.clone(),
         fs_kind: "ntfs".to_string(),
-        strategy: parallel_enum::PartitionEnumStrategy::Generic(fs),
+        strategy: parallel_enum::PartitionEnumStrategy::NtfsDeferred(
+            parallel_enum::NtfsPartitionPlan {
+                candidate: ntfs.clone(),
+            },
+        ),
         source_path: fixture_path.clone(),
         source_kind: domain::DataSourceKind::E01,
         volume_offset: ntfs.offset,
@@ -653,18 +650,15 @@ fn liuyang_e01_parallel_mft_backfill_surfaces_system_volume_information_children
         })
         .unwrap();
 
-    let fs: Box<dyn FileSystemReader + Send> = Box::new(
-        fs_ntfs::NtfsReader::open(
-            Box::new(E01Reader::open(&fixture_path).unwrap()),
-            ntfs.offset,
-        )
-        .unwrap(),
-    );
     let work = parallel_enum::PartitionWork {
         index: partition_index,
         name: partition_name.clone(),
         fs_kind: "ntfs".to_string(),
-        strategy: parallel_enum::PartitionEnumStrategy::Generic(fs),
+        strategy: parallel_enum::PartitionEnumStrategy::NtfsDeferred(
+            parallel_enum::NtfsPartitionPlan {
+                candidate: ntfs.clone(),
+            },
+        ),
         source_path: fixture_path.clone(),
         source_kind: domain::DataSourceKind::E01,
         volume_offset: ntfs.offset,

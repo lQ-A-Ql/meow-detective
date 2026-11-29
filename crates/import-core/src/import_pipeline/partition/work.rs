@@ -48,6 +48,16 @@ pub(crate) fn build_partition_work_typed_with_factory(
         parallel_enum::PartitionEnumStrategy::NtfsDeferred(parallel_enum::NtfsPartitionPlan {
             candidate: candidate.clone(),
         })
+    } else if let Some(factory) = &reader_factory {
+        let factory = std::sync::Arc::clone(factory);
+        let candidate = candidate.clone();
+        let path = source_path.to_path_buf();
+        let kind = source_kind.clone();
+        parallel_enum::PartitionEnumStrategy::Factory(std::sync::Arc::new(move || {
+            open_candidate_filesystem(&path, &kind, &candidate, Some(factory.as_ref()))
+                .map(|filesystem| filesystem as Box<dyn FileSystemReader>)
+                .map_err(persistence_sqlite::DbError::Io)
+        }))
     } else {
         let filesystem = open_candidate_filesystem(
             source_path,

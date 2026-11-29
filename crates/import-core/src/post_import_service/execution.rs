@@ -124,7 +124,10 @@ fn input_fingerprint(work: &CapabilityWork) -> Result<String, PostImportError> {
     };
     let seed = crate::source_processing::fingerprint::phase_dependency_identity(
         work.kind.wire(),
-        &[&manifest.immutable_data_digest, &work.row.revision.to_string()],
+        &[
+            &manifest.immutable_data_digest,
+            &work.row.revision.to_string(),
+        ],
     );
     Ok(crate::source_processing::fingerprint::phase_input_fingerprint(&seed, phase))
 }

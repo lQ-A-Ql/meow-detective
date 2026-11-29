@@ -107,12 +107,17 @@ impl StagingRepo {
     }
 
     pub fn reset_partition_staging(conn: &Connection) -> DbResult<()> {
-        persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo::reset_layout(conn)?;
-        conn.execute_batch(
+        let transaction = conn.unchecked_transaction()?;
+        persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo::reset_layout(
+            &transaction,
+        )?;
+        transaction.execute_batch(
             "DELETE FROM file_entries;
              DELETE FROM staging_meta
-              WHERE key IN ('status', 'error', 'merged', 'mft_fallback_warning');",
+              WHERE key IN ('status', 'error', 'merged', 'enum_strategy', 'mft_records',
+                            'file_count', 'dir_count');",
         )?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -166,7 +171,7 @@ fn open_staging_with_schema(path: &Path, schema: &str) -> DbResult<Connection> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let conn = Connection::open(path)?;
+    let conn = persistence_sqlite::connection::open_database(path, rusqlite::OpenFlags::default())?;
     conn.execute_batch(&format!(
         "PRAGMA page_size=8192;
          PRAGMA journal_mode=WAL;
@@ -184,6 +189,5 @@ fn open_staging_with_schema(path: &Path, schema: &str) -> DbResult<Connection> {
 
 mod analysis_index;
 mod completion;
-mod fallback;
 mod metadata;
 mod schema;

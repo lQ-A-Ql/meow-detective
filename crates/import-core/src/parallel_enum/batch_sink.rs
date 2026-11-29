@@ -21,6 +21,26 @@ pub(super) fn enumerate_fs_to_staging(
     progress: Option<&dyn Fn(u64, u64)>,
 ) -> Result<EnumerationStats, String> {
     let root = fs.root().map_err(|error| error.to_string())?;
+    enumerate_catalog_to_staging(
+        conn,
+        WalkReader::Borrowed(fs),
+        root.path,
+        data_source_id,
+        partition_index,
+        cancel,
+        progress,
+    )
+}
+
+pub(super) fn enumerate_catalog_to_staging(
+    conn: &Connection,
+    reader: WalkReader<'_>,
+    root_path: String,
+    data_source_id: &str,
+    partition_index: usize,
+    cancel: &AtomicBool,
+    progress: Option<&dyn Fn(u64, u64)>,
+) -> Result<EnumerationStats, String> {
     let database = conn
         .path()
         .ok_or("Partition staging requires a workspace database")?;
@@ -36,12 +56,12 @@ pub(super) fn enumerate_fs_to_staging(
         WalkSettings {
             source: &source,
             root: root_id.clone(),
-            root_path: root.path,
+            root_path,
             workspace,
             cancel,
             progress,
         },
-        WalkReader::Borrowed(fs),
+        reader,
         |walker| {
             let mut statement = prepare_insert(&transaction)?;
             while let Some(batch) = walker.next_batch()? {

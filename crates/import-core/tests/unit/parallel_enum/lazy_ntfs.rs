@@ -44,7 +44,9 @@ fn lazy_planning_does_not_open_the_evidence_and_preserves_the_candidate() {
     .unwrap();
     match work.strategy {
         PartitionEnumStrategy::NtfsDeferred(deferred) => assert_eq!(deferred.candidate, plan),
-        PartitionEnumStrategy::Generic(_) => panic!("expected a deferred reader"),
+        PartitionEnumStrategy::Generic(_) | PartitionEnumStrategy::Factory(_) => {
+            panic!("expected a deferred reader")
+        }
     }
 }
 
@@ -122,16 +124,12 @@ fn prefixed_volume_keeps_its_read_offset_and_only_builds_the_backfill_reader() {
         .find(|sample| sample.phase == Phase::MftDirReaderBuild)
         .unwrap();
     assert_eq!(backfill.filesystem_builds, 1);
-    assert!(!report
-        .samples
-        .iter()
-        .any(|sample| sample.phase == Phase::FallbackReaderBuild));
 }
 
 #[test]
-fn invalid_mft_stream_is_rejected_after_clearing_stale_staging() {
+fn invalid_mft_stream_preserves_unmodified_staging_and_reports_failure() {
     let temp = tempfile::TempDir::new().unwrap();
-    let path = temp.path().join("fallback.E01");
+    let path = temp.path().join("invalid-stream.E01");
     let mut bytes = fixture::image(96);
     let mut attr = fixture::MFT_OFFSET + 56;
     while u32::from_le_bytes(bytes[attr..attr + 4].try_into().unwrap()) != 0x80 {
@@ -139,20 +137,20 @@ fn invalid_mft_stream_is_rejected_after_clearing_stale_staging() {
     }
     bytes[attr + 48..attr + 56].copy_from_slice(&0u64.to_le_bytes());
     fixture::write_e01(&path, &bytes).unwrap();
-    let conn = staging::open_partition_staging(temp.path(), "fallback-source", 1).unwrap();
-    insert_staging_entry(&conn, "old-mft-row", "fallback-source");
+    let conn = staging::open_partition_staging(temp.path(), "invalid-source", 1).unwrap();
+    insert_staging_entry(&conn, "old-mft-row", "invalid-source");
     staging::set_staging_meta(&conn, "enum_strategy", "mft").unwrap();
     drop(conn);
     let profiler = ImportProfiler::default();
     let result = enumerate_single_partition_profiled(
         temp.path(),
-        "fallback-source",
+        "invalid-source",
         deferred(&path, DataSourceKind::E01),
         &AtomicBool::new(false),
         None,
         Some(profiler.clone()),
     );
-    let conn = staging::open_partition_staging(temp.path(), "fallback-source", 1).unwrap();
+    let conn = staging::open_partition_staging(temp.path(), "invalid-source", 1).unwrap();
     assert!(
         result
             .error
@@ -161,7 +159,7 @@ fn invalid_mft_stream_is_rejected_after_clearing_stale_staging() {
         "{:?}",
         result.error
     );
-    assert_eq!(result.warnings.len(), 1);
+    assert!(result.warnings.is_empty());
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM file_entries WHERE id = 'old-mft-row'",
@@ -169,35 +167,26 @@ fn invalid_mft_stream_is_rejected_after_clearing_stale_staging() {
             |row| row.get::<_, i64>(0)
         )
         .unwrap(),
-        0
+        1
     );
     assert_eq!(
         staging::get_staging_meta(&conn, "enum_strategy").unwrap(),
-        None
+        Some("mft".into())
     );
     let report = profiler.report();
-    let fallback = report
+    let parameters = report
         .samples
         .iter()
-        .find(|sample| sample.phase == Phase::FallbackReaderBuild)
+        .find(|sample| sample.phase == Phase::MftParams)
         .unwrap();
-    assert_eq!(fallback.state, State::Failed);
-    assert_eq!(fallback.filesystem_builds, 0);
-}
-
-fn fake_ntfs(path: PathBuf, active: Arc<AtomicUsize>, max: Arc<AtomicUsize>) -> PartitionWork {
-    let mut work = fake_partition_work(0, 3, Duration::ZERO, active, max);
-    work.fs_kind = "ntfs".into();
-    work.source_path = path;
-    work
+    assert_eq!(parameters.state, State::Failed);
+    assert_eq!(parameters.filesystem_builds, 0);
 }
 
 #[test]
-fn cancelled_fast_path_does_not_start_recursive_enumeration() {
+fn cancelled_scan_reports_cancelled_enumeration() {
     let temp = tempfile::TempDir::new().unwrap();
-    let active = Arc::new(AtomicUsize::new(0));
-    let max = Arc::new(AtomicUsize::new(0));
-    let work = fake_ntfs(temp.path().join("missing.raw"), active, max.clone());
+    let work = deferred(&temp.path().join("missing.raw"), DataSourceKind::Raw);
     let profiler = ImportProfiler::default();
     let result = enumerate_single_partition_profiled(
         temp.path(),
@@ -209,7 +198,6 @@ fn cancelled_fast_path_does_not_start_recursive_enumeration() {
     );
     assert_eq!(result.error.as_deref(), Some("Cancelled"));
     assert!(result.warnings.is_empty());
-    assert_eq!(max.load(Ordering::SeqCst), 0);
     let report = profiler.report();
     let enumeration = report
         .samples
@@ -221,15 +209,14 @@ fn cancelled_fast_path_does_not_start_recursive_enumeration() {
 }
 
 #[test]
-fn sqlite_stage_failure_rolls_back_without_recursive_fallback() {
+fn sqlite_stage_failure_restores_empty_staging() {
     let temp = tempfile::TempDir::new().unwrap();
     let path = temp.path().join("stage-error.raw");
     std::fs::write(&path, fixture::image(96)).unwrap();
-    let conn = staging::open_partition_staging(temp.path(), "db-source", 0).unwrap();
+    let conn = staging::open_partition_staging(temp.path(), "db-source", 1).unwrap();
     conn.execute_batch("CREATE TRIGGER reject_insert BEFORE INSERT ON ntfs_entries BEGIN SELECT RAISE(ABORT, 'synthetic stage failure'); END").unwrap();
     drop(conn);
-    let max = Arc::new(AtomicUsize::new(0));
-    let work = fake_ntfs(path, Arc::new(AtomicUsize::new(0)), max.clone());
+    let work = deferred(&path, DataSourceKind::Raw);
     let result = enumerate_single_partition(
         temp.path(),
         "db-source",
@@ -237,38 +224,10 @@ fn sqlite_stage_failure_rolls_back_without_recursive_fallback() {
         &AtomicBool::new(false),
         None,
     );
-    let conn = staging::open_partition_staging(temp.path(), "db-source", 0).unwrap();
+    let conn = staging::open_partition_staging(temp.path(), "db-source", 1).unwrap();
     assert!(result.error.unwrap().contains("Database error"));
-    assert_eq!(max.load(Ordering::SeqCst), 0);
     assert!(result.warnings.is_empty());
     assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
-}
-
-#[test]
-fn failed_fallback_cleanup_does_not_invoke_the_recursive_reader() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let conn = staging::open_partition_staging(temp.path(), "cleanup-source", 0).unwrap();
-    insert_staging_entry(&conn, "old-row", "cleanup-source");
-    staging::set_staging_meta(&conn, "enum_strategy", "mft").unwrap();
-    conn.execute_batch("CREATE TRIGGER reject_cleanup BEFORE DELETE ON staging_meta BEGIN SELECT RAISE(ABORT, 'synthetic cleanup failure'); END").unwrap();
-    drop(conn);
-    let max = Arc::new(AtomicUsize::new(0));
-    let work = fake_ntfs(
-        temp.path().join("missing.raw"),
-        Arc::new(AtomicUsize::new(0)),
-        max.clone(),
-    );
-    let result = enumerate_single_partition(
-        temp.path(),
-        "cleanup-source",
-        work,
-        &AtomicBool::new(false),
-        None,
-    );
-    let conn = staging::open_partition_staging(temp.path(), "cleanup-source", 0).unwrap();
-    assert!(result.error.unwrap().contains("Staging persistence error"));
-    assert_eq!(max.load(Ordering::SeqCst), 0);
-    assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 1);
 }
 
 #[test]
@@ -325,7 +284,7 @@ fn invalid_deferred_offset_is_rejected_before_reader_initialization() {
 }
 
 #[test]
-fn cancellation_after_a_parallel_batch_rolls_back_and_never_starts_fallback() {
+fn cancellation_after_a_parallel_batch_restores_empty_staging() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("parallel-cancel.raw");
     std::fs::write(&path, fixture::image(20_003)).unwrap();
@@ -346,7 +305,7 @@ fn cancellation_after_a_parallel_batch_rolls_back_and_never_starts_fallback() {
     );
     assert!(result.error.unwrap().contains("Cancelled"));
     assert!(result.warnings.is_empty());
-    let conn = staging::open_partition_staging(temp.path(), "cancel-parallel", 0).unwrap();
+    let conn = staging::open_partition_staging(temp.path(), "cancel-parallel", 1).unwrap();
     assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
     assert_ne!(
         staging::get_staging_meta(&conn, "status")

@@ -293,12 +293,12 @@ impl ResourcePool {
             Some(cancel),
         )?;
         let pool = Self(Arc::new(Inner {
-            limits: self.limits(),
+            limits: self.0.limits,
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
             parent: Some(Mutex::new(parent)),
             retired: AtomicBool::new(false),
-            host_memory: false,
+            host_memory: self.0.host_memory,
         }));
         Ok(Workspace(pool))
     }

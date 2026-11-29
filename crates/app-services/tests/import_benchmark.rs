@@ -546,10 +546,6 @@ fn verify_report(report: &ImportBenchmarkReportDto, record_count: u64) {
         backfill.filesystem_builds, 1,
         "directory backfill still requires its NTFS reader"
     );
-    assert!(!report
-        .samples
-        .iter()
-        .any(|sample| sample.phase == Phase::FallbackReaderBuild));
     for phase in [
         Phase::Probe,
         Phase::Attach,

@@ -271,7 +271,6 @@ impl Measurement {
                     | Phase::MftReadParseWall
                     | Phase::MftWriterWall
                     | Phase::MftPathResolve
-                    | Phase::FallbackEnumeration
             ),
             elapsed_ns: self
                 .duration

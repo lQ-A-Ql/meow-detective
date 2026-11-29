@@ -42,7 +42,10 @@ impl DirectoryQueue {
                 .prefix("catalog-queue-")
                 .suffix(".db")
                 .tempfile_in(&self.workspace)?;
-            let connection = Connection::open(file.path())?;
+            let connection = persistence_sqlite::connection::open_database(
+                file.path(),
+                rusqlite::OpenFlags::default(),
+            )?;
             connection.execute_batch(
                 "PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
                  CREATE TABLE directories (

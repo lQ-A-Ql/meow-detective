@@ -16,7 +16,7 @@ pub fn global_leaf_admission() -> &'static LeafAdmission {
                     max_poll_steps: 256,
                 },
                 max_waiters: 8192,
-                known_domain_inflight: 2,
+                known_domain_inflight: 8192,
                 wait_interval: Duration::from_millis(10),
             },
         )

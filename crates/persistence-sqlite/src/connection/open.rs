@@ -1,7 +1,7 @@
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 
-pub(crate) fn database(path: &Path, flags: OpenFlags) -> super::DbResult<Connection> {
+pub fn database(path: &Path, flags: OpenFlags) -> super::DbResult<Connection> {
     #[cfg(windows)]
     {
         let parent = path
@@ -10,7 +10,12 @@ pub(crate) fn database(path: &Path, flags: OpenFlags) -> super::DbResult<Connect
         let filename = path
             .file_name()
             .ok_or_else(|| super::DbError::System("Database filename is missing".into()))?;
-        let absolute = std::fs::canonicalize(parent)?.join(filename);
+        let directory = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        let absolute = std::fs::canonicalize(directory)?.join(filename);
         Ok(Connection::open_with_flags_and_vfs(
             absolute,
             flags,

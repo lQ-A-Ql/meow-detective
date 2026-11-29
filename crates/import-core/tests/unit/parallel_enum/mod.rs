@@ -1,12 +1,5 @@
 use super::*;
 
-#[test]
-fn invalidated_evidence_scope_is_never_reopened_through_generic_fallback() {
-    let error = ParallelEnumError::Io(std::io::Error::other(
-        source_kernel::source_runtime::SourceInvalidated,
-    ));
-    assert!(!error.allows_fallback());
-}
 mod lazy_ntfs;
 #[path = "../../support/import_ntfs_fixture.rs"]
 pub(super) mod ntfs_fixture;
@@ -1193,13 +1186,9 @@ fn real_e01_ntfs_mft_parameters_include_data_runs() {
             .clone()
             .unwrap_or_else(|| "NTFS".to_string()),
         fs_kind: "ntfs".to_string(),
-        strategy: PartitionEnumStrategy::Generic(Box::new(FakeFsReader::new(
-            "unused",
-            0,
-            Duration::ZERO,
-            Arc::new(AtomicUsize::new(0)),
-            Arc::new(AtomicUsize::new(0)),
-        ))),
+        strategy: PartitionEnumStrategy::NtfsDeferred(NtfsPartitionPlan {
+            candidate: ntfs.clone(),
+        }),
         source_path: sample,
         source_kind: domain::DataSourceKind::E01,
         volume_offset: ntfs.offset,
@@ -1245,13 +1234,9 @@ fn real_e01_mft_parser_keeps_windows_parent_chain() {
         index: ntfs.partition_index.unwrap_or(0),
         name: "NTFS".to_string(),
         fs_kind: "ntfs".to_string(),
-        strategy: PartitionEnumStrategy::Generic(Box::new(FakeFsReader::new(
-            "unused",
-            0,
-            Duration::ZERO,
-            Arc::new(AtomicUsize::new(0)),
-            Arc::new(AtomicUsize::new(0)),
-        ))),
+        strategy: PartitionEnumStrategy::NtfsDeferred(NtfsPartitionPlan {
+            candidate: ntfs.clone(),
+        }),
         source_path: sample,
         source_kind: domain::DataSourceKind::E01,
         volume_offset: ntfs.offset,
@@ -1343,40 +1328,6 @@ fn real_e01_mft_parser_keeps_windows_parent_chain() {
             .any(|(_, parent, is_dir, _)| *parent == windows_record && *is_dir),
         "expected System32 directory under Windows record {windows_record}"
     );
-}
-
-#[test]
-fn ntfs_mft_fast_path_fallback_records_warning() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let active_lists = Arc::new(AtomicUsize::new(0));
-    let max_active_lists = Arc::new(AtomicUsize::new(0));
-    let mut partition = fake_partition_work(0, 3, Duration::ZERO, active_lists, max_active_lists);
-    partition.fs_kind = "ntfs".to_string();
-    partition.source_path = tmp.path().join("missing.raw");
-
-    let result = enumerate_single_partition(
-        tmp.path(),
-        "ds-mft-fallback",
-        partition,
-        &AtomicBool::new(false),
-        None,
-    );
-
-    assert!(result.error.is_none());
-    assert_eq!(result.file_count, 3);
-    assert_eq!(result.dir_count, 1);
-    assert_eq!(result.warnings.len(), 1);
-    assert!(result.warnings[0].starts_with("MFT fast path fallback:"));
-    let conn = staging::open_partition_staging(tmp.path(), "ds-mft-fallback", 0).unwrap();
-    let warning = staging::get_staging_meta(&conn, "mft_fallback_warning")
-        .unwrap()
-        .unwrap();
-    assert!(!warning.trim().is_empty());
-    conn.execute(
-        "INSERT INTO staging_meta (key, value) VALUES ('post_fallback_write', 'ok')",
-        [],
-    )
-    .unwrap();
 }
 
 #[test]

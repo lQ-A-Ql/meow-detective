@@ -6,6 +6,7 @@ use evidence_access::{
 use persistence_sqlite::{DbError, DbResult};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+pub(crate) mod admission;
 mod publication;
 pub use publication::build_and_publish;
 
@@ -77,30 +78,20 @@ pub fn enumerate_partition(
     reader_bytes: u64,
     cancel: &AtomicBool,
 ) -> DbResult<EnumerationStats> {
-    use source_kernel::resource_budget::{global_pool, Resources, ENUMERATION_BYTES, MIB};
-    let pool = global_pool();
-    let per_worker = reader_bytes.saturating_add(16 * MIB);
-    let workers = source_kernel::resource_budget::default_cpu_budget().min(
-        (pool.available().bytes.saturating_sub(ENUMERATION_BYTES) / per_worker).max(1) as usize,
-    );
-    let _permit = pool
-        .acquire(
-            Resources {
-                bytes: ENUMERATION_BYTES.saturating_add(per_worker.saturating_mul(workers as u64)),
-                workers: workers as u64,
-                catalogs: 1,
-                ..Default::default()
-            },
-            Some(cancel),
-        )
-        .map_err(|error| DbError::System(error.to_string()))?;
+    let workers = admission::reserve_workers(
+        source_kernel::resource_budget::default_cpu_budget(),
+        reader_bytes,
+        source_kernel::resource_budget::ENUMERATION_BYTES,
+        None,
+        cancel,
+    )?;
     let root = file_service::insert_partition_placeholder_root(
         connection, &source.id, index, name, "pending",
     )?;
     let stats = file_service::enumerate_partition_parallel_with_factory(
         connection,
         &root,
-        workers,
+        workers.count,
         factory,
         name,
         None,

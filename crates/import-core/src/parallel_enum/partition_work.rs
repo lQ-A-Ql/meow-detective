@@ -105,7 +105,6 @@ pub(super) fn enumerate_single_partition_profiled(
     }
 
     let _ = staging::set_staging_meta(&conn, "status", "running");
-    let mut warnings = Vec::new();
     let started = profile.start();
     let result = enumerate_partition(
         &conn,
@@ -113,13 +112,12 @@ pub(super) fn enumerate_single_partition_profiled(
         data_source_id,
         cancel_token,
         progress_cb,
-        &mut warnings,
         &mut profile,
     );
     let result = finish_partition(
         &conn,
         index,
-        warnings,
+        Vec::new(),
         result.map_err(|error| error.to_string()),
     );
     profile.record(

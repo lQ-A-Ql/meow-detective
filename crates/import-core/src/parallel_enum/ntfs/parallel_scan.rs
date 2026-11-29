@@ -19,13 +19,22 @@ pub(super) fn collect_batches(
     profile: &mut PhaseRecorder,
     mut consume: impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
 ) -> Result<(), ParallelEnumError> {
+    let scope = factory.and_then(EvidenceReaderFactory::reader_scope);
+    let window_bytes = scope.map_or_else(
+        || {
+            source_kernel::resource_budget::global_pool()
+                .available()
+                .bytes
+        },
+        |scope| scope.available_work_bytes(),
+    );
     collect_batches_with_budget(
         scan,
         factory,
         requested,
         cancel,
         profile,
-        256 * source_kernel::resource_budget::MIB,
+        window_bytes,
         &mut consume,
     )
 }
@@ -42,7 +51,7 @@ pub(super) fn collect_batches_with_budget(
     let desired = factory.map_or(1, |f| {
         let c = f.capabilities();
         if c.independent_cursor && c.stable_snapshot {
-            requested.clamp(1, 4).min(c.max_concurrent_readers.max(1))
+            requested.max(1).min(c.max_concurrent_readers.max(1))
         } else {
             1
         }
