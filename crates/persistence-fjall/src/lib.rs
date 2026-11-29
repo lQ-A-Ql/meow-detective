@@ -50,9 +50,10 @@ pub use source_build::{
     SOURCE_BUILD_DIRECTORY_PREFIX, SOURCE_PUBLISHED_DIRECTORY_NAME,
 };
 pub use source_generation::{
-    clone_verified_generation_with_control, publish_source_generation,
-    read_source_generation_manifest, read_source_generation_manifest_at_path,
-    replace_source_generation, seal_source_generation_with_control,
+    clone_verified_generation_with_control, pin_verified_immutable_catalog,
+    publish_source_generation, read_source_generation_manifest,
+    read_source_generation_manifest_at_path, replace_source_generation,
+    seal_source_generation_with_control, source_generation_catalog_path,
     source_generation_manifest_digest, verify_source_generation_with_control,
     SourceGenerationManifest, SourceGenerationReceipt, VerifiedGenerationClone,
     SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,

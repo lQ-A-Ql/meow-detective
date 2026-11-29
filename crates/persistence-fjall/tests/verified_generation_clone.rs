@@ -67,11 +67,12 @@ fn source(count: usize) -> (tempfile::TempDir, SourceStore) {
 }
 
 #[test]
-fn verified_clone_hashes_during_one_copy_and_seals_without_another_scan() {
+fn verified_clone_reuses_catalog_without_copying_or_rescanning_immutable_records() {
     let (root, source) = source(5_000);
     let cancel = AtomicBool::new(false);
     let expected =
         verify_source_generation_with_control(&source, "source", &cancel, |_, _| {}).unwrap();
+    persistence_fjall::pin_verified_immutable_catalog(&source, "source", &cancel).unwrap();
     instrumentation::enable();
     instrumentation::reset();
     let mut copied = 0;
@@ -84,7 +85,7 @@ fn verified_clone_hashes_during_one_copy_and_seals_without_another_scan() {
         |progress| copied = progress.records_copied,
     )
     .unwrap();
-    assert!(copied > 5_000);
+    assert!(copied < 64);
     assert_eq!(instrumentation::snapshot().scan_entries, copied);
     target
         .write_raw(
@@ -133,18 +134,10 @@ fn verified_receipt_rejects_another_target_and_changed_immutable_records() {
     .unwrap();
     let mut changed = record(0);
     changed.path = "/changed.txt".into();
-    CatalogRecordStore::from_source_store(target.clone())
+    assert!(CatalogRecordStore::from_source_store(target.clone())
         .upsert(&changed, PersistMode::Buffer)
-        .unwrap();
-    assert!(matches!(
-        verified.seal(&target, "changed-target", &cancel),
-        Err(FjallStorageError::InvalidEnvelope(_))
-    ));
-    assert!(!target
-        .database()
-        .path()
-        .join("source-generation.seal")
-        .exists());
+        .is_err());
+    verified.seal(&target, "unchanged-target", &cancel).unwrap();
 }
 
 #[test]
@@ -170,21 +163,95 @@ fn corrupt_source_and_mid_copy_cancellation_never_get_a_sealed_target() {
         .exists());
     verify_source_generation_with_control(&source, "source", &AtomicBool::new(false), |_, _| {})
         .unwrap();
+    let (corrupt_root, corrupt_source) = self::source(1);
     let mut changed = record(0);
     changed.size = Some(99);
-    CatalogRecordStore::from_source_store(source.clone())
+    CatalogRecordStore::from_source_store(corrupt_source.clone())
         .upsert(&changed, PersistMode::SyncAll)
         .unwrap();
     assert!(matches!(
         clone_verified_generation_with_control(
-            &source,
+            &corrupt_source,
             "source",
-            root.path().join("corrupt"),
+            corrupt_root.path().join("corrupt"),
             DatabaseConfig::default(),
             &AtomicBool::new(false),
             |_| {}
         ),
         Err(FjallStorageError::ManifestDigestMismatch { .. })
     ));
-    assert!(!root.path().join("corrupt/source-generation.seal").exists());
+    assert!(!corrupt_root
+        .path()
+        .join("corrupt/source-generation.seal")
+        .exists());
+}
+
+#[test]
+fn linked_generation_reopens_after_all_handles_close_and_flattens_intermediate_generations() {
+    let (root, source) = source(3);
+    let cancel = AtomicBool::new(false);
+    let middle_path = root.path().join("middle");
+    let final_path = root.path().join("final");
+    let base_path = source.database().path().to_owned();
+    let (middle, seal) = clone_verified_generation_with_control(
+        &source,
+        "source",
+        &middle_path,
+        DatabaseConfig::default(),
+        &cancel,
+        |_| {},
+    )
+    .unwrap();
+    seal.seal(&middle, "middle", &cancel).unwrap();
+    let (last, seal) = clone_verified_generation_with_control(
+        &middle,
+        "source",
+        &final_path,
+        DatabaseConfig::default(),
+        &cancel,
+        |_| {},
+    )
+    .unwrap();
+    seal.seal(&last, "final", &cancel).unwrap();
+    assert_eq!(
+        persistence_fjall::source_generation_catalog_path(&final_path).unwrap(),
+        Some(base_path)
+    );
+    drop(last);
+    drop(middle);
+    drop(source);
+    std::fs::remove_dir_all(&middle_path).unwrap();
+    let reopened = SourceStore::open(&final_path, DatabaseConfig::default()).unwrap();
+    let catalog = CatalogRecordStore::from_source_store(reopened.clone());
+    assert_eq!(
+        catalog
+            .get(&catalog.read_snapshot(), "source", "file-00002")
+            .unwrap(),
+        Some(record(2))
+    );
+    verify_source_generation_with_control(&reopened, "source", &cancel, |_, _| {}).unwrap();
+}
+
+#[test]
+fn linked_generation_rejects_catalog_references_outside_its_source_directory() {
+    let (root, source) = source(1);
+    let cancel = AtomicBool::new(false);
+    let path = root.path().join("target");
+    let (target, seal) = clone_verified_generation_with_control(
+        &source,
+        "source",
+        &path,
+        DatabaseConfig::default(),
+        &cancel,
+        |_| {},
+    )
+    .unwrap();
+    seal.seal(&target, "target", &cancel).unwrap();
+    drop(target);
+    let marker = path.join("source-catalog.ref.json");
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+    value["generation"] = "../foreign".into();
+    std::fs::write(marker, serde_json::to_vec(&value).unwrap()).unwrap();
+    assert!(SourceStore::open(&path, DatabaseConfig::default()).is_err());
 }

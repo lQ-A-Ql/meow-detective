@@ -65,6 +65,11 @@ impl TransactionReadView {
         Self(SourceReadSnapshot {
             snapshot: ReadView::Transaction(transaction),
             keyspaces: database.inner.keyspaces.clone(),
+            catalog: database
+                .inner
+                .catalog
+                .as_ref()
+                .map(|base| Box::new(base.database().read_snapshot())),
             _owner: database.clone(),
         })
     }

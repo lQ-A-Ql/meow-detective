@@ -13,6 +13,7 @@ mod clone;
 mod shared;
 pub use clone::SourceCloneProgress;
 pub(crate) use clone::{ensure_not_cancelled, read_bounded_page};
+pub(crate) use shared::register_existing;
 pub use shared::{
     close_shared_source_stores_under, open_shared_source_store, SharedSourceStoreCloseGuard,
 };

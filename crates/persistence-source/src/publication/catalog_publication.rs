@@ -143,12 +143,7 @@ pub fn seal_catalog_generation(
         cancel,
         |_, _| {},
     )?;
-    let manifest = persistence_fjall::verify_source_generation_with_control(
-        &store,
-        &source_id.0,
-        cancel,
-        |_, _| {},
-    )?;
+    let manifest = persistence_fjall::pin_verified_immutable_catalog(&store, &source_id.0, cancel)?;
     Ok(manifest.immutable_data_digest)
 }
 

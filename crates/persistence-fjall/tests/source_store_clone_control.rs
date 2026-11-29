@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 fn source_store() -> (tempfile::TempDir, SourceStore) {
     let root = tempfile::tempdir().unwrap();
-    let source = SourceStore::open(root.path(), DatabaseConfig::default()).unwrap();
+    let source = SourceStore::open(root.path().join("source"), DatabaseConfig::default()).unwrap();
     let mut actions = (0..8_300)
         .map(|index| WriteAction::Put {
-            keyspace: KeyspaceName::CatalogRecords,
+            keyspace: KeyspaceName::ParserRecords,
             key: format!("catalog/{index:05}").into_bytes(),
             value: format!("value-{index}").into_bytes(),
         })
@@ -64,23 +64,34 @@ fn entries(source: &SourceStore) -> Vec<(KeyspaceName, Vec<SnapshotEntry>)> {
 fn controlled_clone_copies_4096_entry_pages_in_stable_order_with_one_sync() {
     let (_root, source) = source_store();
     let expected = entries(&source);
-    let expected_count = expected
+    let copied_spaces = expected
+        .iter()
+        .filter(|(space, _)| {
+            !matches!(
+                space,
+                KeyspaceName::CatalogRecords
+                    | KeyspaceName::CatalogIndexes
+                    | KeyspaceName::PartitionRecords
+                    | KeyspaceName::PartitionIndexes
+            )
+        })
+        .collect::<Vec<_>>();
+    let expected_count = copied_spaces
         .iter()
         .map(|(_, entries)| entries.len() as u64)
         .sum::<u64>();
-    let expected_bytes = expected
+    let expected_bytes = copied_spaces
         .iter()
         .flat_map(|(_, entries)| entries)
         .map(|entry| (entry.key.len() + entry.value.len()) as u64)
         .sum::<u64>();
-    let output = tempfile::tempdir().unwrap();
     let mut updates = Vec::new();
     instrumentation::enable();
     instrumentation::reset();
     let (cloned, _verified) = clone_verified_generation_with_control(
         &source,
         "source",
-        output.path().join("clone"),
+        source.database().path().parent().unwrap().join("clone"),
         DatabaseConfig::default(),
         &AtomicBool::new(false),
         |progress| updates.push(progress),
@@ -99,7 +110,7 @@ fn controlled_clone_copies_4096_entry_pages_in_stable_order_with_one_sync() {
     assert!(final_progress.durable);
     assert_eq!(final_progress.records_copied, expected_count);
     assert_eq!(final_progress.bytes_copied, expected_bytes);
-    assert_eq!(final_progress.completed_keyspaces, expected.len());
+    assert_eq!(final_progress.completed_keyspaces, copied_spaces.len());
     let mut completed = updates
         .windows(2)
         .filter(|pair| pair[1].completed_keyspaces > pair[0].completed_keyspaces)
@@ -108,7 +119,7 @@ fn controlled_clone_copies_4096_entry_pages_in_stable_order_with_one_sync() {
     completed.sort_unstable_by_key(|keyspace| keyspace.as_str());
     assert_eq!(
         completed,
-        expected
+        copied_spaces
             .iter()
             .map(|(keyspace, _)| *keyspace)
             .collect::<Vec<_>>()
@@ -117,7 +128,7 @@ fn controlled_clone_copies_4096_entry_pages_in_stable_order_with_one_sync() {
         .windows(2)
         .filter_map(|pair| {
             let count = pair[1].records_copied - pair[0].records_copied;
-            (pair[1].keyspace == Some(KeyspaceName::CatalogRecords) && count > 0).then_some(count)
+            (pair[1].keyspace == Some(KeyspaceName::ParserRecords) && count > 0).then_some(count)
         })
         .collect::<Vec<_>>();
     assert_eq!(catalog_batches, vec![4_096, 4_096, 108]);
@@ -137,8 +148,7 @@ fn controlled_clone_copies_4096_entry_pages_in_stable_order_with_one_sync() {
 fn a_preexisting_cancellation_does_not_create_a_destination() {
     let (_root, source) = source_store();
     let expected = entries(&source);
-    let output = tempfile::tempdir().unwrap();
-    let path = output.path().join("cancelled");
+    let path = source.database().path().parent().unwrap().join("cancelled");
     let result = clone_verified_generation_with_control(
         &source,
         "source",
@@ -156,8 +166,7 @@ fn a_preexisting_cancellation_does_not_create_a_destination() {
 fn cancellation_after_a_page_preserves_the_source_and_never_seals_the_clone() {
     let (_root, source) = source_store();
     let expected = entries(&source);
-    let output = tempfile::tempdir().unwrap();
-    let path = output.path().join("cancelled");
+    let path = source.database().path().parent().unwrap().join("cancelled");
     let cancel = AtomicBool::new(false);
     let mut copied = 0;
     let result = clone_verified_generation_with_control(
@@ -169,7 +178,7 @@ fn cancellation_after_a_page_preserves_the_source_and_never_seals_the_clone() {
         |progress| {
             copied = progress.records_copied;
             assert!(!progress.durable);
-            if progress.keyspace == Some(KeyspaceName::CatalogRecords) && copied >= 4_096 {
+            if progress.keyspace == Some(KeyspaceName::ParserRecords) && copied >= 4_096 {
                 cancel.store(true, Ordering::Relaxed);
             }
         },
@@ -186,8 +195,12 @@ fn cancellation_after_a_page_preserves_the_source_and_never_seals_the_clone() {
 fn a_destination_io_error_preserves_the_source() {
     let (_root, source) = source_store();
     let expected = entries(&source);
-    let output = tempfile::tempdir().unwrap();
-    let path = output.path().join("not-a-directory");
+    let path = source
+        .database()
+        .path()
+        .parent()
+        .unwrap()
+        .join("not-a-directory");
     std::fs::write(&path, b"existing file").unwrap();
     let result = clone_verified_generation_with_control(
         &source,
@@ -205,10 +218,10 @@ fn a_destination_io_error_preserves_the_source() {
 #[test]
 fn large_values_use_a_bounded_payload_batch() {
     let root = tempfile::tempdir().unwrap();
-    let source = SourceStore::open(root.path(), DatabaseConfig::default()).unwrap();
+    let source = SourceStore::open(root.path().join("source"), DatabaseConfig::default()).unwrap();
     let actions = (0..5)
         .map(|index| WriteAction::Put {
-            keyspace: KeyspaceName::CatalogRecords,
+            keyspace: KeyspaceName::ParserRecords,
             key: vec![index],
             value: vec![index; 3 * 1024 * 1024],
         })
@@ -226,12 +239,11 @@ fn large_values_use_a_bounded_payload_batch() {
         |_, _| {},
     )
     .unwrap();
-    let target = tempfile::tempdir().unwrap();
     let mut updates = Vec::new();
     let (cloned, _verified) = clone_verified_generation_with_control(
         &source,
         "source",
-        target.path().join("clone"),
+        root.path().join("clone"),
         DatabaseConfig::default(),
         &AtomicBool::new(false),
         |progress| updates.push(progress),
@@ -241,7 +253,7 @@ fn large_values_use_a_bounded_payload_batch() {
         .windows(2)
         .filter_map(|pair| {
             let records = pair[1].records_copied - pair[0].records_copied;
-            (pair[1].keyspace == Some(KeyspaceName::CatalogRecords) && records > 0)
+            (pair[1].keyspace == Some(KeyspaceName::ParserRecords) && records > 0)
                 .then_some((records, pair[1].bytes_copied - pair[0].bytes_copied))
         })
         .collect::<Vec<_>>();
@@ -252,7 +264,7 @@ fn large_values_use_a_bounded_payload_batch() {
     assert!(batches.iter().all(|batch| batch.1 <= 8 * 1024 * 1024));
     let snapshot = cloned.database().read_snapshot();
     assert_eq!(
-        snapshot.get(KeyspaceName::CatalogRecords, &[4]).unwrap(),
+        snapshot.get(KeyspaceName::ParserRecords, &[4]).unwrap(),
         Some(vec![4; 3 * 1024 * 1024])
     );
 }

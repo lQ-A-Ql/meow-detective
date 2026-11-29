@@ -41,6 +41,9 @@ pub(super) fn stage(
             "cleanup target is not a retired generation".into(),
         ));
     }
+    if required_catalog(current, original)? {
+        return Ok(None);
+    }
     let Some(_closed) = close(original)? else {
         return Ok(None);
     };
@@ -76,6 +79,9 @@ pub(super) fn resume(
 ) -> DbResult<bool> {
     let original = intent.original(directory);
     let quarantine = intent.quarantine(directory);
+    if required_catalog(current, &original)? {
+        return Ok(false);
+    }
     if quarantine.try_exists()? {
         return remove_quarantine(directory, current, intent);
     }
@@ -103,6 +109,12 @@ pub(super) fn resume(
     std::fs::remove_dir_all(&quarantine)?;
     intent::finish(intent)?;
     Ok(true)
+}
+
+fn required_catalog(current: &Path, target: &Path) -> DbResult<bool> {
+    persistence_fjall::source_generation_catalog_path(current)
+        .map(|catalog| catalog.as_deref() == Some(target))
+        .map_err(|error| DbError::System(error.to_string()))
 }
 
 fn remove_quarantine(directory: &Path, current: &Path, intent: PendingIntent) -> DbResult<bool> {

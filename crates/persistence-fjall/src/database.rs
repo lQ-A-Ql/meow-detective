@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, RwLock,
+        Arc, Mutex, RwLock,
     },
 };
 mod memory_metrics;
@@ -76,16 +76,28 @@ pub(crate) struct DatabaseState {
     engine: fjall::OptimisticTxDatabase,
     path: PathBuf,
     immutable_epoch: AtomicU64,
-    lifecycle: RwLock<()>,
-    immutable_sealed: AtomicBool,
+    pub(crate) lifecycle: RwLock<()>,
+    pub(crate) immutable_sealed: AtomicBool,
     session_active: AtomicBool,
     session_failed: AtomicBool,
+    pub(crate) catalog: Option<Arc<crate::SourceStore>>,
+    pub(crate) verified_catalog: Mutex<Option<(u64, String)>>,
 }
 
 impl SourceDatabase {
     pub fn open(path: impl AsRef<Path>, config: DatabaseConfig) -> Result<Self> {
-        std::fs::create_dir_all(path.as_ref())?;
-        let path = path.as_ref().canonicalize()?;
+        let catalog =
+            crate::source_generation::catalog_reference::open(path.as_ref(), config.clone())?;
+        Self::open_with_catalog(path.as_ref(), config, catalog)
+    }
+
+    pub(crate) fn open_with_catalog(
+        path: &Path,
+        config: DatabaseConfig,
+        catalog: Option<Arc<crate::SourceStore>>,
+    ) -> Result<Self> {
+        std::fs::create_dir_all(path)?;
+        let path = path.canonicalize()?;
         if path.join(NATIVE_WRITE_INCOMPLETE_FILE).exists() {
             return Err(FjallStorageError::WriteSessionFailed);
         }
@@ -107,9 +119,11 @@ impl SourceDatabase {
                 keyspaces: Arc::new(keyspaces),
                 immutable_epoch: AtomicU64::new(0),
                 lifecycle: RwLock::new(()),
-                immutable_sealed: AtomicBool::new(false),
+                immutable_sealed: AtomicBool::new(catalog.is_some()),
                 session_active: AtomicBool::new(false),
                 session_failed: AtomicBool::new(false),
+                catalog,
+                verified_catalog: Mutex::new(None),
             }),
         })
     }
@@ -168,6 +182,11 @@ impl SourceDatabase {
         SourceReadSnapshot {
             snapshot: read_view::ReadView::Snapshot(self.inner.engine.read_tx()),
             keyspaces: Arc::clone(&self.inner.keyspaces),
+            catalog: self
+                .inner
+                .catalog
+                .as_ref()
+                .map(|base| Box::new(base.database().read_snapshot())),
             _owner: self.clone(),
         }
     }
@@ -183,7 +202,7 @@ impl SourceDatabase {
     }
 }
 
-fn immutable_keyspace(keyspace: KeyspaceName) -> bool {
+pub(crate) fn immutable_keyspace(keyspace: KeyspaceName) -> bool {
     matches!(
         keyspace,
         KeyspaceName::CatalogRecords
@@ -273,11 +292,17 @@ fn hash_action(hasher: &mut Sha256, action: &WriteAction) {
 pub struct SourceReadSnapshot {
     pub(crate) snapshot: read_view::ReadView,
     pub(crate) keyspaces: Arc<HashMap<KeyspaceName, Keyspace>>,
+    pub(crate) catalog: Option<Box<SourceReadSnapshot>>,
     _owner: SourceDatabase,
 }
 
 impl SourceReadSnapshot {
     pub fn get(&self, keyspace: KeyspaceName, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        if immutable_keyspace(keyspace) {
+            if let Some(catalog) = &self.catalog {
+                return catalog.get(keyspace, key);
+            }
+        }
         let value = self
             .snapshot
             .get(
@@ -292,6 +317,15 @@ impl SourceReadSnapshot {
             record_point_read(bytes.len());
         }
         Ok(value)
+    }
+
+    pub(crate) fn read_view(&self, keyspace: KeyspaceName) -> &read_view::ReadView {
+        if immutable_keyspace(keyspace) {
+            if let Some(catalog) = &self.catalog {
+                return catalog.read_view(keyspace);
+            }
+        }
+        &self.snapshot
     }
 }
 

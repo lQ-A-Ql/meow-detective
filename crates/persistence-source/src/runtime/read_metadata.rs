@@ -7,6 +7,15 @@ use persistence_fjall::{
 use std::ops::RangeInclusive;
 
 impl ReadOnlySourceStorageHandle {
+    pub fn verified_catalog_manifest(
+        &self,
+        source: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<SourceGenerationManifest, StorageRuntimeError> {
+        persistence_fjall::pin_verified_immutable_catalog(self.store(), source, cancel)
+            .map_err(Into::into)
+    }
+
     /// Read-only handles do not expose the mutable source store.
     ///
     /// ```compile_fail

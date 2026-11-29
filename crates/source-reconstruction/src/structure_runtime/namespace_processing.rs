@@ -11,6 +11,9 @@ use source_kernel::source_runtime::{
     snapshot_analysis::{SnapshotAnalysisProof, SnapshotAnalysisSession},
 };
 
+const VERIFIER: &str = "sealed-namespace-catalog-v1";
+const POLICY: &str = "source-processing-v3";
+
 #[derive(Debug, thiserror::Error)]
 pub enum NamespaceProcessingError {
     #[error(transparent)]
@@ -19,8 +22,6 @@ pub enum NamespaceProcessingError {
     Identity(#[from] domain::structure::CanonicalIdentityError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
-    #[error("namespace processing cursor or count is inconsistent")]
-    InvalidPage,
 }
 
 pub fn validate_namespace_for_processing(
@@ -37,13 +38,15 @@ pub fn validate_namespace_for_processing(
         page_size: 512,
         cursor: None,
     };
-    let mut namespace =
+    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    let namespace =
         FileNamespaceSnapshot::open(root, source.clone(), query, None, 4 * 1024 * 1024)?;
     let snapshot_id = namespace.snapshot_id().to_owned();
     let query_sha256 = namespace.query_sha256().to_owned();
+    let catalog = namespace.verified_catalog_identity(cancel)?;
     let target_id = canonical_identity(
         "source-namespace-processing-v1",
-        &(source, &snapshot_id, &query_sha256),
+        &(source, &catalog, &query_sha256, VERIFIER, POLICY),
     )?;
     let session = SnapshotAnalysisSession::acquire(
         root,
@@ -54,38 +57,12 @@ pub fn validate_namespace_for_processing(
             attempt_id: uuid::Uuid::new_v4().to_string(),
             owner: "source-namespace-processing".into(),
         },
-        "fixed-namespace-catalog-v1".into(),
-        "source-processing-v2".into(),
+        VERIFIER.into(),
+        POLICY.into(),
     )?;
-    let mut cursor = None;
-    let mut objects = 0u64;
-    let mut pages = 0u64;
-    loop {
-        source_kernel::source_runtime::range_view::check_active(cancel, None)?;
-        let page = namespace.page(cursor.as_deref())?;
-        if page.first_ordinal != objects
-            || page.snapshot_id != snapshot_id
-            || page.query_sha256 != query_sha256
-        {
-            return Err(NamespaceProcessingError::InvalidPage);
-        }
-        objects = objects
-            .checked_add(page.entries.len() as u64)
-            .ok_or(NamespaceProcessingError::InvalidPage)?;
-        pages = pages
-            .checked_add(1)
-            .ok_or(NamespaceProcessingError::InvalidPage)?;
-        match (page.next_cursor, page.eof_witness) {
-            (Some(next), None) => cursor = Some(next),
-            (None, Some(eof)) => {
-                source_kernel::source_runtime::range_view::check_active(cancel, None)?;
-                return Ok(session.seal(&serde_json::json!({
-                    "targetId": target_id, "sourceRevision": source, "snapshotId": snapshot_id,
-                    "querySha256": query_sha256, "verifiedObjects": objects, "verifiedPages": pages,
-                    "lastPageSha256": page.page_sha256, "eofWitness": eof,
-                }))?);
-            }
-            _ => return Err(NamespaceProcessingError::InvalidPage),
-        }
-    }
+    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    Ok(session.seal(&serde_json::json!({
+        "targetId": target_id, "sourceRevision": source, "snapshotId": snapshot_id,
+        "querySha256": query_sha256, "catalog": catalog,
+    }))?)
 }

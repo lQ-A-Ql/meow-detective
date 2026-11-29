@@ -37,6 +37,11 @@ pub(crate) fn read_bounded_page(
     cursor: Option<&[u8]>,
     cancel: &AtomicBool,
 ) -> Result<(Vec<SnapshotEntry>, u64)> {
+    if crate::database::immutable_keyspace(keyspace) {
+        if let Some(catalog) = &snapshot.catalog {
+            return read_bounded_page(catalog, keyspace, cursor, cancel);
+        }
+    }
     let start = cursor
         .map(|key| Bound::Excluded(key.to_vec()))
         .unwrap_or(Bound::Unbounded);

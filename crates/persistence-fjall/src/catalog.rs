@@ -17,6 +17,7 @@ mod catalog_batch;
 mod catalog_directory;
 mod catalog_keys;
 mod catalog_stream;
+mod fact_lookup;
 mod file_feed;
 mod id_feed;
 mod metrics;
@@ -360,6 +361,9 @@ impl CatalogRecordStore {
         }
         actions.push(index_write(path_key(record)?, record_key.clone()));
         actions.push(index_write(path_lookup::key(record)?, record_key.clone()));
+        for key in fact_lookup::keys(record)? {
+            actions.push(index_write(key, record_key.clone()));
+        }
         if record.entry_type == CatalogEntryType::File {
             actions.push(index_write(file_feed::key(record)?, record_key.clone()));
         }
@@ -407,6 +411,12 @@ impl CatalogRecordStore {
             keyspace: KeyspaceName::CatalogIndexes,
             key: path_lookup::key(record)?,
         });
+        for key in fact_lookup::keys(record)? {
+            actions.push(WriteAction::Delete {
+                keyspace: KeyspaceName::CatalogIndexes,
+                key,
+            });
+        }
         if record.entry_type == CatalogEntryType::File {
             actions.push(WriteAction::Delete {
                 keyspace: KeyspaceName::CatalogIndexes,

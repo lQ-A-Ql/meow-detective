@@ -1,14 +1,13 @@
 use super::{
-    digest::hash_entry, read_source_generation_manifest, validate_identity, write_manifest,
-    SourceGenerationManifest, SEALED_KEYSPACES, SOURCE_GENERATION_MANIFEST_FILE,
-    SOURCE_GENERATION_SEAL_FILE,
+    immutable::{catalog_owner, pin_verified_immutable_catalog},
+    validate_identity, write_manifest, SourceGenerationManifest, SEALED_KEYSPACES,
+    SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
 };
 use crate::{
     source_store::{ensure_not_cancelled, read_bounded_page},
     DatabaseConfig, FjallStorageError, Result, SourceCloneProgress, SourceReadSnapshot,
     SourceStore, SourceWriteSession, WriteAction, WriteSessionConfig,
 };
-use sha2::{Digest, Sha256};
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc, Weak},
@@ -97,11 +96,19 @@ pub fn clone_verified_generation_with_control(
     mut progress: impl FnMut(SourceCloneProgress),
 ) -> Result<(SourceStore, VerifiedGenerationClone)> {
     ensure_not_cancelled(cancel)?;
-    let manifest = read_source_generation_manifest(source, expected_source)?;
+    let manifest = pin_verified_immutable_catalog(source, expected_source, cancel)?;
+    let base = catalog_owner(source);
     let path = path.as_ref();
     if path.exists() && std::fs::read_dir(path)?.next().is_some() {
         return Err(FjallStorageError::PublicationConflict(path.to_owned()));
     }
+    crate::source_store::register_existing(&base)?;
+    super::catalog_reference::write(
+        path,
+        &base,
+        expected_source,
+        &manifest.immutable_data_digest,
+    )?;
     let target = SourceStore::open(path, config)?;
     let session = target
         .database()
@@ -113,10 +120,7 @@ pub fn clone_verified_generation_with_control(
         .filter(|name| !SEALED_KEYSPACES.contains(name))
         .collect::<Vec<_>>();
     remaining.sort_unstable_by_key(|name| name.as_str());
-    let spaces = SEALED_KEYSPACES
-        .into_iter()
-        .chain(remaining)
-        .collect::<Vec<_>>();
+    let spaces = remaining;
     let mut state = SourceCloneProgress {
         keyspace: None,
         completed_keyspaces: 0,
@@ -126,33 +130,12 @@ pub fn clone_verified_generation_with_control(
         durable: false,
         native_writes: None,
     };
-    let mut hasher = Sha256::new();
     progress(state);
     for space in spaces {
-        let immutable = SEALED_KEYSPACES.contains(&space);
-        if immutable {
-            let name = space.as_str().as_bytes();
-            hasher.update((name.len() as u64).to_be_bytes());
-            hasher.update(name);
-        }
         state.keyspace = Some(space);
-        copy_space(
-            &snapshot,
-            &session,
-            cancel,
-            &mut state,
-            &mut progress,
-            immutable.then_some(&mut hasher),
-        )?;
+        copy_space(&snapshot, &session, cancel, &mut state, &mut progress)?;
         state.completed_keyspaces += 1;
         progress(state);
-    }
-    let actual = hex::encode(hasher.finalize());
-    if actual != manifest.immutable_data_digest {
-        return Err(FjallStorageError::ManifestDigestMismatch {
-            expected: manifest.immutable_data_digest,
-            actual,
-        });
     }
     ensure_not_cancelled(cancel)?;
     state.native_writes = Some(session.finish()?);
@@ -173,7 +156,6 @@ fn copy_space(
     cancel: &AtomicBool,
     state: &mut SourceCloneProgress,
     progress: &mut impl FnMut(SourceCloneProgress),
-    mut hasher: Option<&mut Sha256>,
 ) -> Result<()> {
     let space = state.keyspace.expect("copy keyspace is selected");
     let mut cursor = None;
@@ -184,11 +166,6 @@ fn copy_space(
             let (page, bytes) = read_bounded_page(snapshot, space, cursor.as_deref(), cancel)?;
             if page.is_empty() {
                 return Ok(None);
-            }
-            if let Some(hasher) = hasher.as_deref_mut() {
-                for entry in &page {
-                    hash_entry(hasher, entry, cancel)?;
-                }
             }
             let count = page.len() as u64;
             cursor = page.last().map(|entry| entry.key.clone());

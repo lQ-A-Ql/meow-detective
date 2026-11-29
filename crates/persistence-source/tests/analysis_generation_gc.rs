@@ -186,6 +186,50 @@ fn a_new_process_can_reclaim_generations_without_a_previous_memory_queue() {
 }
 
 #[test]
+fn reclamation_keeps_the_catalog_generation_referenced_by_the_current_results() {
+    let scratch =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-workspaces/gc-catalog");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let root = tempfile::tempdir_in(scratch).unwrap();
+    let source_id = DataSourceId("source".into());
+    let connection = control::open_source_db(root.path(), &source_id).unwrap();
+    let base_name = format!("source.fjall.build.analysis-{}", uuid::Uuid::new_v4());
+    detail::bind_generation(&connection, &base_name).unwrap();
+    let base = detail::open_store_for_write(&connection).unwrap().unwrap();
+    seal_source_generation_with_control(
+        &base,
+        "source",
+        &base_name,
+        &"a".repeat(64),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
+    let old = generation(&base);
+    let current = generation(&base);
+    detail::bind_generation(&connection, current.file_name().unwrap().to_str().unwrap()).unwrap();
+    let base_path = base.database().path().to_owned();
+    let directory = base_path.parent().unwrap().to_owned();
+    drop(base);
+    drop(connection);
+    let outcome = reclaim_analysis_generations(&directory).unwrap().unwrap();
+    assert_eq!(outcome.removed, 1);
+    assert!(!old.exists());
+    assert!(base_path.is_dir());
+    assert!(current.is_dir());
+    let reopened =
+        persistence_source::fjall::open_shared_source_store(current, DatabaseConfig::default())
+            .unwrap();
+    persistence_source::fjall::verify_source_generation_with_control(
+        &reopened,
+        "source",
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
+}
+
+#[test]
 #[ignore = "requires FORENSICS_GC_RESTART_SOURCE from the parent regression test"]
 fn gc_after_restart_child() {
     let directory = PathBuf::from(

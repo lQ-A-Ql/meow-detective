@@ -14,9 +14,13 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
+pub(crate) mod catalog_reference;
 mod digest;
+mod immutable;
 mod verified_clone;
+pub use catalog_reference::source_generation_catalog_path;
 use digest::immutable_data_digest;
+pub use immutable::pin_verified_immutable_catalog;
 pub use verified_clone::{clone_verified_generation_with_control, VerifiedGenerationClone};
 
 pub const SOURCE_GENERATION_MANIFEST_FILE: &str = "source-generation.manifest.json";
@@ -108,6 +112,7 @@ fn write_source_generation_markers(
     cancel: &AtomicBool,
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<String> {
+    let epoch = source.database().immutable_epoch();
     let manifest = SourceGenerationManifest {
         version: SOURCE_GENERATION_VERSION,
         source_id: source_id.to_owned(),
@@ -115,7 +120,17 @@ fn write_source_generation_markers(
         immutable_data_digest: immutable_data_digest(source, cancel, progress)?,
         projection_batch_digest: projection_batch_digest.to_owned(),
     };
-    write_manifest(source, &manifest, cancel)
+    let result = write_manifest(source, &manifest, cancel)?;
+    if source.database().immutable_epoch() == epoch {
+        *source
+            .database()
+            .inner
+            .verified_catalog
+            .lock()
+            .map_err(|_| FjallStorageError::LockPoisoned)? =
+            Some((epoch, manifest.immutable_data_digest));
+    }
+    Ok(result)
 }
 
 fn write_manifest(

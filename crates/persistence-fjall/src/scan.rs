@@ -76,7 +76,7 @@ impl SourceReadSnapshot {
             .map(|cursor| Bound::Excluded(cursor.to_vec()))
             .unwrap_or(bounds.start);
         let iter = self
-            .snapshot
+            .read_view(keyspace)
             .range(self.keyspace(keyspace), (start, bounds.end));
         let mut entries = Vec::with_capacity(limit);
         let mut bytes = 0usize;
@@ -120,7 +120,7 @@ impl SourceReadSnapshot {
             .map(|cursor| Bound::Excluded(cursor.to_vec()))
             .unwrap_or(bounds.end);
         let iter = self
-            .snapshot
+            .read_view(keyspace)
             .range(self.keyspace(keyspace), (bounds.start, end));
         let mut entries = Vec::with_capacity(limit);
         let mut bytes = 0usize;
@@ -145,8 +145,11 @@ impl SourceReadSnapshot {
         prefix: &[u8],
         direction: ScanDirection,
     ) -> Result<Vec<SnapshotEntry>> {
-        let keyspace = self.keyspace(keyspace);
-        collect(self.snapshot.prefix(keyspace, prefix), direction)
+        collect(
+            self.read_view(keyspace)
+                .prefix(self.keyspace(keyspace), prefix),
+            direction,
+        )
     }
 
     pub fn scan_prefix(
@@ -165,9 +168,9 @@ impl SourceReadSnapshot {
         direction: ScanDirection,
     ) -> Result<Vec<SnapshotEntry>> {
         let bounds = bounds.into();
-        let keyspace = self.keyspace(keyspace);
         collect(
-            self.snapshot.range(keyspace, (bounds.start, bounds.end)),
+            self.read_view(keyspace)
+                .range(self.keyspace(keyspace), (bounds.start, bounds.end)),
             direction,
         )
     }
@@ -215,7 +218,7 @@ impl SourceReadSnapshot {
             },
         };
         let iter = self
-            .snapshot
+            .read_view(keyspace)
             .range(self.keyspace(keyspace), (bounds.start, bounds.end));
         let mut entries = Vec::with_capacity(limit);
         let iter = match direction {
@@ -239,6 +242,11 @@ impl SourceReadSnapshot {
     }
 
     fn keyspace(&self, keyspace: KeyspaceName) -> &fjall::Keyspace {
+        if crate::database::immutable_keyspace(keyspace) {
+            if let Some(catalog) = &self.catalog {
+                return catalog.keyspace(keyspace);
+            }
+        }
         self.keyspaces
             .get(&keyspace)
             .expect("configured keyspace is present")

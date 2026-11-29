@@ -31,10 +31,15 @@ pub fn reclaim_analysis_generations(
     };
     let current = guard.current_generation_root(&source)?;
     let (intents, pending) = intent::pending(&directory, &source)?;
-    let reserved = intents
+    let mut reserved = intents
         .iter()
         .map(|intent| intent.original(&directory))
         .collect::<HashSet<_>>();
+    if let Some(catalog) = persistence_fjall::source_generation_catalog_path(&current)
+        .map_err(|error| DbError::System(error.to_string()))?
+    {
+        reserved.insert(catalog);
+    }
     let mut outcome = AnalysisGenerationGcOutcome {
         pending,
         ..Default::default()

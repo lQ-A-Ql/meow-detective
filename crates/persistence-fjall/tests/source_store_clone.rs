@@ -12,10 +12,10 @@ fn put(keyspace: KeyspaceName, key: &[u8], value: &[u8]) -> WriteAction {
 }
 
 #[test]
-fn controlled_clone_copies_paged_keyspaces_into_an_independent_store() {
+fn controlled_clone_shares_catalog_and_keeps_results_independent() {
     let source_root = tempfile::tempdir().unwrap();
-    let clone_root = tempfile::tempdir().unwrap();
-    let source = SourceStore::open(source_root.path(), DatabaseConfig::default()).unwrap();
+    let source =
+        SourceStore::open(source_root.path().join("source"), DatabaseConfig::default()).unwrap();
     let mut actions = (0..600u64)
         .map(|index| {
             let key = format!("catalog/{index:04}");
@@ -43,7 +43,7 @@ fn controlled_clone_copies_paged_keyspaces_into_an_independent_store() {
     )
     .unwrap();
 
-    let clone_path = clone_root.path().join("source.fjall.clone");
+    let clone_path = source_root.path().join("source.fjall.clone");
     std::fs::create_dir_all(&clone_path).unwrap();
     let (clone, _verified) = clone_verified_generation_with_control(
         &source,

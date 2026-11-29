@@ -153,6 +153,29 @@ impl FileNamespaceSnapshot {
         self.validate()
     }
 
+    pub fn verified_catalog_identity(
+        &self,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<serde_json::Value, NamespaceSnapshotError> {
+        if !matches!(self.indexed, IndexedQuery::All) {
+            return Err(NamespaceSnapshotError::InvalidQuery);
+        }
+        self.validate()?;
+        let manifest = self
+            .native
+            .verified_catalog_manifest(&self.scope.source().source_id, cancel)?;
+        if manifest != self.manifest {
+            return Err(NamespaceSnapshotError::SourceInvalidated);
+        }
+        let value = serde_json::json!({
+            "immutableDataDigest": manifest.immutable_data_digest,
+            "projectionBatchDigest": manifest.projection_batch_digest,
+            "catalogRevision": self.catalog_revision,
+        });
+        self.validate()?;
+        Ok(value)
+    }
+
     pub fn resume_from_checkpoint(
         case_root: &Path,
         source: SourceRevisionRef,

@@ -199,11 +199,6 @@ fn close_source_directory(
             .opening
             .iter()
             .any(|(path, lock)| path.starts_with(&directory) && lock.strong_count() > 0)
-            || paths.iter().any(|path| {
-                registry.stores.get(path).is_some_and(|cached| {
-                    Arc::strong_count(&cached.store) > 1 || !cached.store.is_exclusively_owned()
-                })
-            })
         {
             return Ok(None);
         }
@@ -263,43 +258,7 @@ pub fn close_case_source_stores(
     case_root: &Path,
 ) -> Result<Option<SourceStoreCloseGuard>, StorageRuntimeError> {
     let case_root = canonicalize_or_resolve(case_root)?;
-    let sources_root = case_root.join("sources");
-    let registry = REGISTRY.get_or_init(|| Mutex::new(Registry::default()));
-    let removed = {
-        let mut registry = registry
-            .lock()
-            .map_err(|_| StorageRuntimeError::RegistryPoisoned)?;
-        let paths = registry
-            .stores
-            .keys()
-            .filter(|path| path.starts_with(&sources_root))
-            .cloned()
-            .collect::<Vec<_>>();
-        if registry
-            .opening
-            .iter()
-            .any(|(path, lock)| path.starts_with(&sources_root) && lock.strong_count() > 0)
-            || paths.iter().any(|path| {
-                registry.stores.get(path).is_some_and(|cached| {
-                    Arc::strong_count(&cached.store) > 1 || !cached.store.is_exclusively_owned()
-                })
-            })
-        {
-            return Ok(None);
-        }
-        registry.closing.insert(sources_root.clone());
-        let removed = paths
-            .iter()
-            .filter_map(|path| registry.stores.remove(path))
-            .collect::<Vec<_>>();
-        removed
-    };
-    drop(removed);
-    Ok(Some(SourceStoreCloseGuard {
-        blockers: vec![sources_root],
-        _shared: None,
-        _sql: None,
-    }))
+    close_source_directory(case_root.join("sources"), None)
 }
 
 fn canonicalize_or_resolve(path: &Path) -> Result<PathBuf, StorageRuntimeError> {

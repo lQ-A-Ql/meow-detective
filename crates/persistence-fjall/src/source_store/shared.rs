@@ -63,6 +63,7 @@ pub fn open_shared_source_store(
     config: DatabaseConfig,
 ) -> Result<Arc<SourceStore>> {
     let resolved = canonicalize_or_resolve(path.as_ref())?;
+    let catalog = crate::source_generation::catalog_reference::open(&resolved, config.clone())?;
     let mut registry = SHARED_STORES
         .get_or_init(|| Mutex::new(SharedStores::default()))
         .lock()
@@ -83,11 +84,31 @@ pub fn open_shared_source_store(
             database: SourceDatabase { inner: store },
         }));
     }
-    let store = Arc::new(SourceStore::open(&path, config)?);
+    let store = Arc::new(SourceStore {
+        database: SourceDatabase::open_with_catalog(&path, config, catalog)?,
+    });
     registry
         .stores
         .insert(path, Arc::downgrade(&store.database.inner));
     Ok(store)
+}
+
+pub(crate) fn register_existing(store: &SourceStore) -> Result<()> {
+    let path = store.database().path().to_owned();
+    let mut registry = SHARED_STORES
+        .get_or_init(|| Mutex::new(SharedStores::default()))
+        .lock()
+        .map_err(|_| FjallStorageError::LockPoisoned)?;
+    reject_closed(&registry, &path)?;
+    if let Some(existing) = registry.stores.get(&path).and_then(Weak::upgrade) {
+        if !Arc::ptr_eq(&existing, &store.database.inner) {
+            return Err(FjallStorageError::StorageLocked { path });
+        }
+    }
+    registry
+        .stores
+        .insert(path, Arc::downgrade(&store.database.inner));
+    Ok(())
 }
 
 fn reject_closed(registry: &SharedStores, path: &Path) -> Result<()> {
