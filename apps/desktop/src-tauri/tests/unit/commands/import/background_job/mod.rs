@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+mod phase_evidence;
+mod raid_private;
 mod retained_members;
 mod shared_plan;
 use std::fmt::Write;
@@ -356,6 +358,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
             source.name, storage.import_state, storage.last_error
         );
     }
+    phase_evidence::emit(&case_conn, &case_id);
     result.expect("complete PVE cluster import and automatic derived processing");
     assert_control_database_is_tree_free(&case_conn);
     assert_manifest(&case_root, &plan);
@@ -967,6 +970,7 @@ fn init_test_tracing() {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
         let _ = tracing_subscriber::fmt()
+            .with_ansi(false)
             .with_env_filter(
                 tracing_subscriber::EnvFilter::try_from_default_env()
                     .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),

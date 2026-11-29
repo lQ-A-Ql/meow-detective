@@ -323,10 +323,19 @@ against the stable 91,737-row baseline. Time, RSS, and throughput thresholds
 remain independent hard gates; use `-MinRows` only when a different reviewed
 fixture has a documented row baseline.
 
-## Real PVE Cluster Import Gate
+## Private Storage Collection Import Gates
 
-The PVE gate is opt-in and exercises the actual desktop background cluster
-runner in strict serial mode. It verifies that all six members are attempted,
+`check-storage-private-regression.ps1` runs the RAID or PVE collection through
+the actual desktop background import runner with production resource limits.
+It builds the Release desktop test target once per invocation, records build
+and sample execution separately, and bounds each sample run to 30 minutes.
+Each run retains its case, stdout, stderr, phase records, process CPU/RSS/handle
+samples, system disk activity, and JSON result under `target/test-workspaces/`.
+RAID acceptance verifies four physical members, registered MD parent revisions,
+the degraded RAID5 Ext4 catalog against native mdadm/TSK oracles, complete file
+hashes and previews, and all six processing phases.
+
+The PVE acceptance verifies that all six members are attempted,
 the three host `disk01` images produce isolated source databases and previewable
 EXT4 trees, and the three Ceph BlueStore `disk02` images become metadata-only
 sources rather than normal POSIX filesystems. Each BlueStore source retains an
@@ -335,16 +344,20 @@ inventory with OSD IDs `0,1,2`, one shared cluster FSID, and unique OSD UUIDs.
 It also requires one CRC-valid BlueFS superblock per OSD, unique BlueFS UUIDs,
 sequence `50`, block size `4096`, shared-device layout, bounded transaction-log
 replay, and exact RocksDB CURRENT/IDENTITY/active-MANIFEST control-plane
-inventory. The live SST oracles are `35/40/33`; SST/WAL content and RADOS
-objects are not reconstructed.
+inventory. The live SST oracles are `35/40/33`; active WAL batches,
+column-family latest-state hashes, reconstructed RBD catalogs, previews,
+automatic processing, and parent-source database isolation are also checked.
 
 ```powershell
-$env:FORENSICS_PVE_CLUSTER_ROOT = 'E:\pangushi\服务器'
-powershell -ExecutionPolicy Bypass -File scripts\check-pve-cluster-import.ps1 -RequireFixture
+pwsh -File scripts/check-storage-private-regression.ps1 `
+  -Sample Raid -FixtureRoot 'E:\path\to\raid-collection' -TimeoutMinutes 30
+pwsh -File scripts/check-storage-private-regression.ps1 `
+  -Sample Pve -FixtureRoot 'E:\path\to\pve-collection' -TimeoutMinutes 30
 ```
 
-Without `-RequireFixture`, an unavailable private fixture is reported as an
-explicit skip.
+`check-pve-cluster-import.ps1` also supports retained RBD checks and explicit
+scheduler test limits. Its fixture gate remains opt-in; `-RequireFixture`
+makes an unavailable fixture an error.
 
 ## Retained PVE RBD Preview Performance Gate
 
