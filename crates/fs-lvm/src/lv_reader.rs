@@ -9,9 +9,7 @@ use evidence_core::EvidenceReader;
 use evidence_core::ReaderInfo;
 
 use crate::pool::SharedReader;
-use crate::read_plan::{
-    NativeLvRange, NativeLvReadPlan, NativeLvReadPlanError, NativeLvReadPlanLimits,
-};
+use crate::read_plan::{NativeLvRange, NativeLvReadPlanLimits};
 use crate::{LvmError, LvmPool, LvmPoolPlan};
 use window::{mapping_error, ReadPiece, ReadWindow};
 
@@ -30,8 +28,8 @@ pub struct LvReader {
 }
 
 impl LvReader {
-    pub const MAX_WINDOW_BYTES: u64 = 1024 * 1024;
-    pub const READ_PLAN_LIMITS: NativeLvReadPlanLimits = NativeLvReadPlanLimits {
+    pub(crate) const MAX_WINDOW_BYTES: u64 = 1024 * 1024;
+    pub(crate) const READ_PLAN_LIMITS: NativeLvReadPlanLimits = NativeLvReadPlanLimits {
         max_visits: NativeLvReadPlanLimits::STANDARD.max_visits,
         max_spans: 2048,
     };
@@ -96,25 +94,6 @@ impl LvReader {
             preferred_read_granularity,
             _planning_memory: planning_memory,
         })
-    }
-
-    /// The bounded native plan currently cached; this is a plan, not an I/O trace.
-    pub fn planned_window(&self) -> Option<&NativeLvReadPlan> {
-        self.window.plan()
-    }
-
-    /// Resolve a bounded range in this reader's fixed native metadata view.
-    pub fn plan_read_range(
-        &self,
-        requested: NativeLvRange,
-    ) -> Result<NativeLvReadPlan, NativeLvReadPlanError> {
-        let planning_bytes = self
-            .metadata
-            .read_plan_memory_bound(self.limits)
-            .map_err(LvmError::Io)?;
-        let _planning_memory = self.reserve_work(planning_bytes).map_err(LvmError::Io)?;
-        self.metadata
-            .plan_volume_read_with_limits(self.volume_index, requested, self.limits)
     }
 
     fn read_physical(&self, pv_index: usize, start: u64, output: &mut [u8]) -> std::io::Result<()> {

@@ -3,7 +3,8 @@ use crate::metadata::{
     LvMeta, PvMeta, SegmentArea, SegmentDependencies, SegmentMeta, SegmentType, VolumeGroup,
 };
 use crate::read_plan::{
-    plan_mapped_volume_read, NativeLvReadPlan, NativeLvReadSpan, NativeLvReadTarget,
+    plan_mapped_volume_read_with_limits, NativeLvReadPlan, NativeLvReadPlanLimits,
+    NativeLvReadSpan, NativeLvReadTarget,
 };
 
 fn physical(span: &NativeLvReadSpan) -> (u64, u64, usize, u64) {
@@ -30,7 +31,13 @@ fn plan(
     offsets: &[(String, u64)],
     requested: NativeLvRange,
 ) -> std::result::Result<NativeLvReadPlan, NativeLvReadPlanError> {
-    plan_mapped_volume_read(vg, lv, offsets, requested)
+    plan_mapped_volume_read_with_limits(
+        vg,
+        lv,
+        offsets,
+        requested,
+        NativeLvReadPlanLimits::STANDARD,
+    )
 }
 
 fn pv_area(name: &str, start_extent: u64) -> SegmentArea {

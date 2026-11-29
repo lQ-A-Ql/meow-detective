@@ -7,12 +7,27 @@ use std::{
 use evidence_core::RawImageReader;
 use fs_lvm::{
     read_plan::{
-        plan_mapped_volume_read, NativeLvRange, NativeLvReadPlan, NativeLvReadPlanError,
-        NativeLvReadPlanLimits, NativeLvReadTarget, NativeZeroReason,
+        plan_mapped_volume_read_with_limits, NativeLvRange, NativeLvReadPlan,
+        NativeLvReadPlanError, NativeLvReadPlanLimits, NativeLvReadTarget, NativeZeroReason,
     },
     LvmError, LvmPool,
 };
 use sha2::{Digest, Sha256};
+
+fn plan_mapped_volume_read(
+    volume_group: &fs_lvm::metadata::VolumeGroup,
+    volume: &fs_lvm::metadata::LvMeta,
+    pv_data_offsets: &[(String, u64)],
+    requested: NativeLvRange,
+) -> Result<NativeLvReadPlan, NativeLvReadPlanError> {
+    plan_mapped_volume_read_with_limits(
+        volume_group,
+        volume,
+        pv_data_offsets,
+        requested,
+        NativeLvReadPlanLimits::STANDARD,
+    )
+}
 
 const THIN_BYTES: u64 = 16 * 1024 * 1024;
 const NATIVE_SHA256: &str = "102d72659401e467c573ae25c7bc268b617345e16f7b9d23e5fb513f707d82a8";

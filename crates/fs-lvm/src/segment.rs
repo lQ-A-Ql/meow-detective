@@ -14,7 +14,6 @@ use crate::read_plan::{
     MappingBudget, NativeLvPathStep, NativeLvRange, NativeLvReadPlanError, NativeLvReadPlanLimits,
 };
 use linear::build_linear;
-pub use range::map_extent_window;
 use range::{intersect_ranges, validate_traced_extent_map};
 use striped::{build_striped, StripeGeometry};
 
@@ -22,7 +21,7 @@ type MappingResult<T> = std::result::Result<T, NativeLvReadPlanError>;
 
 /// A resolved contiguous byte range on one physical volume.
 #[derive(Debug, Clone)]
-pub struct LvExtent {
+pub(crate) struct LvExtent {
     pub logical_start: u64,
     pub physical_offset: u64,
     pub length: u64,

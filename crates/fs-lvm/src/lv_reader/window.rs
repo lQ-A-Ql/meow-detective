@@ -37,10 +37,6 @@ impl ReadWindow {
         Self { plan: None }
     }
 
-    pub(super) fn plan(&self) -> Option<&NativeLvReadPlan> {
-        self.plan.as_ref()
-    }
-
     pub(super) fn ensure(
         &mut self,
         metadata: &LvmPoolPlan,

@@ -9,13 +9,28 @@ use evidence_core::{EvidenceReader, RawImageReader};
 use fs_lvm::{
     metadata::{LvRole, SegmentDependencies},
     read_plan::{
-        plan_mapped_volume_read, plan_mapped_volume_read_with_limits, NativeLvRange,
-        NativeLvReadPlan, NativeLvReadPlanError, NativeLvReadPlanLimits, NativeLvReadTarget,
+        plan_mapped_volume_read_with_limits, NativeLvRange, NativeLvReadPlan,
+        NativeLvReadPlanError, NativeLvReadPlanLimits, NativeLvReadTarget,
     },
     segment::validate_direct_metadata,
     LvMeta, LvmError, LvmPool, PvMeta, SegmentArea, SegmentMeta, SegmentType, VolumeGroup,
 };
 use sha2::{Digest, Sha256};
+
+fn plan_mapped_volume_read(
+    volume_group: &VolumeGroup,
+    volume: &LvMeta,
+    pv_data_offsets: &[(String, u64)],
+    requested: NativeLvRange,
+) -> Result<NativeLvReadPlan, NativeLvReadPlanError> {
+    plan_mapped_volume_read_with_limits(
+        volume_group,
+        volume,
+        pv_data_offsets,
+        requested,
+        NativeLvReadPlanLimits::STANDARD,
+    )
+}
 
 #[test]
 fn native_cross_pv_plan_preserves_both_sources_and_matches_the_kernel_byte_oracle() {
@@ -555,46 +570,6 @@ fn mathematical_mapping_refuses_pv_capacity_overrun_and_cyclic_lv_dependencies()
             fs_lvm::LvmError::MetadataParseError { .. }
         ))
     ));
-}
-
-#[test]
-fn mathematical_shared_window_preserves_boundary_coordinates_and_rejects_overflow() {
-    use fs_lvm::segment::{map_extent_window, LvExtent};
-
-    let extents = [
-        LvExtent {
-            logical_start: 0,
-            physical_offset: 4096,
-            length: 512,
-            pv_index: 0,
-        },
-        LvExtent {
-            logical_start: 512,
-            physical_offset: 8192,
-            length: 512,
-            pv_index: 1,
-        },
-    ];
-    let before = map_extent_window(&extents, 511, 2).unwrap();
-    assert_eq!(
-        (before.logical_start, before.length, before.physical_offset),
-        (511, 1, 4607)
-    );
-    let boundary = map_extent_window(&extents, 512, 2).unwrap();
-    assert_eq!(
-        (boundary.pv_index, boundary.physical_offset, boundary.length),
-        (1, 8192, 2)
-    );
-    assert!(map_extent_window(&extents, 1024, 1).is_err());
-    assert!(map_extent_window(&extents, 0, u64::MAX).is_ok());
-    assert!(map_extent_window(&extents, 1, u64::MAX).is_err());
-    let overflowing = [LvExtent {
-        logical_start: 0,
-        physical_offset: u64::MAX,
-        length: 2,
-        pv_index: 0,
-    }];
-    assert!(map_extent_window(&overflowing, 0, 1).is_err());
 }
 
 #[test]

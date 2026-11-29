@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::LvmError;
 
 pub(crate) use mapping::plan_mapped_volume_read_budget;
-pub use mapping::{plan_mapped_volume_read, plan_mapped_volume_read_with_limits};
+pub use mapping::plan_mapped_volume_read_with_limits;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

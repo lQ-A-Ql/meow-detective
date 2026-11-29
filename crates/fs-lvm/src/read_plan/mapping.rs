@@ -85,23 +85,6 @@ impl LvmPool {
     }
 }
 
-/// Resolve requested bytes without enumerating unrequested stripe chunks.
-/// PV offsets are absolute coordinates in the pool's reader order.
-pub fn plan_mapped_volume_read(
-    volume_group: &VolumeGroup,
-    volume: &LvMeta,
-    pv_data_offsets: &[(String, u64)],
-    requested: NativeLvRange,
-) -> Result<NativeLvReadPlan, NativeLvReadPlanError> {
-    plan_mapped_volume_read_with_limits(
-        volume_group,
-        volume,
-        pv_data_offsets,
-        requested,
-        NativeLvReadPlanLimits::STANDARD,
-    )
-}
-
 pub fn plan_mapped_volume_read_with_limits(
     volume_group: &VolumeGroup,
     volume: &LvMeta,

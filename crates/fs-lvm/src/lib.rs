@@ -19,7 +19,6 @@ pub use label::LvmLabel;
 pub use lv_reader::LvReader;
 pub use metadata::{LvMeta, PvMeta, SegmentArea, SegmentMeta, SegmentType, VolumeGroup};
 pub use pool::{LvInfo, LvmPool, LvmPoolPlan};
-pub use segment::LvExtent;
 pub use thin_reader::ThinLvReader;
 
 pub(crate) use pool::lv_info_from_meta;

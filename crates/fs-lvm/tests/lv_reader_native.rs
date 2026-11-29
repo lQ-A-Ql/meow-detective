@@ -7,7 +7,7 @@ use std::{
 use evidence_core::{EvidenceReader, RawImageReader};
 use fs_lvm::{
     read_plan::{NativeLvRange, NativeLvReadPlanLimits, NativeLvReadTarget},
-    LvReader, LvmError, LvmPool,
+    LvmError, LvmPool,
 };
 use sha2::{Digest, Sha256};
 
@@ -17,11 +17,9 @@ fn native_reader_streams_the_complete_kernel_oracle_in_bounded_windows() {
     let (pool, _) = shared_pool(root.path());
     let index = volume_index(&pool, "logical");
     let mut reader = pool.open_volume(index).unwrap();
-    assert!(reader.planned_window().is_none());
     let mut buffer = vec![0; 64 * 1024];
     let mut digest = Sha256::new();
     let mut count = 0;
-    let mut windows = std::collections::BTreeSet::new();
     loop {
         let read = reader.read(&mut buffer).unwrap();
         if read == 0 {
@@ -29,14 +27,8 @@ fn native_reader_streams_the_complete_kernel_oracle_in_bounded_windows() {
         }
         count += read as u64;
         digest.update(&buffer[..read]);
-        let plan = reader.planned_window().unwrap();
-        assert!(plan.requested.length <= LvReader::MAX_WINDOW_BYTES);
-        assert!(plan.spans.len() <= LvReader::READ_PLAN_LIMITS.max_spans);
-        assert_eq!(plan.lv_uuid, pool.list_volumes()[index].uuid);
-        windows.insert(plan.requested.start);
     }
     assert_eq!(count, 80 * 1024 * 1024);
-    assert_eq!(windows.len(), 80);
     assert_eq!(
         hex::encode(digest.finalize()),
         "e8c4c41f356b5e202206ad532b467954e3fe3b5826de1f19f236c66f60849586"
@@ -53,21 +45,11 @@ fn native_one_span_windows_fill_a_single_read_across_real_pvs() {
     let mut reader = pool
         .open_volume_with_limits(index, one_span_limits())
         .unwrap();
-    let selected = NativeLvRange::new(range.start, 73).unwrap();
-    assert_eq!(
-        reader.plan_read_range(selected).unwrap(),
-        pool.plan_volume_read(index, selected).unwrap()
-    );
-    assert!(reader.planned_window().is_none());
     reader.seek(SeekFrom::Start(range.start)).unwrap();
     let mut actual = vec![0; range.length as usize];
     assert_eq!(reader.read(&mut actual).unwrap(), actual.len());
     assert_eq!(actual, expected);
     assert_eq!(reader.stream_position().unwrap(), range.end().unwrap());
-    let plan = reader.planned_window().unwrap();
-    assert_eq!(plan.spans.len(), 1);
-    assert_eq!(plan.requested.start, 63 * 1024 * 1024);
-    assert_eq!(plan.requested.length, 512);
 }
 
 #[test]
@@ -92,7 +74,6 @@ fn native_cross_pv_member_reads_match_independent_kernel_boundary_files() {
         let mut actual = vec![0; expected.len()];
         assert_eq!(reader.read(&mut actual).unwrap(), expected.len());
         assert_eq!(actual, expected);
-        assert_eq!(reader.planned_window().unwrap().spans.len(), 1);
     }
 }
 
@@ -138,7 +119,6 @@ fn native_eof_empty_reads_and_checked_seeks_preserve_logical_positions() {
     );
     let mut reader = pool.open_volume(index).unwrap();
     assert_eq!(reader.read(&mut []).unwrap(), 0);
-    assert!(reader.planned_window().is_none());
     assert_eq!(reader.seek(SeekFrom::End(-3)).unwrap(), size - 3);
     let mut output = [0x91; 7];
     assert_eq!(reader.read(&mut output).unwrap(), 3);

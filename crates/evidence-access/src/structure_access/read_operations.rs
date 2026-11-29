@@ -6,7 +6,6 @@ use domain::structure::{
 };
 use persistence_source::detail::read_physical_content_binding;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use super::{
     plan_registered_block_mapping, BlockMappingNode, BoundMappingSource, NativeBlockMapping,
@@ -179,13 +178,14 @@ impl Projection<'_> {
             &domain::DataSourceId(source.source.source_id.clone()),
         )?;
         let binding = read_physical_content_binding(&control, &source.source)?;
-        let payload = serde_json::to_vec(&content).map_err(|_| RegisteredMappingError::Changed)?;
+        let manifest_sha256 = crate::source_runtime::content::physical_manifest_sha256(&content)
+            .map_err(|_| RegisteredMappingError::Changed)?;
         if binding.logical_size != source.logical_size
             || source.content_sha256.as_deref() != Some(binding.logical_sha256.as_str())
             || content.logical_size != binding.logical_size
             || content.logical_sha256 != binding.logical_sha256
             || content.source_kind != source.source_kind
-            || binding.manifest_sha256 != hex::encode(Sha256::digest(&payload))
+            || binding.manifest_sha256 != manifest_sha256
         {
             return Err(RegisteredMappingError::Changed);
         }
