@@ -113,10 +113,10 @@ pub(super) fn prepare(
         if !selected.contains(&record.data_source_id)
             || record.deleted
             || record.entry_type != persistence_source::fjall::CatalogEntryType::File
-            || !crate::analysis_service::candidates::preparation::is_systemd_dependency_path(
-                &path,
-                &record.name,
-            )
+            || record
+                .unix_mode
+                .is_some_and(|mode| !matches!(mode & 0o170000, 0 | 0o100000 | 0o120000))
+            || !crate::analysis_service::candidates::preparation::is_systemd_dependency_path(&path)
         {
             continue;
         }

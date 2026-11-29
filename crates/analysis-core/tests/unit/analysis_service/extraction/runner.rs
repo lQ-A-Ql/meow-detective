@@ -2202,3 +2202,22 @@ fn cancelled_image_metadata_run_returns_cancelled() {
 
     assert!(matches!(result, Err(AnalysisServiceError::Cancelled)));
 }
+#[test]
+fn systemd_dependency_paths_include_root_aliases_and_exclude_postfix_sockets() {
+    use crate::analysis_service::candidates::preparation::is_systemd_dependency_path;
+
+    for path in ["/usr", "/usr/lib", "/usr/local", "/lib", "/etc", "/run"] {
+        assert!(is_systemd_dependency_path(path));
+    }
+    for path in [
+        "/var/spool/postfix/private/local",
+        "/var/spool/postfix/public/qmgr",
+        "/var/cache/lib",
+        "/home/etc",
+    ] {
+        assert!(!is_systemd_dependency_path(path));
+    }
+    assert!(is_systemd_dependency_path(
+        "/usr/lib/systemd/system/postfix.service",
+    ));
+}

@@ -51,7 +51,7 @@ impl PreparationCatalog {
     pub(crate) fn observe(&mut self, record: &FileEntryRecord) -> Result<(), AnalysisServiceError> {
         self.scanned_records = self.scanned_records.saturating_add(1);
         let path = normalize_evidence_path(&record.path);
-        if !relevant(&path, &record.name) {
+        if !relevant(&path) {
             return Ok(());
         }
         let bytes = record.path.len()
@@ -123,8 +123,8 @@ impl PreparationCatalog {
     }
 }
 
-fn relevant(path: &str, name: &str) -> bool {
-    is_systemd_dependency_path(path, name)
+fn relevant(path: &str) -> bool {
+    is_systemd_dependency_path(path)
         || path.contains("/microsoft/protect/")
         || path.contains("/crypto/systemkeys/")
         || [
@@ -147,12 +147,12 @@ fn relevant(path: &str, name: &str) -> bool {
         .any(|suffix| path.ends_with(suffix))
 }
 
-pub(crate) fn is_systemd_dependency_path(path: &str, name: &str) -> bool {
+pub(crate) fn is_systemd_dependency_path(path: &str) -> bool {
     path.contains("/systemd/")
         || path.contains("/dracut/modules.d/")
         || matches!(
-            name.to_ascii_lowercase().as_str(),
-            "lib" | "usr" | "local" | "etc" | "run" | "systemd"
+            path.trim_start_matches('/'),
+            "lib" | "usr" | "usr/lib" | "usr/local" | "usr/local/lib" | "etc" | "run"
         )
 }
 

@@ -37,6 +37,7 @@ struct SectionProgress {
     artifact_count: u64,
     timeline_event_count: u64,
     warnings: Vec<String>,
+    retryable_failure_count: u64,
 }
 
 impl SectionProgress {
@@ -48,6 +49,7 @@ impl SectionProgress {
             artifact_count: 0,
             timeline_event_count: 0,
             warnings: Vec::new(),
+            retryable_failure_count: 0,
         }
     }
 
@@ -74,7 +76,11 @@ impl SectionProgress {
         AnalysisExtractionSectionRunDto {
             key: self.key,
             label: self.label,
-            status: extraction_status(self.scanned_count, &self.warnings),
+            status: extraction_status(
+                self.scanned_count,
+                &self.warnings,
+                self.retryable_failure_count,
+            ),
             scanned_count: self.scanned_count,
             artifact_count: self.artifact_count,
             timeline_event_count: self.timeline_event_count,
@@ -194,6 +200,10 @@ impl ExtractionState {
         outcome: PersistedExtractionOutcome,
         failures: Vec<PluginExtractFailure>,
     ) {
+        self.sections
+            .entry(capability.key.to_string())
+            .or_insert_with(|| SectionProgress::new(capability))
+            .retryable_failure_count += failures.len() as u64;
         self.retryable_failure_count = self
             .retryable_failure_count
             .saturating_add(failures.len() as u64);
@@ -258,6 +268,10 @@ impl ExtractionState {
         capability: AnalysisCapability,
         observation: PersistedExtractionOutcome,
     ) {
+        self.sections
+            .entry(capability.key.to_string())
+            .or_insert_with(|| SectionProgress::new(capability))
+            .retryable_failure_count += observation.diagnostic_counts.read_failures;
         self.retryable_failure_count += observation.diagnostic_counts.read_failures;
         self.record_persisted_observation(capability, &observation);
     }
@@ -290,11 +304,12 @@ impl ExtractionState {
         );
         self.diagnostic_counts.read_failures += 1;
         self.retryable_failure_count += 1;
-        self.sections
+        let section = self
+            .sections
             .entry(capability.key.to_string())
-            .or_insert_with(|| SectionProgress::new(capability))
-            .warnings
-            .push(warning.clone());
+            .or_insert_with(|| SectionProgress::new(capability));
+        section.retryable_failure_count += 1;
+        section.warnings.push(warning.clone());
         self.warnings.push(warning);
     }
 
@@ -321,7 +336,11 @@ impl ExtractionState {
         conn: &Connection,
         generated_at: String,
     ) -> Result<AnalysisExtractionRunDto, AnalysisServiceError> {
-        let status = extraction_status(self.scanned_count, &self.warnings);
+        let status = extraction_status(
+            self.scanned_count,
+            &self.warnings,
+            self.retryable_failure_count,
+        );
         Ok(AnalysisExtractionRunDto {
             status,
             scanned_count: self.scanned_count,
@@ -444,12 +463,16 @@ fn scan_has_no_outputs(
     )
 }
 
-fn extraction_status(scanned_count: u64, warnings: &[String]) -> AnalysisParseStatusDto {
-    match (scanned_count, warnings.is_empty()) {
-        (0, true) => AnalysisParseStatusDto::NotFound,
-        (0, false) => AnalysisParseStatusDto::Failed,
-        (_, true) => AnalysisParseStatusDto::Parsed,
-        (_, false) => AnalysisParseStatusDto::Partial,
+fn extraction_status(
+    scanned_count: u64,
+    warnings: &[String],
+    retryable_failure_count: u64,
+) -> AnalysisParseStatusDto {
+    match (scanned_count, warnings.is_empty(), retryable_failure_count) {
+        (0, _, 0) => AnalysisParseStatusDto::NotFound,
+        (0, _, _) => AnalysisParseStatusDto::Failed,
+        (_, true, 0) => AnalysisParseStatusDto::Parsed,
+        _ => AnalysisParseStatusDto::Partial,
     }
 }
 

@@ -10,6 +10,41 @@ fn native_source() -> test_support::NativeSourceFixture {
     test_support::NativeSourceFixture::new("source-linux", "case-analysis")
 }
 
+#[test]
+fn informational_warning_without_candidates_reports_not_found() {
+    let fixture = native_source();
+    let capability =
+        crate::analysis_service::capability::find_capability("LinuxSystemConfig").unwrap();
+    let mut state = ExtractionState::new(&[capability]);
+    state.record_informational_warning(
+        capability,
+        "timezone not determined, timestamps interpreted as UTC".into(),
+    );
+    let dto = state
+        .into_dto(&fixture.connection, "2026-11-29T00:00:00Z".into())
+        .unwrap();
+    assert_eq!(dto.status, AnalysisParseStatusDto::NotFound);
+    assert_eq!(dto.sections[0].status, AnalysisParseStatusDto::NotFound);
+    assert_eq!(dto.warnings.len(), 1);
+    assert_eq!(dto.scanned_count, 0);
+}
+
+#[test]
+fn actual_read_failure_without_candidates_reports_failed() {
+    let fixture = native_source();
+    let capability =
+        crate::analysis_service::capability::find_capability("LinuxSystemConfig").unwrap();
+    let error = std::fs::File::open(fixture.source_dir.join("missing-evidence")).unwrap_err();
+    let mut state = ExtractionState::new(&[capability]);
+    state.record_retryable_failure(capability, error.to_string());
+    assert_eq!(state.retryable_failure_count, 1);
+    let dto = state
+        .into_dto(&fixture.connection, "2026-11-29T00:00:00Z".into())
+        .unwrap();
+    assert_eq!(dto.status, AnalysisParseStatusDto::Failed);
+    assert_eq!(dto.sections[0].status, AnalysisParseStatusDto::Failed);
+}
+
 fn warning_artifact(source_object_id: &FileEntryId) -> Artifact {
     Artifact {
         id: ArtifactId(uuid::Uuid::new_v4().to_string()),

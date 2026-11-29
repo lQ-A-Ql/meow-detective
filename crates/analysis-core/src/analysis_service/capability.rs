@@ -64,7 +64,7 @@ pub fn analysis_extraction_policy_identity() -> &'static str {
 fn policy_identity(capabilities: impl IntoIterator<Item = AnalysisCapability>) -> String {
     use sha2::{Digest, Sha256};
     let mut digest = Sha256::new();
-    digest.update(b"analysis-extraction-policy-v1");
+    digest.update(b"analysis-extraction-policy-v2");
     digest.update(super::ANALYSIS_EXTRACTOR_VERSION.as_bytes());
     for capability in capabilities {
         for value in [
