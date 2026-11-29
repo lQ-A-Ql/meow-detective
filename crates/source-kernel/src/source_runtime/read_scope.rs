@@ -117,6 +117,12 @@ impl SourceReadScope {
     pub fn generation_identity(&self) -> &str {
         &self.0.manifest_identity
     }
+    pub fn fence_connection<'a>(
+        &self,
+        connection: &'a rusqlite::Connection,
+    ) -> super::lease::SourcePublicationFence<'a> {
+        super::lease::SourcePublicationFence::install_read_scope(connection, self.clone())
+    }
 
     pub fn validate(&self) -> io::Result<()> {
         self.validate_epoch()?;

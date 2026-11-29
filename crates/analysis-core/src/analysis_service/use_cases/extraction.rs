@@ -236,6 +236,10 @@ fn run_source_analysis_extraction_execution_with_progress(
         )
     })
     .transpose()?;
+    let _parallel_source_fence = parallel
+        .as_ref()
+        .map(|reads| reads.fence(&source.connection));
+    let _parallel_case_fence = parallel.as_ref().map(|reads| reads.fence(case_conn));
     let mut source_reader = control.source_runtime.bind(SourceReadContext::new(
         &source.connection,
         case_conn,

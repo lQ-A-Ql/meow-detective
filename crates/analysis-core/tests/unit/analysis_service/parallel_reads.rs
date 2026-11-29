@@ -264,3 +264,28 @@ fn production_parallel_extraction_publishes_every_log_line_and_reuses_complete_c
         512
     );
 }
+
+#[test]
+fn parallel_source_revocation_rejects_publication_after_readers_finish() {
+    let fixture = Fixture::new();
+    let reads = fixture.reads(Arc::new(AtomicBool::new(false)));
+    let _fence = reads.fence(&fixture.conn);
+    let transaction = fixture.conn.unchecked_transaction().unwrap();
+    transaction
+        .execute(
+            "UPDATE cases SET notes='pending analysis result' WHERE id=?1",
+            [&fixture.case.0],
+        )
+        .unwrap();
+    source_kernel::source_runtime::invalidate_source(&fixture.case.0, &fixture.source.0);
+    assert!(transaction.commit().is_err());
+    let notes: Option<String> = fixture
+        .conn
+        .query_row(
+            "SELECT notes FROM cases WHERE id=?1",
+            [&fixture.case.0],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(notes.is_none());
+}

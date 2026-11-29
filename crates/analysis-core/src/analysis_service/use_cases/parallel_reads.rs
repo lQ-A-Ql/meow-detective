@@ -44,6 +44,13 @@ pub(super) struct ParallelArtifactReads {
 }
 
 impl ParallelArtifactReads {
+    pub(super) fn fence<'a>(
+        &self,
+        connection: &'a rusqlite::Connection,
+    ) -> source_kernel::source_runtime::lease::SourcePublicationFence<'a> {
+        self.scope.fence_connection(connection)
+    }
+
     pub(super) fn new(
         conn: &rusqlite::Connection,
         root: &Path,
