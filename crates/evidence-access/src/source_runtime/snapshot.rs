@@ -50,10 +50,24 @@ impl SourceSnapshot {
                             .cloned(),
                     );
                 }
+                domain::DataSourceKind::MdRaid => {
+                    let descriptor = crate::mdraid::read_mdraid_descriptor(&source.source_path)
+                        .map_err(io::Error::other)?;
+                    descriptor.source_snapshot.validate()?;
+                    paths.insert(source.source_path.canonicalize()?);
+                    paths.extend(descriptor.source_snapshot.paths().map(PathBuf::from));
+                }
+                domain::DataSourceKind::LvmLogicalVolume => {
+                    let descriptor = crate::lvm::read_lvm_descriptor(&source.source_path)
+                        .map_err(io::Error::other)?;
+                    descriptor.source_snapshot.validate()?;
+                    paths.insert(source.source_path.canonicalize()?);
+                    paths.extend(descriptor.source_snapshot.paths().map(PathBuf::from));
+                }
                 _ => {
                     return Err(io::Error::new(
                         io::ErrorKind::Unsupported,
-                        "image snapshot requires RAW or E01 sources",
+                        "source has no admitted immutable image snapshot",
                     ))
                 }
             }

@@ -21,6 +21,7 @@ impl ContentVerifiedReader {
         source: Box<dyn EvidenceReader>,
         identity: Arc<SourceContent>,
     ) -> io::Result<Self> {
+        source.validate_read_scope()?;
         identity.validate().map_err(io::Error::other)?;
         if source.info().size != identity.logical_size {
             return Err(io::Error::new(
@@ -71,39 +72,62 @@ impl ContentVerifiedReader {
 
 impl Read for ContentVerifiedReader {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        if output.is_empty() || self.position >= self.identity.logical_size {
-            return Ok(0);
+        let result = (|| {
+            self.validate_read_scope()?;
+            if output.is_empty() || self.position >= self.identity.logical_size {
+                return Ok(0);
+            }
+            let chunk = self.position / CONTENT_CHUNK_BYTES as u64;
+            self.load_chunk(chunk)?;
+            let start = (self.position % CONTENT_CHUNK_BYTES as u64) as usize;
+            let count = (self.bytes.len() - start).min(output.len());
+            output[..count].copy_from_slice(&self.bytes[start..start + count]);
+            self.validate_read_scope()?;
+            self.position += count as u64;
+            Ok(count)
+        })();
+        if result.is_err() {
+            output.fill(0);
+            self.cached_chunk = None;
+            self.bytes.fill(0);
         }
-        let chunk = self.position / CONTENT_CHUNK_BYTES as u64;
-        self.load_chunk(chunk)?;
-        let start = (self.position % CONTENT_CHUNK_BYTES as u64) as usize;
-        let count = (self.bytes.len() - start).min(output.len());
-        output[..count].copy_from_slice(&self.bytes[start..start + count]);
-        self.position += count as u64;
-        Ok(count)
+        result
     }
 }
 
 impl Seek for ContentVerifiedReader {
     fn seek(&mut self, target: SeekFrom) -> io::Result<u64> {
+        self.validate_read_scope()?;
         let position = match target {
             SeekFrom::Start(position) => i128::from(position),
             SeekFrom::Current(delta) => i128::from(self.position) + i128::from(delta),
             SeekFrom::End(delta) => i128::from(self.identity.logical_size) + i128::from(delta),
         };
-        self.position = u64::try_from(position).map_err(|_| {
+        let position = u64::try_from(position).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "content seek exceeds range")
         })?;
+        self.validate_read_scope()?;
+        self.position = position;
         Ok(self.position)
     }
 }
 
 impl EvidenceReader for ContentVerifiedReader {
+    fn validate_read_scope(&self) -> io::Result<()> {
+        self.source.validate_read_scope()
+    }
+
     fn reserve_work(
         &self,
         bytes: u64,
     ) -> io::Result<Option<Arc<dyn evidence_core::reader::ReaderResourceHold>>> {
         self.source.reserve_work(bytes)
+    }
+
+    fn configure_fresh_read(&mut self) {
+        self.cached_chunk = None;
+        self.bytes.clear();
+        self.source.configure_fresh_read();
     }
 
     fn info(&self) -> &ReaderInfo {

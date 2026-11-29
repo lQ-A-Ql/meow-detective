@@ -1,5 +1,9 @@
 #[derive(Debug, thiserror::Error)]
 pub enum RegisteredMappingError {
+    #[error("native mapping expansion exceeds its bounded node or depth budget")]
+    Limit,
+    #[error("native mapping expansion contains a source dependency cycle")]
+    Cycle,
     #[error("native range mapping is unsupported for this source")]
     Unsupported,
     #[error("native range mapping has no fixed version")]
@@ -26,6 +30,10 @@ pub enum RegisteredMappingError {
     Ranges(#[from] domain::structure::ByteRangeSetError),
     #[error(transparent)]
     Identity(#[from] domain::structure::CanonicalIdentityError),
+    #[error(transparent)]
+    Operation(#[from] domain::structure::OperationModelError),
+    #[error(transparent)]
+    View(#[from] domain::structure::ViewModelError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

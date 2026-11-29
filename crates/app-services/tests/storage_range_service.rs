@@ -1,0 +1,340 @@
+use std::{fs::File, path::PathBuf, sync::atomic::AtomicBool};
+
+use app_services::{
+    active_case::ActiveCase,
+    case_service, cluster_service, source_db,
+    storage_range_service::{get_storage_range_plan, StorageRangeServiceError},
+};
+use domain::{
+    structure::{AcquisitionId, ByteRange, ReadOperationPlan, SourceRevisionContent},
+    CaseId, DataSource, DataSourceId, DataSourceKind,
+};
+use evidence_access::structure_access::{plan_registered_read_operations, RegisteredMappingError};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
+};
+use transport::{
+    dto::StorageRangePlanRequestDto, CommandError, ErrorCategory, ServiceErrorCategory,
+};
+
+fn request(source: &str, start: &str, length: &str) -> StorageRangePlanRequestDto {
+    StorageRangePlanRequestDto {
+        source_id: source.into(),
+        start: start.into(),
+        length: length.into(),
+    }
+}
+
+fn workspace() -> tempfile::TempDir {
+    let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-workspaces");
+    std::fs::create_dir_all(&scratch).unwrap();
+    tempfile::tempdir_in(scratch).unwrap()
+}
+
+fn pending_case() -> (ActiveCase, tempfile::TempDir) {
+    let workspace = workspace();
+    let case = case_service::create_case(workspace.path(), "Range query", None).unwrap();
+    let connection = case.connection().unwrap();
+    DataSourceRepo::new(&connection)
+        .insert(
+            &case.meta.id,
+            &DataSource {
+                id: DataSourceId("range-source".into()),
+                name: "Range source".into(),
+                kind: DataSourceKind::Raw,
+                source_path: workspace.path().join("source.raw"),
+                imported_at: chrono::Utc::now(),
+                provenance: Default::default(),
+            },
+        )
+        .unwrap();
+    drop(connection);
+    (case, workspace)
+}
+
+#[test]
+fn rejects_invalid_decimal_text_before_database_access() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let cancel = AtomicBool::new(false);
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let case = CaseId("active-case".into());
+    for value in [
+        "",
+        "+1",
+        "-1",
+        " 1",
+        "1 ",
+        "1.0",
+        "1e3",
+        "0x10",
+        "１",
+        "18446744073709551616",
+    ] {
+        for field in ["start", "length"] {
+            let request = if field == "start" {
+                request("source", value, "1")
+            } else {
+                request("source", "0", value)
+            };
+            let error =
+                get_storage_range_plan(&connection, &root, &case, &request, &cancel).unwrap_err();
+            assert!(
+                matches!(error, StorageRangeServiceError::InvalidDecimal { field: name } if name == field)
+            );
+            assert!(matches!(error.category(), ErrorCategory::Validation));
+        }
+    }
+}
+
+#[test]
+fn rejects_empty_and_overflowing_ranges_without_rounding_u64() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let case = CaseId("active-case".into());
+    let cancel = AtomicBool::new(false);
+    let error = get_storage_range_plan(
+        &connection,
+        &root,
+        &case,
+        &request("source", &u64::MAX.to_string(), "1"),
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        StorageRangeServiceError::Range(domain::structure::ByteRangeError::Overflow)
+    ));
+    let error = get_storage_range_plan(
+        &connection,
+        &root,
+        &case,
+        &request("source", &u64::MAX.to_string(), "0"),
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(matches!(error, StorageRangeServiceError::EmptyRange));
+}
+
+#[test]
+fn enforces_active_case_membership_and_ready_publication() {
+    let (case, _workspace) = pending_case();
+    let connection = case.connection().unwrap();
+    let cancel = AtomicBool::new(false);
+    for (active_case, source) in [
+        (CaseId("another-case".into()), "range-source"),
+        (case.meta.id.clone(), "missing-source"),
+    ] {
+        let error = get_storage_range_plan(
+            &connection,
+            &case.case_root,
+            &active_case,
+            &request(source, "0", "1"),
+            &cancel,
+        )
+        .unwrap_err();
+        assert!(matches!(error, StorageRangeServiceError::SourceNotInCase));
+        assert!(matches!(error.category(), ErrorCategory::Security));
+    }
+    let error = get_storage_range_plan(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+        &request("range-source", "0", "1"),
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(matches!(error, StorageRangeServiceError::SourceNotReady));
+}
+
+#[test]
+fn cancellation_precedes_any_source_lookup() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let error = get_storage_range_plan(
+        &connection,
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        &CaseId("active-case".into()),
+        &request("source", "0", "1"),
+        &AtomicBool::new(true),
+    )
+    .unwrap_err();
+    assert!(matches!(error, StorageRangeServiceError::Cancelled));
+    assert!(matches!(error.category(), ErrorCategory::Cancelled));
+}
+
+fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
+    let workspace = workspace();
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/storage-combinations/md-gpt-ext4");
+    let paths = (0..2)
+        .map(|index| {
+            let path = workspace.path().join(format!("member-{index}.raw"));
+            std::io::copy(
+                &mut flate2::read::GzDecoder::new(
+                    File::open(fixtures.join(format!("member-{index}.raw.gz"))).unwrap(),
+                ),
+                &mut File::create(&path).unwrap(),
+            )
+            .unwrap();
+            path
+        })
+        .collect::<Vec<_>>();
+    let kind = DataSourceKind::Raw;
+    let members = paths
+        .iter()
+        .map(|path| evidence_access::mdraid::MdRaidDiscoveryMember {
+            source_path: path,
+            source_kind: &kind,
+        })
+        .collect::<Vec<_>>();
+    let arrays = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
+    assert_eq!(arrays.len(), 1);
+    let array = &arrays[0];
+    let case = case_service::create_case(workspace.path(), "Native range plan", None).unwrap();
+    let connection = case.connection().unwrap();
+    let mut inputs = Vec::new();
+    for (index, content) in array.source_content.iter().enumerate() {
+        let id = DataSourceId(format!("physical-{index}"));
+        DataSourceRepo::new(&connection)
+            .insert(
+                &case.meta.id,
+                &DataSource {
+                    id: id.clone(),
+                    name: id.0.clone(),
+                    kind: content.source_kind.clone(),
+                    source_path: PathBuf::from(&content.source_path),
+                    imported_at: chrono::Utc::now(),
+                    provenance: Default::default(),
+                },
+            )
+            .unwrap();
+        let reference = SourceRevisionRepo::new(&connection)
+            .bind(
+                &case.meta.id.0,
+                &id.0,
+                &SourceRevisionContent::captured(
+                    AcquisitionId(format!("capture-{index}")),
+                    content.logical_size,
+                    None,
+                    content.logical_sha256.clone(),
+                ),
+                true,
+            )
+            .unwrap();
+        let control = source_db::open_source_db(&case.case_root, &id).unwrap();
+        evidence_access::source_runtime::content::persist_registered_content(
+            &control, &reference, content,
+        )
+        .unwrap();
+        inputs.push(reference);
+    }
+    let source = cluster_service::materialize_mdraid_array(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+        array,
+        &inputs,
+    )
+    .unwrap();
+    drop(connection);
+    (case, source.id, workspace)
+}
+
+#[test]
+fn native_published_range_returns_complete_plan_on_a_read_only_connection() {
+    let (case, source, workspace) = native_case();
+    let connection = persistence_sqlite::open_existing_case_read_only(&case.db_path()).unwrap();
+    let (reference, content) = SourceRevisionRepo::new(&connection)
+        .current(&case.meta.id.0, &source.0)
+        .unwrap();
+    let cancel = AtomicBool::new(false);
+    let request = request(&source.0, "7", "4093");
+    let before = connection.total_changes();
+    let response = get_storage_range_plan(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+        &request,
+        &cancel,
+    )
+    .unwrap();
+    let expected = plan_registered_read_operations(
+        &connection,
+        &case.case_root,
+        &reference,
+        ByteRange::new(7, 4093).unwrap(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(response.source_id, source.0);
+    assert_eq!(response.source_revision, reference.revision.to_string());
+    assert_eq!(
+        response.plan_json,
+        serde_json::to_string(&expected).unwrap()
+    );
+    let plan: ReadOperationPlan = serde_json::from_str(&response.plan_json).unwrap();
+    assert_eq!(plan, expected);
+    assert!(!plan.operations.is_empty());
+    let root = plan
+        .operations
+        .iter()
+        .find(|node| node.id == plan.root_operation_id)
+        .unwrap();
+    assert_eq!(root.output_range, ByteRange::new(7, 4093).unwrap());
+    let host_path = serde_json::to_string(&workspace.path().to_string_lossy()).unwrap();
+    assert!(!response.plan_json.contains(host_path.trim_matches('"')));
+    assert_eq!(connection.total_changes(), before);
+    let error = get_storage_range_plan(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+        &StorageRangePlanRequestDto {
+            start: content.logical_size.to_string(),
+            length: "1".into(),
+            ..request
+        },
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(matches!(error, StorageRangeServiceError::Range(_)));
+}
+
+#[test]
+fn typed_errors_preserve_categories_and_hide_internal_paths() {
+    for (mapping, expected) in [
+        (RegisteredMappingError::Unsupported, "unsupported"),
+        (RegisteredMappingError::Limit, "validation"),
+        (RegisteredMappingError::Changed, "parser"),
+        (RegisteredMappingError::Cycle, "parser"),
+        (
+            RegisteredMappingError::Operation(
+                domain::structure::OperationModelError::MissingDependency,
+            ),
+            "parser",
+        ),
+        (
+            RegisteredMappingError::View(domain::structure::ViewModelError::IdentityMismatch),
+            "parser",
+        ),
+        (
+            RegisteredMappingError::Io(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "private-host-path",
+            )),
+            "cancelled",
+        ),
+        (
+            RegisteredMappingError::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "private-host-path",
+            )),
+            "security",
+        ),
+    ] {
+        let error =
+            CommandError::from_typed_service_error(StorageRangeServiceError::Mapping(mapping));
+        assert_eq!(error.category, expected);
+        assert!(!serde_json::to_string(&error)
+            .unwrap()
+            .contains("private-host-path"));
+    }
+}

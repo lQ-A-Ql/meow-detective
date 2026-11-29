@@ -35,3 +35,15 @@ export * from './mount';
 export * from './emulation';
 export * from './ledger';
 export * from './infrastructure';
+
+export interface StorageRangePlanRequest {
+  sourceId: string;
+  start: string;
+  length: string;
+}
+
+export interface StorageRangePlan {
+  sourceId: string;
+  sourceRevision: string;
+  planJson: string;
+}

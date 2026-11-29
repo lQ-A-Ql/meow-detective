@@ -51,6 +51,7 @@ pub mod registry_browser;
 pub mod reports;
 pub mod rule_pack;
 pub mod search;
+pub mod storage_range;
 pub mod storage_recovery;
 pub mod timeline;
 pub mod topology;
@@ -150,6 +151,7 @@ pub use search::{
     SearchCoverageDto, SearchFileHitDto, SearchFileResultPageDto, SearchHighlightDto, SearchHitDto,
     SearchResultPageDto, SearchSnippetDto,
 };
+pub use storage_range::{StorageRangePlanDto, StorageRangePlanRequestDto};
 pub use storage_recovery::{
     RepairStorageOperationRequestDto, StorageRecoveryDispositionDto, StorageRecoveryItemDto,
     StorageRecoveryReportDto,

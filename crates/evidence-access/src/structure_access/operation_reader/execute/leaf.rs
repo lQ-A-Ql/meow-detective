@@ -1,0 +1,146 @@
+use std::{
+    io::{self, Seek, SeekFrom},
+    sync::Arc,
+};
+
+use domain::structure::{BackingVersionRef, ByteRange};
+
+use super::{invalid, Executor, MemberReadFailure};
+
+impl Executor<'_> {
+    pub(super) fn read_leaf(
+        &mut self,
+        backing: &BackingVersionRef,
+        range: ByteRange,
+    ) -> io::Result<Arc<Vec<u8>>> {
+        if !self.readers.contains_key(&backing.instance_id) {
+            let reader = self.open_leaf(backing, range)?;
+            self.readers
+                .insert(backing.instance_id.clone(), (backing.clone(), reader));
+        }
+        self.charge(range.length())?;
+        let (known, reader) = self
+            .readers
+            .get_mut(&backing.instance_id)
+            .expect("native leaf reader was opened");
+        if known != backing {
+            return Err(invalid(
+                "native backing identity conflicts with its open reader",
+            ));
+        }
+        reader.validate_read_scope()?;
+        range
+            .validate(reader.info().size)
+            .map_err(io::Error::other)?;
+        let mut output = vec![0; range.length() as usize];
+        let result = (|| {
+            reader.seek(SeekFrom::Start(range.start()))?;
+            let mut completed = 0;
+            while completed < output.len() {
+                evidence_core::reader::check_read_control(self.cancel, self.deadline)?;
+                let count = reader.read_with_control(
+                    &mut output[completed..],
+                    self.cancel,
+                    self.deadline,
+                )?;
+                if count == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "native member ended early",
+                    ));
+                }
+                completed += count;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            self.used_bytes -= output.len();
+            evidence_core::reader::check_read_control(self.cancel, self.deadline)?;
+            reader.validate_read_scope()?;
+            if matches!(
+                error.kind(),
+                io::ErrorKind::OutOfMemory | io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
+            ) {
+                return Err(error);
+            }
+            if error.raw_os_error().is_some()
+                || matches!(
+                    error.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::BrokenPipe
+                )
+            {
+                return Err(io::Error::new(error.kind(), MemberReadFailure(error)));
+            }
+            return Err(error);
+        }
+        reader.validate_read_scope()?;
+        Ok(Arc::new(output))
+    }
+
+    fn open_leaf(
+        &self,
+        backing: &BackingVersionRef,
+        range: ByteRange,
+    ) -> io::Result<Box<dyn evidence_core::EvidenceReader>> {
+        let logical_size = self.require_manifest(backing)?;
+        let request = crate::structure_access::RegisteredAccessRequest {
+            demand: domain::structure::ReadDemand::new(
+                backing.capture.source.clone(),
+                format!(
+                    "source-revision:{}:{}",
+                    backing.capture.source.source_id, backing.capture.source.revision
+                ),
+                domain::structure::ReadIntent::ContentRead,
+                domain::structure::ByteRangeSet::new(logical_size, [range])
+                    .map_err(io::Error::other)?,
+                domain::structure::ReadPriority::Normal,
+                self.deadline,
+                true,
+                vec![self.plan.target_id.clone()],
+                domain::structure::ReadVerification::ContentDigest,
+            )
+            .map_err(io::Error::other)?,
+            file_id: None,
+        };
+        let mut reader = crate::structure_access::plan_registered_access(
+            self.connection,
+            self.root,
+            request,
+            self.cancel,
+        )
+        .map_err(io::Error::other)?
+        .reader;
+        if self.fresh {
+            reader.configure_fresh_read();
+        }
+        Ok(reader)
+    }
+
+    fn require_manifest(&self, backing: &BackingVersionRef) -> io::Result<u64> {
+        let (content, _manifest_permit) = crate::source_runtime::content::load_registered_content(
+            self.connection,
+            self.root,
+            &backing.capture.source,
+        )
+        .map_err(io::Error::other)?;
+        let control = source_kernel::source_db::open_registered_source_db_read_only(
+            self.connection,
+            self.root,
+            &domain::DataSourceId(backing.capture.source.source_id.clone()),
+        )
+        .map_err(io::Error::other)?;
+        let binding = persistence_source::detail::read_physical_content_binding(
+            &control,
+            &backing.capture.source,
+        )
+        .map_err(io::Error::other)?;
+        if backing.content_manifest_sha256.as_deref() != Some(binding.manifest_sha256.as_str()) {
+            return Err(invalid(
+                "physical manifest differs from the native read plan",
+            ));
+        }
+        Ok(content.logical_size)
+    }
+}

@@ -123,6 +123,7 @@ macro_rules! desktop_command_handler {
             get_v3_governance_snapshot,
             get_case_overview_snapshot,
             get_infrastructure_graph,
+            get_storage_range_plan,
             get_graph_snapshot,
             query_graph,
             list_graph_nodes,

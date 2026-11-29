@@ -1,3 +1,6 @@
+pub mod leaf_admission;
+pub mod leaf_cache;
+pub mod leaf_schedule;
 pub mod lease;
 pub mod leased_reader;
 pub mod namespace_snapshot;

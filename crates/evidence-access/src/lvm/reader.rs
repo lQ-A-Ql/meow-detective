@@ -13,7 +13,11 @@ pub struct LvmVolumeReader {
 
 impl Read for LvmVolumeReader {
     fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
-        self.inner.read(output)
+        let result = self.inner.read(output);
+        if result.is_err() {
+            output.fill(0);
+        }
+        result
     }
 }
 
@@ -24,6 +28,10 @@ impl Seek for LvmVolumeReader {
 }
 
 impl EvidenceReader for LvmVolumeReader {
+    fn validate_read_scope(&self) -> std::io::Result<()> {
+        self.inner.validate_read_scope()
+    }
+
     fn info(&self) -> &ReaderInfo {
         self.inner.info()
     }

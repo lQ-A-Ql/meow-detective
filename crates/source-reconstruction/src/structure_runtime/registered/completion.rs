@@ -84,6 +84,7 @@ impl StructureOperation for CompleteBlockOperation {
             capabilities: vec![],
             target_results: vec![result],
             analysis: None,
+            read_plan: None,
         })
     }
 }

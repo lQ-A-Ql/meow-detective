@@ -2,7 +2,8 @@ use std::{io, sync::Arc};
 
 use domain::structure::{SourceRevisionRef, StructureAttemptRef, VerificationReceipt};
 use source_kernel::source_runtime::{
-    snapshot_analysis::SnapshotAnalysisProof, verification::ValidatedReceipt,
+    lease::SourceInvalidated, snapshot_analysis::SnapshotAnalysisProof,
+    verification::ValidatedReceipt,
 };
 
 pub enum ActivityProof {
@@ -11,9 +12,25 @@ pub enum ActivityProof {
 }
 
 impl ActivityProof {
+    pub fn fence_connection<'a>(
+        &self,
+        connection: &'a rusqlite::Connection,
+    ) -> source_kernel::source_runtime::lease::SourcePublicationFence<'a> {
+        match self {
+            Self::Range(proof) => proof.fence_connection(connection),
+            Self::Snapshot(proof) => proof.fence_connection(connection),
+        }
+    }
+
     pub fn validate(&self) -> io::Result<()> {
         match self {
-            Self::Range(proof) => proof.validate(),
+            Self::Range(proof) => proof.validate().map_err(|error| {
+                if error.kind() == io::ErrorKind::Other && proof.validate_epoch().is_err() {
+                    io::Error::other(SourceInvalidated)
+                } else {
+                    error
+                }
+            }),
             Self::Snapshot(proof) => proof.validate(),
         }
     }

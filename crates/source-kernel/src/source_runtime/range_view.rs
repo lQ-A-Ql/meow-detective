@@ -63,6 +63,9 @@ impl<'cancel> VerifiedView<'cancel> {
         check_active(self.cancel, self.deadline_unix_ms)?;
         self.reader.validate_read_scope()
     }
+    pub fn configure_fresh_read(&mut self) {
+        self.reader.configure_fresh_read();
+    }
     fn current_range(&self) -> Option<domain::structure::ByteRange> {
         self.ranges.ranges().get(self.range_index).copied()
     }
@@ -125,7 +128,11 @@ impl Read for VerifiedView<'_> {
             let requested = output
                 .len()
                 .min(usize::try_from(remaining).unwrap_or(usize::MAX));
-            let count = self.reader.read(&mut output[..requested])?;
+            let count = self.reader.read_with_control(
+                &mut output[..requested],
+                self.cancel,
+                self.deadline_unix_ms,
+            )?;
             if count == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,

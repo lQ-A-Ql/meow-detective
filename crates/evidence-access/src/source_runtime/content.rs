@@ -13,7 +13,9 @@ mod telemetry;
 pub use factory::VerifiedFactory;
 pub(crate) use reader::ContentVerifiedReader;
 pub use registered::persist_registered_content;
-pub(crate) use registered::{load_registered_content, physical_backing_paths};
+pub(crate) use registered::{
+    load_registered_content, physical_backing_paths, physical_manifest_sha256,
+};
 
 pub const CONTENT_CHUNK_BYTES: usize = 1024 * 1024;
 

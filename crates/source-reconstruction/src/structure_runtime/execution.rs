@@ -28,6 +28,7 @@ pub struct ActivityOutput {
     pub capabilities: Vec<CapabilityEntry>,
     pub target_results: Vec<TargetResult>,
     pub analysis: Option<super::LayerAnalysisResult>,
+    pub read_plan: Option<domain::structure::ReadOperationPlan>,
 }
 
 pub(super) fn execute_in_worker(
@@ -108,6 +109,9 @@ impl ActivityOutput {
             .target
             .identity()
             .map_err(|_| RuntimeError::InvalidOutput)?;
+        if let Some(plan) = &self.read_plan {
+            super::read_plan_proof::validate(plan, activity, &self.proof)?;
+        }
         for entry in &self.capabilities {
             entry.validate()?;
             if entry.scope_id != activity.scope_id

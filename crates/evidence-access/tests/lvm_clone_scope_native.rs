@@ -123,7 +123,7 @@ fn independently_complete_cloned_vgs_bind_only_their_own_physical_snapshots() {
         .unwrap();
     for volume in volumes {
         let belongs_to_first =
-            PathBuf::from(&volume.sources[0].source_path) == first.canonicalize().unwrap();
+            std::path::Path::new(&volume.sources[0].source_path) == first.canonicalize().unwrap();
         assert_eq!(volume.source_snapshot.validate().is_err(), belongs_to_first);
     }
 }

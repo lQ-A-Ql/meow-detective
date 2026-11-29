@@ -21,17 +21,23 @@ pub fn persist_registered_content(
     let snapshot =
         crate::source_runtime::snapshot::SourceSnapshot::capture_images(&sources).map_err(error)?;
     let payload = serde_json::to_vec(content).map_err(error)?;
+    let manifest_sha256 = physical_manifest_sha256(content).map_err(error)?;
     persistence_source::detail::write_physical_content(
         conn,
         &PhysicalContentBinding {
             source: source.clone(),
             logical_size: content.logical_size,
             logical_sha256: content.logical_sha256.clone(),
-            manifest_sha256: hex::encode(Sha256::digest(&payload)),
+            manifest_sha256,
             backing_paths: snapshot.paths().map(Path::to_path_buf).collect(),
         },
         &payload,
     )
+}
+
+pub(crate) fn physical_manifest_sha256(content: &SourceContent) -> std::io::Result<String> {
+    let payload = serde_json::to_vec(content).map_err(std::io::Error::other)?;
+    Ok(hex::encode(Sha256::digest(&payload)))
 }
 
 pub(crate) fn load_registered_content(

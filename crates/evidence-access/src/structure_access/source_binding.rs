@@ -1,7 +1,10 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use domain::{
-    structure::{SourceRevisionRef, StorageObjectVersion},
+    structure::{
+        canonical_identity, BackingVersionRef, SourceCaptureRef, SourceRevisionRef,
+        StorageObjectVersion,
+    },
     DataSourceId, DataSourceKind,
 };
 use persistence_sqlite::repositories::{
@@ -12,9 +15,31 @@ use persistence_sqlite::repositories::{
 #[serde(rename_all = "camelCase")]
 pub struct BoundMappingSource {
     pub source: SourceRevisionRef,
+    pub source_kind: DataSourceKind,
     pub logical_size: u64,
     pub acquisition_id: String,
     pub content_sha256: Option<String>,
+}
+
+pub(super) fn backing_version(
+    source: &BoundMappingSource,
+    manifest_sha256: &str,
+) -> Result<BackingVersionRef, super::RegisteredMappingError> {
+    Ok(BackingVersionRef::new(
+        SourceCaptureRef::new(
+            source.source.clone(),
+            domain::structure::AcquisitionId(source.acquisition_id.clone()),
+        )?,
+        canonical_identity(
+            "source-content-instance-v1",
+            &(&source.source, manifest_sha256),
+        )?,
+        Some(manifest_sha256.into()),
+        canonical_identity(
+            "source-content-change-v1",
+            &(&source.source, manifest_sha256),
+        )?,
+    )?)
 }
 
 pub(crate) fn bind_version_sources(
@@ -52,6 +77,7 @@ pub(crate) fn bind_version_sources(
                 path,
                 BoundMappingSource {
                     source: parent.clone(),
+                    source_kind: kind.clone(),
                     logical_size: content.logical_size,
                     acquisition_id: content.acquisition_id.0,
                     content_sha256: content.logical_sha256,

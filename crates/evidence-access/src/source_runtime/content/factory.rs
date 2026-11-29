@@ -128,6 +128,33 @@ impl io::Seek for HeldReader {
     }
 }
 impl EvidenceReader for HeldReader {
+    fn validate_read_scope(&self) -> io::Result<()> {
+        self.reader.validate_read_scope()
+    }
+
+    fn read_with_control(
+        &mut self,
+        bytes: &mut [u8],
+        cancel: &AtomicBool,
+        deadline_unix_ms: Option<u64>,
+    ) -> io::Result<usize> {
+        let result = self
+            .reader
+            .read_with_control(bytes, cancel, deadline_unix_ms);
+        if result.as_ref().is_err_and(|error| {
+            !matches!(
+                error.kind(),
+                io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
+            )
+        }) {
+            self.failed_reads.store(true, Ordering::Release);
+        }
+        result
+    }
+    fn configure_fresh_read(&mut self) {
+        self.reader.configure_fresh_read();
+    }
+
     fn info(&self) -> &evidence_core::ReaderInfo {
         self.reader.info()
     }

@@ -43,6 +43,22 @@ impl Seek for ScopedEvidenceReader {
 }
 
 impl EvidenceReader for ScopedEvidenceReader {
+    fn read_with_control(
+        &mut self,
+        bytes: &mut [u8],
+        cancel: &std::sync::atomic::AtomicBool,
+        deadline_unix_ms: Option<u64>,
+    ) -> io::Result<usize> {
+        self.scope.validate()?;
+        let length = self
+            .inner
+            .read_with_control(bytes, cancel, deadline_unix_ms)?;
+        if let Err(error) = self.scope.validate() {
+            bytes[..length].fill(0);
+            return Err(error);
+        }
+        Ok(length)
+    }
     fn validate_read_scope(&self) -> io::Result<()> {
         self.scope.validate()?;
         self.inner.validate_read_scope()
@@ -55,6 +71,9 @@ impl EvidenceReader for ScopedEvidenceReader {
     }
     fn configure_content_scan(&mut self) {
         self.inner.configure_content_scan();
+    }
+    fn configure_fresh_read(&mut self) {
+        self.inner.configure_fresh_read();
     }
     fn reserve_work(&self, bytes: u64) -> io::Result<Option<Arc<dyn ReaderResourceHold>>> {
         self.scope.validate()?;

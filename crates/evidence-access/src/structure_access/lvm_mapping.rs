@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, path::PathBuf, sync::atomic::AtomicBool};
 
-use domain::structure::{canonical_identity, ByteRange, SourceRevisionRef};
+use domain::structure::{ByteRange, SourceRevisionRef};
 use fs_lvm::read_plan::{NativeLvPathStep, NativeLvReadTarget};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -43,6 +43,8 @@ pub struct RegisteredLvmMapping {
     pub requested: ByteRange,
     pub mapping_sha256: String,
     pub spans: Vec<LvmMappedSpan>,
+    pub thin_witness: Option<fs_lvm::read_plan::NativeThinReadWitness>,
+    pub metadata_spans: Vec<LvmMappedSpan>,
 }
 
 pub fn plan_registered_lvm_mapping(
@@ -75,39 +77,43 @@ pub fn plan_registered_lvm_mapping(
         &version,
         &inputs.into_iter().collect::<Vec<_>>(),
     )?;
-    let spans = bind_lvm_spans(native, &bound)?;
+    let thin_witness = native.native.thin_witness.clone();
+    let metadata_spans = match &thin_witness {
+        Some(witness) => bind_lvm_spans(&witness.metadata_spans, &native.sources, &bound)?,
+        None => Vec::new(),
+    };
+    let spans = bind_lvm_spans(&native.native.spans, &native.sources, &bound)?;
     source_kernel::source_runtime::range_view::check_active(cancel, None)?;
     SourceRevisionRepo::new(connection).require_current(source)?;
     Ok(RegisteredLvmMapping {
-        view_id: canonical_identity(
-            "registered-lvm-view-v1",
-            &(source, &version.id, "native-lv-range/1"),
-        )?,
+        view_id: super::registered_block_view_id(connection, source)?,
         source: source.clone(),
         requested,
         mapping_sha256: version.mapping_sha256,
         spans,
+        thin_witness,
+        metadata_spans,
     })
 }
 
 pub(super) fn bind_lvm_spans(
-    native: crate::lvm::LvmRangePlan,
+    native_spans: &[fs_lvm::read_plan::NativeLvReadSpan],
+    sources: &[crate::lvm::LvmRangeSource],
     bound: &BTreeMap<PathBuf, super::source_binding::BoundMappingSource>,
 ) -> Result<Vec<LvmMappedSpan>, RegisteredMappingError> {
-    let mut spans = Vec::with_capacity(native.native.spans.len());
-    for span in native.native.spans {
-        let target = match span.target {
+    let mut spans = Vec::with_capacity(native_spans.len());
+    for span in native_spans {
+        let target = match &span.target {
             NativeLvReadTarget::PhysicalVolume {
                 pv_uuid,
                 source_range,
                 ..
             } => {
-                let matches = native
-                    .sources
+                let matches = sources
                     .iter()
                     .filter(|input| {
                         crate::datasource_service::normalize_lvm_uuid_for_match(&input.pv_uuid)
-                            == crate::datasource_service::normalize_lvm_uuid_for_match(&pv_uuid)
+                            == crate::datasource_service::normalize_lvm_uuid_for_match(pv_uuid)
                     })
                     .collect::<Vec<_>>();
                 let [input] = matches.as_slice() else {
@@ -120,15 +126,15 @@ pub(super) fn bind_lvm_spans(
                 range.validate(binding.logical_size)?;
                 LvmMappedTarget::PhysicalVolume {
                     source: binding.clone(),
-                    pv_uuid: Some(pv_uuid),
+                    pv_uuid: Some(pv_uuid.clone()),
                     source_range: range,
                 }
             }
-            NativeLvReadTarget::Zero { reason } => LvmMappedTarget::NativeZero { reason },
+            NativeLvReadTarget::Zero { reason } => LvmMappedTarget::NativeZero { reason: *reason },
         };
         spans.push(LvmMappedSpan {
             logical_range: ByteRange::new(span.logical_range.start, span.logical_range.length)?,
-            lv_path: span.lv_path,
+            lv_path: span.lv_path.clone(),
             target,
         });
     }

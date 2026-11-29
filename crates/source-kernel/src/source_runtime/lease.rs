@@ -216,6 +216,10 @@ enum PublicationHook {
         rollback: fn(&SourcePublicationLease) -> bool,
     },
     ReadScope(super::read_scope::SourceReadScope),
+    VerifiedScope {
+        scope: super::read_scope::SourceReadScope,
+        failed: Arc<std::sync::atomic::AtomicBool>,
+    },
 }
 
 /// SQLite keeps one commit hook per connection. rusqlite 0.41 requires
@@ -234,6 +238,9 @@ unsafe extern "C" fn commit_hook_callback(data: *mut std::ffi::c_void) -> std::f
     let rollback = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match hook {
         PublicationHook::Publication { lease, rollback } => rollback(lease),
         PublicationHook::ReadScope(scope) => scope.validate_epoch().is_err(),
+        PublicationHook::VerifiedScope { scope, failed } => {
+            failed.load(Ordering::Acquire) || scope.validate_epoch().is_err()
+        }
     }))
     .unwrap_or(true);
     rollback as std::ffi::c_int
@@ -258,6 +265,14 @@ impl<'a> SourcePublicationFence<'a> {
         scope: super::read_scope::SourceReadScope,
     ) -> Self {
         Self::install_hook(connection, PublicationHook::ReadScope(scope))
+    }
+
+    pub(crate) fn install_verified_scope(
+        connection: &'a rusqlite::Connection,
+        scope: super::read_scope::SourceReadScope,
+        failed: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        Self::install_hook(connection, PublicationHook::VerifiedScope { scope, failed })
     }
 
     fn install_hook(connection: &'a rusqlite::Connection, validation: PublicationHook) -> Self {

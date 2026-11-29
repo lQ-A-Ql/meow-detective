@@ -61,12 +61,16 @@ pub(crate) fn scan(
         return Err(ContentError::Changed);
     }
     let chunks = size.div_ceil(CONTENT_CHUNK_BYTES as u64);
-    let workers = requested.min(usize::try_from(chunks).unwrap_or(usize::MAX));
+    let mut workers = requested.min(usize::try_from(chunks).unwrap_or(usize::MAX));
     let capabilities = factory.capabilities();
-    if workers > 1
-        && (!capabilities.independent_cursor || workers > capabilities.max_concurrent_readers)
-    {
-        return Err(ContentError::ParallelReaderUnsupported);
+    if workers > 1 {
+        if !capabilities.independent_cursor || !capabilities.stable_snapshot {
+            return Err(ContentError::ParallelReaderUnsupported);
+        }
+        workers = workers.min(capabilities.max_concurrent_readers);
+        if workers == 0 {
+            return Err(ContentError::ParallelReaderUnsupported);
+        }
     }
     let bytes = (workers as u64)
         .checked_mul(3 * CONTENT_CHUNK_BYTES as u64)
@@ -78,10 +82,10 @@ pub(crate) fn scan(
             })
         })
         .ok_or(ContentError::InvalidIdentity)?;
-    let _memory = reserve(factory, bytes)?;
+    let _memory = reserve(factory, bytes, cancel)?;
     let admission_started = std::time::Instant::now();
     let readers = (0..workers)
-        .map(|_| factory.open_reader())
+        .map(|_| factory.open_reader_with_cancel(cancel))
         .collect::<Result<Vec<_>, _>>()?;
     let telemetry = ScanTelemetry {
         admission_nanos: admission_started.elapsed().as_nanos() as u64,
@@ -181,6 +185,7 @@ fn execute(
 fn reserve(
     factory: &SharedReaderFactory,
     bytes: u64,
+    cancel: &AtomicBool,
 ) -> Result<Arc<dyn evidence_core::reader::ReaderResourceHold>, ContentError> {
     if let Some(scope) = factory.reader_scope() {
         return Ok(scope.acquire_work(bytes, 0)?);
@@ -192,7 +197,7 @@ fn reserve(
                     bytes,
                     ..Default::default()
                 },
-                None,
+                Some(cancel),
             )
             .map_err(source_kernel::resource_budget::ResourceError::into_io)?,
     ))

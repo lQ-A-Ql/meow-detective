@@ -146,6 +146,7 @@ export const COMMANDS = {
   },
   infrastructure: {
     GET_GRAPH: 'get_infrastructure_graph',
+    GET_STORAGE_RANGE_PLAN: 'get_storage_range_plan',
   },
   analysis: {
     GET_SYSTEM_INFO: 'get_system_info',

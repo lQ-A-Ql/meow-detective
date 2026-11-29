@@ -38,7 +38,7 @@ pub fn plan_registered_access(
     )?;
     let scope = acquire_registered_scope(conn, root, &request.demand.source_revision)?;
     validate_target(conn, &request)?;
-    let reader = scope.wrap(open_reader(conn, root, &request, cancel)?)?;
+    let reader = scope.wrap(open_reader(conn, root, &request, cancel, &scope)?)?;
     Ok(TargetAccessPlan {
         demand: request.demand,
         reader,
@@ -62,6 +62,7 @@ pub fn verify_registered_access(
         request.demand.deadline_unix_ms,
     )?;
     let scope = acquire_registered_scope(conn, root, &request.demand.source_revision)?;
+    let open_scope = scope.clone();
     verify_registered_access_in_scope(
         conn,
         root,
@@ -72,7 +73,7 @@ pub fn verify_registered_access(
         expected_sha256,
         fresh,
         cancel,
-        || open_reader(conn, root, &request, cancel),
+        || open_reader(conn, root, &request, cancel, &open_scope),
     )
 }
 
@@ -180,6 +181,7 @@ fn open_reader(
     root: &Path,
     request: &RegisteredAccessRequest,
     cancel: &AtomicBool,
+    scope: &SourceReadScope,
 ) -> Result<Box<dyn EvidenceReader>, TargetAccessError> {
     let reference = &request.demand.source_revision;
     let source_id = DataSourceId(reference.source_id.clone());
@@ -232,6 +234,15 @@ fn open_reader(
     if request.file_id.is_some() {
         return Err(TargetAccessError::UnsupportedTarget);
     }
+    if matches!(
+        kind,
+        DataSourceKind::MdRaid | DataSourceKind::LvmLogicalVolume
+    ) {
+        return Ok(Box::new(
+            super::operation_reader::OperationReader::open(conn, root, reference)
+                .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?,
+        ));
+    }
     if kind == DataSourceKind::CephRbd {
         return ceph_reconstruction::ceph_reconstruction::open_derived_rbd_reader(
             conn, root, &case_id, &source_id,
@@ -240,39 +251,60 @@ fn open_reader(
     }
     let path = std::path::PathBuf::from(repo.source_path(&source_id)?);
     match kind {
-        DataSourceKind::MdRaid => crate::mdraid::persisted_inputs::validate(&source_id, &path)?,
-        DataSourceKind::LvmLogicalVolume => {
-            crate::lvm::persisted_inputs::validate(&source_id, &path)
-                .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?
-        }
         DataSourceKind::Raw | DataSourceKind::E01 | DataSourceKind::LocalDisk => {}
         _ => return Err(TargetAccessError::UnsupportedTarget),
     }
     let factory =
         crate::source_runtime::factory::open_factory_for_case(&path, &kind, cancel, &case_id.0)?;
-    if matches!(
-        kind,
-        DataSourceKind::MdRaid | DataSourceKind::LvmLogicalVolume
-    ) {
-        let version = StorageObjectRepo::new(conn)
-            .version_for_source(&case_id.0, &source_id.0)?
-            .ok_or(TargetAccessError::UnsupportedTarget)?;
-        if factory.metadata_identity() != Some(version.mapping_sha256.as_str()) {
-            return Err(TargetAccessError::UnsupportedTarget);
-        }
-    }
     if matches!(kind, DataSourceKind::Raw | DataSourceKind::E01) {
-        let (content, permit) =
-            crate::source_runtime::content::load_registered_content(conn, root, reference)?;
-        return Ok(crate::source_runtime::content::VerifiedFactory::wrap(
+        return open_content_reader(
+            conn,
+            root,
+            reference,
+            kind,
             factory,
-            Arc::new(content),
-            Arc::new(permit),
-            Arc::new(AtomicBool::new(false)),
-        )
-        .open_reader_with_cancel(cancel)?);
+            scope,
+            &request.demand,
+            cancel,
+        );
     }
     Ok(factory.open_reader_with_cancel(cancel)?)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_content_reader(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    reference: &domain::structure::SourceRevisionRef,
+    kind: DataSourceKind,
+    factory: evidence_core::SharedReaderFactory,
+    scope: &SourceReadScope,
+    demand: &ReadDemand,
+    cancel: &AtomicBool,
+) -> Result<Box<dyn EvidenceReader>, TargetAccessError> {
+    let (content, permit) =
+        crate::source_runtime::content::load_registered_content(conn, root, reference)?;
+    let (_, revision) =
+        SourceRevisionRepo::new(conn).current(&reference.case_id, &reference.source_id)?;
+    let content = Arc::new(content);
+    let binding = super::BoundMappingSource {
+        source: reference.clone(),
+        source_kind: kind,
+        logical_size: content.logical_size,
+        acquisition_id: revision.acquisition_id.0,
+        content_sha256: Some(content.logical_sha256.clone()),
+    };
+    let manifest_sha256 = crate::source_runtime::content::physical_manifest_sha256(&content)?;
+    let backing = super::source_binding::backing_version(&binding, &manifest_sha256)
+        .map_err(std::io::Error::other)?;
+    Ok(Box::new(super::leaf_content::LeafContentReader::new(
+        factory.open_reader_with_cancel(cancel)?,
+        content,
+        scope.clone(),
+        backing,
+        demand.clone(),
+        permit,
+    )?))
 }
 
 pub fn acquire_registered_scope(

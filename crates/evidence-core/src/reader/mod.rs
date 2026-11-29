@@ -25,6 +25,20 @@ pub struct ReaderInfo {
 
 pub trait EvidenceReader: Read + Seek + Send {
     fn info(&self) -> &ReaderInfo;
+    fn read_with_control(
+        &mut self,
+        output: &mut [u8],
+        cancel: &std::sync::atomic::AtomicBool,
+        deadline_unix_ms: Option<u64>,
+    ) -> std::io::Result<usize> {
+        check_read_control(cancel, deadline_unix_ms)?;
+        let length = self.read(output)?;
+        if let Err(error) = check_read_control(cancel, deadline_unix_ms) {
+            output[..length].fill(0);
+            return Err(error);
+        }
+        Ok(length)
+    }
     fn validate_read_scope(&self) -> std::io::Result<()> {
         Ok(())
     }
@@ -35,6 +49,9 @@ pub trait EvidenceReader: Read + Seek + Send {
 
     /// Sequential scan callers own buffering and do not consume speculative bytes.
     fn configure_content_scan(&mut self) {}
+
+    /// Forces subsequent reads to consume the current backing instead of a cache.
+    fn configure_fresh_read(&mut self) {}
 
     /// Preferred physical read size for callers that maintain an aligned
     /// metadata cache. Zero means that the reader has no explicit preference.
@@ -47,4 +64,27 @@ pub trait EvidenceReader: Read + Seek + Send {
     ) -> std::io::Result<Option<std::sync::Arc<dyn ReaderResourceHold>>> {
         Ok(None)
     }
+}
+
+pub fn check_read_control(
+    cancel: &std::sync::atomic::AtomicBool,
+    deadline_unix_ms: Option<u64>,
+) -> std::io::Result<()> {
+    if cancel.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Interrupted,
+            "evidence read cancelled",
+        ));
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(std::io::Error::other)?
+        .as_millis();
+    if deadline_unix_ms.is_some_and(|deadline| now >= u128::from(deadline)) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "evidence read deadline expired",
+        ));
+    }
+    Ok(())
 }

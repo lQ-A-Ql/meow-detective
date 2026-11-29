@@ -11,33 +11,61 @@ pub(super) fn validate_registered(
     plan: &LvmVolumePlan,
     inputs: &[domain::structure::SourceRevisionRef],
 ) -> Result<(), LvmPlanError> {
-    if inputs.len() != plan.sources.len() {
+    let mut expected = std::collections::BTreeMap::new();
+    for source in &plan.sources {
+        let key = (
+            std::path::Path::new(&source.source_path).canonicalize()?,
+            source.source_kind.to_string(),
+        );
+        if let Some(previous) = expected.insert(key, source) {
+            if previous.content != source.content {
+                return Err(LvmPlanError::InvalidContentIdentity);
+            }
+        }
+    }
+    if inputs.len() != expected.len() {
         return Err(LvmPlanError::InvalidContentIdentity);
     }
     let revisions = SourceRevisionRepo::new(conn);
     let sources = DataSourceRepo::new(conn);
     let mut seen = std::collections::HashSet::new();
-    for (source, input) in plan.sources.iter().zip(inputs) {
+    for input in inputs {
         if input.case_id != case_id.0 || !seen.insert(input.source_id.as_str()) {
             return Err(LvmPlanError::InvalidContentIdentity);
         }
         let source_id = domain::DataSourceId(input.source_id.clone());
-        if sources.source_kind(&source_id)? != source.source_kind {
-            return Err(LvmPlanError::InvalidContentIdentity);
-        }
+        let kind = sources.source_kind(&source_id)?;
         let source_path = sources.source_path(&source_id)?;
-        if std::path::Path::new(&source_path).canonicalize()?
-            != std::path::Path::new(&source.source_path).canonicalize()?
-        {
-            return Err(LvmPlanError::InvalidContentIdentity);
-        }
+        let key = (
+            std::path::Path::new(&source_path).canonicalize()?,
+            kind.to_string(),
+        );
+        let source = expected
+            .remove(&key)
+            .ok_or(LvmPlanError::InvalidContentIdentity)?;
         revisions.require_current(input)?;
         let (current, known) = revisions.current(&case_id.0, &input.source_id)?;
         if current != *input
             || known.logical_size != source.content.logical_size
-            || known.logical_sha256.as_deref() != Some(source.content.logical_sha256.as_str())
+            || known
+                .logical_sha256
+                .as_deref()
+                .is_some_and(|digest| digest != source.content.logical_sha256)
         {
             return Err(LvmPlanError::InvalidContentIdentity);
+        }
+        if known.logical_sha256.is_none() {
+            let version =
+                persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(conn)
+                    .version_for_source(&case_id.0, &input.source_id)?
+                    .ok_or(LvmPlanError::InvalidContentIdentity)?;
+            if !matches!(
+                kind,
+                domain::DataSourceKind::MdRaid | domain::DataSourceKind::LvmLogicalVolume
+            ) || known.metadata_identity.as_deref() != Some(version.id.0.as_str())
+            {
+                return Err(LvmPlanError::InvalidContentIdentity);
+            }
         }
     }
     Ok(())
@@ -58,6 +86,7 @@ pub(super) fn from_collection(
         .map(|member| Ok((member, member.source_path.canonicalize()?)))
         .collect::<Result<Vec<_>, LvmPlanError>>()?;
     let mut inputs = Vec::with_capacity(plan.sources.len());
+    let mut selected = std::collections::HashSet::new();
     for source in &plan.sources {
         let canonical = std::path::Path::new(&source.source_path).canonicalize()?;
         let mut matched = coordinates.iter().filter(|(member, path)| {
@@ -79,7 +108,9 @@ pub(super) fn from_collection(
         let source_id = members
             .find_member_source_id(&case_id.0, &import.import_set_id, member.member_index)?
             .ok_or(LvmPlanError::InvalidContentIdentity)?;
-        inputs.push(revisions.current(&case_id.0, &source_id)?.0);
+        if selected.insert(source_id.clone()) {
+            inputs.push(revisions.current(&case_id.0, &source_id)?.0);
+        }
     }
     Ok(inputs)
 }

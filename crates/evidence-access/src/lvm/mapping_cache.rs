@@ -32,7 +32,11 @@ struct Mapping {
     snapshot: SourceSnapshot,
     inputs: Vec<(u64, String, SourceContent)>,
     bytes: u64,
-    _permit: source_kernel::resource_budget::ResourcePermit,
+    reader_bytes: u64,
+    _permit: (
+        source_kernel::resource_budget::ResourcePermit,
+        source_kernel::resource_budget::ResourcePermit,
+    ),
 }
 
 pub struct SharedLvmPool {
@@ -48,18 +52,24 @@ impl Deref for SharedLvmPool {
 }
 impl SharedLvmPool {
     pub(crate) fn from_pool(pool: fs_lvm::LvmPool) -> io::Result<Arc<Self>> {
-        let bytes = 1024 * 1024;
+        let reader_bytes = 1024_u64 * 1024;
+        let metadata = pool.metadata_plan();
+        let metadata_bytes = metadata.metadata_memory_bound()?;
+        let bytes = reader_bytes
+            .checked_add(metadata_bytes)
+            .ok_or_else(memory_overflow)?;
         let mapping = Arc::new(Mapping {
-            metadata: pool.metadata_plan(),
+            metadata,
             snapshot: SourceSnapshot::default(),
             inputs: Vec::new(),
             bytes,
-            _permit: reserve(bytes, None)?,
+            reader_bytes,
+            _permit: (reserve(reader_bytes, None)?, reserve(metadata_bytes, None)?),
         });
         Ok(Arc::new(Self {
             pool,
             mapping,
-            _permit: reserve(bytes, None)?,
+            _permit: reserve(reader_bytes, None)?,
         }))
     }
     pub fn open_volume(self: &Arc<Self>, index: usize) -> io::Result<Box<dyn EvidenceReader>> {
@@ -106,31 +116,49 @@ pub(crate) fn open(
     let payload =
         serde_json::to_vec(&(&inputs, &snapshot, "lvm-mapping-v1")).map_err(io::Error::other)?;
     let key = hex::encode(Sha256::digest(&payload));
-    let bytes = payload.len() as u64 * 2 + inputs.len() as u64 * 1024 * 1024 + 1024 * 1024;
+    let reader_bytes = u64::try_from(payload.len())
+        .ok()
+        .and_then(|bytes| bytes.checked_mul(2))
+        .and_then(|bytes| {
+            u64::try_from(inputs.len())
+                .ok()
+                .and_then(|count| count.checked_mul(1024 * 1024))
+                .and_then(|inputs| bytes.checked_add(inputs))
+        })
+        .and_then(|bytes| bytes.checked_add(1024 * 1024))
+        .ok_or_else(memory_overflow)?;
     let mapping = CACHE
         .try_get_with(key, || {
             check_cancel(cancel)?;
-            let permit = reserve(bytes, Some(cancel))?;
+            let permit = reserve(reader_bytes, Some(cancel))?;
             let readers = open_inputs(&inputs, cancel, None)?;
             let pool = fs_lvm::LvmPool::discover(
                 readers,
                 inputs.iter().map(|(offset, ..)| *offset).collect(),
             )
             .map_err(io::Error::other)?;
+            let metadata = pool.metadata_plan();
+            let metadata_bytes = metadata.metadata_memory_bound()?;
+            let bytes = reader_bytes
+                .checked_add(metadata_bytes)
+                .ok_or_else(memory_overflow)?;
+            // Admission is nonblocking while the descriptor reservation is held.
+            let metadata_permit = reserve(metadata_bytes, None)?;
             snapshot.validate()?;
             DISCOVERIES.fetch_add(1, Ordering::AcqRel);
             Ok(Arc::new(Mapping {
-                metadata: pool.metadata_plan(),
+                metadata,
                 snapshot,
                 inputs,
                 bytes,
-                _permit: permit,
+                reader_bytes,
+                _permit: (permit, metadata_permit),
             }))
         })
         .map_err(|error: Arc<io::Error>| io::Error::new(error.kind(), error.to_string()))?;
     check_cancel(cancel)?;
     mapping.snapshot.validate()?;
-    let permit = reserve(mapping.bytes, Some(cancel))?;
+    let permit = reserve(mapping.reader_bytes, Some(cancel))?;
     let pool = mapping
         .metadata
         .reopen(
@@ -157,6 +185,12 @@ fn reserve(
             cancel,
         )
         .map_err(source_kernel::resource_budget::ResourceError::into_io)
+}
+fn memory_overflow() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::OutOfMemory,
+        "LVM mapping memory estimate overflows",
+    )
 }
 fn check_cancel(cancel: &AtomicBool) -> io::Result<()> {
     if cancel.load(Ordering::Acquire) {
@@ -228,17 +262,32 @@ struct HeldVolume {
 }
 impl Read for HeldVolume {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.pool.mapping.snapshot.validate()?;
-        self.inner.read(bytes)
+        let result = (|| {
+            self.pool.mapping.snapshot.validate()?;
+            let count = self.inner.read(bytes)?;
+            self.pool.mapping.snapshot.validate()?;
+            Ok(count)
+        })();
+        if result.is_err() {
+            bytes.fill(0);
+        }
+        result
     }
 }
 impl Seek for HeldVolume {
     fn seek(&mut self, target: io::SeekFrom) -> io::Result<u64> {
-        self.pool.mapping.snapshot.validate()?;
-        self.inner.seek(target)
+        self.validate_read_scope()?;
+        let position = self.inner.seek(target)?;
+        self.validate_read_scope()?;
+        Ok(position)
     }
 }
 impl EvidenceReader for HeldVolume {
+    fn validate_read_scope(&self) -> io::Result<()> {
+        self.pool.mapping.snapshot.validate()?;
+        self.inner.validate_read_scope()
+    }
+
     fn info(&self) -> &evidence_core::ReaderInfo {
         self.inner.info()
     }

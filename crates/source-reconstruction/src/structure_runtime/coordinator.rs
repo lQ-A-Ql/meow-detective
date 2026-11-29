@@ -19,8 +19,8 @@ use source_kernel::source_runtime::verification::VerificationBatch;
 
 use super::{
     frontier::{CapabilityEntry, CapabilityIndex, Frontier, PendingBindings},
-    source_scope_id, ActivityDag, ActivityDefinition, ActivityOutput, ActivityProof,
-    BindingContext, BindingDecision, ExecutableRegistry, ExecutionContext, RuntimeError,
+    source_scope_id, ActivityDag, ActivityDefinition, ActivityProof, BindingContext,
+    BindingDecision, ExecutableRegistry, ExecutionContext, RuntimeError,
 };
 
 pub struct RuntimeReport {
@@ -29,6 +29,7 @@ pub struct RuntimeReport {
     pub activity_stages: BTreeMap<String, domain::structure::StructureStage>,
     pub target_results: Vec<TargetResult>,
     pub analysis_results: BTreeMap<String, super::LayerAnalysisResult>,
+    pub read_plans: BTreeMap<String, domain::structure::ReadOperationPlan>,
     pub pending_bindings: usize,
 }
 
@@ -88,11 +89,18 @@ pub fn run(
     } else {
         VerificationBatch::new(attempt)?
     };
+    let capability_roles = seeds
+        .iter()
+        .map(|entry| (&entry.capability.id, entry.native_roles.len()))
+        .collect::<BTreeMap<_, _>>()
+        .into_values()
+        .sum();
     let mut runtime = Coordinator {
         start,
         batch,
         dag: ActivityDag::new(limit, limit * 4)?,
         capabilities: CapabilityIndex::with_limits(limit, limit * 8)?,
+        capability_roles,
         frontier: Frontier::new(limit)?,
         pending: PendingBindings::with_limits(limit, limit * 8)?,
         waiting: BTreeMap::new(),
@@ -101,6 +109,7 @@ pub fn run(
         results: BTreeMap::new(),
         readiness: super::readiness::Readiness::default(),
         analysis_results: BTreeMap::new(),
+        read_plans: BTreeMap::new(),
     };
     runtime
         .capabilities
@@ -110,19 +119,21 @@ pub fn run(
     runtime.report()
 }
 
-struct Coordinator<'a> {
-    start: RuntimeStart<'a>,
+pub(super) struct Coordinator<'a> {
+    pub(super) start: RuntimeStart<'a>,
     batch: VerificationBatch,
     dag: ActivityDag,
-    capabilities: CapabilityIndex,
-    frontier: Frontier,
+    pub(super) capabilities: CapabilityIndex,
+    pub(super) capability_roles: usize,
+    pub(super) frontier: Frontier,
     pending: PendingBindings,
     waiting: BTreeMap<String, (String, String, String)>,
-    proofs: BTreeMap<String, Arc<ActivityProof>>,
-    states: BTreeMap<String, ActivityState>,
-    results: BTreeMap<String, TargetResult>,
-    readiness: super::readiness::Readiness,
-    analysis_results: BTreeMap<String, super::LayerAnalysisResult>,
+    pub(super) proofs: BTreeMap<String, Arc<ActivityProof>>,
+    pub(super) states: BTreeMap<String, ActivityState>,
+    pub(super) results: BTreeMap<String, TargetResult>,
+    pub(super) readiness: super::readiness::Readiness,
+    pub(super) analysis_results: BTreeMap<String, super::LayerAnalysisResult>,
+    pub(super) read_plans: BTreeMap<String, domain::structure::ReadOperationPlan>,
 }
 
 impl Coordinator<'_> {
@@ -357,65 +368,6 @@ impl Coordinator<'_> {
         }
     }
 
-    fn complete(
-        &mut self,
-        key: &str,
-        definition: &ActivityDefinition,
-        output: ActivityOutput,
-    ) -> Result<(), RuntimeError> {
-        output.validate(definition).map_err(|error| match error {
-            RuntimeError::Io(error) => super::proof_state::classify(error),
-            error => error,
-        })?;
-        let receipt = output.proof.id().to_owned();
-        if output.proof.attempt().attempt_id != self.start.attempt_id
-            || output.proof.attempt().owner != self.start.owner_id
-            || output.proof.source_revision().case_id != self.start.request.case_id
-            || !self
-                .start
-                .request
-                .source_scope
-                .iter()
-                .any(|capture| &capture.source == output.proof.source_revision())
-        {
-            return Err(RuntimeError::InvalidOutput);
-        }
-        for result in &output.target_results {
-            if self.results.get(&result.target_id).is_some_and(|existing| {
-                existing != result
-                    && existing.status != domain::structure::TargetStatus::NeedsEvidence
-            }) {
-                return Err(RuntimeError::InvalidOutput);
-            }
-        }
-        let entries = output.capabilities;
-        let ids = self
-            .capabilities
-            .publish_batch_to_frontier(entries, &mut self.frontier)
-            .map_err(|error| match error {
-                super::frontier::FrontierError::CapacityExceeded {
-                    required, limit, ..
-                } => RuntimeError::Target(TargetFailure::ResourceLimit {
-                    resource: domain::structure::ResourceKind::ActiveWork,
-                    required: required as u64,
-                    limit: limit as u64,
-                }),
-                error => RuntimeError::Frontier(error),
-            })?;
-        for id in ids {
-            self.proofs.insert(id, output.proof.clone());
-        }
-        self.transition(key, ActivityState::Succeeded, Some(&receipt), None)?;
-        if let Some(analysis) = output.analysis {
-            self.analysis_results.insert(key.into(), analysis);
-        }
-        for result in output.target_results {
-            self.results.insert(result.target_id.clone(), result);
-        }
-        self.proofs.insert(key.into(), output.proof);
-        Ok(())
-    }
-
     fn fail(
         &mut self,
         key: &str,
@@ -471,6 +423,7 @@ impl Coordinator<'_> {
             proofs: &self.proofs,
             results: self.results,
             analysis_results: self.analysis_results,
+            read_plans: self.read_plans,
             pending_bindings: self.pending.len(),
         })
     }

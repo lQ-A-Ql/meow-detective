@@ -148,6 +148,7 @@ impl StructureOperation for LayerAnalysisOperation {
             storage,
         };
         Ok(ActivityOutput {
+            read_plan: None,
             proof: Arc::new(ActivityProof::Snapshot(Box::new(proof))),
             capabilities: vec![],
             target_results: vec![result],

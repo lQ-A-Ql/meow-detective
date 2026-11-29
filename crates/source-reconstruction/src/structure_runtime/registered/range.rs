@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use domain::structure::{
     canonical_identity, ByteCoverage, ByteRange, ByteRangeSet, CapabilityIntegrity, CapabilityKind,
-    CapabilityRef, ReadDemand, ReadIntent, ReadVerification, StructureGoal, StructureStage,
-    TargetCoverage, TargetFailure, TargetSelector, VersionSelection,
+    CapabilityRef, ReadDemand, ReadIntent, ReadVerification, SourceCaptureRef, StructureGoal,
+    StructureStage, TargetCoverage, TargetFailure, TargetSelector, VersionSelection,
 };
 use evidence_access::structure_access::{
     verify_registered_access, RegisteredAccessRequest, TargetAccessError,
@@ -50,41 +50,7 @@ impl StructureOperation for RegisteredRangeOperation {
                     .is_ok_and(|id| id == entry.capability.view_id)
             })
             .ok_or(RuntimeError::InvalidDefinition)?;
-        let TargetCoverage::Bytes(coverage) = &entry.capability.coverage else {
-            return Err(RuntimeError::InvalidDefinition);
-        };
-        let mut targets = context.request.targets.iter().filter(|target| {
-            matches!(target, TargetSelector::Block { view_id, .. } if view_id == &entry.capability.view_id)
-        }).cloned().collect::<Vec<_>>();
-        if targets.is_empty() && context.request.goals.contains(&StructureGoal::Inventory) {
-            targets.push(TargetSelector::Block {
-                view_id: entry.capability.view_id.clone(),
-                range: ByteRange::new(0, coverage.target_size.min(4096))
-                    .map_err(|_| RuntimeError::InvalidDefinition)?,
-            });
-        }
-        let mut definitions = Vec::new();
-        for target in targets {
-            let TargetSelector::Block { range, .. } = target else {
-                unreachable!()
-            };
-            range
-                .validate(coverage.target_size)
-                .map_err(|_| RuntimeError::InvalidDefinition)?;
-            let parameters = RegisteredParameters {
-                source: source.source.clone(),
-                target_size: coverage.target_size,
-            };
-            definitions.push(definition(
-                self.descriptor(),
-                entry,
-                target,
-                requested_coverage(coverage.target_size, range),
-                serde_json::to_value(parameters).map_err(|_| RuntimeError::InvalidDefinition)?,
-                &context.request.goals,
-            )?);
-        }
-        Ok(BindingDecision::Bound(definitions))
+        bind_targets(context, self.descriptor(), source)
     }
 
     fn execute(
@@ -123,44 +89,7 @@ impl StructureOperation for RegisteredRangeOperation {
         {
             return Err(RuntimeError::InvalidDefinition);
         }
-        let demand = ReadDemand::new(
-            parameters.source.clone(),
-            format!(
-                "source-revision:{}:{}",
-                parameters.source.source_id, parameters.source.revision
-            ),
-            ReadIntent::ContentRead,
-            ByteRangeSet::new(parameters.target_size, [range])
-                .map_err(|_| RuntimeError::InvalidDefinition)?,
-            context.request.resource_policy.priority,
-            context.request.resource_policy.deadline_unix_ms,
-            true,
-            vec![activity.key()?],
-            ReadVerification::ContentDigest,
-        )
-        .map_err(|_| RuntimeError::InvalidDefinition)?
-        .with_attempt(domain::structure::StructureAttemptRef {
-            attempt_id: context.attempt_id.into(),
-            owner: context.owner_id.into(),
-        })
-        .map_err(|_| RuntimeError::InvalidDefinition)?;
-        let expected = (range.start() == 0 && range.length() == parameters.target_size)
-            .then_some(source.logical_sha256.as_deref())
-            .flatten();
-        let proof = verify_registered_access(
-            context.connection,
-            context.case_root,
-            RegisteredAccessRequest {
-                demand,
-                file_id: None,
-            },
-            context.batch,
-            VERSION,
-            expected,
-            false,
-            context.cancel,
-        )
-        .map_err(target_error)?;
+        let proof = verify_range(activity, context, &parameters, range, VERSION)?;
         let control = source_kernel::source_db::open_registered_source_db_read_only(
             context.connection,
             context.case_root,
@@ -170,24 +99,122 @@ impl StructureOperation for RegisteredRangeOperation {
             &control,
             &parameters.source,
         )?;
-        range_output(
-            activity,
-            parameters,
-            range,
-            proof,
-            content_binding.manifest_sha256,
-        )
+        let integrity = CapabilityIntegrity::ContentVerified {
+            manifest_sha256: content_binding.manifest_sha256,
+            content_sha256: proof.receipt().output_sha256.clone(),
+        };
+        range_output(activity, parameters, range, proof, integrity)
     }
 }
 
-fn range_output(
+pub(super) fn bind_targets(
+    context: &BindingContext<'_>,
+    descriptor: ExecutableDescriptor,
+    source: &SourceCaptureRef,
+) -> Result<BindingDecision, RuntimeError> {
+    let entry = context.changed;
+    let TargetCoverage::Bytes(coverage) = &entry.capability.coverage else {
+        return Err(RuntimeError::InvalidDefinition);
+    };
+    let mut targets = context.request.targets.iter().filter(|target| {
+        matches!(target, TargetSelector::Block { view_id, .. } if view_id == &entry.capability.view_id)
+    }).cloned().collect::<Vec<_>>();
+    if targets.is_empty() && context.request.goals.contains(&StructureGoal::Inventory) {
+        targets.push(TargetSelector::Block {
+            view_id: entry.capability.view_id.clone(),
+            range: ByteRange::new(0, coverage.target_size.min(4096))
+                .map_err(|_| RuntimeError::InvalidDefinition)?,
+        });
+    }
+    let mut definitions = Vec::new();
+    for target in targets {
+        let TargetSelector::Block { range, .. } = target else {
+            unreachable!()
+        };
+        range
+            .validate(coverage.target_size)
+            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let parameters = RegisteredParameters {
+            source: source.source.clone(),
+            target_size: coverage.target_size,
+        };
+        definitions.push(definition(
+            descriptor.clone(),
+            entry,
+            target,
+            requested_coverage(coverage.target_size, range),
+            serde_json::to_value(parameters).map_err(|_| RuntimeError::InvalidDefinition)?,
+            &context.request.goals,
+        )?);
+    }
+    Ok(BindingDecision::Bound(definitions))
+}
+
+pub(super) fn verify_range(
+    activity: &ActivityDefinition,
+    context: &ExecutionContext<'_>,
+    parameters: &RegisteredParameters,
+    range: ByteRange,
+    adapter_version: &str,
+) -> Result<
+    std::sync::Arc<source_kernel::source_runtime::verification::ValidatedReceipt>,
+    RuntimeError,
+> {
+    let (_, source) = SourceRevisionRepo::new(context.connection)
+        .current(&parameters.source.case_id, &parameters.source.source_id)?;
+    if parameters.target_size != source.logical_size {
+        return Err(super::derived::conflict(
+            domain::structure::ConflictReason::InputChanged,
+        ));
+    }
+    let demand = ReadDemand::new(
+        parameters.source.clone(),
+        format!(
+            "source-revision:{}:{}",
+            parameters.source.source_id, parameters.source.revision
+        ),
+        ReadIntent::ContentRead,
+        ByteRangeSet::new(parameters.target_size, [range])
+            .map_err(|_| RuntimeError::InvalidDefinition)?,
+        context.request.resource_policy.priority,
+        context.request.resource_policy.deadline_unix_ms,
+        true,
+        vec![activity.key()?],
+        ReadVerification::ContentDigest,
+    )
+    .map_err(|_| RuntimeError::InvalidDefinition)?
+    .with_attempt(domain::structure::StructureAttemptRef {
+        attempt_id: context.attempt_id.into(),
+        owner: context.owner_id.into(),
+    })
+    .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let expected = (range.start() == 0 && range.length() == parameters.target_size)
+        .then_some(source.logical_sha256.as_deref())
+        .flatten();
+    let proof = verify_registered_access(
+        context.connection,
+        context.case_root,
+        RegisteredAccessRequest {
+            demand,
+            file_id: None,
+        },
+        context.batch,
+        adapter_version,
+        expected,
+        false,
+        context.cancel,
+    )
+    .map_err(target_error)?;
+    Ok(proof)
+}
+
+pub(super) fn range_output(
     activity: &ActivityDefinition,
     parameters: RegisteredParameters,
     range: ByteRange,
     proof: std::sync::Arc<source_kernel::source_runtime::verification::ValidatedReceipt>,
-    manifest_sha256: String,
+    integrity: CapabilityIntegrity,
 ) -> Result<ActivityOutput, RuntimeError> {
-    let receipt = proof.receipt();
     let coverage = TargetCoverage::Bytes(ByteCoverage {
         target_size: parameters.target_size,
         requested: vec![range],
@@ -204,10 +231,7 @@ fn range_output(
         activity.target.view_id().into(),
         CapabilityKind::BlockRange,
         parameters.source.revision,
-        CapabilityIntegrity::ContentVerified {
-            manifest_sha256,
-            content_sha256: receipt.output_sha256.clone(),
-        },
+        integrity,
         coverage,
     )
     .map_err(|_| RuntimeError::InvalidOutput)?;
@@ -220,10 +244,11 @@ fn range_output(
         }],
         target_results: vec![],
         analysis: None,
+        read_plan: None,
     })
 }
 
-fn target_error(error: TargetAccessError) -> RuntimeError {
+pub(super) fn target_error(error: TargetAccessError) -> RuntimeError {
     use domain::structure::{CancellationScope, MetadataFailure};
     match error {
         TargetAccessError::Cancelled => RuntimeError::Target(TargetFailure::Cancelled {

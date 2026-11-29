@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use domain::structure::{
     canonical_identity, ByteRange, CapabilityIntegrity, CapabilityKind, CapabilityRef,
-    SourceCaptureRef, TargetFailure, TargetSelector,
+    SourceCaptureRef, TargetSelector,
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -20,9 +20,8 @@ pub fn registered_source_seed(
         .validate()
         .map_err(|_| RuntimeError::InvalidDefinition)?;
     let repository = SourceRevisionRepo::new(conn);
-    repository.require_current(&capture.source)?;
     let (_, content) = repository.current(&capture.source.case_id, &capture.source.source_id)?;
-    if content.acquisition_id != capture.acquisition_id || content.logical_size == 0 {
+    if content.logical_size == 0 {
         return Err(RuntimeError::InvalidDefinition);
     }
     let kind = DataSourceRepo::new(conn)
@@ -31,9 +30,11 @@ pub fn registered_source_seed(
         kind,
         domain::DataSourceKind::Raw | domain::DataSourceKind::E01
     ) {
-        return Err(RuntimeError::Target(TargetFailure::UnsupportedFeature {
-            capability: CapabilityKind::AcquiredBytes,
-        }));
+        return super::derived::seed(conn, capture, scope_id, content.logical_size);
+    }
+    repository.require_current(&capture.source)?;
+    if content.acquisition_id != capture.acquisition_id {
+        return Err(RuntimeError::InvalidDefinition);
     }
     let view_id = canonical_identity("registered-source-view-v1", capture)?;
     let target = TargetSelector::Block {

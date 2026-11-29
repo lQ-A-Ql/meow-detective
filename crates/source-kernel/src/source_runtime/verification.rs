@@ -49,6 +49,18 @@ impl ValidatedReceipt {
     pub fn receipt(&self) -> &VerificationReceipt {
         &self.receipt
     }
+
+    pub fn fence_connection<'a>(
+        &self,
+        connection: &'a rusqlite::Connection,
+    ) -> super::lease::SourcePublicationFence<'a> {
+        super::lease::SourcePublicationFence::install_verified_scope(
+            connection,
+            self.scope.clone(),
+            self.failed.clone(),
+        )
+    }
+
     pub fn validate(&self) -> io::Result<()> {
         self.validate_epoch()?;
         self.scope.validate()
@@ -225,7 +237,10 @@ impl VerificationBatch {
         cancel: &AtomicBool,
         open: impl FnOnce() -> io::Result<Box<dyn EvidenceReader>>,
     ) -> io::Result<Arc<ValidatedReceipt>> {
-        let reader = scope.wrap(open()?)?;
+        let mut reader = scope.wrap(open()?)?;
+        if request.fresh {
+            reader.configure_fresh_read();
+        }
         let reservation = match reader.reserve_work(1024 * 1024)? {
             Some(reservation) => reservation,
             None => Arc::new(

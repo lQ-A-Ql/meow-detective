@@ -53,17 +53,17 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | 事实 | 当前值 |
 |---|---:|
 | Rust workspace crate | 53 |
-| Tauri commands | 171 |
-| app-services source modules | 59 |
+| Tauri commands | 172 |
+| app-services source modules | 60 |
 | SQLite repositories | 72 logical repositories |
 | SQLite migration scripts | 79 |
-| frontend test files | 173 |
+| frontend test files | 174 |
 
 | 路径 | 数量 |
 |---|---:|
 | `frontend/src/app/pages/*.tsx` | 12 |
-| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 173 |
-| `apps/desktop/src-tauri/src/commands/**/*.rs` | 171 |
+| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 174 |
+| `apps/desktop/src-tauri/src/commands/**/*.rs` | 172 |
 
 治理事实源：
 

@@ -12,6 +12,8 @@ use std::{fs::File, io::Read, path::PathBuf, sync::atomic::AtomicBool};
 
 #[path = "support/registered_block_verification.rs"]
 mod registered_block_verification;
+#[path = "support/registered_lvm_on_md.rs"]
+mod registered_lvm_on_md;
 
 fn exercise(name: &str, filesystem: &str) {
     let fixtures =
@@ -193,6 +195,16 @@ fn exercise(name: &str, filesystem: &str) {
     )
     .unwrap();
     assert!(!mapping.members.is_empty());
+    if name == "md-lvm-ext4" {
+        registered_lvm_on_md::verify_registered_lvm_on_md(
+            &connection,
+            &case.case_root,
+            &case.meta.id,
+            &source.id,
+            &inputs,
+            &expected,
+        );
+    }
 }
 
 #[test]

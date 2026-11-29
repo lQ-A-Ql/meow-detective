@@ -21,6 +21,8 @@ pub struct MdMemberMapping {
     pub requested: ByteRange,
     pub layer_view_id: String,
     pub spans: Vec<LvmMappedSpan>,
+    pub thin_witness: Option<fs_lvm::read_plan::NativeThinReadWitness>,
+    pub metadata_spans: Vec<LvmMappedSpan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -83,25 +85,20 @@ pub fn plan_registered_md_mapping(
             })
             .ok_or(RegisteredMappingError::MissingInput)?;
         let range = ByteRange::new(leaf.source_offset, leaf.length)?;
-        let (layer_view_id, spans) = member_spans(&plan, member, range, &bound, cancel)?;
+        let member_mapping = member_spans(&plan, member, range, &bound, cancel)?;
         members.push(MdMemberMapping {
             slot: leaf.slot,
             requested: range,
-            layer_view_id,
-            spans,
+            layer_view_id: member_mapping.layer_view_id,
+            spans: member_mapping.spans,
+            thin_witness: member_mapping.thin_witness,
+            metadata_spans: member_mapping.metadata_spans,
         });
     }
     source_kernel::source_runtime::range_view::check_active(cancel, None)?;
     SourceRevisionRepo::new(connection).require_current(source)?;
     Ok(RegisteredMdMapping {
-        view_id: canonical_identity(
-            "registered-md-view-v1",
-            &(
-                source,
-                &version.id,
-                fs_lvm::mdraid::read_plan::MD_READ_PLAN_VERSION,
-            ),
-        )?,
+        view_id: super::registered_block_view_id(connection, source)?,
         source: source.clone(),
         mapping_sha256: version.mapping_sha256,
         native,
@@ -147,7 +144,7 @@ fn member_spans(
     range: ByteRange,
     bound: &BTreeMap<PathBuf, super::BoundMappingSource>,
     cancel: &AtomicBool,
-) -> Result<(String, Vec<LvmMappedSpan>), RegisteredMappingError> {
+) -> Result<MdMemberMapping, RegisteredMappingError> {
     match &member.origin {
         crate::mdraid::MdRaidMemberOrigin::Direct {
             source_path,
@@ -164,9 +161,24 @@ fn member_spans(
                 .ok_or(RegisteredMappingError::Changed)?;
             let source_range = ByteRange::new(start, range.length())?;
             source_range.validate(source.logical_size)?;
-            Ok((
-                canonical_identity("md-member-source-v1", &source.source)?,
-                vec![LvmMappedSpan {
+            let slot = member
+                .superblock
+                .slot_index()
+                .ok_or(RegisteredMappingError::MissingInput)?;
+            Ok(MdMemberMapping {
+                slot,
+                requested: range,
+                layer_view_id: canonical_identity(
+                    "md-member-source-v1",
+                    &(
+                        &source.source,
+                        byte_offset,
+                        byte_length,
+                        &member.superblock.device_uuid,
+                        slot,
+                    ),
+                )?,
+                spans: vec![LvmMappedSpan {
                     logical_range: range,
                     lv_path: vec![],
                     target: LvmMappedTarget::PhysicalVolume {
@@ -175,7 +187,9 @@ fn member_spans(
                         source_range,
                     },
                 }],
-            ))
+                thin_witness: None,
+                metadata_spans: vec![],
+            })
         }
         crate::mdraid::MdRaidMemberOrigin::Lvm { identity, .. } => {
             let native =
@@ -200,7 +214,22 @@ fn member_spans(
                     &inputs,
                 ),
             )?;
-            Ok((layer, bind_lvm_spans(native, bound)?))
+            let thin_witness = native.native.thin_witness.clone();
+            let metadata_spans = match &thin_witness {
+                Some(witness) => bind_lvm_spans(&witness.metadata_spans, &native.sources, bound)?,
+                None => vec![],
+            };
+            Ok(MdMemberMapping {
+                slot: member
+                    .superblock
+                    .slot_index()
+                    .ok_or(RegisteredMappingError::MissingInput)?,
+                requested: range,
+                layer_view_id: layer,
+                spans: bind_lvm_spans(&native.native.spans, &native.sources, bound)?,
+                thin_witness,
+                metadata_spans,
+            })
         }
     }
 }

@@ -1,5 +1,8 @@
 mod completion;
 mod definition;
+mod derived;
+mod derived_operation;
+mod derived_plan;
 mod range;
 mod source;
 
@@ -27,6 +30,7 @@ struct RegisteredParameters {
 pub fn registered_registry() -> Result<ExecutableRegistry, RuntimeError> {
     let mut registry = ExecutableRegistry::new(64)?;
     registry.register(Box::new(RegisteredRangeOperation))?;
+    registry.register(Box::new(derived_operation::DerivedRangeOperation))?;
     registry.register(Box::new(CompleteBlockOperation))?;
     Ok(registry)
 }
