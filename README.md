@@ -10,6 +10,8 @@ Meow~Detective 面向磁盘镜像、逻辑目录、Android 镜像与 Linux/PVE �
 
 RAW/E01 导入采用作业级 SourceRuntime、独立 reader 与共享 E01 OpenPlan，默认 CPU 预算使用全部可用逻辑处理器；实际并发由读取器能力、12 个存储工作线程额度、1536 MiB 内存估算和句柄准入共同约束，导入 RSS 验收上限为 2048 MiB。集合内容扫描按共享 CPU 额度并行处理成员，LV 目录枚举持有已准备的读取计划。来源元数据身份用于续导绑定和失效检查，证据内容摘要仍由字节校验路径生成。
 
+分析结果 generation 直接引用同一来源的不可变文件目录与分区数据，结果更新只复制可变 keyspace。目录摘要绑定不可变写入 epoch，后处理准入复用已经验证的目录身份；Linux 事实通过名称与路径前缀索引定位所需文件。结果发布、来源失效、活动读取保护和 generation 回收继续使用统一生命周期管理。
+
 > [!IMPORTANT]
 > **Windows 权限与系统服务特别说明**：发布版桌面应用使用 Windows manifest 的
 > `requireAdministrator`，启动时会触发 UAC 并以管理员令牌运行。物理磁盘挂载会使用系统

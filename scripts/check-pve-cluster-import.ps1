@@ -8,7 +8,7 @@ param(
     [switch]$DeepParentHash,
     [switch]$ColdArtifactReplay,
     [switch]$CatalogRebuild,
-    [ValidateRange(1, 86400)]
+    [ValidateRange(1, 1800)]
     [int]$TimeoutSeconds = 1800,
     [ValidateRange(1, 64)]
     [int]$TestCpuCapacity = 8,

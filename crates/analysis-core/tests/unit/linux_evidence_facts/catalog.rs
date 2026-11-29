@@ -1,8 +1,8 @@
 use super::*;
+use persistence_source::fjall::ScanDirection;
 use persistence_source::fjall::{
     encode_key, instrumentation, CatalogEntryType, KeyPart, PersistMode,
 };
-use persistence_source::repositories::file_repo::FileRepo;
 
 fn record(id: usize, path: &str) -> FileEntryRecord {
     FileEntryRecord {
@@ -48,7 +48,7 @@ fn database(records: &[FileEntryRecord]) -> (tempfile::TempDir, Connection) {
 }
 
 #[test]
-fn grouped_facts_paths_match_the_existing_queries_with_one_primary_scan() {
+fn indexed_facts_queries_do_not_read_unrelated_catalog_records() {
     let mut records = (0..1200)
         .map(|id| record(id, &format!("/ordinary/{id}.txt")))
         .collect::<Vec<_>>();
@@ -72,10 +72,10 @@ fn grouped_facts_paths_match_the_existing_queries_with_one_primary_scan() {
     records.last_mut().unwrap().deleted = true;
     let (_root, connection) = database(&records);
     let source = DataSourceId("source".into());
-    let repository = FileRepo::new(&connection);
-    let mut expected = GROUPS
-        .iter()
-        .flat_map(|group| repository.find_by_path_fragments(&source, group).unwrap())
+    let mut expected = [1200, 1201, 1202, 1203, 1204, 1205, 1206, 1208]
+        .into_iter()
+        .map(|index| records[index].clone())
+        .map(persistence_source::detail::file_entry)
         .collect::<Vec<_>>();
     expected.sort_by(|left, right| {
         left.path
@@ -92,30 +92,22 @@ fn grouped_facts_paths_match_the_existing_queries_with_one_primary_scan() {
         serde_json::to_value(actual).unwrap(),
         serde_json::to_value(expected).unwrap()
     );
-    let pages = records.len().div_ceil(PAGE_SIZE) as u64;
-    assert_eq!(counters.point_reads, 0);
-    assert_eq!(counters.scan_calls, pages);
-    assert!(counters.scan_entries <= records.len() as u64 + pages);
+    assert!(counters.point_reads < 64, "{counters:?}");
+    assert_eq!(counters.scan_calls, 7);
+    assert!(counters.scan_entries < 32, "{counters:?}");
 }
 
 #[test]
-fn an_overflowing_group_is_discarded_without_discarding_other_groups() {
+fn an_overflowing_query_returns_an_explicit_error() {
     let records = [
-        record(0, "/etc/hostname.0"),
-        record(1, "/etc/hostname.1"),
-        record(2, "/etc/hostname.2"),
+        record(0, "/etc/hostname"),
+        record(1, "/etc/hostname"),
+        record(2, "/etc/hostname"),
         record(3, "/etc/hosts"),
         record(4, "/etc/hostname-os-release"),
     ];
     let (_root, connection) = database(&records);
-    let actual = read_entries(&connection, &DataSourceId("source".into()), 2).unwrap();
-    assert_eq!(
-        actual
-            .iter()
-            .map(|entry| entry.path.as_str())
-            .collect::<Vec<_>>(),
-        vec!["/etc/hostname-os-release", "/etc/hosts"]
-    );
+    assert!(read_entries(&connection, &DataSourceId("source".into()), 2).is_err());
 }
 
 #[test]

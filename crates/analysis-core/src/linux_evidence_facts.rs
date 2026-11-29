@@ -4,11 +4,12 @@ use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::linux_evidence_facts_repo::LinuxEvidenceFactsRepo;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-const IDENTITY_PARSER_VERSION: &str = "1.3.7";
+const IDENTITY_PARSER_VERSION: &str = "1.3.8";
 
 use evidence_access::file_service::{read_file_bytes_for_case, SourceReadContext};
 use source_kernel::source_db;
 
+mod artifact_facts;
 mod catalog;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -132,7 +133,7 @@ pub fn collect_linux_evidence_facts(
 
     collect_manifest_facts(&entries, &mut facts, &mut context);
     collect_container_facts(&entries, &mut facts, &mut context);
-    collect_artifact_facts(&source_connection, &mut facts);
+    artifact_facts::collect(&source_connection, &mut facts);
     finalize_identity_facts(&entries, &mut facts);
     facts
 }
@@ -266,43 +267,6 @@ fn read_entry(entry: &domain::FileEntry, context: &mut SourceReadContext<'_>) ->
         entry.size.unwrap_or(0).min(16 * 1024 * 1024) as u32,
     )
     .ok()
-}
-
-fn collect_artifact_facts(
-    source_connection: &rusqlite::Connection,
-    facts: &mut LinuxEvidenceFacts,
-) {
-    let mut artifacts = Vec::new();
-    if persistence_source::repositories::artifact_repo::ArtifactRepo::new(source_connection)
-        .visit_by_family(Some("LinuxSystemConfig"), |artifact| {
-            artifacts.push(artifact);
-            Ok(())
-        })
-        .is_err()
-    {
-        return;
-    }
-    for artifact in artifacts {
-        let attrs = serde_json::to_value(artifact.attrs).unwrap_or(Value::Null);
-        let path = attrs["sourcePath"].as_str().unwrap_or_default();
-        let kind = attrs["configKind"].as_str().unwrap_or_default();
-        let line = attrs["line"].as_str().unwrap_or_default().trim();
-        if kind == "textConfig" && path_matches(path, "etc/hostname") {
-            if !line.is_empty() {
-                facts.hostname = facts.hostname.clone().or_else(|| Some(line.to_string()));
-            }
-        } else if path_matches(path, "etc/hosts") {
-            facts
-                .addresses
-                .extend(parse_hosts_addresses(line, facts.hostname.as_deref()));
-        } else if normalized(path).contains("etc/systemd/system/") && path.ends_with(".service") {
-            if let Some(name) = path.rsplit('/').next() {
-                facts
-                    .services
-                    .push(name.trim_end_matches(".service").to_string());
-            }
-        }
-    }
 }
 
 fn path_matches(path: &str, suffix: &str) -> bool {

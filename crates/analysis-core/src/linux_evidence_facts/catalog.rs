@@ -1,18 +1,17 @@
 use domain::{DataSourceId, FileEntry};
-use persistence_source::fjall::{CatalogRecordStore, FileEntryRecord, ScanDirection};
+use persistence_source::fjall::{CatalogRecordStore, FileEntryRecord};
 use persistence_source::repositories::file_repo::MAX_FILE_QUERY_ROWS;
 use persistence_sqlite::{DbError, DbResult};
 use rusqlite::Connection;
 
 const PAGE_SIZE: usize = 512;
-const GROUPS: [&[&str]; 7] = [
-    &["etc/hostname"],
-    &["os-release"],
-    &["etc/hosts"],
-    &["vmlinuz-"],
-    &["etc/kubernetes/manifests"],
-    &["etc/kubernetes/kubelet.conf"],
-    &["var/lib/docker/containers", "config.v2.json"],
+const NAMES: [(&str, bool); 6] = [
+    ("hostname", true),
+    ("os-release", true),
+    ("hosts", true),
+    ("vmlinuz-", false),
+    ("kubelet.conf", true),
+    ("config.v2.json", true),
 ];
 
 pub(super) fn collect_entries(
@@ -33,29 +32,46 @@ fn read_entries(
     let store = persistence_source::detail::require_source_store(connection)?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
-    let mut matches: [Option<Vec<FileEntry>>; GROUPS.len()] =
-        std::array::from_fn(|_| Some(Vec::new()));
-    let mut cursor = None;
-    loop {
-        persistence_sqlite::read_operation::ensure_active()?;
-        let page = catalog
-            .list_all(
-                &snapshot,
-                &source.0,
-                cursor.as_deref(),
-                ScanDirection::Forward,
-                PAGE_SIZE,
-            )
+    let mut entries = Vec::new();
+    for query in NAMES.into_iter().map(Some).chain(std::iter::once(None)) {
+        let mut cursor = None;
+        loop {
+            persistence_sqlite::read_operation::ensure_active()?;
+            let page = if let Some((name, exact)) = query {
+                catalog.facts_by_name(
+                    &snapshot,
+                    &source.0,
+                    name,
+                    exact,
+                    cursor.as_deref(),
+                    PAGE_SIZE,
+                )
+            } else {
+                catalog.facts_by_path_prefix(
+                    &snapshot,
+                    &source.0,
+                    "etc/kubernetes/manifests/",
+                    cursor.as_deref(),
+                    PAGE_SIZE,
+                )
+            }
             .map_err(|error| DbError::System(error.to_string()))?;
-        for record in page.records {
-            collect_record(record, &mut matches, limit);
-        }
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            break;
+            for record in page.records {
+                if relevant(&record) {
+                    if entries.len() == limit {
+                        return Err(DbError::System(
+                            "Linux facts exceed catalog query limit".into(),
+                        ));
+                    }
+                    entries.push(persistence_source::detail::file_entry(record));
+                }
+            }
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
         }
     }
-    let mut entries = matches.into_iter().flatten().flatten().collect::<Vec<_>>();
     entries.sort_by(|left, right| {
         left.path
             .cmp(&right.path)
@@ -65,33 +81,25 @@ fn read_entries(
     Ok(entries)
 }
 
-fn collect_record(
-    record: FileEntryRecord,
-    matches: &mut [Option<Vec<FileEntry>>; GROUPS.len()],
-    limit: usize,
-) {
+fn relevant(record: &FileEntryRecord) -> bool {
     if record.deleted {
-        return;
+        return false;
     }
-    let mut entry = None;
-    for (fragments, group) in GROUPS.iter().zip(matches) {
-        let Some(rows) = group else {
-            continue;
-        };
-        if !fragments
-            .iter()
-            .all(|fragment| record.path.contains(fragment))
-        {
-            continue;
-        }
-        if rows.len() == limit {
-            *group = None;
-            continue;
-        }
-        let entry =
-            entry.get_or_insert_with(|| persistence_source::detail::file_entry(record.clone()));
-        rows.push(entry.clone());
+    let path = super::normalized(&record.path);
+    if path.contains("/overlay2/") {
+        return false;
     }
+    [
+        "etc/hostname",
+        "etc/hosts",
+        "os-release",
+        "etc/kubernetes/kubelet.conf",
+    ]
+    .iter()
+    .any(|suffix| super::path_matches(&path, suffix))
+        || record.name.starts_with("vmlinuz-")
+        || path.contains("etc/kubernetes/manifests/")
+        || path.contains("var/lib/docker/containers/") && record.name == "config.v2.json"
 }
 
 #[cfg(test)]

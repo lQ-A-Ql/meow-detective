@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 
 param(
-    [ValidateSet("Parsers", "Import", "Retained")]
+    [ValidateSet("Parsers", "Import", "Retained", "Services")]
     [string]$Mode = "Import",
     [string]$FixtureRoot = $env:FORENSICS_K8S_CLUSTER_ROOT,
     [string]$OutputRoot = "",
@@ -60,7 +60,7 @@ if (-not (Test-Path -LiteralPath $vcvars -PathType Leaf)) {
     throw "Visual Studio 2022 vcvars64.bat was not found: $vcvars"
 }
 $cargo = Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1
-if ($Mode -eq "Retained") {
+if ($Mode -in @("Retained", "Services")) {
     $ExistingCaseRoot = (Resolve-Path -LiteralPath $ExistingCaseRoot).Path
     if (-not (Test-Path -LiteralPath (Join-Path $ExistingCaseRoot "app.db") -PathType Leaf)) {
         throw "Retained case must contain app.db."
@@ -96,6 +96,9 @@ $cargoArguments = if ($Mode -eq "Parsers") {
         "--nocapture",
         "--test-threads=1"
     )
+} elseif ($Mode -eq "Services") {
+    @("test", "-p", "app-services", "--test", "kubernetes_service_facts_private",
+        "--", "--ignored", "--nocapture", "--test-threads=1")
 } elseif ($Mode -eq "Retained") {
     @("test", "-p", "app-services", "--test", "kubernetes_sample_regression",
         "retained_kubernetes_case_matches_external_facts_and_auto_artifacts",
@@ -166,7 +169,7 @@ try {
     $env:FORENSICS_BOLT_READER_EXE = $workerPath
     if ($Mode -eq "Import") {
         $env:FORENSICS_K8S_CASE_OUTPUT_ROOT = $caseRoot
-    } elseif ($Mode -eq "Retained") {
+    } elseif ($Mode -in @("Retained", "Services")) {
         $env:FORENSICS_K8S_RETAINED_CASE_ROOT = $ExistingCaseRoot
     }
 
@@ -297,7 +300,7 @@ try {
         exitCode = $process.ExitCode
         fixtureRoot = $resolvedFixtureRoot
         logicalProcessors = $logicalProcessors
-        caseRoot = if ($Mode -eq "Import") { $caseRoot } elseif ($Mode -eq "Retained") { $ExistingCaseRoot } else { $null }
+        caseRoot = if ($Mode -eq "Import") { $caseRoot } elseif ($Mode -in @("Retained", "Services")) { $ExistingCaseRoot } else { $null }
         averages = $averages
         stdout = $stdoutPath
         stderr = $stderrPath
