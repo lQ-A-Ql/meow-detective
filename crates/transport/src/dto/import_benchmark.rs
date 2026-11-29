@@ -35,8 +35,6 @@ pub enum ImportBenchmarkPhaseDto {
     MftPathSql,
     MftValidate,
     MftCommit,
-    FallbackReaderBuild,
-    FallbackEnumeration,
     StagingMerge,
     SourceIndexBuild,
     Graph,

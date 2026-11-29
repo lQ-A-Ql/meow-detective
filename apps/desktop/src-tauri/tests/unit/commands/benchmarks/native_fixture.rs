@@ -97,7 +97,6 @@ fn import_source(active: &ActiveCase, path: &Path) -> DataSourceId {
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
             )
             .unwrap();

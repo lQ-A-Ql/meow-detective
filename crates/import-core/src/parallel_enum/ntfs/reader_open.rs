@@ -8,12 +8,12 @@ pub(in crate::parallel_enum) fn open_partition_evidence_reader(
     if let Some(factory) = &partition.reader_factory {
         return factory.open_reader().map_err(ParallelEnumError::Io);
     }
-    if partition.uses_e01_reader() {
+    if partition.source_kind == domain::DataSourceKind::E01 {
         return Ok(Box::new(
             E01Reader::open(&partition.source_path).map_err(|error| error.to_string())?,
         ));
     }
-    if partition.uses_local_disk_reader() {
+    if partition.source_kind == domain::DataSourceKind::LocalDisk {
         return Ok(Box::new(
             LocalDiskReader::open(&partition.source_path).map_err(|error| error.to_string())?,
         ));

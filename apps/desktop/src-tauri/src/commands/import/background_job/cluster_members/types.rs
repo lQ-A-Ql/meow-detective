@@ -34,7 +34,6 @@ pub(super) struct MemberExecutionContext {
     pub(super) cancel_token: Arc<AtomicBool>,
     pub(super) scheduling: import_scheduler::ImportSchedulingPolicy,
     pub(super) analysis_mode: import_analysis::ImportAnalysisMode,
-    pub(super) defer_linux_artifacts: bool,
 }
 
 pub(in crate::commands::import::background_job) struct MemberCoordinator<'a, 'db> {

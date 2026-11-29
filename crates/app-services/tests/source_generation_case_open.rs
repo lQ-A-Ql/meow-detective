@@ -48,7 +48,6 @@ fn reopening_a_real_case_discovers_retired_generations_without_a_prior_gc_reques
                     max_import_workers: Some(2),
                     max_analysis_workers: Some(2),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: true,
                 },
             )
             .unwrap();

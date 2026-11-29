@@ -50,7 +50,6 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
                     max_import_workers: Some(2),
                     max_analysis_workers: Some(2),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
             )
             .unwrap();
@@ -213,7 +212,6 @@ fn unanalyzed_source() -> (
                     max_import_workers: Some(2),
                     max_analysis_workers: Some(2),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: true,
                 },
             )
             .unwrap();

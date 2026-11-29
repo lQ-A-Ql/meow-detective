@@ -91,7 +91,6 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
             )
             .unwrap();

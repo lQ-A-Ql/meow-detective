@@ -35,6 +35,9 @@ impl ReaderAllocationScope for WorkspaceAdmission {
     fn active(&self) -> bool {
         self.0.active()
     }
+    fn available_work_bytes(&self) -> u64 {
+        self.0.available().bytes
+    }
     fn acquire(&self, bytes: u64, handles: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
         let reader = global_pool()
             .acquire(

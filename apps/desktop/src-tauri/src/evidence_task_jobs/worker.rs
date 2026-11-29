@@ -1,7 +1,4 @@
-use app_services::{
-    evidence_tasks,
-    import_scheduler::{global_import_admission, ImportAdmissionError, ImportAdmissionRequest},
-};
+use app_services::{evidence_tasks, import_scheduler::global_import_activity};
 use std::{
     path::PathBuf,
     sync::{
@@ -59,14 +56,7 @@ fn execute(
     conn: &rusqlite::Connection,
     cancel: &Arc<AtomicBool>,
 ) -> Result<EvidenceTaskResultDto, CommandError> {
-    let _admission = global_import_admission()
-        .acquire(ImportAdmissionRequest { cpu_weight: 1 }, cancel)
-        .map_err(|error| match error {
-            ImportAdmissionError::Cancelled => CommandError::cancelled("Evidence task cancelled"),
-            ImportAdmissionError::TimedOut => {
-                CommandError::timeout("Evidence task admission timed out")
-            }
-        })?;
+    let _activity = global_import_activity().begin();
     if cancel.load(Ordering::Acquire) {
         return Err(CommandError::cancelled("Evidence task cancelled"));
     }
@@ -252,7 +242,6 @@ fn execute_nested(
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
             analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
-            defer_linux_artifacts: false,
         },
     )?;
     result.import_state = "ready".into();

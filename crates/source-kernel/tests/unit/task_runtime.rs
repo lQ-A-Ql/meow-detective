@@ -177,7 +177,7 @@ fn source_retirement_isolated_to_one_data_source() {
 }
 
 #[test]
-fn heavy_tasks_run_one_at_a_time() {
+fn heavy_tasks_for_the_same_source_preserve_mutation_ownership() {
     let manager = TaskManager::new();
     let active = Arc::new(AtomicUsize::new(0));
     let peak = Arc::new(AtomicUsize::new(0));
@@ -187,7 +187,7 @@ fn heavy_tasks_run_one_at_a_time() {
         manager
             .spawn_scoped_heavy(
                 format!("heavy-{ordinal}"),
-                TaskScope::case("case-a", "heavy"),
+                TaskScope::data_source("case-a", "source-a", "heavy"),
                 Arc::new(AtomicBool::new(false)),
                 move || {
                     let now = worker_active.fetch_add(1, AtomicOrdering::AcqRel) + 1;

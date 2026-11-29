@@ -2,11 +2,12 @@
 use super::{ImportAnalysisError, ImportAnalysisOptions};
 use source_kernel::resource_budget::{pool_for, ResourceError, ResourcePermit, Resources, MIB};
 pub(super) fn worker_count(options: &ImportAnalysisOptions) -> usize {
-    let cap = options.publication_lease.as_ref().map_or(4, |lease| {
-        (source_kernel::resource_budget::WORKSPACE_BYTES
-            / (192 * MIB + lease.reader_memory_bound()))
-        .clamp(1, 4) as usize
-    });
+    let pool = pool_for(options.publication_lease.as_ref());
+    let reader_bytes = options
+        .publication_lease
+        .as_ref()
+        .map_or(0, |lease| lease.reader_memory_bound());
+    let cap = (pool.available().bytes / (192 * MIB + reader_bytes)).max(1) as usize;
     super::resolve_analysis_worker_count(options.max_analysis_workers).min(cap)
 }
 pub(super) fn admit_workers(

@@ -98,7 +98,6 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
                     max_import_workers: Some(2),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
             );
             assert!(

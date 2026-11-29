@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 const SOURCE_SCHEMA_016: &str = "source_016_file_partition_index";
 pub(super) use source_kernel::derived_source_catalog::PROCESSING_PHASE_VERSION;
 
-pub(super) fn phase_input_fingerprint(seed: &str, phase: ProcessingPhase) -> String {
+pub(crate) fn phase_input_fingerprint(seed: &str, phase: ProcessingPhase) -> String {
     phase_input_fingerprint_with_contract(
         seed,
         phase,
@@ -33,7 +33,7 @@ pub(super) fn phase_input_fingerprint_with_contract(
     )
 }
 
-pub(super) fn phase_dependency_identity(label: &str, dependencies: &[&str]) -> String {
+pub(crate) fn phase_dependency_identity(label: &str, dependencies: &[&str]) -> String {
     let mut hasher = Sha256::new();
     update_field(&mut hasher, b"derived-rbd-phase-dependencies");
     update_field(&mut hasher, label.as_bytes());
@@ -143,7 +143,7 @@ pub(super) fn phase_schema_dependency(phase: ProcessingPhase) -> &'static str {
     }
 }
 
-pub(in crate::derived_source_service) fn catalog_phase_is_current(
+pub fn catalog_phase_is_current(
     case_conn: &rusqlite::Connection,
     data_source_id: &DataSourceId,
     lineage_fingerprint: &str,

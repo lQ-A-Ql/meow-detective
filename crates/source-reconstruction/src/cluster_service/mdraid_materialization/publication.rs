@@ -5,11 +5,8 @@ use evidence_access::mdraid::{mdraid_array_fingerprint, MdRaidPlanError};
 
 use persistence_source::publication::catalog_publication as structure_publication;
 use persistence_source::publication::catalog_publication::{
-    CatalogProjection, StructureBuildRequest, StructurePublicationError,
-    StructurePublicationValidator,
+    CatalogProjection, StructurePublicationError, StructurePublicationValidator,
 };
-
-use super::build::CatalogBuild;
 
 pub(super) struct MdRaidValidator;
 
@@ -33,25 +30,6 @@ impl StructurePublicationValidator for MdRaidValidator {
     }
 }
 
-pub(super) fn seal_catalog(
-    request: &CatalogBuild<'_>,
-    conn: &rusqlite::Connection,
-) -> Result<String, MdRaidPlanError> {
-    let validator = MdRaidValidator;
-    structure_publication::seal_catalog(&build_request(request, &validator), conn)
-        .map_err(map_publication_error)
-}
-
-pub(super) fn publish_build(
-    request: &CatalogBuild<'_>,
-    digest: &str,
-) -> Result<(), MdRaidPlanError> {
-    super::ensure_not_cancelled(request.cancel)?;
-    let validator = MdRaidValidator;
-    structure_publication::publish_build(&build_request(request, &validator), digest)
-        .map_err(map_publication_error)
-}
-
 pub(super) fn verify_publication(
     conn: &rusqlite::Connection,
     case_root: &Path,
@@ -71,31 +49,6 @@ pub(super) fn verify_publication(
         &validator,
     )
     .map_err(map_publication_error)
-}
-
-pub(super) fn recover_prepared_publication(
-    request: &CatalogBuild<'_>,
-) -> Result<bool, MdRaidPlanError> {
-    let validator = MdRaidValidator;
-    structure_publication::recover_prepared_publication(&build_request(request, &validator))
-        .map_err(map_publication_error)
-}
-
-fn build_request<'a>(
-    request: &'a CatalogBuild<'a>,
-    validator: &'a MdRaidValidator,
-) -> StructureBuildRequest<'a> {
-    StructureBuildRequest {
-        case_conn: request.case_conn,
-        case_root: request.case_root,
-        case_id: request.case_id,
-        source: request.source,
-        fingerprint: request.fingerprint,
-        attempt: request.attempt,
-        validator,
-        projection: CatalogProjection::Partition,
-        cancel: request.cancel,
-    }
 }
 
 fn map_error(error: MdRaidPlanError) -> StructurePublicationError {

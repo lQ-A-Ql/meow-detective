@@ -69,7 +69,7 @@ fn parallel_queue_serializes_each_source_and_runs_an_independent_source() {
 }
 
 #[test]
-fn cancelled_parallel_worker_retains_capacity_until_the_worker_returns() {
+fn cancelled_worker_retains_source_ownership_until_the_worker_returns() {
     let manager = TaskManager::new();
     let (entered, observed) = mpsc::channel();
     let (release_first, wait_first) = mpsc::sync_channel(0);
@@ -97,7 +97,7 @@ fn cancelled_parallel_worker_retains_capacity_until_the_worker_returns() {
     manager
         .spawn_scoped_parallel(
             "third".into(),
-            TaskScope::data_source("case", "c", "third"),
+            TaskScope::data_source("case", "a", "third"),
             TaskPriority::Interactive,
             Arc::new(AtomicBool::new(false)),
             move || {

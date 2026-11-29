@@ -4,11 +4,15 @@ use std::time::Duration;
 
 use crate::import_analysis::ImportAnalysisMode;
 pub use crate::import_group_gate::{ImportGroupGateError, ImportGroupLease};
-use crate::import_pipeline::{execute_import_job, ImportEventSink, ImportJobOptions};
+use crate::import_pipeline::ImportEventSink;
 use crate::import_precheck::ImportSourceConfig;
-use persistence_sqlite::repositories::job_repo::JobRepo;
-use source_kernel::connection::command_error_from_db;
 use transport::CommandError;
+
+mod completion;
+mod execution;
+mod submission;
+pub use execution::run_source_import;
+pub use submission::{submit, ImportSubmission, ImportSubmissionEvents};
 
 const IMPORT_GROUP_WAIT_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -23,14 +27,13 @@ pub fn acquire_import_group_slot(
     )
 }
 
-pub enum SingleImportOutcome {
+#[derive(Debug, PartialEq, Eq)]
+pub enum ImportOutcome {
     Completed(String),
     Cancelled(String),
 }
 
-pub type MemberImportOutcome = SingleImportOutcome;
-
-pub struct MemberImportRequest<'a> {
+pub struct SourceImportRequest<'a> {
     pub connection: &'a rusqlite::Connection,
     pub case_id: &'a domain::CaseId,
     pub case_root: &'a std::path::Path,
@@ -38,81 +41,8 @@ pub struct MemberImportRequest<'a> {
     pub import_config: ImportSourceConfig,
     pub scheduling: crate::import_scheduler::ImportSchedulingPolicy,
     pub analysis_mode: ImportAnalysisMode,
-    pub defer_linux_artifacts: bool,
     pub cancel_token: &'a Arc<AtomicBool>,
     pub event_sink: Option<&'a dyn ImportEventSink>,
-}
-
-pub fn run_member_import(
-    request: MemberImportRequest<'_>,
-) -> Result<MemberImportOutcome, CommandError> {
-    let MemberImportRequest {
-        connection,
-        case_id,
-        case_root,
-        job_id,
-        import_config,
-        scheduling,
-        analysis_mode,
-        defer_linux_artifacts,
-        cancel_token,
-        event_sink,
-    } = request;
-    let repo = JobRepo::new(connection);
-    let _admission = crate::import_scheduler::global_import_admission()
-        .acquire(scheduling.admission_request(), cancel_token.as_ref())
-        .map_err(|error| match error {
-            crate::import_scheduler::ImportAdmissionError::Cancelled => {
-                CommandError::cancelled("Linux evidence-set member import cancelled")
-            }
-            crate::import_scheduler::ImportAdmissionError::TimedOut => {
-                CommandError::timeout("Linux evidence-set member admission timed out")
-            }
-        })?;
-    if !repo.start(job_id).map_err(command_error_from_db)? {
-        return Ok(MemberImportOutcome::Cancelled(
-            "Member cancelled before execution".to_string(),
-        ));
-    }
-    if let Some(event_sink) = event_sink {
-        event_sink.job_progress(&job_id.0, 5, "Linux evidence-set member import started");
-    }
-    let options = ImportJobOptions {
-        projection_policy: Default::default(),
-        event_sink,
-        cancel_token,
-        max_import_workers: Some(scheduling.import_workers),
-        max_analysis_workers: Some(scheduling.analysis_workers),
-        analysis_mode,
-        defer_linux_artifacts,
-    };
-    match execute_import_job(
-        connection,
-        case_id,
-        case_root,
-        import_config,
-        job_id,
-        options,
-    ) {
-        Ok(message) => {
-            repo.complete_committed(job_id, &message)
-                .map_err(command_error_from_db)?;
-            Ok(MemberImportOutcome::Completed(message))
-        }
-        Err(error)
-            if error.category == "cancelled"
-                || cancel_token.load(std::sync::atomic::Ordering::Acquire) =>
-        {
-            repo.cancel(job_id, &error.message)
-                .map_err(command_error_from_db)?;
-            Ok(MemberImportOutcome::Cancelled(error.message))
-        }
-        Err(error) => {
-            repo.fail(job_id, &error.message)
-                .map_err(command_error_from_db)?;
-            Err(error)
-        }
-    }
 }
 
 pub struct SingleImportRequest<'a> {
@@ -129,104 +59,39 @@ pub struct SingleImportRequest<'a> {
 }
 
 #[tracing::instrument(skip_all, fields(case_id = %request.case_id.0, job_id = %request.job_id.0))]
-pub fn run_single_import(
-    request: SingleImportRequest<'_>,
-) -> Result<SingleImportOutcome, CommandError> {
-    let SingleImportRequest {
-        connection,
-        case_id,
-        case_root,
-        job_id,
-        import_config,
-        max_import_workers,
-        max_analysis_workers,
-        analysis_mode,
-        cancel_token,
-        event_sink,
-    } = request;
-    let repo = JobRepo::new(connection);
-    if cancel_token.load(std::sync::atomic::Ordering::Acquire) {
-        repo.cancel(job_id, "Import cancelled by user")
-            .map_err(command_error_from_db)?;
-        return Ok(SingleImportOutcome::Cancelled(
-            "Import cancelled by user".to_string(),
-        ));
-    }
-    let _group_slot =
-        acquire_import_group_slot(&case_id.0, cancel_token.as_ref()).map_err(|error| {
-            CommandError::timeout(format!("Import group admission failed: {error:?}"))
-        })?;
+pub fn run_single_import(request: SingleImportRequest<'_>) -> Result<ImportOutcome, CommandError> {
+    let repo = persistence_sqlite::repositories::job_repo::JobRepo::new(request.connection);
+    let group = acquire_import_group_slot(&request.case_id.0, request.cancel_token);
+    let _group = match group {
+        Ok(lease) => lease,
+        Err(error) => {
+            let error = match error {
+                ImportGroupGateError::Cancelled => CommandError::cancelled("Import cancelled"),
+                ImportGroupGateError::TimedOut => {
+                    CommandError::timeout("Import group admission timed out")
+                }
+            };
+            return completion::finish(&repo, request.job_id, request.cancel_token, Err(error));
+        }
+    };
     let scheduling = crate::import_scheduler::ImportSchedulingPolicy::for_workload(
         crate::import_scheduler::ImportWorkload::SingleSource,
-        max_import_workers,
-        max_analysis_workers,
+        request.max_import_workers,
+        request.max_analysis_workers,
     );
-    let _admission = crate::import_scheduler::global_import_admission()
-        .acquire(scheduling.admission_request(), cancel_token.as_ref())
-        .map_err(|error| match error {
-            crate::import_scheduler::ImportAdmissionError::Cancelled => {
-                CommandError::cancelled("Import cancelled while waiting for scheduler admission")
-            }
-            crate::import_scheduler::ImportAdmissionError::TimedOut => {
-                CommandError::timeout("Import scheduler admission timed out")
-            }
-        })?;
-    if !repo.start(job_id).map_err(command_error_from_db)? {
-        repo.cancel(job_id, "Import cancelled before execution")
-            .map_err(command_error_from_db)?;
-        return Ok(SingleImportOutcome::Cancelled(
-            "Import cancelled before execution".to_string(),
-        ));
-    }
-    if let Some(event_sink) = event_sink {
-        event_sink.job_progress(&job_id.0, 5, "Import started");
-    }
-    let options = ImportJobOptions {
-        projection_policy: Default::default(),
-        event_sink,
-        cancel_token,
-        max_import_workers: Some(scheduling.import_workers),
-        max_analysis_workers: Some(scheduling.analysis_workers),
-        analysis_mode,
-        defer_linux_artifacts: false,
-    };
-    let result = execute_import_job(
-        connection,
-        case_id,
-        case_root,
-        import_config,
-        job_id,
-        options,
-    );
-    finalize_single_import(&repo, job_id, cancel_token, result)
+    run_source_import(SourceImportRequest {
+        connection: request.connection,
+        case_id: request.case_id,
+        case_root: request.case_root,
+        job_id: request.job_id,
+        import_config: request.import_config,
+        scheduling,
+        analysis_mode: request.analysis_mode,
+        cancel_token: request.cancel_token,
+        event_sink: request.event_sink,
+    })
 }
 
-/// Translate a finished single-source import into the job outcome: commit on
-/// success, cancel on cancellation/token signal, fail otherwise.
-fn finalize_single_import(
-    repo: &JobRepo<'_>,
-    job_id: &domain::JobId,
-    cancel_token: &AtomicBool,
-    result: Result<String, CommandError>,
-) -> Result<SingleImportOutcome, CommandError> {
-    match result {
-        Ok(message) => {
-            repo.complete_committed(job_id, &message)
-                .map_err(command_error_from_db)?;
-            Ok(SingleImportOutcome::Completed(message))
-        }
-        Err(error)
-            if error.category == "cancelled"
-                || cancel_token.load(std::sync::atomic::Ordering::Acquire) =>
-        {
-            repo.cancel(job_id, &error.message)
-                .map_err(command_error_from_db)?;
-            Ok(SingleImportOutcome::Cancelled(error.message))
-        }
-        Err(error) => {
-            repo.fail(job_id, &error.message)
-                .map_err(command_error_from_db)?;
-            Err(error)
-        }
-    }
-}
+#[cfg(test)]
+#[path = "../tests/unit/import_job_coordinator.rs"]
+mod tests;

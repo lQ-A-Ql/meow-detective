@@ -115,7 +115,6 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
                 &profiler,
             );
@@ -217,7 +216,6 @@ fn finalization_journal_failure_prevents_ready_and_successful_outcome() {
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
                 &profiler,
             )

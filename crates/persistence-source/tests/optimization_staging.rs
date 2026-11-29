@@ -21,7 +21,7 @@ fn numeric_layout_is_versioned_and_clear_preserves_layout() {
     assert_eq!(NtfsStagingRepo::meta(&c, "attempt").unwrap(), None)
 }
 #[test]
-fn numeric_staging_projects_ids_and_resets_atomically_for_generic_fallback() {
+fn numeric_staging_projects_ids_and_resets_partition_layout() {
     let temporary = tempfile::tempdir().unwrap();
     let source =
         persistence_source::repositories::staging_repo::StagingRepo::open_partition_staging_conn(
@@ -36,7 +36,7 @@ fn numeric_staging_projects_ids_and_resets_atomically_for_generic_fallback() {
         .query_row("SELECT id FROM file_entries", [], |row| row.get(0))
         .unwrap();
     assert_eq!(id, "mft:2:5");
-    persistence_source::repositories::staging_repo::StagingRepo::reset_enum_for_fallback(&source)
+    persistence_source::repositories::staging_repo::StagingRepo::reset_partition_staging(&source)
         .unwrap();
     assert!(!NtfsStagingRepo::is_numeric(&source).unwrap());
     source.execute_batch("INSERT INTO file_entries(id,data_source_id,path,name,entry_type) VALUES('generic','source','','root','directory')").unwrap();

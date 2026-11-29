@@ -691,8 +691,6 @@ fn cancellation_after_attach_marks_job_cancelling_without_failure() {
                     max_import_workers: None,
                     max_analysis_workers: None,
                     analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
-
-                    defer_linux_artifacts: false,
                 },
             );
 
@@ -742,8 +740,6 @@ fn image_import_without_supported_filesystem_fails_closed() {
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
-
-                    defer_linux_artifacts: false,
                 },
             );
 
@@ -804,7 +800,6 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
                     max_import_workers: None,
                     max_analysis_workers: None,
                     analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
             )
             .map_err(|err| persistence_sqlite::DbError::System(err.message))?;
@@ -965,8 +960,6 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
                     max_import_workers: None,
                     max_analysis_workers: Some(1),
                     analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
-
-                    defer_linux_artifacts: false,
                 },
             )
             .map_err(|err| persistence_sqlite::DbError::System(err.message))?;
@@ -1226,7 +1219,6 @@ fn e01_full_import() {
                     max_import_workers: Some(4),
                     max_analysis_workers: Some(4),
                     analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
             );
             match &result {

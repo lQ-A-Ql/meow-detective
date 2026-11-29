@@ -5,7 +5,11 @@ mod bound_header;
 pub use bound_header::BoundEvidenceReaderResolver;
 mod browse;
 pub(crate) mod btrfs_adapter;
+mod candidate_reader;
 mod catalog_browse;
+pub use candidate_reader::open_image_candidate;
+pub mod catalog_entry;
+pub mod catalog_walk;
 pub(crate) mod cephfs_adapter;
 mod checkpointed_enumeration;
 mod data_sources;
@@ -29,7 +33,7 @@ mod viewer;
 pub(crate) use viewer::preview_lvm_identity_from_datasource;
 mod visibility;
 
-pub use block_filesystem::open_block_filesystem;
+pub use block_filesystem::{open_block_filesystem, open_filesystem_at_candidate};
 mod native_filesystem;
 pub(crate) mod registered_partition;
 pub use browse::{
@@ -83,9 +87,7 @@ pub use metadata::source_routing::{
     text_preview_for_source_case,
 };
 pub use native_filesystem::open_source_filesystem;
-pub use parallel_enumeration::{
-    enumerate_filesystem_parallel_with_factory, enumerate_partition_parallel_with_factory,
-};
+pub use parallel_enumeration::enumerate_partition_parallel_with_factory;
 pub use partition_roots::partition_placeholder_status;
 pub use partition_roots::{
     insert_partition_placeholder_root, remove_partition_placeholder_root,

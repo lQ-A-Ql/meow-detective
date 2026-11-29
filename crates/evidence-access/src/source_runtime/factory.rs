@@ -146,7 +146,7 @@ fn mdraid_factory(path: &Path, cancel: &AtomicBool) -> io::Result<SharedReaderFa
         granularity: 512,
         capabilities: ReaderCapabilities {
             independent_cursor: true,
-            max_concurrent_readers: 2,
+            max_concurrent_readers: usize::MAX,
             stable_snapshot: true,
         },
         route,
@@ -185,7 +185,7 @@ fn lvm_factory(path: &Path) -> io::Result<SharedReaderFactory> {
         granularity: 512,
         capabilities: ReaderCapabilities {
             independent_cursor: true,
-            max_concurrent_readers: 2,
+            max_concurrent_readers: usize::MAX,
             stable_snapshot: true,
         },
         route,

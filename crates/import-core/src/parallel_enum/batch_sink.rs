@@ -1,7 +1,8 @@
-use super::progress::ENUM_PROGRESS_INTERVAL;
-use evidence_core::{FileSystemReader, FsNode};
+use domain::{DataSourceId, FileEntry, FileEntryId};
+use evidence_access::file_service::catalog_walk::{with_catalog_walk, WalkReader, WalkSettings};
+use evidence_core::FileSystemReader;
 use rusqlite::{CachedStatement, Connection};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct EnumerationStats {
@@ -11,224 +12,133 @@ pub(super) struct EnumerationStats {
     pub(super) directory_index_failures: u64,
 }
 
-impl EnumerationStats {
-    fn record(&mut self, node: &FsNode) {
-        if node.is_dir {
-            self.dir_count += 1;
-        } else {
-            self.file_count += 1;
-            self.total_size += node.size;
-        }
-    }
-
-    fn entries(self) -> u64 {
-        self.file_count + self.dir_count
-    }
-}
-
-/// Enumerate one filesystem with serial evidence reads and one SQLite writer.
 pub(super) fn enumerate_fs_to_staging(
     conn: &Connection,
     fs: &dyn FileSystemReader,
     data_source_id: &str,
     partition_index: usize,
-    cancel_token: &AtomicBool,
-    progress_cb: Option<&dyn Fn(u64, u64)>,
+    cancel: &AtomicBool,
+    progress: Option<&dyn Fn(u64, u64)>,
 ) -> Result<EnumerationStats, String> {
-    check_cancelled(cancel_token)?;
     let root = fs.root().map_err(|error| error.to_string())?;
-    check_cancelled(cancel_token)?;
-    let roots = sorted_nodes(
-        fs.list_children(&root.path)
-            .map_err(|error| error.to_string())?,
-    );
-    check_cancelled(cancel_token)?;
-
-    conn.execute_batch("BEGIN TRANSACTION")
-        .map_err(|error| format!("Begin transaction: {error}"))?;
-    let result = enumerate_transaction(
+    enumerate_catalog_to_staging(
         conn,
-        fs,
+        WalkReader::Borrowed(fs),
+        root.path,
         data_source_id,
         partition_index,
-        roots,
-        cancel_token,
-        progress_cb,
-    );
-    if result.is_err() {
-        conn.execute_batch("ROLLBACK").ok();
-    }
-    result
+        cancel,
+        progress,
+    )
 }
 
-fn enumerate_transaction(
+pub(super) fn enumerate_catalog_to_staging(
     conn: &Connection,
-    fs: &dyn FileSystemReader,
+    reader: WalkReader<'_>,
+    root_path: String,
     data_source_id: &str,
     partition_index: usize,
-    roots: Vec<FsNode>,
-    cancel_token: &AtomicBool,
-    progress_cb: Option<&dyn Fn(u64, u64)>,
+    cancel: &AtomicBool,
+    progress: Option<&dyn Fn(u64, u64)>,
 ) -> Result<EnumerationStats, String> {
-    let mut statement = prepare_insert(conn)?;
-    let mut stack = vec![(roots, None)];
-    let mut stats = EnumerationStats {
-        // The staging rows are folded under one persisted partition root at merge time.
-        dir_count: 1,
-        ..EnumerationStats::default()
-    };
-
-    while let Some((entries, parent_id)) = stack.pop() {
-        check_cancelled(cancel_token)?;
-        enumerate_batch(
-            fs,
-            &mut statement,
-            data_source_id,
-            partition_index,
-            entries,
-            parent_id,
-            &mut stack,
-            &mut stats,
-            cancel_token,
-            progress_cb,
-        )?;
-    }
-
-    drop(statement);
-    conn.execute_batch("COMMIT")
-        .map_err(|error| format!("Commit error: {error}"))?;
-    Ok(stats)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn enumerate_batch(
-    fs: &dyn FileSystemReader,
-    statement: &mut CachedStatement<'_>,
-    data_source_id: &str,
-    partition_index: usize,
-    entries: Vec<FsNode>,
-    parent_id: Option<String>,
-    stack: &mut Vec<(Vec<FsNode>, Option<String>)>,
-    stats: &mut EnumerationStats,
-    cancel_token: &AtomicBool,
-    progress_cb: Option<&dyn Fn(u64, u64)>,
-) -> Result<(), String> {
-    for entry in entries {
-        check_cancelled(cancel_token)?;
-        let entry_id = uuid::Uuid::new_v4().to_string();
-        insert_node(
-            statement,
-            data_source_id,
-            partition_index,
-            parent_id.as_deref(),
-            &entry,
-            &entry_id,
-        )?;
-        stats.record(&entry);
-        report_progress(*stats, progress_cb);
-
-        if entry.is_dir {
-            check_cancelled(cancel_token)?;
-            match fs.list_children(&entry.path) {
-                Ok(children) => stack.push((sorted_nodes(children), Some(entry_id))),
-                Err(error) => tracing::warn!("Failed to list {}: {}", entry.path, error),
+    let database = conn
+        .path()
+        .ok_or("Partition staging requires a workspace database")?;
+    let workspace = std::path::Path::new(database)
+        .parent()
+        .ok_or("Staging workspace is missing")?;
+    let source = DataSourceId(data_source_id.into());
+    let root_id = FileEntryId("staging-root".into());
+    let transaction = conn
+        .unchecked_transaction()
+        .map_err(|error| error.to_string())?;
+    let (_, stats) = with_catalog_walk(
+        WalkSettings {
+            source: &source,
+            root: root_id.clone(),
+            root_path,
+            workspace,
+            cancel,
+            progress,
+        },
+        reader,
+        |walker| {
+            let mut statement = prepare_insert(&transaction)?;
+            while let Some(batch) = walker.next_batch()? {
+                for mut entry in batch {
+                    if entry.parent_id.as_ref() == Some(&root_id) {
+                        entry.parent_id = None;
+                    }
+                    insert_entry(&mut statement, partition_index, &entry)?;
+                }
             }
+            Ok(())
+        },
+    )
+    .map_err(|error| {
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            "Cancelled".into()
+        } else {
+            error.to_string()
         }
+    })?;
+    if stats.incomplete_catalog_diagnostic_count() != 0 {
+        return Err(format!(
+            "Filesystem catalog is incomplete: {}",
+            stats.warnings.join("; ")
+        ));
     }
-    Ok(())
+    transaction.commit().map_err(|error| error.to_string())?;
+    Ok(EnumerationStats {
+        file_count: stats.file_count,
+        dir_count: stats.dir_count,
+        total_size: stats.total_size,
+        directory_index_failures: 0,
+    })
 }
 
-fn prepare_insert(conn: &Connection) -> Result<CachedStatement<'_>, String> {
+fn prepare_insert(conn: &Connection) -> rusqlite::Result<CachedStatement<'_>> {
     conn.prepare_cached(
         "INSERT INTO file_entries
-         (id, parent_id, data_source_id, path, name, entry_type,
-          size, ext, deleted, hidden, system, read_only, archive, encrypted, created_at, modified_at, accessed_at, changed_at, hash_sha256,
-          partition_index, unix_mode)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+         (id,parent_id,data_source_id,path,name,entry_type,size,ext,deleted,hidden,system,
+          read_only,archive,encrypted,created_at,modified_at,accessed_at,changed_at,hash_sha256,partition_index,unix_mode)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"
     )
-    .map_err(|error| format!("Prepare error: {error}"))
 }
 
-fn insert_node(
+fn insert_entry(
     statement: &mut CachedStatement<'_>,
-    data_source_id: &str,
-    partition_index: usize,
-    parent_id: Option<&str>,
-    node: &FsNode,
-    entry_id: &str,
-) -> Result<(), String> {
-    let (hidden, system) = visibility_flags_for_name(&node.name, node.hidden, node.system);
-    statement
-        .execute(rusqlite::params![
-            entry_id,
-            parent_id,
-            data_source_id,
-            node.path,
-            node.name,
-            if node.is_dir { "directory" } else { "file" },
-            Some(node.size),
-            file_extension(node),
-            0i32,
-            hidden as i32,
-            system as i32,
-            node.read_only as i32,
-            node.archive as i32,
-            node.encrypted as i32,
-            node.created_at.as_ref().map(|value| value.to_rfc3339()),
-            node.modified_at.as_ref().map(|value| value.to_rfc3339()),
-            node.accessed_at.as_ref().map(|value| value.to_rfc3339()),
-            node.changed_at.as_ref().map(|value| value.to_rfc3339()),
-            None::<String>,
-            partition_index as i64,
-            node.unix_mode,
-        ])
-        .map_err(|error| format!("Insert error: {error}"))?;
+    partition: usize,
+    entry: &FileEntry,
+) -> rusqlite::Result<()> {
+    statement.execute(rusqlite::params![
+        entry.id.0,
+        entry.parent_id.as_ref().map(|id| &id.0),
+        entry.data_source_id.0,
+        entry.path,
+        entry.name,
+        if entry.is_directory() {
+            "directory"
+        } else {
+            "file"
+        },
+        entry.size,
+        entry.ext,
+        entry.deleted,
+        entry.hidden,
+        entry.system,
+        entry.read_only,
+        entry.archive,
+        entry.encrypted,
+        entry.created_at.map(|value| value.to_rfc3339()),
+        entry.modified_at.map(|value| value.to_rfc3339()),
+        entry.accessed_at.map(|value| value.to_rfc3339()),
+        entry.changed_at.map(|value| value.to_rfc3339()),
+        entry.hash_sha256,
+        partition as i64,
+        entry.unix_mode,
+    ])?;
     Ok(())
-}
-
-fn file_extension(node: &FsNode) -> Option<String> {
-    node.name.rsplit('.').next().map(str::to_lowercase)
-}
-
-fn sorted_nodes(mut nodes: Vec<FsNode>) -> Vec<FsNode> {
-    nodes.sort_by(|left, right| {
-        left.path
-            .cmp(&right.path)
-            .then_with(|| left.name.cmp(&right.name))
-            .then_with(|| right.is_dir.cmp(&left.is_dir))
-    });
-    nodes
-}
-
-fn report_progress(stats: EnumerationStats, progress_cb: Option<&dyn Fn(u64, u64)>) {
-    if stats.entries().is_multiple_of(ENUM_PROGRESS_INTERVAL) {
-        if let Some(callback) = progress_cb {
-            callback(stats.entries(), stats.total_size);
-        }
-    }
-}
-
-fn check_cancelled(cancel_token: &AtomicBool) -> Result<(), String> {
-    if cancel_token.load(Ordering::Relaxed) {
-        Err("Cancelled".to_string())
-    } else {
-        Ok(())
-    }
-}
-
-pub(super) fn visibility_flags_for_name(name: &str, hidden: bool, system: bool) -> (bool, bool) {
-    let inferred_system = matches!(
-        name.to_ascii_lowercase().as_str(),
-        "$recycle.bin"
-            | "system volume information"
-            | "pagefile.sys"
-            | "hiberfil.sys"
-            | "swapfile.sys"
-    );
-    (
-        hidden || name.starts_with('.') || inferred_system,
-        system || inferred_system,
-    )
 }
 
 pub(super) use super::ntfs_sink::{
@@ -237,13 +147,6 @@ pub(super) use super::ntfs_sink::{
 
 pub(super) fn mft_entry_id(partition_index: usize, record_number: u64) -> String {
     format!("mft:{partition_index}:{record_number}")
-}
-
-pub(super) fn extension_from_name(name: &str) -> Option<String> {
-    name.rsplit('.')
-        .next()
-        .filter(|extension| *extension != name)
-        .map(str::to_string)
 }
 
 #[cfg(test)]

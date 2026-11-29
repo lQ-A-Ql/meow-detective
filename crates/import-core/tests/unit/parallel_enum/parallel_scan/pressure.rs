@@ -11,6 +11,9 @@ impl ReaderAllocationScope for Scope {
     fn active(&self) -> bool {
         true
     }
+    fn available_work_bytes(&self) -> u64 {
+        self.0.available().bytes
+    }
     fn acquire(&self, _: u64, _: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
         Ok(Arc::new(()))
     }

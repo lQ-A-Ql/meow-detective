@@ -1,4 +1,5 @@
 use super::*;
+use domain::DataSourceId;
 crate::native_source_test_support!();
 use evidence_core::{filesystem::root_node, FsNode};
 use std::io::{self, Cursor, Read};
@@ -6,10 +7,6 @@ use test_support::NativeSourceFixture;
 
 struct LargeRootFs {
     child_count: usize,
-}
-
-struct DeepDirectoryFs {
-    depth: usize,
 }
 
 impl FileSystemReader for LargeRootFs {
@@ -47,50 +44,6 @@ impl FileSystemReader for LargeRootFs {
 
     fn data_source_name(&self) -> &str {
         "large-root"
-    }
-}
-
-impl FileSystemReader for DeepDirectoryFs {
-    fn root(&self) -> io::Result<FsNode> {
-        Ok(root_node())
-    }
-
-    fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>> {
-        let current_depth = if path.is_empty() {
-            0
-        } else {
-            path.strip_prefix("dir-")
-                .and_then(|value| value.parse::<usize>().ok())
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid path"))?
-        };
-        if current_depth >= self.depth {
-            return Ok(Vec::new());
-        }
-        let child_depth = current_depth + 1;
-        Ok(vec![FsNode {
-            name: format!("dir-{child_depth}"),
-            path: format!("dir-{child_depth}"),
-            is_dir: true,
-            size: 0,
-            hidden: false,
-            system: false,
-            read_only: false,
-            encrypted: false,
-            archive: false,
-            unix_mode: None,
-            created_at: None,
-            modified_at: None,
-            accessed_at: None,
-            changed_at: None,
-        }])
-    }
-
-    fn open_file(&self, _path: &str) -> io::Result<Box<dyn Read>> {
-        Ok(Box::new(Cursor::new(Vec::<u8>::new())))
-    }
-
-    fn data_source_name(&self) -> &str {
-        "deep-directory"
     }
 }
 
@@ -148,12 +101,15 @@ fn batches_catalog_rows_across_directory_boundaries() {
     let placeholder_id = setup_placeholder(&fixture.connection, &data_source_id);
     let cancel_token = AtomicBool::new(false);
 
+    let directory = tempfile::tempdir().unwrap();
+    for index in 0..CATALOG_COMMIT_BATCH_ROWS + 1 {
+        std::fs::create_dir(directory.path().join(format!("directory-{index}"))).unwrap();
+    }
+    let reader = evidence_core::LogicalFsReader::open(directory.path(), "directories").unwrap();
     let result = replace_placeholder_root_checkpointed(
         &fixture.connection,
         &placeholder_id,
-        &DeepDirectoryFs {
-            depth: CATALOG_COMMIT_BATCH_ROWS + 1,
-        },
+        &reader,
         Some("Partition 3 (XFS)"),
         Some(&|_| cancel_token.store(true, Ordering::Relaxed)),
         &cancel_token,

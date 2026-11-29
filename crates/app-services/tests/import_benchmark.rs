@@ -175,7 +175,6 @@ fn with_import_context<T>(
                     max_import_workers: Some(workers),
                     max_analysis_workers: Some(1),
                     analysis_mode: mode,
-                    defer_linux_artifacts: false,
                 };
                 let profiler = ImportProfiler::default();
                 let result = if profiling {
@@ -547,10 +546,6 @@ fn verify_report(report: &ImportBenchmarkReportDto, record_count: u64) {
         backfill.filesystem_builds, 1,
         "directory backfill still requires its NTFS reader"
     );
-    assert!(!report
-        .samples
-        .iter()
-        .any(|sample| sample.phase == Phase::FallbackReaderBuild));
     for phase in [
         Phase::Probe,
         Phase::Attach,
@@ -949,7 +944,6 @@ fn cancellation_before_enumeration_keeps_native_source_control_without_runtime_o
                 max_import_workers: Some(4),
                 max_analysis_workers: Some(1),
                 analysis_mode: ImportAnalysisMode::MetadataOnly,
-                defer_linux_artifacts: false,
             };
             let profiler = ImportProfiler::default();
             assert!(execute_import_job_profiled(

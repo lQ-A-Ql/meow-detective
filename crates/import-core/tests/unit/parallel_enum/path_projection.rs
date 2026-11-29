@@ -173,7 +173,6 @@ fn very_deep_ancestor_chain_is_bounded_and_never_publishes_partial_paths() {
         result,
         Err(ParallelEnumError::MftResourceLimit(_))
     ));
-    assert!(!result.err().unwrap().allows_fallback());
     assert_eq!(
         c.query_row("SELECT COUNT(*) FROM ntfs_paths", [], |r| r
             .get::<_, u64>(0))

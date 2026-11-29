@@ -63,7 +63,6 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
                     max_import_workers: None,
                     max_analysis_workers: None,
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
             )
             .unwrap()

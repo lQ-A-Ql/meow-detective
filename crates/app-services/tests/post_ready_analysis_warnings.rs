@@ -66,7 +66,6 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
             )
             .unwrap();

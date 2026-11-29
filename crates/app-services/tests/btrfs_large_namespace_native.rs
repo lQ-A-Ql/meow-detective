@@ -110,7 +110,6 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
                 max_import_workers: Some(1),
                 max_analysis_workers: Some(1),
                 analysis_mode: ImportAnalysisMode::MetadataOnly,
-                defer_linux_artifacts: false,
             },
         )
         .unwrap();

@@ -17,7 +17,10 @@ fn partition_staging_reset_clears_rows_and_transient_metadata_only() {
         ("status", "failed"),
         ("error", "old failure"),
         ("merged", "true"),
-        ("mft_fallback_warning", "old warning"),
+        ("enum_strategy", "mft"),
+        ("mft_records", "100"),
+        ("file_count", "90"),
+        ("dir_count", "10"),
         ("source_identity", "keep-me"),
     ] {
         StagingRepo::set_staging_meta(&connection, key, value).unwrap();
@@ -26,7 +29,15 @@ fn partition_staging_reset_clears_rows_and_transient_metadata_only() {
     StagingRepo::reset_partition_staging(&connection).unwrap();
 
     assert_eq!(StagingRepo::staging_db_row_count(&connection).unwrap(), 0);
-    for key in ["status", "error", "merged", "mft_fallback_warning"] {
+    for key in [
+        "status",
+        "error",
+        "merged",
+        "enum_strategy",
+        "mft_records",
+        "file_count",
+        "dir_count",
+    ] {
         assert_eq!(
             StagingRepo::get_staging_meta(&connection, key).unwrap(),
             None

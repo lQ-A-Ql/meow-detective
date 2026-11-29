@@ -13,7 +13,13 @@ fn staging_preserves_unix_inode_type_and_permissions() {
     node.path = "etc/systemd/system/multi-user.target.wants/worker.service".into();
     node.is_dir = false;
     node.unix_mode = Some(0o120777);
-    insert_node(&mut statement, "source", 4, None, &node, "service-link").unwrap();
+    let entry = evidence_access::file_service::catalog_entry::child(
+        &DataSourceId("source".into()),
+        &FileEntryId("parent".into()),
+        &FileEntryId("service-link".into()),
+        &node,
+    );
+    insert_entry(&mut statement, 4, &entry).unwrap();
     let mode: u32 = conn
         .query_row(
             "SELECT unix_mode FROM file_entries WHERE id='service-link'",

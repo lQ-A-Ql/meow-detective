@@ -74,7 +74,7 @@ fn reset_inside_cancelled_transaction_rolls_back_ddl_and_can_retry() {
     c.execute_batch("ROLLBACK").unwrap();
     assert_eq!(Repo::meta(&c, "source_id").unwrap().as_deref(), Some("old"));
     assert!(indexes(&c).iter().any(|i| i == "ntfs_parent"));
-    StagingRepo::reset_enum_for_fallback(&c).unwrap();
+    StagingRepo::reset_partition_staging(&c).unwrap();
     Repo::begin(&c, "retry", 3).unwrap();
     root(&c);
     assert_eq!(

@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use evidence_access::datasource_service;
-use import_core::import_precheck::{ImportSetMemberConfig, ImportSourceConfig, ImportSourceMode};
+use import_core::import_precheck::{
+    prepare_import_source_config_with_kind, ImportSetMemberConfig, ImportSourceConfig,
+};
 
 use super::{ClusterServiceError, Result};
 
@@ -127,28 +129,24 @@ impl LinuxEvidenceSetImportPlan {
         self.members
             .iter()
             .map(|member| {
-                let staging_kind = match member.source_kind {
-                    DataSourceKind::E01 => "E01",
-                    DataSourceKind::Raw => "Raw",
+                match member.source_kind {
+                    DataSourceKind::E01 | DataSourceKind::Raw => {}
                     _ => return Err(ClusterServiceError::Unsupported),
-                };
-                Ok(ImportSourceConfig {
-                    existing_data_source_id: None,
-                    source_path: member.source_path.clone(),
-                    source_path_display: member.source_path.display().to_string(),
-                    source_name: member.source_name.clone(),
-                    kind: member.source_kind.clone(),
-                    platform: DataSourcePlatform::Linux,
-                    profile: None,
-                    mode: ImportSourceMode::Image { staging_kind },
-                    import_set: Some(ImportSetMemberConfig {
-                        import_set_id: self.import_set_id.clone(),
-                        member_index: member.member_index,
-                        member_count,
-                    }),
-                    collection_plan: Some(std::sync::Arc::clone(&collection_plan)),
-                    prepared_probe: None,
-                })
+                }
+                let mut config = prepare_import_source_config_with_kind(
+                    &member.source_path.to_string_lossy(),
+                    DataSourcePlatform::Linux,
+                    None,
+                    Some(member.source_kind.clone()),
+                )?;
+                config.source_name = member.source_name.clone();
+                config.import_set = Some(ImportSetMemberConfig {
+                    import_set_id: self.import_set_id.clone(),
+                    member_index: member.member_index,
+                    member_count,
+                });
+                config.collection_plan = Some(std::sync::Arc::clone(&collection_plan));
+                Ok(config)
             })
             .collect()
     }
@@ -271,19 +269,7 @@ pub fn write_linux_evidence_set_manifest(
         .iter()
         .map(manifest_member)
         .collect::<Result<Vec<_>>>()?;
-    let unsigned = UnsignedLinuxEvidenceSetManifest {
-        schema_version: 2,
-        import_set_id: &plan.import_set_id,
-        import_set_name: &plan.import_set_name,
-        root_path: &plan.root_path,
-        member_count: members.len() as u32,
-        collected_at: &collected_at,
-        scan_policy: "recursive-root-relative-v1",
-        members: &members,
-        skipped_entries: &plan.skipped_entries,
-    };
-    let manifest_digest = hex::encode(Sha256::digest(serde_json::to_vec(&unsigned)?));
-    let manifest = LinuxEvidenceSetManifest {
+    let mut manifest = LinuxEvidenceSetManifest {
         schema_version: 2,
         import_set_id: plan.import_set_id.clone(),
         import_set_name: plan.import_set_name.clone(),
@@ -293,22 +279,14 @@ pub fn write_linux_evidence_set_manifest(
         scan_policy: "recursive-root-relative-v1".to_string(),
         members,
         skipped_entries: plan.skipped_entries.clone(),
-        manifest_digest,
+        manifest_digest: String::new(),
     };
+    manifest.manifest_digest = manifest_digest(&manifest)?;
     let manifest_path = case_root.join(&plan.manifest_rel_path);
     if let Some(parent) = manifest_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let temp_path = manifest_path.with_extension("json.tmp");
-    let payload = serde_json::to_vec_pretty(&manifest)?;
-    if let Err(error) = std::fs::write(&temp_path, payload) {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(error.into());
-    }
-    if let Err(error) = std::fs::rename(&temp_path, &manifest_path) {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(error.into());
-    }
+    write_manifest_atomically(&manifest_path, &manifest)?;
     Ok(manifest_path)
 }
 

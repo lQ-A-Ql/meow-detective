@@ -23,13 +23,15 @@ use super::{
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::derived_source_service) struct ProcessingPhaseAttempt {
+pub struct ProcessingPhaseAttempt {
     phase: ProcessingPhase,
     attempt_id: String,
     owner_id: String,
+    version: u32,
+    input_fingerprint: String,
 }
 
-pub(in crate::derived_source_service) struct ProcessingPhaseHeartbeat {
+pub struct ProcessingPhaseHeartbeat {
     stop: Option<mpsc::Sender<()>>,
     worker: Option<thread::JoinHandle<()>>,
     lease_lost: Arc<AtomicBool>,
@@ -44,7 +46,7 @@ impl ProcessingPhaseHeartbeat {
         }
     }
 
-    pub(in crate::derived_source_service) fn lease_lost(&self) -> bool {
+    pub fn lease_lost(&self) -> bool {
         self.lease_lost.load(Ordering::Acquire)
     }
 }
@@ -67,23 +69,23 @@ impl ProcessingPhaseAttempt {
         self.phase
     }
 
-    pub(in crate::derived_source_service) fn attempt_id(&self) -> &str {
+    pub fn attempt_id(&self) -> &str {
         &self.attempt_id
     }
 
-    pub(in crate::derived_source_service) fn owner_id(&self) -> &str {
+    pub fn owner_id(&self) -> &str {
         &self.owner_id
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::derived_source_service) enum PhaseClaim {
+pub enum PhaseClaim {
     Acquired(ProcessingPhaseAttempt),
     Ready(DerivedFinalizationPhaseOutcome),
     Busy(DerivedFinalizationPhaseOutcome),
 }
 
-pub(super) struct ProcessingPhaseRunner<'a> {
+pub struct ProcessingPhaseRunner<'a> {
     case_conn: &'a rusqlite::Connection,
     repo: DataSourceProcessingPhaseRepo<'a>,
     data_source_id: &'a DataSourceId,
@@ -92,7 +94,7 @@ pub(super) struct ProcessingPhaseRunner<'a> {
 }
 
 impl<'a> ProcessingPhaseRunner<'a> {
-    pub(super) fn new(
+    pub fn new(
         case_conn: &'a rusqlite::Connection,
         data_source_id: &'a DataSourceId,
         identity_seed: &'a str,
@@ -106,7 +108,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
         }
     }
 
-    pub(super) fn claim(&self, phase: ProcessingPhase) -> Result<PhaseClaim, DbError> {
+    pub fn claim(&self, phase: ProcessingPhase) -> Result<PhaseClaim, DbError> {
         let input_fingerprint = phase_input_fingerprint(self.identity_seed, phase);
         let claim = self.repo.claim(
             self.data_source_id,
@@ -124,6 +126,8 @@ impl<'a> ProcessingPhaseRunner<'a> {
                     phase,
                     attempt_id,
                     owner_id: self.owner_id.to_owned(),
+                    version: record.version,
+                    input_fingerprint: record.input_fingerprint,
                 })
             }
             ProcessingPhaseClaim::Ready(record) => PhaseClaim::Ready(outcome_from_record(record)),
@@ -139,7 +143,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
         phase_input_fingerprint(self.identity_seed, phase)
     }
 
-    pub(super) fn start_heartbeat(
+    pub fn start_heartbeat(
         &self,
         attempt: &ProcessingPhaseAttempt,
     ) -> Result<ProcessingPhaseHeartbeat, DbError> {
@@ -157,9 +161,9 @@ impl<'a> ProcessingPhaseRunner<'a> {
         let connection = persistence_sqlite::open_existing(&db_path)?;
         let data_source_id = self.data_source_id.clone();
         let phase = attempt.phase;
-        let version = PROCESSING_PHASE_VERSION;
-        let input_fingerprint = phase_input_fingerprint(self.identity_seed, phase);
-        let owner_id = self.owner_id.to_string();
+        let version = attempt.version;
+        let input_fingerprint = attempt.input_fingerprint.clone();
+        let owner_id = attempt.owner_id.clone();
         let attempt_id = attempt.attempt_id.clone();
         let lease_lost = Arc::new(AtomicBool::new(false));
         let worker_lease_lost = Arc::clone(&lease_lost);
@@ -201,7 +205,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
         })
     }
 
-    pub(super) fn ready(
+    pub fn ready(
         &self,
         attempt: &ProcessingPhaseAttempt,
         stats_json: &str,
@@ -221,7 +225,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
         Ok(outcome_from_record(record))
     }
 
-    pub(super) fn refresh(&self, attempt: &ProcessingPhaseAttempt) -> Result<(), DbError> {
+    pub fn refresh(&self, attempt: &ProcessingPhaseAttempt) -> Result<(), DbError> {
         let input_fingerprint = phase_input_fingerprint(self.identity_seed, attempt.phase);
         self.repo
             .heartbeat(
@@ -235,7 +239,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
             .map(|_| ())
     }
 
-    pub(super) fn failed(
+    pub fn failed(
         &self,
         attempt: &ProcessingPhaseAttempt,
         error: &str,
@@ -255,7 +259,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
         Ok(outcome_from_record(record))
     }
 
-    pub(super) fn deferred(
+    pub fn deferred(
         &self,
         attempt: &ProcessingPhaseAttempt,
         stats_json: &str,
@@ -293,8 +297,32 @@ fn main_database_path(connection: &rusqlite::Connection) -> Result<Option<PathBu
 fn process_owner_id() -> &'static str {
     static OWNER_ID: OnceLock<String> = OnceLock::new();
     OWNER_ID
-        .get_or_init(|| format!("{}:{}", std::process::id(), uuid::Uuid::new_v4()))
+        .get_or_init(|| {
+            source_kernel::task_runtime::process_owner::current_owner()
+                .expect("processing execution requires a current process identity")
+        })
         .as_str()
+}
+
+pub fn heartbeat_record(
+    connection: &rusqlite::Connection,
+    record: &persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRecord,
+) -> Result<ProcessingPhaseHeartbeat, DbError> {
+    let attempt = ProcessingPhaseAttempt {
+        phase: record.phase,
+        attempt_id: record
+            .attempt_id
+            .clone()
+            .ok_or_else(|| DbError::System("Processing attempt identity is missing".into()))?,
+        owner_id: record
+            .owner_id
+            .clone()
+            .ok_or_else(|| DbError::System("Processing owner identity is missing".into()))?,
+        version: record.version,
+        input_fingerprint: record.input_fingerprint.clone(),
+    };
+    ProcessingPhaseRunner::new(connection, &record.data_source_id, &record.input_fingerprint)
+        .start_heartbeat(&attempt)
 }
 
 fn outcome_from_record(

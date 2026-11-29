@@ -80,7 +80,6 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
                 max_import_workers: Some(1),
                 max_analysis_workers: Some(1),
                 analysis_mode: ImportAnalysisMode::MetadataOnly,
-                defer_linux_artifacts: false,
             },
         )
         .unwrap();

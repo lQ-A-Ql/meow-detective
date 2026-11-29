@@ -34,17 +34,6 @@ impl From<&str> for ParallelEnumError {
 }
 
 impl ParallelEnumError {
-    pub(super) fn allows_fallback(&self) -> bool {
-        match self {
-            Self::MftParams(_) => true,
-            Self::Io(error) => !error.get_ref().is_some_and(|cause| {
-                cause.is::<source_kernel::source_runtime::SourceInvalidated>()
-                    || cause.is::<source_kernel::resource_budget::ResourceError>()
-            }),
-            _ => false,
-        }
-    }
-
     pub(super) fn recursive(message: String, cancelled: bool) -> Self {
         if cancelled && message == "Cancelled" {
             Self::Cancelled

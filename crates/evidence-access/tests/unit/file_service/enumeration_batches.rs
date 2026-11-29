@@ -1,7 +1,11 @@
 use super::*;
+use domain::FileEntry;
 use evidence_core::LogicalFsReader;
+use infrastructure::constants::FILE_INSERT_BATCH_SIZE;
+use persistence_source::repositories::file_repo::FileRepo;
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
 crate::native_source_test_support!();
 
@@ -18,13 +22,29 @@ fn add_files(root: &std::path::Path, prefix: &str, count: usize) -> BTreeSet<Str
 
 fn walk(reader: &LogicalFsReader) -> (Vec<FileEntry>, EnumerationStats) {
     let source = DataSourceId("batch-source".into());
-    let mut walker = ChildBatchWalker::new(FileEntryId("root".into()));
-    let mut rows = Vec::new();
-    while let Some(batch) = walker.next_batch(reader, &source, None, None).unwrap() {
-        assert!(batch.len() <= FILE_INSERT_BATCH_SIZE);
-        rows.extend(batch);
-    }
-    (rows, walker.into_stats())
+    let workspace =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/walker-tests");
+    std::fs::create_dir_all(&workspace).unwrap();
+    super::catalog_walk::with_catalog_walk(
+        super::catalog_walk::WalkSettings {
+            source: &source,
+            root: FileEntryId("root".into()),
+            root_path: String::new(),
+            workspace: &workspace,
+            cancel: &AtomicBool::new(false),
+            progress: None,
+        },
+        super::catalog_walk::WalkReader::Borrowed(reader),
+        |walker| {
+            let mut rows = Vec::new();
+            while let Some(batch) = walker.next_batch()? {
+                assert!(batch.len() <= FILE_INSERT_BATCH_SIZE);
+                rows.extend(batch);
+            }
+            Ok(rows)
+        },
+    )
+    .unwrap()
 }
 
 #[test]
@@ -103,17 +123,25 @@ fn cancellation_does_not_consume_more_pending_children_or_change_counts() {
     let reader = LogicalFsReader::open(root.path(), "cancel-files").unwrap();
     let source = DataSourceId("batch-source".into());
     let cancel = AtomicBool::new(false);
-    let mut walker = ChildBatchWalker::new(FileEntryId("root".into()));
-    let first = walker
-        .next_batch(&reader, &source, None, Some(&cancel))
-        .unwrap()
-        .unwrap();
-    assert_eq!(first.len(), FILE_INSERT_BATCH_SIZE);
-    cancel.store(true, Ordering::Release);
-    assert!(walker
-        .next_batch(&reader, &source, None, Some(&cancel))
-        .is_err());
-    let stats = walker.into_stats();
+    let (_, stats) = super::catalog_walk::with_catalog_walk(
+        super::catalog_walk::WalkSettings {
+            source: &source,
+            root: FileEntryId("root".into()),
+            root_path: String::new(),
+            workspace: root.path(),
+            cancel: &cancel,
+            progress: None,
+        },
+        super::catalog_walk::WalkReader::Borrowed(&reader),
+        |walker| {
+            let first = walker.next_batch()?.unwrap();
+            assert_eq!(first.len(), FILE_INSERT_BATCH_SIZE);
+            cancel.store(true, Ordering::Release);
+            assert!(walker.next_batch().is_err());
+            Ok(())
+        },
+    )
+    .unwrap();
     assert_eq!(stats.file_count, FILE_INSERT_BATCH_SIZE as u64);
     assert_eq!(stats.total_size, FILE_INSERT_BATCH_SIZE as u64);
 }
