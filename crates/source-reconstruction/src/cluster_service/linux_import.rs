@@ -269,19 +269,7 @@ pub fn write_linux_evidence_set_manifest(
         .iter()
         .map(manifest_member)
         .collect::<Result<Vec<_>>>()?;
-    let unsigned = UnsignedLinuxEvidenceSetManifest {
-        schema_version: 2,
-        import_set_id: &plan.import_set_id,
-        import_set_name: &plan.import_set_name,
-        root_path: &plan.root_path,
-        member_count: members.len() as u32,
-        collected_at: &collected_at,
-        scan_policy: "recursive-root-relative-v1",
-        members: &members,
-        skipped_entries: &plan.skipped_entries,
-    };
-    let manifest_digest = hex::encode(Sha256::digest(serde_json::to_vec(&unsigned)?));
-    let manifest = LinuxEvidenceSetManifest {
+    let mut manifest = LinuxEvidenceSetManifest {
         schema_version: 2,
         import_set_id: plan.import_set_id.clone(),
         import_set_name: plan.import_set_name.clone(),
@@ -291,22 +279,14 @@ pub fn write_linux_evidence_set_manifest(
         scan_policy: "recursive-root-relative-v1".to_string(),
         members,
         skipped_entries: plan.skipped_entries.clone(),
-        manifest_digest,
+        manifest_digest: String::new(),
     };
+    manifest.manifest_digest = manifest_digest(&manifest)?;
     let manifest_path = case_root.join(&plan.manifest_rel_path);
     if let Some(parent) = manifest_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let temp_path = manifest_path.with_extension("json.tmp");
-    let payload = serde_json::to_vec_pretty(&manifest)?;
-    if let Err(error) = std::fs::write(&temp_path, payload) {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(error.into());
-    }
-    if let Err(error) = std::fs::rename(&temp_path, &manifest_path) {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(error.into());
-    }
+    write_manifest_atomically(&manifest_path, &manifest)?;
     Ok(manifest_path)
 }
 

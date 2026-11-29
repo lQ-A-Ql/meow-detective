@@ -1,36 +1,13 @@
-use std::path::Path;
-use std::sync::{atomic::AtomicBool, Arc};
-
-use domain::{CaseId, DataSourceId};
-
-mod artifacts;
 mod catalog;
-mod coordinator;
-mod fingerprint;
-mod graph;
-mod outcome;
-mod phase_execution;
-mod phase_runner;
-mod platform;
-mod projections;
 
 pub(super) use catalog::{
     begin_catalog_phase, complete_catalog_phase, defer_catalog_phase, fail_catalog_phase,
     refresh_catalog_claim, start_catalog_heartbeat,
 };
-pub(crate) use coordinator::finalize_derived_source;
-pub(super) use fingerprint::catalog_phase_is_current;
-pub use outcome::{DerivedFinalizationPhaseOutcome, DerivedFinalizationReport};
-pub(super) use phase_runner::{PhaseClaim, ProcessingPhaseAttempt};
-
-pub(super) struct DerivedSourceContext<'a> {
-    pub(super) case_conn: &'a rusqlite::Connection,
-    pub(super) case_root: &'a Path,
-    pub(super) case_id: &'a CaseId,
-    pub(super) data_source_id: &'a DataSourceId,
-    pub(super) cancel_token: &'a Arc<AtomicBool>,
-}
-
-#[cfg(test)]
-#[path = "../../../tests/unit/derived_source_service/finalizer.rs"]
-mod tests;
+pub(crate) use import_core::source_processing::finalize_derived_source;
+pub(super) use import_core::source_processing::{
+    catalog_phase_is_current, PhaseClaim, ProcessingPhaseAttempt,
+};
+pub use import_core::source_processing::{
+    DerivedFinalizationPhaseOutcome, DerivedFinalizationReport,
+};

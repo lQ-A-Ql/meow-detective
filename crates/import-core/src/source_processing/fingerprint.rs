@@ -143,7 +143,7 @@ pub(super) fn phase_schema_dependency(phase: ProcessingPhase) -> &'static str {
     }
 }
 
-pub(in crate::derived_source_service) fn catalog_phase_is_current(
+pub fn catalog_phase_is_current(
     case_conn: &rusqlite::Connection,
     data_source_id: &DataSourceId,
     lineage_fingerprint: &str,

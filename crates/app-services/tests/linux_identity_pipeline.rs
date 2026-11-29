@@ -53,7 +53,6 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                         max_import_workers: Some(1),
                         max_analysis_workers: Some(1),
                         analysis_mode: ImportAnalysisMode::MetadataOnly,
-                        defer_linux_artifacts: true,
                     },
                     &ImportProfiler::default(),
                 )

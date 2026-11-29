@@ -1,4 +1,4 @@
-use super::batch_sink::{extension_from_name, visibility_flags_for_name};
+use evidence_access::file_service::catalog_entry::{extension as extension_from_name, visibility};
 use fs_ntfs::mft_scanner::MftRecord;
 use rusqlite::{CachedStatement, Connection};
 
@@ -21,7 +21,7 @@ pub(super) fn stage_mft_record(
         record.name.clone()
     };
     let parent_key = (record.record_number != 5).then_some(record.parent_ref);
-    let (hidden, system) = visibility_flags_for_name(&name, record.hidden, record.system);
+    let (hidden, system) = visibility(&name, &name, record.hidden, record.system);
     let inserted = statement.execute(rusqlite::params![
         record.record_number,
         parent_key,
@@ -73,7 +73,7 @@ pub(super) fn insert_ntfs_index_entry(
     archive: bool,
     encrypted: bool,
 ) -> rusqlite::Result<usize> {
-    let (hidden, system) = visibility_flags_for_name(name, hidden, system);
+    let (hidden, system) = visibility(name, name, hidden, system);
     statement.execute(rusqlite::params![
         mft_ref,
         parent_ref,

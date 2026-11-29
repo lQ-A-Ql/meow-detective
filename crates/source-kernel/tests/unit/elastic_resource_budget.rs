@@ -63,3 +63,27 @@ fn multiple_workspaces_share_memory_without_a_storage_worker_cap() {
     drop(jobs);
     assert_eq!(root.snapshot().0, Resources::default());
 }
+
+#[test]
+fn finished_phase_returns_borrowed_memory_while_the_workspace_remains_active() {
+    let root = ResourcePool::new(Resources {
+        bytes: 4 * WORKSPACE_BYTES,
+        ..Default::default()
+    });
+    let workspace = root.workspace(&AtomicBool::new(false)).unwrap();
+    let allocation = workspace
+        .pool()
+        .acquire(
+            Resources {
+                bytes: 3 * WORKSPACE_BYTES,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(root.snapshot().0.bytes, 3 * WORKSPACE_BYTES);
+    drop(allocation);
+    assert_eq!(root.snapshot().0.bytes, WORKSPACE_BYTES);
+    drop(workspace);
+    assert_eq!(root.snapshot().0, Resources::default());
+}

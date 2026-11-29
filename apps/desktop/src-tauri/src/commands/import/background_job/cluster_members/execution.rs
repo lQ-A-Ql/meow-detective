@@ -32,7 +32,6 @@ pub(super) fn run_member_workers(
                 cancel_token: Arc::clone(coordinator.cancel_token),
                 scheduling,
                 analysis_mode: coordinator.job.analysis_mode,
-                defer_linux_artifacts: coordinator.task_manager.is_some(),
             };
             scope.spawn(move || loop {
                 let member = pending
@@ -99,7 +98,6 @@ fn run_member_import(
             import_config: config,
             scheduling: execution.scheduling,
             analysis_mode: execution.analysis_mode,
-            defer_linux_artifacts: execution.defer_linux_artifacts,
             cancel_token: &execution.cancel_token,
             event_sink: event_sink
                 .as_ref()

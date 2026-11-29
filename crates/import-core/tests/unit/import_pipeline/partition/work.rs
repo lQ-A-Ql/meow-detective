@@ -2,19 +2,6 @@ use evidence_access::datasource_service::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource, LvmLogicalVolumeIdentity,
 };
 
-fn volume(name: &str, uuid: &str) -> fs_lvm::LvInfo {
-    fs_lvm::LvInfo {
-        name: name.to_string(),
-        uuid: uuid.to_string(),
-        size_bytes: 4096,
-        role: "public".to_string(),
-        status: vec!["READ".to_string()],
-        visible: true,
-        directly_mappable: true,
-        unsupported_reason: None,
-    }
-}
-
 fn identity(lv_name: &str, lv_uuid: &str) -> LvmLogicalVolumeIdentity {
     LvmLogicalVolumeIdentity {
         vg_uuid: "vg-uuid".to_string(),
@@ -27,23 +14,22 @@ fn identity(lv_name: &str, lv_uuid: &str) -> LvmLogicalVolumeIdentity {
 }
 
 #[test]
-fn persisted_lv_uuid_mismatch_does_not_fall_back_to_same_name() {
-    let volumes = vec![volume("root", "actual-root-uuid")];
-
-    assert_eq!(
-        super::find_lvm_volume_index(&volumes, &identity("root", "missing-root-uuid")),
-        None
-    );
-}
-
-#[test]
-fn legacy_empty_lv_uuid_uses_name_fallback() {
-    let volumes = vec![volume("root", "actual-root-uuid")];
-
-    assert_eq!(
-        super::find_lvm_volume_index(&volumes, &identity("root", "")),
-        Some(0)
-    );
+fn missing_lvm_source_identity_is_rejected() {
+    let candidate = ImageFilesystemCandidate {
+        partition_index: Some(1),
+        partition_name: None,
+        kind: ImageFilesystemKind::Ext4,
+        offset: 0,
+        length: None,
+        source: ImageFilesystemSource::LvmLogicalVolume,
+        lvm_identity: Some(identity("root", "")),
+    };
+    assert!(super::open_candidate_reader(
+        std::path::Path::new("missing.raw"),
+        &domain::DataSourceKind::Raw,
+        &candidate
+    )
+    .is_err());
 }
 
 #[test]
@@ -61,10 +47,13 @@ fn fat_family_candidate_opens_an_exfat_reader() {
         lvm_identity: None,
     };
 
-    let filesystem =
-        super::open_candidate_filesystem(&source_path, &domain::DataSourceKind::Raw, &candidate)
-            .unwrap()
-            .unwrap();
+    let filesystem = super::open_candidate_filesystem(
+        &source_path,
+        &domain::DataSourceKind::Raw,
+        &candidate,
+        None,
+    )
+    .unwrap();
 
     assert_eq!(filesystem.data_source_name(), "exFAT");
 }

@@ -365,7 +365,7 @@ fn run_import(
             ImportJobOptions {
                 projection_policy: Default::default(), event_sink: Some(sink), cancel_token: &cancel,
                 max_import_workers: Some(2), max_analysis_workers: Some(2),
-                analysis_mode: ImportAnalysisMode::MetadataOnly, defer_linux_artifacts: false,
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
             }, profiler,
         ).map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         JobRepo::new(connection).complete_committed(&job, &message)?;

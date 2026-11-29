@@ -2,8 +2,10 @@ use domain::DataSourceId;
 use persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase;
 use serde_json::json;
 
-use super::phase_runner::{PhaseClaim, ProcessingPhaseAttempt, ProcessingPhaseRunner};
 use crate::derived_source_service::MaterializedRbdSource;
+use import_core::source_processing::{
+    PhaseClaim, ProcessingPhaseAttempt, ProcessingPhaseHeartbeat, ProcessingPhaseRunner,
+};
 
 pub(in crate::derived_source_service) fn begin_catalog_phase(
     case_conn: &rusqlite::Connection,
@@ -43,7 +45,7 @@ pub(in crate::derived_source_service) fn start_catalog_heartbeat(
     data_source_id: &DataSourceId,
     input_fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,
-) -> Result<super::phase_runner::ProcessingPhaseHeartbeat, persistence_sqlite::DbError> {
+) -> Result<ProcessingPhaseHeartbeat, persistence_sqlite::DbError> {
     ProcessingPhaseRunner::new(case_conn, data_source_id, input_fingerprint)
         .start_heartbeat(attempt)
 }

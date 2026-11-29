@@ -1,48 +1,21 @@
-use std::sync::Arc;
-
-use super::super::schedule_linux_artifact_analysis;
 use super::types::MemberCoordinator;
+use tauri::Manager;
+use transport::CommandError;
 
 impl MemberCoordinator<'_, '_> {
-    pub(super) fn schedule_linux_artifacts(&self, member_index: usize) {
-        let Some(task_manager) = self.task_manager.as_ref() else {
-            return;
+    pub(super) fn schedule_source_processing(&self) -> Result<(), CommandError> {
+        let (Some(tasks), Some(app)) = (self.task_manager.as_ref(), self.app) else {
+            return Ok(());
         };
-        let source_id = match app_services::cluster_service::get_linux_import_member_source_id(
-            self.connection,
+        let state = app.state::<crate::state::AppState>();
+        let mut runtime = crate::post_import_scheduler::runtime(state.inner(), Some(app));
+        runtime.tasks = std::sync::Arc::clone(tasks);
+        app_services::post_import_service::enqueue_case_pending(
+            &runtime,
             &self.job.case_id,
-            &self.job.plan.import_set_id,
-            member_index,
-        ) {
-            Ok(Some(source_id)) => source_id,
-            Ok(None) => {
-                tracing::warn!(
-                    member_index,
-                    "Linux member has no data source for deferred artifacts"
-                );
-                return;
-            }
-            Err(error) => {
-                tracing::warn!(member_index, error = %error, "Failed to resolve Linux member for deferred artifacts");
-                return;
-            }
-        };
-        match schedule_linux_artifact_analysis(
             &self.job.case_root,
-            &self.job.case_id,
-            &source_id,
-            self.app,
-            Arc::clone(task_manager),
-        ) {
-            Ok(true) => {
-                tracing::info!(member_index, data_source_id = %source_id.0, "Deferred Linux artifact analysis scheduled")
-            }
-            Ok(false) => {
-                tracing::debug!(member_index, data_source_id = %source_id.0, "Deferred Linux artifact analysis not needed")
-            }
-            Err(error) => {
-                tracing::warn!(member_index, data_source_id = %source_id.0, error = %error.message, "Failed to schedule deferred Linux artifact analysis")
-            }
-        }
+        )
+        .map_err(CommandError::from_typed_service_error)?;
+        Ok(())
     }
 }

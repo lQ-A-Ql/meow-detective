@@ -6,7 +6,7 @@ use super::{
     outcome::DerivedFinalizationReport, phase_execution::run_cancellable_phase,
     phase_runner::ProcessingPhaseRunner, DerivedSourceContext,
 };
-use analysis_core::analysis_service::run_source_analysis_extraction_execution_with_cancel;
+use analysis_core::analysis_service::{AnalysisSourceReadRuntime, ImportSourceExtractionRequest};
 
 const MAX_PERSISTED_WARNING_DETAILS: usize = 100;
 
@@ -22,14 +22,20 @@ pub(super) fn run_artifact_phase(
         report,
         context.cancel_token,
         || {
-            let categories = categories_for(platform)?;
-            let execution = run_source_analysis_extraction_execution_with_cancel(
-                context.case_conn,
-                context.case_root,
-                context.case_id,
-                context.data_source_id,
-                &categories,
-                context.cancel_token.clone(),
+            let runtime = AnalysisSourceReadRuntime::default();
+            let execution = super::artifact_execution::execute(
+                ImportSourceExtractionRequest {
+                    case_conn: context.case_conn,
+                    case_root: context.case_root,
+                    case_id: context.case_id,
+                    source: context.data_source_id,
+                    categories: &[],
+                    runtime: &runtime,
+                    cancel_token: context.cancel_token.clone(),
+                    run_id: runner.data_source_id(),
+                },
+                platform,
+                |_| {},
             )
             .map_err(|error| error.to_string())?;
             artifact_phase_output(execution)
@@ -40,6 +46,7 @@ pub(super) fn run_artifact_phase(
 pub(super) fn artifact_phase_output(
     execution: analysis_core::analysis_service::AnalysisExtractionExecution,
 ) -> Result<String, String> {
+    let retryable = super::artifact_execution::has_retryable_failures(&execution);
     let extraction = execution.dto;
     let processing_rows_per_sec =
         rows_per_second(extraction.scanned_count, execution.processing_elapsed_ms);
@@ -53,7 +60,7 @@ pub(super) fn artifact_phase_output(
         .take(MAX_PERSISTED_WARNING_DETAILS)
         .cloned()
         .collect::<Vec<_>>();
-    if execution.retryable_failure_count > 0 {
+    if retryable {
         return Err(format!(
             "artifact extraction has {} retryable evidence-read failures: {}",
             execution.retryable_failure_count,
@@ -109,15 +116,4 @@ fn average_micros(elapsed_ms: u64, count: u64) -> u64 {
         return 0;
     }
     elapsed_ms.saturating_mul(1_000).saturating_add(count / 2) / count
-}
-
-fn categories_for(platform: DataSourcePlatform) -> Result<Vec<&'static str>, String> {
-    match platform {
-        DataSourcePlatform::Linux => Ok(vec!["LinuxArtifacts"]),
-        DataSourcePlatform::Windows => Ok(Vec::new()),
-        DataSourcePlatform::Android => Ok(Vec::new()),
-        DataSourcePlatform::Unknown => {
-            Err("unknown guest platform cannot run artifact extraction".to_string())
-        }
-    }
 }

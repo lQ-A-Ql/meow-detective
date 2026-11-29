@@ -8,9 +8,6 @@ use transport::CommandError;
 use super::super::background_job::{run_background_import_job, BackgroundImportJob};
 use super::super::events::TauriImportEventSink;
 
-// Pre-existing signature, not expanded by lifecycle work; the seven-parameter
-// worker/analysis group predates the capability lifecycle, and `app_state` was
-// threaded through to feed `BackgroundImportJob` rather than restructured here.
 #[allow(clippy::too_many_arguments)]
 pub fn schedule_import_for_active_case(
     active: &active_case::ActiveCase,

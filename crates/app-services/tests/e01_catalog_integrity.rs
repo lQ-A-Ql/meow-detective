@@ -159,16 +159,16 @@ fn enumerate_staged_catalog(
             ImageFilesystemKind::Btrfs => "BTRFS",
             ImageFilesystemKind::BitLocker | ImageFilesystemKind::LvmPool => continue,
         };
-        if let Some(partition_work) = app_services::import_pipeline::build_partition_work(
+        let partition_work = app_services::import_pipeline::build_partition_work(
             fixture,
             &domain::DataSourceKind::E01,
             partition.index,
             &partition.name,
             fs_kind_label,
             &probe.candidates,
-        ) {
-            work.push(partition_work);
-        }
+        )
+        .expect("prepare supported filesystem partition");
+        work.push(partition_work);
     }
 
     let results = parallel_enum::enumerate_partitions_parallel(

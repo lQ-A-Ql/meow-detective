@@ -23,13 +23,13 @@ use super::{
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::derived_source_service) struct ProcessingPhaseAttempt {
+pub struct ProcessingPhaseAttempt {
     phase: ProcessingPhase,
     attempt_id: String,
     owner_id: String,
 }
 
-pub(in crate::derived_source_service) struct ProcessingPhaseHeartbeat {
+pub struct ProcessingPhaseHeartbeat {
     stop: Option<mpsc::Sender<()>>,
     worker: Option<thread::JoinHandle<()>>,
     lease_lost: Arc<AtomicBool>,
@@ -44,7 +44,7 @@ impl ProcessingPhaseHeartbeat {
         }
     }
 
-    pub(in crate::derived_source_service) fn lease_lost(&self) -> bool {
+    pub fn lease_lost(&self) -> bool {
         self.lease_lost.load(Ordering::Acquire)
     }
 }
@@ -67,23 +67,23 @@ impl ProcessingPhaseAttempt {
         self.phase
     }
 
-    pub(in crate::derived_source_service) fn attempt_id(&self) -> &str {
+    pub fn attempt_id(&self) -> &str {
         &self.attempt_id
     }
 
-    pub(in crate::derived_source_service) fn owner_id(&self) -> &str {
+    pub fn owner_id(&self) -> &str {
         &self.owner_id
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::derived_source_service) enum PhaseClaim {
+pub enum PhaseClaim {
     Acquired(ProcessingPhaseAttempt),
     Ready(DerivedFinalizationPhaseOutcome),
     Busy(DerivedFinalizationPhaseOutcome),
 }
 
-pub(super) struct ProcessingPhaseRunner<'a> {
+pub struct ProcessingPhaseRunner<'a> {
     case_conn: &'a rusqlite::Connection,
     repo: DataSourceProcessingPhaseRepo<'a>,
     data_source_id: &'a DataSourceId,
@@ -92,7 +92,7 @@ pub(super) struct ProcessingPhaseRunner<'a> {
 }
 
 impl<'a> ProcessingPhaseRunner<'a> {
-    pub(super) fn new(
+    pub fn new(
         case_conn: &'a rusqlite::Connection,
         data_source_id: &'a DataSourceId,
         identity_seed: &'a str,
@@ -106,7 +106,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
         }
     }
 
-    pub(super) fn claim(&self, phase: ProcessingPhase) -> Result<PhaseClaim, DbError> {
+    pub fn claim(&self, phase: ProcessingPhase) -> Result<PhaseClaim, DbError> {
         let input_fingerprint = phase_input_fingerprint(self.identity_seed, phase);
         let claim = self.repo.claim(
             self.data_source_id,
@@ -139,7 +139,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
         phase_input_fingerprint(self.identity_seed, phase)
     }
 
-    pub(super) fn start_heartbeat(
+    pub fn start_heartbeat(
         &self,
         attempt: &ProcessingPhaseAttempt,
     ) -> Result<ProcessingPhaseHeartbeat, DbError> {
@@ -201,7 +201,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
         })
     }
 
-    pub(super) fn ready(
+    pub fn ready(
         &self,
         attempt: &ProcessingPhaseAttempt,
         stats_json: &str,
@@ -221,7 +221,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
         Ok(outcome_from_record(record))
     }
 
-    pub(super) fn refresh(&self, attempt: &ProcessingPhaseAttempt) -> Result<(), DbError> {
+    pub fn refresh(&self, attempt: &ProcessingPhaseAttempt) -> Result<(), DbError> {
         let input_fingerprint = phase_input_fingerprint(self.identity_seed, attempt.phase);
         self.repo
             .heartbeat(
@@ -235,7 +235,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
             .map(|_| ())
     }
 
-    pub(super) fn failed(
+    pub fn failed(
         &self,
         attempt: &ProcessingPhaseAttempt,
         error: &str,
@@ -255,7 +255,7 @@ impl<'a> ProcessingPhaseRunner<'a> {
         Ok(outcome_from_record(record))
     }
 
-    pub(super) fn deferred(
+    pub fn deferred(
         &self,
         attempt: &ProcessingPhaseAttempt,
         stats_json: &str,

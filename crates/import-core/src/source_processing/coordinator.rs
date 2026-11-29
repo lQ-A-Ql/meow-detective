@@ -26,7 +26,7 @@ struct ReadyPlatform {
     output_identity: String,
 }
 
-pub(crate) fn finalize_derived_source(
+pub fn finalize_derived_source(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
     case_id: &CaseId,

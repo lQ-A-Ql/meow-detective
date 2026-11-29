@@ -17,8 +17,6 @@ pub(super) fn queue_artifacts(
         .as_ref()
         .map(|lease| lease.fence_connection(connection));
     let eligible = ctx.content_kind == ImportContentKind::Filesystem
-        && ctx.import_config.import_set.is_none()
-        && !ctx.options.defer_linux_artifacts
         && matches!(
             ctx.import_config.platform,
             domain::DataSourcePlatform::Windows

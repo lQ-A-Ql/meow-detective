@@ -40,7 +40,6 @@ fn execute(request: SourceImportRequest<'_>) -> Result<String, CommandError> {
             max_import_workers: Some(request.scheduling.import_workers),
             max_analysis_workers: Some(request.scheduling.analysis_workers),
             analysis_mode: request.analysis_mode,
-            defer_linux_artifacts: request.defer_linux_artifacts,
         },
     )
 }

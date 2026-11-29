@@ -90,18 +90,7 @@ pub fn replace_placeholder_root_with_real_and_cancel(
     let root = fs.root().map_err(|e| {
         persistence_sqlite::DbError::System(format!("Failed to read filesystem root: {}", e))
     })?;
-    if persistence_source::detail::source_id(conn)?.is_some() {
-        return replace_placeholder_native(
-            conn,
-            placeholder_id,
-            fs,
-            root_name_override,
-            progress_fn,
-            cancel_token,
-            &root,
-        );
-    }
-    replace_placeholder_sqlite(
+    replace_placeholder_native(
         conn,
         placeholder_id,
         fs,
@@ -148,34 +137,58 @@ fn replace_placeholder_native(
         })?;
     apply_real_root_metadata(&mut root_entry, root, root_name_override);
     let root_record = persistence_source::detail::file_record(&root_entry);
-    let mut walker = super::enumeration::ChildBatchWalker::new(root_entry.id.clone());
-    repository
-        .replace_subtree_streamed(
-            &source_id,
-            &root_record,
-            u32::try_from(partition_index).map_err(|_| {
-                persistence_sqlite::DbError::System("partition index exceeds Fjall range".into())
-            })?,
-            persistence_source::fjall::PersistMode::SyncAll,
-            || {
-                walker
-                    .next_batch(fs, &root_entry.data_source_id, progress_fn, cancel_token)
-                    .map(|batch| {
-                        batch.map(|entries| {
-                            entries
-                                .into_iter()
-                                .map(|entry| persistence_source::detail::file_record(&entry))
-                                .collect()
+    let database = conn.path().ok_or_else(|| {
+        persistence_sqlite::DbError::System("Catalog database path is missing".into())
+    })?;
+    let workspace = std::path::Path::new(database).parent().ok_or_else(|| {
+        persistence_sqlite::DbError::System("Catalog workspace is missing".into())
+    })?;
+    let cancel = AtomicBool::new(false);
+    let callback = |entries, _| {
+        if let Some(progress) = progress_fn {
+            progress(super::catalog_walk::progress_percent(entries))
+        }
+    };
+    let (_, stats) = super::catalog_walk::with_catalog_walk(
+        super::catalog_walk::WalkSettings {
+            source: &root_entry.data_source_id,
+            root: root_entry.id.clone(),
+            root_path: root.path.clone(),
+            workspace,
+            cancel: cancel_token.unwrap_or(&cancel),
+            progress: Some(&callback),
+        },
+        super::catalog_walk::WalkReader::Borrowed(fs),
+        |walker| {
+            repository
+                .replace_subtree_streamed(
+                    &source_id,
+                    &root_record,
+                    u32::try_from(partition_index).map_err(|_| {
+                        persistence_sqlite::DbError::System(
+                            "partition index exceeds Fjall range".into(),
+                        )
+                    })?,
+                    persistence_source::fjall::PersistMode::SyncAll,
+                    || {
+                        walker.next_batch().map(|batch| {
+                            batch.map(|entries| {
+                                entries
+                                    .into_iter()
+                                    .map(|entry| persistence_source::detail::file_record(&entry))
+                                    .collect()
+                            })
                         })
-                    })
-            },
-        )
-        .map_err(|error| match error {
-            CatalogStreamError::Storage(error) => {
-                persistence_sqlite::DbError::System(error.to_string())
-            }
-            CatalogStreamError::Producer(error) => error,
-        })?;
+                    },
+                )
+                .map_err(|error| match error {
+                    CatalogStreamError::Storage(error) => {
+                        persistence_sqlite::DbError::System(error.to_string())
+                    }
+                    CatalogStreamError::Producer(error) => error,
+                })
+        },
+    )?;
     persistence_source::fjall::replace_source_generation(
         &source,
         &source_id,
@@ -183,61 +196,10 @@ fn replace_placeholder_native(
         &manifest.projection_batch_digest,
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    Ok(walker.into_stats())
-}
-
-fn replace_placeholder_sqlite(
-    conn: &Connection,
-    placeholder_id: &FileEntryId,
-    fs: &dyn evidence_core::FileSystemReader,
-    root_name_override: Option<&str>,
-    progress_fn: Option<&dyn Fn(u32)>,
-    cancel_token: Option<&AtomicBool>,
-    root: &FsNode,
-) -> DbResult<super::EnumerationStats> {
-    let tx = conn.unchecked_transaction()?;
-    let result = {
-        let repo = FileRepo::new(&tx);
-        let Some(mut root_entry) = repo.find_by_id(placeholder_id)? else {
-            return Err(persistence_sqlite::DbError::System(
-                "Partition placeholder root not found".to_string(),
-            ));
-        };
-
-        apply_real_root_metadata(&mut root_entry, root, root_name_override);
-        let partition_index = repo
-            .find_partition_index_by_id(placeholder_id)?
-            .ok_or_else(|| {
-                persistence_sqlite::DbError::System(format!(
-                    "Partition placeholder '{}' is missing partition_index",
-                    placeholder_id.0
-                ))
-            })?;
-
-        FileRepo::new(&tx).update_root_metadata(&root_entry)?;
-
-        let stats = super::enumeration::walk_and_insert_children(
-            &repo,
-            fs,
-            &root_entry.data_source_id,
-            root_entry.id,
-            progress_fn,
-            cancel_token,
-        )?;
-        repo.assign_partition_index_to_subtree(placeholder_id, partition_index)?;
-        Ok(stats)
-    };
-
-    match result {
-        Ok(stats) => {
-            tx.commit()?;
-            Ok(stats)
-        }
-        Err(error) => {
-            tx.rollback().ok();
-            Err(error)
-        }
+    if let Some(progress) = progress_fn {
+        progress(100)
     }
+    Ok(stats)
 }
 
 fn apply_real_root_metadata(

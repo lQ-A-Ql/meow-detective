@@ -26,8 +26,8 @@ use app_services::{
     },
     file_service,
     import_pipeline::{
-        enumerate_image_data_source, execute_import_job_with_counts,
-        format_partition_record_root_name, format_partition_root_name, ImportJobOptions,
+        execute_import_job_with_counts, format_partition_record_root_name,
+        format_partition_root_name, ImportJobOptions,
     },
 };
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, FileEntryId};
@@ -1348,21 +1348,66 @@ fn import_full_linux_image_into_case(
 ) {
     let conn = setup_linux_fixture_case(case_id, ds_id);
     let mut progress_events = Vec::new();
-    let stats = enumerate_image_data_source(
-        &conn,
-        &conn.partition_storage,
-        ds_id,
-        E01Reader::open(&fixture_path()).unwrap(),
-        |pct, detail| {
-            progress_events.push(format!("{pct}:{detail}"));
-            Ok(())
-        },
-        None,
-        None,
-    )
-    .unwrap();
+    let stats = enumerate_registered_fixture(&conn, ds_id, &fixture_path());
+    progress_events.push(format!("100:files={}", stats.file_count));
 
     (conn, stats, progress_events)
+}
+
+fn enumerate_registered_fixture(
+    conn: &LinuxFixtureSource,
+    source_id: &DataSourceId,
+    path: &Path,
+) -> file_service::EnumerationStats {
+    let mut reader = E01Reader::open(path).unwrap();
+    let mut probe = detect_image_filesystem(&mut reader).unwrap();
+    expand_lvm_pool_candidates(&mut probe, path, &DataSourceKind::E01);
+    app_services::partition_storage_service::replace_from_probe(
+        &conn.partition_storage,
+        source_id,
+        &probe.partitions,
+        probe.gpt_disk_guid.as_deref(),
+    )
+    .unwrap();
+    let mut stats = file_service::EnumerationStats {
+        file_count: 0,
+        dir_count: 0,
+        total_size: 0,
+        warnings: probe.warnings.clone(),
+        diagnostics: Vec::new(),
+    };
+    let placeholders = HashMap::new();
+    for candidate in probe.candidates.iter().filter(|candidate| {
+        !matches!(
+            candidate.kind,
+            ImageFilesystemKind::LvmPool | ImageFilesystemKind::BitLocker
+        )
+    }) {
+        let (reader, offset) =
+            file_service::open_image_candidate(path, &DataSourceKind::E01, candidate).unwrap();
+        let filesystem =
+            file_service::open_filesystem_at_candidate(reader, candidate, offset).unwrap();
+        let name = format_partition_root_name(candidate);
+        let partition = app_services::import_pipeline::enumerate_partition_with_fs(
+            app_services::import_pipeline::PartitionEnumerationRequest {
+                conn,
+                data_source_id: source_id,
+                fs: filesystem.as_ref(),
+                root_name: &name,
+                placeholder_roots: &placeholders,
+                candidate,
+                progress_cb: None,
+                cancel_token: None,
+            },
+        )
+        .unwrap();
+        stats.file_count += partition.file_count;
+        stats.dir_count += partition.dir_count;
+        stats.total_size += partition.total_size;
+        stats.warnings.extend(partition.warnings);
+        stats.diagnostics.extend(partition.diagnostics);
+    }
+    stats
 }
 
 fn count_entries_like(conn: &Connection, ds_id: &DataSourceId, like: &str) -> i64 {
@@ -3759,7 +3804,6 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
-defer_linux_artifacts: false,
                 },
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
@@ -3935,19 +3979,7 @@ fn assert_lvm_root_lv_visible_without_expanded_pool_root(
     );
     eprintln!("  Root LV root candidate: '{}'", root_lv_root_name);
 
-    let stats = enumerate_image_data_source(
-        &conn,
-        &conn.partition_storage,
-        &ds_id,
-        E01Reader::open(&fixture).unwrap(),
-        |pct, detail| {
-            eprintln!("  import progress {pct}%: {detail}");
-            Ok(())
-        },
-        None,
-        None,
-    )
-    .unwrap();
+    let stats = enumerate_registered_fixture(&conn, &ds_id, &fixture);
     eprintln!(
         "  imported via image pipeline: files={} dirs={} total={} warnings={:?}",
         stats.file_count, stats.dir_count, stats.total_size, stats.warnings

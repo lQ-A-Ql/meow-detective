@@ -331,21 +331,22 @@ impl ResourcePool {
         Ok(true)
     }
     fn update_parent(&self, state: &State) {
-        if !self.active() {
-            if let Some(parent) = &self.0.parent {
-                let mut parent = parent.lock().unwrap_or_else(|p| p.into_inner());
-                let remaining = state.current;
-                let mut root = parent
-                    .pool
-                    .0
-                    .state
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner());
-                root.current = root.current.minus(parent.request).plus(remaining);
-                drop(root);
-                parent.request = remaining;
-                parent.pool.0.changed.notify_all();
+        if let Some(parent) = &self.0.parent {
+            let mut parent = parent.lock().unwrap_or_else(|p| p.into_inner());
+            let mut remaining = state.current;
+            if self.active() {
+                remaining.bytes = remaining.bytes.max(WORKSPACE_BYTES);
             }
+            let mut root = parent
+                .pool
+                .0
+                .state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            root.current = root.current.minus(parent.request).plus(remaining);
+            drop(root);
+            parent.request = remaining;
+            parent.pool.0.changed.notify_all();
         }
     }
 }
@@ -392,7 +393,3 @@ pub fn global_pool() -> &'static ResourcePool {
 #[cfg(test)]
 #[path = "../tests/unit/resource_budget.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../tests/unit/elastic_resource_budget.rs"]
-mod elastic_tests;

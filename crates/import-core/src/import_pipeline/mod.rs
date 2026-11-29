@@ -45,9 +45,8 @@ pub use execute::{
 };
 pub use options::{ImportJobOptions, JobOutcomeCounts};
 pub use partition::{
-    build_partition_work, enumerate_image_data_source, enumerate_partition_with_fs,
-    format_partition_progress_detail, format_partition_record_root_name,
-    format_partition_root_name, PartitionEnumerationRequest,
+    build_partition_work, enumerate_partition_with_fs, format_partition_progress_detail,
+    format_partition_record_root_name, format_partition_root_name, PartitionEnumerationRequest,
 };
 pub use post_ready::artifact_extraction_categories;
 pub use profile::progress::import_phase_progress_from_profile;

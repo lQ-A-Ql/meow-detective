@@ -48,7 +48,6 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: true,
                 },
             )
             .unwrap();

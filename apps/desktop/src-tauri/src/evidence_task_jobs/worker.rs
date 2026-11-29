@@ -242,7 +242,6 @@ fn execute_nested(
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
             analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
-            defer_linux_artifacts: false,
         },
     )?;
     result.import_state = "ready".into();

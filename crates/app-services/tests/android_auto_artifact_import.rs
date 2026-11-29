@@ -94,7 +94,6 @@ fn android_logical_import_automatically_populates_device_and_package_queries() {
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: false,
                 },
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.message))?;

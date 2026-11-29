@@ -11,7 +11,7 @@ use super::{
     outcome::DerivedFinalizationReport, phase_execution::run_cancellable_phase,
     phase_runner::ProcessingPhaseRunner,
 };
-use import_core::{
+use crate::{
     import_analysis::{self, SearchIndexPhaseOptions},
     timeline_projection,
 };

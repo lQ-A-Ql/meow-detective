@@ -84,7 +84,6 @@ fn linux_e01_service_docker_acceptance_and_performance() {
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
-                    defer_linux_artifacts: true,
                 },
                 &profiler,
             );

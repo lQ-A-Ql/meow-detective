@@ -41,7 +41,6 @@ pub struct SourceImportRequest<'a> {
     pub import_config: ImportSourceConfig,
     pub scheduling: crate::import_scheduler::ImportSchedulingPolicy,
     pub analysis_mode: ImportAnalysisMode,
-    pub defer_linux_artifacts: bool,
     pub cancel_token: &'a Arc<AtomicBool>,
     pub event_sink: Option<&'a dyn ImportEventSink>,
 }
@@ -88,7 +87,6 @@ pub fn run_single_import(request: SingleImportRequest<'_>) -> Result<ImportOutco
         import_config: request.import_config,
         scheduling,
         analysis_mode: request.analysis_mode,
-        defer_linux_artifacts: false,
         cancel_token: request.cancel_token,
         event_sink: request.event_sink,
     })

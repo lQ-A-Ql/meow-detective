@@ -1,6 +1,6 @@
 use crate::post_import_service::{events, CapabilityOutcome, CapabilityWork};
 use analysis_core::analysis_service::{
-    self, AnalysisServiceError, AnalysisSourceReadRuntime, ImportSourceExtractionRequest,
+    AnalysisServiceError, AnalysisSourceReadRuntime, ImportSourceExtractionRequest,
 };
 use domain::{CaseId, DataSourceId, DataSourcePlatform};
 use std::{
@@ -17,19 +17,16 @@ pub(super) fn run(
     cancel: &Arc<AtomicBool>,
     platform: DataSourcePlatform,
 ) -> CapabilityOutcome {
-    let Some(categories) = crate::import_pipeline::artifact_extraction_categories(platform) else {
-        return CapabilityOutcome::terminal("notApplicable");
-    };
     let runtime = AnalysisSourceReadRuntime::with_bitlocker_runtime(Arc::clone(&work.bitlocker));
     let mut last_progress = Instant::now() - Duration::from_millis(250);
     let mut event_error = None;
-    let result = analysis_service::run_import_source_extraction(
+    let result = crate::source_processing::artifact_execution::execute(
         ImportSourceExtractionRequest {
             case_conn: conn,
             case_root: &work.case_root,
             case_id: &CaseId(work.row.case_id.clone()),
             source: &DataSourceId(work.row.data_source_id.clone()),
-            categories,
+            categories: &[],
             runtime: &runtime,
             cancel_token: Arc::clone(cancel),
             run_id: &format!(
@@ -37,6 +34,7 @@ pub(super) fn run(
                 work.row.data_source_id, work.row.revision
             ),
         },
+        platform,
         |progress| {
             work.progress.analysis(work, &progress);
             if event_error.is_none() {

@@ -1,14 +1,11 @@
-use super::visibility::visibility_flags_for_node;
 use super::EnumerationStats;
-use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
-use evidence_core::{FileSystemDiagnostic, FileSystemDiagnosticKind, FileSystemReader, FsNode};
+use domain::{EntryType, FileEntry, FileEntryId};
+use evidence_core::{FileSystemReader, FsNode};
 use infrastructure::constants::FILE_INSERT_BATCH_SIZE;
 use persistence_source::repositories::{catalog_file_repo::CatalogFileRepo, file_repo::FileRepo};
 use persistence_sqlite::{DbError, DbResult};
 use rusqlite::Connection;
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use uuid::Uuid;
 
 // Amortize WAL commits while bounding both row count and long-path heap usage.
 const CATALOG_COMMIT_BATCH_ROWS: usize = FILE_INSERT_BATCH_SIZE * 8;
@@ -41,31 +38,31 @@ pub fn replace_placeholder_root_checkpointed(
             ))
         })?;
 
-    let mut state = CheckpointedEnumeration::new(root_entry.id, root.path);
+    let database = conn
+        .path()
+        .ok_or_else(|| DbError::System("Catalog database path is missing".into()))?;
+    let workspace = std::path::Path::new(database)
+        .parent()
+        .ok_or_else(|| DbError::System("Catalog workspace is missing".into()))?;
     let mut writer = CatalogBatchWriter::new(partition_index);
-    while let Some((parent_id, directory_path)) = state.queue.pop_front() {
-        reject_cancelled(cancel_token)?;
-        let children_result = fs.list_children(&directory_path);
-        state.extend_diagnostics(fs.take_diagnostics(), &directory_path);
-        let children = match children_result {
-            Ok(children) => children,
-            Err(error) => {
-                state.push_diagnostic(
-                    FileSystemDiagnostic::new(
-                        FileSystemDiagnosticKind::DirectoryUnreadable,
-                        format!("Cannot read '{directory_path}': {error}"),
-                    )
-                    .with_default_path(&directory_path),
-                );
-                continue;
+    let (_, stats) = super::catalog_walk::with_catalog_walk(
+        super::catalog_walk::WalkSettings {
+            source: &root_entry.data_source_id,
+            root: root_entry.id,
+            root_path: root.path,
+            workspace,
+            cancel: cancel_token,
+            progress: None,
+        },
+        super::catalog_walk::WalkReader::Borrowed(fs),
+        |walker| {
+            while let Some(entries) = walker.next_batch()? {
+                writer.extend(conn, entries, cancel_token, progress_fn)?;
             }
-        };
-        let entries = state.prepare_children(&root_entry.data_source_id, &parent_id, children);
-        writer.extend(conn, entries, cancel_token, progress_fn)?;
-    }
-    state.extend_diagnostics(fs.take_diagnostics(), "");
-    writer.finish(conn, cancel_token, progress_fn)?;
-    Ok(state.stats)
+            writer.finish(conn, cancel_token, progress_fn)
+        },
+    )?;
+    Ok(stats)
 }
 
 fn promote_root(
@@ -107,71 +104,7 @@ fn reject_cancelled(cancel_token: &AtomicBool) -> DbResult<()> {
 }
 
 fn enumeration_progress(processed: u64) -> u32 {
-    let value = if processed < 100 {
-        processed
-    } else if processed < 1_000 {
-        50 + (processed - 100) * 30 / 900
-    } else {
-        80 + (processed - 1_000).min(5_000) * 15 / 5_000
-    };
-    value as u32
-}
-
-struct CheckpointedEnumeration {
-    queue: VecDeque<(FileEntryId, String)>,
-    stats: EnumerationStats,
-}
-
-impl CheckpointedEnumeration {
-    fn new(root_id: FileEntryId, root_path: String) -> Self {
-        let mut queue = VecDeque::new();
-        queue.push_back((root_id, root_path));
-        Self {
-            queue,
-            stats: EnumerationStats {
-                file_count: 0,
-                dir_count: 1,
-                total_size: 0,
-                warnings: Vec::new(),
-                diagnostics: Vec::new(),
-            },
-        }
-    }
-
-    fn prepare_children(
-        &mut self,
-        data_source_id: &DataSourceId,
-        parent_id: &FileEntryId,
-        children: Vec<FsNode>,
-    ) -> Vec<FileEntry> {
-        let mut entries = Vec::with_capacity(children.len());
-        for child in children {
-            if child.name == "." || child.name == ".." {
-                continue;
-            }
-            let id = FileEntryId(Uuid::new_v4().to_string());
-            if child.is_dir {
-                self.stats.dir_count += 1;
-                self.queue.push_back((id.clone(), child.path.clone()));
-            } else {
-                self.stats.file_count += 1;
-                self.stats.total_size = self.stats.total_size.saturating_add(child.size);
-            }
-            entries.push(file_entry_for_child(data_source_id, parent_id, id, &child));
-        }
-        entries
-    }
-
-    fn extend_diagnostics(&mut self, diagnostics: Vec<FileSystemDiagnostic>, directory_path: &str) {
-        for diagnostic in diagnostics {
-            self.push_diagnostic(diagnostic.with_default_path(directory_path));
-        }
-    }
-
-    fn push_diagnostic(&mut self, diagnostic: FileSystemDiagnostic) {
-        self.stats.warnings.push(diagnostic.message.clone());
-        self.stats.diagnostics.push(diagnostic);
-    }
+    super::catalog_walk::progress_percent(processed)
 }
 
 struct CatalogBatchWriter {
@@ -265,43 +198,6 @@ fn estimated_entry_bytes(entry: &FileEntry) -> usize {
         .saturating_add(entry.name.len())
         .saturating_add(entry.ext.as_ref().map_or(0, String::len))
         .saturating_add(entry.hash_sha256.as_ref().map_or(0, String::len))
-}
-
-fn file_entry_for_child(
-    data_source_id: &DataSourceId,
-    parent_id: &FileEntryId,
-    id: FileEntryId,
-    child: &FsNode,
-) -> FileEntry {
-    let (hidden, system) = visibility_flags_for_node(child);
-    FileEntry {
-        id,
-        parent_id: Some(parent_id.clone()),
-        data_source_id: data_source_id.clone(),
-        path: child.path.clone(),
-        name: child.name.clone(),
-        entry_type: if child.is_dir {
-            EntryType::Directory
-        } else {
-            EntryType::File
-        },
-        size: (!child.is_dir).then_some(child.size),
-        ext: (!child.is_dir)
-            .then(|| child.name.rsplit_once('.').map(|(_, ext)| ext.to_string()))
-            .flatten(),
-        deleted: false,
-        hidden,
-        system,
-        encrypted: child.encrypted,
-        read_only: child.read_only,
-        archive: child.archive,
-        unix_mode: child.unix_mode,
-        created_at: child.created_at,
-        modified_at: child.modified_at,
-        accessed_at: child.accessed_at,
-        changed_at: child.changed_at,
-        hash_sha256: None,
-    }
 }
 
 #[cfg(test)]

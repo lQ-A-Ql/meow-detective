@@ -4,6 +4,7 @@
 //! publication for evidence sources. It sits above `analysis-core` and
 //! `evidence-access` and must never depend on `app-services` or Tauri.
 
+pub mod catalog_build;
 pub mod import_analysis;
 pub mod import_group_gate;
 pub mod import_job_coordinator;
@@ -15,6 +16,7 @@ pub mod parallel_enum;
 pub mod post_import_service;
 pub(crate) mod resume;
 pub mod search_metadata_projection;
+pub mod source_processing;
 pub mod staging;
 pub mod step_recorder;
 pub mod timeline_projection;

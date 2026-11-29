@@ -1,6 +1,28 @@
 use evidence_core::FileSystemReader;
 
+use crate::datasource_service::{ImageFilesystemCandidate, ImageFilesystemKind};
 use crate::file_service::{viewer::looks_like_exfat_boot_sector, FileServiceError};
+
+pub fn open_filesystem_at_candidate(
+    reader: Box<dyn evidence_core::EvidenceReader>,
+    candidate: &ImageFilesystemCandidate,
+    offset: u64,
+) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
+    if candidate.kind == ImageFilesystemKind::Iso9660 {
+        let name = reader
+            .info()
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned);
+        let window = evidence_core::PartitionWindowReader::new(reader, offset, candidate.length)?;
+        return Ok(Box::new(evidence_core::Iso9660Reader::from_reader(
+            Box::new(window),
+            name.as_deref(),
+        )?));
+    }
+    open_block_filesystem(&format!("{:?}", candidate.kind), reader, offset)
+}
 
 pub fn open_block_filesystem(
     kind: &str,

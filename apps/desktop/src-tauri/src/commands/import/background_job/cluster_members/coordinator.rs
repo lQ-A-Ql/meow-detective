@@ -86,7 +86,7 @@ impl<'a, 'db> MemberCoordinator<'a, 'db> {
             .member_messages
             .push(format!("member {}: {message}", member_index + 1));
         update_cluster_progress(self.connection, self.job, summary)?;
-        self.schedule_linux_artifacts(member_index);
+        self.schedule_source_processing()?;
         Ok(())
     }
 
