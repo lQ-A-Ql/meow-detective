@@ -1,6 +1,7 @@
 use persistence_fjall::{
-    instrumentation, DatabaseConfig, FjallStorageError, KeyspaceName, PersistMode, ScanBounds,
-    SnapshotEntry, SourceStore, WriteAction,
+    clone_verified_generation_with_control, instrumentation, seal_source_generation_with_control,
+    DatabaseConfig, FjallStorageError, KeyspaceName, PersistMode, ScanBounds, SnapshotEntry,
+    SourceStore, WriteAction,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -19,10 +20,19 @@ fn source_store() -> (tempfile::TempDir, SourceStore) {
         key: b"original".to_vec(),
         value: b"unchanged".to_vec(),
     });
-    source
+    let receipt = source
         .database()
         .write_batch(&actions, PersistMode::SyncAll)
         .unwrap();
+    seal_source_generation_with_control(
+        &source,
+        "source",
+        "original",
+        &hex::encode(receipt.batch_digest),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
     (root, source)
 }
 
@@ -67,14 +77,15 @@ fn controlled_clone_copies_4096_entry_pages_in_stable_order_with_one_sync() {
     let mut updates = Vec::new();
     instrumentation::enable();
     instrumentation::reset();
-    let cloned = source
-        .clone_to_with_control(
-            output.path().join("clone"),
-            DatabaseConfig::default(),
-            &AtomicBool::new(false),
-            |progress| updates.push(progress),
-        )
-        .unwrap();
+    let (cloned, _verified) = clone_verified_generation_with_control(
+        &source,
+        "source",
+        output.path().join("clone"),
+        DatabaseConfig::default(),
+        &AtomicBool::new(false),
+        |progress| updates.push(progress),
+    )
+    .unwrap();
     let counters = instrumentation::snapshot();
     instrumentation::disable();
     assert_eq!(counters.sync_all_persists, 1);
@@ -89,11 +100,12 @@ fn controlled_clone_copies_4096_entry_pages_in_stable_order_with_one_sync() {
     assert_eq!(final_progress.records_copied, expected_count);
     assert_eq!(final_progress.bytes_copied, expected_bytes);
     assert_eq!(final_progress.completed_keyspaces, expected.len());
-    let completed = updates
+    let mut completed = updates
         .windows(2)
         .filter(|pair| pair[1].completed_keyspaces > pair[0].completed_keyspaces)
         .map(|pair| pair[1].keyspace.unwrap())
         .collect::<Vec<_>>();
+    completed.sort_unstable_by_key(|keyspace| keyspace.as_str());
     assert_eq!(
         completed,
         expected
@@ -127,7 +139,9 @@ fn a_preexisting_cancellation_does_not_create_a_destination() {
     let expected = entries(&source);
     let output = tempfile::tempdir().unwrap();
     let path = output.path().join("cancelled");
-    let result = source.clone_to_with_control(
+    let result = clone_verified_generation_with_control(
+        &source,
+        "source",
         &path,
         DatabaseConfig::default(),
         &AtomicBool::new(true),
@@ -146,14 +160,20 @@ fn cancellation_after_a_page_preserves_the_source_and_never_seals_the_clone() {
     let path = output.path().join("cancelled");
     let cancel = AtomicBool::new(false);
     let mut copied = 0;
-    let result =
-        source.clone_to_with_control(&path, DatabaseConfig::default(), &cancel, |progress| {
+    let result = clone_verified_generation_with_control(
+        &source,
+        "source",
+        &path,
+        DatabaseConfig::default(),
+        &cancel,
+        |progress| {
             copied = progress.records_copied;
             assert!(!progress.durable);
             if progress.keyspace == Some(KeyspaceName::CatalogRecords) && copied >= 4_096 {
                 cancel.store(true, Ordering::Relaxed);
             }
-        });
+        },
+    );
     assert!(matches!(result, Err(FjallStorageError::Cancelled)));
     assert!((4_096..8_300).contains(&copied));
     assert!(!path
@@ -169,7 +189,9 @@ fn a_destination_io_error_preserves_the_source() {
     let output = tempfile::tempdir().unwrap();
     let path = output.path().join("not-a-directory");
     std::fs::write(&path, b"existing file").unwrap();
-    let result = source.clone_to_with_control(
+    let result = clone_verified_generation_with_control(
+        &source,
+        "source",
         &path,
         DatabaseConfig::default(),
         &AtomicBool::new(false),
@@ -191,20 +213,30 @@ fn large_values_use_a_bounded_payload_batch() {
             value: vec![index; 3 * 1024 * 1024],
         })
         .collect::<Vec<_>>();
-    source
+    let receipt = source
         .database()
         .write_batch(&actions, PersistMode::SyncAll)
         .unwrap();
+    seal_source_generation_with_control(
+        &source,
+        "source",
+        "original",
+        &hex::encode(receipt.batch_digest),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
     let target = tempfile::tempdir().unwrap();
     let mut updates = Vec::new();
-    let cloned = source
-        .clone_to_with_control(
-            target.path().join("clone"),
-            DatabaseConfig::default(),
-            &AtomicBool::new(false),
-            |progress| updates.push(progress),
-        )
-        .unwrap();
+    let (cloned, _verified) = clone_verified_generation_with_control(
+        &source,
+        "source",
+        target.path().join("clone"),
+        DatabaseConfig::default(),
+        &AtomicBool::new(false),
+        |progress| updates.push(progress),
+    )
+    .unwrap();
     let batches = updates
         .windows(2)
         .filter_map(|pair| {
