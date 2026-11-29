@@ -2,23 +2,14 @@ use std::path::Path;
 
 use evidence_core::FileSystemReader;
 
-use crate::datasource_service::{self, ImageFilesystemCandidate, ImageFilesystemProbe};
-use crate::file_service::{
-    filesystem_locators::preview_candidate_for_locator, open_block_filesystem,
-    open_candidate_block_reader_with_lvm_cache, FileServiceError, LvmPoolRequestCache,
-};
+use crate::datasource_service::{self, ImageFilesystemProbe};
+use crate::file_service::FileServiceError;
 
-pub fn probe_mdraid_filesystems(
+pub(super) fn probe_reader<R: std::io::Read + std::io::Seek>(
+    reader: &mut R,
     path: &Path,
-    cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<ImageFilesystemProbe, super::MdRaidPlanError> {
-    let native_plan = super::read_mdraid_descriptor(path)?;
-    let access = crate::structure_access::plan_discovery_access(
-        crate::structure_access::AccessTarget::MdRaid(&native_plan),
-        cancel,
-    )?;
-    let mut reader = crate::structure_access::open_discovery_view(access, cancel)?;
-    let mut probe = datasource_service::detect_image_filesystem(&mut reader)?;
+    let mut probe = datasource_service::detect_image_filesystem(reader)?;
     datasource_service::expand_lvm_pool_candidates(
         &mut probe,
         path,
@@ -31,21 +22,6 @@ pub fn probe_mdraid_filesystems(
         ));
     }
     Ok(probe)
-}
-
-pub fn open_mdraid_filesystem(
-    path: &Path,
-    candidate: &ImageFilesystemCandidate,
-) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
-    let preview = preview_candidate_for_locator(candidate)?;
-    let mut cache = LvmPoolRequestCache::new();
-    let (reader, offset) = open_candidate_block_reader_with_lvm_cache(
-        path,
-        &preview,
-        &mut |path| datasource_service::open_evidence_reader(path, &domain::DataSourceKind::MdRaid),
-        &mut cache,
-    )?;
-    open_block_filesystem(&preview.filesystem_kind, reader, offset)
 }
 
 pub(crate) fn open_mdraid_partition(

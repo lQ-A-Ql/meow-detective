@@ -12,21 +12,11 @@ pub(super) fn enumerate_mdraid_catalog(
     source_conn: &rusqlite::Connection,
     cancel: &AtomicBool,
 ) -> Result<(), MdRaidPlanError> {
-    let pool = source_kernel::resource_budget::global_pool();
-    let used = pool.snapshot().0;
-    let parse = source_kernel::source_runtime::resources::raw_parse_request();
-    let metadata_workers = pool.limits().metadata.saturating_sub(used.metadata) / parse.metadata;
-    let memory_workers = pool
-        .limits()
-        .bytes
-        .saturating_sub(used.bytes)
-        .saturating_sub(source_kernel::resource_budget::ENUMERATION_BYTES)
-        / parse.bytes;
-    let workers = source_kernel::resource_budget::default_cpu_budget()
-        .clamp(1, 4)
-        .min(metadata_workers.min(memory_workers).max(1) as usize);
-    let _budget = acquire_budget(source, workers, cancel)?;
-    let probe = evidence_access::mdraid::probe_mdraid_filesystems(&source.source_path, cancel)?;
+    let prepared = Arc::new(evidence_access::mdraid::PreparedMdRaidFilesystem::open(
+        &source.source_path,
+        cancel,
+    )?);
+    let probe = prepared.probe();
     if !probe
         .candidates
         .iter()
@@ -38,6 +28,11 @@ pub(super) fn enumerate_mdraid_catalog(
         )
         .into());
     }
+    let pool = source_kernel::resource_budget::global_pool();
+    let workers = source_kernel::resource_budget::default_cpu_budget()
+        .min(pool.limits().workers as usize)
+        .max(1);
+    let _budget = acquire_budget(workers)?;
     persistence_source::detail::open_store_for_write(source_conn)
         .map_err(|error| std::io::Error::other(error.to_string()))?;
     let storage = source_kernel::source_db::open_fjall_source_for_build(source_conn, &source.id)
@@ -66,10 +61,11 @@ pub(super) fn enumerate_mdraid_catalog(
             "pending",
         )
         .map_err(|error| std::io::Error::other(error.to_string()))?;
-        let descriptor = source.source_path.clone();
+        let prepared = Arc::clone(&prepared);
         let candidate = candidate.clone();
         let factory = Arc::new(move || {
-            evidence_access::mdraid::open_mdraid_filesystem(&descriptor, &candidate)
+            prepared
+                .filesystem(&candidate)
                 .map(|fs| fs as Box<dyn evidence_core::FileSystemReader>)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         });
@@ -95,34 +91,17 @@ pub(super) fn enumerate_mdraid_catalog(
 }
 
 fn acquire_budget(
-    source: &DataSource,
     workers: usize,
-    cancel: &AtomicBool,
 ) -> Result<source_kernel::resource_budget::ResourcePermit, MdRaidPlanError> {
-    let plan: evidence_access::mdraid::MdRaidArrayPlan =
-        serde_json::from_slice(&std::fs::read(&source.source_path)?)?;
-    let physical_readers = plan
-        .members
-        .iter()
-        .map(|member| match &member.origin {
-            evidence_access::mdraid::MdRaidMemberOrigin::Direct { .. } => 1,
-            evidence_access::mdraid::MdRaidMemberOrigin::Lvm { identity, .. } => {
-                identity.pv_sources.len() as u64
-            }
-        })
-        .sum::<u64>();
     source_kernel::resource_budget::global_pool()
         .acquire(
             source_kernel::resource_budget::Resources {
-                bytes: source_kernel::resource_budget::ENUMERATION_BYTES
-                    + evidence_access::mdraid::mdraid_reader_content_bytes(&plan)
-                        .saturating_mul(workers as u64 + 1),
-                readers: physical_readers * (workers as u64 + 1),
+                bytes: source_kernel::resource_budget::ENUMERATION_BYTES,
                 workers: workers as u64,
                 catalogs: 1,
                 ..Default::default()
             },
-            Some(cancel),
+            None,
         )
         .map_err(|error| std::io::Error::other(error.to_string()).into())
 }

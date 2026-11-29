@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::DataSourceKind;
 use evidence_access::mdraid::{
-    discover_linux_evidence_set_mdraid, open_mdraid_filesystem, open_mdraid_reader,
-    probe_mdraid_filesystems, write_mdraid_descriptor, MdRaidDiscoveryMember,
+    discover_linux_evidence_set_mdraid, open_mdraid_reader, write_mdraid_descriptor,
+    MdRaidDiscoveryMember, PreparedMdRaidFilesystem,
 };
 
 #[test]
@@ -148,14 +148,16 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
         Err(evidence_access::mdraid::MdRaidPlanError::InvalidContentIdentity),
     ));
     std::fs::write(&descriptor, serde_json::to_vec_pretty(&plans[0]).unwrap()).unwrap();
-    let probe =
-        probe_mdraid_filesystems(&descriptor, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+    let prepared = PreparedMdRaidFilesystem::open(&descriptor, &AtomicBool::new(false)).unwrap();
+    let probe = prepared.probe();
     assert_eq!(probe.candidates.len(), 1);
     assert_eq!(
         probe.candidates[0].kind,
         evidence_access::datasource_service::ImageFilesystemKind::Ext4
     );
-    let filesystem = open_mdraid_filesystem(&descriptor, &probe.candidates[0]).unwrap();
+    let filesystem = prepared.filesystem(&probe.candidates[0]).unwrap();
+    let candidate = probe.candidates[0].clone();
+    drop(prepared);
     let expected = std::fs::read(root.join("oracle.bin")).unwrap();
     assert_eq!(
         filesystem
@@ -201,11 +203,14 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
         ),
         Err(evidence_access::mdraid::MdRaidPlanError::SourceContentChanged),
     ));
-    let result = open_mdraid_filesystem(&descriptor, &probe.candidates[0]).and_then(|filesystem| {
-        filesystem
-            .read_file_range("evidence.bin", 0, 64)
-            .map_err(evidence_access::file_service::FileServiceError::Io)
-    });
+    let result = PreparedMdRaidFilesystem::open(&descriptor, &AtomicBool::new(false))
+        .map_err(|error| evidence_access::file_service::FileServiceError::other(error.to_string()))
+        .and_then(|prepared| prepared.filesystem(&candidate))
+        .and_then(|filesystem| {
+            filesystem
+                .read_file_range("evidence.bin", 0, 64)
+                .map_err(evidence_access::file_service::FileServiceError::Io)
+        });
     assert!(result.is_err());
 }
 
@@ -296,10 +301,11 @@ fn native_lvm_members_include_a_pv_without_metadata_and_preserve_file_bytes() {
         14 * 1024 * 1024
     );
     let descriptor = write_mdraid_descriptor(workspace.path(), &plans[0]).unwrap();
-    let probe =
-        probe_mdraid_filesystems(&descriptor, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+    let prepared = PreparedMdRaidFilesystem::open(&descriptor, &AtomicBool::new(false)).unwrap();
+    let probe = prepared.probe();
     assert_eq!(probe.candidates.len(), 1);
-    let filesystem = open_mdraid_filesystem(&descriptor, &probe.candidates[0]).unwrap();
+    let filesystem = prepared.filesystem(&probe.candidates[0]).unwrap();
+    drop(prepared);
     let expected = std::fs::read(root.join("mdraid/oracle.bin")).unwrap();
     assert_eq!(
         filesystem

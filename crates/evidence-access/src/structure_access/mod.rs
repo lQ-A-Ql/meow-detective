@@ -28,7 +28,6 @@ pub use lvm_mapping::{
 };
 pub use mapping_error::RegisteredMappingError;
 pub use md_mapping::{plan_registered_md_mapping, MdMemberMapping, RegisteredMdMapping};
-pub(crate) use plan::{open_discovery_view, plan_discovery_access};
 pub use plan::{
     open_verified_view, plan_target_access, AccessTarget, TargetAccessError, TargetAccessPlan,
     TargetAccessRequest,

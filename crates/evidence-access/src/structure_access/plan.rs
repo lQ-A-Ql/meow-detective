@@ -88,11 +88,6 @@ impl TargetAccessPlan {
     }
 }
 
-pub struct DiscoveryAccessPlan {
-    ranges: ByteRangeSet,
-    reader: Box<dyn EvidenceReader>,
-}
-
 pub fn plan_target_access(
     request: TargetAccessRequest<'_>,
     cancel: &AtomicBool,
@@ -123,19 +118,6 @@ pub fn plan_target_access(
     Ok(TargetAccessPlan { demand, reader })
 }
 
-pub(crate) fn plan_discovery_access(
-    target: AccessTarget<'_>,
-    cancel: &AtomicBool,
-) -> Result<DiscoveryAccessPlan, TargetAccessError> {
-    check_cancel(cancel)?;
-    let (_, reader) = open_target(target, cancel)?;
-    let target_size = reader.info().size;
-    Ok(DiscoveryAccessPlan {
-        ranges: ByteRangeSet::full(target_size)?,
-        reader,
-    })
-}
-
 pub fn open_verified_view(
     plan: TargetAccessPlan,
     cancel: &AtomicBool,
@@ -147,14 +129,6 @@ pub fn open_verified_view(
         cancel,
         plan.demand.deadline_unix_ms,
     )?)
-}
-
-pub(crate) fn open_discovery_view<'a>(
-    plan: DiscoveryAccessPlan,
-    cancel: &'a AtomicBool,
-) -> Result<VerifiedView<'a>, TargetAccessError> {
-    check_cancel(cancel)?;
-    Ok(VerifiedView::new(plan.reader, plan.ranges, cancel, None)?)
 }
 
 fn open_target(

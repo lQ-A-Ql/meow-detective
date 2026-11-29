@@ -13,6 +13,7 @@ mod filesystem;
 mod identity;
 mod native_version;
 pub(crate) mod persisted_inputs;
+mod prepared;
 
 use crate::source_runtime::content::SourceContent;
 pub use content::{mdraid_reader_content_bytes, verify_mdraid_source_content};
@@ -20,9 +21,9 @@ pub use discovery::discover_linux_evidence_set_mdraid_with_cancel;
 pub use discovery::discover_mdraid_from_collection;
 pub use discovery::{discover_linux_evidence_set_mdraid, MdRaidDiscoveryMember};
 pub(crate) use filesystem::open_mdraid_partition;
-pub use filesystem::{open_mdraid_filesystem, probe_mdraid_filesystems};
 pub use identity::registered_source_id;
 pub use native_version::mdraid_native_version;
+pub use prepared::PreparedMdRaidFilesystem;
 
 #[derive(Debug, Error)]
 pub enum MdRaidPlanError {
