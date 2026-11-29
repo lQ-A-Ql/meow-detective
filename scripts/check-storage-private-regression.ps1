@@ -3,6 +3,8 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Raid', 'Pve')][string]$Sample,
     [Parameter(Mandatory)][string]$FixtureRoot,
+    [ValidateSet('Import', 'PreparedRbd')][string]$Mode = 'Import',
+    [string]$ExistingCaseRoot = '',
     [string]$OutputRoot = '',
     [ValidateRange(1, 30)][int]$TimeoutMinutes = 30
 )
@@ -12,6 +14,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/PrivateSampleProcess.ps1')
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $fixture = (Resolve-Path -LiteralPath $FixtureRoot).Path
+if ($Mode -eq 'PreparedRbd') {
+    if ($Sample -ne 'Pve') { throw 'Prepared RBD validation requires the PVE sample.' }
+    $ExistingCaseRoot = (Resolve-Path -LiteralPath $ExistingCaseRoot).Path
+    if (-not (Test-Path -LiteralPath (Join-Path $ExistingCaseRoot 'app.db') -PathType Leaf)) {
+        throw 'Prepared RBD validation requires a retained case database.'
+    }
+}
 if (-not (Test-Path -LiteralPath $fixture -PathType Container)) {
     throw 'Private collection fixture must be a readable directory.'
 }
@@ -91,7 +100,10 @@ foreach ($name in @(
 )) {
     [void]$test.Environment.Remove($name)
 }
-$testName = if ($Sample -eq 'Raid') {
+$testName = if ($Mode -eq 'PreparedRbd') {
+    $test.Environment['FORENSICS_PVE_RBD_CASE_ROOT'] = $ExistingCaseRoot
+    'commands::import::background_job::tests::rbd_prepared_private::retained_rbd_prepared_contexts_reuse_runtime_and_preserve_complete_file_bytes'
+} elseif ($Sample -eq 'Raid') {
     $test.Environment['FORENSICS_RAID_E01_ROOT'] = $fixture
     $test.Environment['FORENSICS_RAID_CASE_OUTPUT_ROOT'] = $caseOutput
     'commands::import::background_job::tests::raid_private::real_raid_collection_import_matches_native_md_oracles_and_finishes_processing'
@@ -112,8 +124,11 @@ if ($run.status -eq 'passed' -and
 }
 $result = [ordered]@{
     sample = $Sample
+    mode = $Mode
     fixtureRoot = $fixture
-    caseRoot = Join-Path $caseOutput $(if ($Sample -eq 'Raid') { 'raid' } else { 'pve-cluster-case' })
+    caseRoot = if ($Mode -eq 'PreparedRbd') { $ExistingCaseRoot } else {
+        Join-Path $caseOutput $(if ($Sample -eq 'Raid') { 'raid' } else { 'pve-cluster-case' })
+    }
     profile = 'Release'
     testName = $testName
     executableSha256 = (Get-FileHash -LiteralPath $testExecutable -Algorithm SHA256).Hash.ToLowerInvariant()

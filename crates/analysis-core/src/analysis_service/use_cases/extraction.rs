@@ -248,7 +248,9 @@ fn run_source_analysis_extraction_execution_with_progress(
         data_source_id,
     ));
     if let Some(parallel) = &parallel {
-        source_reader = parallel.bind(source_reader);
+        source_reader = parallel
+            .bind(source_reader)
+            .map_err(|error| AnalysisServiceError::Read(error.to_string()))?;
     }
     let progress = control.progress;
     let processing = super::candidate_execution::run(
@@ -281,7 +283,7 @@ fn run_source_analysis_extraction_execution_with_progress(
         processing.terminal,
     )?;
     if let (Ok(execution), Some(parallel)) = (&mut extraction, parallel) {
-        parallel.record(execution);
+        parallel.record(execution)?;
     }
     extraction
 }

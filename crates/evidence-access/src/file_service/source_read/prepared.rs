@@ -1,6 +1,10 @@
 //! prepared support for source-bound reads.
 use super::*;
 impl PreparedSourceReadState {
+    pub fn filesystem_read_metrics(&self) -> evidence_core::FileSystemReadMetrics {
+        self.derived_reads.filesystem_read_metrics()
+    }
+
     pub fn new(
         case_id: impl Into<String>,
         data_source_id: DataSourceId,
@@ -35,6 +39,37 @@ impl PreparedSourceReadState {
             &descriptor,
             max_bytes,
         )
+    }
+}
+
+impl SourceReadContext<'_> {
+    pub fn with_prepared_rbd_state(
+        mut self,
+        state: PreparedSourceReadState,
+    ) -> Result<Self, FileServiceError> {
+        if state.case_id != self.case_id.0
+            || state.data_source_id != *self.data_source_id
+            || state.derived_runtime.data_source_id() != self.data_source_id
+        {
+            return Err(FileServiceError::security(
+                "prepared RBD state belongs to another source or case",
+            ));
+        }
+        state.derived_runtime.validate()?;
+        self.descriptors = state.descriptors;
+        self.derived_runtime = Some(state.derived_runtime);
+        self.derived_reads = state.derived_reads;
+        Ok(self)
+    }
+
+    pub fn into_prepared_rbd_state(self) -> Option<PreparedSourceReadState> {
+        self.derived_runtime.map(|runtime| PreparedSourceReadState {
+            case_id: self.case_id.0.clone(),
+            data_source_id: self.data_source_id.clone(),
+            descriptors: self.descriptors,
+            derived_runtime: runtime,
+            derived_reads: self.derived_reads,
+        })
     }
 }
 

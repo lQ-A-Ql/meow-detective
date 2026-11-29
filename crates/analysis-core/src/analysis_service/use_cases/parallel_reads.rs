@@ -5,7 +5,9 @@ use crate::analysis_service::{
     AnalysisServiceError,
 };
 use domain::{CaseId, DataSourceId, DataSourceKind};
-use evidence_access::file_service::{FileServiceError, RangeContentReader, SourceReadContext};
+use evidence_access::file_service::{
+    FileServiceError, PreparedSourceReadState, RangeContentReader, SourceReadContext,
+};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
@@ -18,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::Instant,
 };
@@ -44,6 +46,8 @@ pub(super) struct ParallelArtifactReads {
     metrics: Arc<Metrics>,
     independent: bool,
     prepared_lvm: Option<Arc<evidence_access::lvm::PreparedLvmFilesystem>>,
+    prepared_rbd: Option<Arc<ceph_reconstruction::ceph_reconstruction::DerivedRbdRuntime>>,
+    rbd_states: Arc<Mutex<Vec<PreparedSourceReadState>>>,
 }
 
 impl ParallelArtifactReads {
@@ -73,6 +77,15 @@ impl ParallelArtifactReads {
                     .map_err(|error| AnalysisServiceError::Other(error.to_string()))
             })
             .transpose()?;
+        let prepared_rbd = (kind == DataSourceKind::CephRbd)
+            .then(|| {
+                ceph_reconstruction::ceph_reconstruction::build_derived_rbd_runtime(
+                    conn, root, case, source,
+                )
+                .map(Arc::new)
+                .map_err(|error| AnalysisServiceError::Other(error.to_string()))
+            })
+            .transpose()?;
         Ok(Self {
             root: root.into(),
             case: case.clone(),
@@ -83,14 +96,26 @@ impl ParallelArtifactReads {
             metrics: Arc::default(),
             independent: kind != DataSourceKind::LocalDisk,
             prepared_lvm,
+            prepared_rbd,
+            rbd_states: Arc::default(),
         })
     }
 
-    pub(super) fn bind<'a>(&self, context: SourceReadContext<'a>) -> SourceReadContext<'a> {
-        match &self.prepared_lvm {
-            Some(filesystem) => context.with_prepared_lvm(filesystem.clone()),
-            None => context,
+    pub(super) fn bind<'a>(
+        &self,
+        context: SourceReadContext<'a>,
+    ) -> Result<SourceReadContext<'a>, FileServiceError> {
+        if let Some(filesystem) = &self.prepared_lvm {
+            return Ok(context.with_prepared_lvm(filesystem.clone()));
         }
+        if let Some(runtime) = &self.prepared_rbd {
+            return context.with_prepared_rbd_state(PreparedSourceReadState::new(
+                self.case.0.clone(),
+                self.source.clone(),
+                runtime.clone(),
+            ));
+        }
+        Ok(context)
     }
 
     pub(super) fn deferred(
@@ -142,14 +167,37 @@ impl ParallelArtifactReads {
             &self.root,
             &self.source,
         )?;
-        let mut context = self.bind(self.runtime.bind(SourceReadContext::new(
+        let context = self.bind(self.runtime.bind(SourceReadContext::new(
             &source,
             &case,
             &self.root,
             &self.case,
             &self.source,
-        )));
+        )))?;
+        let mut context = if let Some(runtime) = &self.prepared_rbd {
+            let state = self
+                .rbd_states
+                .lock()
+                .map_err(|_| FileServiceError::other("RBD worker state lock poisoned"))?
+                .pop()
+                .unwrap_or_else(|| {
+                    PreparedSourceReadState::new(
+                        self.case.0.clone(),
+                        self.source.clone(),
+                        runtime.clone(),
+                    )
+                });
+            context.with_prepared_rbd_state(state)?
+        } else {
+            context
+        };
         let result = super::candidate_reader::read(&mut context, candidate, limit);
+        if let Some(state) = context.into_prepared_rbd_state() {
+            self.rbd_states
+                .lock()
+                .map_err(|_| FileServiceError::other("RBD worker state lock poisoned"))?
+                .push(state);
+        }
         self.metrics.opens.fetch_add(1, Ordering::Relaxed);
         self.metrics.open_micros.fetch_add(
             started.elapsed().as_micros().try_into().unwrap_or(u64::MAX),
@@ -177,20 +225,38 @@ impl ParallelArtifactReads {
         })
     }
 
-    pub(super) fn record(&self, execution: &mut AnalysisExtractionExecution) {
+    pub(super) fn record(
+        &self,
+        execution: &mut AnalysisExtractionExecution,
+    ) -> Result<(), AnalysisServiceError> {
         let count = self.metrics.opens.load(Ordering::Relaxed);
         let micros = self.metrics.open_micros.load(Ordering::Relaxed);
         execution.source_read_count = execution.source_read_count.saturating_add(count);
         execution.source_read_elapsed_ms = execution
             .source_read_elapsed_ms
             .saturating_add(micros / 1000);
+        let states = self
+            .rbd_states
+            .lock()
+            .map_err(|_| AnalysisServiceError::Other("RBD worker state lock poisoned".into()))?;
+        for state in states.iter() {
+            execution
+                .filesystem_read_metrics
+                .merge(state.filesystem_read_metrics());
+        }
+        if let Some(runtime) = &self.prepared_rbd {
+            execution.rados_read_metrics = runtime.read_metrics();
+        }
         tracing::info!(
             parallel_source_opens = count,
             peak_parallel_opens = self.metrics.peak_opening.load(Ordering::Relaxed),
             peak_parallel_streams = self.metrics.peak.load(Ordering::Relaxed),
             open_elapsed_micros = micros,
+            prepared_rbd_runtimes = usize::from(self.prepared_rbd.is_some()),
+            pooled_rbd_states = states.len(),
             "Parallel artifact source reads completed"
         );
+        Ok(())
     }
 }
 

@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 mod phase_evidence;
 mod raid_private;
+mod rbd_prepared_private;
 mod retained_members;
 mod shared_plan;
 use std::fmt::Write;
