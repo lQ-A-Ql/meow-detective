@@ -25,6 +25,7 @@ pub(super) fn discover_lvm_pool(
             },
             &AtomicBool::new(false),
             None,
+            None,
         )?;
         return Ok((pool, seed));
     }

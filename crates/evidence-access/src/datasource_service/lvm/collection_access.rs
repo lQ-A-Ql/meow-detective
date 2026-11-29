@@ -16,6 +16,7 @@ impl ImageCollectionPlan {
         &self,
         identity: &LvmLogicalVolumeIdentity,
         scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
+        cancel: &AtomicBool,
     ) -> Result<Box<dyn EvidenceReader>, CollectionPlanError> {
         if !self.contains_lvm_identity(identity) {
             return Err(CollectionPlanError::MemberMismatch);
@@ -25,7 +26,7 @@ impl ImageCollectionPlan {
         if let Some(scope) = scope {
             route.bind(scope);
         }
-        Ok(open_volume(self, identity, &route)?)
+        Ok(open_volume(self, identity, &route, cancel)?)
     }
 
     pub fn logical_volume_factory(
@@ -57,13 +58,16 @@ impl EvidenceReaderFactory for LogicalFactory {
         self.route.scope()
     }
     fn open_reader(&self) -> io::Result<Box<dyn EvidenceReader>> {
+        self.open_reader_with_cancel(&AtomicBool::new(false))
+    }
+    fn open_reader_with_cancel(&self, cancel: &AtomicBool) -> io::Result<Box<dyn EvidenceReader>> {
         self.plan.validate_snapshot().map_err(io::Error::other)?;
         let identity = self
             .candidate
             .lvm_identity
             .as_ref()
             .ok_or_else(|| io::Error::other("logical identity missing"))?;
-        open_volume(&self.plan, identity, &self.route)
+        open_volume(&self.plan, identity, &self.route, cancel)
     }
     fn logical_size(&self) -> u64 {
         self.candidate.length.unwrap_or(0)
@@ -87,7 +91,23 @@ fn open_volume(
     plan: &ImageCollectionPlan,
     identity: &LvmLogicalVolumeIdentity,
     route: &crate::source_runtime::resources::ResourceRoute,
+    cancel: &AtomicBool,
 ) -> io::Result<Box<dyn EvidenceReader>> {
+    let verified_opener =
+        |content: &crate::source_runtime::content::SourceContent,
+         scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>| {
+            let factory = plan
+                .verified_factory(
+                    Path::new(&content.source_path),
+                    &content.source_kind,
+                    cancel,
+                )
+                .map_err(io::Error::other)?;
+            if let Some(scope) = scope {
+                factory.bind_reader_scope(scope);
+            }
+            factory.open_reader_with_cancel(cancel)
+        };
     let pool = crate::lvm::mapping_cache::open(
         &identity.pv_sources,
         |source| {
@@ -99,8 +119,28 @@ fn open_volume(
                 .cloned()
                 .map_err(io::Error::other)
         },
-        &AtomicBool::new(false),
+        cancel,
         route.scope(),
+        Some(crate::lvm::mapping_cache::VerifiedInputs {
+            open: &verified_opener,
+            snapshot: plan
+                .source_snapshot(
+                    &identity
+                        .pv_sources
+                        .iter()
+                        .map(|source| {
+                            Ok(crate::datasource_service::LvmDiscoverySource::new(
+                                &source.source_path,
+                                source
+                                    .source_kind
+                                    .clone()
+                                    .ok_or_else(|| io::Error::other("PV source kind missing"))?,
+                            ))
+                        })
+                        .collect::<io::Result<Vec<_>>>()?,
+                )
+                .map_err(io::Error::other)?,
+        }),
     )?;
     if normalize_lvm_uuid_for_match(&pool.volume_group().id)
         != normalize_lvm_uuid_for_match(&identity.vg_uuid)

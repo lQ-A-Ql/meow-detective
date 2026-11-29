@@ -87,11 +87,23 @@ pub fn mapping_discovery_count() -> u64 {
     DISCOVERIES.load(Ordering::Acquire)
 }
 
+pub(crate) type VerifiedInputOpener<'a> = dyn Fn(
+        &SourceContent,
+        Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
+    ) -> io::Result<Box<dyn EvidenceReader>>
+    + 'a;
+
+pub(crate) struct VerifiedInputs<'a> {
+    pub open: &'a VerifiedInputOpener<'a>,
+    pub snapshot: SourceSnapshot,
+}
+
 pub(crate) fn open(
     sources: &[LvmPhysicalVolumeSource],
     content: impl Fn(&LvmPhysicalVolumeSource) -> io::Result<SourceContent>,
     cancel: &AtomicBool,
     scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
+    verified_inputs: Option<VerifiedInputs<'_>>,
 ) -> io::Result<Arc<SharedLvmPool>> {
     let mut inputs = sources
         .iter()
@@ -112,7 +124,12 @@ pub(crate) fn open(
             )
         })
         .collect::<Vec<_>>();
-    let snapshot = SourceSnapshot::capture_images(&discovery)?;
+    let snapshot = match &verified_inputs {
+        Some(prepared) => prepared.snapshot.clone(),
+        None => SourceSnapshot::capture_images(&discovery)?,
+    };
+    snapshot.validate()?;
+    let verified_opener = verified_inputs.as_ref().map(|prepared| prepared.open);
     let payload =
         serde_json::to_vec(&(&inputs, &snapshot, "lvm-mapping-v1")).map_err(io::Error::other)?;
     let key = hex::encode(Sha256::digest(&payload));
@@ -131,7 +148,7 @@ pub(crate) fn open(
         .try_get_with(key, || {
             check_cancel(cancel)?;
             let permit = reserve(reader_bytes, Some(cancel))?;
-            let readers = open_inputs(&inputs, cancel, None)?;
+            let readers = open_inputs(&inputs, cancel, None, verified_opener)?;
             let pool = fs_lvm::LvmPool::discover(
                 readers,
                 inputs.iter().map(|(offset, ..)| *offset).collect(),
@@ -162,7 +179,7 @@ pub(crate) fn open(
     let pool = mapping
         .metadata
         .reopen(
-            open_inputs(&mapping.inputs, cancel, scope)?,
+            open_inputs(&mapping.inputs, cancel, scope, verified_opener)?,
             mapping.inputs.iter().map(|(offset, ..)| *offset).collect(),
         )
         .map_err(io::Error::other)?;
@@ -205,6 +222,7 @@ fn open_inputs(
     inputs: &[(u64, String, SourceContent)],
     cancel: &AtomicBool,
     scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
+    verified_opener: Option<&VerifiedInputOpener<'_>>,
 ) -> io::Result<Vec<Box<dyn EvidenceReader>>> {
     inputs
         .iter()
@@ -217,18 +235,23 @@ fn open_inputs(
                     "LVM declared PV UUID is empty",
                 ));
             }
-            let factory = crate::source_runtime::open_factory_with_cancel(
-                Path::new(&content.source_path),
-                &content.source_kind,
-                cancel,
-            )?;
-            if let Some(scope) = &scope {
-                factory.bind_reader_scope(scope.clone());
-            }
-            let mut reader = ContentVerifiedReader::new(
-                factory.open_reader_with_cancel(cancel)?,
-                Arc::new(content.clone()),
-            )?;
+            let mut reader = match verified_opener {
+                Some(open) => open(content, scope.clone())?,
+                None => {
+                    let factory = crate::source_runtime::open_factory_with_cancel(
+                        Path::new(&content.source_path),
+                        &content.source_kind,
+                        cancel,
+                    )?;
+                    if let Some(scope) = &scope {
+                        factory.bind_reader_scope(scope.clone());
+                    }
+                    Box::new(ContentVerifiedReader::new(
+                        factory.open_reader_with_cancel(cancel)?,
+                        Arc::new(content.clone()),
+                    )?) as Box<dyn EvidenceReader>
+                }
+            };
             if offset
                 .checked_add(4 * 512)
                 .is_none_or(|end| end > reader.info().size)
@@ -252,7 +275,7 @@ fn open_inputs(
                 ));
             }
             check_cancel(cancel)?;
-            Ok(Box::new(reader) as Box<dyn EvidenceReader>)
+            Ok(reader)
         })
         .collect()
 }

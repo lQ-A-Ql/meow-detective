@@ -99,6 +99,7 @@ pub(super) fn validated_pool(
         },
         cancel,
         None,
+        None,
     )?;
     let volume_group = pool.volume_group();
     if crate::datasource_service::normalize_lvm_uuid_for_match(&volume_group.id)
@@ -160,6 +161,7 @@ pub(super) fn validated_identity_pool(
                 .ok_or_else(|| std::io::Error::other("LVM source content is absent"))
         },
         cancel,
+        None,
         None,
     )?;
     let index = pool.volume_index(&identity.vg_uuid, &identity.lv_uuid)?;

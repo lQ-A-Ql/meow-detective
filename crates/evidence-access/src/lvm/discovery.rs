@@ -73,6 +73,7 @@ fn discover_group(
         },
         cancel,
         None,
+        None,
     )?;
     let volume_group = pool.volume_group();
     if normalize(&volume_group.id) != normalize(&identity.vg_uuid) {

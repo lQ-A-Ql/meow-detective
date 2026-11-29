@@ -57,6 +57,7 @@ pub fn discover_volumes_from_registered_sources(
         },
         cancel,
         None,
+        None,
     )?;
     let group = pool.volume_group();
     if group.physical_volumes.len() != physical.len() {

@@ -143,7 +143,7 @@ fn open_bluestore_reader(
             .and_then(|runtime| runtime.factory().reader_scope());
         if let Some(identity) = &candidate.lvm_identity {
             return plan
-                .open_verified_lvm_reader(identity, scope)
+                .open_verified_lvm_reader(identity, scope, ctx.options.cancel_token)
                 .map_err(CommandError::from_typed_service_error);
         }
         let runtime = ctx
