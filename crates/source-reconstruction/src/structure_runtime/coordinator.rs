@@ -331,9 +331,30 @@ impl Coordinator<'_> {
     }
 
     fn execute(&mut self, key: &str) -> Result<(), RuntimeError> {
-        self.transition(key, ActivityState::Ready, None, None)?;
-        self.transition(key, ActivityState::Admitted, None, None)?;
-        self.transition(key, ActivityState::Running, None, None)?;
+        match self
+            .states
+            .get(key)
+            .copied()
+            .ok_or(RuntimeError::InvalidDefinition)?
+        {
+            ActivityState::Pending => {
+                self.transition(key, ActivityState::Ready, None, None)?;
+                self.transition(key, ActivityState::Admitted, None, None)?;
+                self.transition(key, ActivityState::Running, None, None)?;
+            }
+            ActivityState::Ready => {
+                self.transition(key, ActivityState::Admitted, None, None)?;
+                self.transition(key, ActivityState::Running, None, None)?;
+            }
+            ActivityState::Admitted => {
+                self.transition(key, ActivityState::Running, None, None)?;
+            }
+            ActivityState::Running => {}
+            ActivityState::Succeeded
+            | ActivityState::Failed
+            | ActivityState::Blocked
+            | ActivityState::Cancelled => return Ok(()),
+        }
         let definition = self.dag.get(key).expect("ready activity is absent").clone();
         let handler = self
             .start

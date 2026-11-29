@@ -34,6 +34,7 @@ struct Scope {
 struct Generation {
     native: ReadOnlySourceStorageHandle,
     binding: String,
+    root: std::path::PathBuf,
     control: Mutex<rusqlite::Connection>,
 }
 
@@ -143,10 +144,21 @@ impl SourceReadScope {
                 .control
                 .lock()
                 .map_err(|_| io::Error::other("source control lock poisoned"))?;
-            if persistence_source::detail::generation_name(&control).map_err(io::Error::other)?
-                != generation.binding
-                || snapshot::manifest_identity(&generation.native, &self.0.source.source_id)?
-                    != self.0.manifest_identity
+            let bound =
+                persistence_source::detail::generation_name(&control).map_err(io::Error::other)?;
+            if snapshot::manifest_identity(&generation.native, &self.0.source.source_id)?
+                != self.0.manifest_identity
+                || bound != generation.binding
+                    && snapshot::manifest_identity(
+                        &persistence_source::runtime::open_source_read_only(
+                            &generation.root,
+                            &self.0.source.source_id,
+                        )
+                        .map_err(io::Error::other)?,
+                        &self.0.source.source_id,
+                    )
+                    .map_err(io::Error::other)?
+                        != self.0.manifest_identity
             {
                 return Err(io::Error::other(super::lease::SourceInvalidated));
             }
@@ -206,6 +218,7 @@ fn open_generation(
         Some(Generation {
             native,
             binding,
+            root: root.into(),
             control: Mutex::new(control),
         }),
         identity,

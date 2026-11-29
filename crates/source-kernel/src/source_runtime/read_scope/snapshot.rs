@@ -95,26 +95,38 @@ pub(super) fn capture(
         version_states
             .push(serde_json::json!({"version": version, "identityState": object.identity_state}));
     }
-    let publication = CatalogPublicationRepo::new(conn)
-        .find(&source_id)
-        .map_err(io::Error::other)?;
-    let attempt = StructureViewAttemptRepo::new(conn)
-        .find(&source.case_id, &source.source_id)
-        .map_err(io::Error::other)?;
-    let publication = serde_json::json!({
-        "attempt": attempt,
-        "publication": publication.map(|value| serde_json::json!({
-            "attempt": value.attempt_id, "fingerprint": value.input_fingerprint,
-            "receipt": value.catalog_digest, "seal": value.seal, "state": value.state,
-            "path": value.source_db_rel_path,
-        })),
-    })
-    .to_string();
+    let publication = capture_publication(conn, source, &source_id)?;
     Ok(ScopeSnapshot {
         dependencies: bindings,
         versions: serde_json::to_string(&version_states).map_err(io::Error::other)?,
         publication,
     })
+}
+
+fn capture_publication(
+    conn: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    source_id: &DataSourceId,
+) -> io::Result<String> {
+    let publication = CatalogPublicationRepo::new(conn)
+        .find(source_id)
+        .map_err(io::Error::other)?;
+    let attempt = StructureViewAttemptRepo::new(conn)
+        .find(&source.case_id, &source.source_id)
+        .map_err(io::Error::other)?;
+    Ok(serde_json::json!({
+        "attempt": attempt.map(|value| serde_json::json!({
+            "inputFingerprint": value.input_fingerprint,
+            "generation": value.generation,
+            "receipt": value.receipt,
+        })),
+        "publication": publication.map(|value| serde_json::json!({
+            "fingerprint": value.input_fingerprint,
+            "receipt": value.catalog_digest, "state": value.state,
+            "path": value.source_db_rel_path,
+        })),
+    })
+    .to_string())
 }
 
 pub(super) fn data_version(conn: &rusqlite::Connection) -> io::Result<u64> {
@@ -152,9 +164,7 @@ pub(super) fn manifest_identity(
         .generation_manifest(source)
         .map_err(io::Error::other)?;
     Ok(serde_json::json!({
-        "attempt": manifest.attempt_id,
         "immutable": manifest.immutable_data_digest,
-        "projection": manifest.projection_batch_digest,
     })
     .to_string())
 }

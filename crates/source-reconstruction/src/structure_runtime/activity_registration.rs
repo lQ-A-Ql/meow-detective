@@ -43,9 +43,6 @@ pub(super) fn register(
         if stored.attempt_id != start.attempt_id || stored.owner_id != start.owner_id {
             return Err(RuntimeError::LostOwner);
         }
-        if stored.state != ActivityState::Pending {
-            return Err(RuntimeError::InvalidDefinition);
-        }
         states.insert(key.clone(), stored.state);
     }
     transaction

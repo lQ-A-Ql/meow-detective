@@ -6,9 +6,13 @@ mod layers;
 use std::sync::atomic::AtomicBool;
 
 use domain::structure::{ActivityState, StructureGoal, TargetStatus};
+use persistence_sqlite::repositories::structure_activity_repo::{
+    ActivityRecord, StructureActivityRepo,
+};
 use source_reconstruction::structure_runtime::{
-    analysis_source_seeds, register_layer_analysis, run, source_scope_id, ExecutableRegistry,
-    LayerAnalysisProfile, RuntimeStart,
+    analysis_source_seeds, frontier::CapabilityIndex, register_layer_analysis, run,
+    source_scope_id, BindingContext, BindingDecision, ExecutableRegistry, LayerAnalysisProfile,
+    RuntimeStart,
 };
 
 use fixture::Fixture;
@@ -83,6 +87,105 @@ fn control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_ba
     .unwrap();
     assert_eq!(stored.output, result.details);
     assert_eq!(stored.receipt, result.receipt);
+}
+
+#[test]
+fn running_analysis_activity_resumes_with_its_original_owner_and_attempt() {
+    let fixture = Fixture::new();
+    let capture = layers::logical_source(
+        &fixture,
+        "resumable",
+        &[("etc/kubernetes/manifests/kube-apiserver.yaml", MANIFEST)],
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals.insert(StructureGoal::Analyze);
+    request
+        .analysis_profiles
+        .insert("kubernetes-metadata".into());
+    let scope = source_scope_id(&request).unwrap();
+    let seeds = analysis_source_seeds(
+        &fixture.connection,
+        fixture.root.path(),
+        &capture,
+        &scope,
+        LayerAnalysisProfile::KubernetesMetadata,
+        "control-plane",
+    )
+    .unwrap();
+    assert_eq!(seeds.len(), 1);
+    let mut registry = ExecutableRegistry::new(16).unwrap();
+    register_layer_analysis(&mut registry).unwrap();
+    let mut index = CapabilityIndex::new(8).unwrap();
+    index.publish(seeds[0].clone()).unwrap();
+    let BindingDecision::Bound(mut definitions) = registry
+        .get("kubernetes-metadata", "analyze-published-native-state")
+        .unwrap()
+        .bind(&BindingContext {
+            request: &request,
+            changed: &seeds[0],
+            capabilities: &index,
+        })
+        .unwrap()
+    else {
+        panic!("published metadata capability must bind analysis");
+    };
+    assert_eq!(definitions.len(), 1);
+    let definition = definitions.pop().unwrap();
+    let mut record = ActivityRecord {
+        case_id: request.case_id.clone(),
+        run_id: "resumable-run".into(),
+        work_key: definition.key().unwrap(),
+        attempt_id: "resumable-attempt".into(),
+        owner_id: "resumable-owner".into(),
+        definition_sha256: definition.definition_digest().unwrap(),
+        input_capability_ids: definition.work.input_capability_versions.clone(),
+        target_id: definition.target.identity().unwrap(),
+        state: ActivityState::Pending,
+        output_receipt: None,
+        failure: None,
+    };
+    let repo = StructureActivityRepo::new(&fixture.connection);
+    repo.insert_pending(&record).unwrap();
+    for state in [
+        ActivityState::Ready,
+        ActivityState::Admitted,
+        ActivityState::Running,
+    ] {
+        assert!(repo
+            .transition(
+                &record.case_id,
+                &record.run_id,
+                &record.work_key,
+                &record.attempt_id,
+                &record.owner_id,
+                record.state,
+                state,
+                None,
+                None,
+            )
+            .unwrap());
+        record.state = state;
+    }
+    let report = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            run_id: &record.run_id,
+            attempt_id: &record.attempt_id,
+            owner_id: &record.owner_id,
+            cancel: &AtomicBool::new(false),
+        },
+        seeds,
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(report.activities.len(), 1);
+    assert_eq!(report.activities[0].state, ActivityState::Succeeded);
+    assert_eq!(report.activities[0].attempt_id, record.attempt_id);
+    assert_eq!(report.activities[0].owner_id, record.owner_id);
+    assert_eq!(report.analysis_results.len(), 1);
 }
 
 #[test]

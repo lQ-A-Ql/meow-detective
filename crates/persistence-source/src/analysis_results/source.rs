@@ -12,7 +12,7 @@ use persistence_sqlite::repositories::{
 };
 use rusqlite::Connection;
 
-use super::{validate_receipt_id, AnalysisResultError, DIRECTORY_NAME};
+use super::{validate_receipt_id, AnalysisResultError, BUILD_PREFIX, DIRECTORY_NAME};
 
 pub(super) struct AnalysisSource {
     case: Connection,
@@ -93,9 +93,7 @@ impl AnalysisSource {
             .source()
             .generation_manifest(&self.source.source_id)?;
         let identity = serde_json::json!({
-            "attempt": manifest.attempt_id,
             "immutable": manifest.immutable_data_digest,
-            "projection": manifest.projection_batch_digest,
         })
         .to_string();
         if identity != receipt.generation_identity {
@@ -110,17 +108,49 @@ impl AnalysisSource {
         receipt_id: &str,
         create: bool,
     ) -> Result<(PathBuf, bool), AnalysisResultError> {
+        let path = self.result_path(receipt_id, create)?;
+        let created = create && create_directory_if_absent(&path)?;
+        require_local_directory(&path)?;
+        Ok((path, created))
+    }
+
+    pub fn result_path(
+        &self,
+        receipt_id: &str,
+        create_parent: bool,
+    ) -> Result<PathBuf, AnalysisResultError> {
         validate_receipt_id(receipt_id)?;
         self.validate()?;
+        Ok(self.analysis_parent(create_parent)?.join(receipt_id))
+    }
+
+    pub fn build_path(
+        &self,
+        receipt_id: &str,
+        create_parent: bool,
+    ) -> Result<PathBuf, AnalysisResultError> {
+        validate_receipt_id(receipt_id)?;
+        self.validate()?;
+        Ok(self
+            .analysis_parent(create_parent)?
+            .join(format!("{BUILD_PREFIX}{receipt_id}")))
+    }
+
+    pub fn lock_path(&self, receipt_id: &str) -> Result<PathBuf, AnalysisResultError> {
+        validate_receipt_id(receipt_id)?;
+        self.validate()?;
+        Ok(self
+            .analysis_parent(true)?
+            .join(format!(".analysis-result-lock-{receipt_id}")))
+    }
+
+    fn analysis_parent(&self, create: bool) -> Result<PathBuf, AnalysisResultError> {
         let parent = self.directory.join(DIRECTORY_NAME);
         if create {
             create_directory_if_absent(&parent)?;
         }
         require_local_directory(&parent)?;
-        let path = parent.join(receipt_id);
-        let created = create && create_directory_if_absent(&path)?;
-        require_local_directory(&path)?;
-        Ok((path, created))
+        Ok(parent)
     }
 
     fn validate(&self) -> Result<(), AnalysisResultError> {

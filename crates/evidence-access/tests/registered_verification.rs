@@ -254,7 +254,34 @@ fn borrowed_reader_survives_owner_eviction_and_rejects_source_or_case_invalidati
 }
 
 #[test]
-fn generation_replacement_rejects_old_readers_and_does_not_revoke_other_sources() {
+fn same_content_generation_replacement_keeps_old_readers_and_other_sources() {
+    let fixture = Fixture::new();
+    let bytes = bytes();
+    let first = fixture.source("first", &bytes, &[]);
+    let second = fixture.source("second", &bytes, &[]);
+    let old = SourceReadScope::acquire(fixture.root.path(), &first).unwrap();
+    let other = SourceReadScope::acquire(fixture.root.path(), &second).unwrap();
+    let fingerprint = old.fingerprint().to_owned();
+    let generation = old.generation_identity().to_owned();
+    let control = source_kernel::source_db::open_source_db(
+        fixture.root.path(),
+        &domain::DataSourceId("first".into()),
+    )
+    .unwrap();
+    support::seal(
+        &control,
+        "first",
+        "replacement",
+        &hex::encode(Sha256::digest(b"new-generation")),
+    );
+    old.validate().unwrap();
+    assert_eq!(old.fingerprint(), fingerprint);
+    assert_eq!(old.generation_identity(), generation);
+    other.validate().unwrap();
+}
+
+#[test]
+fn changed_catalog_generation_rejects_old_readers_without_affecting_other_sources() {
     let fixture = Fixture::new();
     let bytes = bytes();
     let first = fixture.source("first", &bytes, &[]);
@@ -266,11 +293,29 @@ fn generation_replacement_rejects_old_readers_and_does_not_revoke_other_sources(
         &domain::DataSourceId("first".into()),
     )
     .unwrap();
+    let store = persistence_source::detail::open_store_for_write(&control)
+        .unwrap()
+        .unwrap();
+    let receipt = store
+        .write_envelope(
+            persistence_source::fjall::KeyspaceName::CatalogRecords,
+            b"changed-catalog".to_vec(),
+            &persistence_source::fjall::VersionedEnvelope::new(
+                "catalog_record",
+                1,
+                "changed",
+                "first",
+                1,
+                b"actual changed directory content".to_vec(),
+            ),
+            persistence_source::fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
     support::seal(
         &control,
         "first",
-        "replacement",
-        &hex::encode(Sha256::digest(b"new-generation")),
+        "catalog-change",
+        &hex::encode(receipt.batch_digest),
     );
     assert!(old.validate().is_err());
     other.validate().unwrap();
@@ -503,7 +548,7 @@ fn simultaneous_consumers_reuse_one_range_receipt_and_policy_changes_require_new
 }
 
 #[test]
-fn concurrent_generation_replacement_is_visible_to_borrowed_readers() {
+fn concurrent_same_content_generation_replacement_keeps_borrowed_reader_active() {
     let fixture = Fixture::new();
     let source = fixture.source("source", &bytes(), &[]);
     let scope = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
@@ -516,7 +561,7 @@ fn concurrent_generation_replacement_is_visible_to_borrowed_readers() {
         reader.read_exact(&mut [0; 16]).unwrap();
         reader_ready.wait();
         reader_replaced.wait();
-        assert!(reader.read(&mut [0; 16]).is_err());
+        reader.read_exact(&mut [0; 16]).unwrap();
     });
     ready.wait();
     let control = source_kernel::source_db::open_source_db(

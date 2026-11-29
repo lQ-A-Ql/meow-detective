@@ -1,4 +1,4 @@
-use domain::DataSourceId;
+use domain::{structure::RevisionReadLease, DataSourceId};
 use persistence_source::control::{open_source_db, source_db_path};
 use persistence_source::detail::{bind_generation, bind_generation_if_current};
 use persistence_source::fjall::{KeyspaceName, PersistMode, VersionedEnvelope};
@@ -76,6 +76,31 @@ fn current_generation_changes_only_after_the_sqlite_binding_commits() {
     assert_eq!(
         details.database().path(),
         std::fs::canonicalize(current.source_root()).unwrap()
+    );
+}
+
+#[test]
+fn uncommitted_generation_binding_does_not_revoke_pinned_generation_leases() {
+    let root = tempfile::tempdir().unwrap();
+    let id = DataSourceId("uncommitted-generation".into());
+    let mut control = open_source_db(root.path(), &id).unwrap();
+    let original =
+        persistence_source::control::bound_source_generation_root(&control, &id).unwrap();
+    let next = original
+        .parent()
+        .unwrap()
+        .join("source.fjall.build.analysis-uncommitted");
+    write_generation(&original, &id.0, b"original");
+    write_generation(&next, &id.0, b"next");
+    let lease = RevisionReadLease::acquire_generation(&id.0, &id.0);
+    let transaction = control.transaction().unwrap();
+    bind_generation(&transaction, "source.fjall.build.analysis-uncommitted").unwrap();
+    assert!(lease.is_current());
+    transaction.rollback().unwrap();
+    assert!(lease.is_current());
+    assert_eq!(
+        read_value(&open_source_read_only(root.path(), &id.0).unwrap()),
+        b"original"
     );
 }
 

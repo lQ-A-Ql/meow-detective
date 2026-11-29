@@ -21,6 +21,9 @@ impl Readiness {
     ) -> Result<(), RuntimeError> {
         for key in keys {
             let definition = dag.get(key).ok_or(RuntimeError::MissingDependency)?;
+            if states.get(key).is_some_and(|state| state.is_terminal()) {
+                continue;
+            }
             let mut outstanding = 0usize;
             let mut failed = false;
             for dependency in &definition.dependencies {

@@ -18,9 +18,10 @@ use persistence_source::{
     },
     control::{open_source_db, source_db_path},
     fjall::{
-        encode_key, read_source_generation_manifest, seal_source_generation_with_control,
-        source_generation_manifest_digest, KeyPart, KeyspaceName, PersistMode, SourceStore,
-        VersionedEnvelope, SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
+        clone_verified_generation_with_control, encode_key, read_source_generation_manifest,
+        seal_source_generation_with_control, source_generation_manifest_digest, DatabaseConfig,
+        KeyPart, KeyspaceName, PersistMode, SourceStore, VersionedEnvelope,
+        SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
     },
 };
 use persistence_sqlite::repositories::{
@@ -146,9 +147,7 @@ impl Fixture {
             "target-native-metadata".into(),
             BTreeSet::from(["metadata-capability@1".into()]),
             json!({
-                "attempt": manifest.attempt_id,
                 "immutable": manifest.immutable_data_digest,
-                "projection": manifest.projection_batch_digest,
             })
             .to_string(),
             sha256(source.source_id.as_bytes()),
@@ -172,6 +171,13 @@ impl Fixture {
         .unwrap()
         .join("analysis-results")
         .join(&receipt.id)
+    }
+
+    fn build_directory(&self, receipt: &SnapshotAnalysisReceipt) -> PathBuf {
+        self.directory(receipt)
+            .parent()
+            .unwrap()
+            .join(format!(".analysis-result-build-{}", receipt.id))
     }
 }
 
@@ -460,6 +466,82 @@ fn existing_unsealed_generation_is_rejected_without_repair() {
 }
 
 #[test]
+fn sealed_prepared_build_is_published_without_repeating_native_analysis() {
+    let fixture = Fixture::new();
+    let source = fixture.source("source-a");
+    let output = json!({"count": 2});
+    let receipt = fixture.receipt(&source, &output, "analysis-a");
+    let build = fixture.build_directory(&receipt);
+    std::fs::create_dir_all(&build).unwrap();
+    write_build_marker(&build, &receipt);
+    write_sealed_build(&build, &receipt, &output);
+    let reference = write_analysis_result(fixture.root.path(), &receipt, &output).unwrap();
+    assert_eq!(
+        reference,
+        read_analysis_result(fixture.root.path(), &source, &receipt.id)
+            .unwrap()
+            .reference
+    );
+    assert!(!build.exists());
+    assert!(fixture.directory(&receipt).is_dir());
+}
+
+#[test]
+fn concurrent_analysis_result_owners_fail_before_creating_visible_output() {
+    let fixture = Fixture::new();
+    let source = fixture.source("source-a");
+    let output = json!({"count": 2});
+    let receipt = fixture.receipt(&source, &output, "analysis-a");
+    let parent = fixture.directory(&receipt).parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&parent).unwrap();
+    let lock_path = parent.join(format!(".analysis-result-lock-{}", receipt.id));
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)
+        .unwrap();
+    lock.lock().unwrap();
+    assert!(matches!(
+        write_analysis_result(fixture.root.path(), &receipt, &output),
+        Err(AnalysisResultError::BuildBusy)
+    ));
+    assert!(!fixture.directory(&receipt).exists());
+    assert!(!fixture.build_directory(&receipt).exists());
+}
+
+#[test]
+fn owned_unsealed_build_is_discarded_and_rebuilt_while_unknown_builds_fail_closed() {
+    let fixture = Fixture::new();
+    let source = fixture.source("source-a");
+    let output = json!({"count": 2});
+    let receipt = fixture.receipt(&source, &output, "analysis-a");
+    let build = fixture.build_directory(&receipt);
+    std::fs::create_dir_all(&build).unwrap();
+    write_build_marker(&build, &receipt);
+    write_analysis_result(fixture.root.path(), &receipt, &output).unwrap();
+    assert!(!build.exists());
+
+    let second = fixture.receipt(&source, &output, "analysis-b");
+    let unknown = fixture.build_directory(&second);
+    std::fs::create_dir_all(&unknown).unwrap();
+    write_build_marker(&unknown, &second);
+    let marker_path = unknown
+        .parent()
+        .unwrap()
+        .join(format!(".analysis-result-marker-{}.json", second.id));
+    let mut marker: Value = serde_json::from_slice(&std::fs::read(&marker_path).unwrap()).unwrap();
+    marker["receiptId"] = json!(&receipt.id);
+    std::fs::write(marker_path, serde_json::to_vec(&marker).unwrap()).unwrap();
+    assert!(matches!(
+        write_analysis_result(fixture.root.path(), &second, &output),
+        Err(AnalysisResultError::UnsafePath)
+    ));
+    assert!(unknown.is_dir());
+}
+
+#[test]
 fn missing_generation_or_seal_is_rejected_and_never_recreated_by_reads() {
     let fixture = Fixture::new();
     let source = fixture.source("source-a");
@@ -644,7 +726,7 @@ fn receipt_generation_identity_must_match_the_current_real_input_manifest() {
     let store = writable_result_store(&next);
     store
         .write_envelope(
-            KeyspaceName::Meta,
+            KeyspaceName::CatalogRecords,
             b"updated-input".to_vec(),
             &VersionedEnvelope::new(
                 "snapshot_analysis_input",
@@ -675,6 +757,68 @@ fn receipt_generation_identity_must_match_the_current_real_input_manifest() {
         read_analysis_result(fixture.root.path(), &source, &receipt.id),
         Err(AnalysisResultError::GenerationMismatch)
     ));
+}
+
+#[test]
+fn retained_analysis_report_keeps_plain_values_after_source_deletion() {
+    let fixture = Fixture::new();
+    let source = fixture.source("source-a");
+    let output = json!({"objects": 7, "sequence": u64::MAX});
+    let receipt = fixture.receipt(&source, &output, "analysis-a");
+    write_analysis_result(fixture.root.path(), &receipt, &output).unwrap();
+    let retained = read_analysis_result(fixture.root.path(), &source, &receipt.id).unwrap();
+    let report = serde_json::to_vec(&retained).unwrap();
+    let source_directory =
+        source_db_path(fixture.root.path(), &DataSourceId(source.source_id.clone()))
+            .parent()
+            .unwrap()
+            .to_path_buf();
+    std::fs::remove_dir_all(source_directory).unwrap();
+    let retained: Value = serde_json::from_slice(&report).unwrap();
+    assert_eq!(retained["output"], output);
+    assert_eq!(retained["receipt"]["id"], json!(&receipt.id));
+}
+
+#[test]
+fn same_content_result_generation_update_keeps_the_analysis_generation_identity_valid() {
+    let fixture = Fixture::new();
+    let source = fixture.source("source-a");
+    let output = json!({"count": 2});
+    let receipt = fixture.receipt(&source, &output, "analysis-a");
+    write_analysis_result(fixture.root.path(), &receipt, &output).unwrap();
+    let control =
+        open_source_db(fixture.root.path(), &DataSourceId(source.source_id.clone())).unwrap();
+    let current = persistence_source::detail::require_source_store(&control).unwrap();
+    let next_name = "source.fjall.build.analysis-same-content";
+    let next = source_db_path(fixture.root.path(), &DataSourceId(source.source_id.clone()))
+        .parent()
+        .unwrap()
+        .join(next_name);
+    let (next_store, verified) = clone_verified_generation_with_control(
+        &current,
+        &source.source_id,
+        &next,
+        DatabaseConfig::default(),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    verified
+        .seal(
+            &next_store,
+            "analysis-same-content",
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    drop(next_store);
+    persistence_source::detail::bind_generation(&control, next_name).unwrap();
+    write_analysis_result(fixture.root.path(), &receipt, &output).unwrap();
+    assert_eq!(
+        read_analysis_result(fixture.root.path(), &source, &receipt.id)
+            .unwrap()
+            .receipt,
+        receipt
+    );
 }
 
 #[test]
@@ -787,6 +931,60 @@ fn writable_result_store(path: &Path) -> SourceStore {
         .source()
         .source_store()
         .clone()
+}
+
+fn write_build_marker(directory: &Path, receipt: &SnapshotAnalysisReceipt) {
+    let marker = directory
+        .parent()
+        .unwrap()
+        .join(format!(".analysis-result-marker-{}.json", receipt.id));
+    std::fs::write(
+        marker,
+        serde_json::to_vec(&json!({
+            "receiptId": &receipt.id,
+            "sourceRevision": &receipt.source_revision,
+            "generationIdentity": &receipt.generation_identity,
+            "scopeFingerprint": &receipt.scope_fingerprint,
+            "outputSha256": &receipt.output_sha256,
+            "attemptId": &receipt.attempt.attempt_id,
+            "ownerId": &receipt.attempt.owner,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+}
+
+fn write_sealed_build(directory: &Path, receipt: &SnapshotAnalysisReceipt, output: &Value) {
+    let store = writable_result_store(directory);
+    let payload = serde_json::to_vec(&json!({
+        "receipt": receipt,
+        "output": output,
+    }))
+    .unwrap();
+    store
+        .write_envelope(
+            KeyspaceName::Meta,
+            result_key(receipt),
+            &VersionedEnvelope::new(
+                "snapshot_analysis_result",
+                1,
+                &receipt.id,
+                &receipt.source_revision.source_id,
+                receipt.source_revision.revision,
+                payload.clone(),
+            ),
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    seal_source_generation_with_control(
+        &store,
+        &receipt.source_revision.source_id,
+        &receipt.attempt.attempt_id,
+        &sha256(&payload),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
 }
 
 fn stored_envelope(store: &SourceStore, receipt: &SnapshotAnalysisReceipt) -> VersionedEnvelope {
