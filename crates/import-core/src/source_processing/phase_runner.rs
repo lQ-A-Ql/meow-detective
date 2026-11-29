@@ -27,6 +27,8 @@ pub struct ProcessingPhaseAttempt {
     phase: ProcessingPhase,
     attempt_id: String,
     owner_id: String,
+    version: u32,
+    input_fingerprint: String,
 }
 
 pub struct ProcessingPhaseHeartbeat {
@@ -124,6 +126,8 @@ impl<'a> ProcessingPhaseRunner<'a> {
                     phase,
                     attempt_id,
                     owner_id: self.owner_id.to_owned(),
+                    version: record.version,
+                    input_fingerprint: record.input_fingerprint,
                 })
             }
             ProcessingPhaseClaim::Ready(record) => PhaseClaim::Ready(outcome_from_record(record)),
@@ -157,9 +161,9 @@ impl<'a> ProcessingPhaseRunner<'a> {
         let connection = persistence_sqlite::open_existing(&db_path)?;
         let data_source_id = self.data_source_id.clone();
         let phase = attempt.phase;
-        let version = PROCESSING_PHASE_VERSION;
-        let input_fingerprint = phase_input_fingerprint(self.identity_seed, phase);
-        let owner_id = self.owner_id.to_string();
+        let version = attempt.version;
+        let input_fingerprint = attempt.input_fingerprint.clone();
+        let owner_id = attempt.owner_id.clone();
         let attempt_id = attempt.attempt_id.clone();
         let lease_lost = Arc::new(AtomicBool::new(false));
         let worker_lease_lost = Arc::clone(&lease_lost);
@@ -293,8 +297,32 @@ fn main_database_path(connection: &rusqlite::Connection) -> Result<Option<PathBu
 fn process_owner_id() -> &'static str {
     static OWNER_ID: OnceLock<String> = OnceLock::new();
     OWNER_ID
-        .get_or_init(|| format!("{}:{}", std::process::id(), uuid::Uuid::new_v4()))
+        .get_or_init(|| {
+            source_kernel::task_runtime::process_owner::current_owner()
+                .expect("processing execution requires a current process identity")
+        })
         .as_str()
+}
+
+pub fn heartbeat_record(
+    connection: &rusqlite::Connection,
+    record: &persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRecord,
+) -> Result<ProcessingPhaseHeartbeat, DbError> {
+    let attempt = ProcessingPhaseAttempt {
+        phase: record.phase,
+        attempt_id: record
+            .attempt_id
+            .clone()
+            .ok_or_else(|| DbError::System("Processing attempt identity is missing".into()))?,
+        owner_id: record
+            .owner_id
+            .clone()
+            .ok_or_else(|| DbError::System("Processing owner identity is missing".into()))?,
+        version: record.version,
+        input_fingerprint: record.input_fingerprint.clone(),
+    };
+    ProcessingPhaseRunner::new(connection, &record.data_source_id, &record.input_fingerprint)
+        .start_heartbeat(&attempt)
 }
 
 fn outcome_from_record(

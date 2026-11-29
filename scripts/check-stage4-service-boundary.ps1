@@ -337,11 +337,11 @@ Assert-MaskedPattern `
   '\bceph_reconstruction\b' `
   'derived_source_service must remain the owner of Ceph-derived source orchestration'
 Assert-MaskedPattern `
-  'crates/source-reconstruction/src/derived_source_service/finalizer/artifacts.rs' `
+  'crates/import-core/src/source_processing/artifacts.rs' `
   '\banalysis_service\b' `
   'derived-source artifact finalization must delegate through analysis_service'
 Assert-MaskedPattern `
-  'crates/source-reconstruction/src/derived_source_service/finalizer/graph.rs' `
+  'crates/import-core/src/source_processing/graph.rs' `
   '\bfile_service\b' `
   'derived-source graph finalization must delegate through file_service'
 

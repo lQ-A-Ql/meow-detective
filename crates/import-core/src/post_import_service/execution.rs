@@ -2,8 +2,9 @@ use super::{events, CapabilityOutcome, CapabilityWork, ExecutableCapability, Pos
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::capability_execution_repo::{
     CapabilityClaimOutcome, CapabilityClaimRequest, CapabilityCompletion, CapabilityExecutionRepo,
+    CAPABILITY_EXECUTION_VERSION,
 };
-use sha2::{Digest, Sha256};
+use persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -37,9 +38,12 @@ pub(super) fn run(work: CapabilityWork, cancel: Arc<AtomicBool>) -> Result<(), P
         }
         CapabilityClaimOutcome::Busy | CapabilityClaimOutcome::Superseded => return Ok(()),
     };
-    super::progress::observe(&work, &cancel, || {
-        complete_attempt(&work, &conn, &cancel, &attempt, &input)
-    })
+    let heartbeat = crate::source_processing::heartbeat_record(&conn, &attempt.phase)?;
+    let result = super::progress::observe(&work, &cancel, || {
+        complete_attempt(&work, &conn, &cancel, &attempt, &input, &heartbeat)
+    });
+    drop(heartbeat);
+    result
 }
 
 fn complete_attempt(
@@ -48,6 +52,7 @@ fn complete_attempt(
     cancel: &Arc<AtomicBool>,
     attempt: &persistence_sqlite::repositories::capability_execution_repo::CapabilityExecutionAttempt,
     input: &str,
+    heartbeat: &crate::source_processing::ProcessingPhaseHeartbeat,
 ) -> Result<&'static str, PostImportError> {
     let mut outcome = if let Err(error) = events::status(work.events.as_deref(), &attempt.row) {
         tracing::error!(error = %error, "post-import status publication failed");
@@ -71,6 +76,9 @@ fn complete_attempt(
             ExecutableCapability::Artifacts => super::artifacts::run(work, conn, cancel),
         }
     };
+    if heartbeat.lease_lost() {
+        outcome = CapabilityOutcome::failed("PROCESSING_LEASE_LOST");
+    }
     if outcome.state == "ready" {
         match input_fingerprint(work) {
             Ok(current) if current == input => {}
@@ -110,12 +118,15 @@ fn input_fingerprint(work: &CapabilityWork) -> Result<String, PostImportError> {
     let manifest = source
         .generation_manifest(&work.row.data_source_id)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let mut digest = Sha256::new();
-    digest.update(b"post-import-v2\0");
-    digest.update(work.kind.wire().as_bytes());
-    digest.update(manifest.immutable_data_digest.as_bytes());
-    digest.update(work.row.revision.to_be_bytes());
-    Ok(hex::encode(digest.finalize()))
+    let phase = match work.kind {
+        ExecutableCapability::Timeline => ProcessingPhase::Timeline,
+        ExecutableCapability::Artifacts => ProcessingPhase::Artifacts,
+    };
+    let seed = crate::source_processing::fingerprint::phase_dependency_identity(
+        work.kind.wire(),
+        &[&manifest.immutable_data_digest, &work.row.revision.to_string()],
+    );
+    Ok(crate::source_processing::fingerprint::phase_input_fingerprint(&seed, phase))
 }
 
 fn recover_abandoned_attempt(
@@ -134,7 +145,9 @@ fn recover_abandoned_attempt(
     let Some(attempt) = repo.find(&DataSourceId(work.row.data_source_id.clone()), phase)? else {
         return Ok(());
     };
-    if attempt.state != ProcessingPhaseState::Running || attempt.version != 2 {
+    if attempt.state != ProcessingPhaseState::Running
+        || attempt.version != CAPABILITY_EXECUTION_VERSION
+    {
         return Ok(());
     }
     let owner = attempt

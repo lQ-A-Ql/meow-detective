@@ -7,7 +7,7 @@ use std::{
 pub(crate) mod artifact_execution;
 mod artifacts;
 mod coordinator;
-mod fingerprint;
+pub(crate) mod fingerprint;
 mod graph;
 mod outcome;
 mod phase_execution;
@@ -19,7 +19,8 @@ pub use coordinator::finalize_derived_source;
 pub use fingerprint::catalog_phase_is_current;
 pub use outcome::{DerivedFinalizationPhaseOutcome, DerivedFinalizationReport};
 pub use phase_runner::{
-    PhaseClaim, ProcessingPhaseAttempt, ProcessingPhaseHeartbeat, ProcessingPhaseRunner,
+    heartbeat_record, PhaseClaim, ProcessingPhaseAttempt, ProcessingPhaseHeartbeat,
+    ProcessingPhaseRunner,
 };
 
 struct DerivedSourceContext<'a> {
