@@ -10,7 +10,9 @@ use transport::CommandError;
 
 mod completion;
 mod execution;
+mod submission;
 pub use execution::run_source_import;
+pub use submission::{submit, ImportSubmission, ImportSubmissionEvents};
 
 const IMPORT_GROUP_WAIT_TIMEOUT: Duration = Duration::from_secs(300);
 

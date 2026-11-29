@@ -19,6 +19,12 @@ impl<'a> TauriImportEventSink<'a> {
     }
 }
 
+impl app_services::import_job_coordinator::ImportSubmissionEvents for TauriImportEventSink<'_> {
+    fn created(&self, job: &domain::JobId, kind: &str) {
+        event_bridge::emit_job_created(self.app, &job.0, kind);
+    }
+}
+
 impl ImportEventSink for TauriImportEventSink<'_> {
     fn task_progress(&self, progress: &transport::dto::TaskProgressDto) {
         event_bridge::emit_task_progress(self.app, progress);
