@@ -204,6 +204,7 @@ fn dispatch_api_routes_supported_content_parsers_and_skips_metadata_only_kinds()
 #[test]
 #[ignore = "requires FORENSICS_K8S_CLUSTER_ROOT real Kubernetes E01 cluster sample"]
 fn real_kubernetes_sample_reads_and_parses_discovered_control_plane_artifacts() {
+    let workspace = tempfile::tempdir().expect("parser workspace");
     let root = std::env::var_os("FORENSICS_K8S_CLUSTER_ROOT")
         .map(PathBuf::from)
         .expect("set FORENSICS_K8S_CLUSTER_ROOT");
@@ -287,10 +288,19 @@ fn real_kubernetes_sample_reads_and_parses_discovered_control_plane_artifacts() 
                 observed += 1;
                 let mut bytes = Vec::new();
                 file.by_ref()
-                    .take(8 * 1024 * 1024)
+                    .take(512 * 1024 * 1024 + 1)
                     .read_to_end(&mut bytes)
                     .expect("read Kubernetes artifact");
-                match crate::cluster_service::parse_kubernetes_artifact(kind, &bytes) {
+                assert!(
+                    bytes.len() <= 512 * 1024 * 1024,
+                    "artifact exceeds the production byte limit"
+                );
+                match crate::cluster_service::parse_kubernetes_artifact_in_workspace(
+                    kind,
+                    &bytes,
+                    workspace.path(),
+                    &std::sync::atomic::AtomicBool::new(false),
+                ) {
                     Ok(Some(_)) => parsed += 1,
                     Ok(None) => failures.push(format!("{path}: parser skipped")),
                     Err(error) => failures.push(format!("{path}: {error}")),
@@ -313,8 +323,12 @@ fn real_kubernetes_sample_reads_and_parses_discovered_control_plane_artifacts() 
         "sample should expose control-plane artifacts"
     );
     assert!(
-        parsed >= 2,
-        "sample should parse kubeconfig and static Pod manifest"
+        parsed >= 3,
+        "sample should parse kubeconfig, static Pod manifest and etcd backend"
+    );
+    assert!(
+        failures.is_empty(),
+        "observed artifacts must parse: {failures:?}"
     );
 }
 
