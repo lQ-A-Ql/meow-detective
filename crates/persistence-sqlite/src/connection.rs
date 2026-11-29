@@ -1,6 +1,7 @@
 use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
+mod open;
 
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -94,7 +95,7 @@ pub fn open_or_create(path: &Path) -> DbResult<Connection> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let conn = Connection::open(path)?;
+    let conn = open::database(path, OpenFlags::default())?;
     conn.execute_batch(
         "PRAGMA busy_timeout=30000;
          PRAGMA journal_mode=WAL;
@@ -138,7 +139,7 @@ pub fn open_existing_source_read_only(path: &Path) -> DbResult<Connection> {
             format!("Database file not found: {}", path.display()),
         )));
     }
-    let mut conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut conn = open::database(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.execute_batch(
         "PRAGMA query_only=ON;
          PRAGMA foreign_keys=ON;
@@ -156,7 +157,7 @@ pub fn open_existing(path: &Path) -> DbResult<Connection> {
             format!("Database file not found: {}", path.display()),
         )));
     }
-    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let conn = open::database(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     conn.execute_batch(
         "PRAGMA busy_timeout=30000;
          PRAGMA journal_mode=WAL;
@@ -178,7 +179,7 @@ pub fn open_staging(path: &Path) -> DbResult<Connection> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let conn = Connection::open(path)?;
+    let conn = open::database(path, OpenFlags::default())?;
     conn.execute_batch(
         "PRAGMA busy_timeout=30000;
          PRAGMA journal_mode=WAL;
