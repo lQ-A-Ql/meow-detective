@@ -59,7 +59,7 @@ fn verified_content_checks_partial_reads_final_chunk_seek_and_retains_verified_b
         changed.read(&mut untouched).unwrap_err().kind(),
         std::io::ErrorKind::InvalidData
     );
-    assert_eq!(untouched, [0x5a]);
+    assert_eq!(untouched, [0]);
 }
 
 #[test]

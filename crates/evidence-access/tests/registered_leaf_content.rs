@@ -136,3 +136,35 @@ fn fresh_registered_raw_reads_bypass_the_verified_unit_cache() {
         u128::try_from(content.len() * 3).unwrap()
     );
 }
+
+#[test]
+fn registered_raw_rejects_stable_but_corrupt_bytes_against_the_content_manifest() {
+    use std::io::Write;
+
+    let fixture = Fixture::new();
+    let content = bytes();
+    let source = fixture.source("corrupt-leaf-content", &content, &[]);
+    let path = fixture.path("corrupt-leaf-content");
+    let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.write_all(&vec![0x7f; 4096]).unwrap();
+    file.sync_all().unwrap();
+    let cancel = AtomicBool::new(false);
+    let plan = plan_registered_access(
+        &fixture.conn,
+        fixture.root.path(),
+        request(
+            &source,
+            content.len() as u64,
+            "corrupt-consumer",
+            StructureAttemptRef {
+                attempt_id: "corrupt-attempt".into(),
+                owner: "corrupt-owner".into(),
+            },
+        ),
+        &cancel,
+    )
+    .unwrap();
+    let mut view = open_verified_view(plan, &cancel).unwrap();
+    let error = view.read_exact(&mut [0; 4096]).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+}

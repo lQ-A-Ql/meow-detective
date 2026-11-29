@@ -54,20 +54,31 @@ impl ContentVerifiedReader {
         self.bytes.resize(count, 0);
         self.source.seek(SeekFrom::Start(start))?;
         self.source.read_exact(&mut self.bytes)?;
-        let digest = hex::encode(Sha256::digest(&self.bytes));
-        let expected = usize::try_from(index)
-            .ok()
-            .and_then(|index| self.identity.chunk_sha256.get(index));
-        if expected != Some(&digest) {
+        if let Err(error) = verify_content_chunk(&self.identity, index, &self.bytes) {
             self.bytes.clear();
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "source content digest mismatch",
-            ));
+            return Err(error);
         }
         self.cached_chunk = Some(index);
         Ok(())
     }
+}
+
+pub(crate) fn verify_content_chunk(
+    identity: &SourceContent,
+    index: u64,
+    bytes: &[u8],
+) -> io::Result<()> {
+    let digest = hex::encode(Sha256::digest(bytes));
+    let expected = usize::try_from(index)
+        .ok()
+        .and_then(|index| identity.chunk_sha256.get(index));
+    if expected != Some(&digest) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "source content digest mismatch",
+        ));
+    }
+    Ok(())
 }
 
 impl Read for ContentVerifiedReader {

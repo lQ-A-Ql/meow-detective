@@ -19,7 +19,7 @@ use source_kernel::{
     },
 };
 
-use crate::source_runtime::content::{SourceContent, CONTENT_CHUNK_BYTES};
+use crate::source_runtime::content::{verify_content_chunk, SourceContent, CONTENT_CHUNK_BYTES};
 
 pub(super) struct LeafContentReader {
     inner: Box<dyn EvidenceReader>,
@@ -110,6 +110,8 @@ impl LeafContentReader {
             let scope = &self.scope;
             let inner = &mut self.inner;
             let demand = &self.demand;
+            let content = &self.content;
+            let unit_index = range.start() / CONTENT_CHUNK_BYTES as u64;
             return global_leaf_cache()
                 .fetch_fresh(
                     key,
@@ -123,6 +125,8 @@ impl LeafContentReader {
                             key,
                             range,
                             demand,
+                            content,
+                            unit_index,
                             control_cancel,
                             deadline,
                             control_cancel,
@@ -136,6 +140,8 @@ impl LeafContentReader {
         let scope = &self.scope;
         let inner = &mut self.inner;
         let demand = &self.demand;
+        let content = &self.content;
+        let unit_index = range.start() / CONTENT_CHUNK_BYTES as u64;
         global_leaf_cache()
             .fetch(
                 key,
@@ -150,6 +156,8 @@ impl LeafContentReader {
                         key,
                         range,
                         demand,
+                        content,
+                        unit_index,
                         cancel,
                         None,
                         cancel,
@@ -167,6 +175,8 @@ impl LeafContentReader {
         key: &LeafReadKey,
         range: ByteRange,
         demand: &ReadDemand,
+        content: &SourceContent,
+        unit_index: u64,
         read_cancel: &AtomicBool,
         read_deadline: Option<u64>,
         admission_cancel: &AtomicBool,
@@ -226,6 +236,7 @@ impl LeafContentReader {
             .checked_sub(stored_before)
             .ok_or_else(|| invalid("leaf physical read counters decreased"))?;
         let stored = if stored == 0 { range.length() } else { stored };
+        verify_content_chunk(content, unit_index, &bytes)?;
         permit
             .record_service_bytes(stored)
             .map_err(io::Error::other)?;
