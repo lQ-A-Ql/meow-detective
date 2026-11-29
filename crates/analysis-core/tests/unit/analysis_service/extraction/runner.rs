@@ -59,6 +59,10 @@ fn owned_candidate_bytes_are_reused_without_a_second_content_copy() {
 fn systemd_preparation_collects_dracut_symlink_targets_outside_systemd_directories() {
     let connection = source_connection();
     let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("etc")).unwrap();
+    let mut directory = file_entry("etc-directory", "etc", 0, false);
+    directory.entry_type = EntryType::Directory;
+    insert_file(&connection, directory);
     let inputs = [
         ("unit", "usr/lib/systemd/system/dracut-cmdline.service",
             "../../dracut/modules.d/98systemd/dracut-cmdline.service", 0o120777),

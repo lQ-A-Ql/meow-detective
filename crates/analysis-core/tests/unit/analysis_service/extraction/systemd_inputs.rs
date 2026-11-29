@@ -1,0 +1,128 @@
+use super::*;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Barrier,
+};
+
+fn row(id: usize, size: u64) -> SystemdCatalogRow {
+    SystemdCatalogRow {
+        file_id: format!("unit-{id}"),
+        source_id: "source".into(),
+        partition_index: Some(0),
+        path: format!("/usr/lib/systemd/system/unit-{id}.service"),
+        name: format!("unit-{id}.service"),
+        size,
+        unix_mode: Some(0o100644),
+        encrypted: false,
+    }
+}
+
+#[test]
+fn systemd_dependency_preparation_reads_real_files_in_parallel_once() {
+    let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/systemd-inputs");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let root = tempfile::tempdir_in(scratch).unwrap();
+    let workers = ExtractionSchedulingPolicy::for_current_process()
+        .worker_count
+        .min(4);
+    let barrier = Arc::new(Barrier::new(workers));
+    let opens = Arc::new(AtomicUsize::new(0));
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let mut rows = BTreeMap::new();
+    let mut expected = BTreeMap::new();
+    for id in 0..workers {
+        let bytes =
+            format!("[Unit]\nDescription=Native unit {id}\n[Service]\nExecStart=/usr/bin/true\n")
+                .into_bytes();
+        let record = row(id, bytes.len() as u64);
+        std::fs::write(root.path().join(&record.file_id), &bytes).unwrap();
+        expected.insert(record.path.clone(), bytes);
+        rows.insert(record.path.clone(), record);
+    }
+    let mut read = |candidate: &EvidenceCandidate, _: usize| {
+        let path = root.path().join(&candidate.file_id.0);
+        let barrier = barrier.clone();
+        let active = active.clone();
+        let peak = peak.clone();
+        let opens = opens.clone();
+        Ok(CandidateSource::Deferred(Box::new(move || {
+            let file = std::fs::File::open(path)?;
+            opens.fetch_add(1, Ordering::SeqCst);
+            let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            barrier.wait();
+            active.fetch_sub(1, Ordering::SeqCst);
+            Ok(CandidateSource::Reader(Box::new(file)))
+        })))
+    };
+    let inputs = prepare(&rows, &AtomicBool::new(false), &mut read).unwrap();
+    assert_eq!(inputs.bytes, expected);
+    assert_eq!(opens.load(Ordering::SeqCst), workers);
+    assert_eq!(peak.load(Ordering::SeqCst), workers);
+}
+
+#[test]
+fn unreadable_systemd_dependencies_remain_diagnostics_and_cancellation_stops_preparation() {
+    let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/systemd-inputs");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let root = tempfile::tempdir_in(scratch).unwrap();
+    let path = root.path().join("oversized.service");
+    std::fs::write(&path, vec![b'#'; 1_048_577]).unwrap();
+    let rows = BTreeMap::from([(
+        "/usr/lib/systemd/system/unit-0.service".into(),
+        row(0, path.metadata().unwrap().len()),
+    )]);
+    let opens = AtomicUsize::new(0);
+    let mut read = |_: &EvidenceCandidate, _: usize| {
+        opens.fetch_add(1, Ordering::Relaxed);
+        std::fs::File::open(&path)
+            .map(|file| CandidateSource::Reader(Box::new(file)))
+            .map_err(evidence_access::file_service::FileServiceError::Io)
+    };
+    let inputs = prepare(&rows, &AtomicBool::new(false), &mut read).unwrap();
+    assert!(inputs.read(rows.keys().next().unwrap(), 1024).is_err());
+    assert!(inputs.bytes.is_empty());
+    assert_eq!(opens.load(Ordering::Relaxed), 0);
+    assert!(matches!(
+        prepare(&rows, &AtomicBool::new(true), &mut read),
+        Err(AnalysisServiceError::Cancelled)
+    ));
+    assert_eq!(opens.load(Ordering::Relaxed), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn native_unit_read_failure_does_not_become_a_successful_parser_diagnostic() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/systemd-inputs");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let root = tempfile::tempdir_in(scratch).unwrap();
+    let path = root.path().join("locked.service");
+    let bytes = b"[Unit]\nDescription=Locked evidence\n[Service]\nExecStart=/usr/bin/true\n";
+    std::fs::write(&path, bytes).unwrap();
+    let _exclusive = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    let rows = BTreeMap::from([(
+        "/usr/lib/systemd/system/unit-0.service".into(),
+        row(0, bytes.len() as u64),
+    )]);
+    let mut read = |_: &EvidenceCandidate, _: usize| {
+        let path = path.clone();
+        Ok(CandidateSource::Deferred(Box::new(move || {
+            std::fs::File::open(path)
+                .map(|file| CandidateSource::Reader(Box::new(file)))
+                .map_err(evidence_access::file_service::FileServiceError::Io)
+        })))
+    };
+    assert!(matches!(
+        prepare(&rows, &AtomicBool::new(false), &mut read),
+        Err(AnalysisServiceError::Read(_))
+    ));
+}

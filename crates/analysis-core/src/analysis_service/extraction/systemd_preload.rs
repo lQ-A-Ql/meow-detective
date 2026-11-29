@@ -1,5 +1,5 @@
 //! Compile multi-file systemd evidence before single-file checkpoint decisions.
-use super::{reader::read_candidate_bytes_with_progress, CandidateReadResult, ExtractionOutcome};
+use super::{CandidateReadResult, ExtractionOutcome};
 use crate::analysis_service::{
     cancellation::ensure_not_cancelled,
     candidates::{EvidenceCandidate, PreparationCatalog},
@@ -27,6 +27,7 @@ struct PreparedFile {
     errors: Vec<(String, String)>,
 }
 type Scope = (String, Option<u32>);
+mod inputs;
 impl SystemdPreload {
     pub(super) fn annotate(&self, candidates: &mut [EvidenceCandidate]) {
         for candidate in candidates {
@@ -111,6 +112,7 @@ pub(super) fn prepare(
         let path = record.path.replace('\\', "/").to_ascii_lowercase();
         if !selected.contains(&record.data_source_id)
             || record.deleted
+            || record.entry_type != persistence_source::fjall::CatalogEntryType::File
             || !crate::analysis_service::candidates::preparation::is_systemd_dependency_path(
                 &path,
                 &record.name,
@@ -151,43 +153,10 @@ fn prepare_scope(
     read: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     preload: &mut SystemdPreload,
 ) -> Result<(), AnalysisServiceError> {
-    let mut cache = BTreeMap::<String, Vec<u8>>::new();
-    let mut cache_bytes = 0usize;
+    let cache = inputs::prepare(rows, cancel, read)?;
     {
         let mut read_file = |path: &str, maximum: usize| -> Result<Vec<u8>, LinuxArtifactError> {
-            if let Some(bytes) = cache.get(path) {
-                return Ok(bytes[..bytes.len().min(maximum)].to_vec());
-            }
-            let row = rows
-                .get(path)
-                .ok_or_else(|| parse_error("unit dependency is outside the source catalog"))?;
-            if row.encrypted || row.size > 1024 * 1024 {
-                return Err(parse_error(
-                    "unit dependency is unreadable or exceeds limit",
-                ));
-            }
-            let candidate = reader_candidate(row);
-            let bytes = read_candidate_bytes_with_progress(
-                &candidate,
-                1024 * 1024 + 1,
-                cancel,
-                read,
-                |_| {},
-            )
-            .map_err(|_| parse_error("unit dependency could not be read"))?;
-            if bytes.len() as u64 != row.size {
-                return Err(parse_error(
-                    "unit dependency length changed or was truncated",
-                ));
-            }
-            cache_bytes = cache_bytes
-                .checked_add(bytes.len())
-                .ok_or_else(|| parse_error("unit cache size overflow"))?;
-            if cache_bytes > 32 * 1024 * 1024 {
-                return Err(parse_error("systemd input set exceeds the 32 MiB budget"));
-            }
-            cache.insert(path.into(), bytes.clone());
-            Ok(bytes[..bytes.len().min(maximum)].to_vec())
+            cache.read(path, maximum)
         };
         for row in rows.values() {
             preload.files.entry(row.file_id.clone()).or_default();
@@ -206,7 +175,7 @@ fn prepare_scope(
     }
     let mut fingerprint = Sha256::new();
     fingerprint.update(b"systemd-v2");
-    for (path, bytes) in cache {
+    for (path, bytes) in cache.bytes {
         fingerprint.update(path.as_bytes());
         fingerprint.update(Sha256::digest(bytes));
     }
