@@ -50,17 +50,25 @@ pub fn process_and_verify(
         );
         assert_eq!(report.failed_count(), 0, "{report:?}");
         assert_eq!(report.unfinished_count(), 0);
+        let mut retained = 0;
         for previous in &completed {
-            assert_eq!(
-                phases.find(&source.id, previous.phase).unwrap().as_ref(),
-                Some(previous),
-                "completed phase must retain its original attempt and output"
-            );
+            let current = phases.find(&source.id, previous.phase).unwrap().unwrap();
+            if current.version == previous.version
+                && current.input_fingerprint == previous.input_fingerprint
+            {
+                assert_eq!(
+                    &current, previous,
+                    "unchanged phase inputs must retain their original attempt and output"
+                );
+                retained += 1;
+            } else {
+                assert_eq!(current.state, persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready);
+                assert_ne!(current.attempt_id, previous.attempt_id);
+            }
         }
         eprintln!(
             "[k8s-import][reuse] source={} retained_phase_attempts={}",
-            source.id.0,
-            completed.len()
+            source.id.0, retained
         );
         let root_facts = timed_stage("read_linux_facts", || {
             cluster_service::collect_linux_evidence_facts(conn, root, case, &source.id)

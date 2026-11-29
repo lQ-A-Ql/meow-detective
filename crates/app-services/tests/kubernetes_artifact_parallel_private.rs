@@ -1,0 +1,105 @@
+use app_services::{analysis_service, cluster_service, source_db};
+use domain::DataSourceKind;
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use sha2::{Digest, Sha256};
+use std::{
+    path::PathBuf,
+    sync::{atomic::AtomicBool, Arc},
+};
+
+#[path = "support/kubernetes_import_log.rs"]
+#[allow(dead_code)]
+mod kubernetes_import_log;
+
+#[test]
+#[ignore = "requires FORENSICS_K8S_RETAINED_CASE_ROOT with four completed root LV catalogs"]
+fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_checkpoints() {
+    kubernetes_import_log::init();
+    let root =
+        PathBuf::from(std::env::var_os("FORENSICS_K8S_RETAINED_CASE_ROOT").expect("retained case"));
+    let conn = app_services::connection::open_existing_case_db(&root.join("app.db")).unwrap();
+    let case = domain::CaseId(
+        conn.query_row("SELECT id FROM cases LIMIT 1", [], |row| row.get(0))
+            .unwrap(),
+    );
+    let sources = DataSourceRepo::new(&conn)
+        .find_by_case(&case)
+        .unwrap()
+        .into_iter()
+        .filter(|source| source.kind == DataSourceKind::LvmLogicalVolume)
+        .collect::<Vec<_>>();
+    assert_eq!(sources.len(), 4);
+    for source in sources {
+        let before = source_db::ready_source_artifact_count(&root, &source.id).unwrap();
+        let output = kubernetes_import_log::timed_stage("reanalyze_artifacts", || {
+            analysis_service::run_source_analysis_extraction_execution_with_cancel(
+                &conn,
+                &root,
+                &case,
+                &source.id,
+                &["LinuxArtifacts"],
+                Arc::new(AtomicBool::new(false)),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            output.retryable_failure_count, 0,
+            "{:?}",
+            output.dto.warnings
+        );
+        assert!(output.dto.scanned_count > 0);
+        let after = source_db::ready_source_artifact_count(&root, &source.id).unwrap();
+        let published = artifact_inventory(&conn, &root, &source.id);
+        assert_eq!(published.0, after);
+        let repeated = kubernetes_import_log::timed_stage("reuse_artifact_checkpoints", || {
+            analysis_service::run_source_analysis_extraction_execution_with_cancel(
+                &conn,
+                &root,
+                &case,
+                &source.id,
+                &["LinuxArtifacts"],
+                Arc::new(AtomicBool::new(false)),
+            )
+            .unwrap()
+        });
+        assert_eq!(repeated.retryable_failure_count, 0);
+        assert_eq!(
+            repeated.dto.checkpoint_hit_count,
+            repeated.dto.scanned_count
+        );
+        assert_eq!(artifact_inventory(&conn, &root, &source.id), published);
+        let facts = cluster_service::collect_linux_evidence_facts(&conn, &root, &case, &source.id);
+        if matches!(
+            facts.hostname.as_deref(),
+            Some("master" | "node1" | "node2")
+        ) {
+            assert!(
+                facts.services.iter().any(|service| service == "kubelet"),
+                "{facts:?}"
+            );
+        }
+        eprintln!("[k8s-import][artifacts] source={} scanned={} checkpoint_hits={} artifacts_before={} artifacts_after={} discovery_ms={} processing_ms={} work={}",
+            source.id.0, output.dto.scanned_count, output.dto.checkpoint_hit_count, before, after,
+            output.discovery_elapsed_ms, output.processing_elapsed_ms, serde_json::to_string(&output.work_metrics).unwrap());
+    }
+}
+
+fn artifact_inventory(
+    case: &rusqlite::Connection,
+    root: &std::path::Path,
+    source: &domain::DataSourceId,
+) -> (u64, String) {
+    let control = source_db::open_registered_source_db_read_only(case, root, source).unwrap();
+    let mut digest = Sha256::new();
+    let mut count = 0;
+    persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
+        .visit_by_family(None, |artifact| {
+            let bytes = serde_json::to_vec(&artifact).unwrap();
+            digest.update((bytes.len() as u64).to_be_bytes());
+            digest.update(bytes);
+            count += 1;
+            Ok(())
+        })
+        .unwrap();
+    (count, hex::encode(digest.finalize()))
+}

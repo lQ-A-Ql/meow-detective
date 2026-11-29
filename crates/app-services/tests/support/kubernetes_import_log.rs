@@ -11,7 +11,7 @@ pub fn init() {
             .with_ansi(false)
             .with_writer(std::io::stderr)
             .with_env_filter(
-                "warn,evidence_access=info,source_reconstruction=info,import_core=info",
+                "warn,analysis_core=info,source_kernel::resource_budget=debug,evidence_access=info,source_reconstruction=info,import_core=info",
             )
             .try_init()
             .expect("sample tracing");

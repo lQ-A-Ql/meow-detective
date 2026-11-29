@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 
 param(
-    [ValidateSet("Parsers", "Import", "Retained", "Services")]
+    [ValidateSet("Parsers", "Import", "Retained", "Services", "Artifacts")]
     [string]$Mode = "Import",
     [string]$FixtureRoot = $env:FORENSICS_K8S_CLUSTER_ROOT,
     [string]$OutputRoot = "",
@@ -60,7 +60,7 @@ if (-not (Test-Path -LiteralPath $vcvars -PathType Leaf)) {
     throw "Visual Studio 2022 vcvars64.bat was not found: $vcvars"
 }
 $cargo = Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1
-if ($Mode -in @("Retained", "Services")) {
+if ($Mode -in @("Retained", "Services", "Artifacts")) {
     $ExistingCaseRoot = (Resolve-Path -LiteralPath $ExistingCaseRoot).Path
     if (-not (Test-Path -LiteralPath (Join-Path $ExistingCaseRoot "app.db") -PathType Leaf)) {
         throw "Retained case must contain app.db."
@@ -96,6 +96,9 @@ $cargoArguments = if ($Mode -eq "Parsers") {
         "--nocapture",
         "--test-threads=1"
     )
+} elseif ($Mode -eq "Artifacts") {
+    @("test", "-p", "app-services", "--test", "kubernetes_artifact_parallel_private",
+        "--", "--ignored", "--nocapture", "--test-threads=1")
 } elseif ($Mode -eq "Services") {
     @("test", "-p", "app-services", "--test", "kubernetes_service_facts_private",
         "--", "--ignored", "--nocapture", "--test-threads=1")
@@ -169,7 +172,7 @@ try {
     $env:FORENSICS_BOLT_READER_EXE = $workerPath
     if ($Mode -eq "Import") {
         $env:FORENSICS_K8S_CASE_OUTPUT_ROOT = $caseRoot
-    } elseif ($Mode -in @("Retained", "Services")) {
+    } elseif ($Mode -in @("Retained", "Services", "Artifacts")) {
         $env:FORENSICS_K8S_RETAINED_CASE_ROOT = $ExistingCaseRoot
     }
 
@@ -300,7 +303,7 @@ try {
         exitCode = $process.ExitCode
         fixtureRoot = $resolvedFixtureRoot
         logicalProcessors = $logicalProcessors
-        caseRoot = if ($Mode -eq "Import") { Join-Path $caseRoot "k8s" } elseif ($Mode -in @("Retained", "Services")) { $ExistingCaseRoot } else { $null }
+        caseRoot = if ($Mode -eq "Import") { Join-Path $caseRoot "k8s" } elseif ($Mode -in @("Retained", "Services", "Artifacts")) { $ExistingCaseRoot } else { $null }
         averages = $averages
         stdout = $stdoutPath
         stderr = $stderrPath
