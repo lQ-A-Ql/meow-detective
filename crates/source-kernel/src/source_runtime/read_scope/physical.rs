@@ -1,5 +1,4 @@
 use std::{
-    fs::File,
     io,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
@@ -7,8 +6,15 @@ use std::{
 
 use domain::structure::canonical_identity_digest;
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::PhysicalFile;
+#[cfg(unix)]
+struct PhysicalFile(std::fs::File);
+
 pub(super) struct PhysicalScope {
-    files: Vec<(File, Vec<u8>)>,
+    files: Vec<(PhysicalFile, Vec<u8>)>,
     failed: AtomicBool,
     _permit: crate::resource_budget::ResourcePermit,
 }
@@ -28,8 +34,8 @@ impl PhysicalScope {
         let files = paths
             .iter()
             .map(|path| {
-                let file = File::open(path)?;
-                let identity = identity(&file)?;
+                let file = PhysicalFile::open(path)?;
+                let identity = file.identity()?;
                 Ok((file, identity))
             })
             .collect::<io::Result<Vec<_>>>()?;
@@ -52,7 +58,7 @@ impl PhysicalScope {
     pub(super) fn validate(&self) -> io::Result<()> {
         self.validate_epoch()?;
         for (file, expected) in &self.files {
-            if identity(file)? != *expected {
+            if file.identity()? != *expected {
                 self.failed.store(true, Ordering::Release);
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -74,55 +80,26 @@ impl PhysicalScope {
     }
 }
 
-#[cfg(windows)]
-fn identity(file: &File) -> io::Result<Vec<u8>> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO, FILE_ID_INFO,
-    };
-    let mut basic = FILE_BASIC_INFO::default();
-    let mut id = FILE_ID_INFO::default();
-    // SAFETY: both buffers have the exact native structure sizes; the file handle remains open.
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            file.as_raw_handle(),
-            FileBasicInfo,
-            (&mut basic as *mut FILE_BASIC_INFO).cast(),
-            std::mem::size_of_val(&basic) as u32,
-        ) != 0
-            && GetFileInformationByHandleEx(
-                file.as_raw_handle(),
-                FileIdInfo,
-                (&mut id as *mut FILE_ID_INFO).cast(),
-                std::mem::size_of_val(&id) as u32,
-            ) != 0
-    };
-    if !ok {
-        return Err(io::Error::last_os_error());
-    }
-    let mut value = Vec::with_capacity(56);
-    value.extend_from_slice(&id.VolumeSerialNumber.to_le_bytes());
-    value.extend_from_slice(&id.FileId.Identifier);
-    value.extend_from_slice(&basic.ChangeTime.to_le_bytes());
-    value.extend_from_slice(&basic.LastWriteTime.to_le_bytes());
-    value.extend_from_slice(&file.metadata()?.len().to_le_bytes());
-    Ok(value)
-}
-
 #[cfg(unix)]
-fn identity(file: &File) -> io::Result<Vec<u8>> {
-    use std::os::unix::fs::MetadataExt;
-    let metadata = file.metadata()?;
-    Ok([
-        metadata.dev(),
-        metadata.ino(),
-        metadata.len(),
-        metadata.ctime() as u64,
-        metadata.ctime_nsec() as u64,
-        metadata.mtime() as u64,
-        metadata.mtime_nsec() as u64,
-    ]
-    .into_iter()
-    .flat_map(u64::to_le_bytes)
-    .collect())
+impl PhysicalFile {
+    fn open(path: &std::path::Path) -> io::Result<Self> {
+        std::fs::File::open(path).map(Self)
+    }
+
+    fn identity(&self) -> io::Result<Vec<u8>> {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = self.0.metadata()?;
+        Ok([
+            metadata.dev(),
+            metadata.ino(),
+            metadata.len(),
+            metadata.ctime() as u64,
+            metadata.ctime_nsec() as u64,
+            metadata.mtime() as u64,
+            metadata.mtime_nsec() as u64,
+        ]
+        .into_iter()
+        .flat_map(u64::to_le_bytes)
+        .collect())
+    }
 }

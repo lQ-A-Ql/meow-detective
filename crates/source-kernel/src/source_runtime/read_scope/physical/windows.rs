@@ -1,0 +1,141 @@
+use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+use std::{
+    fs::{File, OpenOptions},
+    io,
+    path::Path,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    FileBasicInfo, FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+    GetVolumeInformationByHandleW, BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_ID_INFO,
+    FILE_SHARE_READ,
+};
+
+pub(super) struct PhysicalFile {
+    file: File,
+    lock_epoch: Option<uuid::Uuid>,
+}
+
+impl PhysicalFile {
+    pub(super) fn open(path: &Path) -> io::Result<Self> {
+        let file = File::open(path)?;
+        let filesystem = filesystem(&file)?;
+        match filesystem.as_str() {
+            "NTFS" | "ReFS" => Ok(Self {
+                file,
+                lock_epoch: None,
+            }),
+            "exFAT" | "FAT" | "FAT32" => {
+                let locked = OpenOptions::new()
+                    .read(true)
+                    .share_mode(FILE_SHARE_READ)
+                    .open(path)?;
+                if filesystem != self::filesystem(&locked)? {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "backing filesystem changed during admission",
+                    ));
+                }
+                Ok(Self {
+                    file: locked,
+                    lock_epoch: Some(uuid::Uuid::new_v4()),
+                })
+            }
+            _ => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "backing filesystem has no admitted read-scope identity",
+            )),
+        }
+    }
+
+    pub(super) fn identity(&self) -> io::Result<Vec<u8>> {
+        if let Some(epoch) = self.lock_epoch {
+            let mut identity = locked_identity(&self.file)?;
+            identity.extend_from_slice(epoch.as_bytes());
+            Ok(identity)
+        } else {
+            change_identity(&self.file)
+        }
+    }
+}
+
+fn filesystem(file: &File) -> io::Result<String> {
+    let mut name = [0u16; 32];
+    // SAFETY: the live handle and writable UTF-16 buffer have the declared sizes.
+    let ok = unsafe {
+        GetVolumeInformationByHandleW(
+            file.as_raw_handle(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let count = name
+        .iter()
+        .position(|value| *value == 0)
+        .ok_or_else(|| io::Error::other("unterminated filesystem name"))?;
+    String::from_utf16(&name[..count]).map_err(io::Error::other)
+}
+
+fn locked_identity(file: &File) -> io::Result<Vec<u8>> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the initialized structure has the native size and the handle remains open.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut value = vec![1];
+    for part in [
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+        info.nFileSizeHigh,
+        info.nFileSizeLow,
+        info.ftCreationTime.dwHighDateTime,
+        info.ftCreationTime.dwLowDateTime,
+        info.ftLastWriteTime.dwHighDateTime,
+        info.ftLastWriteTime.dwLowDateTime,
+    ] {
+        value.extend_from_slice(&part.to_le_bytes());
+    }
+    Ok(value)
+}
+
+fn change_identity(file: &File) -> io::Result<Vec<u8>> {
+    let mut basic = FILE_BASIC_INFO::default();
+    let mut id = FILE_ID_INFO::default();
+    // SAFETY: both buffers have exact native structure sizes and the file handle remains open.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileBasicInfo,
+            (&mut basic as *mut FILE_BASIC_INFO).cast(),
+            std::mem::size_of_val(&basic) as u32,
+        ) != 0
+            && GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileIdInfo,
+                (&mut id as *mut FILE_ID_INFO).cast(),
+                std::mem::size_of_val(&id) as u32,
+            ) != 0
+    };
+    if !ok {
+        return Err(io::Error::last_os_error());
+    }
+    let mut value = vec![0];
+    value.extend_from_slice(&id.VolumeSerialNumber.to_le_bytes());
+    value.extend_from_slice(&id.FileId.Identifier);
+    value.extend_from_slice(&basic.ChangeTime.to_le_bytes());
+    value.extend_from_slice(&basic.LastWriteTime.to_le_bytes());
+    value.extend_from_slice(&file.metadata()?.len().to_le_bytes());
+    Ok(value)
+}
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/physical_scope_windows.rs"]
+mod tests;
