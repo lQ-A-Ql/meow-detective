@@ -3,13 +3,15 @@ use super::{
     metrics::{measure, ScenarioCounters},
 };
 use persistence_source::fjall::{
-    DatabaseConfig, KeyspaceName, PersistMode, ScanBounds, SourceStore, WriteAction,
+    clone_verified_generation_with_control, seal_source_generation_with_control, DatabaseConfig,
+    KeyspaceName, PersistMode, ScanBounds, SourceStore, WriteAction,
 };
 
 pub(super) fn run(config: &RunConfig) -> serde_json::Value {
     let root = tempfile::tempdir().unwrap();
     let source = SourceStore::open(root.path().join("source"), DatabaseConfig::default()).unwrap();
     let count = config.scale.clone_records;
+    let mut batch_digest = None;
     for start in (0..count).step_by(1024) {
         let batch = (start..(start + 1024).min(count))
             .map(|index| WriteAction::Put {
@@ -18,19 +20,29 @@ pub(super) fn run(config: &RunConfig) -> serde_json::Value {
                 value: vec![(index % 251) as u8; 128],
             })
             .collect::<Vec<_>>();
-        source
+        let receipt = source
             .database()
             .write_batch(&batch, PersistMode::Buffer)
             .unwrap();
+        batch_digest = Some(receipt.batch_digest);
     }
     source.database().persist(PersistMode::SyncAll).unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    seal_source_generation_with_control(
+        &source,
+        "benchmark-source",
+        "benchmark-original",
+        &hex::encode(batch_digest.expect("populated benchmark source")),
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
     let totals = source_totals(&source);
     assert_eq!(totals.payload_records, count as u64);
     let targets = (0..config.runs + config.warmups)
         .map(|index| root.path().join(format!("clone-{index}")))
         .collect::<Vec<_>>();
     let mut next = 0;
-    let cancel = std::sync::atomic::AtomicBool::new(false);
     let result = measure(
         config,
         "reprocess_generation_clone",
@@ -40,19 +52,21 @@ pub(super) fn run(config: &RunConfig) -> serde_json::Value {
             "totalEntries": totals.entries,
             "totalLogicalBytes": totals.bytes,
             "populatedKeyspaces": totals.populated_keyspaces,
-            "totalKeyspaces": totals.keyspaces,
+            "mutableKeyspaces": totals.keyspaces,
         }),
         || {
             let mut progress = None;
-            let target = source
-                .clone_to_with_control(
-                    &targets[next],
-                    DatabaseConfig::default(),
-                    &cancel,
-                    |sample| {
-                        progress = Some(sample);
-                    },
-                )
+            let (target, verified) = clone_verified_generation_with_control(
+                &source,
+                "benchmark-source",
+                &targets[next],
+                DatabaseConfig::default(),
+                &cancel,
+                |sample| progress = Some(sample),
+            )
+            .unwrap();
+            verified
+                .seal(&target, &format!("benchmark-clone-{next}"), &cancel)
                 .unwrap();
             next += 1;
             let sample_key = format!("benchmark-record-{:09}", count - 1);
@@ -93,6 +107,15 @@ fn source_totals(source: &SourceStore) -> SourceTotals {
     let snapshot = source.database().read_snapshot();
     let mut totals = SourceTotals::default();
     for keyspace in source.database().keyspace_names() {
+        if matches!(
+            keyspace,
+            KeyspaceName::CatalogRecords
+                | KeyspaceName::CatalogIndexes
+                | KeyspaceName::PartitionRecords
+                | KeyspaceName::PartitionIndexes
+        ) {
+            continue;
+        }
         totals.keyspaces += 1;
         let mut cursor = None;
         let mut populated = false;
