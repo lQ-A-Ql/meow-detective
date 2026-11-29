@@ -2,6 +2,7 @@ use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 mod open;
+pub(crate) use open::database as open_database;
 
 #[derive(Debug, Error)]
 pub enum DbError {

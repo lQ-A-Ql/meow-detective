@@ -29,4 +29,15 @@ fn source_build_database_supports_long_workspace_paths_and_read_only_reopen() {
         )
         .unwrap();
     assert_eq!(value, "retained");
+    drop(connection);
+    let pool = persistence_sqlite::read_pool::ReadOnlyDbPool::open(&path).unwrap();
+    let connection = pool.get().unwrap();
+    let value: String = connection
+        .query_row(
+            "SELECT value FROM source_meta WHERE key='test.path'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(value, "retained");
 }

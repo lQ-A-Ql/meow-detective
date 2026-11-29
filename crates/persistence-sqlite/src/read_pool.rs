@@ -14,10 +14,11 @@ struct ReadOnlyConnectionManager {
 
 impl ManageConnection for ReadOnlyConnectionManager {
     type Connection = Connection;
-    type Error = rusqlite::Error;
+    type Error = DbError;
 
     fn connect(&self) -> Result<Self::Connection, Self::Error> {
-        let connection = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let connection =
+            crate::connection::open_database(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         connection.execute_batch(
             "PRAGMA query_only=ON;
              PRAGMA foreign_keys=ON;
@@ -27,7 +28,7 @@ impl ManageConnection for ReadOnlyConnectionManager {
     }
 
     fn is_valid(&self, connection: &mut Self::Connection) -> Result<(), Self::Error> {
-        connection.query_row("SELECT 1", [], |_| Ok(()))
+        Ok(connection.query_row("SELECT 1", [], |_| Ok(()))?)
     }
 
     fn has_broken(&self, _connection: &mut Self::Connection) -> bool {

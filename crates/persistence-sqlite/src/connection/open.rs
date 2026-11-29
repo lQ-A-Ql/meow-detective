@@ -1,7 +1,7 @@
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 
-pub(super) fn database(path: &Path, flags: OpenFlags) -> super::DbResult<Connection> {
+pub(crate) fn database(path: &Path, flags: OpenFlags) -> super::DbResult<Connection> {
     #[cfg(windows)]
     {
         let parent = path
