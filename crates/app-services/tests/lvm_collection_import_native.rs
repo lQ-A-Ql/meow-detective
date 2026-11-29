@@ -143,6 +143,30 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     assert_eq!(lv_sources.len(), 1);
     let logical = &lv_sources[0];
     assert_eq!(logical.kind, domain::DataSourceKind::LvmLogicalVolume);
+    {
+        let prepared =
+            evidence_access::lvm::PreparedLvmFilesystem::open(&logical.source_path, &cancel)
+                .unwrap();
+        let probe = prepared.probe().unwrap();
+        let pool = app_services::resource_budget::global_pool();
+        let available = pool.limits().bytes - pool.snapshot().0.bytes;
+        let _occupied = pool
+            .acquire(
+                app_services::resource_budget::Resources {
+                    bytes: available - 64 * 1024 * 1024,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+        let filesystem = prepared.filesystem(&probe.candidates[0]).unwrap();
+        assert!(filesystem
+            .list_children("/")
+            .unwrap()
+            .iter()
+            .any(|entry| entry.name == "evidence.bin"));
+        assert!(prepared.probe().is_ok());
+    }
     assert_eq!(
         DataSourceRepo::new(&connection)
             .find_by_case(&case.meta.id)

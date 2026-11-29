@@ -8,11 +8,13 @@ mod paged_index;
 mod reader;
 mod sections;
 mod segment;
+mod segments;
 mod table_validation;
 
 mod open_plan;
 pub use open_plan::E01OpenPlan;
 pub use reader::E01Reader;
+pub use segments::existing_segment_paths;
 
 pub(crate) use segment::build_segment_path;
 pub(crate) const SECTION_DESCRIPTOR_SIZE: u64 = 76;

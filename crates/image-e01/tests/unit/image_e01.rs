@@ -56,6 +56,37 @@ fn test_build_segment_path_lowercase() {
 }
 
 #[test]
+fn existing_segment_paths_stop_at_the_first_missing_segment() {
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("image.E01");
+    let second = directory.path().join("image.E02");
+    std::fs::File::create(&first).unwrap();
+    std::fs::File::create(&second).unwrap();
+
+    assert_eq!(
+        existing_segment_paths(&first, 8).unwrap(),
+        vec![first, second]
+    );
+}
+
+#[test]
+fn existing_segment_paths_reject_missing_first_and_excess_segments() {
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("image.E01");
+    assert_eq!(
+        existing_segment_paths(&first, 8).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    for index in 1..=3 {
+        std::fs::File::create(crate::segment_path(&first, index)).unwrap();
+    }
+    assert_eq!(
+        existing_segment_paths(&first, 2).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+}
+
+#[test]
 fn test_section_descriptor_size() {
     assert_eq!(SECTION_DESCRIPTOR_SIZE, 76);
 }

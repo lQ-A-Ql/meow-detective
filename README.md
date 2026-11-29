@@ -8,7 +8,7 @@ Meow~Detective 面向磁盘镜像、逻辑目录、Android 镜像与 Linux/PVE �
 
 当前工程事实快照包含 12 frontend pages、172 Tauri commands、60 source modules、migration scripts (79)、174 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
 
-RAW/E01 导入采用作业级 SourceRuntime、独立 reader 与共享 E01 OpenPlan，默认 worker 数为 `min(CPU 数, 2)`；并发由 1536 MB 软限的估算资源准入与独立的 2048 MB RSS 硬限共同约束。来源元数据身份用于续导绑定和失效检查，证据内容摘要仍由字节校验路径生成。
+RAW/E01 导入采用作业级 SourceRuntime、独立 reader 与共享 E01 OpenPlan，默认 CPU 预算使用全部可用逻辑处理器；实际并发由读取器能力、12 个存储工作线程额度、1536 MiB 内存估算和句柄准入共同约束，导入 RSS 验收上限为 2048 MiB。集合内容扫描按共享 CPU 额度并行处理成员，LV 目录枚举持有已准备的读取计划。来源元数据身份用于续导绑定和失效检查，证据内容摘要仍由字节校验路径生成。
 
 > [!IMPORTANT]
 > **Windows 权限与系统服务特别说明**：发布版桌面应用使用 Windows manifest 的

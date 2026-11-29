@@ -16,6 +16,7 @@ pub use registered::persist_registered_content;
 pub(crate) use registered::{
     load_registered_content, physical_backing_paths, physical_manifest_sha256,
 };
+pub(crate) use scan::requested_workers as worker_limit;
 
 pub const CONTENT_CHUNK_BYTES: usize = 1024 * 1024;
 
@@ -95,8 +96,17 @@ impl SourceContent {
         factory: &evidence_core::SharedReaderFactory,
         cancel: &AtomicBool,
     ) -> Result<(), ContentError> {
+        self.verify_factory_with_workers(factory, cancel, worker_limit()?)
+    }
+
+    pub(crate) fn verify_factory_with_workers(
+        &self,
+        factory: &evidence_core::SharedReaderFactory,
+        cancel: &AtomicBool,
+        workers: usize,
+    ) -> Result<(), ContentError> {
         self.validate()?;
-        scan::scan(factory, Some(self), cancel, scan::requested_workers()?)?;
+        scan::scan(factory, Some(self), cancel, workers)?;
         Ok(())
     }
 }
@@ -117,7 +127,17 @@ pub(crate) fn capture_factory(
     factory: &evidence_core::SharedReaderFactory,
     cancel: &AtomicBool,
 ) -> Result<SourceContent, ContentError> {
-    let result = scan::scan(factory, None, cancel, scan::requested_workers()?)?;
+    capture_factory_with_workers(path, kind, factory, cancel, worker_limit()?)
+}
+
+pub(crate) fn capture_factory_with_workers(
+    path: &Path,
+    kind: &DataSourceKind,
+    factory: &evidence_core::SharedReaderFactory,
+    cancel: &AtomicBool,
+    workers: usize,
+) -> Result<SourceContent, ContentError> {
+    let result = scan::scan(factory, None, cancel, workers)?;
     Ok(SourceContent {
         source_path: path.canonicalize()?.to_string_lossy().into_owned(),
         source_kind: kind.clone(),

@@ -16,12 +16,15 @@ fn ordinary_and_cluster_policies_share_the_same_cpu_cap() {
         None,
     );
 
-    assert!((1..=6).contains(&ordinary.cpu_budget));
+    assert_eq!(
+        ordinary.cpu_budget,
+        app_services::import_scheduler::default_cpu_budget()
+    );
     assert!(ordinary.import_workers <= ordinary.cpu_budget);
     assert!(ordinary.analysis_workers <= ordinary.cpu_budget);
     assert!(cluster.source_concurrency <= 2);
-    assert!(cluster.import_workers <= 2);
-    assert!(cluster.analysis_workers <= 2);
+    assert!(cluster.import_workers <= cluster.cpu_budget);
+    assert!(cluster.analysis_workers <= cluster.cpu_budget);
     assert!(
         cluster.admission_request().cpu_weight * cluster.source_concurrency <= cluster.cpu_budget
     );
@@ -40,16 +43,16 @@ fn cluster_policy_uses_the_shared_workspace_capacity() {
 }
 
 #[test]
-fn cluster_policy_uses_two_workers_per_member_with_six_cpu_budget() {
+fn cluster_policy_uses_available_cpu_with_six_cpu_budget() {
     let policy = ImportSchedulingPolicy::for_linux_evidence_set(6, 99, 99, 6);
 
-    assert_eq!(policy.import_workers, 2);
-    assert_eq!(policy.analysis_workers, 2);
+    assert_eq!(policy.import_workers, 6);
+    assert_eq!(policy.analysis_workers, 6);
     assert_eq!(policy.source_concurrency, 1);
-    assert_eq!(policy.admission_request().cpu_weight, 2);
+    assert_eq!(policy.admission_request().cpu_weight, 6);
     assert_eq!(
         policy.admission_request().cpu_weight * policy.source_concurrency,
-        2
+        6
     );
     assert_eq!(policy.memory_reservation_mb, 1020);
 }
@@ -217,10 +220,10 @@ fn permit_releases_capacity_during_panic_unwind() {
 }
 
 #[test]
-fn defaults_use_two_workers_while_explicit_experiments_keep_one_two_and_four() {
+fn defaults_use_available_cpu_while_explicit_limits_remain_bounded() {
     use app_services::import_scheduler::resolve_import_worker_count;
     let capacity = app_services::import_scheduler::default_cpu_budget();
-    assert_eq!(resolve_import_worker_count(None), capacity.min(2));
+    assert_eq!(resolve_import_worker_count(None), capacity);
     for requested in [1, 2, 4] {
         assert_eq!(
             resolve_import_worker_count(Some(requested)),

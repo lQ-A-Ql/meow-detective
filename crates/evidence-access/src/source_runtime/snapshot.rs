@@ -32,15 +32,9 @@ impl SourceSnapshot {
         let mut paths = std::collections::BTreeSet::new();
         for source in sources {
             match source.source_kind {
-                domain::DataSourceKind::E01 => paths.extend(
-                    super::resources::open_e01_plan(
-                        &source.source_path,
-                        None,
-                        None,
-                        Default::default(),
-                    )?
-                    .segment_paths(),
-                ),
+                domain::DataSourceKind::E01 => {
+                    paths.extend(image_e01::existing_segment_paths(&source.source_path, 512)?)
+                }
                 domain::DataSourceKind::Raw => {
                     let _parse = super::resources::raw_parse(None)?;
                     paths.extend(

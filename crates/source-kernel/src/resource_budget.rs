@@ -10,7 +10,6 @@ pub const STORAGE_WORKERS: u64 = 12;
 pub const PROCESS_BYTES: u64 = 1536 * MIB;
 pub const METADATA_BYTES: u64 = 516 * MIB;
 
-const DEFAULT_CPU_CAP: usize = 6;
 const ANALYSIS_WORKER_MEMORY_RESERVATION_MB: u64 = 192;
 
 /// CPU capacity available to bounded worker pools.
@@ -19,8 +18,8 @@ pub fn default_cpu_budget() -> usize {
         return cap.max(1);
     }
     std::thread::available_parallelism()
-        .map(|count| count.get().min(DEFAULT_CPU_CAP))
-        .unwrap_or(DEFAULT_CPU_CAP)
+        .map(|count| count.get())
+        .unwrap_or(1)
         .max(1)
 }
 
@@ -59,7 +58,7 @@ pub fn resolve_analysis_worker_count_for_memory(
 fn resolve_requested(requested: Option<usize>, capacity: usize) -> usize {
     requested
         .filter(|count| *count > 0)
-        .unwrap_or(capacity.min(2))
+        .unwrap_or(capacity)
         .min(capacity)
         .max(1)
 }

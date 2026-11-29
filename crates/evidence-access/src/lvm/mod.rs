@@ -12,7 +12,9 @@ mod registered_discovery;
 
 pub use descriptor::{lvm_descriptor_path, read_lvm_descriptor, write_lvm_descriptor};
 pub use discovery::discover_volumes_from_collection;
-pub use filesystem::{open_lvm_filesystem, open_lvm_partition, probe_lvm_filesystems};
+pub use filesystem::{
+    open_lvm_filesystem, open_lvm_partition, probe_lvm_filesystems, PreparedLvmFilesystem,
+};
 pub use identity::registered_source_id;
 pub use plan::{
     lvm_native_version, lvm_volume_fingerprint, LvmPlanError, LvmVolumePlan, LvmVolumeSourcePlan,

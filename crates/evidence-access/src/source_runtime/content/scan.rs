@@ -13,6 +13,7 @@ use std::{
 };
 
 const WAIT: Duration = Duration::from_millis(50);
+const FRAMES_PER_READER: usize = 2;
 
 #[derive(Debug)]
 pub(crate) struct ScanResult {
@@ -37,9 +38,9 @@ pub(crate) fn requested_workers() -> Result<usize, ContentError> {
             .ok()
             .filter(|value| *value >= 4)
             .ok_or(ContentError::InvalidWorkerCount),
-        Err(std::env::VarError::NotPresent) => Ok(std::thread::available_parallelism()
-            .map_or(4, usize::from)
-            .max(4)),
+        Err(std::env::VarError::NotPresent) => {
+            Ok(source_kernel::resource_budget::default_cpu_budget().max(4))
+        }
         Err(_) => Err(ContentError::InvalidWorkerCount),
     }
 }
@@ -73,7 +74,7 @@ pub(crate) fn scan(
         }
     }
     let bytes = (workers as u64)
-        .checked_mul(3 * CONTENT_CHUNK_BYTES as u64)
+        .checked_mul((FRAMES_PER_READER as u64 + 2) * CONTENT_CHUNK_BYTES as u64)
         .and_then(|value| {
             value.checked_add(if expected.is_none() {
                 SourceContent::estimated_bytes(size).ok()?
@@ -135,7 +136,7 @@ fn execute(
         let mut receivers = Vec::new();
         let mut threads = Vec::new();
         for (lane, reader) in readers.into_iter().enumerate() {
-            let (sender, receiver) = bounded(1);
+            let (sender, receiver) = bounded(FRAMES_PER_READER);
             let abort_ref = abort;
             let active_ref = active;
             let peak_ref = peak;

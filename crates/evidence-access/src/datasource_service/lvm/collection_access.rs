@@ -73,8 +73,9 @@ impl EvidenceReaderFactory for LogicalFactory {
     }
     fn capabilities(&self) -> ReaderCapabilities {
         ReaderCapabilities {
-            max_concurrent_readers: 1,
-            ..Default::default()
+            independent_cursor: true,
+            max_concurrent_readers: usize::MAX,
+            stable_snapshot: true,
         }
     }
     fn validate_snapshot(&self) -> io::Result<()> {

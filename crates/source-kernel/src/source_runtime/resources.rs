@@ -148,16 +148,8 @@ pub fn open_e01_plan(
     case_cancel: Option<Arc<AtomicBool>>,
     route: ResourceRoute,
 ) -> io::Result<image_e01::E01OpenPlan> {
-    let mut handles = 0;
-    for index in 1..=513 {
-        if !image_e01::segment_path(path, index).try_exists()? {
-            break;
-        }
-        handles += 1;
-    }
-    if handles == 0 || handles > 512 {
-        return Err(ResourceError::Limit.into_io());
-    }
+    let segment_paths = image_e01::existing_segment_paths(path, 512)?;
+    let handles = segment_paths.len() as u64;
     // Cache entries without borrowed owners must not pin the capacity needed
     // to parse a new plan. Borrowed readers keep their metadata reservation.
     if global_pool().snapshot().0.metadata

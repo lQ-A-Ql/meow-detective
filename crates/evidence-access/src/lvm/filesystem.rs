@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use evidence_core::FileSystemReader;
 
@@ -12,13 +13,44 @@ use crate::file_service::{
 
 use super::plan::LvmPlanError;
 
+pub struct PreparedLvmFilesystem {
+    pool: Arc<super::mapping_cache::SharedLvmPool>,
+    index: usize,
+}
+
+impl PreparedLvmFilesystem {
+    pub fn open(descriptor_path: &Path, cancel: &AtomicBool) -> Result<Self, LvmPlanError> {
+        let plan = super::descriptor::read_lvm_descriptor(descriptor_path)?;
+        let (pool, index) = super::reader::validated_pool(&plan, cancel)?;
+        Ok(Self { pool, index })
+    }
+
+    pub fn probe(&self) -> Result<ImageFilesystemProbe, LvmPlanError> {
+        let mut reader = self.pool.open_volume(self.index)?;
+        probe_reader(&mut reader)
+    }
+
+    pub fn filesystem(
+        &self,
+        candidate: &ImageFilesystemCandidate,
+    ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
+        let reader = self.pool.open_volume(self.index)?;
+        let preview = preview_candidate_for_locator(candidate)?;
+        open_block_filesystem(&preview.filesystem_kind, reader, preview.offset)
+    }
+}
+
 pub fn probe_lvm_filesystems(
     descriptor_path: &Path,
     cancel: &AtomicBool,
 ) -> Result<ImageFilesystemProbe, LvmPlanError> {
-    let plan = super::descriptor::read_lvm_descriptor(descriptor_path)?;
-    let mut reader = super::reader::open_lvm_volume_reader(&plan, cancel)?;
-    let mut probe = datasource_service::detect_image_filesystem(&mut reader)?;
+    PreparedLvmFilesystem::open(descriptor_path, cancel)?.probe()
+}
+
+fn probe_reader<R: std::io::Read + std::io::Seek>(
+    reader: &mut R,
+) -> Result<ImageFilesystemProbe, LvmPlanError> {
+    let mut probe = datasource_service::detect_image_filesystem(reader)?;
     if probe
         .candidates
         .iter()
@@ -39,13 +71,10 @@ pub fn open_lvm_filesystem(
     descriptor_path: &Path,
     candidate: &ImageFilesystemCandidate,
 ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
-    let plan = super::descriptor::read_lvm_descriptor(descriptor_path)
-        .map_err(|error| FileServiceError::other(error.to_string()))?;
     let cancel = AtomicBool::new(false);
-    let reader = super::reader::open_lvm_volume_reader(&plan, &cancel)
-        .map_err(|error| FileServiceError::other(error.to_string()))?;
-    let preview = preview_candidate_for_locator(candidate)?;
-    open_block_filesystem(&preview.filesystem_kind, reader, preview.offset)
+    PreparedLvmFilesystem::open(descriptor_path, &cancel)
+        .map_err(|error| FileServiceError::other(error.to_string()))?
+        .filesystem(candidate)
 }
 
 pub fn open_lvm_partition(

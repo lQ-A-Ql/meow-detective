@@ -12,7 +12,6 @@ pub use crate::import_group_gate::{
 };
 
 const CLUSTER_MEMBER_CAP: usize = 2;
-const CLUSTER_MEMBER_WORKER_CAP: usize = 2;
 const ADMISSION_WAIT: Duration = Duration::from_millis(100);
 const ADMISSION_WAIT_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -67,7 +66,8 @@ impl ImportSchedulingPolicy {
         member_count: usize,
     ) -> Self {
         let cpu_budget = cpu_budget.max(1);
-        let member_worker_cap = cpu_budget.clamp(1, CLUSTER_MEMBER_WORKER_CAP);
+        let member_worker_cap =
+            cpu_budget.min(source_kernel::resource_budget::STORAGE_WORKERS as usize);
         let test_member_worker_cap = test_override("FORENSICS_TEST_MEMBER_WORKER_CAP")
             .unwrap_or(member_worker_cap)
             .clamp(1, member_worker_cap);
@@ -321,7 +321,7 @@ pub fn resolve_import_worker_count(max_import_workers: Option<usize>) -> usize {
 fn resolve_requested(requested: Option<usize>, capacity: usize) -> usize {
     requested
         .filter(|count| *count > 0)
-        .unwrap_or(capacity.min(2))
+        .unwrap_or(capacity)
         .min(capacity)
         .max(1)
 }

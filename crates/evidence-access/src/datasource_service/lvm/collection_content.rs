@@ -52,7 +52,6 @@ impl CollectionContent {
         sources: &[LvmDiscoverySource],
         cancel: &AtomicBool,
     ) -> Result<Self, CollectionPlanError> {
-        let mut identities = Vec::new();
         let mut permits = Vec::new();
         let mut factories = Vec::new();
         let mut total_bytes = 0u64;
@@ -94,17 +93,10 @@ impl CollectionContent {
                     Some(cancel),
                 )
                 .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
-            let identity = content::capture_factory(
-                &source.source_path,
-                &source.source_kind,
-                &factory,
-                cancel,
-            )?;
-            factory.validate_snapshot()?;
-            identities.push(Arc::new(identity));
             permits.push(permit);
             factories.push(factory);
         }
+        let identities = capture_source_batches(sources, &factories, cancel)?;
         Ok(Self {
             identities,
             factories,
@@ -155,9 +147,81 @@ impl CollectionContent {
     }
 
     pub(super) fn verify(&self, cancel: &AtomicBool) -> Result<(), CollectionPlanError> {
-        for (identity, factory) in self.identities.iter().zip(&self.factories) {
-            identity.verify_factory(factory, cancel)?;
+        let total_lanes = collection_scan_lanes(content::worker_limit()?);
+        let batch_width = (total_lanes / 4).max(1);
+        for start in (0..self.identities.len()).step_by(batch_width) {
+            super::collection::check_cancel(cancel)?;
+            let end = (start + batch_width).min(self.identities.len());
+            let workers = total_lanes / (end - start);
+            std::thread::scope(|scope| -> Result<(), CollectionPlanError> {
+                let handles = self.identities[start..end]
+                    .iter()
+                    .zip(&self.factories[start..end])
+                    .map(|(identity, factory)| {
+                        scope.spawn(move || {
+                            identity.verify_factory_with_workers(factory, cancel, workers)
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                for handle in handles {
+                    handle
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                }
+                Ok(())
+            })?;
         }
         Ok(())
     }
+}
+
+fn capture_source_batches(
+    sources: &[LvmDiscoverySource],
+    factories: &[evidence_core::SharedReaderFactory],
+    cancel: &AtomicBool,
+) -> Result<Vec<Arc<SourceContent>>, CollectionPlanError> {
+    let total_lanes = collection_scan_lanes(content::worker_limit()?);
+    let batch_width = (total_lanes / 4).max(1);
+    let mut identities = Vec::with_capacity(factories.len());
+    for start in (0..factories.len()).step_by(batch_width) {
+        super::collection::check_cancel(cancel)?;
+        let end = (start + batch_width).min(factories.len());
+        let workers = total_lanes / (end - start);
+        let scanned = std::thread::scope(|scope| {
+            let handles = sources[start..end]
+                .iter()
+                .zip(&factories[start..end])
+                .map(|(source, factory)| {
+                    scope.spawn(move || {
+                        content::capture_factory_with_workers(
+                            &source.source_path,
+                            &source.source_kind,
+                            factory,
+                            cancel,
+                            workers,
+                        )
+                    })
+                })
+                .collect::<Vec<_>>();
+            handles
+                .into_iter()
+                .map(|handle| {
+                    handle
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                })
+                .collect::<Vec<_>>()
+        });
+        for identity in scanned {
+            identities.push(Arc::new(identity?));
+        }
+    }
+    Ok(identities)
+}
+
+fn collection_scan_lanes(cpu_workers: usize) -> usize {
+    cpu_workers
+        .saturating_mul(2)
+        .min(global_pool().limits().readers as usize)
+        .max(4)
 }

@@ -1,4 +1,16 @@
 use super::*;
+
+#[test]
+fn default_cpu_budget_uses_every_available_processor_without_override() {
+    if std::env::var_os("FORENSICS_TEST_CPU_CAPACITY").is_some() {
+        return;
+    }
+    let available = std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(1);
+    assert_eq!(default_cpu_budget(), available);
+}
+
 #[test]
 fn vector_admission_never_overcommits_and_drop_releases_every_dimension() {
     let pool = ResourcePool::new(Resources {
