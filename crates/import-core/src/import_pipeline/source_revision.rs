@@ -10,43 +10,6 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use source_kernel::connection::command_error_from_db;
 use transport::CommandError;
 
-pub(super) fn bind_catalog_source(
-    ctx: &ImportJobContext<'_>,
-    source: &domain::DataSource,
-    logical_size: u64,
-    conn: &rusqlite::Connection,
-) -> Result<(), CommandError> {
-    if !matches!(
-        source.kind,
-        domain::DataSourceKind::LogicalDirectory | domain::DataSourceKind::LogicalArchive
-    ) {
-        return Ok(());
-    }
-    let store = persistence_source::detail::require_source_store(ctx.source_connection()?)
-        .map_err(command_error_from_db)?;
-    let manifest = persistence_source::fjall::read_source_generation_manifest(&store, &source.id.0)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
-    let acquisition = ctx
-        .import_config
-        .import_set
-        .as_ref()
-        .map(|set| set.import_set_id.clone())
-        .unwrap_or_else(|| source.id.0.clone());
-    SourceRevisionRepo::new(conn)
-        .bind(
-            &ctx.case_id.0,
-            &source.id.0,
-            &SourceRevisionContent::observed(
-                AcquisitionId(acquisition),
-                logical_size,
-                Some(format!("source-catalog:{}", manifest.immutable_data_digest)),
-            ),
-            true,
-        )
-        .map_err(command_error_from_db)?;
-    Ok(())
-}
-
 pub(super) fn bind(
     ctx: &ImportJobContext<'_>,
     source: &domain::DataSource,
@@ -140,58 +103,6 @@ fn verify_collection_access(
     let mut buffer = vec![0u8; usize::try_from(length).unwrap_or(4096)];
     std::io::Read::read_exact(&mut view, &mut buffer)
         .map_err(|error| CommandError::from_service_error(error.to_string()))?;
-    Ok(())
-}
-
-pub(super) fn publish_observations(
-    ctx: &ImportJobContext<'_>,
-    source: &domain::DataSource,
-    receipt: &str,
-    case_conn: &rusqlite::Connection,
-) -> Result<(), CommandError> {
-    let Some(plan) = ctx.import_config.collection_plan.as_ref() else {
-        return Ok(());
-    };
-    let observations = plan
-        .native_observations(&source.source_path, &source.kind)
-        .map_err(CommandError::from_typed_service_error)?;
-    if observations.is_empty() {
-        return Ok(());
-    }
-    let identity = ctx
-        .runtime
-        .as_ref()
-        .ok_or_else(|| CommandError::internal("Source runtime is missing"))?
-        .identity();
-    let reference = SourceRevisionRef {
-        case_id: identity.case_id.clone(),
-        source_id: identity.data_source_id.0.clone(),
-        revision: identity.revision,
-    };
-    require_current(case_conn, identity)?;
-    let source_connection = ctx.source_connection()?;
-    let generation = persistence_source::detail::generation_name(source_connection)
-        .map_err(command_error_from_db)?;
-    let acquisition_id = ctx
-        .import_config
-        .import_set
-        .as_ref()
-        .map(|import_set| import_set.import_set_id.as_str())
-        .unwrap_or(&source.id.0);
-    evidence_access::structure_observation::publish_source_observations(
-        case_conn,
-        source_connection,
-        &evidence_access::structure_observation::ObservationPublication {
-            case_id: ctx.case_id,
-            source: &reference,
-            acquisition_id,
-            attempt_id: &ctx.job_id.0,
-            generation: &generation,
-            receipt,
-        },
-        observations,
-    )
-    .map_err(|error| CommandError::from_service_error(error.to_string()))?;
     Ok(())
 }
 

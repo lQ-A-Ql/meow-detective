@@ -5,6 +5,12 @@ use persistence_sqlite::{DbError, DbResult};
 use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;
 
+type EnumerationOptions<'a> = (
+    Option<&'a str>,
+    Option<&'a dyn Fn(u32)>,
+    Option<&'a AtomicBool>,
+);
+
 pub struct EnumerationStats {
     pub file_count: u64,
     pub dir_count: u64,
@@ -75,7 +81,7 @@ fn enumerate(
     conn: &Connection,
     source: &DataSourceId,
     fs: &dyn FileSystemReader,
-    options: (Option<&str>, Option<&dyn Fn(u32)>, Option<&AtomicBool>),
+    options: EnumerationOptions<'_>,
     store: persistence_source::fjall::SourceStore,
 ) -> DbResult<EnumerationStats> {
     if persistence_source::detail::source_id(conn)?.as_deref() != Some(&source.0) {

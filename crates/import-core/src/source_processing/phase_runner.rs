@@ -321,8 +321,12 @@ pub fn heartbeat_record(
         version: record.version,
         input_fingerprint: record.input_fingerprint.clone(),
     };
-    ProcessingPhaseRunner::new(connection, &record.data_source_id, &record.input_fingerprint)
-        .start_heartbeat(&attempt)
+    ProcessingPhaseRunner::new(
+        connection,
+        &record.data_source_id,
+        &record.input_fingerprint,
+    )
+    .start_heartbeat(&attempt)
 }
 
 fn outcome_from_record(

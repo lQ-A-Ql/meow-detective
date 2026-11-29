@@ -5,28 +5,29 @@ use domain::{
     },
     CaseId, StorageObjectKind,
 };
-use persistence_sqlite::repositories::storage_object_repo::{
-    StorageObjectRecord, StorageObjectRepo,
-};
+use persistence_sqlite::repositories::storage_object_repo::StorageObjectRecord;
 use sha2::{Digest, Sha256};
 
 use super::StructureObservationError;
 
-pub(super) fn bind_observation_objects(
-    conn: &rusqlite::Connection,
+pub(super) struct PreparedObjectVersion {
+    pub object: StorageObjectRecord,
+    pub version: StorageObjectVersion,
+}
+
+pub(super) fn prepare_observation_objects(
     case_id: &CaseId,
     acquisition_id: &str,
     source: &SourceRevisionRef,
     index: &ObservationIndex,
     observation: &NativeObservation,
-) -> Result<(), StructureObservationError> {
+) -> Result<Vec<PreparedObjectVersion>, StructureObservationError> {
     match &observation.version {
         NativeVersion::LvmLabel => {
             let Some(pv_uuid) = observation.native_identity.strip_prefix("lvm-pv:") else {
-                return Ok(());
+                return Ok(Vec::new());
             };
-            bind_version(
-                conn,
+            Ok(vec![prepare_version(
                 case_id,
                 acquisition_id,
                 source,
@@ -37,12 +38,11 @@ pub(super) fn bind_observation_objects(
                 format!("PV {pv_uuid}"),
                 NativeVersion::LvmLabel,
                 &observation.details,
-            )
+            )?])
         }
         NativeVersion::LvmCommitted { vg_uuid, seqno } => {
             let mapping = normalized_vg_mapping(&observation.details);
-            bind_version(
-                conn,
+            let mut objects = vec![prepare_version(
                 case_id,
                 acquisition_id,
                 source,
@@ -56,9 +56,8 @@ pub(super) fn bind_observation_objects(
                     seqno: *seqno,
                 },
                 &mapping,
-            )?;
-            bind_logical_volumes(
-                conn,
+            )?];
+            objects.extend(prepare_logical_volumes(
                 case_id,
                 acquisition_id,
                 source,
@@ -66,18 +65,17 @@ pub(super) fn bind_observation_objects(
                 vg_uuid,
                 *seqno,
                 &observation.details,
-            )
+            )?);
+            Ok(objects)
         }
         NativeVersion::Md { .. }
         | NativeVersion::CephRbd { .. }
         | NativeVersion::CephFs { .. }
-        | NativeVersion::Btrfs { .. } => Ok(()),
+        | NativeVersion::Btrfs { .. } => Ok(Vec::new()),
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn bind_logical_volumes(
-    conn: &rusqlite::Connection,
+fn prepare_logical_volumes(
     case_id: &CaseId,
     acquisition_id: &str,
     source: &SourceRevisionRef,
@@ -85,13 +83,14 @@ fn bind_logical_volumes(
     vg_uuid: &str,
     seqno: u64,
     details: &serde_json::Value,
-) -> Result<(), StructureObservationError> {
+) -> Result<Vec<PreparedObjectVersion>, StructureObservationError> {
     let Some(volumes) = details
         .get("logicalVolumes")
         .and_then(|value| value.as_array())
     else {
-        return Ok(());
+        return Ok(Vec::new());
     };
+    let mut objects = Vec::with_capacity(volumes.len());
     for volume in volumes {
         let Some(lv_uuid) = volume.get("uuid").and_then(|value| value.as_str()) else {
             continue;
@@ -100,8 +99,7 @@ fn bind_logical_volumes(
             .get("name")
             .and_then(|value| value.as_str())
             .unwrap_or(lv_uuid);
-        bind_version(
-            conn,
+        objects.push(prepare_version(
             case_id,
             acquisition_id,
             source,
@@ -115,14 +113,13 @@ fn bind_logical_volumes(
                 seqno,
             },
             volume,
-        )?;
+        )?);
     }
-    Ok(())
+    Ok(objects)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn bind_version(
-    conn: &rusqlite::Connection,
+fn prepare_version(
     case_id: &CaseId,
     acquisition_id: &str,
     source: &SourceRevisionRef,
@@ -133,7 +130,7 @@ fn bind_version(
     name: String,
     native_version: NativeVersion,
     mapping_value: &serde_json::Value,
-) -> Result<(), StructureObservationError> {
+) -> Result<PreparedObjectVersion, StructureObservationError> {
     let native_object_id = NativeObjectId::new(
         "fs-lvm",
         identity_space,
@@ -144,8 +141,7 @@ fn bind_version(
         StructureObservationError::Database(persistence_sqlite::DbError::System(error.to_string()))
     })?;
     let object_id = native_object_id.storage_object_id();
-    let repository = StorageObjectRepo::new(conn);
-    repository.insert_if_absent(&StorageObjectRecord {
+    let object = StorageObjectRecord {
         id: object_id,
         case_id: case_id.0.clone(),
         object_kind: object_kind.as_str().into(),
@@ -158,7 +154,7 @@ fn bind_version(
             "observationId": index.id.0,
         })
         .to_string(),
-    })?;
+    };
     let version = StorageObjectVersion::new(
         native_object_id,
         vec![AcquisitionId(acquisition_id.to_owned())],
@@ -175,8 +171,7 @@ fn bind_version(
     .map_err(|error| {
         StructureObservationError::Database(persistence_sqlite::DbError::System(error.to_string()))
     })?;
-    repository.bind_version(&case_id.0, &version)?;
-    Ok(())
+    Ok(PreparedObjectVersion { object, version })
 }
 
 fn mapping_digest(value: &serde_json::Value) -> Result<String, StructureObservationError> {

@@ -1,6 +1,6 @@
 use crate::{DbError, DbResult};
 use domain::structure::{AcquisitionId, SourceRevisionContent, SourceRevisionRef};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 mod ancestors;
 
@@ -27,7 +27,7 @@ impl<'a> SourceRevisionRepo<'a> {
         let transaction = self
             .conn
             .is_autocommit()
-            .then(|| self.conn.unchecked_transaction())
+            .then(|| Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate))
             .transpose()?;
         require_case(self.conn, case_id, source_id)?;
         let prior: Option<(u64, String)> = self
@@ -176,7 +176,7 @@ impl<'a> SourceRevisionRepo<'a> {
         let transaction = self
             .conn
             .is_autocommit()
-            .then(|| self.conn.unchecked_transaction())
+            .then(|| Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate))
             .transpose()?;
         require_case(self.conn, case_id, derived_source_id)?;
         let mut expected = inputs.to_vec();

@@ -234,16 +234,7 @@ fn finalize(
             ctx.source_connection()?,
             &source.id.0,
         )?;
-        let transaction = ctx
-            .conn
-            .unchecked_transaction()
-            .map_err(CommandError::from_service_error)?;
-        super::source_revision::bind_catalog_source(ctx, source, stats.total_size, &transaction)?;
-        super::source_revision::publish_observations(ctx, source, &digest, &transaction)?;
-        mark_projection_committed(&transaction, &ctx.job_id.0, &digest)?;
-        transaction
-            .commit()
-            .map_err(CommandError::from_service_error)?;
+        super::source_publication::publish_projection(ctx, source, stats.total_size, &digest)?;
         Ok(message)
     });
     profile::emit_timed_phase_profile(
@@ -272,26 +263,6 @@ pub(super) fn ready_state(
             "ready_metadata"
         }
     }
-}
-
-fn mark_projection_committed(
-    connection: &rusqlite::Connection,
-    job_id: &str,
-    digest: &str,
-) -> Result<(), CommandError> {
-    let repo =
-        persistence_sqlite::repositories::storage_control_repo::StorageControlRepo::new(connection);
-    let operation_id = format!("source-import:{job_id}");
-    repo.update_expected_batch_digest(&operation_id, digest)
-        .map_err(source_kernel::connection::command_error_from_db)?;
-    repo.update_operation_state(
-        &operation_id,
-        persistence_sqlite::repositories::storage_control_repo::StorageOperationState::Committed,
-        &chrono::Utc::now().to_rfc3339(),
-        None,
-    )
-    .map_err(source_kernel::connection::command_error_from_db)?;
-    Ok(())
 }
 
 fn reject_cancelled_after_register(
