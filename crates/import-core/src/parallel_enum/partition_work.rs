@@ -24,16 +24,6 @@ pub struct PartitionWork {
     pub mft_workers: usize,
 }
 
-impl PartitionWork {
-    pub(super) fn uses_e01_reader(&self) -> bool {
-        self.source_kind == domain::DataSourceKind::E01
-    }
-
-    pub(super) fn uses_local_disk_reader(&self) -> bool {
-        self.source_kind == domain::DataSourceKind::LocalDisk
-    }
-}
-
 /// Result from a single partition enumeration.
 #[derive(Debug)]
 pub struct PartitionResult {

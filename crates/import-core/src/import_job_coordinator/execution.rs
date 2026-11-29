@@ -1,6 +1,6 @@
 use super::{completion, ImportOutcome, SourceImportRequest};
 use crate::import_pipeline::{execute_import_job, ImportJobOptions};
-use crate::import_scheduler::{global_import_admission, ImportAdmissionError};
+use crate::import_scheduler::global_import_activity;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use source_kernel::connection::command_error_from_db;
 use transport::CommandError;
@@ -13,14 +13,13 @@ pub fn run_source_import(request: SourceImportRequest<'_>) -> Result<ImportOutco
 }
 
 fn execute(request: SourceImportRequest<'_>) -> Result<String, CommandError> {
-    let _admission = global_import_admission()
-        .acquire(request.scheduling.admission_request(), request.cancel_token)
-        .map_err(|error| match error {
-            ImportAdmissionError::Cancelled => {
-                CommandError::cancelled("Import admission cancelled")
-            }
-            ImportAdmissionError::TimedOut => CommandError::timeout("Import admission timed out"),
-        })?;
+    if request
+        .cancel_token
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
+        return Err(CommandError::cancelled("Import cancelled before execution"));
+    }
+    let _activity = global_import_activity().begin();
     let repo = JobRepo::new(request.connection);
     if !repo.start(request.job_id).map_err(command_error_from_db)? {
         return Err(CommandError::cancelled("Import cancelled before execution"));

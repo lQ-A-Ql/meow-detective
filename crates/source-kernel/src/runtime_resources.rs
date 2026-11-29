@@ -1,9 +1,6 @@
 pub mod process_counters;
 pub use process_counters::ProcessCounterSnapshot;
 
-const DEFAULT_MEMORY_SOFT_LIMIT_MB: u64 = 1536;
-const DEFAULT_MEMORY_HARD_LIMIT_MB: u64 = 2048;
-
 pub fn current_rss_mb() -> u64 {
     process_memory_bytes().0 / (1024 * 1024)
 }
@@ -13,11 +10,11 @@ pub fn peak_rss_mb() -> u64 {
 }
 
 pub fn default_memory_soft_limit_mb() -> u64 {
-    DEFAULT_MEMORY_SOFT_LIMIT_MB
+    default_memory_hard_limit_mb().saturating_mul(9) / 10
 }
 
 pub fn default_memory_hard_limit_mb() -> u64 {
-    DEFAULT_MEMORY_HARD_LIMIT_MB
+    crate::resource_budget::process_memory_capacity_bytes() / (1024 * 1024)
 }
 
 pub fn memory_hard_limit_exceeded(limit_mb: u64) -> bool {

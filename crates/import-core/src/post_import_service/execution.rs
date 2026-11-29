@@ -4,17 +4,16 @@ use persistence_sqlite::repositories::capability_execution_repo::{
     CapabilityClaimOutcome, CapabilityClaimRequest, CapabilityCompletion, CapabilityExecutionRepo,
 };
 use sha2::{Digest, Sha256};
-use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-    time::{Duration, Instant},
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
 };
 
 #[tracing::instrument(skip_all, fields(case_id = %work.row.case_id, data_source_id = %work.row.data_source_id, capability = %work.row.capability))]
 pub(super) fn run(work: CapabilityWork, cancel: Arc<AtomicBool>) -> Result<(), PostImportError> {
-    wait_for_imports(&cancel)?;
+    if cancel.load(Ordering::Acquire) {
+        return Err(PostImportError::Cancelled);
+    }
     let conn = source_kernel::connection::open_existing_case_db(&work.case_root.join("app.db"))?;
     let input = input_fingerprint(&work)?;
     let owner = source_kernel::task_runtime::process_owner::current_owner()?;
@@ -156,22 +155,6 @@ fn recover_abandoned_attempt(
                 ProcessingPhaseTransition::failed("{}", "execution process exited"),
             ),
         )?;
-    }
-    Ok(())
-}
-
-fn wait_for_imports(cancel: &AtomicBool) -> Result<(), PostImportError> {
-    let deadline = Instant::now() + Duration::from_secs(300);
-    while crate::import_scheduler::global_import_admission().active_weight() > 0
-        && Instant::now() < deadline
-    {
-        if cancel.load(Ordering::Acquire) {
-            return Err(PostImportError::Cancelled);
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    if cancel.load(Ordering::Acquire) {
-        return Err(PostImportError::Cancelled);
     }
     Ok(())
 }

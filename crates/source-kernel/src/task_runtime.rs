@@ -27,29 +27,25 @@ pub enum TaskPriority {
 #[derive(Clone, Copy)]
 enum TaskQueue {
     Immediate,
-    Serial,
-    Parallel(TaskPriority),
+    Managed(TaskPriority),
 }
 
 pub struct TaskManager {
     registry: Arc<TaskRegistry>,
-    heavy_queue: HeavyTaskQueue,
-    parallel_queue: HeavyTaskQueue,
+    work_queue: HeavyTaskQueue,
 }
 
 impl TaskManager {
     pub fn new() -> Self {
         let registry = Arc::new(TaskRegistry::default());
-        let heavy_queue = HeavyTaskQueue::new(Arc::clone(&registry), "meow-heavy", 1);
-        let parallel_queue = HeavyTaskQueue::new(
+        let work_queue = HeavyTaskQueue::new(
             Arc::clone(&registry),
-            "meow-parallel",
-            crate::resource_budget::resolve_analysis_worker_count(None),
+            "meow-processing",
+            crate::resource_budget::default_cpu_budget(),
         );
         Self {
             registry,
-            heavy_queue,
-            parallel_queue,
+            work_queue,
         }
     }
 
@@ -102,7 +98,13 @@ impl TaskManager {
     where
         F: FnOnce() -> TaskResult + Send + 'static,
     {
-        self.spawn_internal(task_id, Some(scope), cancel_token, TaskQueue::Serial, task)
+        self.spawn_internal(
+            task_id,
+            Some(scope),
+            cancel_token,
+            TaskQueue::Managed(TaskPriority::Background),
+            task,
+        )
     }
 
     pub fn spawn_scoped_parallel<F>(
@@ -120,7 +122,7 @@ impl TaskManager {
             task_id,
             Some(scope),
             cancel_token,
-            TaskQueue::Parallel(priority),
+            TaskQueue::Managed(priority),
             task,
         )
     }
@@ -141,8 +143,7 @@ impl TaskManager {
 
         if !matches!(queue, TaskQueue::Immediate) {
             let (queue, priority) = match queue {
-                TaskQueue::Serial => (&self.heavy_queue, TaskPriority::Background),
-                TaskQueue::Parallel(priority) => (&self.parallel_queue, priority),
+                TaskQueue::Managed(priority) => (&self.work_queue, priority),
                 TaskQueue::Immediate => unreachable!(),
             };
             if queue
@@ -209,8 +210,7 @@ impl TaskManager {
                 })
                 .collect::<Vec<_>>()
         };
-        self.heavy_queue.cancel_queued(&task_ids);
-        self.parallel_queue.cancel_queued(&task_ids);
+        self.work_queue.cancel_queued(&task_ids);
         !task_ids.is_empty()
     }
 
@@ -228,8 +228,7 @@ impl TaskManager {
             state.retired_cases.insert(case_id.to_string());
             cancel_and_collect(&state.tasks, |scope| scope.case_id == case_id)
         };
-        self.heavy_queue.cancel_queued(&task_ids);
-        self.parallel_queue.cancel_queued(&task_ids);
+        self.work_queue.cancel_queued(&task_ids);
         self.wait_task_ids(task_ids, timeout)
     }
 
@@ -252,8 +251,7 @@ impl TaskManager {
                 scope.case_id == case_id && scope.data_source_id.as_deref() == Some(data_source_id)
             })
         };
-        self.heavy_queue.cancel_queued(&task_ids);
-        self.parallel_queue.cancel_queued(&task_ids);
+        self.work_queue.cancel_queued(&task_ids);
         self.wait_task_ids(task_ids, timeout)
     }
 
@@ -450,8 +448,7 @@ impl Default for TaskManager {
 impl Drop for TaskManager {
     fn drop(&mut self) {
         self.cancel_all();
-        self.heavy_queue.shutdown();
-        self.parallel_queue.shutdown();
+        self.work_queue.shutdown();
     }
 }
 

@@ -206,7 +206,7 @@ fn open_extra_readers(
             let capabilities = factory.capabilities();
             if capabilities.independent_cursor && capabilities.stable_snapshot {
                 requested
-                    .clamp(1, 4)
+                    .max(1)
                     .min(capabilities.max_concurrent_readers.max(1))
             } else {
                 1

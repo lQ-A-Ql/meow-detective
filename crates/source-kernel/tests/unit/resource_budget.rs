@@ -116,7 +116,7 @@ fn waiting_for_resources_is_cancelled_and_does_not_leak_a_reservation() {
 fn retired_workspace_keeps_only_borrowed_bytes_charged_until_last_drop() {
     let root = ResourcePool::new(Resources {
         bytes: 1536 * MIB,
-        workers: STORAGE_WORKERS,
+        workers: u64::MAX,
         ..Default::default()
     });
     let job = root.workspace(&AtomicBool::new(false)).unwrap();
@@ -145,8 +145,8 @@ fn retired_workspace_keeps_only_borrowed_bytes_charged_until_last_drop() {
 #[test]
 fn nested_phase_cannot_wait_on_resources_it_already_holds() {
     let root = ResourcePool::new(Resources {
-        bytes: 1536 * MIB,
-        workers: STORAGE_WORKERS,
+        bytes: WORKSPACE_BYTES,
+        workers: u64::MAX,
         ..Default::default()
     });
     let job = root.workspace(&AtomicBool::new(false)).unwrap();
@@ -180,7 +180,7 @@ fn two_maximum_e01_metadata_owners_leave_capacity_for_one_workspace() {
     let root = ResourcePool::new(Resources {
         bytes: 1536 * MIB,
         metadata: 516 * MIB,
-        workers: STORAGE_WORKERS,
+        workers: u64::MAX,
         ..Default::default()
     });
     let request = Resources {
@@ -201,9 +201,9 @@ fn two_maximum_e01_metadata_owners_leave_capacity_for_one_workspace() {
 #[test]
 fn collection_metadata_and_one_heavy_workspace_share_the_process_budget() {
     let root = ResourcePool::new(Resources {
-        bytes: PROCESS_BYTES,
-        metadata: METADATA_BYTES,
-        workers: STORAGE_WORKERS,
+        bytes: 1536 * MIB,
+        metadata: 516 * MIB,
+        workers: u64::MAX,
         ..Default::default()
     });
     let plan = root
@@ -221,7 +221,6 @@ fn collection_metadata_and_one_heavy_workspace_share_the_process_budget() {
         root.acquire(
             Resources {
                 bytes: WORKSPACE_BYTES,
-                workers: STORAGE_WORKERS,
                 ..Default::default()
             },
             None

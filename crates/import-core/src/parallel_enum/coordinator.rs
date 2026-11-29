@@ -78,7 +78,7 @@ pub(crate) fn enumerate_partitions_profiled(
 
     let worker_count = effective_worker_count(&partitions, max_workers);
     for partition in &mut partitions {
-        partition.mft_workers = (max_workers.max(1) / worker_count).clamp(1, 4);
+        partition.mft_workers = (max_workers.max(1) / worker_count).max(1);
     }
     let channels = Channels::new(partitions.len(), worker_count);
     let submitted = submit_work(partitions, &channels.work_tx, &cancel_token, progress_cb)?;
@@ -114,14 +114,17 @@ pub(crate) fn enumerate_partitions_profiled(
 /// Resolve the actual partition-worker count after evidence-reader safeguards.
 pub fn effective_worker_count(partitions: &[PartitionWork], requested: usize) -> usize {
     let bounded = partitions.len().min(requested.max(1)).max(1);
-    if partitions
-        .iter()
-        .any(|partition| partition.uses_e01_reader() || partition.uses_local_disk_reader())
-    {
-        1
-    } else {
-        bounded
-    }
+    partitions.iter().fold(bounded, |workers, partition| {
+        let limit = partition.reader_factory.as_ref().map_or(1, |factory| {
+            let capabilities = factory.capabilities();
+            if capabilities.independent_cursor && capabilities.stable_snapshot {
+                capabilities.max_concurrent_readers.max(1)
+            } else {
+                1
+            }
+        });
+        workers.min(limit)
+    })
 }
 
 fn submit_work(

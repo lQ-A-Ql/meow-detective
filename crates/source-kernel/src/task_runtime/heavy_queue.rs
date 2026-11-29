@@ -1,4 +1,4 @@
-//! Serialized execution queue for scoped heavy tasks.
+//! Concurrent execution queue with per-source mutation ownership.
 
 use std::collections::{HashSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};

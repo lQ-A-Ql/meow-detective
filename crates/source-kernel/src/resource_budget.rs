@@ -6,9 +6,8 @@ use std::time::Duration;
 pub const MIB: u64 = 1024 * 1024;
 pub const WORKSPACE_BYTES: u64 = 1020 * MIB;
 pub const ENUMERATION_BYTES: u64 = 560 * MIB;
-pub const STORAGE_WORKERS: u64 = 12;
-pub const PROCESS_BYTES: u64 = 1536 * MIB;
-pub const METADATA_BYTES: u64 = 516 * MIB;
+mod host;
+pub use host::{available_memory_bytes, process_memory_capacity_bytes};
 
 const ANALYSIS_WORKER_MEMORY_RESERVATION_MB: u64 = 192;
 
@@ -158,6 +157,7 @@ struct Inner {
     changed: Condvar,
     parent: Option<Mutex<ResourcePermit>>,
     retired: AtomicBool,
+    host_memory: bool,
 }
 #[derive(Clone)]
 pub struct ResourcePool(Arc<Inner>);
@@ -173,10 +173,38 @@ impl ResourcePool {
             changed: Condvar::new(),
             parent: None,
             retired: AtomicBool::new(false),
+            host_memory: false,
         }))
     }
     pub fn limits(&self) -> Resources {
-        self.0.limits
+        let mut limits = self.0.limits;
+        if self.0.host_memory {
+            limits.bytes = process_memory_capacity_bytes();
+            limits.metadata = limits.bytes;
+        }
+        limits
+    }
+    pub fn available(&self) -> Resources {
+        let limits = self.limits();
+        let current = self.snapshot().0;
+        let mut available = Resources {
+            bytes: limits.bytes.saturating_sub(current.bytes),
+            metadata: limits.metadata.saturating_sub(current.metadata),
+            readers: limits.readers.saturating_sub(current.readers),
+            handles: limits.handles.saturating_sub(current.handles),
+            workers: limits.workers.saturating_sub(current.workers),
+            cpu: limits.cpu.saturating_sub(current.cpu),
+            catalogs: limits.catalogs.saturating_sub(current.catalogs),
+        };
+        if let Some(parent) = &self.0.parent {
+            let parent = parent.lock().expect("workspace reservation lock poisoned");
+            let root = parent.pool.available();
+            available.bytes = available.bytes.min(
+                root.bytes
+                    .saturating_add(parent.request.bytes.saturating_sub(current.bytes)),
+            );
+        }
+        available
     }
     pub fn snapshot(&self) -> (Resources, Resources) {
         let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -201,7 +229,7 @@ impl ResourcePool {
                 return Err(ResourceError::Cancelled);
             }
             let next = state.current.plus(request);
-            if next.fits(self.0.limits) {
+            if next.fits(self.limits()) && self.grow_parent(next)? {
                 state.current = next;
                 state.peak = state.peak.maximum(next);
                 return Ok(ResourcePermit {
@@ -260,40 +288,53 @@ impl ResourcePool {
         let parent = self.acquire(
             Resources {
                 bytes: WORKSPACE_BYTES,
-                workers: STORAGE_WORKERS,
                 ..Default::default()
             },
             Some(cancel),
         )?;
         let pool = Self(Arc::new(Inner {
-            limits: Resources {
-                bytes: WORKSPACE_BYTES,
-                workers: STORAGE_WORKERS,
-                catalogs: 1,
-                readers: 32,
-                handles: 512,
-                metadata: 0,
-                cpu: 0,
-            },
+            limits: self.limits(),
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
             parent: Some(Mutex::new(parent)),
             retired: AtomicBool::new(false),
+            host_memory: false,
         }));
         Ok(Workspace(pool))
     }
     pub fn active(&self) -> bool {
         !self.0.retired.load(Ordering::Acquire)
     }
+    fn grow_parent(&self, next: Resources) -> Result<bool, ResourceError> {
+        let Some(parent) = &self.0.parent else {
+            return Ok(true);
+        };
+        let mut parent = parent.lock().expect("workspace reservation lock poisoned");
+        let request = parent.request.maximum(next);
+        if request == parent.request {
+            return Ok(true);
+        }
+        let mut state = parent
+            .pool
+            .0
+            .state
+            .lock()
+            .expect("resource pool lock poisoned");
+        let total = state.current.minus(parent.request).plus(request);
+        if !total.fits(parent.pool.limits()) {
+            return Ok(false);
+        }
+        state.current = total;
+        state.peak = state.peak.maximum(total);
+        drop(state);
+        parent.request = request;
+        Ok(true)
+    }
     fn update_parent(&self, state: &State) {
         if !self.active() {
             if let Some(parent) = &self.0.parent {
                 let mut parent = parent.lock().unwrap_or_else(|p| p.into_inner());
-                let remaining = Resources {
-                    bytes: state.current.bytes,
-                    workers: state.current.workers,
-                    ..Default::default()
-                };
+                let remaining = state.current;
                 let mut root = parent
                     .pool
                     .0
@@ -331,15 +372,19 @@ pub fn pool_for(lease: Option<&crate::source_runtime::SourcePublicationLease>) -
 
 pub fn global_pool() -> &'static ResourcePool {
     static POOL: LazyLock<ResourcePool> = LazyLock::new(|| {
-        ResourcePool::new(Resources {
-            bytes: PROCESS_BYTES,
-            metadata: METADATA_BYTES,
-            readers: 32,
-            handles: 512,
-            workers: STORAGE_WORKERS,
-            catalogs: 1,
+        let mut pool = ResourcePool::new(Resources {
+            bytes: u64::MAX,
+            metadata: u64::MAX,
+            readers: u64::MAX,
+            handles: u64::MAX,
+            workers: u64::MAX,
+            catalogs: u64::MAX,
             cpu: default_cpu_budget() as u64,
-        })
+        });
+        Arc::get_mut(&mut pool.0)
+            .expect("resource pool is exclusively initialized")
+            .host_memory = true;
+        pool
     });
     &POOL
 }
@@ -347,3 +392,7 @@ pub fn global_pool() -> &'static ResourcePool {
 #[cfg(test)]
 #[path = "../tests/unit/resource_budget.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/elastic_resource_budget.rs"]
+mod elastic_tests;

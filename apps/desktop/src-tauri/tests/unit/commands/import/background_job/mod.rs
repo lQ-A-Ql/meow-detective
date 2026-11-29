@@ -258,7 +258,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
 
     let total_started = Instant::now();
     let cancel_token = Arc::new(AtomicBool::new(false));
-    let scheduler_before = app_services::import_scheduler::global_import_admission().snapshot();
+    let scheduler_before = app_services::import_scheduler::global_import_activity().snapshot();
     let browseable_started = Instant::now();
     let processing = run_background_linux_evidence_set_import_until_browseable(
         BackgroundLinuxEvidenceSetImportJob {
@@ -275,13 +275,12 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         cancel_token.clone(),
     );
     let browseable_elapsed = browseable_started.elapsed();
-    let scheduler_after = app_services::import_scheduler::global_import_admission().snapshot();
+    let scheduler_after = app_services::import_scheduler::global_import_activity().snapshot();
     eprintln!(
-        "PVE scheduler: activeBefore={} activeAfter={} peakSources={} peakCpuWeight={} rssMb={} peakRssMb={}",
+        "PVE scheduler: activeBefore={} activeAfter={} peakSources={} rssMb={} peakRssMb={}",
         scheduler_before.active_sources,
         scheduler_after.active_sources,
         scheduler_after.peak_active_sources,
-        scheduler_after.peak_cpu_in_use,
         app_services::import_analysis::current_rss_mb(),
         app_services::import_analysis::peak_rss_mb()
     );
