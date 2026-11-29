@@ -5,7 +5,7 @@ use super::{
 use crate::inode::XfsInodeMetadata;
 use crate::{XfsReader, FORMAT_BTREE, FORMAT_EXTENTS, FORMAT_LOCAL};
 use evidence_core::filesystem::{
-    invalid_fs_data, path_components, FileSystemDiagnostic, FileSystemDiagnosticKind,
+    invalid_fs_data, unix_path_components, FileSystemDiagnostic, FileSystemDiagnosticKind,
 };
 use std::io;
 use std::sync::Arc;
@@ -344,7 +344,7 @@ impl XfsReader {
         &self,
         path: &str,
     ) -> io::Result<Option<XfsResolvedPath>> {
-        let components = path_components(path);
+        let components = unix_path_components(path);
         if components.is_empty() {
             return Ok(Some(XfsResolvedPath {
                 inode_number: self.root_ino,

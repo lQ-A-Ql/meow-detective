@@ -52,6 +52,12 @@ pub fn path_components(path: &str) -> Vec<&str> {
         .collect()
 }
 
+pub fn unix_path_components(path: &str) -> Vec<&str> {
+    path.split('/')
+        .filter(|component| !component.is_empty())
+        .collect()
+}
+
 pub fn is_special_directory_name(name: &str) -> bool {
     matches!(name, "." | "..")
 }

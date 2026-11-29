@@ -3,7 +3,7 @@ use crate::format::{
     EXT4_XATTR_INDEX_SYSTEM, EXT4_XATTR_MAGIC, I_BLOCK_SIZE, S_IFDIR,
 };
 use crate::Ext4Reader;
-use evidence_core::filesystem::{invalid_fs_data, path_components};
+use evidence_core::filesystem::{invalid_fs_data, unix_path_components};
 use std::io;
 
 impl Ext4Reader {
@@ -67,7 +67,7 @@ impl Ext4Reader {
     }
 
     pub(crate) fn resolve_path(&self, path: &str) -> io::Result<Option<(u32, bool)>> {
-        let components = path_components(path);
+        let components = unix_path_components(path);
         if components.is_empty() {
             return Ok(Some((2, true)));
         }

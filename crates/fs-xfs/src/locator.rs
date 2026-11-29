@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io;
 
 use evidence_core::filesystem::{
-    invalid_fs_data, path_components, FileSystemDirectoryLocator, FileSystemFileLocator,
+    invalid_fs_data, unix_path_components, FileSystemDirectoryLocator, FileSystemFileLocator,
 };
 
 use crate::XfsReader;
@@ -132,7 +132,7 @@ fn parse_locators<'a>(
 ) -> io::Result<Vec<(String, u64)>> {
     let mut parsed = Vec::new();
     for (path, locator) in locators.into_iter().take(limit) {
-        let components = path_components(path);
+        let components = unix_path_components(path);
         if components.is_empty()
             || components
                 .iter()

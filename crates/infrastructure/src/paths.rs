@@ -6,7 +6,11 @@
 
 /// Returns the evidence-relative absolute path without synthetic catalog roots.
 pub fn evidence_relative_path(path: &str) -> String {
-    let normalized = strip_synthetic_root_prefix(&path.replace('\\', "/"));
+    evidence_relative_unix_path(&path.replace('\\', "/"))
+}
+
+pub fn evidence_relative_unix_path(path: &str) -> String {
+    let normalized = strip_synthetic_root_prefix(path);
     if normalized.starts_with('/') {
         normalized
     } else {

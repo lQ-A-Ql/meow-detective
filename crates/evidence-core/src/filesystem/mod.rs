@@ -25,6 +25,7 @@ pub use path::{
     child_nodes_with_parent_path, child_nodes_with_parent_path_with_separator,
     is_special_directory_name, join_child_path, join_child_path_with_separator,
     node_with_parent_path, node_with_parent_path_with_separator, path_components,
+    unix_path_components,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
