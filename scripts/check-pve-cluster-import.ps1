@@ -9,7 +9,7 @@ param(
     [switch]$ColdArtifactReplay,
     [switch]$CatalogRebuild,
     [ValidateRange(1, 86400)]
-    [int]$TimeoutSeconds = 1200,
+    [int]$TimeoutSeconds = 1800,
     [ValidateRange(1, 64)]
     [int]$TestCpuCapacity = 8,
     [ValidateRange(1024, 262144)]

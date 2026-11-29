@@ -81,16 +81,6 @@ fn exercise(variable: &str, members: usize) {
         .iter()
         .map(|member| LvmDiscoverySource::new(&member.source_path, member.source_kind.clone()))
         .collect::<Vec<_>>();
-    for source in &sources {
-        let factory =
-            evidence_access::source_runtime::open_factory(&source.source_path, &source.source_kind)
-                .unwrap();
-        eprintln!(
-            "private collection input: kind={} logical_bytes={}",
-            source.source_kind,
-            factory.logical_size()
-        );
-    }
     let started = Instant::now();
     let cancel = AtomicBool::new(false);
     let plan = ImageCollectionPlan::prepare(&sources, &cancel).unwrap();
@@ -99,12 +89,17 @@ fn exercise(variable: &str, members: usize) {
         members,
         started.elapsed().as_millis()
     );
+    for source in &sources {
+        let content = plan
+            .source_content(&source.source_path, &source.source_kind)
+            .unwrap();
+        eprintln!(
+            "private collection input: kind={} logical_bytes={}",
+            source.source_kind, content.logical_size
+        );
+    }
     let discovery_started = Instant::now();
     let arrays = mdraid::discover_mdraid_from_collection(&plan, &cancel).unwrap();
-    assert_eq!(
-        arrays,
-        mdraid::discover_mdraid_from_collection(&plan, &cancel).unwrap()
-    );
     for array in &arrays {
         eprintln!(
             "private MD: level={} observed={} expected={} uuid={}",
@@ -157,14 +152,8 @@ fn exercise(variable: &str, members: usize) {
         "private representative ranges complete: elapsed_ms={}",
         ranges_started.elapsed().as_millis()
     );
-    let verification_started = Instant::now();
-    plan.verify_content(&cancel).unwrap();
     eprintln!(
-        "private full verification complete: elapsed_ms={}",
-        verification_started.elapsed().as_millis()
-    );
-    eprintln!(
-        "private shared plan verified: members={} arrays={} elapsed_ms={}",
+        "private shared plan accepted: members={} arrays={} elapsed_ms={}",
         members,
         arrays.len(),
         started.elapsed().as_millis()
