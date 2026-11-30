@@ -178,7 +178,7 @@ describe('AnalysisPanels sub-components', () => {
     it('renders download button', () => {
       render(createElement(AnalysisReportPanel, { pending: false, onDownload: () => {} }));
       expect(screen.getByText('生成分析报告')).toBeDefined();
-      expect(screen.getByRole('button', { name: /下载 Markdown 报告/ })).toBeDefined();
+      expect(screen.getByRole('button', { name: '导出报告' })).toBeDefined();
     });
   });
 
