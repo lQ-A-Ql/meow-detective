@@ -20,7 +20,8 @@ fn populate(
 ) -> Result<(), BtrfsSourceError> {
     let filesystem = Arc::new(btrfs_pool::open_filesystem(plan, request.cancel)?);
     let factory = Arc::new(move || {
-        Ok(Box::new(filesystem.as_ref().clone()) as Box<dyn evidence_core::FileSystemReader>)
+        Ok(Box::new(filesystem.as_ref().clone())
+            as Box<dyn evidence_core::FileSystemReader + Send>)
     });
     import_core::catalog_build::enumerate_partition(
         source,

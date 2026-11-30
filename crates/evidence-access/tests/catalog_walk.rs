@@ -1,10 +1,7 @@
 use domain::{DataSourceId, FileEntryId};
 use evidence_access::file_service::catalog_walk::{with_catalog_walk, WalkReader, WalkSettings};
 use evidence_core::{FileSystemReader, LogicalFsReader};
-use std::{
-    collections::BTreeMap,
-    sync::{atomic::AtomicBool, Arc},
-};
+use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 
 #[test]
 fn serial_and_parallel_walks_preserve_the_same_real_directory_metadata() {
@@ -48,11 +45,13 @@ fn serial_and_parallel_walks_preserve_the_same_real_directory_metadata() {
         .unwrap()
     };
     let serial = run(WalkReader::Borrowed(&reader));
-    let parallel = run(WalkReader::Factory {
-        workers: 4,
-        factory: Arc::new(move || {
-            Ok(Box::new(LogicalFsReader::open(&path, "evidence")?) as Box<dyn FileSystemReader>)
-        }),
+    let parallel = run(WalkReader::Prepared {
+        readers: (0..4)
+            .map(|_| {
+                Box::new(LogicalFsReader::open(&path, "evidence").unwrap())
+                    as Box<dyn FileSystemReader + Send>
+            })
+            .collect(),
     });
     assert_eq!(serial.0, parallel.0);
     assert_eq!(serial.1.file_count, 3);
@@ -61,7 +60,7 @@ fn serial_and_parallel_walks_preserve_the_same_real_directory_metadata() {
 }
 
 #[test]
-fn cancelled_walk_does_not_invoke_the_filesystem_factory() {
+fn cancelled_walk_rejects_prepared_directory_readers() {
     let root = tempfile::tempdir_in(workspace()).unwrap();
     let source = DataSourceId("source".into());
     let cancel = AtomicBool::new(true);
@@ -74,9 +73,10 @@ fn cancelled_walk_does_not_invoke_the_filesystem_factory() {
             cancel: &cancel,
             progress: None,
         },
-        WalkReader::Factory {
-            workers: 4,
-            factory: Arc::new(|| panic!("cancelled before reader creation")),
+        WalkReader::Prepared {
+            readers: vec![Box::new(
+                LogicalFsReader::open(root.path(), "evidence").unwrap(),
+            )],
         },
         |walker| walker.next_batch(),
     );

@@ -78,7 +78,8 @@ pub fn enumerate_partition(
     reader_bytes: u64,
     cancel: &AtomicBool,
 ) -> DbResult<EnumerationStats> {
-    let workers = admission::reserve_workers(
+    let mut admitted = admission::prepare_readers(
+        &factory,
         source_kernel::resource_budget::default_cpu_budget(),
         reader_bytes,
         source_kernel::resource_budget::ENUMERATION_BYTES,
@@ -88,11 +89,10 @@ pub fn enumerate_partition(
     let root = file_service::insert_partition_placeholder_root(
         connection, &source.id, index, name, "pending",
     )?;
-    let stats = file_service::enumerate_partition_parallel_with_factory(
+    let stats = file_service::enumerate_partition_parallel_with_readers(
         connection,
         &root,
-        workers.count,
-        factory,
+        std::mem::take(&mut admitted.readers),
         name,
         None,
         Some(cancel),

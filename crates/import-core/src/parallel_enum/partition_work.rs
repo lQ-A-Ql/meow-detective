@@ -182,6 +182,7 @@ fn failed_partition(
     warnings: Vec<String>,
     error: String,
 ) -> PartitionResult {
+    tracing::warn!(partition_index = index, error = %error, "Partition enumeration failed");
     let _ = staging::set_staging_meta(conn, "status", "failed");
     let _ = staging::set_staging_meta(conn, "error", &error);
     PartitionResult::failed(index, warnings, error)

@@ -32,7 +32,6 @@ pub(super) fn enumerate_mdraid_catalog(
             Ok(Arc::new(move || {
                 prepared
                     .filesystem(&candidate)
-                    .map(|filesystem| filesystem as Box<dyn evidence_core::FileSystemReader>)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
             }) as FilesystemFactory)
         },

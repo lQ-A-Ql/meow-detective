@@ -1,15 +1,14 @@
-use super::catalog_walk::{self, FilesystemFactory, WalkReader, WalkSettings};
+use super::catalog_walk::{self, WalkReader, WalkSettings};
 use domain::FileEntryId;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::{DbError, DbResult};
 use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;
 
-pub fn enumerate_partition_parallel_with_factory(
+pub fn enumerate_partition_parallel_with_readers(
     conn: &Connection,
     placeholder_id: &FileEntryId,
-    worker_count: usize,
-    factory: FilesystemFactory,
+    readers: Vec<Box<dyn evidence_core::FileSystemReader + Send>>,
     root_name: &str,
     progress: Option<&dyn Fn(u32)>,
     cancel: Option<&AtomicBool>,
@@ -53,10 +52,7 @@ pub fn enumerate_partition_parallel_with_factory(
             cancel,
             progress: Some(&callback),
         },
-        WalkReader::Factory {
-            factory,
-            workers: worker_count,
-        },
+        WalkReader::Prepared { readers },
         |walker| {
             repository
                 .replace_subtree_streamed(

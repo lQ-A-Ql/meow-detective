@@ -55,7 +55,6 @@ pub(crate) fn build_partition_work_typed_with_factory(
         let kind = source_kind.clone();
         parallel_enum::PartitionEnumStrategy::Factory(std::sync::Arc::new(move || {
             open_candidate_filesystem(&path, &kind, &candidate, Some(factory.as_ref()))
-                .map(|filesystem| filesystem as Box<dyn FileSystemReader>)
                 .map_err(persistence_sqlite::DbError::Io)
         }))
     } else {

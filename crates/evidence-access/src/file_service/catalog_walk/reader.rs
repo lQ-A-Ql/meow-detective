@@ -1,4 +1,4 @@
-use super::{DirectoryResult, DirectoryWork, FilesystemFactory};
+use super::{DirectoryResult, DirectoryWork};
 use crossbeam_channel::{Receiver, Sender};
 use evidence_core::FileSystemReader;
 use persistence_sqlite::{DbError, DbResult};
@@ -28,17 +28,10 @@ pub(super) fn spawn<'scope, 'env>(
     scope: &'scope std::thread::Scope<'scope, 'env>,
     work: Receiver<DirectoryWork>,
     result: Sender<DbResult<DirectoryResult>>,
-    factory: FilesystemFactory,
+    reader: Box<dyn FileSystemReader + Send>,
     stop: Arc<AtomicBool>,
 ) {
     scope.spawn(move || {
-        let reader = match factory() {
-            Ok(reader) => reader,
-            Err(error) => {
-                let _ = result.send(Err(error));
-                return;
-            }
-        };
         while let Ok(directory) = work.recv() {
             if stop.load(Ordering::Acquire) {
                 return;

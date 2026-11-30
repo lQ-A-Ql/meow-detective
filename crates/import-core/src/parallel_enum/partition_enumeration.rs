@@ -59,9 +59,6 @@ fn enumerate_factory(
     cancel: &AtomicBool,
     progress: Option<&dyn Fn(u64, u64)>,
 ) -> Result<EnumerationStats, ParallelEnumError> {
-    let reader = factory()?;
-    let root = reader.root()?;
-    drop(reader);
     let evidence = partition
         .reader_factory
         .as_ref()
@@ -76,18 +73,19 @@ fn enumerate_factory(
         1
     };
     let scope = evidence.reader_scope();
-    let workers = crate::catalog_build::admission::reserve_workers(
+    let mut admitted = crate::catalog_build::admission::prepare_readers(
+        factory,
         requested,
         evidence.reader_memory_bound(),
         0,
         scope.as_deref(),
         cancel,
     )?;
+    let root = admitted.readers[0].root()?;
     enumerate_catalog_to_staging(
         conn,
-        WalkReader::Factory {
-            factory: factory.clone(),
-            workers: workers.count,
+        WalkReader::Prepared {
+            readers: std::mem::take(&mut admitted.readers),
         },
         root.path,
         data_source_id,

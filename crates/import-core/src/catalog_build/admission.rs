@@ -1,22 +1,25 @@
+use evidence_access::file_service::catalog_walk::FilesystemFactory;
 use evidence_core::reader::{ReaderAllocationScope, ReaderResourceHold};
+use persistence_sqlite::{DbError, DbResult};
 use source_kernel::resource_budget::{global_pool, ResourceError, Resources, MIB};
 use std::{
     io,
     sync::{atomic::AtomicBool, Arc},
 };
 
-pub(crate) struct CatalogWorkers {
-    pub(crate) count: usize,
-    _permit: Arc<dyn ReaderResourceHold>,
+pub(crate) struct CatalogReaders {
+    pub(crate) readers: Vec<Box<dyn evidence_core::FileSystemReader + Send>>,
+    _permits: Vec<Arc<dyn ReaderResourceHold>>,
 }
 
-pub(crate) fn reserve_workers(
+pub(crate) fn prepare_readers(
+    factory: &FilesystemFactory,
     requested: usize,
     reader_bytes: u64,
     base_bytes: u64,
     scope: Option<&dyn ReaderAllocationScope>,
     cancel: &AtomicBool,
-) -> io::Result<CatalogWorkers> {
+) -> DbResult<CatalogReaders> {
     let per_worker = reader_bytes
         .checked_add(16 * MIB)
         .ok_or_else(|| ResourceError::Limit.into_io())?;
@@ -25,41 +28,69 @@ pub(crate) fn reserve_workers(
         ReaderAllocationScope::available_work_bytes,
     );
     let capacity = available.saturating_sub(base_bytes) / per_worker;
-    let mut count = requested.max(1).min(capacity.max(1) as usize);
-    loop {
+    let count = requested.max(1).min(capacity.max(1) as usize);
+    let mut admitted = CatalogReaders {
+        readers: Vec::new(),
+        _permits: Vec::new(),
+    };
+    if base_bytes != 0 {
+        admitted
+            ._permits
+            .push(reserve_buffers(base_bytes, 0, scope, cancel)?);
+    }
+    for _ in 0..count {
         if cancel.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(ResourceError::Cancelled.into_io());
+            return Err(ResourceError::Cancelled.into_io().into());
         }
-        let bytes = per_worker
-            .checked_mul(count as u64)
-            .and_then(|bytes| bytes.checked_add(base_bytes))
-            .ok_or_else(|| ResourceError::Limit.into_io())?;
-        let permit = if let Some(scope) = scope {
-            scope.acquire_work(bytes, count as u64)
-        } else {
-            global_pool()
-                .acquire(
-                    Resources {
-                        bytes,
-                        workers: count as u64,
-                        ..Default::default()
-                    },
-                    (count == 1).then_some(cancel),
-                )
-                .map(|permit| Arc::new(permit) as Arc<dyn ReaderResourceHold>)
-                .map_err(ResourceError::into_io)
+        let open = || -> DbResult<_> {
+            let permit = reserve_buffers(16 * MIB, 1, scope, cancel)?;
+            let reader = factory()?;
+            Ok((reader, permit))
         };
-        match permit {
-            Ok(permit) => {
-                return Ok(CatalogWorkers {
-                    count,
-                    _permit: permit,
-                })
+        match open() {
+            Ok((reader, permit)) => {
+                admitted.readers.push(reader);
+                admitted._permits.push(permit);
             }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock && count > 1 => {
-                count -= 1;
+            Err(DbError::Io(error))
+                if error.kind() == io::ErrorKind::WouldBlock && !admitted.readers.is_empty() =>
+            {
+                break
             }
             Err(error) => return Err(error),
         }
     }
+    tracing::info!(
+        requested,
+        admitted = admitted.readers.len(),
+        reader_bytes,
+        "Catalog filesystem readers admitted"
+    );
+    Ok(admitted)
 }
+
+fn reserve_buffers(
+    bytes: u64,
+    workers: u64,
+    scope: Option<&dyn ReaderAllocationScope>,
+    cancel: &AtomicBool,
+) -> io::Result<Arc<dyn ReaderResourceHold>> {
+    if let Some(scope) = scope {
+        return scope.acquire_work(bytes, workers);
+    }
+    global_pool()
+        .acquire(
+            Resources {
+                bytes,
+                workers,
+                ..Default::default()
+            },
+            (workers == 0).then_some(cancel),
+        )
+        .map(|permit| Arc::new(permit) as Arc<dyn ReaderResourceHold>)
+        .map_err(ResourceError::into_io)
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/catalog_admission.rs"]
+mod tests;

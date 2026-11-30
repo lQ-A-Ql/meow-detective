@@ -17,7 +17,8 @@ pub use producer::CatalogWalker;
 #[path = "../../../tests/unit/file_service/catalog_walk.rs"]
 mod tests;
 
-pub type FilesystemFactory = Arc<dyn Fn() -> DbResult<Box<dyn FileSystemReader>> + Send + Sync>;
+pub type FilesystemFactory =
+    Arc<dyn Fn() -> DbResult<Box<dyn FileSystemReader + Send>> + Send + Sync>;
 
 pub struct WalkSettings<'a> {
     pub source: &'a DataSourceId,
@@ -30,9 +31,8 @@ pub struct WalkSettings<'a> {
 
 pub enum WalkReader<'a> {
     Borrowed(&'a dyn FileSystemReader),
-    Factory {
-        factory: FilesystemFactory,
-        workers: usize,
+    Prepared {
+        readers: Vec<Box<dyn FileSystemReader + Send>>,
     },
 }
 
@@ -71,16 +71,21 @@ pub fn with_catalog_walk<T>(
             let result = action(&mut walker)?;
             Ok((result, walker.into_stats()))
         }
-        WalkReader::Factory { factory, workers } => std::thread::scope(|scope| {
-            let workers = workers.max(1);
+        WalkReader::Prepared { readers } => std::thread::scope(|scope| {
+            let workers = readers.len();
+            if workers == 0 {
+                return Err(persistence_sqlite::DbError::System(
+                    "Catalog enumeration requires an admitted reader".into(),
+                ));
+            }
             let (work_tx, work_rx) = bounded(workers);
             let (result_tx, result_rx) = bounded(workers);
-            for _ in 0..workers {
+            for reader in readers {
                 reader::spawn(
                     scope,
                     work_rx.clone(),
                     result_tx.clone(),
-                    factory.clone(),
+                    reader,
                     stop.clone(),
                 );
             }
