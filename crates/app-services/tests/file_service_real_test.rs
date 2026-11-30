@@ -9,13 +9,11 @@ fn publish_source(source_conn: &rusqlite::Connection, source_id: &domain::DataSo
     let store = persistence_source::detail::open_store_for_write(source_conn)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::fjall::replace_source_generation(
         &store,
         &source_id.0,
         "fixture",
         &"a".repeat(64),
-        &std::sync::atomic::AtomicBool::new(false),
-        |_, _| {},
     )
     .unwrap();
     let key = persistence_source::fjall::encode_key(
@@ -73,6 +71,28 @@ fn register_source(
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         .unwrap();
     file_service::enumerate_filesystem(&source_conn, &id, &fs).unwrap();
+    let size = persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
+        .find_by_data_source(&id)
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry.size)
+        .sum();
+    active
+        .with_conn(|conn| {
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+                .bind(
+                    &active.meta.id.0,
+                    &id.0,
+                    &domain::structure::SourceRevisionContent::observed(
+                        domain::structure::AcquisitionId::new("file-read-fixture").unwrap(),
+                        size,
+                        None,
+                    ),
+                    true,
+                )
+                .map(|_| ())
+        })
+        .unwrap();
     publish_source(&source_conn, &id);
     id
 }
@@ -603,7 +623,7 @@ fn open_file_content_by_id_reads_uuid_backed_logical_file() {
 }
 
 #[test]
-fn open_file_content_rejects_traversal_paths_from_database() {
+fn catalog_traversal_is_rejected_before_opening_file_handle() {
     let tmp = TempDir::new().unwrap();
     let active = import_fixture_directory(&tmp);
 
@@ -635,14 +655,6 @@ fn open_file_content_rejects_traversal_paths_from_database() {
                 .map(|row| row.id.clone())
                 .unwrap();
 
-            let handle = file_service::open_file_handle_for_case(
-                conn,
-                &active.case_root,
-                &active.meta.id,
-                &file_id,
-            )
-            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-
             let source_id = domain::DataSourceId("ds-logical".to_string());
             let source_conn = app_services::source_db::open_registered_source_db(
                 conn,
@@ -658,19 +670,18 @@ fn open_file_content_rejects_traversal_paths_from_database() {
                 "../outside.txt",
                 &global_file_id.data_source_id.0,
             )?;
-
-            let err = file_service::read_file_range_for_source_case(
+            publish_source(&source_conn, &source_id);
+            let error = file_service::open_file_handle_for_case(
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &ViewerRangeRequestDto {
-                    handle_id: handle.handle_id,
-                    offset: 0,
-                    length: 16,
-                },
+                &file_id,
             )
             .unwrap_err();
-            assert!(err.to_string().contains("Unsafe file path"));
+            assert!(matches!(
+                error,
+                file_service::FileServiceError::PathTraversal(_)
+            ));
 
             Ok(())
         })

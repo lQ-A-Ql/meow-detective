@@ -9,7 +9,7 @@ use evidence_access::file_service;
 
 pub(super) enum AnalysisSourceReader {
     Host(file_service::FileHeaderReadCache),
-    Derived(Box<file_service::SourceReadSession>),
+    Session(Box<file_service::SourceReadSession>),
 }
 
 impl AnalysisSourceReader {
@@ -26,21 +26,16 @@ impl AnalysisSourceReader {
                 ),
             ));
         }
-        Ok(match derived_runtime {
-            Some(runtime) => Self::Derived(Box::new(
-                file_service::SourceReadSession::open(
-                    &options.case_root,
-                    &CaseId(options.case_id.clone()),
-                    &options.data_source_id,
-                )?
-                .configured(|context| {
-                    context.with_derived_rbd_runtime(Arc::new(runtime.for_worker()?))
-                })?,
-            )),
-            None => Self::Host(file_service::FileHeaderReadCache::new(
-                options.case_id.clone(),
-            )),
-        })
+        let session = file_service::SourceReadSession::open(
+            &options.case_root,
+            &CaseId(options.case_id.clone()),
+            &options.data_source_id,
+        )?
+        .configured(|context| match derived_runtime {
+            Some(runtime) => context.with_derived_rbd_runtime(Arc::new(runtime.for_worker()?)),
+            None => Ok(context),
+        })?;
+        Ok(Self::Session(Box::new(session)))
     }
 
     pub(super) fn read_file_header_by_id(
@@ -51,7 +46,7 @@ impl AnalysisSourceReader {
     ) -> Result<Vec<u8>, file_service::FileServiceError> {
         match self {
             Self::Host(cache) => cache.read_file_header_by_id(conn, file_id, max_bytes),
-            Self::Derived(session) => {
+            Self::Session(session) => {
                 session.with_context(|context| context.read_file_header_by_id(file_id, max_bytes))
             }
         }

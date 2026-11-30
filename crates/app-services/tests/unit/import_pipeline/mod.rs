@@ -763,7 +763,7 @@ fn image_import_without_supported_filesystem_fails_closed() {
 }
 
 #[test]
-fn logical_import_post_pipeline_indexes_metadata_and_completes_platform_artifacts() {
+fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts() {
     let tmp = TempDir::new().unwrap();
     let evidence_dir = tmp.path().join("evidence");
     std::fs::create_dir_all(&evidence_dir).unwrap();
@@ -887,6 +887,10 @@ fn logical_import_post_pipeline_indexes_metadata_and_completes_platform_artifact
                 persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
                     .find_by_data_source(&data_source_id)?.len() as u64
             );
+            let content = search_service::search_files_real(&index_dir, marker, 0, 10)
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            assert_eq!(content.total, 1);
+            assert!(content.items[0].path.ends_with("notes.txt"));
 
             let file_search = search_service::search_files_for_case(
                 conn,

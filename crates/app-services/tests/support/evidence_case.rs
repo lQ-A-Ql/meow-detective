@@ -42,6 +42,22 @@ impl EvidenceCase {
         DataSourceRepo::new(conn)
             .insert_with_storage(&self.active.meta.id, &source, &storage)
             .unwrap();
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+            .bind(
+                &self.active.meta.id.0,
+                &source.id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId::new("evidence-fixture").unwrap(),
+                    if path.is_file() {
+                        path.metadata().unwrap().len()
+                    } else {
+                        0
+                    },
+                    None,
+                ),
+                true,
+            )
+            .unwrap();
         let local =
             app_services::source_db::open_source_db(&self.active.case_root, &source.id).unwrap();
         DataSourceRepo::new(&local)

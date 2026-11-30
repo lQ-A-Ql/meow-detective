@@ -68,9 +68,56 @@ impl Fixture {
         let filesystem =
             evidence_core::LogicalFsReader::open(&source.source_path, "evidence").unwrap();
         file_service::enumerate_filesystem(&conn, &source.id, &filesystem).unwrap();
-        let ids = FileRepo::new(&conn)
+        let entries = FileRepo::new(&conn)
             .find_by_data_source(&source.id)
-            .unwrap()
+            .unwrap();
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &case.connection().unwrap(),
+        )
+        .bind(
+            &case.meta.id.0,
+            &source.id.0,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId::new("mcp-file-fixture").unwrap(),
+                entries.iter().filter_map(|entry| entry.size).sum(),
+                None,
+            ),
+            true,
+        )
+        .unwrap();
+        let store = persistence_source::detail::require_source_store(&conn).unwrap();
+        let key = persistence_source::fjall::encode_key(
+            "projection",
+            &[persistence_source::fjall::KeyPart::Text(
+                source.id.0.clone(),
+            )],
+        )
+        .unwrap();
+        let receipt = store
+            .write_envelope(
+                persistence_source::fjall::KeyspaceName::Meta,
+                key,
+                &persistence_source::fjall::VersionedEnvelope::new(
+                    "source_projection_complete",
+                    1,
+                    format!("projection:{}", source.id.0),
+                    &source.id.0,
+                    1,
+                    source.id.0.as_bytes().to_vec(),
+                ),
+                persistence_source::fjall::PersistMode::SyncAll,
+            )
+            .unwrap();
+        persistence_source::fjall::seal_source_generation_with_control(
+            &store,
+            &source.id.0,
+            "mcp-file-fixture",
+            &hex::encode(receipt.batch_digest),
+            &std::sync::atomic::AtomicBool::new(false),
+            |_, _| {},
+        )
+        .unwrap();
+        let ids = entries
             .into_iter()
             .map(|entry| {
                 (

@@ -176,7 +176,15 @@ impl AnalysisWorkerRuntime {
                 match read_text_index_bytes(&mut self.source_reader, &self.main_conn, &file.id) {
                     Ok(bytes) => Some(bytes),
                     Err(error) if options.bound_readers.is_some() => return Err(error.into()),
-                    Err(_) => None,
+                    Err(error) => {
+                        tracing::warn!(
+                            file_id = %file.id.0,
+                            source_id = %file.data_source_id.0,
+                            error = %error,
+                            "Import text indexing could not read source content"
+                        );
+                        None
+                    }
                 };
             if let Some(bytes) = bytes {
                 if let Err(reason) = classify_text_content(&bytes, file, options.platform) {

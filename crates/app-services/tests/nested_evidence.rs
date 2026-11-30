@@ -46,6 +46,11 @@ fn setup() -> fixture::EvidenceCase {
 }
 #[test]
 fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
     let case = setup();
     case.active
         .with_conn(|conn| {

@@ -146,6 +146,16 @@ fn with_import_context<T>(
     mode: ImportAnalysisMode,
     capture: impl FnOnce(&Connection, &Connection, &Path, &str, &str, ImportBenchmarkReportDto) -> T,
 ) -> T {
+    static LOGGING: std::sync::Once = std::sync::Once::new();
+    LOGGING.call_once(|| {
+        tracing::subscriber::set_global_default(
+            tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::WARN)
+                .with_test_writer()
+                .finish(),
+        )
+        .unwrap();
+    });
     let _oracle_window = IMPORT_ORACLE_WINDOW
         .lock()
         .unwrap_or_else(|p| p.into_inner());

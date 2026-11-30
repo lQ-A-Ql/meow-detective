@@ -108,6 +108,24 @@ fn partition_records(
         return Ok(None);
     };
     let source_id = DataSourceId(source_id.to_owned());
+    if let Some(owner) = persistence_source::detail::source_id(connection)? {
+        if owner != source_id.0 {
+            return Err(DbError::System(
+                "Source partition owner does not match the request".into(),
+            ));
+        }
+        let store = persistence_source::detail::require_source_store(connection)?;
+        let source = crate::storage_runtime::ReadOnlyStorageRuntime::open(store.database().path())
+            .map_err(storage_error)?
+            .source();
+        let snapshot = source.snapshot();
+        if source
+            .partition_projection_complete(&snapshot, &source_id.0)
+            .map_err(storage_error)?
+        {
+            return read_partition_pages(&source, &snapshot, &source_id.0).map(Some);
+        }
+    }
     if let Some(build_root) = active_import_storage_root(connection, &case_root, &source_id)? {
         if !build_root.is_dir() {
             return Err(DbError::System(format!(
@@ -120,20 +138,6 @@ fn partition_records(
             .source();
         let snapshot = source.snapshot();
         return read_partition_pages(&source, &snapshot, &source_id.0).map(Some);
-    }
-    let bound_root = persistence_source::detail::open_store(connection)?
-        .map(|store| store.database().path().to_path_buf());
-    if let Some(bound_root) = bound_root.filter(|path| path.is_dir()) {
-        let source = crate::storage_runtime::ReadOnlyStorageRuntime::open(&bound_root)
-            .map_err(storage_error)?
-            .source();
-        let snapshot = source.snapshot();
-        if source
-            .partition_projection_complete(&snapshot, &source_id.0)
-            .map_err(storage_error)?
-        {
-            return read_partition_pages(&source, &snapshot, &source_id.0).map(Some);
-        }
     }
     let storage_root = crate::source_db::fjall_source_storage_root(&case_root, &source_id.0)
         .map_err(storage_error)?;
