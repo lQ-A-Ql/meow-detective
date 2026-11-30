@@ -117,7 +117,10 @@ fn aggregate() -> CephFsDerivedLineageAggregate {
 #[test]
 fn lineage_round_trips_and_cascades_with_derived_source() {
     let conn = setup_case_db();
-    assert_eq!(runner::latest_version(), "0069_nested_range_sources");
+    assert_eq!(
+        runner::current_version(&conn).unwrap().as_deref(),
+        Some(runner::latest_version())
+    );
     let expected = aggregate();
     let repo = CephFsDerivedLineageRepo::new(&conn);
     repo.insert(&expected).expect("insert lineage");

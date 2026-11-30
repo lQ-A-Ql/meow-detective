@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::connection::{DbError, DbResult};
+mod write;
 
 const RBD_MIN_OBJECT_ORDER: u8 = 12;
 const RBD_MAX_OBJECT_ORDER: u8 = 25;
@@ -69,11 +70,20 @@ impl<'a> CephRbdLineageRepo<'a> {
         validate_aggregate(aggregate)?;
         let transaction = self.conn.unchecked_transaction()?;
         validate_ownership(&transaction, aggregate)?;
+        let previous: Option<String> = transaction.query_row(
+            "SELECT parent_storage_object_id FROM ceph_rbd_derived_lineage WHERE derived_data_source_id=?1",
+            [&aggregate.lineage.derived_data_source_id], |row| row.get(0),
+        ).optional()?;
         transaction.execute(
-            "DELETE FROM ceph_rbd_derived_lineage WHERE derived_data_source_id = ?1",
+            "DELETE FROM ceph_rbd_derived_replicas WHERE derived_data_source_id = ?1",
             [&aggregate.lineage.derived_data_source_id],
         )?;
-        insert_aggregate_on(&transaction, aggregate)?;
+        write::write_aggregate(&transaction, aggregate, true)?;
+        if let Some(previous) =
+            previous.filter(|id| id != &aggregate.lineage.parent_storage_object_id)
+        {
+            write::retire_previous_parent(&transaction, &previous)?;
+        }
         transaction.commit()?;
         Ok(())
     }
@@ -302,56 +312,7 @@ fn validate_sqlite_u64(label: &str, value: u64, allow_zero: bool) -> DbResult<()
 }
 
 fn insert_aggregate_on(conn: &Connection, aggregate: &CephRbdLineageAggregate) -> DbResult<()> {
-    let lineage = &aggregate.lineage;
-    conn.execute(
-        "INSERT INTO ceph_rbd_derived_lineage (
-            derived_data_source_id, parent_ceph_scope_id, parent_storage_object_id, image_name, image_id,
-            object_prefix, image_size, object_order, features, stripe_unit,
-            stripe_count, data_pool_id, scope_identity, operation_features,
-            has_parent, snapshot_id, encrypted, expected_replica_count,
-            replica_policy_fingerprint
-         ) VALUES (
-            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-             ?15, ?16, ?17, ?18, ?19
-         )",
-        params![
-            lineage.derived_data_source_id,
-            lineage.parent_ceph_scope_id,
-            lineage.parent_storage_object_id,
-            lineage.image_name,
-            lineage.image_id,
-            lineage.object_prefix,
-            lineage.image_size,
-            lineage.object_order,
-            encode_u64(lineage.features),
-            lineage.stripe_unit,
-            lineage.stripe_count,
-            lineage.data_pool_id,
-            lineage.scope_identity,
-            encode_u64(lineage.operation_features),
-            lineage.has_parent,
-            lineage.snapshot_id.map(encode_u64),
-            lineage.encrypted,
-            lineage.expected_replica_count,
-            lineage.replica_policy_fingerprint,
-        ],
-    )?;
-
-    let mut statement = conn.prepare_cached(
-        "INSERT INTO ceph_rbd_derived_replicas (
-            derived_data_source_id, ordinal, source_data_source_id, inventory_id, osd_id
-         ) VALUES (?1, ?2, ?3, ?4, ?5)",
-    )?;
-    for replica in &aggregate.replicas {
-        statement.execute(params![
-            lineage.derived_data_source_id,
-            replica.ordinal,
-            replica.source_data_source_id,
-            replica.inventory_id,
-            replica.osd_id,
-        ])?;
-    }
-    Ok(())
+    write::write_aggregate(conn, aggregate, false)
 }
 
 struct StoredLineage {

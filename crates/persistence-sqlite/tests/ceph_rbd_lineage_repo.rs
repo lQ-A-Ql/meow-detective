@@ -111,6 +111,12 @@ fn migration_and_lineage_round_trip_replace_and_delete() {
     replacement.lineage.encrypted = true;
     repo.replace_aggregate(&replacement)
         .expect("replace lineage");
+    assert!(
+        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&conn)
+            .find(&replacement.lineage.parent_storage_object_id)
+            .unwrap()
+            .is_some()
+    );
     assert_eq!(
         repo.find_by_data_source(DERIVED_SOURCE_ID)
             .expect("find replacement"),
@@ -125,6 +131,31 @@ fn migration_and_lineage_round_trip_replace_and_delete() {
         .find_by_data_source(DERIVED_SOURCE_ID)
         .expect("find deleted lineage")
         .is_none());
+}
+
+#[test]
+fn replacing_the_parent_retires_only_the_unreferenced_object() {
+    let conn = setup_case_db();
+    let repo = CephRbdLineageRepo::new(&conn);
+    let mut replacement = aggregate();
+    repo.insert_aggregate(&replacement).unwrap();
+    conn.execute(
+        "INSERT INTO storage_objects(id,case_id,object_kind,name,identity_state,status)
+        VALUES('replacement-object','case-1','ceph_rbd','replacement','candidate','ready')",
+        [],
+    )
+    .unwrap();
+    let previous = replacement.lineage.parent_storage_object_id.clone();
+    replacement.lineage.parent_storage_object_id = "replacement-object".into();
+    repo.replace_aggregate(&replacement).unwrap();
+    let objects =
+        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&conn);
+    assert!(objects.find(&previous).unwrap().is_none());
+    assert!(objects.find("replacement-object").unwrap().is_some());
+    assert_eq!(
+        repo.find_by_data_source(DERIVED_SOURCE_ID).unwrap(),
+        Some(replacement)
+    );
 }
 
 #[test]
