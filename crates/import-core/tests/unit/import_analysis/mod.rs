@@ -35,32 +35,33 @@ fn setup_source_db(tmp: &TempDir) -> (PathBuf, DataSourceId) {
         )
         .unwrap();
     let evidence_path = tmp.path().join("evidence");
-    case_conn
-        .execute(
-            "INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at)
-             VALUES ('ds-1', 'case-1', 'logical', 'logical_directory', ?1, '2026-01-01T00:00:00Z')",
-            params![evidence_path.display().to_string()],
+    let data_source_id = DataSourceId("ds-1".to_string());
+    let source = DataSource {
+        id: data_source_id.clone(),
+        name: "logical".into(),
+        kind: DataSourceKind::LogicalDirectory,
+        source_path: evidence_path,
+        imported_at: Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
+        provenance: DataSourceProvenance::unknown(),
+    };
+    DataSourceRepo::new(&case_conn)
+        .insert_with_storage(
+            &CaseId("case-1".into()),
+            &source,
+            &persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
+                &data_source_id.0,
+                Some("windows"),
+                None,
+            ),
         )
         .unwrap();
     drop(case_conn);
-
-    let data_source_id = DataSourceId("ds-1".to_string());
     let source_db_path = tmp.path().join("sources").join("ds-1").join("source.db");
     let source_conn =
         persistence_source::control::opening::open_source_database(&source_db_path, "ds-1")
             .unwrap();
     DataSourceRepo::new(&source_conn)
-        .upsert_source_local_metadata(
-            &CaseId("case-1".to_string()),
-            &DataSource {
-                id: data_source_id.clone(),
-                name: "logical".to_string(),
-                kind: DataSourceKind::LogicalDirectory,
-                source_path: evidence_path,
-                imported_at: Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
-                provenance: DataSourceProvenance::unknown(),
-            },
-        )
+        .upsert_source_local_metadata(&CaseId("case-1".to_string()), &source)
         .unwrap();
     (source_db_path, data_source_id)
 }
@@ -182,6 +183,17 @@ fn insert_file_with_options(
             hash_sha256: None,
         }])
         .unwrap();
+    if DataSourceRepo::new(conn).source_kind(ds).unwrap() == DataSourceKind::Raw {
+        let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(conn)
+            .find_by_data_source(&ds.0)
+            .unwrap();
+        let partition = partitions
+            .first()
+            .expect("RAW fixture filesystem partition");
+        persistence_source::repositories::file_repo::FileRepo::new(conn)
+            .set_partition_index_by_id(&FileEntryId(id.into()), partition.partition_index as usize)
+            .unwrap();
+    }
 }
 
 fn insert_staged_index_doc(conn: &Connection, file_id: &str, text: &str) {
@@ -330,12 +342,14 @@ fn analysis_options(
     mode: ImportAnalysisMode,
 ) -> ImportAnalysisOptions {
     seal_source_fixture(&db_path, &ds_id);
+    let connection = persistence_sqlite::open_existing_source(&db_path).unwrap();
+    let case_id = DataSourceRepo::new(&connection).case_id(&ds_id).unwrap();
     ImportAnalysisOptions {
         bound_readers: None,
         publication_lease: None,
         case_root: tmp.path().to_path_buf(),
         db_path,
-        case_id: "case-1".to_string(),
+        case_id: case_id.0,
         data_source_id: ds_id,
         platform: domain::DataSourcePlatform::Windows,
         index_dir: tmp.path().join("indexes").join("tantivy"),
@@ -367,7 +381,6 @@ fn setup_raw_source_db(
             [case_id],
         )
         .unwrap();
-    drop(case_conn);
     std::fs::create_dir_all(tmp.path().join("artifacts").join("objects")).unwrap();
     let db_path = tmp
         .path()
@@ -376,19 +389,38 @@ fn setup_raw_source_db(
         .join("source.db");
     let conn = persistence_source::control::opening::open_source_database(&db_path, data_source_id)
         .unwrap();
-    DataSourceRepo::new(&conn)
-        .upsert_source_local_metadata(
-            &CaseId(case_id.to_string()),
-            &DataSource {
-                id: ds_id.clone(),
-                name: "raw exfat evidence".to_string(),
-                kind: DataSourceKind::Raw,
-                source_path: raw_path,
-                imported_at: chrono::Utc::now(),
-                provenance: DataSourceProvenance::unknown(),
-            },
+    let source = DataSource {
+        id: ds_id.clone(),
+        name: "raw exfat evidence".to_string(),
+        kind: DataSourceKind::Raw,
+        source_path: raw_path,
+        imported_at: chrono::Utc::now(),
+        provenance: DataSourceProvenance::unknown(),
+    };
+    DataSourceRepo::new(&case_conn)
+        .insert_with_storage(
+            &CaseId(case_id.into()),
+            &source,
+            &persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
+                &ds_id.0,
+                Some("windows"),
+                None,
+            ),
         )
         .unwrap();
+    DataSourceRepo::new(&conn)
+        .upsert_source_local_metadata(&CaseId(case_id.to_string()), &source)
+        .unwrap();
+    let mut reader = evidence_core::RawImageReader::open(&source.source_path).unwrap();
+    let probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap();
+    let catalog = source_kernel::source_db::open_fjall_source_for_build(&conn, &ds_id).unwrap();
+    evidence_access::partition_storage_service::replace_from_probe(
+        &catalog,
+        &ds_id,
+        &probe.partitions,
+        probe.gpt_disk_guid.as_deref(),
+    )
+    .unwrap();
     (db_path, ds_id)
 }
 
@@ -399,12 +431,14 @@ fn post_import_options(
     mode: ImportAnalysisMode,
 ) -> PostImportPipelineOptions {
     seal_source_fixture(&db_path, &ds_id);
+    let connection = persistence_sqlite::open_existing_source(&db_path).unwrap();
+    let case_id = DataSourceRepo::new(&connection).case_id(&ds_id).unwrap();
     PostImportPipelineOptions {
         bound_readers: None,
         publication_lease: None,
         case_root: tmp.path().to_path_buf(),
         db_path,
-        case_id: "case-1".to_string(),
+        case_id: case_id.0,
         data_source_id: ds_id,
         platform: domain::DataSourcePlatform::Windows,
         index_dir: tmp.path().join("indexes").join("tantivy"),
@@ -692,7 +726,7 @@ fn post_import_runtime_skips_non_rbd_sources() {
 }
 
 #[test]
-fn post_import_rbd_runtime_fails_closed_without_lineage() {
+fn post_import_rbd_runtime_rejects_an_unregistered_revision() {
     let tmp = TempDir::new().unwrap();
     let (db_path, data_source_id) = setup_source_db(&tmp);
     let conn = persistence_sqlite::open_existing_source(&db_path).unwrap();
@@ -713,7 +747,7 @@ fn post_import_rbd_runtime_fails_closed_without_lineage() {
         Err(error) => error,
     };
 
-    assert!(error.contains("derived RBD lineage was not found"));
+    assert!(error.contains("Query returned no rows"), "{error}");
 }
 
 #[test]
@@ -1215,6 +1249,41 @@ fn cancelled_analysis_keeps_cancel_error_and_unmerged_worker_status() {
             .unwrap()
             .as_deref(),
         Some("false")
+    );
+}
+
+#[test]
+fn worker_startup_failure_preserves_the_source_registration_error() {
+    let tmp = TempDir::new().unwrap();
+    let (db_path, source_id) = setup_source_db(&tmp);
+    let source = persistence_sqlite::open_existing_source(&db_path).unwrap();
+    insert_file(&source, "text", &source_id, "evidence.txt");
+    let options = analysis_options(
+        &tmp,
+        db_path,
+        source_id.clone(),
+        ImportAnalysisMode::BudgetedContent,
+    );
+    let case = persistence_sqlite::open_existing(&tmp.path().join("app.db")).unwrap();
+    case.execute(
+        "UPDATE data_sources SET schema_version=NULL WHERE id=?1",
+        [&source_id.0],
+    )
+    .unwrap();
+    let error = run_import_analysis_staging(options, None).unwrap_err();
+    assert!(matches!(error, ImportAnalysisError::Evidence(_)), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("missing source DB schema version"),
+        "{error}"
+    );
+    let worker = staging::open_analysis_staging(tmp.path(), &source_id.0, 0).unwrap();
+    assert_ne!(
+        staging::get_worker_meta(&worker, "merged")
+            .unwrap()
+            .as_deref(),
+        Some("true")
     );
 }
 

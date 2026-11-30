@@ -141,18 +141,18 @@ fn collect_worker_results(
 ) -> Result<(), ImportAnalysisError> {
     let worker_count = stats.worker_ids.len();
     let mut completed = 0usize;
-    let mut evidence_error = None;
+    let mut worker_error = None;
     while completed < worker_count {
         match group.result_rx.recv_timeout(Duration::from_millis(250)) {
             Ok((_worker_id, worker_result)) => {
                 completed += 1;
                 match worker_result {
-                    Err(error) if context.options.bound_readers.is_some() => {
-                        if evidence_error.is_none() {
-                            evidence_error = Some(error);
+                    Err(error) => {
+                        if worker_error.is_none() {
+                            worker_error = Some(error);
                         }
                     }
-                    result => record_worker_result(stats, result),
+                    Ok(worker_stats) => add_worker_stats(stats, worker_stats),
                 }
                 emit_worker_completion(context, &group.shared, completed, worker_count);
             }
@@ -162,21 +162,7 @@ fn collect_worker_results(
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
         }
     }
-    evidence_error.map_or(Ok(()), Err)
-}
-
-fn record_worker_result(
-    stats: &mut ImportAnalysisStats,
-    worker_result: Result<WorkerStats, ImportAnalysisError>,
-) {
-    match worker_result {
-        Ok(worker_stats) => add_worker_stats(stats, worker_stats),
-        Err(error) => {
-            stats.warning_count = stats.warning_count.saturating_add(1);
-            stats.failed_count = stats.failed_count.saturating_add(1);
-            tracing::warn!("Analysis worker failed: {}", error);
-        }
-    }
+    worker_error.map_or(Ok(()), Err)
 }
 
 fn emit_worker_completion(
@@ -279,19 +265,22 @@ fn finish_worker_group(
     group: AnalysisWorkerGroup,
     stats: &mut ImportAnalysisStats,
 ) -> Result<(), ImportAnalysisError> {
-    let producer_result = group
+    let mut result = group
         .producer
         .join()
-        .map_err(|_| ImportAnalysisError::Other("Analysis task producer panicked".to_string()))?;
-    if let Err(error) = producer_result {
+        .map_err(|_| ImportAnalysisError::Other("Analysis task producer panicked".to_string()))
+        .and_then(|result| result);
+    for handle in group.workers {
+        let joined = handle
+            .join()
+            .map_err(|_| ImportAnalysisError::Other("Analysis worker panicked".to_string()));
+        if result.is_ok() {
+            result = joined;
+        }
+    }
+    if result.is_err() {
         stats.warning_count = stats.warning_count.saturating_add(1);
         stats.failed_count = stats.failed_count.saturating_add(1);
-        return Err(error);
     }
-    for handle in group.workers {
-        handle
-            .join()
-            .map_err(|_| ImportAnalysisError::Other("Analysis worker panicked".to_string()))?;
-    }
-    Ok(())
+    result
 }
