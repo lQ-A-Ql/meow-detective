@@ -26,6 +26,7 @@ pub fn delete_data_source_in(
     let ds_id = DataSourceId(data_source_id.to_string());
     let ds_repo = DataSourceRepo::new(conn);
     let canonical_root = fs::canonicalize(case_root)?;
+    evidence_access::lvm::clear_mapping_cache();
     let pending_tombstone = tombstone_path(case_root, data_source_id);
     let Some(storage) = load_deletion_storage(
         &ds_repo,

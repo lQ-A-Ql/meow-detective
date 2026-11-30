@@ -87,6 +87,17 @@ pub fn mapping_discovery_count() -> u64 {
     DISCOVERIES.load(Ordering::Acquire)
 }
 
+pub fn clear_mapping_cache() {
+    let keys = CACHE
+        .iter()
+        .map(|(key, _)| key.as_ref().clone())
+        .collect::<Vec<_>>();
+    for key in keys {
+        let _ = CACHE.remove(&key);
+    }
+    CACHE.run_pending_tasks();
+}
+
 pub(crate) type VerifiedInputOpener<'a> = dyn Fn(
         &SourceContent,
         Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,

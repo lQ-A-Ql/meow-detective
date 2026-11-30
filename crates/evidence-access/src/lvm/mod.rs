@@ -3,7 +3,7 @@ mod discovery;
 mod filesystem;
 mod identity;
 pub(crate) mod mapping_cache;
-pub use mapping_cache::mapping_discovery_count;
+pub use mapping_cache::{clear_mapping_cache, mapping_discovery_count};
 pub(crate) mod persisted_inputs;
 mod plan;
 mod read_plan;

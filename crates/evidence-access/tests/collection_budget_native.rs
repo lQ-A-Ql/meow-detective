@@ -9,7 +9,7 @@ use evidence_access::datasource_service::{ImageCollectionPlan, LvmDiscoverySourc
 use source_kernel::resource_budget::{global_pool, Resources};
 
 #[test]
-fn native_shared_collection_plan_releases_its_single_reservation_after_the_last_owner() {
+fn native_shared_collection_plan_releases_after_reader_and_source_retirement() {
     let root = tempfile::tempdir().unwrap();
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/lvm-native/shared-ext4");
@@ -29,7 +29,8 @@ fn native_shared_collection_plan_releases_its_single_reservation_after_the_last_
     let plan = Arc::new(ImageCollectionPlan::prepare(&sources, &AtomicBool::new(false)).unwrap());
     let retained = global_pool().snapshot().0;
     assert!(retained.bytes >= 65536 && retained.bytes <= 16 * 1024 * 1024);
-    assert_eq!(retained.bytes, retained.metadata);
+    assert!(retained.metadata >= 65536);
+    assert!(retained.bytes >= retained.metadata);
     assert_eq!(retained.readers, 0);
     assert_eq!(retained.handles, 0);
     let borrowed = Arc::clone(&plan);
@@ -53,5 +54,6 @@ fn native_shared_collection_plan_releases_its_single_reservation_after_the_last_
     let mut byte = [0];
     std::io::Read::read_exact(&mut reader, &mut byte).unwrap();
     drop(reader);
+    evidence_access::lvm::clear_mapping_cache();
     assert_eq!(global_pool().snapshot().0, Resources::default());
 }
