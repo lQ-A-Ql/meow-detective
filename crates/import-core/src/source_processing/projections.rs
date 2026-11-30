@@ -89,6 +89,19 @@ fn run_timeline_projection(
         timeline_identity,
     )
     .map_err(|error| error.to_string())?;
+    tracing::info!(
+        data_source_id = %data_source_id.0,
+        projection_ms = projection.elapsed_ms,
+        events_and_workspace_ms = projection.events_elapsed_ms,
+        graph_ms = projection.graph_elapsed_ms,
+        graph_read_ms = projection.timings.graph_page.as_millis(),
+        graph_nodes_ms = projection.timings.graph_nodes.as_millis(),
+        graph_edges_ms = projection.timings.graph_edges.as_millis(),
+        graph_commit_ms = projection.timings.graph_commit.as_millis(),
+        inserted_events = projection.inserted_count,
+        already_projected = projection.already_projected,
+        "Timeline projection work completed"
+    );
     if !projection.graph_complete {
         return Err("Timeline graph projection remains incomplete".to_string());
     }
@@ -170,41 +183,28 @@ pub(super) fn timeline_event_counts(
     let repository =
         persistence_source::fjall::TimelineRecordStore::from_source_store((*store).clone());
     let snapshot = repository.read_snapshot();
-    let mut cursor = None;
-    let mut file = 0;
-    let mut system = 0;
-    loop {
-        let page = repository
-            .list_by_source(
-                &snapshot,
-                &source_id,
-                cursor.as_deref(),
-                persistence_source::fjall::ScanDirection::Forward,
-                512,
-            )
-            .map_err(|error| error.to_string())?;
-        for event in page.records {
-            if matches!(
-                event.event_type.as_str(),
-                "FILE_CREATED" | "FILE_MODIFIED" | "FILE_ACCESSED" | "FILE_DELETED"
-            ) {
-                file += 1;
-            }
-            if matches!(
-                event.event_type.as_str(),
-                "REGISTRY_HIVE_LAST_WRITE"
-                    | "REGISTRY_SAM_LAST_LOGIN"
-                    | "REGISTRY_SAM_PASSWORD_LAST_SET"
-                    | "REGISTRY_SYSTEM_SHUTDOWN"
-                    | "FILE_EXECUTED"
-            ) {
-                system += 1;
-            }
-        }
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            break;
-        }
-    }
+    let count = |kinds: &[&str]| -> Result<u64, String> {
+        kinds.iter().try_fold(0u64, |total, kind| {
+            let value = repository
+                .count_by_type(&snapshot, &source_id, kind, None, None)
+                .map_err(|error| error.to_string())?;
+            total
+                .checked_add(value)
+                .ok_or_else(|| "Timeline phase count overflow".to_string())
+        })
+    };
+    let file = count(&[
+        "FILE_CREATED",
+        "FILE_MODIFIED",
+        "FILE_ACCESSED",
+        "FILE_DELETED",
+    ])?;
+    let system = count(&[
+        "REGISTRY_HIVE_LAST_WRITE",
+        "REGISTRY_SAM_LAST_LOGIN",
+        "REGISTRY_SAM_PASSWORD_LAST_SET",
+        "REGISTRY_SYSTEM_SHUTDOWN",
+        "FILE_EXECUTED",
+    ])?;
     Ok((file, system))
 }

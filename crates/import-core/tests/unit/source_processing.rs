@@ -376,6 +376,7 @@ fn timeline_counts_include_file_activity_and_analysis_events() {
         ("file-2", "FILE_ACCESSED", "timeline.file_accessed"),
         ("registry-1", "REGISTRY_HIVE_LAST_WRITE", "registry.hive.v1"),
         ("execution-1", "FILE_EXECUTED", "registry.ntuser.v1"),
+        ("login-1", "USER_LOGIN", "linux.wtmp"),
     ]
     .into_iter()
     .map(|(id, event_type, parser_id)| TimelineEvent {
@@ -396,10 +397,25 @@ fn timeline_counts_include_file_activity_and_analysis_events() {
         .insert_batch_with_case(&events, "case-1")
         .unwrap();
 
+    persistence_source::fjall::instrumentation::enable();
+    persistence_source::fjall::instrumentation::reset();
     assert_eq!(
         super::projections::timeline_event_counts(&fixture.connection)
             .expect("count timeline events"),
         (2, 2)
+    );
+    let counters = persistence_source::fjall::instrumentation::snapshot();
+    assert_eq!(counters.scan_entries, 0);
+    assert_eq!(counters.scan_calls, 0);
+    assert_eq!(counters.written_actions, 0);
+}
+
+#[test]
+fn timeline_counts_return_zero_for_an_empty_source() {
+    let fixture = NativeSourceFixture::new(SOURCE_ID, "case-1");
+    assert_eq!(
+        super::projections::timeline_event_counts(&fixture.connection).unwrap(),
+        (0, 0)
     );
 }
 
