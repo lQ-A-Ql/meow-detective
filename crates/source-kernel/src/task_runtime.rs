@@ -379,6 +379,20 @@ impl TaskManager {
         })
     }
 
+    pub fn active_task_ids_for_data_source(
+        &self,
+        case_id: &str,
+        data_source_id: &str,
+    ) -> Vec<String> {
+        let mut task_ids = self.task_ids_matching(|entry| {
+            entry.scope.as_ref().is_some_and(|scope| {
+                scope.case_id == case_id && scope.data_source_id.as_deref() == Some(data_source_id)
+            })
+        });
+        task_ids.sort();
+        task_ids
+    }
+
     pub fn is_running(&self, task_id: &str) -> bool {
         let state = self
             .registry

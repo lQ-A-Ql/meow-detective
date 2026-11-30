@@ -177,6 +177,29 @@ fn source_retirement_isolated_to_one_data_source() {
 }
 
 #[test]
+fn active_source_tasks_expose_their_identities_before_retirement() {
+    let manager = TaskManager::new();
+    spawn_waiting_scoped(
+        &manager,
+        "timeline-task",
+        TaskScope::data_source("case-a", "source-a", "timeline-group"),
+        true,
+    );
+    spawn_waiting_scoped(
+        &manager,
+        "other-source-task",
+        TaskScope::data_source("case-a", "source-b", "artifact-group"),
+        true,
+    );
+
+    assert_eq!(
+        manager.active_task_ids_for_data_source("case-a", "source-a"),
+        vec!["timeline-task".to_string()]
+    );
+    manager.retire_case_and_drain("case-a", Duration::from_secs(1));
+}
+
+#[test]
 fn heavy_tasks_for_the_same_source_preserve_mutation_ownership() {
     let manager = TaskManager::new();
     let active = Arc::new(AtomicUsize::new(0));

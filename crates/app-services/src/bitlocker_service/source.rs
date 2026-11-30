@@ -1,5 +1,6 @@
 use std::io::SeekFrom;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind};
@@ -13,6 +14,7 @@ pub(crate) struct BitLockerSource {
     pub source: DataSource,
     pub partition: crate::partition_query_service::PartitionRecord,
     pub source_conn: Connection,
+    factory: evidence_core::SharedReaderFactory,
 }
 
 pub(crate) fn open_source_read_only(
@@ -83,21 +85,22 @@ fn open_source(
     if !crate::partition_capabilities::is_bitlocker_partition(&partition) {
         return Err(BitLockerServiceError::NotBitLocker { partition_index });
     }
+    let factory = open_source_factory(case_conn, case_root, case_id, &source)?;
     Ok(BitLockerSource {
         source,
         partition,
         source_conn,
+        factory,
     })
 }
 
 pub(crate) fn open_partition_window(
     source: &BitLockerSource,
 ) -> Result<PartitionWindowReader, BitLockerServiceError> {
-    let reader = crate::datasource_service::open_evidence_reader(
-        &source.source.source_path,
-        &source.source.kind,
-    )
-    .map_err(BitLockerServiceError::EvidenceOpen)?;
+    let reader = source
+        .factory
+        .open_reader()
+        .map_err(BitLockerServiceError::EvidenceOpen)?;
     let length = (source.partition.length > 0).then_some(source.partition.length);
     PartitionWindowReader::new(reader, source.partition.offset, length)
         .map_err(BitLockerServiceError::InvalidWindow)
@@ -108,11 +111,10 @@ pub(crate) fn open_registered_plaintext(
     case_id: &CaseId,
     registry: &std::sync::Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
 ) -> Result<Box<dyn EvidenceReader>, BitLockerServiceError> {
-    let reader = crate::datasource_service::open_evidence_reader(
-        &source.source.source_path,
-        &source.source.kind,
-    )
-    .map_err(BitLockerServiceError::EvidenceOpen)?;
+    let reader = source
+        .factory
+        .open_reader()
+        .map_err(BitLockerServiceError::EvidenceOpen)?;
     let length = (source.partition.length > 0).then_some(source.partition.length);
     crate::bitlocker_runtime::open_registered_bitlocker_volume(
         reader,
@@ -158,10 +160,38 @@ pub(crate) fn probe_plaintext_filesystem(
     }))
 }
 
-fn validate_source_kind(kind: &DataSourceKind) -> Result<(), BitLockerServiceError> {
+fn open_source_factory(
+    case_conn: &Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    source: &DataSource,
+) -> Result<evidence_core::SharedReaderFactory, BitLockerServiceError> {
+    match &source.kind {
+        DataSourceKind::NestedRange => {
+            let factory =
+                evidence_access::source_runtime::nested_range::NestedRangeFactory::for_source(
+                    case_conn, case_root, case_id, &source.id,
+                )
+                .map_err(BitLockerServiceError::EvidenceOpen)?;
+            Ok(Arc::new(factory))
+        }
+        DataSourceKind::E01 | DataSourceKind::Raw | DataSourceKind::LocalDisk => {
+            crate::source_runtime::open_factory(&source.source_path, &source.kind)
+                .map_err(BitLockerServiceError::EvidenceOpen)
+        }
+        _ => Err(BitLockerServiceError::UnsupportedSourceKind {
+            kind: source.kind.to_string(),
+        }),
+    }
+}
+
+pub(super) fn validate_source_kind(kind: &DataSourceKind) -> Result<(), BitLockerServiceError> {
     if matches!(
         kind,
-        DataSourceKind::E01 | DataSourceKind::Raw | DataSourceKind::LocalDisk
+        DataSourceKind::E01
+            | DataSourceKind::Raw
+            | DataSourceKind::LocalDisk
+            | DataSourceKind::NestedRange
     ) {
         return Ok(());
     }

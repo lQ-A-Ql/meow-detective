@@ -6,6 +6,8 @@ use transport::CommandError;
 use super::transition::{active_case_identity, clear_active_case_if_matches};
 use crate::{events::event_bridge, state::AppState};
 
+const ACTIVE_CASE_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub(super) fn drain_active_case_jobs(
     state: &AppState,
     case_id: &str,
@@ -65,7 +67,7 @@ fn log_degraded_close(drain: &app_services::case_service::DrainResult, timeout: 
 pub async fn close_case(state: State<'_, AppState>, app: AppHandle) -> Result<(), CommandError> {
     let app_state = state.inner().clone();
     let _lifecycle = app_state.case_transition().await?;
-    let timeout = Duration::from_secs(5);
+    let timeout = ACTIVE_CASE_DRAIN_TIMEOUT;
     let Some(identity) = active_case_identity(&app_state)? else {
         return Ok(());
     };

@@ -1,13 +1,44 @@
 #[path = "support/evidence_case.rs"]
 mod fixture;
 use app_services::{
+    bitlocker_runtime::BitLockerUnlockRegistry,
+    bitlocker_service::{
+        inspect_bitlocker_volume, BitLockerKeyStore, BitLockerKeyStoreError,
+        BitLockerRuntimeContext, BitLockerServiceError,
+    },
+    file_service::PreviewRuntimeRegistry,
     import_pipeline::{execute_import_job, ImportJobOptions},
     import_precheck::ImportSourceConfig,
     nested_evidence_service,
 };
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
-use std::sync::atomic::AtomicBool;
+use std::sync::{atomic::AtomicBool, Arc};
+use volume_bitlocker::{MetadataFingerprint, PersistedKeyBlob};
+
+#[derive(Default)]
+struct EmptyKeyStore;
+
+impl BitLockerKeyStore for EmptyKeyStore {
+    fn load(
+        &self,
+        _fingerprint: &MetadataFingerprint,
+    ) -> Result<Option<PersistedKeyBlob>, BitLockerKeyStoreError> {
+        Ok(None)
+    }
+
+    fn store(
+        &self,
+        _fingerprint: &MetadataFingerprint,
+        _blob: PersistedKeyBlob,
+    ) -> Result<(), BitLockerKeyStoreError> {
+        Ok(())
+    }
+
+    fn delete(&self, _fingerprint: &MetadataFingerprint) -> Result<bool, BitLockerKeyStoreError> {
+        Ok(false)
+    }
+}
 
 fn vhd_bytes() -> Vec<u8> {
     let mut bytes = testing::builders::ext4::minimal_ext4_image();
@@ -119,6 +150,29 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 &source.id,
             )
             .unwrap();
+            let partition_index =
+                app_services::partition_query_service::PartitionQueryRepo::new(&ready.connection)
+                    .find_by_data_source(&source.id.0)?
+                    .first()
+                    .expect("nested source partition")
+                    .partition_index as u32;
+            let preview_runtime = Arc::new(PreviewRuntimeRegistry::default());
+            let bitlocker_runtime = Arc::new(BitLockerUnlockRegistry::default());
+            let key_store = EmptyKeyStore;
+            let inspection = inspect_bitlocker_volume(
+                conn,
+                &case.active.case_root,
+                &case.active.meta.id,
+                &source.id,
+                partition_index,
+                BitLockerRuntimeContext::new(&preview_runtime, &bitlocker_runtime, &key_store),
+            );
+            assert!(matches!(
+                inspection,
+                Err(BitLockerServiceError::NotBitLocker {
+                    partition_index: inspected
+                }) if inspected == partition_index
+            ));
             let files = FileRepo::new(&ready.connection).find_by_path_prefix(&source.id, "")?;
             let file = files
                 .iter()

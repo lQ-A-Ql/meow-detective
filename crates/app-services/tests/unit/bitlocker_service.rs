@@ -1,3 +1,4 @@
+use domain::DataSourceKind;
 use transport::ServiceErrorCategory;
 use volume_bitlocker::{
     restore_volume_from_persisted_key, EncryptionMethod, FveMetadata, MetadataEntry,
@@ -5,6 +6,12 @@ use volume_bitlocker::{
 };
 
 use super::*;
+
+#[test]
+fn nested_range_is_eligible_for_bitlocker_source_routing() {
+    source::validate_source_kind(&DataSourceKind::NestedRange)
+        .expect("nested evidence can expose a BitLocker partition");
+}
 
 #[test]
 fn unavailable_gpu_has_an_explicit_cpu_retry_contract() {
