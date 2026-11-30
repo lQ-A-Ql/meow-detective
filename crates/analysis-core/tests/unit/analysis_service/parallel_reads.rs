@@ -25,7 +25,7 @@ impl Fixture {
         std::fs::create_dir_all(evidence.join("var/log")).unwrap();
         let conn = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
         persistence_sqlite::runner::run_all(&conn).unwrap();
-        let case = CaseId("parallel-case".into());
+        let case = CaseId(uuid::Uuid::new_v4().to_string());
         let now = chrono::Utc::now();
         CaseRepo::new(&conn)
             .create(&domain::CaseMeta {
@@ -38,7 +38,7 @@ impl Fixture {
                 updated_at: now,
             })
             .unwrap();
-        let source = DataSourceId("parallel-source".into());
+        let source = DataSourceId(uuid::Uuid::new_v4().to_string());
         let record = DataSource {
             id: source.clone(),
             name: "Linux".into(),

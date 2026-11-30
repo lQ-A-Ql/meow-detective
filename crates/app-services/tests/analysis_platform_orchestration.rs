@@ -492,7 +492,7 @@ fn deterministic_linux_unsupported_candidate_is_replayed_without_opening_evidenc
 }
 
 #[test]
-fn evidence_read_failure_remains_retryable_and_is_not_checkpointed() {
+fn evidence_read_failure_remains_retryable_and_records_a_diagnostic() {
     let conn = source_connection();
     insert_source_file(&conn, "web-unreadable", "var/www/html/index.php");
     let reader_calls = Cell::new(0usize);
@@ -521,7 +521,22 @@ fn evidence_read_failure_remains_retryable_and_is_not_checkpointed() {
             |row| row.get(0),
         )
         .expect("count scan checkpoints");
-    assert_eq!(checkpoint_count, 0);
+    assert_eq!(checkpoint_count, 1);
+    let diagnostics: String = conn
+        .query_row(
+            "SELECT value FROM source_meta
+             WHERE key LIKE 'analysis_candidate_scan:diagnostic:%'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read retryable diagnostic");
+    let diagnostics: serde_json::Value = serde_json::from_str(&diagnostics).unwrap();
+    assert_eq!(diagnostics["sourceObjectId"], "web-unreadable");
+    assert_eq!(diagnostics["diagnosticCounts"][2], 1);
+    assert!(diagnostics["warnings"][0]
+        .as_str()
+        .unwrap()
+        .contains("temporary read failure"));
 }
 
 #[test]
@@ -543,7 +558,7 @@ fn registry_preload_warnings_are_attributed_once_to_registry_section() {
     )
     .expect("return failed Registry extraction status");
 
-    let preload_warning = "Windows/System32/config/SYSTEM read failed: preload failure";
+    let preload_warning = "Windows/System32/config/SYSTEM read failed: I/O error: preload failure";
     assert_eq!(observed_limit.get(), MAX_REGISTRY_ANALYSIS_BYTES);
     assert_eq!(run.status, AnalysisParseStatusDto::Failed);
     assert_eq!(run.sections.len(), 1);

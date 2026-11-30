@@ -34,6 +34,18 @@ fn source_generation_changing_during_a_read_discards_the_result() {
         DataSourceRepo::new(conn)
             .insert_with_storage(&case.id, &source, &storage)
             .unwrap();
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+            .bind(
+                &case.id.0,
+                &source.id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId::new("registry-browser-fixture").unwrap(),
+                    bytes.len() as u64,
+                    Some(infrastructure::hashing::sha256_bytes(&bytes)),
+                ),
+                true,
+            )
+            .unwrap();
         let source_conn = source_kernel::source_db::open_source_db(&case_root, &source.id).unwrap();
         DataSourceRepo::new(&source_conn)
             .upsert_source_local_metadata(&case.id, &source)

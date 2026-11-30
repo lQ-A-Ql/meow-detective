@@ -49,6 +49,7 @@ impl NativeAnalysisFixture {
     }
 
     pub(crate) fn insert_file(&self, entry: FileEntry) {
+        self.prepare_catalog_update();
         persistence_source::repositories::file_repo::FileRepo::new(&self.connection)
             .insert_batch(&[entry])
             .expect("insert native analysis catalog entry");
@@ -56,6 +57,7 @@ impl NativeAnalysisFixture {
     }
 
     pub(crate) fn insert_partitioned_file(&self, entry: FileEntry, partition_index: usize) {
+        self.prepare_catalog_update();
         persistence_source::detail::upsert_files_with_partition(
             &self.connection,
             &[entry],
@@ -90,6 +92,7 @@ impl NativeAnalysisFixture {
         id: &str,
         update: impl FnOnce(&mut persistence_source::fjall::FileEntryRecord),
     ) {
+        self.prepare_catalog_update();
         let store = persistence_source::detail::open_store_for_write(&self.connection)
             .expect("open native analysis store")
             .expect("configured native analysis store");
@@ -105,6 +108,50 @@ impl NativeAnalysisFixture {
             .upsert(&record, persistence_source::fjall::PersistMode::SyncAll)
             .expect("update native analysis record");
         self.refresh_generation();
+    }
+
+    fn prepare_catalog_update(&self) {
+        use persistence_source::fjall::{
+            DatabaseConfig, PersistMode, ScanBounds, SourceStore, WriteAction,
+        };
+
+        let current = persistence_source::detail::require_source_store(&self.connection)
+            .expect("open current native analysis generation");
+        let generation = format!("source.fjall.build.{}", uuid::Uuid::new_v4());
+        let path = current
+            .database()
+            .path()
+            .parent()
+            .unwrap()
+            .join(&generation);
+        let next = SourceStore::open(path, DatabaseConfig::default())
+            .expect("open replacement native analysis generation");
+        let snapshot = current.database().read_snapshot();
+        for keyspace in current.database().keyspace_names() {
+            let mut cursor = None;
+            loop {
+                let page = snapshot
+                    .range_keyset(keyspace, ScanBounds::unbounded(), cursor.as_deref(), 4096)
+                    .expect("read native analysis generation records");
+                if page.is_empty() {
+                    break;
+                }
+                cursor = page.last().map(|entry| entry.key.clone());
+                let actions = page
+                    .into_iter()
+                    .map(|entry| WriteAction::Put {
+                        keyspace,
+                        key: entry.key,
+                        value: entry.value,
+                    })
+                    .collect::<Vec<_>>();
+                next.database()
+                    .write_batch(&actions, PersistMode::SyncAll)
+                    .expect("copy native analysis generation records");
+            }
+        }
+        persistence_source::detail::bind_generation(&self.connection, &generation)
+            .expect("bind replacement native analysis generation");
     }
 
     fn refresh_generation(&self) {

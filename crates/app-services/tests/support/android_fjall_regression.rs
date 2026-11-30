@@ -89,6 +89,27 @@ impl Fixture {
         let reader = evidence_core::LogicalFsReader::open(&evidence, "Android").unwrap();
         app_services::file_service::enumerate_filesystem(&source_connection, &source.id, &reader)
             .unwrap();
+        let total_bytes =
+            persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
+                .find_by_data_source(&source.id)
+                .unwrap()
+                .iter()
+                .filter_map(|entry| entry.size)
+                .sum();
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &connection,
+        )
+        .bind(
+            &case.0,
+            &source.id.0,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId::new("android-fixture").unwrap(),
+                total_bytes,
+                None,
+            ),
+            true,
+        )
+        .unwrap();
         let store = persistence_source::detail::require_source_store(&source_connection).unwrap();
         let key = persistence_source::fjall::encode_key(
             "projection",

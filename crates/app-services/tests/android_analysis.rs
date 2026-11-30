@@ -25,7 +25,7 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
     write_android_artifacts(evidence_root.path());
 
     let case_id = CaseId("case-android-analysis".to_string());
-    let case_connection = case_connection(&case_id);
+    let case_connection = case_connection(&case_id, case_root.path());
 
     let source = register_ready_source(
         &case_connection,
@@ -43,7 +43,7 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
         &runtime,
     )
     .expect("run Android analysis");
-    assert_eq!(run.device_fact_count, 7);
+    assert_eq!(run.device_fact_count, 7, "{:?}", run.warnings);
     assert_eq!(run.package_count, 2);
 
     let device =
@@ -116,8 +116,9 @@ fn temporary_directory() -> tempfile::TempDir {
     tempfile::tempdir_in(path).expect("create isolated Android fixture")
 }
 
-fn case_connection(case_id: &CaseId) -> rusqlite::Connection {
-    let connection = persistence_sqlite::open_in_memory().expect("open case database");
+fn case_connection(case_id: &CaseId, root: &std::path::Path) -> rusqlite::Connection {
+    let connection =
+        persistence_sqlite::open_or_create(&root.join("app.db")).expect("open case database");
     persistence_sqlite::runner::run_all(&connection).expect("run case migrations");
     CaseRepo::new(&connection)
         .create(&CaseMeta {
@@ -139,7 +140,7 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
     let evidence_root = temporary_directory();
     write_android_artifacts(evidence_root.path());
     let case_id = CaseId("case-android-missing-manifest".into());
-    let connection = case_connection(&case_id);
+    let connection = case_connection(&case_id, case_root.path());
     let source = register_ready_source(
         &connection,
         &case_id,
@@ -259,6 +260,26 @@ fn register_ready_source(
             ),
         ])
         .expect("catalog fixture files");
+    let total_bytes = FileRepo::new(&source_connection)
+        .find_by_data_source(&source.id)
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry.size)
+        .sum();
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+        case_connection,
+    )
+    .bind(
+        &case_id.0,
+        &source.id.0,
+        &domain::structure::SourceRevisionContent::observed(
+            domain::structure::AcquisitionId::new("android-fixture").unwrap(),
+            total_bytes,
+            None,
+        ),
+        true,
+    )
+    .expect("bind Android source revision");
     let store = persistence_source::detail::open_store_for_write(&source_connection)
         .expect("open Android builder")
         .expect("Android source has a builder");
