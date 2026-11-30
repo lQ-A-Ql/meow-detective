@@ -65,6 +65,16 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 174 |
 | `apps/desktop/src-tauri/src/commands/**/*.rs` | 172 |
 
+应用服务能力包的源码预算由 `scripts/baselines/crate-budget-policy.csv` 管理。2026-11-30 按职责检查后的统计如下；源码预算在当前行数基础上预留 10%，向上取整至 100 行。内部依赖数量预算、责任人和有效期由同一策略文件管理。
+
+| 模块包 | 职责 | 生产源码行数 | 源码预算 |
+|---|---|---:|---:|
+| `analysis-core` | 分析候选、提取、平台摘要与并行读取会话 | 31695 | 34900 |
+| `evidence-access` | 分层证据读取、原生目录遍历、结构访问与观测 | 32840 | 36200 |
+| `import-core` | 目录构建准入、来源发布、处理阶段与投影 | 18701 | 20600 |
+| `source-kernel` | 来源运行期、读取作用域、存储清单、缓存、资源预算与任务执行 | 11327 | 12500 |
+| `source-reconstruction` | 集群与派生来源重建、恢复、挂载、通用结构执行与事实查询 | 22159 | 24400 |
+
 治理事实源：
 
 - `testdata/governance/v2-known-limitations.json`
