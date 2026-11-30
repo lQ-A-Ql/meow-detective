@@ -153,7 +153,7 @@ pub(super) fn fixture() -> Fixture {
             operation_kind: "source_import".into(),
             state: StorageOperationState::Running,
             input_digest: Some(hex::encode(Sha256::digest(
-                &serde_json::to_vec(&native).unwrap(),
+                serde_json::to_vec(&native).unwrap(),
             ))),
             expected_batch_digest: None,
             created_at: now.clone(),
