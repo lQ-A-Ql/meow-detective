@@ -247,7 +247,14 @@ fn job_queries_read_exact_case_job_and_redact_host_detail() {
     .unwrap_err();
     assert!(matches!(task_error, McpHostServiceError::NotFound));
     let templates = execute_tool(context(), "forensics.list_report_templates", &json!({})).unwrap();
-    assert_eq!(templates.as_array().unwrap().len(), 2);
+    assert_eq!(
+        templates,
+        json!([{
+            "id": "report-summary",
+            "name": "结构化摘要",
+            "formats": ["html", "csv", "json", "markdown"]
+        }])
+    );
     let history = execute_tool(context(), "forensics.get_report_history", &json!({})).unwrap();
     assert!(history.as_array().unwrap().is_empty());
 }

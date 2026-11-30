@@ -225,8 +225,10 @@ pub(super) fn inspect_lvm_pv_reader(
             )
             .map_err(|error| {
                 format!(
-                    "LVM committed metadata invalid for PV '{}': {error}",
-                    label.pv_uuid
+                    "LVM committed metadata invalid for source='{}' offset={} pv_uuid='{}': {error}",
+                    lvm_source_fingerprint(&source_path.to_string_lossy()),
+                    candidate.offset,
+                    label.pv_uuid,
                 )
             })?,
         )

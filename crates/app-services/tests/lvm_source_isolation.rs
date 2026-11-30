@@ -60,19 +60,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
         LvmDiscoverySource::new(&supplementary, DataSourceKind::Raw),
     ];
     let plan = ImageCollectionPlan::prepare(&sources, &cancel).unwrap();
-    assert_eq!(
-        sources
-            .iter()
-            .enumerate()
-            .map(|(index, source)| {
-                plan.member_probe(index, &source.source_path, &source.source_kind)
-                    .unwrap()
-                    .candidates
-                    .len()
-            })
-            .sum::<usize>(),
-        1
-    );
+    assert_eq!(plan.logical_volume_candidates().len(), 1);
 
     let case =
         app_services::case_service::create_case(root.path(), "LVM source isolation", None).unwrap();

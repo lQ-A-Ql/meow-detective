@@ -38,11 +38,15 @@ pub fn parse_metadata_from_regions<R: Read + Seek + ?Sized>(
 ) -> Result<VolumeGroup> {
     let mut candidates = Vec::new();
     let mut first_fatal_error: Option<LvmError> = None;
+    let mut diagnostics = Vec::new();
 
-    for mda_region in mda_regions {
+    for (index, mda_region) in mda_regions.iter().enumerate() {
         match parse_metadata_region(reader, mda_region, pv_offset) {
             Ok(Some(vg)) => candidates.push(vg),
-            Ok(None) | Err(MetadataRegionError::Recoverable(_)) => continue,
+            Ok(None) => {}
+            Err(MetadataRegionError::Recoverable(error)) => {
+                diagnostics.push(format!("metadata area {index}: {error}"));
+            }
             Err(MetadataRegionError::Fatal(error)) => {
                 if first_fatal_error.is_none() {
                     first_fatal_error = Some(error);
@@ -59,7 +63,11 @@ pub fn parse_metadata_from_regions<R: Read + Seek + ?Sized>(
     }
     Err(LvmError::MetadataParseError {
         line: 0,
-        message: "no valid metadata copy found".to_string(),
+        message: if diagnostics.is_empty() {
+            "no valid metadata copy found".to_string()
+        } else {
+            format!("no valid metadata copy found; {}", diagnostics.join("; "))
+        },
     })
 }
 
