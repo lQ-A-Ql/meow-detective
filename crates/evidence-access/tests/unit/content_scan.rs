@@ -8,6 +8,9 @@ use std::{
     io::{Read, Write},
 };
 
+#[path = "../support/isolated_process.rs"]
+mod isolated_process;
+
 #[test]
 fn real_readers_run_at_least_four_lanes_and_accept_more_than_twelve() {
     let directory = tempfile::tempdir().unwrap();
@@ -133,6 +136,12 @@ fn native_compressed_e01_parallel_scan_preserves_order_and_corruption_rejection(
 
 #[test]
 fn running_parallel_scan_cancels_and_releases_all_reader_and_buffer_permits() {
+    if isolated_process::run_in_child(
+        "source_runtime::content::scan::tests::running_parallel_scan_cancels_and_releases_all_reader_and_buffer_permits",
+        &[],
+    ) {
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("cancel.raw");
     File::create(&path)

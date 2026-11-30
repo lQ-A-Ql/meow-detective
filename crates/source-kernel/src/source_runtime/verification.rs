@@ -326,15 +326,15 @@ fn read_digest(
     let mut count_total = 0;
     let mut bytes = vec![0; 1024 * 1024];
     loop {
+        let count = view.read(&mut bytes)?;
+        if count == 0 {
+            break;
+        }
         let _cpu = super::work_admission::global_admission().acquire(
             demand.priority,
             cancel,
             demand.deadline_unix_ms,
         )?;
-        let count = view.read(&mut bytes)?;
-        if count == 0 {
-            break;
-        }
         counter.fetch_add(count as u64, Ordering::AcqRel);
         count_total += count as u64;
         digest.update(&bytes[..count]);

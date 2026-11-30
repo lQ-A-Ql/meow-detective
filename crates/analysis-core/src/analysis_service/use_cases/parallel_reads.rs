@@ -156,7 +156,6 @@ impl ParallelArtifactReads {
                     readers: 1,
                     handles: 2,
                     workers: 1,
-                    cpu: u64::from(pool.limits().cpu > 0),
                     ..Default::default()
                 },
                 Some(&self.cancel),

@@ -259,6 +259,16 @@ fn read_frame(
     telemetry: &ScanTelemetry,
 ) -> Result<Frame, ContentError> {
     check_cancel(cancel)?;
+    let offset = index * CONTENT_CHUNK_BYTES as u64;
+    let read_started = std::time::Instant::now();
+    reader.seek(SeekFrom::Start(offset))?;
+    let mut bytes = vec![0; (size - offset).min(CONTENT_CHUNK_BYTES as u64) as usize];
+    reader.read_exact(&mut bytes)?;
+    ScanTelemetry::record(&telemetry.read_nanos, read_started);
+    telemetry
+        .logical_read_bytes
+        .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+    check_cancel(cancel)?;
     let admission_started = std::time::Instant::now();
     let _work = source_kernel::source_runtime::work_admission::global_admission()
         .acquire(domain::structure::ReadPriority::Deferred, cancel, None)
@@ -270,16 +280,6 @@ fn read_frame(
             }
         })?;
     ScanTelemetry::record(&telemetry.cpu_wait_nanos, admission_started);
-    let offset = index * CONTENT_CHUNK_BYTES as u64;
-    let read_started = std::time::Instant::now();
-    reader.seek(SeekFrom::Start(offset))?;
-    let mut bytes = vec![0; (size - offset).min(CONTENT_CHUNK_BYTES as u64) as usize];
-    reader.read_exact(&mut bytes)?;
-    ScanTelemetry::record(&telemetry.read_nanos, read_started);
-    telemetry
-        .logical_read_bytes
-        .fetch_add(bytes.len() as u64, Ordering::Relaxed);
-    check_cancel(cancel)?;
     let hash_started = std::time::Instant::now();
     let digest = hex::encode(Sha256::digest(&bytes));
     ScanTelemetry::record(&telemetry.chunk_hash_nanos, hash_started);

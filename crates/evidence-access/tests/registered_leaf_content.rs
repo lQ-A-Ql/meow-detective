@@ -1,3 +1,5 @@
+#[path = "support/isolated_process.rs"]
+mod isolated_process;
 #[allow(dead_code)]
 #[path = "support/registered_verification.rs"]
 mod support;
@@ -34,6 +36,12 @@ fn request(
 
 #[test]
 fn overlapping_registered_raw_receipts_share_one_complete_verified_unit() {
+    if isolated_process::run_in_child(
+        "overlapping_registered_raw_receipts_share_one_complete_verified_unit",
+        &[],
+    ) {
+        return;
+    }
     let fixture = Fixture::new();
     let content = bytes();
     let source = fixture.source("shared-leaf-content", &content, &[]);
@@ -90,6 +98,12 @@ fn overlapping_registered_raw_receipts_share_one_complete_verified_unit() {
 
 #[test]
 fn fresh_registered_raw_reads_bypass_the_verified_unit_cache() {
+    if isolated_process::run_in_child(
+        "fresh_registered_raw_reads_bypass_the_verified_unit_cache",
+        &[],
+    ) {
+        return;
+    }
     let fixture = Fixture::new();
     let content = bytes();
     let source = fixture.source("fresh-leaf-content", &content, &[]);

@@ -1,3 +1,5 @@
+#[path = "support/isolated_process.rs"]
+mod isolated_process;
 #[path = "support/registered_verification.rs"]
 mod support;
 
@@ -136,6 +138,59 @@ fn registered_ranges_match_source_bytes_and_receipt_covers_every_declared_byte()
     assert_eq!(
         serde_json::from_str::<domain::structure::VerificationReceipt>(&json).unwrap(),
         *proof.receipt()
+    );
+}
+
+#[test]
+fn registered_range_verification_completes_with_one_cpu_permit() {
+    if isolated_process::run_in_child(
+        "registered_range_verification_completes_with_one_cpu_permit",
+        &[("FORENSICS_TEST_CPU_CAPACITY", "1")],
+    ) {
+        return;
+    }
+    assert_eq!(
+        source_kernel::resource_budget::global_pool().limits().cpu,
+        1
+    );
+    let fixture = Fixture::new();
+    let bytes = bytes();
+    let source = fixture.source("single-cpu-verification", &bytes, &[]);
+    let batch = VerificationBatch::new(Some(attempt())).unwrap();
+    let mut request = demand(
+        &source,
+        bytes.len() as u64,
+        &[(0, bytes.len() as u64)],
+        "single-cpu",
+    );
+    request.deadline_unix_ms = Some(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64
+            + 10_000,
+    );
+    let proof = verify_registered_access(
+        &fixture.conn,
+        fixture.root.path(),
+        RegisteredAccessRequest {
+            demand: request,
+            file_id: None,
+        },
+        &batch,
+        "registered-source/1",
+        Some(&hex::encode(Sha256::digest(&bytes))),
+        false,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(proof.receipt().bytes_verified, bytes.len() as u64);
+    assert_eq!(
+        source_kernel::resource_budget::global_pool()
+            .snapshot()
+            .0
+            .cpu,
+        0
     );
 }
 
