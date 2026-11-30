@@ -92,7 +92,7 @@ fn published_partition_reads_use_fjall_and_unpublished_sources_fail() {
 }
 
 #[test]
-fn active_import_partition_queries_read_the_attempt_build() {
+fn active_import_partition_queries_preserve_the_connection_generation() {
     let temp = tempfile::tempdir().unwrap();
     let active = case_service::create_case(temp.path(), "Partition build query", None).unwrap();
     let source_id = DataSourceId("partition-build-source".to_owned());
@@ -177,11 +177,17 @@ fn active_import_partition_queries_read_the_attempt_build() {
         .unwrap();
     drop(runtime);
 
-    let partitions = PartitionQueryRepo::new(&source_connection)
+    let case_connection = active.connection().unwrap();
+    let partitions = PartitionQueryRepo::new(&case_connection)
         .find_by_data_source(&source_id.0)
         .unwrap();
     assert_eq!(partitions.len(), 1);
     assert_eq!(partitions[0].id, "partition-build");
+    let published = PartitionQueryRepo::new(&source_connection)
+        .find_by_data_source(&source_id.0)
+        .unwrap();
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0].id, "partition-published");
 }
 
 fn partition_record(source_id: &str, id: &str) -> PartitionRecord {

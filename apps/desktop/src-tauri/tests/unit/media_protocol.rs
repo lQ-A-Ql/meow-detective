@@ -15,7 +15,7 @@ fn with_raw_exfat_case_file(
     let raw_path = tmp.path().join("exfat.raw");
     write_exfat_raw_fixture(&raw_path).unwrap();
 
-    let conn = persistence_sqlite::open_or_create(&tmp.path().join("case.db")).unwrap();
+    let conn = persistence_sqlite::open_or_create(&tmp.path().join("app.db")).unwrap();
     persistence_sqlite::runner::run_all(&conn).unwrap();
     conn.execute(
         "INSERT INTO cases (id, name, created_at, updated_at)
@@ -82,6 +82,9 @@ fn with_raw_exfat_case_file(
             changed_at: None,
             hash_sha256: None,
         }])
+        .unwrap();
+    FileRepo::new(&source_conn)
+        .set_partition_index_by_id(&file_id, 0)
         .unwrap();
     crate::tests::source_fixture::seal_source(&source_conn, &ds_id).unwrap();
 
@@ -234,9 +237,8 @@ fn protocol_mid_raw_image_range_reads_expected_bytes() {
             &file_id,
         )
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        let read_conn =
-            persistence_sqlite::open_existing_source_read_only(&case_root.join("case.db"))
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+        let read_conn = persistence_sqlite::open_existing_case_read_only(&case_root.join("app.db"))
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         let bytes = read_media_protocol_bytes(
             state,
             &read_conn,

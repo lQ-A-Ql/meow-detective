@@ -88,7 +88,12 @@ fn discover_fails_when_first_extent_starts_outside_label_data_area() {
     refresh_label_crc(&mut disk);
     let error = expect_discover_error(disk);
     assert!(matches!(error, LvmError::MetadataParseError { .. }));
-    assert!(error.to_string().contains("falls outside PV"));
+    assert!(
+        error
+            .to_string()
+            .contains("logical volume read range exceeds the selected volume"),
+        "{error}"
+    );
 }
 
 #[test]

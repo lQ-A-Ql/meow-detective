@@ -149,6 +149,49 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                 &data_source_id,
                 &filesystem,
             )?;
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                connection,
+            )
+            .bind(
+                &active.meta.id.0,
+                &data_source_id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId::new("extraction-fixture").unwrap(),
+                    10,
+                    None,
+                ),
+                true,
+            )?;
+            let store = persistence_source::detail::require_source_store(&source_connection)?;
+            let key = persistence_source::fjall::encode_key(
+                "projection",
+                &[persistence_source::fjall::KeyPart::Text(
+                    data_source_id.0.clone(),
+                )],
+            )
+            .unwrap();
+            store
+                .write_envelope(
+                    persistence_source::fjall::KeyspaceName::Meta,
+                    key,
+                    &persistence_source::fjall::VersionedEnvelope::new(
+                        "source_projection_complete",
+                        1,
+                        format!("projection:{}", data_source_id.0),
+                        &data_source_id.0,
+                        1,
+                        data_source_id.0.as_bytes().to_vec(),
+                    ),
+                    persistence_source::fjall::PersistMode::SyncAll,
+                )
+                .unwrap();
+            persistence_source::fjall::replace_source_generation(
+                &store,
+                &data_source_id.0,
+                "extraction-fixture",
+                &"a".repeat(64),
+            )
+            .unwrap();
 
             let local_file_id = FileRepo::new(&source_connection)
                 .find_by_data_source(&data_source_id)?

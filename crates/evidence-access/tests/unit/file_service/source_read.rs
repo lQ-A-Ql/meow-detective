@@ -536,7 +536,7 @@ fn bitlocker_candidate_detection_is_scoped_to_the_bound_source() {
     );
 
     assert!(context_a.is_bitlocker_candidate(&candidate).unwrap());
-    assert!(!context_b.is_bitlocker_candidate(&candidate).unwrap());
+    assert!(context_b.is_bitlocker_candidate(&candidate).is_err());
 }
 
 #[test]

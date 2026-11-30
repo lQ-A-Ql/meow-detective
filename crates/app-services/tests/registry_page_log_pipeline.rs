@@ -1,3 +1,5 @@
+#[path = "support/catalog_generation.rs"]
+mod catalog_generation;
 #[path = "../../artifacts-windows/tests/support/browser_hive.rs"]
 mod hive;
 #[path = "../../artifacts-windows/tests/support/registry_logs.rs"]
@@ -195,6 +197,7 @@ fn discovery_reads_actual_companion_files_and_log_changes_expire_the_checkpoint(
         "[P1]/Windows/System32/config/SOFTWARE.LOG1",
     );
     updated_log.hash_sha256 = Some(infrastructure::hashing::sha256_bytes(&updated));
+    catalog_generation::prepare_update(&conn);
     FileRepo::new(&conn).insert_batch(&[updated_log]).unwrap();
     publish_source(&conn, &source_id);
     run_analysis_extraction(

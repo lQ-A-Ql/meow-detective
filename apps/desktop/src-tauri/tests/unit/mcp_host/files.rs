@@ -36,6 +36,7 @@ fn attach_evidence(state: &AppState, temporary: &tempfile::TempDir) -> String {
         .unwrap();
     let fs = evidence_core::LogicalFsReader::open(&source.source_path, "evidence").unwrap();
     file_service::enumerate_filesystem(&conn, &source.id, &fs).unwrap();
+    crate::tests::source_fixture::seal_source(&conn, &source.id).unwrap();
     let entry = FileRepo::new(&conn)
         .find_by_data_source(&source.id)
         .unwrap()

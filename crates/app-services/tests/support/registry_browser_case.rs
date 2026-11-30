@@ -60,6 +60,18 @@ impl BrowserCase {
         DataSourceRepo::new(conn)
             .insert_with_storage(&self.active.meta.id, &source, &storage)
             .unwrap();
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+            .bind(
+                &self.active.meta.id.0,
+                id,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId::new("registry-browser-fixture").unwrap(),
+                    0,
+                    None,
+                ),
+                true,
+            )
+            .unwrap();
         let source_conn =
             app_services::source_db::open_source_db(&self.active.case_root, &source.id).unwrap();
         DataSourceRepo::new(&source_conn)
@@ -94,4 +106,32 @@ pub fn entry(conn: &rusqlite::Connection, source: &str, id: &str, path: &str, si
             hash_sha256: None,
         }])
         .unwrap();
+    let store = persistence_source::detail::require_source_store(conn).unwrap();
+    let key = persistence_source::fjall::encode_key(
+        "projection",
+        &[persistence_source::fjall::KeyPart::Text(source.into())],
+    )
+    .unwrap();
+    store
+        .write_envelope(
+            persistence_source::fjall::KeyspaceName::Meta,
+            key,
+            &persistence_source::fjall::VersionedEnvelope::new(
+                "source_projection_complete",
+                1,
+                format!("projection:{source}"),
+                source,
+                1,
+                source.as_bytes().to_vec(),
+            ),
+            persistence_source::fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
+    persistence_source::fjall::replace_source_generation(
+        &store,
+        source,
+        "registry-browser-fixture",
+        &"a".repeat(64),
+    )
+    .unwrap();
 }

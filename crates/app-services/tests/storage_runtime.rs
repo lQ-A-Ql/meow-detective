@@ -68,7 +68,9 @@ fn source_runtime_uses_the_bound_case_source_layout() {
         .path()
         .join("sources")
         .join("source-01")
-        .join("source.fjall");
+        .join("source.fjall")
+        .canonicalize()
+        .unwrap();
     assert_eq!(
         source_storage_root(root.path(), "source-01").unwrap(),
         expected
@@ -78,7 +80,11 @@ fn source_runtime_uses_the_bound_case_source_layout() {
     assert_eq!(source.source_root(), Path::new(&expected));
     assert_eq!(
         source.artifacts().objects_root(),
-        root.path().join("artifacts").join("objects")
+        root.path()
+            .join("artifacts")
+            .join("objects")
+            .canonicalize()
+            .unwrap()
     );
     drop(source);
 

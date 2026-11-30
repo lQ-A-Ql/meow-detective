@@ -48,6 +48,7 @@ fn extract_file_uses_entry_reader_and_writes_destination() {
             let filesystem = LogicalFsReader::open(&evidence_dir, "evidence")
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             file_service::enumerate_filesystem(&source_connection, &data_source_id, &filesystem)?;
+            crate::tests::source_fixture::seal_source(&source_connection, &data_source_id)?;
 
             let local_file_id = FileRepo::new(&source_connection)
                 .find_by_data_source(&data_source_id)?

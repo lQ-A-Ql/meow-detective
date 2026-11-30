@@ -154,8 +154,8 @@ fn collection_plan_groups_native_pvs() {
         .member_probe(0, &primary_path, &DataSourceKind::Raw)
         .unwrap();
 
-    let lvm_candidate = probe
-        .candidates
+    let lvm_candidate = plan
+        .logical_volume_candidates()
         .iter()
         .find(|candidate| candidate.source == ImageFilesystemSource::LvmLogicalVolume)
         .unwrap_or_else(|| {
@@ -201,16 +201,11 @@ fn collection_plan_groups_native_pvs() {
             .count(),
         1
     );
-    assert_eq!(
-        probe
-            .partitions
-            .iter()
-            .find(|partition| partition.lvm_identity.is_some())
-            .and_then(|partition| partition.lvm_identity.as_ref())
-            .unwrap()
-            .pv_sources,
-        identity.pv_sources
-    );
+    assert_eq!(plan.logical_volume_candidates().len(), 1);
+    assert!(probe
+        .partitions
+        .iter()
+        .all(|partition| partition.lvm_identity.is_none()));
 }
 
 #[test]

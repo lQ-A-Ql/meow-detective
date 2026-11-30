@@ -16,6 +16,8 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+#[path = "support/catalog_generation.rs"]
+mod catalog_generation;
 
 struct NativeSource {
     connection: Connection,
@@ -198,6 +200,7 @@ fn sharing_failure_preserves_output_and_successful_retry_replaces_it() {
         .set_modified(modified)
         .unwrap();
     source.entry.modified_at = Some(modified.into());
+    catalog_generation::prepare_update(&source.connection);
     FileRepo::new(&source.connection)
         .insert_batch(std::slice::from_ref(&source.entry))
         .expect("update input identity");

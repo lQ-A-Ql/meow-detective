@@ -101,6 +101,7 @@ pub(super) fn with_logical_case_file(
             let filesystem = LogicalFsReader::open(&evidence_dir, "evidence")
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             file_service::enumerate_filesystem(&source_connection, &data_source_id, &filesystem)?;
+            crate::tests::source_fixture::seal_source(&source_connection, &data_source_id)?;
 
             let local_file_id = FileRepo::new(&source_connection)
                 .find_by_data_source(&data_source_id)?
@@ -194,6 +195,7 @@ pub(super) fn with_raw_exfat_case_file(
                 changed_at: None,
                 hash_sha256: None,
             }])?;
+            FileRepo::new(&source_connection).set_partition_index_by_id(&file_id, 0)?;
             crate::tests::source_fixture::seal_source(&source_connection, &data_source_id)?;
             let global_file_id =
                 app_services::source_db::GlobalFileId::new(data_source_id, file_id)

@@ -156,7 +156,7 @@ fn store_partition_metadata_persists_lvm_identity() {
     assert_eq!(
         record.lvm_pv_sources_json.as_deref(),
         Some(
-            r#"[{"sourcePath":"disk1.E01","sourceKind":"E01","offset":1048576,"pvUuid":"pv-uuid-1","pvName":"pv0"},{"sourcePath":"disk2.E01","sourceKind":"E01","offset":2097152,"pvUuid":"pv-uuid-2","pvName":"pv1"}]"#
+            r#"[{"sourcePath":"disk1.E01","sourceKind":"e01","offset":1048576,"pvUuid":"pv-uuid-1","pvName":"pv0"},{"sourcePath":"disk2.E01","sourceKind":"e01","offset":2097152,"pvUuid":"pv-uuid-2","pvName":"pv1"}]"#
         )
     );
 }

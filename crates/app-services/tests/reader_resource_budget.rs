@@ -71,26 +71,34 @@ fn failed_open_releases_the_reader_and_handle_reservation() {
 }
 
 #[test]
-fn cache_miss_returns_busy_instead_of_waiting_on_an_active_import_workspace() {
-    use app_services::resource_budget::{Resources, MIB};
+fn reader_open_returns_busy_when_bound_memory_is_occupied() {
+    use app_services::resource_budget::{ResourcePool, Resources};
     let _lock = SERIAL.lock().unwrap();
     let before = global_pool().snapshot().0;
-    let workspace = global_pool()
+    let path = testing::fixtures::tiny_e01_image();
+    let factory = open_factory(&path, &domain::DataSourceKind::E01).unwrap();
+    let pool = ResourcePool::new(Resources {
+        bytes: factory.reader_memory_bound(),
+        ..Default::default()
+    });
+    factory.bind_reader_scope(std::sync::Arc::new(
+        app_services::source_runtime::resources::WorkspaceAdmission(pool.clone()),
+    ));
+    let occupied = pool
         .acquire(
             Resources {
-                bytes: 1024 * MIB,
+                bytes: pool.limits().bytes,
                 ..Default::default()
             },
             None,
         )
         .unwrap();
-    let path = testing::fixtures::tiny_e01_image();
-    let case = "resource-miss";
-    let result = open_e01_reader_cached(&path, case);
+    let result = factory.open_reader();
     assert_eq!(result.err().unwrap().kind(), std::io::ErrorKind::WouldBlock);
-    drop(workspace);
-    let reader = open_e01_reader_cached(&path, case).unwrap();
+    drop(occupied);
+    let reader = factory.open_reader().unwrap();
     drop(reader);
-    clear_e01_reader_cache_for_case(case);
+    drop(factory);
+    assert_eq!(pool.snapshot().0, Resources::default());
     assert_eq!(global_pool().snapshot().0, before);
 }
