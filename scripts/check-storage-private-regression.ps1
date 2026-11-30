@@ -102,7 +102,7 @@ foreach ($name in @(
 }
 $testName = if ($Mode -eq 'PreparedRbd') {
     $test.Environment['FORENSICS_PVE_RBD_CASE_ROOT'] = $ExistingCaseRoot
-    'commands::import::background_job::tests::rbd_prepared_private::retained_rbd_prepared_contexts_reuse_runtime_and_preserve_complete_file_bytes'
+    'commands::import::background_job::tests::rbd_prepared_private::retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes'
 } elseif ($Sample -eq 'Raid') {
     $test.Environment['FORENSICS_RAID_E01_ROOT'] = $fixture
     $test.Environment['FORENSICS_RAID_CASE_OUTPUT_ROOT'] = $caseOutput
