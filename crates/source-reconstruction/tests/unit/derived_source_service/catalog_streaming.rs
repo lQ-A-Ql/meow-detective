@@ -12,6 +12,7 @@ fn source(id: &str) -> DataSource {
 }
 
 #[test]
+#[ignore = "synthetic 100k catalog streaming performance baseline"]
 fn catalog_stream_summary_exceeds_one_hundred_thousand_rows() {
     let fixture = NativeSourceFixture::new("catalog-stream-large", "case-1");
     let source = source(&fixture.source_id);
