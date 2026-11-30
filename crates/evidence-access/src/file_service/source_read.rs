@@ -24,15 +24,17 @@ mod hint;
 mod metadata;
 mod native_cache;
 mod parallel;
-mod prepared;
 mod prepared_lvm;
 mod preview_context;
+mod runtime;
 mod scope;
+mod session;
 mod stream;
 
 use cache::{cache_partition_candidates, cache_preview_descriptor};
 use derived_cache::DerivedSourceReadCache;
 pub use parallel::ParallelSourceReaders;
+pub use session::SourceReadSession;
 pub use stream::SourceExtractionMode;
 
 pub(crate) const MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES: usize = 4_096;
@@ -59,6 +61,11 @@ pub struct SourceReadContext<'a> {
     case_root: &'a Path,
     case_id: &'a CaseId,
     data_source_id: &'a DataSourceId,
+    state: SourceReadState,
+}
+
+#[derive(Default)]
+struct SourceReadState {
     descriptors: HashMap<String, Value>,
     source_location: Option<(String, String)>,
     partition_candidates:
@@ -70,18 +77,7 @@ pub struct SourceReadContext<'a> {
     bitlocker_runtime: Option<Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
     read_scope: Option<source_kernel::source_runtime::read_scope::SourceReadScope>,
     prepared_lvm: Option<Arc<crate::lvm::PreparedLvmFilesystem>>,
-}
-
-/// Per-worker state for reading a derived source through one shared runtime.
-///
-/// The state owns only descriptor metadata. Expensive RBD provider, evidence
-/// reader, plan-cache, and verified-page state stay shared in `derived_runtime`.
-pub struct PreparedSourceReadState {
-    case_id: String,
-    data_source_id: DataSourceId,
-    descriptors: HashMap<String, Value>,
-    derived_runtime: Arc<DerivedRbdRuntime>,
-    derived_reads: DerivedSourceReadCache,
+    prepared_lvm_partitions: Option<Vec<crate::file_service::viewer::PreviewPartitionCandidate>>,
 }
 
 #[cfg(test)]

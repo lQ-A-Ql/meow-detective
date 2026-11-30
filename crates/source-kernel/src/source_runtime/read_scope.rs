@@ -1,3 +1,4 @@
+mod fork;
 mod physical;
 mod reader;
 mod snapshot;
@@ -27,7 +28,7 @@ struct Scope {
     leases: Vec<SourceReadLease>,
     generation: Option<Generation>,
     manifest_identity: String,
-    physical: Option<physical::PhysicalScope>,
+    physical: Option<Arc<physical::PhysicalScope>>,
     _reservation: crate::resource_budget::ResourcePermit,
 }
 
@@ -100,7 +101,7 @@ impl SourceReadScope {
             &(&scope.fingerprint, physical.fingerprint()?),
         )
         .map_err(io::Error::other)?;
-        scope.physical = Some(physical);
+        scope.physical = Some(Arc::new(physical));
         self.validate()?;
         Ok(self)
     }

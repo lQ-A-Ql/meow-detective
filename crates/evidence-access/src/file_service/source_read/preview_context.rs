@@ -19,11 +19,11 @@ impl PreviewReadContext for SourceReadContext<'_> {
     }
 
     fn get_cached_preview_descriptor(&mut self, key: &str) -> Option<Value> {
-        self.descriptors.get(key).cloned()
+        self.state.descriptors.get(key).cloned()
     }
 
     fn set_cached_preview_descriptor(&mut self, key: &str, value: &Value) {
-        cache_preview_descriptor(&mut self.descriptors, key, value);
+        cache_preview_descriptor(&mut self.state.descriptors, key, value);
     }
 
     fn open_evidence_reader(
@@ -58,7 +58,7 @@ impl PreviewReadContext for SourceReadContext<'_> {
             Path::new(&descriptor.source_path),
             &self.case_id.0,
         )?;
-        match &self.read_scope {
+        match &self.state.read_scope {
             Some(scope) => scope.wrap(reader).map_err(Into::into),
             None => Ok(reader),
         }
@@ -72,7 +72,7 @@ impl PreviewReadContext for SourceReadContext<'_> {
         self.validate_scope()?;
         let (reader, offset, kind) =
             bitlocker::open_candidate_block_reader(self, descriptor, candidate)?;
-        let reader = match &self.read_scope {
+        let reader = match &self.state.read_scope {
             Some(scope) => scope.wrap(reader)?,
             None => reader,
         };
@@ -105,15 +105,16 @@ impl PreviewReadContext for SourceReadContext<'_> {
         })?;
         let cache_key = descriptor.file_id.clone();
         if self
+            .state
             .cephfs_readers
             .get(&cache_key)
             .is_some_and(|reader| reader.projection_sha256() != cephfs.projection_sha256)
         {
-            self.cephfs_readers.remove(&cache_key);
+            self.state.cephfs_readers.remove(&cache_key);
         }
-        if !self.cephfs_readers.contains_key(&cache_key) {
-            if self.cephfs_readers.len() >= MAX_CEPHFS_PREPARED_READERS {
-                self.cephfs_readers.clear();
+        if !self.state.cephfs_readers.contains_key(&cache_key) {
+            if self.state.cephfs_readers.len() >= MAX_CEPHFS_PREPARED_READERS {
+                self.state.cephfs_readers.clear();
             }
             let reader = open_cephfs_file_reader(
                 self.case_conn,
@@ -122,9 +123,10 @@ impl PreviewReadContext for SourceReadContext<'_> {
                 self.data_source_id,
                 &crate::file_service::cephfs_adapter::file_read_request(descriptor)?,
             )?;
-            self.cephfs_readers.insert(cache_key.clone(), reader);
+            self.state.cephfs_readers.insert(cache_key.clone(), reader);
         }
-        self.cephfs_readers
+        self.state
+            .cephfs_readers
             .get_mut(&cache_key)
             .ok_or_else(|| FileServiceError::other("CephFS reader cache insertion failed"))?
             .read_range(offset, length)

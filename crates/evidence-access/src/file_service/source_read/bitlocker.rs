@@ -14,7 +14,7 @@ impl<'a> SourceReadContext<'a> {
         mut self,
         runtime: Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
     ) -> Self {
-        self.bitlocker_runtime = Some(runtime);
+        self.state.bitlocker_runtime = Some(runtime);
         self
     }
 }
@@ -50,7 +50,7 @@ pub(super) fn open_candidate_block_reader(
     if !crate::partition_capabilities::is_bitlocker_partition(&partition) {
         return Ok((reader, filesystem_offset, candidate.filesystem_kind.clone()));
     }
-    let Some(runtime) = context.bitlocker_runtime.as_ref() else {
+    let Some(runtime) = context.state.bitlocker_runtime.as_ref() else {
         return Err(FileServiceError::Unsupported(
             "BitLocker volume is locked; register a verified unlock first".to_string(),
         ));

@@ -384,7 +384,7 @@ fn encrypted_metadata_hint_is_rejected_before_derived_runtime_initialization() {
     assert!(error.to_string().contains("EFS-encrypted"));
     assert!(!error.to_string().contains("Windows/System32/config/SYSTEM"));
     assert!(!error.to_string().contains("missing-derived.rbd"));
-    assert!(context.derived_runtime.is_none());
+    assert!(context.state.derived_runtime.is_none());
 }
 
 #[test]

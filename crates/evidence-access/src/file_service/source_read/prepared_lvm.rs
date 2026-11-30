@@ -5,7 +5,7 @@ use crate::file_service::viewer::{
 
 impl SourceReadContext<'_> {
     pub fn with_prepared_lvm(mut self, filesystem: Arc<crate::lvm::PreparedLvmFilesystem>) -> Self {
-        self.prepared_lvm = Some(filesystem);
+        self.state.prepared_lvm = Some(filesystem);
         self
     }
 
@@ -14,7 +14,7 @@ impl SourceReadContext<'_> {
         descriptor: &PreviewDescriptor,
         maximum: usize,
     ) -> Result<Option<Vec<u8>>, FileServiceError> {
-        let Some(filesystem) = self.prepared_lvm.as_ref() else {
+        let Some(filesystem) = self.state.prepared_lvm.clone() else {
             return Ok(None);
         };
         if descriptor.source_kind != "lvm_logical_volume" {
@@ -25,11 +25,13 @@ impl SourceReadContext<'_> {
         filesystem.validate_descriptor(Path::new(&descriptor.source_path))?;
         let candidate = self.prepared_partition(descriptor)?;
         let key = format!("prepared-lvm:{}", candidate.partition_index);
-        if !self.native_filesystems.contains_key(&key) {
-            self.native_filesystems
+        if !self.state.native_filesystems.contains_key(&key) {
+            self.state
+                .native_filesystems
                 .insert(key.clone(), filesystem.preview_filesystem(&candidate)?);
         }
         let filesystem = self
+            .state
             .native_filesystems
             .get(&key)
             .expect("prepared filesystem inserted");
@@ -59,7 +61,7 @@ impl SourceReadContext<'_> {
         &mut self,
         descriptor: &PreviewDescriptor,
     ) -> Result<Option<RangeContentReader>, FileServiceError> {
-        let Some(prepared) = &self.prepared_lvm else {
+        let Some(prepared) = self.state.prepared_lvm.clone() else {
             return Ok(None);
         };
         prepared.validate_descriptor(Path::new(&descriptor.source_path))?;
@@ -87,7 +89,7 @@ impl SourceReadContext<'_> {
     }
 
     fn prepared_partition(
-        &self,
+        &mut self,
         descriptor: &PreviewDescriptor,
     ) -> Result<crate::file_service::viewer::PreviewPartitionCandidate, FileServiceError> {
         if descriptor.data_source_id != self.data_source_id.0 {
@@ -95,15 +97,28 @@ impl SourceReadContext<'_> {
                 "prepared file belongs to another source",
             ));
         }
-        let partitions = crate::partition_query_service::PartitionQueryRepo::new(self.source_conn)
-            .find_by_data_source(&self.data_source_id.0)?;
-        let candidates = partitions
+        if self.state.prepared_lvm_partitions.is_none() {
+            let partitions =
+                crate::partition_query_service::PartitionQueryRepo::new(self.source_conn)
+                    .find_by_data_source(&self.data_source_id.0)?;
+            self.state.prepared_lvm_partitions = Some(
+                partitions
+                    .iter()
+                    .filter(|partition| partition.filesystem.is_some())
+                    .map(preview_partition_candidate_from_record)
+                    .collect(),
+            );
+        }
+        let candidates = self
+            .state
+            .prepared_lvm_partitions
+            .as_ref()
+            .expect("prepared LVM partitions initialized")
             .iter()
             .filter(|partition| {
-                partition.filesystem.is_some()
-                    && descriptor
-                        .partition_index
-                        .is_none_or(|index| partition.partition_index as usize == index)
+                descriptor
+                    .partition_index
+                    .is_none_or(|index| partition.partition_index == index)
             })
             .collect::<Vec<_>>();
         let [partition] = candidates.as_slice() else {
@@ -111,6 +126,6 @@ impl SourceReadContext<'_> {
                 "prepared LVM file requires one published partition",
             ));
         };
-        Ok(preview_partition_candidate_from_record(partition))
+        Ok((*partition).clone())
     }
 }

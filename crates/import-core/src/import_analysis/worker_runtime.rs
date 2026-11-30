@@ -138,7 +138,7 @@ impl AnalysisWorkerRuntime {
             main_conn,
             staging_conn,
             stats: WorkerStats::default(),
-            source_reader: AnalysisSourceReader::for_options(options, derived_runtime),
+            source_reader: AnalysisSourceReader::for_options(options, derived_runtime)?,
             artifacts: Vec::with_capacity(WORKER_INSERT_BATCH),
             timeline_events: Vec::with_capacity(WORKER_INSERT_BATCH),
             index_docs: Vec::with_capacity(INDEX_DOC_INSERT_BATCH),

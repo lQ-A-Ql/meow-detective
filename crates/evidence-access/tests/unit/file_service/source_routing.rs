@@ -1,6 +1,6 @@
 use super::*;
 crate::native_source_test_support!();
-use crate::file_service::{PreparedSourceReadState, SourceReadContext};
+use crate::file_service::{SourceReadContext, SourceReadSession};
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
@@ -200,12 +200,15 @@ fn retained_pve_rbd_source_context_reads_analysis_candidate() {
     )
     .map(Arc::new)
     .expect("build shared derived runtime");
-    let mut prepared = PreparedSourceReadState::new(case_id.0.clone(), source.id.clone(), runtime);
+    let mut prepared = SourceReadSession::open(&case_root, &case_id, &source.id)
+        .unwrap()
+        .configured(|context| context.with_derived_rbd_runtime(runtime))
+        .unwrap();
     let prepared_bytes = prepared
-        .read_file_header_by_id(&source_conn, &file_id, 4 * 1024)
+        .with_context(|context| context.read_file_header_by_id(&file_id, 4 * 1024))
         .expect("read candidate through prepared runtime");
     let prepared_second_bytes = prepared
-        .read_file_header_by_id(&source_conn, &second_file_id, 4 * 1024)
+        .with_context(|context| context.read_file_header_by_id(&second_file_id, 4 * 1024))
         .expect("read second candidate through prepared runtime");
 
     assert_eq!(prepared_bytes, bytes);

@@ -14,16 +14,7 @@ impl<'a> SourceReadContext<'a> {
             case_root,
             case_id,
             data_source_id,
-            descriptors: HashMap::new(),
-            source_location: None,
-            partition_candidates: HashMap::new(),
-            derived_runtime: None,
-            derived_reads: DerivedSourceReadCache::default(),
-            native_filesystems: HashMap::new(),
-            cephfs_readers: HashMap::new(),
-            bitlocker_runtime: None,
-            read_scope: None,
-            prepared_lvm: None,
+            state: SourceReadState::default(),
         }
     }
 
@@ -51,7 +42,7 @@ impl<'a> SourceReadContext<'a> {
         let descriptor = descriptor_for_file_with_cache(&mut *self, file_id)?;
         if descriptor.source_kind == "ceph_rbd" {
             let runtime = self.derived_runtime()?.clone();
-            return self.derived_reads.read_file_header(
+            return self.state.derived_reads.read_file_header(
                 self.source_conn,
                 self.data_source_id,
                 &runtime,
@@ -90,7 +81,7 @@ impl<'a> SourceReadContext<'a> {
             return read_file_header_for_descriptor_with_context(self, &descriptor, max_bytes);
         }
         let runtime = self.derived_runtime()?.clone();
-        self.derived_reads.read_file_header(
+        self.state.derived_reads.read_file_header(
             self.source_conn,
             self.data_source_id,
             &runtime,
@@ -100,30 +91,27 @@ impl<'a> SourceReadContext<'a> {
     }
 
     pub fn flush_derived_filesystem_locators(&mut self) -> Result<(), FileServiceError> {
-        self.derived_reads
+        self.state
+            .derived_reads
             .flush_filesystem_locators(self.source_conn, self.data_source_id)
     }
 
     pub fn filesystem_read_metrics(&self) -> evidence_core::FileSystemReadMetrics {
-        let mut metrics = self.derived_reads.filesystem_read_metrics();
-        metrics.filesystem_open_operations += self.native_filesystems.len() as u64;
-        for filesystem in self.native_filesystems.values() {
-            metrics.merge(filesystem.read_metrics());
-        }
-        metrics
+        self.state.filesystem_read_metrics()
     }
 
     pub fn rados_read_metrics(
         &self,
     ) -> ceph_reconstruction::ceph_reconstruction::RadosProviderReadMetrics {
-        self.derived_runtime
+        self.state
+            .derived_runtime
             .as_ref()
             .map(|runtime| runtime.read_metrics())
             .unwrap_or_default()
     }
 
     pub(super) fn derived_runtime(&mut self) -> Result<&Arc<DerivedRbdRuntime>, FileServiceError> {
-        if self.derived_runtime.is_none() {
+        if self.state.derived_runtime.is_none() {
             let runtime = build_derived_rbd_runtime(
                 self.case_conn,
                 self.case_root,
@@ -132,13 +120,15 @@ impl<'a> SourceReadContext<'a> {
             )
             .map(Arc::new)
             .map_err(|error| FileServiceError::other(error.to_string()))?;
-            self.derived_runtime = Some(runtime);
+            self.state.derived_runtime = Some(runtime);
         }
-        self.derived_runtime
+        self.state
+            .derived_runtime
             .as_ref()
             .expect("prepared RBD runtime")
             .validate()?;
-        self.derived_runtime
+        self.state
+            .derived_runtime
             .as_ref()
             .ok_or_else(|| FileServiceError::other("Derived RBD runtime was not initialized"))
     }
@@ -203,11 +193,12 @@ impl<'a> SourceReadContext<'a> {
     }
 
     pub(super) fn source_location(&mut self) -> Result<&(String, String), FileServiceError> {
-        if self.source_location.is_none() {
-            self.source_location =
+        if self.state.source_location.is_none() {
+            self.state.source_location =
                 FileRepo::new(self.source_conn).find_data_source_location(self.data_source_id)?;
         }
-        self.source_location
+        self.state
+            .source_location
             .as_ref()
             .ok_or_else(|| FileServiceError::not_found("Data source not found"))
     }
@@ -218,7 +209,7 @@ impl<'a> SourceReadContext<'a> {
         partition_index: usize,
         source_kind: &str,
     ) -> Result<Vec<crate::file_service::viewer::PreviewPartitionCandidate>, FileServiceError> {
-        if let Some(cached) = self.partition_candidates.get(&partition_index) {
+        if let Some(cached) = self.state.partition_candidates.get(&partition_index) {
             return Ok(cached.clone());
         }
         let entry = metadata::hint_file_entry(hint);
@@ -239,10 +230,21 @@ impl<'a> SourceReadContext<'a> {
             }
         };
         cache_partition_candidates(
-            &mut self.partition_candidates,
+            &mut self.state.partition_candidates,
             partition_index,
             candidates.clone(),
         );
         Ok(candidates)
+    }
+}
+
+impl SourceReadState {
+    pub(super) fn filesystem_read_metrics(&self) -> evidence_core::FileSystemReadMetrics {
+        let mut metrics = self.derived_reads.filesystem_read_metrics();
+        metrics.filesystem_open_operations += self.native_filesystems.len() as u64;
+        for filesystem in self.native_filesystems.values() {
+            metrics.merge(filesystem.read_metrics());
+        }
+        metrics
     }
 }

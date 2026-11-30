@@ -6,7 +6,7 @@ use crate::analysis_service::{
 };
 use domain::{CaseId, DataSourceId, DataSourceKind};
 use evidence_access::file_service::{
-    FileServiceError, PreparedSourceReadState, RangeContentReader, SourceReadContext,
+    FileServiceError, RangeContentReader, SourceReadContext, SourceReadSession,
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -28,6 +28,7 @@ use std::{
 #[derive(Default)]
 struct Metrics {
     opens: AtomicU64,
+    session_opens: AtomicU64,
     open_micros: AtomicU64,
     active: AtomicU64,
     peak: AtomicU64,
@@ -47,7 +48,7 @@ pub(super) struct ParallelArtifactReads {
     independent: bool,
     prepared_lvm: Option<Arc<evidence_access::lvm::PreparedLvmFilesystem>>,
     prepared_rbd: Option<Arc<ceph_reconstruction::ceph_reconstruction::DerivedRbdRuntime>>,
-    rbd_states: Arc<Mutex<Vec<PreparedSourceReadState>>>,
+    sessions: Arc<Mutex<Vec<SourceReadSession>>>,
 }
 
 impl ParallelArtifactReads {
@@ -86,18 +87,22 @@ impl ParallelArtifactReads {
                 .map_err(|error| AnalysisServiceError::Other(error.to_string()))
             })
             .transpose()?;
+        let scope = match &prepared_rbd {
+            Some(runtime) => runtime.read_scope().clone(),
+            None => SourceReadScope::acquire(root, &reference)?,
+        };
         Ok(Self {
             root: root.into(),
             case: case.clone(),
             source: source.clone(),
             runtime: runtime.clone(),
-            scope: SourceReadScope::acquire(root, &reference)?,
+            scope,
             cancel,
             metrics: Arc::default(),
             independent: kind != DataSourceKind::LocalDisk,
             prepared_lvm,
             prepared_rbd,
-            rbd_states: Arc::default(),
+            sessions: Arc::default(),
         })
     }
 
@@ -105,15 +110,12 @@ impl ParallelArtifactReads {
         &self,
         context: SourceReadContext<'a>,
     ) -> Result<SourceReadContext<'a>, FileServiceError> {
+        if let Some(runtime) = &self.prepared_rbd {
+            return context.with_derived_rbd_runtime(runtime.clone());
+        }
+        let context = context.with_read_scope(self.scope.clone())?;
         if let Some(filesystem) = &self.prepared_lvm {
             return Ok(context.with_prepared_lvm(filesystem.clone()));
-        }
-        if let Some(runtime) = &self.prepared_rbd {
-            return context.with_prepared_rbd_state(PreparedSourceReadState::new(
-                self.case.0.clone(),
-                self.source.clone(),
-                runtime.clone(),
-            ));
         }
         Ok(context)
     }
@@ -161,43 +163,13 @@ impl ParallelArtifactReads {
             )
             .map_err(|error| FileServiceError::Io(error.into_io()))?;
         let started = Instant::now();
-        let case = persistence_sqlite::open_existing_case_read_only(&self.root.join("app.db"))?;
-        let source = source_kernel::source_db::open_registered_source_db_read_only(
-            &case,
-            &self.root,
-            &self.source,
-        )?;
-        let context = self.bind(self.runtime.bind(SourceReadContext::new(
-            &source,
-            &case,
-            &self.root,
-            &self.case,
-            &self.source,
-        )))?;
-        let mut context = if let Some(runtime) = &self.prepared_rbd {
-            let state = self
-                .rbd_states
-                .lock()
-                .map_err(|_| FileServiceError::other("RBD worker state lock poisoned"))?
-                .pop()
-                .unwrap_or_else(|| {
-                    PreparedSourceReadState::new(
-                        self.case.0.clone(),
-                        self.source.clone(),
-                        runtime.clone(),
-                    )
-                });
-            context.with_prepared_rbd_state(state)?
-        } else {
-            context
-        };
-        let result = super::candidate_reader::read(&mut context, candidate, limit);
-        if let Some(state) = context.into_prepared_rbd_state() {
-            self.rbd_states
-                .lock()
-                .map_err(|_| FileServiceError::other("RBD worker state lock poisoned"))?
-                .push(state);
-        }
+        let mut session = self.take_session()?;
+        let result = session
+            .with_context(|context| super::candidate_reader::read(context, candidate, limit));
+        self.sessions
+            .lock()
+            .map_err(|_| FileServiceError::other("source read session lock poisoned"))?
+            .push(session);
         self.metrics.opens.fetch_add(1, Ordering::Relaxed);
         self.metrics.open_micros.fetch_add(
             started.elapsed().as_micros().try_into().unwrap_or(u64::MAX),
@@ -235,14 +207,14 @@ impl ParallelArtifactReads {
         execution.source_read_elapsed_ms = execution
             .source_read_elapsed_ms
             .saturating_add(micros / 1000);
-        let states = self
-            .rbd_states
+        let sessions = self
+            .sessions
             .lock()
-            .map_err(|_| AnalysisServiceError::Other("RBD worker state lock poisoned".into()))?;
-        for state in states.iter() {
+            .map_err(|_| AnalysisServiceError::Other("source read session lock poisoned".into()))?;
+        for session in sessions.iter() {
             execution
                 .filesystem_read_metrics
-                .merge(state.filesystem_read_metrics());
+                .merge(session.filesystem_read_metrics());
         }
         if let Some(runtime) = &self.prepared_rbd {
             execution.rados_read_metrics = runtime.read_metrics();
@@ -253,10 +225,47 @@ impl ParallelArtifactReads {
             peak_parallel_streams = self.metrics.peak.load(Ordering::Relaxed),
             open_elapsed_micros = micros,
             prepared_rbd_runtimes = usize::from(self.prepared_rbd.is_some()),
-            pooled_rbd_states = states.len(),
+            pooled_read_sessions = sessions.len(),
+            session_opens = self.metrics.session_opens.load(Ordering::Relaxed),
             "Parallel artifact source reads completed"
         );
         Ok(())
+    }
+
+    fn take_session(&self) -> Result<SourceReadSession, FileServiceError> {
+        let cached = self
+            .sessions
+            .lock()
+            .map_err(|_| FileServiceError::other("source read session lock poisoned"))?
+            .pop();
+        match cached {
+            Some(session) => Ok(session),
+            None => {
+                let rbd = self
+                    .prepared_rbd
+                    .as_ref()
+                    .map(|runtime| runtime.for_worker().map(Arc::new))
+                    .transpose()?;
+                let scope = match &rbd {
+                    Some(runtime) => runtime.read_scope().clone(),
+                    None => self.scope.fork()?,
+                };
+                let session = SourceReadSession::open(&self.root, &self.case, &self.source)?
+                    .configured(|context| {
+                        let context = self.runtime.bind(context);
+                        if let Some(runtime) = rbd {
+                            return context.with_derived_rbd_runtime(runtime);
+                        }
+                        let context = context.with_read_scope(scope)?;
+                        Ok(match &self.prepared_lvm {
+                            Some(filesystem) => context.with_prepared_lvm(filesystem.clone()),
+                            None => context,
+                        })
+                    })?;
+                self.metrics.session_opens.fetch_add(1, Ordering::Relaxed);
+                Ok(session)
+            }
+        }
     }
 }
 

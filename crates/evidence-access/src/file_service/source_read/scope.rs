@@ -14,7 +14,7 @@ impl SourceReadContext<'_> {
         reader: Box<dyn Read>,
     ) -> Result<Box<dyn Read>, FileServiceError> {
         self.validate_scope()?;
-        Ok(match &self.read_scope {
+        Ok(match &self.state.read_scope {
             Some(scope) => Box::new(ScopedFileReader {
                 inner: reader,
                 scope: scope.clone(),
@@ -28,7 +28,7 @@ impl SourceReadContext<'_> {
         reader: Box<dyn evidence_core::ReadSeek + Send>,
     ) -> Result<Box<dyn evidence_core::ReadSeek + Send>, FileServiceError> {
         self.validate_scope()?;
-        Ok(match &self.read_scope {
+        Ok(match &self.state.read_scope {
             Some(scope) => Box::new(ScopedFileReader {
                 inner: reader,
                 scope: scope.clone(),
@@ -38,7 +38,7 @@ impl SourceReadContext<'_> {
     }
 
     pub(super) fn validate_scope(&mut self) -> Result<(), FileServiceError> {
-        if let Some(scope) = &self.read_scope {
+        if let Some(scope) = &self.state.read_scope {
             return scope.validate().map_err(Into::into);
         }
         let storage = DataSourceRepo::new(self.case_conn)
@@ -49,7 +49,7 @@ impl SourceReadContext<'_> {
         }
         let (reference, _) = SourceRevisionRepo::new(self.case_conn)
             .current(&self.case_id.0, &self.data_source_id.0)?;
-        self.read_scope = Some(SourceReadScope::acquire(self.case_root, &reference)?);
+        self.state.read_scope = Some(SourceReadScope::acquire(self.case_root, &reference)?);
         Ok(())
     }
 
@@ -58,7 +58,7 @@ impl SourceReadContext<'_> {
         reader: RangeContentReader,
     ) -> Result<RangeContentReader, FileServiceError> {
         self.validate_scope()?;
-        let Some(scope) = &self.read_scope else {
+        let Some(scope) = &self.state.read_scope else {
             return Ok(reader);
         };
         Ok(match reader {

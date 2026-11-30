@@ -94,7 +94,7 @@ pub use partition_roots::{
     replace_placeholder_root_with_real, replace_placeholder_root_with_real_and_cancel,
 };
 pub use preview_runtime::{PreviewRuntimeRegistry, PreviewRuntimeStats};
-pub use source_read::{PreparedSourceReadState, SourceReadContext, SourceReadFileHint};
+pub use source_read::{SourceReadContext, SourceReadFileHint, SourceReadSession};
 pub use viewer::image_structure::{
     analyze_image, to_dto as image_analysis_to_dto, ExifBlockReport, ExifFields,
     ImageAnalysisReport, ImageAnalysisStatus, ImageAnalyzeOptions, ImageByteSource, ImageFinding,

@@ -938,3 +938,51 @@ fn physical_scope_fingerprint_is_stable_and_rejects_changed_backing_bytes() {
     assert!(first.validate().is_err());
     assert!(second.validate().is_err());
 }
+
+#[test]
+fn worker_read_scopes_preserve_identity_and_share_source_revocation() {
+    let fixture = Fixture::new();
+    let source = fixture.source("worker-read-scope", &bytes(), &[]);
+    let original = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
+    let worker = original.fork().unwrap();
+    assert_eq!(worker.source(), original.source());
+    assert_eq!(worker.fingerprint(), original.fingerprint());
+    assert_eq!(worker.generation_identity(), original.generation_identity());
+    original.validate().unwrap();
+    worker.validate().unwrap();
+    invalidate_source(&source.case_id, &source.source_id);
+    assert!(original.validate().is_err());
+    assert!(worker.validate().is_err());
+    assert!(original.fork().is_err());
+}
+
+#[test]
+fn worker_read_scope_retains_physical_identity_and_detects_registration_changes() {
+    for physical in [false, true] {
+        let fixture = Fixture::new();
+        let source = fixture.source("fork-registration", &bytes(), &[]);
+        let original = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
+        let original = if physical {
+            original
+                .with_backing_files(&[fixture.path("fork-registration")])
+                .unwrap()
+        } else {
+            original
+        };
+        let worker = original.fork().unwrap();
+        assert_eq!(worker.fingerprint(), original.fingerprint());
+        if physical {
+            replace_raw_bytes(&fixture.path("fork-registration"));
+        } else {
+            fixture
+                .conn
+                .execute(
+                    "UPDATE data_sources SET source_path='changed.raw' WHERE id=?1",
+                    [&source.source_id],
+                )
+                .unwrap();
+        }
+        assert!(original.validate().is_err());
+        assert!(worker.validate().is_err());
+    }
+}

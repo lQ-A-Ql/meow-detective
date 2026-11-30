@@ -4,6 +4,9 @@ use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceStorage};
 use sha2::{Digest, Sha256};
 
+#[path = "parallel_reads_profile.rs"]
+mod profile;
+
 struct Fixture {
     root: tempfile::TempDir,
     conn: rusqlite::Connection,
@@ -227,6 +230,52 @@ fn active_parallel_streams_reject_cancellation_and_source_revocation() {
         }
         assert!(reader.read(&mut [0u8; 16]).is_err());
     }
+}
+
+#[test]
+fn sequential_candidates_reuse_connections_and_bound_descriptor_metadata_sessions() {
+    let fixture = Fixture::new();
+    let reads = fixture.reads(Arc::new(AtomicBool::new(false)));
+    let read = |candidate: &EvidenceCandidate| {
+        let mut reader: Box<dyn Read> =
+            match reads.open(candidate, candidate.size as usize).unwrap() {
+                CandidateSource::Seekable(reader) => reader,
+                CandidateSource::Reader(reader) => reader,
+                _ => panic!("log uses a stream"),
+            };
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).unwrap();
+        assert_eq!(
+            bytes,
+            b"2026-11-29T00:00:00Z host daemon: actual log line\n".repeat(128)
+        );
+    };
+    read(&fixture.candidates[0]);
+    persistence_source::fjall::instrumentation::enable();
+    persistence_source::fjall::instrumentation::reset();
+    for candidate in &fixture.candidates {
+        read(candidate);
+    }
+    let counters = persistence_source::fjall::instrumentation::snapshot();
+    assert_eq!(
+        counters.source_session_opens,
+        fixture.candidates.len() as u64
+    );
+    assert_eq!(counters.scan_calls, 0);
+    assert_eq!(counters.written_actions, 0);
+    assert_eq!(reads.metrics.session_opens.load(Ordering::Relaxed), 1);
+    assert_eq!(reads.sessions.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn cached_read_session_rejects_source_revocation_before_the_next_candidate() {
+    let fixture = Fixture::new();
+    let reads = fixture.reads(Arc::new(AtomicBool::new(false)));
+    let reader = reads.open(&fixture.candidates[0], 64).unwrap();
+    drop(reader);
+    source_kernel::source_runtime::invalidate_source(&fixture.case.0, &fixture.source.0);
+    assert!(reads.open(&fixture.candidates[1], 64).is_err());
+    assert_eq!(reads.metrics.session_opens.load(Ordering::Relaxed), 1);
 }
 
 #[test]

@@ -25,7 +25,7 @@ impl SourceReadContext<'_> {
         descriptor: &PreviewDescriptor,
         maximum: usize,
     ) -> Result<Option<Vec<u8>>, FileServiceError> {
-        if self.prepared_lvm.is_some() {
+        if self.state.prepared_lvm.is_some() {
             return self.prepared_lvm_header(descriptor, maximum);
         }
         if descriptor.source_kind == "btrfs_pool" {
@@ -45,15 +45,18 @@ impl SourceReadContext<'_> {
         }
         let key = serde_json::to_string(&(descriptor.source_path.as_str(), candidate))
             .map_err(|error| FileServiceError::other(error.to_string()))?;
-        if !self.native_filesystems.contains_key(&key) {
-            if self.native_filesystems.len() >= 4 {
-                self.native_filesystems.clear();
+        if !self.state.native_filesystems.contains_key(&key) {
+            if self.state.native_filesystems.len() >= 4 {
+                self.state.native_filesystems.clear();
             }
             let (reader, offset, _) = self.open_candidate_block_reader(descriptor, candidate)?;
             let filesystem = open_filesystem_reader(candidate, reader, offset)?;
-            self.native_filesystems.insert(key.clone(), filesystem);
+            self.state
+                .native_filesystems
+                .insert(key.clone(), filesystem);
         }
         let filesystem = self
+            .state
             .native_filesystems
             .get(&key)
             .ok_or_else(|| FileServiceError::other("Native filesystem was not initialized"))?;
@@ -92,7 +95,7 @@ impl SourceReadContext<'_> {
             ));
         }
         let key = format!("btrfs:{}", self.data_source_id.0);
-        if !self.native_filesystems.contains_key(&key) {
+        if !self.state.native_filesystems.contains_key(&key) {
             let (reference, _) =
                 persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
                     self.case_conn,
@@ -104,10 +107,12 @@ impl SourceReadContext<'_> {
                 &reference,
             )
             .map_err(|error| FileServiceError::Io(std::io::Error::other(error)))?;
-            self.native_filesystems
+            self.state
+                .native_filesystems
                 .insert(key.clone(), Box::new(filesystem));
         }
         let filesystem = self
+            .state
             .native_filesystems
             .get(&key)
             .ok_or_else(|| FileServiceError::other("Btrfs filesystem is missing"))?;

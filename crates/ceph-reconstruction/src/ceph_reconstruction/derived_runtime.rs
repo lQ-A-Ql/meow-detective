@@ -41,6 +41,17 @@ impl BluestoreDeviceOpener for PreviewBluestoreDeviceOpener {
 }
 
 impl DerivedRbdRuntime {
+    pub fn for_worker(&self) -> std::io::Result<Self> {
+        Ok(Self {
+            scope: self.scope.fork()?,
+            ..self.clone()
+        })
+    }
+
+    pub fn read_scope(&self) -> &source_kernel::source_runtime::read_scope::SourceReadScope {
+        &self.scope
+    }
+
     pub fn validate(&self) -> std::io::Result<()> {
         self.scope.validate()
     }
