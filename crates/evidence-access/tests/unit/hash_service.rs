@@ -252,6 +252,27 @@ fn ewf_first_segment_accepts_contiguous_e_numbered_parts() {
 }
 
 #[test]
+fn e01_segment_discovery_handles_unicode_sibling_and_base_names() {
+    let directory = tempfile::tempdir().unwrap();
+    let ascii_first = directory.path().join("ab.E01");
+    std::fs::write(&ascii_first, b"first").unwrap();
+    std::fs::write(directory.path().join("ab.E02"), b"second").unwrap();
+    std::fs::write(directory.path().join("财富.txt"), b"unrelated").unwrap();
+    assert_eq!(
+        volumes::discover_e01_segments(&ascii_first).unwrap(),
+        vec![ascii_first, directory.path().join("ab.E02")]
+    );
+
+    let unicode_first = directory.path().join("财证.E01");
+    std::fs::write(&unicode_first, b"first").unwrap();
+    std::fs::write(directory.path().join("财证.E02"), b"second").unwrap();
+    assert_eq!(
+        volumes::discover_e01_segments(&unicode_first).unwrap(),
+        vec![unicode_first, directory.path().join("财证.E02")]
+    );
+}
+
+#[test]
 fn public_e01_and_raw_fixtures_support_all_digest_algorithms() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let cancelled = AtomicBool::new(false);

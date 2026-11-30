@@ -48,20 +48,17 @@ pub(crate) fn discover_e01_segments(path: &Path) -> io::Result<Vec<std::path::Pa
 }
 
 fn e01_segment_index(file_name: &str, base: &str) -> Option<u32> {
-    if file_name.len() < base.len() {
+    if !file_name.get(..base.len())?.eq_ignore_ascii_case(base) {
         return None;
     }
-    if !file_name[..base.len()].eq_ignore_ascii_case(base) {
-        return None;
-    }
-    if file_name[base.len()..].eq_ignore_ascii_case(".ewf") {
+    let tail = file_name.get(base.len()..)?;
+    if tail.eq_ignore_ascii_case(".ewf") {
         return Some(1);
     }
-    let suffix = file_name
-        .get(base.len()..)?
+    let suffix = tail
         .strip_prefix('.')?
         .strip_prefix('E')
-        .or_else(|| file_name.get(base.len()..)?.strip_prefix(".e"))?;
+        .or_else(|| tail.strip_prefix(".e"))?;
     if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
