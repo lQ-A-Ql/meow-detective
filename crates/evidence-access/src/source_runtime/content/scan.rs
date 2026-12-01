@@ -36,10 +36,10 @@ pub(crate) fn requested_workers() -> Result<usize, ContentError> {
         Ok(value) => value
             .parse::<usize>()
             .ok()
-            .filter(|value| *value >= 4)
+            .filter(|value| *value > 0)
             .ok_or(ContentError::InvalidWorkerCount),
         Err(std::env::VarError::NotPresent) => {
-            Ok(source_kernel::resource_budget::default_cpu_budget().max(4))
+            Ok(source_kernel::resource_budget::default_cpu_budget())
         }
         Err(_) => Err(ContentError::InvalidWorkerCount),
     }
@@ -53,7 +53,7 @@ pub(crate) fn scan(
 ) -> Result<ScanResult, ContentError> {
     let started = std::time::Instant::now();
     check_cancel(cancel)?;
-    if requested < 4 {
+    if requested == 0 {
         return Err(ContentError::InvalidWorkerCount);
     }
     factory.validate_snapshot()?;

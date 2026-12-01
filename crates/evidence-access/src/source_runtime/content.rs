@@ -12,10 +12,8 @@ mod scan;
 mod telemetry;
 pub use factory::VerifiedFactory;
 pub(crate) use reader::{verify_content_chunk, ContentVerifiedReader};
-pub use registered::persist_registered_content;
-pub(crate) use registered::{
-    load_registered_content, physical_backing_paths, physical_manifest_sha256,
-};
+pub use registered::{load_registered_content, persist_registered_content};
+pub(crate) use registered::{physical_backing_paths, physical_manifest_sha256};
 pub(crate) use scan::requested_workers as worker_limit;
 
 pub const CONTENT_CHUNK_BYTES: usize = 1024 * 1024;
@@ -30,7 +28,7 @@ pub enum ContentError {
     Changed,
     #[error("source content verification cancelled")]
     Cancelled,
-    #[error("content scan worker count must be at least four")]
+    #[error("content scan worker count must be positive")]
     InvalidWorkerCount,
     #[error("source does not support the requested independent content readers")]
     ParallelReaderUnsupported,
@@ -128,6 +126,18 @@ pub(crate) fn capture_factory(
     cancel: &AtomicBool,
 ) -> Result<SourceContent, ContentError> {
     capture_factory_with_workers(path, kind, factory, cancel, worker_limit()?)
+}
+
+/// Capture through an already parsed factory with the caller's worker budget,
+/// retaining its snapshot checks, reader admission and allocation scope.
+pub fn capture_from_factory_with_workers(
+    path: &Path,
+    kind: &DataSourceKind,
+    factory: &evidence_core::SharedReaderFactory,
+    cancel: &AtomicBool,
+    workers: usize,
+) -> Result<SourceContent, ContentError> {
+    capture_factory_with_workers(path, kind, factory, cancel, workers)
 }
 
 pub(crate) fn capture_factory_with_workers(

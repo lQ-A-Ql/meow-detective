@@ -1,5 +1,5 @@
 use super::*;
-use crate::source_runtime::content::{capture_factory, scan};
+use crate::source_runtime::content::{capture_factory, capture_from_factory_with_workers, scan};
 use domain::DataSourceKind;
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -11,9 +11,15 @@ use std::{
 #[path = "../support/isolated_process.rs"]
 mod isolated_process;
 
+fn workspace() -> tempfile::TempDir {
+    let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-content-scan");
+    std::fs::create_dir_all(&parent).unwrap();
+    tempfile::tempdir_in(parent).unwrap()
+}
+
 #[test]
 fn real_readers_run_at_least_four_lanes_and_accept_more_than_twelve() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = workspace();
     let path = directory.path().join("content.raw");
     let oracle = std::fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -46,9 +52,235 @@ fn real_readers_run_at_least_four_lanes_and_accept_more_than_twelve() {
     }
     assert_eq!(signatures[0], signatures[1]);
     assert!(matches!(
-        scan::scan(&factory, None, &AtomicBool::new(false), 3),
+        scan::scan(&factory, None, &AtomicBool::new(false), 0),
         Err(ContentError::InvalidWorkerCount)
     ));
+}
+
+#[test]
+fn single_worker_raw_capture_matches_every_chunk_with_one_available_cpu() {
+    if isolated_process::run_in_child(
+        "source_runtime::content::scan::tests::single_worker_raw_capture_matches_every_chunk_with_one_available_cpu",
+        &[],
+    ) {
+        return;
+    }
+    let directory = workspace();
+    let path = directory.path().join("single.raw");
+    let oracle = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/fixtures/public-small/mdraid/oracle.bin"),
+    )
+    .unwrap();
+    let mut bytes = oracle.repeat(9);
+    bytes.truncate(2 * CONTENT_CHUNK_BYTES + 257);
+    std::fs::write(&path, &bytes).unwrap();
+    let factory = crate::source_runtime::open_factory(&path, &DataSourceKind::Raw).unwrap();
+    let pool = source_kernel::resource_budget::global_pool();
+    let before = pool.snapshot().0;
+    let occupied = pool
+        .acquire(
+            source_kernel::resource_budget::Resources {
+                cpu: pool.limits().cpu - 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(pool.available().cpu, 1);
+    let expected = crate::hash_service::HashService::sha256_file(&path).unwrap();
+    let chunks = bytes
+        .chunks(CONTENT_CHUNK_BYTES)
+        .map(|chunk| hex::encode(Sha256::digest(chunk)))
+        .collect::<Vec<_>>();
+    assert_eq!(chunks.len(), 3);
+    for workers in [1, 2, 3] {
+        let scanned = scan::scan(&factory, None, &AtomicBool::new(false), workers).unwrap();
+        assert_eq!(scanned.workers, workers);
+        assert!((1..=workers).contains(&scanned.peak_readers));
+        assert_eq!(scanned.digest, expected);
+        assert_eq!(scanned.chunks, chunks);
+        assert_eq!(
+            scanned.telemetry.completed_frames.load(Ordering::Relaxed),
+            3
+        );
+        assert_eq!(
+            scanned.telemetry.logical_read_bytes.load(Ordering::Relaxed),
+            bytes.len() as u64
+        );
+    }
+    let work_pool = source_kernel::resource_budget::ResourcePool::new(
+        source_kernel::resource_budget::Resources {
+            bytes: 32 * 1024 * 1024,
+            ..Default::default()
+        },
+    );
+    factory.bind_reader_scope(Arc::new(
+        source_kernel::source_runtime::resources::WorkspaceAdmission(work_pool.clone()),
+    ));
+    let identity = capture_from_factory_with_workers(
+        &path,
+        &DataSourceKind::Raw,
+        &factory,
+        &AtomicBool::new(false),
+        1,
+    )
+    .unwrap();
+    identity.validate().unwrap();
+    assert_eq!(identity.source_kind, DataSourceKind::Raw);
+    assert_eq!(
+        identity.source_path,
+        path.canonicalize().unwrap().to_string_lossy()
+    );
+    assert_eq!(identity.logical_size, bytes.len() as u64);
+    assert_eq!(identity.logical_sha256, expected);
+    assert_eq!(identity.chunk_sha256, chunks);
+    assert_eq!(work_pool.snapshot().0.bytes, 0);
+    assert!(work_pool.snapshot().1.bytes >= 4 * CONTENT_CHUNK_BYTES as u64);
+    identity
+        .verify_factory_with_workers(&factory, &AtomicBool::new(false), 1)
+        .unwrap();
+    assert_eq!(work_pool.snapshot().0.bytes, 0);
+    assert!(matches!(
+        capture_from_factory_with_workers(
+            &path,
+            &DataSourceKind::Raw,
+            &factory,
+            &AtomicBool::new(false),
+            0
+        ),
+        Err(ContentError::InvalidWorkerCount)
+    ));
+    std::fs::write(&path, b"changed RAW bytes").unwrap();
+    assert!(matches!(
+        capture_from_factory_with_workers(
+            &path,
+            &DataSourceKind::Raw,
+            &factory,
+            &AtomicBool::new(false),
+            1
+        ),
+        Err(ContentError::Io(error)) if error.kind() == std::io::ErrorKind::InvalidData
+    ));
+    drop(occupied);
+    assert_eq!(pool.snapshot().0, before);
+}
+
+#[test]
+fn native_e01_single_worker_capture_preserves_digest_chunks_and_cancellation() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/e01/tiny.E01");
+    let factory = crate::source_runtime::open_factory(&path, &DataSourceKind::E01).unwrap();
+    let mut reader = image_e01::E01Reader::open(&path).unwrap();
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).unwrap();
+    let scanned = scan::scan(&factory, None, &AtomicBool::new(false), 1).unwrap();
+    assert_eq!(scanned.workers, 1);
+    assert_eq!(scanned.peak_readers, 1);
+    let identity = capture_from_factory_with_workers(
+        &path,
+        &DataSourceKind::E01,
+        &factory,
+        &AtomicBool::new(false),
+        1,
+    )
+    .unwrap();
+    identity.validate().unwrap();
+    assert_eq!(identity.source_kind, DataSourceKind::E01);
+    assert_eq!(identity.logical_size, bytes.len() as u64);
+    assert_eq!(identity.logical_sha256, hex::encode(Sha256::digest(&bytes)));
+    assert_eq!(identity.logical_sha256, scanned.digest);
+    assert_eq!(identity.chunk_sha256, scanned.chunks);
+    assert_eq!(
+        identity.chunk_sha256,
+        bytes
+            .chunks(CONTENT_CHUNK_BYTES)
+            .map(|chunk| hex::encode(Sha256::digest(chunk)))
+            .collect::<Vec<_>>()
+    );
+    identity
+        .verify_factory_with_workers(&factory, &AtomicBool::new(false), 1)
+        .unwrap();
+    let mut changed = identity.clone();
+    *changed.chunk_sha256.last_mut().unwrap() = "0".repeat(64);
+    assert!(matches!(
+        changed.verify_factory_with_workers(&factory, &AtomicBool::new(false), 1),
+        Err(ContentError::Changed)
+    ));
+    assert!(matches!(
+        capture_from_factory_with_workers(
+            &path,
+            &DataSourceKind::E01,
+            &factory,
+            &AtomicBool::new(true),
+            1
+        ),
+        Err(ContentError::Cancelled)
+    ));
+    let mut invalid = identity;
+    invalid.chunk_sha256.pop();
+    assert!(matches!(
+        invalid.verify_factory_with_workers(&factory, &AtomicBool::new(false), 1),
+        Err(ContentError::InvalidIdentity)
+    ));
+}
+
+#[test]
+fn single_worker_e01_scan_cancels_during_cpu_admission_and_releases_resources() {
+    if isolated_process::run_in_child(
+        "source_runtime::content::scan::tests::single_worker_e01_scan_cancels_during_cpu_admission_and_releases_resources",
+        &[],
+    ) {
+        return;
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/e01/tiny.E01");
+    let factory = crate::source_runtime::open_factory(&path, &DataSourceKind::E01).unwrap();
+    let pool = source_kernel::resource_budget::global_pool();
+    let before = pool.snapshot().0;
+    let occupied = pool
+        .acquire(
+            source_kernel::resource_budget::Resources {
+                cpu: pool.limits().cpu,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let cancel = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let mut pending = [0; 3];
+            while pending == [0; 3] && std::time::Instant::now() < deadline {
+                pending = source_kernel::source_runtime::work_admission::global_admission()
+                    .pending()
+                    .unwrap();
+                std::thread::yield_now();
+            }
+            cancel.store(true, Ordering::Release);
+            assert_ne!(
+                pending, [0; 3],
+                "real E01 scan did not request CPU admission"
+            );
+        });
+        assert!(matches!(
+            capture_from_factory_with_workers(&path, &DataSourceKind::E01, &factory, &cancel, 1),
+            Err(ContentError::Cancelled)
+        ));
+    });
+    drop(occupied);
+    assert_eq!(pool.snapshot().0, before);
+    let identity = capture_from_factory_with_workers(
+        &path,
+        &DataSourceKind::E01,
+        &factory,
+        &AtomicBool::new(false),
+        1,
+    )
+    .unwrap();
+    identity.validate().unwrap();
+    assert_eq!(pool.snapshot().0, before);
 }
 
 #[test]
@@ -142,7 +374,7 @@ fn running_parallel_scan_cancels_and_releases_all_reader_and_buffer_permits() {
     ) {
         return;
     }
-    let directory = tempfile::tempdir().unwrap();
+    let directory = workspace();
     let path = directory.path().join("cancel.raw");
     File::create(&path)
         .unwrap()

@@ -40,7 +40,7 @@ pub(crate) fn physical_manifest_sha256(content: &SourceContent) -> std::io::Resu
     Ok(hex::encode(Sha256::digest(&payload)))
 }
 
-pub(crate) fn load_registered_content(
+pub fn load_registered_content(
     conn: &rusqlite::Connection,
     root: &Path,
     source: &SourceRevisionRef,
