@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { EmulationWorkspaceModel } from '@/features/emulation/use-emulation-workspace-model';
 import { LaunchPanelShell } from './launch-shared';
 import { LinuxBypassOutcomePanel } from './LinuxBypassOutcomePanel';
+import { EmulationMediaPlanPanel } from './EmulationMediaPlanPanel';
 
 interface LinuxLaunchPanelProps {
   model: EmulationWorkspaceModel;
@@ -236,7 +237,12 @@ export function LinuxLaunchPanel({ model }: LinuxLaunchPanelProps) {
   return (
     <LaunchPanelShell
       model={model}
-      inspection={<LinuxPreflightList model={model} />}
+      inspection={
+        <>
+          <EmulationMediaPlanPanel plan={model.preflight?.mediaPlan} />
+          <LinuxPreflightList model={model} />
+        </>
+      }
       maintenance={
         <>
           <LinuxBypassOutcomePanel model={model} />

@@ -1,6 +1,9 @@
 import type { EmulationPreflight } from '@/types/models';
 
 export function derivedBootPolicy(preflight: EmulationPreflight | undefined, hasRecoveryMedia: boolean) {
+  if (preflight?.mediaPlan?.blockers.length) {
+    return { allowed: false, hintKey: 'emulationPage.errors.derivedMediaIncomplete' };
+  }
   const volume = preflight?.directVolume;
   if (!volume) return { allowed: true, hintKey: undefined };
   if (volume.bytesPerSector !== 512) {

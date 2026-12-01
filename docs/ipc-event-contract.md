@@ -1,5 +1,31 @@
 # IPC 事件契约
 
+## 集群结构与派生 LVM 启动介质
+
+`get_infrastructure_graph` 返回统一的结构与网络图。每个节点包含
+`sourceIds` 和 `evidence[]`，每条关系包含 `evidence[]`。
+`InfrastructureEvidenceDto` 记录 `dataSourceId`、可选 `fileId`、
+可选 `sourcePath`、可选 `lineNumber`、`parser` 和 `assertionKind`。
+图中的 `sourceId`/`targetId` 是对象标识；证据中的 `dataSourceId`
+是数据源标识。文件导航通过后者与 `fileId` 定位证据。
+网络关系来自已发布的配置事实，图查询保持只读。
+
+`EmulationPreflightDto.mediaPlan` 在派生 LVM 启动预检中返回介质集合、
+`bootDataSourceId`、`firmware` 和 `blockers`。
+每块介质包含 `dataSourceId`、`name`、`kind`、`sourceRevision`、
+`logicalBytes`。`blockers` 非空时服务拒绝创建会话。
+父来源 revision 与读取作用域在预检和会话启动时验证；
+父来源退出使用范围时，同时释放依赖它的仿真会话。
+权威类型位于 `transport/dto/emulation_media.rs` 与
+`transport/dto/infrastructure_graph.rs`，TypeScript 类型分别位于
+`frontend/src/types/emulation.ts` 与 `frontend/src/types/infrastructure.ts`。
+上述扩展复用现有命令与事件主题。
+
+集合准备与来源导入使用文件身份、大小、时间及登记版本校验。
+来源 revision 的 `logicalSha256` 与 `logicalSha256Status` 在未执行主动哈希时
+分别为缺失与 `missing`。准备阶段不会计算整盘或分块内容哈希，
+也不会为生成这些摘要扫描全部证据字节。原生文件系统与镜像格式的校验规则继续生效。
+
 ## Artifact 与 Timeline 条目分页
 
 `GetArtifactRowsRequest` 和 `GetTimelineRequest` 的 `offset` 接受 0 至 10000，

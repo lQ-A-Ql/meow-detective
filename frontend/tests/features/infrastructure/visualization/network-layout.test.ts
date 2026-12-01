@@ -16,6 +16,8 @@ const node = (id: string, kind: string): InfrastructureGraphNode => ({
   status: 'ready',
   confidence: 'candidate',
   provenanceJson: '{}',
+  sourceIds: [],
+  evidence: [],
 });
 
 describe('networkCanvasHeight', () => {
@@ -26,12 +28,10 @@ describe('networkCanvasHeight', () => {
     );
   });
 
-  it('grows with one row per three nodes', () => {
+  it('grows with the largest lane so nodes never overlap', () => {
     const nodes = Array.from({ length: 30 }, (_, index) => node(`n-${index}`, 'physical_host'));
 
-    // Ten rows of (nodeHeight + rowGap) plus the fixed canvas padding.
-    expect(networkCanvasHeight(nodes)).toBe(10 * (networkCanvasMetrics.nodeHeight + networkCanvasMetrics.rowGap) + 96);
-    expect(networkCanvasHeight(nodes)).toBe(796);
+    expect(networkCanvasHeight(nodes)).toBe(30 * (networkCanvasMetrics.nodeHeight + networkCanvasMetrics.rowGap) + 96);
   });
 });
 
@@ -40,7 +40,7 @@ describe('layoutNetworkNodes', () => {
     expect(layoutNetworkNodes([], 900, 600).size).toBe(0);
   });
 
-  it('places hosts, infrastructure services and workload systems in three lanes', () => {
+  it('places cluster boundaries before member operating systems', () => {
     const points = layoutNetworkNodes(
       [
         node('host-a', 'physical_host'),
@@ -55,24 +55,22 @@ describe('layoutNetworkNodes', () => {
       600,
     );
 
-    // laneWidth = 300; nodes are centered inside each lane.
-    expect(points.get('host-a')).toEqual({ x: 150, y: 72, width: 244, height: 52 });
+    expect(points.get('host-a')).toEqual({ x: 270, y: 72, width: 180, height: 52 });
     expect(points.get('host-b')?.y).toBe(72 + networkCanvasMetrics.nodeHeight + networkCanvasMetrics.rowGap);
-    expect(points.get('pve')?.x).toBe(450);
-    expect(points.get('ceph')?.x).toBe(450);
-    expect(points.get('k8s')?.x).toBe(450);
-    expect(points.get('vm-1')?.x).toBe(750);
-    expect(points.get('os-1')?.x).toBe(750);
-    expect(points.get('os-1')?.y).toBe(72 + networkCanvasMetrics.nodeHeight + networkCanvasMetrics.rowGap);
+    expect(points.get('pve')?.x).toBe(90);
+    expect(points.get('ceph')?.x).toBe(90);
+    expect(points.get('k8s')?.x).toBe(90);
+    expect(points.get('vm-1')?.x).toBe(270);
+    expect(points.get('os-1')?.x).toBe(270);
+    expect(points.get('os-1')?.y).toBe(72 + 3 * (networkCanvasMetrics.nodeHeight + networkCanvasMetrics.rowGap));
   });
 
-  it('centers unrecognized node kinds and clamps them above the canvas floor', () => {
+  it('places unrecognized node kinds in the final lane without overlapping them', () => {
     const leftovers = Array.from({ length: 9 }, (_, index) => node(`log-${index}`, 'container_log'));
     const points = layoutNetworkNodes(leftovers, 900, 600);
 
-    expect(points.get('log-0')).toMatchObject({ x: 450, y: 72, width: 244, height: 52 });
-    expect(points.get('log-7')?.y).toBe(600 - 40);
-    expect(points.get('log-8')?.y).toBe(600 - 40);
+    expect(points.get('log-0')).toMatchObject({ x: 810, y: 72, width: 180, height: 52 });
+    expect(points.get('log-7')?.y).toBeLessThan(points.get('log-8')!.y);
   });
 
   it('keeps a 180px minimum node width on a narrow canvas', () => {

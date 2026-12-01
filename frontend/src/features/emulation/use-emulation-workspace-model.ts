@@ -134,7 +134,7 @@ function isActiveSession(session: EmulationSessionStatus): boolean {
 }
 
 function isEmulationSource(source: DataSourceSummary, matrix: CapabilityMatrix | undefined): boolean {
-  const kindOk = source.kind === 'e01' || source.kind === 'raw' || source.kind === 'md_raid';
+  const kindOk = ['e01', 'raw', 'md_raid', 'lvm_logical_volume'].includes(source.kind);
   if (!kindOk) {
     return false;
   }

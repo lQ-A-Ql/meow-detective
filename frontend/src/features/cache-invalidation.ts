@@ -71,6 +71,7 @@ export const projectionQueryKeys = {
   linuxEvidenceSetSummary: ['linux-evidence-set-summary'] as const,
   linuxEvidenceSetEvents: ['linux-evidence-set-events'] as const,
   emulationPreflight: ['emulation', 'preflight'] as const,
+  infrastructure: ['infrastructure'] as const,
 } as const;
 
 type ProjectionKey = keyof typeof projectionQueryKeys;
@@ -90,6 +91,7 @@ const importProjectionKeys: ProjectionKey[] = [
   'linuxEvidenceSets',
   'linuxEvidenceSetSummary',
   'linuxEvidenceSetEvents',
+  'infrastructure',
 ];
 
 const postJobProjectionKeys: ProjectionKey[] = [...importProjectionKeys, 'jobWarnings', 'jobTrace'];
@@ -193,6 +195,7 @@ function invalidateCapabilityPublication(queryClient: QueryInvalidator, payload:
   if (!caseId) return;
   void queryClient.invalidateQueries({ queryKey: [...CAPABILITY_MATRIX_QUERY_KEY, caseId] });
   if (!capability || !state || ['pending', 'queued', 'running'].includes(state)) return;
+  void queryClient.invalidateQueries({ queryKey: projectionQueryKeys.infrastructure });
   const roots = new Set<string>(capabilityProjectionKeys[capability].map((key) => projectionQueryKeys[key][0]));
   const filters: QueryFilters = {
     predicate: ({ queryKey }) => {

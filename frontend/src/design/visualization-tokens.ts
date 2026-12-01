@@ -29,6 +29,7 @@ export const visualizationTokens = {
     environment: '--forensics-viz-environment',
     storage: '--forensics-viz-storage',
     analysis: '--forensics-viz-analysis',
+    network: '--forensics-viz-environment',
     fontFamily: '--forensics-viz-font-family',
   },
 } as const;

@@ -1499,44 +1499,46 @@
     "noCase": "Open a case first",
     "doubleClickHint": "Click to preview · Double-click to locate"
   },
+  "emulationMedia": {
+    "title": "Derived disk boot media",
+    "boot": "{{firmware}} boot media",
+    "member": "Storage member",
+    "blockers": {
+      "no-linux-install": "No Linux installation has been confirmed.",
+      "no-init": "No system initialization program was found.",
+      "no-fstab": "The system mount configuration is missing.",
+      "root-mount-mismatch": "The root mount configuration does not match the selected logical volume.",
+      "no-kernel-initramfs-pair": "A matching kernel and initramfs pair was not found.",
+      "no-boot-media": "Parent media has no usable boot structure.",
+      "no-boot-configuration": "No boot configuration was found.",
+      "no-early-storage-driver": "No supported virtual disk driver was confirmed in initramfs.",
+      "ide-media-limit": "The guest IDE driver cannot attach all parent media."
+    }
+  },
+  "clusterWorkspace": {
+    "title": "Cluster evidence workspace",
+    "evidenceSet": "Evidence set",
+    "timeline": "Timeline",
+    "sources": "Members and derived sources ({{count}})",
+    "manifest": "Evidence manifest digest",
+    "search": "Search objects and sources",
+    "status": "Evidence status",
+    "inspector": "Object and evidence",
+    "relationships": "Structural and network relationships",
+    "networkConfiguration": "Network configuration evidence",
+    "evidence": "Supporting evidence",
+    "line": "Line {{line}}",
+    "noEvidence": "Evidence locations for this object are unconfirmed.",
+    "selectObject": "Select a graph object to inspect ownership, relationships, and evidence.",
+    "empty": "No structural objects match this selection",
+    "graphCount": "{{nodes}} objects / {{edges}} relationships",
+    "views": { "structure": "Cluster and storage structure", "network": "Network topology" },
+    "allStates": "All states"
+  },
   "infrastructure": {
-    "caseLabel": "Current case",
     "noCase": "Open a case first",
-    "empty": "No infrastructure objects were found in this case",
-    "tabs": {
-      "overview": "Cluster summary",
-      "topology": "Host network",
-      "workloads": "Workloads",
-      "storage": "Storage evidence",
-      "inventory": "Object inventory"
-    },
-    "metrics": {
-      "hosts": "Hosts",
-      "infrastructure": "Infrastructure services",
-      "storage": "Storage objects",
-      "workloads": "Workload evidence",
-      "relations": "Verified relations",
-      "hostLinks": "Host links"
-    },
-    "sections": {
-      "layers": "Three-layer view"
-    },
     "columns": {
-      "name": "Name",
-      "layer": "Layer",
-      "type": "Object type",
-      "status": "Status",
       "confidence": "Evidence confidence"
-    },
-    "domains": {
-      "environment": "Runtime environment",
-      "storage": "Storage foundation",
-      "analysis": "Analysis evidence"
-    },
-    "domainDescriptions": {
-      "environment": "Physical hosts, virtual machines, operating systems and orchestration",
-      "storage": "Ceph, RBD, CephFS and related storage objects",
-      "analysis": "Container, service and configuration evidence recovered from images"
     },
     "kinds": {
       "physical_host": "Physical host",
@@ -1557,7 +1559,26 @@
       "kubelet_config": "kubelet configuration",
       "kubeconfig": "Cluster access configuration",
       "audit_log": "Audit log",
-      "cni_config": "Container network configuration"
+      "cni_config": "Container network configuration",
+      "network_interface": "Network interface",
+      "ip_address": "Network address",
+      "cni_network": "CNI network",
+      "network_subnet": "Network subnet",
+      "kubernetes_node": "Kubernetes node",
+      "kubernetes_service": "Kubernetes Service",
+      "kubernetes_endpoint_slice": "EndpointSlice",
+      "kubernetes_ingress": "Ingress",
+      "kubernetes_network_policy": "NetworkPolicy",
+      "pod": "Pod",
+      "vm": "Virtual machine",
+      "osd": "Ceph OSD",
+      "lvm_physical_volume": "LVM physical volume",
+      "volume_group": "LVM volume group",
+      "logical_volume": "LVM logical volume",
+      "lvm_logical_volume": "Derived LVM source",
+      "md_raid": "MD RAID",
+      "partition": "Disk partition",
+      "filesystem": "Filesystem"
     },
     "relations": {
       "hosts": "hosts",
@@ -1567,7 +1588,18 @@
       "manages": "manages",
       "consumes_storage": "uses storage",
       "derived_from": "derived from",
-      "network_link": "network link"
+      "contains": "contains",
+      "member_of": "member of",
+      "configured_link": "configured link",
+      "routes_to": "configured route",
+      "binds_to": "binds address",
+      "backs": "service reference",
+      "runs_on": "runs on",
+      "uses_network": "uses network",
+      "observes": "observes",
+      "evidence_from": "evidence from",
+      "produces": "derived output",
+      "materializes_as": "materializes as"
     },
     "states": {
       "ready": "Ready",
@@ -1578,111 +1610,29 @@
       "indeterminate": "Indeterminate",
       "parsed": "Parsed",
       "pending": "Processing",
-      "failed": "Failed"
-    },
-    "layersDescription": "Objects are grouped by infrastructure responsibility so virtualization, operating systems, containers and storage stay distinct.",
-    "topologyHint": "Links represent evidence-backed hosting, runtime, management, and storage relations. Dashed links are candidate host relations inferred from shared infrastructure.",
-    "topologyCanvasLabel": "Three-layer Linux infrastructure topology",
-    "topologyHiddenEvidence": "The topology view collapses {{count}} analysis evidence objects. Open Object inventory to view the complete list.",
-    "searchPlaceholder": "Search name, type or source",
-    "moreObjects": "{{count}} more objects",
-    "inspector": {
-      "linkedRelations": "{{count}} linked relations",
-      "source": "Evidence source",
-      "parser": "Parser"
+      "failed": "Failed",
+      "proven": "Proven",
+      "observed": "Observed",
+      "discovered": "Discovered",
+      "published": "Published",
+      "needs_evidence": "Needs evidence",
+      "missing": "Missing evidence",
+      "conflict": "Conflict",
+      "conflicted": "Conflict",
+      "supported": "Readable",
+      "redirected": "Derived source readable",
+      "locked": "Awaiting decryption",
+      "ready_metadata": "Metadata ready",
+      "partial": "Partially complete"
     },
     "actions": {
-      "search": "Search infrastructure objects",
-      "openFiles": "Open file browser",
-      "copyId": "Copy object ID",
-      "close": "Close details"
-    },
-    "clusterInfo": {
-      "types": "Detected platforms",
-      "hosts": "Hosts",
-      "relations": "Relations",
-      "identity": "Identity state",
-      "host": "Host",
-      "hostname": "Hostname evidence",
-      "version": "Version evidence"
-    },
-    "workloads": {
-      "empty": "No container or service evidence was classified."
-    },
-    "kubernetesEvidence": {
-      "empty": "No Kubernetes network or service evidence was found."
-    },
-    "storage": {
-      "empty": "No storage-system evidence was found."
+      "openFiles": "Open file browser"
     },
     "networkTopology": {
-      "hostNetwork": "Host network topology",
-      "hint": "Nodes are organized as hosts, infrastructure services, and runtime instances.",
-      "canvasLabel": "Linux cluster host network topology"
-    },
-    "networkFacts": {
-      "empty": "No network configuration evidence was found.",
-      "kinds": {
-        "hostname_mapping": "Hostname mapping",
-        "dns_server": "DNS server",
-        "interface_address": "Interface address",
-        "gateway": "Gateway",
-        "bridge_member": "Bridge member",
-        "cluster_link": "Cluster link",
-        "platform_version": "Platform version",
-        "cni_network": "CNI network",
-        "kubernetes_version": "Kubernetes version",
-        "kubernetes_node": "Kubernetes node",
-        "kubernetes_service": "Kubernetes service",
-        "kubernetes_endpoint_slice": "Service endpoint",
-        "kubernetes_ingress": "Ingress route",
-        "kubernetes_network_policy": "Network policy"
-      }
+      "hint": "Scroll through layers and select objects for relationship evidence. Arrow keys select objects.",
+      "canvasLabel": "Cluster evidence graph"
     },
     "workspace": {
-      "eyebrow": "Linux evidence set",
-      "title": "Cluster evidence workspace",
-      "subtitle": "Confirm evidence state first, then review members, nodes, storage and control-plane claims. Candidate evidence is never rendered as live health.",
-      "caseLabel": "Case",
-      "manifest": "Manifest",
-      "evidenceSet": "Evidence Set",
-      "noEvidenceSet": "No evidence set",
-      "openTimeline": "Open main timeline",
-      "loadFailed": "Unable to load the cluster evidence summary",
-      "reportReady": "Ready to publish",
-      "reportPartial": "provenance=partial",
-      "metrics": {
-        "members": "Members",
-        "ready": "Ready",
-        "files": "File entries",
-        "size": "Evidence size",
-        "provenance": "Evidence state",
-        "report": "Report gate",
-        "scopes": "Scopes",
-        "derived": "Derived sources",
-        "events": "Events"
-      },
-      "loadedEvents": "Loaded {{count}}",
-      "status": {
-        "complete": "Complete",
-        "partial": "Partial",
-        "failed": "Failed",
-        "pending": "Processing",
-        "candidate": "Candidate",
-        "proven": "Proven",
-        "indeterminate": "Indeterminate",
-        "unsupported": "Unsupported",
-        "unknown": "Unknown"
-      },
-      "navigation": {
-        "label": "Cluster evidence navigation",
-        "overview": "Evidence overview",
-        "members": "Members and nodes",
-        "topology": "Topology and storage",
-        "mdraid": "LVM and RAID",
-        "findings": "Findings and evidence",
-        "provenance": "Limitations and provenance"
-      },
       "mdraid": {
         "empty": "No nested MD RAID found in this evidence set",
         "emptyDescription": "Arrays appear here only after their LVM and MD metadata pass read-only validation.",
@@ -1704,146 +1654,8 @@
         "mismatchDescription": "Member capacities differ, so reads are bounded by the safe array range. Full Btrfs multi-device coverage remains under validation.",
         "readOnlyDescription": "The array is registered as a read-only derived source and its Btrfs directory is available in the file tree.",
         "openFiles": "Open array file tree"
-      },
-      "trust": {
-        "stages": {
-          "manifest": "Manifest",
-          "hash": "Source Hash",
-          "sourceDb": "Source DB",
-          "topology": "Topology",
-          "lineage": "Derived Lineage",
-          "report": "Report"
-        }
-      },
-      "capabilities": {
-        "kind": "Capability",
-        "level": "Available level",
-        "status": "Evidence state",
-        "diagnostics": "Limitations",
-        "noDiagnostic": "No additional diagnostic",
-        "kinds": {
-          "linux_host": "Linux host filesystem",
-          "pve": "PVE configuration",
-          "ceph": "Ceph BlueStore",
-          "rbd": "RBD",
-          "cephfs": "CephFS",
-          "kubernetes": "Kubernetes"
-        },
-        "levels": {
-          "metadata-only": "Metadata only",
-          "metadata-browseable": "Metadata browseable",
-          "bounded-preview": "Bounded preview",
-          "snapshot-aware": "Snapshot aware",
-          "proven": "Proven",
-          "unsupported": "Unsupported"
-        }
-      },
-      "members": {
-        "member": "Member",
-        "kind": "Source kind",
-        "import": "Import",
-        "files": "File entries",
-        "hostname": "Hostname",
-        "os": "OS / kernel",
-        "address": "Address",
-        "role": "Role",
-        "identity": "Identity",
-        "hash": "Hash",
-        "provenance": "Provenance",
-        "source": "root-relative source",
-        "empty": "This Evidence Set has no members.",
-        "size": "Evidence size"
-      },
-      "topology": {
-        "source": "Source",
-        "layers": "Evidence layers",
-        "noSources": "No sources can be grouped.",
-        "members": "members",
-        "completeness": "Completeness",
-        "hostname": "Hostname",
-        "os": "OS / kernel",
-        "address": "Address",
-        "role": "Role",
-        "roles": {
-          "host": "Physical host",
-          "os_root": "OS root",
-          "control_plane": "Control plane / master",
-          "worker": "Worker node",
-          "storage_node": "Storage node",
-          "virtual_machine": "Virtual machine",
-          "unknown": "Role unproven"
-        },
-        "edgeKinds": {
-          "hosts": "Hosts",
-          "runs": "Runs",
-          "provides_storage": "Provides storage",
-          "manages": "Manages",
-          "consumes_storage": "Consumes storage",
-          "derived_from": "Derived from"
-        },
-        "edges": "Relations",
-        "noEdges": "No projected scope relations."
-      },
-      "timeline": {
-        "title": "Timeline context",
-        "description": "The cluster page shows a summary; detailed events remain in the single main timeline.",
-        "open": "Open main timeline",
-        "events": "Events",
-        "members": "Members",
-        "uncertain": "Uncertain time",
-        "sequence": "Native sequence",
-        "native": "Shown in event inspector",
-        "recent": "Recent events",
-        "empty": "No timeline events are linked to this evidence set yet"
-      },
-      "workloads": {
-        "title": "Service and container evidence",
-        "description": "Automatically summarized after import from Kubernetes static manifests, systemd and Docker runtime metadata. This is offline evidence, not live runtime state.",
-        "services": "Services / control-plane components",
-        "containers": "Containers"
-      },
-      "findings": {
-        "title": "Findings and evidence",
-        "description": "This view summarizes cross-member support and limitations. Review each Claim through Artifact, FileEntry or Timeline links.",
-        "openTimeline": "Open timeline for Evidence Set",
-        "supported": "Supported scopes",
-        "candidate": "Candidate or partial scopes",
-        "limited": "Limitation diagnostics",
-        "empty": "No additional cluster-level findings."
-      },
-      "provenance": {
-        "reportState": "Report state",
-        "details": {
-          "manifest": "The backend records the canonical digest and recursive scan boundary.",
-          "hash": "Member source hashes are written back asynchronously; incomplete work stays partial.",
-          "sourceDb": "Each member is linked to an isolated source DB; missing bindings cannot become complete.",
-          "topology": "Host/OS/PVE/Ceph scopes upgrade only after their evidence closes.",
-          "lineage": "Derived RBD/CephFS sources must point back to members and source objects.",
-          "report": "The report gate labels incomplete provenance as partial."
-        }
-      },
-      "inspector": {
-        "close": "Close evidence inspector",
-        "source": "Source",
-        "kind": "Source kind",
-        "provenance": "Provenance"
       }
-    },
-    "values": {
-      "unselected": "No object selected",
-      "unknown": "Unknown",
-      "unavailable": "Not provided",
-      "notFound": "Not found"
-    },
-    "capabilitiesDiagnostics": {
-      "linuxHost": "No Linux host scope evidence found",
-      "pve": "No PVE scope evidence found",
-      "ceph": "No Ceph scope evidence found",
-      "rbd": "No derived RBD data source",
-      "cephfs": "No derived CephFS data source",
-      "kubernetes": "No Kubernetes scope evidence found"
-    },
-    "emptyHint": "Infrastructure objects come from platform analysis of an imported data source."
+    }
   },
   "caseHome": {
     "count": "{{count}} items",
@@ -2568,6 +2380,7 @@
       "derivedBootSectorSizeUnsupported": "Derived boot disks currently require 512-byte NTFS sectors.",
       "derivedBootBackupUnverified": "The backup boot sector has not been verified. A derived boot disk cannot be prepared.",
       "derivedBootMbrCapacity": "This volume exceeds the supported derived MBR disk capacity.",
+      "derivedMediaIncomplete": "Parent media or boot evidence is incomplete. Review the media assessment.",
       "preflightRequired": "Image preflight has not completed successfully, so the emulation session was not created.",
       "linuxAccountRequired": "Linux logon bypass is enabled, but the target account has not been resolved and selected.",
       "osdataNonEmpty": "OSDATA is a non-empty directory; automatic removal was refused.",

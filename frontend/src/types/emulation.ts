@@ -44,10 +44,24 @@ export interface DirectNtfsVolume {
 
 export interface EmulationPreflight {
   dataSourceId: string;
+  mediaPlan?: EmulationMediaPlan;
   directVolume?: DirectNtfsVolume;
   installs: EmulationInstall[];
   recommendedBootRoute: 'recoveryMedia' | 'directSystem';
   maintenanceToolAvailable?: boolean;
+}
+
+export interface EmulationMediaPlan {
+  media: {
+    dataSourceId: string;
+    name: string;
+    kind: string;
+    sourceRevision: number;
+    logicalBytes: number;
+  }[];
+  bootDataSourceId?: string;
+  firmware: string;
+  blockers: string[];
 }
 
 export interface EmulationSessionStatus {
