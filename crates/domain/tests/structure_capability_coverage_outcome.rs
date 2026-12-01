@@ -5,10 +5,11 @@ use domain::structure::{
     ActivityState, ByteCoverage, ByteRange, CancellationScope, CapabilityError,
     CapabilityIntegrity, CapabilityKind, CapabilityRef, ConflictReason, CoverageContext,
     CoverageError, EventClock, EventClockBasis, EventCoverage, EventOrdering, EvidenceRequirement,
-    KeyBoundary, KeyCoverage, KeyOrdering, MetadataFailure, NamespaceCoverage, NamespacePage,
-    NamespacePageEnd, NativeKeyRange, NativeSequenceRange, OutcomeError, ResourceKind,
-    RuntimeComponent, RuntimeCoverage, TargetCoverage, TargetFailure, TargetResult, TargetStatus,
-    VersionBoundary,
+    KeyBoundary, KeyCoverage, KeyOrdering, MetadataFailure, NamespaceCoverage, NamespaceOrdering,
+    NamespacePage, NamespacePageEnd, NamespaceQuery, NativeKeyRange, NativeSequenceRange,
+    OutcomeError, ResourceKind, RuntimeComponent, RuntimeCoverage, RuntimeScope, TargetCoverage,
+    TargetEventOrdering, TargetFailure, TargetKeyRange, TargetResult, TargetSelector,
+    TargetSequenceRange, TargetStatus, VersionBoundary,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::json;
@@ -1036,9 +1037,13 @@ fn target_failures_roundtrip_all_typed_reasons_without_arbitrary_error_text() {
     }
     for resource in [
         ResourceKind::Bytes,
+        ResourceKind::Metadata,
         ResourceKind::Readers,
         ResourceKind::Handles,
+        ResourceKind::Workers,
         ResourceKind::Cpu,
+        ResourceKind::Catalogs,
+        ResourceKind::IoDomains,
         ResourceKind::ActiveWork,
         ResourceKind::DependencyDepth,
     ] {
@@ -1123,4 +1128,157 @@ fn serialized_records_reject_unknown_fields_and_missing_required_native_metadata
     let mut encoded = serde_json::to_value(context()).unwrap();
     encoded["version"]["witnessSha256"] = json!("invalid");
     assert!(serde_json::from_value::<CoverageContext>(encoded).is_err());
+}
+
+#[test]
+fn unresolved_coverage_preserves_every_selector_without_evidence_or_native_extent() {
+    let targets = [
+        (
+            TargetSelector::Block {
+                view_id: "fixed-view".into(),
+                range: range(4, 8),
+            },
+            CapabilityKind::BlockRange,
+        ),
+        (
+            TargetSelector::File {
+                view_id: "fixed-view".into(),
+                namespace_snapshot: "fixed-snapshot".into(),
+                file_entry_id: domain::FileEntryId("entry-id".into()),
+                stream: Some("named-stream".into()),
+                range: None,
+            },
+            CapabilityKind::FileRange,
+        ),
+        (
+            TargetSelector::Object {
+                view_id: "fixed-view".into(),
+                native_namespace: "object-namespace".into(),
+                object_id: "object-id".into(),
+                object_version: "object-version".into(),
+                range: None,
+            },
+            CapabilityKind::ObjectRange,
+        ),
+        (
+            TargetSelector::Key {
+                view_id: "fixed-view".into(),
+                native_namespace: "key-namespace".into(),
+                range: TargetKeyRange::All,
+                boundary: context().version,
+            },
+            CapabilityKind::KeyRange,
+        ),
+        (
+            TargetSelector::Namespace {
+                view_id: "fixed-view".into(),
+                namespace_snapshot: "fixed-snapshot".into(),
+                root_id: "root-id".into(),
+                query: NamespaceQuery {
+                    filters: BTreeSet::new(),
+                    fields: BTreeSet::from(["name".into()]),
+                    ordering: NamespaceOrdering::NameAscending,
+                    page_size: 1,
+                    cursor: None,
+                },
+            },
+            CapabilityKind::Namespace,
+        ),
+        (
+            TargetSelector::Event {
+                view_id: "fixed-view".into(),
+                sequence_domain: "event-sequence".into(),
+                boundary: context().version,
+                range: TargetSequenceRange {
+                    first: None,
+                    last_inclusive: None,
+                },
+                time: None,
+                ordering: TargetEventOrdering::NativeSequence,
+            },
+            CapabilityKind::EventRange,
+        ),
+        (
+            TargetSelector::Runtime {
+                view_id: "fixed-view".into(),
+                snapshot_id: "fixed-runtime-snapshot".into(),
+                state_kind: "processes".into(),
+                scope: RuntimeScope::Snapshot,
+            },
+            CapabilityKind::RuntimeState,
+        ),
+    ];
+    for (target, required) in targets {
+        let coverage = TargetCoverage::Unresolved(target.clone());
+        coverage.validate().unwrap();
+        roundtrip(&coverage);
+        assert_eq!(coverage.view_id(), Some(target.view_id()));
+        assert!(!coverage.is_complete().unwrap());
+        assert!(!coverage.has_proven_portion().unwrap());
+        let result = TargetResult {
+            target_id: target.identity().unwrap(),
+            status: TargetStatus::NeedsEvidence,
+            required_capabilities: BTreeSet::from([required]),
+            coverage: coverage.clone(),
+            evidence_ids: BTreeSet::new(),
+            error: Some(TargetFailure::MissingCapabilities {
+                capabilities: BTreeSet::from([required]),
+            }),
+        };
+        result.validate().unwrap();
+        roundtrip(&result);
+        assert!(matches!(
+            CapabilityRef::new(
+                result.target_id,
+                target.view_id().into(),
+                required,
+                1,
+                CapabilityIntegrity::Observed,
+                coverage.clone(),
+            ),
+            Err(CapabilityError::IncompatibleCoverage)
+        ));
+        assert!(matches!(
+            domain::evidence_lineage::EvidenceScope::for_coverage(&coverage),
+            Err(domain::evidence_lineage::EvidenceLineageError::VerificationScopeMismatch)
+        ));
+    }
+}
+
+#[test]
+fn unresolved_target_results_require_the_same_selector_and_no_evidence_references() {
+    let target = TargetSelector::Block {
+        view_id: "fixed-view".into(),
+        range: range(4, 8),
+    };
+    let mut result = TargetResult {
+        target_id: target.identity().unwrap(),
+        status: TargetStatus::UnsupportedFeature,
+        required_capabilities: BTreeSet::from([CapabilityKind::BlockRange]),
+        coverage: TargetCoverage::Unresolved(target),
+        evidence_ids: BTreeSet::new(),
+        error: Some(TargetFailure::UnsupportedFeature {
+            capability: CapabilityKind::BlockRange,
+        }),
+    };
+    result.validate().unwrap();
+    result.evidence_ids.insert("unbound-receipt".into());
+    assert!(result.validate().is_err());
+    result.evidence_ids.clear();
+    for status in [TargetStatus::Verified, TargetStatus::Partial] {
+        result.status = status;
+        result.error = None;
+        assert!(result.validate().is_err());
+    }
+    result.status = TargetStatus::UnsupportedFeature;
+    result.error = Some(TargetFailure::UnsupportedFeature {
+        capability: CapabilityKind::BlockRange,
+    });
+    result.target_id = TargetSelector::Block {
+        view_id: "fixed-view".into(),
+        range: range(12, 8),
+    }
+    .identity()
+    .unwrap();
+    assert!(result.validate().is_err());
 }

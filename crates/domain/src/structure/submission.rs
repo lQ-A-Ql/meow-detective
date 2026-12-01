@@ -7,8 +7,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
     canonical_identity, canonical_identity_digest, CanonicalIdentityError, StructureGoal,
-    StructureRequest, StructureRequestError, StructureResourcePolicy, TargetSelector,
-    VersionSelection,
+    StructureImportOptions, StructureImportOptionsError, StructureRequest, StructureRequestError,
+    StructureResourcePolicy, TargetSelector, VersionSelection,
 };
 
 pub use binding::InputCaptureBinding;
@@ -25,6 +25,8 @@ pub struct StructureSubmission {
     pub analysis_profiles: BTreeSet<String>,
     pub resource_policy: StructureResourcePolicy,
     pub adapter_hints: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_options: Option<StructureImportOptions>,
 }
 
 impl StructureSubmission {
@@ -65,6 +67,9 @@ impl StructureSubmission {
                 }
             }
         }
+        if let Some(options) = &self.import_options {
+            options.validate_inputs(&self.inputs)?;
+        }
         Ok(())
     }
 
@@ -84,6 +89,7 @@ impl StructureSubmission {
             analysis_profiles: request.analysis_profiles.clone(),
             resource_policy: request.resource_policy.clone(),
             adapter_hints: request.adapter_hints.clone(),
+            import_options: None,
         };
         submission.validate()?;
         Ok(submission)
@@ -121,6 +127,11 @@ impl StructureSubmission {
             })
             .collect::<Result<BTreeMap<_, _>, _>>()?;
         normalized.targets = targets.into_values().collect();
+        if let Some(options) = &mut normalized.import_options {
+            options
+                .sources
+                .sort_by(|left, right| left.source_id.cmp(&right.source_id));
+        }
         Ok(normalized)
     }
 }
@@ -142,6 +153,8 @@ impl<'de> Deserialize<'de> for StructureSubmission {
             analysis_profiles: BTreeSet<String>,
             resource_policy: StructureResourcePolicy,
             adapter_hints: BTreeSet<String>,
+            #[serde(default)]
+            import_options: Option<StructureImportOptions>,
         }
         let submission = Record::deserialize(deserializer)?;
         submission.validate().map_err(serde::de::Error::custom)?;
@@ -159,6 +172,8 @@ pub enum StructureSubmissionError {
     ConflictingInput,
     #[error("structure submission capture binding does not match its authorized input")]
     Binding,
+    #[error(transparent)]
+    ImportOptions(#[from] StructureImportOptionsError),
     #[error(transparent)]
     Selection(#[from] StructureRequestError),
     #[error(transparent)]

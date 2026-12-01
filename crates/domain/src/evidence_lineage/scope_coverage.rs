@@ -6,6 +6,7 @@ impl EvidenceScope {
     pub fn for_coverage(coverage: &TargetCoverage) -> Result<Self, EvidenceLineageError> {
         coverage.validate()?;
         match coverage {
+            TargetCoverage::Unresolved(_) => Err(EvidenceLineageError::VerificationScopeMismatch),
             TargetCoverage::Bytes(bytes) => {
                 let ranges = if bytes.target_size == 0 && bytes.requested.is_empty() {
                     ByteRangeSet::full(0)?

@@ -101,9 +101,13 @@ pub enum ConflictReason {
 #[serde(rename_all = "snake_case")]
 pub enum ResourceKind {
     Bytes,
+    Metadata,
     Readers,
     Handles,
+    Workers,
     Cpu,
+    Catalogs,
+    IoDomains,
     ActiveWork,
     DependencyDepth,
 }
@@ -246,6 +250,16 @@ impl TargetResult {
     pub fn validate(&self) -> Result<(), OutcomeError> {
         require_text(&self.target_id, "target_id")?;
         self.coverage.validate()?;
+        if let TargetCoverage::Unresolved(target) = &self.coverage {
+            if target
+                .identity()
+                .map_err(|_| CoverageError::InvalidTargetSelector)?
+                != self.target_id
+                || !self.evidence_ids.is_empty()
+            {
+                return Err(OutcomeError::InconsistentTargetStatus);
+            }
+        }
         for evidence_id in &self.evidence_ids {
             require_text(evidence_id, "evidence_id")?;
         }

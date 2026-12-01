@@ -1,3 +1,4 @@
+mod activity_subject;
 mod bootstrap;
 mod bootstrap_activity;
 mod canonical_digest;
@@ -6,6 +7,7 @@ mod capability;
 mod coverage;
 mod identity;
 mod identity_validation;
+mod import_options;
 mod native_version;
 mod object_version;
 mod observation;
@@ -28,11 +30,12 @@ mod target_query;
 mod verification;
 mod version_selection;
 mod view;
+pub use activity_subject::{ActivitySubject, ActivitySubjectError};
 pub use bootstrap::{
     BootstrapLogicalIdentity, BootstrapPhysicalIdentity, BootstrapPhysicalMember,
-    StructureBootstrapDefinition, StructureBootstrapError, StructureBootstrapReceipt,
-    StructureBootstrapResult, StructureBootstrapSourceKind, MAX_BOOTSTRAP_PHYSICAL_MEMBERS,
-    STRUCTURE_BOOTSTRAP_SCHEMA,
+    StructureBootstrapDefinition, StructureBootstrapError, StructureBootstrapObservationReceipt,
+    StructureBootstrapReceipt, StructureBootstrapResult, StructureBootstrapSourceKind,
+    MAX_BOOTSTRAP_PHYSICAL_MEMBERS, STRUCTURE_BOOTSTRAP_SCHEMA,
 };
 pub use bootstrap_activity::{
     BootstrapActivityDefinition, BootstrapActivityError, BootstrapActivityKind,
@@ -47,6 +50,10 @@ pub use coverage::{
     EventOrdering, KeyBoundary, KeyCoverage, KeyOrdering, NamespaceCoverage, NamespacePage,
     NamespacePageEnd, NativeKeyRange, NativeSequenceRange, RuntimeComponent, RuntimeCoverage,
     TargetCoverage,
+};
+pub use import_options::{
+    StructureImportAnalysisMode, StructureImportOptions, StructureImportOptionsError,
+    StructureImportSetMember, StructureSourceImportOptions,
 };
 pub use operation::{
     NativeAlgorithmRef, NativeMappingRef, NativeZeroReason, OperationInput, OperationModelError,

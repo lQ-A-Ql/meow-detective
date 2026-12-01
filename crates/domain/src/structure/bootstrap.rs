@@ -5,6 +5,9 @@ use super::{
     StructureIntakeRef, TargetFailure,
 };
 
+mod observation;
+pub use observation::StructureBootstrapObservationReceipt;
+
 pub const STRUCTURE_BOOTSTRAP_SCHEMA: u32 = 1;
 pub const MAX_BOOTSTRAP_PHYSICAL_MEMBERS: usize = 512;
 
@@ -13,8 +16,39 @@ pub const MAX_BOOTSTRAP_PHYSICAL_MEMBERS: usize = 512;
 pub enum StructureBootstrapSourceKind {
     RawFile,
     E01File,
+    FlatVmdk,
+    VirtualDiskFile,
     LocalDisk,
     LogicalDirectory,
+    LogicalArchive,
+    AndroidSparse,
+    NestedRange,
+}
+
+impl StructureBootstrapSourceKind {
+    pub fn requires_observation(self) -> bool {
+        matches!(
+            self,
+            Self::LocalDisk
+                | Self::LogicalDirectory
+                | Self::LogicalArchive
+                | Self::AndroidSparse
+                | Self::NestedRange
+        )
+    }
+
+    pub fn data_source_kind(self) -> crate::DataSourceKind {
+        use crate::DataSourceKind;
+        match self {
+            Self::RawFile | Self::FlatVmdk | Self::VirtualDiskFile => DataSourceKind::Raw,
+            Self::E01File => DataSourceKind::E01,
+            Self::LocalDisk => DataSourceKind::LocalDisk,
+            Self::LogicalDirectory => DataSourceKind::LogicalDirectory,
+            Self::LogicalArchive => DataSourceKind::LogicalArchive,
+            Self::AndroidSparse => DataSourceKind::AndroidSparse,
+            Self::NestedRange => DataSourceKind::NestedRange,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -146,18 +180,7 @@ impl StructureBootstrapReceipt {
     }
 
     fn validate_content(&self) -> Result<(), StructureBootstrapError> {
-        self.definition.validate()?;
-        self.capture
-            .validate()
-            .map_err(|_| StructureBootstrapError::CaptureMismatch)?;
-        let input = &self.definition.input;
-        if self.capture.source.case_id != input.case_id
-            || self.capture.source.source_id != input.source_id
-            || self.capture.acquisition_id != input.acquisition_id
-        {
-            return Err(StructureBootstrapError::CaptureMismatch);
-        }
-        text(&self.owner_id)?;
+        validate_binding(&self.definition, &self.capture, &self.owner_id)?;
         validate_logical(&self.logical)?;
         validate_physical(&self.physical)?;
         match self.definition.source_kind {
@@ -180,10 +203,17 @@ impl StructureBootstrapReceipt {
                     return Err(StructureBootstrapError::PhysicalIdentity);
                 }
             }
-            StructureBootstrapSourceKind::LocalDisk
-            | StructureBootstrapSourceKind::LogicalDirectory => {
-                return Err(StructureBootstrapError::UnsupportedSource)
+            StructureBootstrapSourceKind::FlatVmdk => {
+                if self.physical.members.len() != 2 || self.logical.logical_size == 0 {
+                    return Err(StructureBootstrapError::PhysicalIdentity);
+                }
             }
+            StructureBootstrapSourceKind::VirtualDiskFile => {
+                if self.logical.logical_size == 0 {
+                    return Err(StructureBootstrapError::PhysicalIdentity);
+                }
+            }
+            _ => return Err(StructureBootstrapError::UnsupportedSource),
         }
         Ok(())
     }
@@ -221,6 +251,9 @@ pub enum StructureBootstrapResult {
     Frozen {
         receipt: Box<StructureBootstrapReceipt>,
     },
+    Observed {
+        receipt: Box<StructureBootstrapObservationReceipt>,
+    },
     Failed {
         definition: StructureBootstrapDefinition,
         failure: TargetFailure,
@@ -231,6 +264,7 @@ impl StructureBootstrapResult {
     pub fn definition(&self) -> &StructureBootstrapDefinition {
         match self {
             Self::Frozen { receipt } => &receipt.definition,
+            Self::Observed { receipt } => &receipt.definition,
             Self::Failed { definition, .. } => definition,
         }
     }
@@ -238,6 +272,7 @@ impl StructureBootstrapResult {
     pub fn validate(&self) -> Result<(), StructureBootstrapError> {
         match self {
             Self::Frozen { receipt } => receipt.validate(),
+            Self::Observed { receipt } => receipt.validate(),
             Self::Failed {
                 definition,
                 failure,
@@ -248,6 +283,37 @@ impl StructureBootstrapResult {
                     .map_err(|_| StructureBootstrapError::Failure)?;
                 Ok(())
             }
+        }
+    }
+
+    pub fn capture(&self) -> Option<&SourceCaptureRef> {
+        match self {
+            Self::Frozen { receipt } => Some(&receipt.capture),
+            Self::Observed { receipt } => Some(&receipt.capture),
+            Self::Failed { .. } => None,
+        }
+    }
+
+    pub fn receipt_id(&self) -> Option<&str> {
+        match self {
+            Self::Frozen { receipt } => Some(&receipt.id),
+            Self::Observed { receipt } => Some(&receipt.id),
+            Self::Failed { .. } => None,
+        }
+    }
+
+    pub fn producer_owner_id(&self) -> Option<&str> {
+        match self {
+            Self::Frozen { receipt } => Some(&receipt.owner_id),
+            Self::Observed { receipt } => Some(&receipt.owner_id),
+            Self::Failed { .. } => None,
+        }
+    }
+
+    pub fn failure(&self) -> Option<&TargetFailure> {
+        match self {
+            Self::Failed { failure, .. } => Some(failure),
+            _ => None,
         }
     }
 }
@@ -265,6 +331,9 @@ impl<'de> Deserialize<'de> for StructureBootstrapResult {
             Frozen {
                 receipt: Box<StructureBootstrapReceipt>,
             },
+            Observed {
+                receipt: Box<StructureBootstrapObservationReceipt>,
+            },
             Failed {
                 definition: StructureBootstrapDefinition,
                 failure: TargetFailure,
@@ -272,6 +341,7 @@ impl<'de> Deserialize<'de> for StructureBootstrapResult {
         }
         let value = match Record::deserialize(deserializer)? {
             Record::Frozen { receipt } => Self::Frozen { receipt },
+            Record::Observed { receipt } => Self::Observed { receipt },
             Record::Failed {
                 definition,
                 failure,
@@ -283,6 +353,25 @@ impl<'de> Deserialize<'de> for StructureBootstrapResult {
         value.validate().map_err(serde::de::Error::custom)?;
         Ok(value)
     }
+}
+
+fn validate_binding(
+    definition: &StructureBootstrapDefinition,
+    capture: &SourceCaptureRef,
+    owner: &str,
+) -> Result<(), StructureBootstrapError> {
+    definition.validate()?;
+    capture
+        .validate()
+        .map_err(|_| StructureBootstrapError::CaptureMismatch)?;
+    let input = &definition.input;
+    if capture.source.case_id != input.case_id
+        || capture.source.source_id != input.source_id
+        || capture.acquisition_id != input.acquisition_id
+    {
+        return Err(StructureBootstrapError::CaptureMismatch);
+    }
+    text(owner)
 }
 
 fn validate_logical(value: &BootstrapLogicalIdentity) -> Result<(), StructureBootstrapError> {
@@ -359,6 +448,8 @@ pub enum StructureBootstrapError {
     PhysicalIdentity,
     #[error("structure bootstrap source does not support freezing")]
     UnsupportedSource,
+    #[error("structure bootstrap observation does not match its native content")]
+    Observation,
     #[error("structure bootstrap record identity differs from its contents")]
     IdentityMismatch,
     #[error("structure bootstrap failure is invalid")]

@@ -50,6 +50,7 @@ fn submission() -> StructureSubmission {
             page_bytes: 4096,
         },
         adapter_hints: BTreeSet::new(),
+        import_options: None,
     }
 }
 
