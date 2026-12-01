@@ -11,13 +11,16 @@ mod projection_state;
 mod projections;
 mod records;
 use cephfs::mirror_namespace_locators;
-use generation::{active_generation_root, publish as publish_source_generation};
+use generation::{
+    active_generation_root, publish as publish_source_generation, GenerationProgress,
+    GenerationPublication,
+};
 use projection_state::{
     analysis_projection_marker, analysis_projection_revision, catalog_projection_is_published,
     ensure_analysis_projection_building, ensure_projection_building, publish_projection_marker,
 };
 
-pub(super) fn mirror_source_records(
+pub(crate) fn mirror_source_records(
     ctx: &ImportJobContext<'_>,
     source_id: &str,
 ) -> Result<String, CommandError> {
@@ -35,6 +38,7 @@ pub(super) fn mirror_source_records(
     )
     .map_err(CommandError::from_service_error)?;
     ctx.report_job_progress(96, "Projecting queryable records...")?;
+    generation::check_cancel(ctx.options.cancel_token)?;
     let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
         ctx.case_root,
         source_id,
@@ -51,16 +55,30 @@ pub(super) fn mirror_source_records(
         ctx.source_connection()?,
         source_id,
         &target_root,
+        ctx.options.cancel_token,
     );
     let projection_digest = result?;
     publish_source_generation(
-        &layout,
-        &target_root,
-        existing_generation,
-        source_id,
-        &ctx.job_id.0,
-        &projection_digest,
+        GenerationPublication {
+            layout: &layout,
+            root: &target_root,
+            existing: existing_generation,
+            source_id,
+            attempt: &ctx.job_id.0,
+            digest: &projection_digest,
+            cancel: ctx.options.cancel_token,
+        },
+        |progress| {
+            let detail = match progress {
+                GenerationProgress::Verifying { records, bytes } => {
+                    format!("Verifying catalog generation: records={records} bytes={bytes}")
+                }
+                GenerationProgress::Verified => "Catalog generation verified".into(),
+            };
+            super::emit::emit_job_progress(ctx.event_sink(), &ctx.job_id.0, 96, &detail);
+        },
     )?;
+    generation::check_cancel(ctx.options.cancel_token)?;
     persistence_source::detail::bind_generation(ctx.source_connection()?, "source.fjall")
         .map_err(CommandError::from_service_error)?;
     ctx.report_job_progress(97, "Queryable record projection completed")?;
@@ -106,8 +124,10 @@ fn mirror_source_records_into_root(
     source_connection: &Connection,
     source_id: &str,
     source_root: &std::path::Path,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<String, CommandError> {
-    mirror_source_records_from_connections_internal(
+    generation::check_cancel(cancel)?;
+    let digest = mirror_source_records_from_connections_internal(
         case_connection,
         case_root,
         case_id,
@@ -116,7 +136,10 @@ fn mirror_source_records_into_root(
         true,
         false,
         Some(source_root),
-    )
+        cancel,
+    )?;
+    generation::check_cancel(cancel)?;
+    Ok(digest)
 }
 
 pub(crate) fn mirror_analysis_outputs_from_connections(
@@ -125,6 +148,7 @@ pub(crate) fn mirror_analysis_outputs_from_connections(
     case_id: &str,
     source_connection: &Connection,
     source_id: &str,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<String, CommandError> {
     let source_root = persistence_source::detail::require_source_store(source_connection)
         .map_err(CommandError::from_service_error)?
@@ -140,6 +164,7 @@ pub(crate) fn mirror_analysis_outputs_from_connections(
         false,
         true,
         Some(&source_root),
+        cancel,
     )?;
     generation::publication_receipt(source_connection, source_id)
 }
@@ -198,7 +223,9 @@ fn mirror_source_records_from_connections_internal(
     include_catalog: bool,
     include_analysis: bool,
     source_root: Option<&std::path::Path>,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<String, CommandError> {
+    generation::check_cancel(cancel)?;
     let started = Instant::now();
     let sqlite_projection_transaction = source_connection
         .unchecked_transaction()
@@ -215,14 +242,16 @@ fn mirror_source_records_from_connections_internal(
     }
     .map_err(|_| CommandError::internal("Fjall source storage is unavailable"))?;
     tracing::info!(source_id, "Fjall source projection started");
-    let analysis_revision = Some(analysis_projection_revision(source_connection, source_id)?);
-    let previous_analysis_revision = analysis_projection_marker(&source, source_id)?;
-    let counts_ready = source
-        .timeline_counts_ready(&source.snapshot(), source_id)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
-    if !include_catalog && counts_ready {
+    let analysis_revision = include_analysis
+        .then(|| analysis_projection_revision(source_connection, source_id))
+        .transpose()?;
+    if include_analysis && !include_catalog {
+        let previous_analysis_revision = analysis_projection_marker(&source, source_id)?;
+        let counts_ready = source
+            .timeline_counts_ready(&source.snapshot(), source_id)
+            .map_err(|error| CommandError::internal(error.to_string()))?;
         if let Some(revision) = analysis_revision.as_ref() {
-            if previous_analysis_revision.as_ref() == Some(revision) {
+            if counts_ready && previous_analysis_revision.as_ref() == Some(revision) {
                 let digest = publish_projection_marker(&source, source_id, false, Some(revision))?;
                 sqlite_projection_transaction
                     .commit()
@@ -232,8 +261,10 @@ fn mirror_source_records_from_connections_internal(
         }
     }
     let catalog_published = include_catalog && catalog_projection_is_published(&source, source_id)?;
-    ensure_analysis_projection_building(&source, source_id)?;
-    apply_projection_records(
+    if include_analysis {
+        ensure_analysis_projection_building(&source, source_id)?;
+    }
+    mirror_projection_records(
         case_connection,
         case_root,
         case_id,
@@ -243,7 +274,9 @@ fn mirror_source_records_from_connections_internal(
         include_catalog,
         include_analysis,
         catalog_published,
+        cancel,
     )?;
+    generation::check_cancel(cancel)?;
     source
         .persist(PersistMode::SyncAll)
         .map_err(|error| CommandError::internal(error.to_string()))?;
@@ -258,36 +291,11 @@ fn mirror_source_records_from_connections_internal(
         include_catalog,
         analysis_revision.as_ref(),
     )?;
+    generation::check_cancel(cancel)?;
     sqlite_projection_transaction
         .commit()
         .map_err(|error| CommandError::internal(error.to_string()))?;
     Ok(projection_digest)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn apply_projection_records(
-    case_connection: &Connection,
-    case_root: &std::path::Path,
-    case_id: &str,
-    source_connection: &Connection,
-    source_id: &str,
-    source: &source_kernel::source_db::FjallReadWriteSourceStorageHandle,
-    include_catalog: bool,
-    include_analysis: bool,
-    catalog_published: bool,
-) -> Result<(), CommandError> {
-    mirror_projection_records(
-        case_connection,
-        case_root,
-        case_id,
-        source_connection,
-        source_id,
-        source,
-        include_catalog,
-        include_analysis,
-        catalog_published,
-    )?;
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -301,19 +309,23 @@ fn mirror_projection_records(
     include_catalog: bool,
     include_analysis: bool,
     catalog_published: bool,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<(), CommandError> {
+    generation::check_cancel(cancel)?;
     if include_catalog {
         ensure_projection_building(source, source_id, "projection")?;
     }
     if include_catalog && !catalog_published {
-        ::evidence_access::catalog_projection::mirror_catalog_records_from_connection(
+        ::evidence_access::catalog_projection::mirror_catalog_records_from_connection_with_control(
             source_connection,
             source,
             source_id,
+            cancel,
         )?;
     } else {
         tracing::debug!(source_id, "Skipping Fjall catalog mirror");
     }
+    generation::check_cancel(cancel)?;
     if include_analysis {
         let started = Instant::now();
         projections::mirror_timeline(source_connection, source, source_id)?;
@@ -346,7 +358,9 @@ fn mirror_projection_records(
         );
     }
     if include_catalog {
+        generation::check_cancel(cancel)?;
         mirror_namespace_locators(source_connection, source, source_id)?;
+        generation::check_cancel(cancel)?;
         source
             .partition_projection_publish(source_id)
             .map_err(|error| CommandError::internal(error.to_string()))?;

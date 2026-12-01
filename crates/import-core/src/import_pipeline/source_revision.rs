@@ -45,19 +45,27 @@ pub(super) fn bind(
     let revision = SourceRevisionRepo::new(ctx.conn)
         .bind(&ctx.case_id.0, &source.id.0, &content, initialize)
         .map_err(command_error_from_db)?;
-    if let Some(plan) = plan {
+    persist_collection_content(ctx, source, factory, &revision)?;
+    Ok(revision.revision)
+}
+
+pub(crate) fn persist_collection_content(
+    ctx: &ImportJobContext<'_>,
+    source: &domain::DataSource,
+    factory: &dyn evidence_core::EvidenceReaderFactory,
+    revision: &SourceRevisionRef,
+) -> Result<(), CommandError> {
+    if let Some(plan) = &ctx.import_config.collection_plan {
         evidence_access::source_runtime::content::persist_registered_content(
             ctx.source_connection()?,
-            &revision,
+            revision,
             plan.source_content(&source.source_path, &source.kind)
                 .map_err(CommandError::from_typed_service_error)?,
         )
         .map_err(command_error_from_db)?;
+        verify_collection_access(ctx, factory, revision)?;
     }
-    if plan.is_some() {
-        verify_collection_access(ctx, factory, &revision)?;
-    }
-    Ok(revision.revision)
+    Ok(())
 }
 
 fn verify_collection_access(
@@ -119,7 +127,25 @@ pub(super) fn require_current(
         .map_err(command_error_from_db)
 }
 
-pub(super) fn record_collection_verification(
+pub(crate) fn validate_collection_inputs(ctx: &ImportJobContext<'_>) -> Result<(), CommandError> {
+    let Some(plan) = &ctx.import_config.collection_plan else {
+        return Ok(());
+    };
+    let member = ctx
+        .import_config
+        .import_set
+        .as_ref()
+        .ok_or_else(|| CommandError::internal("Collection member identity missing"))?;
+    plan.validate_member_inputs(
+        member.member_index as usize,
+        &ctx.import_config.source_path,
+        &ctx.import_config.kind,
+        ctx.options.cancel_token,
+    )
+    .map_err(CommandError::from_typed_service_error)
+}
+
+pub(crate) fn record_collection_verification(
     ctx: &ImportJobContext<'_>,
 ) -> Result<(), CommandError> {
     let Some(plan) = ctx.import_config.collection_plan.as_ref() else {

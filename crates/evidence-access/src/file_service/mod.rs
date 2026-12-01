@@ -31,7 +31,7 @@ mod partition_roots;
 mod preview_runtime;
 mod source_read;
 mod viewer;
-pub(crate) use viewer::preview_lvm_identity_from_datasource;
+pub use viewer::{preview_lvm_identity_from_datasource, PreviewLvmIdentity};
 mod visibility;
 
 pub use block_filesystem::{open_block_filesystem, open_filesystem_at_candidate};

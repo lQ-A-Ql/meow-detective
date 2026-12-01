@@ -11,7 +11,10 @@ use persistence_source::fjall::{
     VersionedEnvelope,
 };
 use rusqlite::Connection;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use transport::CommandError;
 
 const PAGE_SIZE: usize = 512;
@@ -35,6 +38,21 @@ pub fn mirror_catalog_records_from_connection(
     source: &ReadWriteSourceStorageHandle,
     source_id: &str,
 ) -> Result<(), CommandError> {
+    mirror_catalog_records_from_connection_with_control(
+        connection,
+        source,
+        source_id,
+        &AtomicBool::new(false),
+    )
+}
+
+pub fn mirror_catalog_records_from_connection_with_control(
+    connection: &Connection,
+    source: &ReadWriteSourceStorageHandle,
+    source_id: &str,
+    cancel: &AtomicBool,
+) -> Result<(), CommandError> {
+    check_cancel(cancel)?;
     let store = origin(connection, source_id)?;
     if store.database().path() == source.source_store().database().path() {
         return Ok(());
@@ -43,6 +61,7 @@ pub fn mirror_catalog_records_from_connection(
     let snapshot = records.read_snapshot();
     let mut cursor = None;
     loop {
+        check_cancel(cancel)?;
         let page = records
             .list_all(
                 &snapshot,
@@ -52,6 +71,7 @@ pub fn mirror_catalog_records_from_connection(
                 PAGE_SIZE,
             )
             .map_err(|error| CommandError::internal(error.to_string()))?;
+        check_cancel(cancel)?;
         source
             .catalog_upsert_batch(&page.records, PersistMode::Buffer)
             .map_err(|error| CommandError::internal(error.to_string()))?;
@@ -59,6 +79,13 @@ pub fn mirror_catalog_records_from_connection(
         if cursor.is_none() {
             break;
         }
+    }
+    check_cancel(cancel)
+}
+
+fn check_cancel(cancel: &AtomicBool) -> Result<(), CommandError> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(CommandError::cancelled("Catalog projection cancelled"));
     }
     Ok(())
 }

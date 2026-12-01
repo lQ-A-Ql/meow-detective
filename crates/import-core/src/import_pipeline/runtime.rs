@@ -6,7 +6,7 @@ use persistence_sqlite::repositories::storage_control_repo::{
 use source_kernel::connection::command_error_from_db;
 use transport::CommandError;
 
-pub(super) fn source_is_pending(
+pub(super) fn source_needs_initial_view(
     conn: &rusqlite::Connection,
     source: &domain::DataSourceId,
 ) -> Result<bool, CommandError> {
@@ -14,11 +14,11 @@ pub(super) fn source_is_pending(
         persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
             .find_storage(source)
             .map_err(command_error_from_db)?
-            .is_some_and(|storage| storage.import_state == "pending"),
+            .is_some_and(|storage| matches!(storage.import_state.as_str(), "pending" | "frozen")),
     )
 }
 
-pub(super) fn validate_current(
+pub(crate) fn validate_current(
     conn: &rusqlite::Connection,
     runtime: Option<&evidence_access::source_runtime::SourceRuntime>,
 ) -> Result<(), CommandError> {
@@ -120,24 +120,8 @@ fn publish_outcome(
     ready_state: &str,
     message: String,
 ) -> Result<String, CommandError> {
-    let validation =
-        ctx.import_config
-            .collection_plan
-            .as_ref()
-            .map_or(Ok(()), |plan| {
-                let member =
-                    ctx.import_config.import_set.as_ref().ok_or_else(|| {
-                        CommandError::internal("Collection member identity missing")
-                    })?;
-                plan.validate_member_inputs(
-                    member.member_index as usize,
-                    &ctx.import_config.source_path,
-                    &ctx.import_config.kind,
-                    ctx.options.cancel_token,
-                )
-                .map_err(CommandError::from_typed_service_error)
-            })
-            .and_then(|()| validate_current(ctx.conn, ctx.runtime.as_deref()));
+    let validation = super::source_revision::validate_collection_inputs(ctx)
+        .and_then(|()| validate_current(ctx.conn, ctx.runtime.as_deref()));
     match validation {
         Ok(()) => {
             super::source_revision::record_collection_verification(ctx)?;
@@ -173,54 +157,8 @@ pub(super) fn prepare_runtime(
             | domain::DataSourceKind::LocalDisk
             | domain::DataSourceKind::NestedRange
     ) {
-        let factory: evidence_core::SharedReaderFactory =
-            if ds.kind == domain::DataSourceKind::NestedRange {
-                evidence_access::source_runtime::nested_range::NestedRangeFactory::for_source(
-                    ctx.conn,
-                    ctx.case_root,
-                    ctx.case_id,
-                    &ds.id,
-                )
-                .map(|factory| std::sync::Arc::new(factory) as evidence_core::SharedReaderFactory)
-            } else if let Some(plan) = &ctx.import_config.collection_plan {
-                plan.verified_factory(
-                    &ctx.import_config.source_path,
-                    &ctx.import_config.kind,
-                    ctx.options.cancel_token,
-                )
-                .map_err(std::io::Error::other)
-            } else {
-                evidence_access::source_runtime::factory::open_factory_for_case(
-                    &ctx.import_config.source_path,
-                    &ctx.import_config.kind,
-                    ctx.options.cancel_token,
-                    &ctx.case_id.0,
-                )
-            }
-            .map_err(CommandError::from_typed_service_error)?;
-        if ds.kind == domain::DataSourceKind::NestedRange {
-            factory
-                .validate_snapshot()
-                .map_err(CommandError::from_typed_service_error)?;
-        }
-        crate::resume::bind_source_view(
-            ctx.source_connection()?,
-            &ds.id,
-            factory.as_ref(),
-            ctx.case_root,
-            initialize_view,
-        )
-        .map_err(CommandError::from_typed_service_error)?;
-        crate::resume::bind_collection_view(
-            ctx.source_connection()?,
-            ctx.import_config
-                .collection_plan
-                .as_ref()
-                .map(|plan| plan.content_fingerprint())
-                .as_deref(),
-            initialize_view,
-        )
-        .map_err(CommandError::from_typed_service_error)?;
+        let factory = open_factory(ctx, ds)?;
+        bind_resume_view(ctx, ds, factory.as_ref(), initialize_view)?;
         let revision = super::source_revision::bind(ctx, ds, factory.as_ref(), initialize_view)?;
         ctx.runtime = Some(std::sync::Arc::new(
             evidence_access::source_runtime::SourceRuntime::new(
@@ -237,6 +175,68 @@ pub(super) fn prepare_runtime(
     }
 
     Ok(())
+}
+
+pub(crate) fn open_factory(
+    ctx: &ImportJobContext<'_>,
+    source: &domain::DataSource,
+) -> Result<evidence_core::SharedReaderFactory, CommandError> {
+    let factory = if source.kind == domain::DataSourceKind::NestedRange {
+        evidence_access::source_runtime::nested_range::NestedRangeFactory::for_source(
+            ctx.conn,
+            ctx.case_root,
+            ctx.case_id,
+            &source.id,
+        )
+        .map(|factory| std::sync::Arc::new(factory) as evidence_core::SharedReaderFactory)
+    } else if let Some(plan) = &ctx.import_config.collection_plan {
+        plan.verified_factory(
+            &ctx.import_config.source_path,
+            &ctx.import_config.kind,
+            ctx.options.cancel_token,
+        )
+        .map_err(std::io::Error::other)
+    } else {
+        evidence_access::source_runtime::factory::open_factory_for_case(
+            &ctx.import_config.source_path,
+            &ctx.import_config.kind,
+            ctx.options.cancel_token,
+            &ctx.case_id.0,
+        )
+    }
+    .map_err(CommandError::from_typed_service_error)?;
+    if source.kind == domain::DataSourceKind::NestedRange {
+        factory
+            .validate_snapshot()
+            .map_err(CommandError::from_typed_service_error)?;
+    }
+    Ok(factory)
+}
+
+pub(crate) fn bind_resume_view(
+    ctx: &ImportJobContext<'_>,
+    source: &domain::DataSource,
+    factory: &dyn evidence_core::EvidenceReaderFactory,
+    initialize_view: bool,
+) -> Result<(), CommandError> {
+    crate::resume::bind_source_view(
+        ctx.source_connection()?,
+        &source.id,
+        factory,
+        ctx.case_root,
+        initialize_view,
+    )
+    .map_err(CommandError::from_typed_service_error)?;
+    crate::resume::bind_collection_view(
+        ctx.source_connection()?,
+        ctx.import_config
+            .collection_plan
+            .as_ref()
+            .map(|plan| plan.content_fingerprint())
+            .as_deref(),
+        initialize_view,
+    )
+    .map_err(CommandError::from_typed_service_error)
 }
 
 pub(super) fn finish_indexes(ctx: &ImportJobContext<'_>) -> Result<(), CommandError> {

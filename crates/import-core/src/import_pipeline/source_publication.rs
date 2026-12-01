@@ -45,8 +45,8 @@ pub(super) fn publish_projection(
         case_id: ctx.case_id.clone(),
         source_id: source.id.clone(),
         job_id: ctx.job_id.clone(),
-        catalog_content: prepare_catalog_content(ctx, source, logical_size)?,
-        observations: prepare_observations(ctx, source, digest)?,
+        catalog_content: prepare_catalog_content(ctx, source, logical_size, None)?,
+        observations: prepare_observations(ctx, source, digest, None)?,
         digest: digest.into(),
     };
     tracing::info!(
@@ -57,12 +57,64 @@ pub(super) fn publish_projection(
     prepared.commit(ctx.conn, ctx.runtime.as_deref(), ctx.options.cancel_token)
 }
 
+pub(crate) fn publish_catalog_projection(
+    ctx: &ImportJobContext<'_>,
+    source: &domain::DataSource,
+    logical_size: u64,
+    digest: &str,
+    acquisition: &AcquisitionId,
+    expected: Option<&SourceRevisionRef>,
+    validate_observation: &dyn Fn(&Connection) -> Result<(), CommandError>,
+) -> Result<(), CommandError> {
+    let prepared = PreparedImportPublication {
+        case_id: ctx.case_id.clone(),
+        source_id: source.id.clone(),
+        job_id: ctx.job_id.clone(),
+        catalog_content: prepare_catalog_content(ctx, source, logical_size, Some(acquisition))?,
+        observations: prepare_observations(ctx, source, digest, Some(acquisition))?,
+        digest: digest.into(),
+    };
+    let state = match ctx.content_kind {
+        super::context::ImportContentKind::Filesystem => "ready",
+        super::context::ImportContentKind::CephBlueStoreMetadata => "ready_metadata",
+    };
+    prepared.commit_with_policy(
+        ctx.conn,
+        ctx.runtime.as_deref(),
+        ctx.options.cancel_token,
+        PublicationPolicy::Catalog {
+            expected,
+            state,
+            validate_observation,
+        },
+    )
+}
+
+enum PublicationPolicy<'a> {
+    Import,
+    Catalog {
+        expected: Option<&'a SourceRevisionRef>,
+        state: &'static str,
+        validate_observation: &'a dyn Fn(&Connection) -> Result<(), CommandError>,
+    },
+}
+
 impl PreparedImportPublication {
     fn commit(
         self,
         connection: &Connection,
         runtime: Option<&SourceRuntime>,
         cancel: &AtomicBool,
+    ) -> Result<(), CommandError> {
+        self.commit_with_policy(connection, runtime, cancel, PublicationPolicy::Import)
+    }
+
+    fn commit_with_policy(
+        self,
+        connection: &Connection,
+        runtime: Option<&SourceRuntime>,
+        cancel: &AtomicBool,
+        policy: PublicationPolicy<'_>,
     ) -> Result<(), CommandError> {
         ensure_not_cancelled(cancel)?;
         let lease = runtime.map(SourceRuntime::publication_lease);
@@ -76,9 +128,23 @@ impl PreparedImportPublication {
         let transaction_started = Instant::now();
         ensure_not_cancelled(cancel)?;
         super::runtime::validate_current(&transaction, runtime)?;
+        if let PublicationPolicy::Catalog {
+            expected: Some(reference),
+            ..
+        } = &policy
+        {
+            SourceRevisionRepo::new(&transaction)
+                .require_current(reference)
+                .map_err(|error| database_error("validate_catalog_revision", error))?;
+        }
         if let Some(content) = &self.catalog_content {
             SourceRevisionRepo::new(&transaction)
-                .bind(&self.case_id.0, &self.source_id.0, content, true)
+                .bind(
+                    &self.case_id.0,
+                    &self.source_id.0,
+                    content,
+                    matches!(policy, PublicationPolicy::Import),
+                )
                 .map_err(|error| database_error("bind_catalog_revision", error))?;
         }
         if let Some(observations) = &self.observations {
@@ -87,6 +153,25 @@ impl PreparedImportPublication {
                 .map_err(observation_error)?;
         }
         self.mark_committed(&transaction)?;
+        if let PublicationPolicy::Catalog {
+            state,
+            validate_observation,
+            ..
+        } = policy
+        {
+            validate_observation(&transaction)?;
+            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&transaction)
+                .update_import_state(&self.source_id, state, None)
+                .map_err(|error| database_error("publish_catalog_state", error))?;
+            StorageControlRepo::new(&transaction)
+                .update_operation_state(
+                    &format!("source-import:{}", self.job_id.0),
+                    StorageOperationState::Published,
+                    &chrono::Utc::now().to_rfc3339(),
+                    None,
+                )
+                .map_err(|error| database_error("publish_catalog_operation", error))?;
+        }
         ensure_not_cancelled(cancel)?;
         transaction
             .commit()
@@ -124,6 +209,7 @@ fn prepare_catalog_content(
     ctx: &ImportJobContext<'_>,
     source: &domain::DataSource,
     logical_size: u64,
+    acquisition: Option<&AcquisitionId>,
 ) -> Result<Option<SourceRevisionContent>, CommandError> {
     if !matches!(
         source.kind,
@@ -135,14 +221,17 @@ fn prepare_catalog_content(
         .map_err(|error| database_error("read_catalog_store", error))?;
     let manifest = persistence_source::fjall::read_source_generation_manifest(&store, &source.id.0)
         .map_err(|error| CommandError::internal(error.to_string()))?;
-    let acquisition = ctx
-        .import_config
-        .import_set
-        .as_ref()
-        .map(|set| set.import_set_id.clone())
-        .unwrap_or_else(|| source.id.0.clone());
+    let acquisition = acquisition.cloned().unwrap_or_else(|| {
+        AcquisitionId(
+            ctx.import_config
+                .import_set
+                .as_ref()
+                .map(|set| set.import_set_id.clone())
+                .unwrap_or_else(|| source.id.0.clone()),
+        )
+    });
     Ok(Some(SourceRevisionContent::observed(
-        AcquisitionId(acquisition),
+        acquisition,
         logical_size,
         Some(format!("source-catalog:{}", manifest.immutable_data_digest)),
     )))
@@ -152,6 +241,7 @@ fn prepare_observations(
     ctx: &ImportJobContext<'_>,
     source: &domain::DataSource,
     digest: &str,
+    acquisition: Option<&AcquisitionId>,
 ) -> Result<Option<PreparedSourceObservations>, CommandError> {
     let Some(plan) = ctx.import_config.collection_plan.as_ref() else {
         return Ok(None);
@@ -175,12 +265,16 @@ fn prepare_observations(
     let source_connection = ctx.source_connection()?;
     let generation = persistence_source::detail::generation_name(source_connection)
         .map_err(|error| database_error("read_observation_generation", error))?;
-    let acquisition_id = ctx
-        .import_config
-        .import_set
-        .as_ref()
-        .map(|set| set.import_set_id.as_str())
-        .unwrap_or(&source.id.0);
+    let acquisition_id = acquisition.map_or_else(
+        || {
+            ctx.import_config
+                .import_set
+                .as_ref()
+                .map(|set| set.import_set_id.as_str())
+                .unwrap_or(&source.id.0)
+        },
+        AcquisitionId::as_str,
+    );
     prepare_source_observations(
         source_connection,
         &ObservationPublication {

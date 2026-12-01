@@ -53,10 +53,10 @@ pub use source_generation::{
     clone_verified_generation_with_control, pin_verified_immutable_catalog,
     publish_source_generation, read_source_generation_manifest,
     read_source_generation_manifest_at_path, replace_source_generation,
-    seal_source_generation_with_control, source_generation_catalog_path,
-    source_generation_manifest_digest, verify_source_generation_with_control,
-    SourceGenerationManifest, SourceGenerationReceipt, VerifiedGenerationClone,
-    SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
+    replace_source_generation_with_control, seal_source_generation_with_control,
+    source_generation_catalog_path, source_generation_manifest_digest,
+    verify_source_generation_with_control, SourceGenerationManifest, SourceGenerationReceipt,
+    VerifiedGenerationClone, SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
 };
 pub use source_store::{
     close_shared_source_stores_under, open_shared_source_store, SharedSourceStoreCloseGuard,

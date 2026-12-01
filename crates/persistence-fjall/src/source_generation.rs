@@ -91,6 +91,25 @@ pub fn replace_source_generation(
     attempt_id: &str,
     projection_batch_digest: &str,
 ) -> Result<String> {
+    replace_source_generation_with_control(
+        source,
+        source_id,
+        attempt_id,
+        projection_batch_digest,
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+}
+
+pub fn replace_source_generation_with_control(
+    source: &SourceStore,
+    source_id: &str,
+    attempt_id: &str,
+    projection_batch_digest: &str,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64, u64),
+) -> Result<String> {
+    ensure_not_cancelled(cancel)?;
     validate_identity(source_id)?;
     validate_identity(attempt_id)?;
     validate_digest(projection_batch_digest)?;
@@ -99,8 +118,8 @@ pub fn replace_source_generation(
         source_id,
         attempt_id,
         projection_batch_digest,
-        &AtomicBool::new(false),
-        &mut |_, _| {},
+        cancel,
+        &mut progress,
     )
 }
 

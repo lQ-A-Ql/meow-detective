@@ -17,7 +17,21 @@ pub(super) fn partition_factory(
         .map(|(_, candidate)| candidate);
     if let Some(candidate) = candidate.filter(|candidate| candidate.lvm_identity.is_some()) {
         let Some(plan) = &ctx.import_config.collection_plan else {
-            return Ok(None);
+            return ctx
+                .runtime
+                .as_ref()
+                .map(|runtime| {
+                    crate::native_catalog_service::SourceLocalLvmFactory::new(
+                        &ctx.import_config.source_path,
+                        runtime.factory(),
+                        candidate,
+                    )
+                    .map(|factory| {
+                        std::sync::Arc::new(factory) as evidence_core::SharedReaderFactory
+                    })
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .transpose();
         };
         let factory = plan
             .logical_volume_factory(candidate)

@@ -154,6 +154,23 @@ fn open_bluestore_reader(
             .open_reader_with_cancel(ctx.options.cancel_token)
             .map_err(CommandError::from_typed_service_error);
     }
+    if let Some(runtime) = &ctx.runtime {
+        if candidate.lvm_identity.is_some() {
+            return evidence_core::EvidenceReaderFactory::open_reader_with_cancel(
+                &crate::native_catalog_service::SourceLocalLvmFactory::new(
+                    &ctx.import_config.source_path,
+                    runtime.factory(),
+                    &candidate,
+                )
+                .map_err(CommandError::from_typed_service_error)?,
+                ctx.options.cancel_token,
+            )
+            .map_err(CommandError::from_typed_service_error);
+        }
+        return runtime
+            .open_reader_with_cancel(ctx.options.cancel_token)
+            .map_err(CommandError::from_typed_service_error);
+    }
     crate::import_pipeline::partition::open_candidate_reader(
         &ctx.import_config.source_path,
         &ctx.import_config.kind,

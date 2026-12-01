@@ -109,7 +109,7 @@ pub fn preview_partition_candidate_from_record(
     }
 }
 
-pub(crate) fn preview_lvm_identity_from_datasource(
+pub fn preview_lvm_identity_from_datasource(
     identity: &crate::datasource_service::LvmLogicalVolumeIdentity,
 ) -> crate::file_service::viewer::PreviewLvmIdentity {
     crate::file_service::viewer::PreviewLvmIdentity {

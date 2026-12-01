@@ -56,9 +56,7 @@ pub(super) fn publish_projection_marker(
             PersistMode::SyncAll,
         )
         .map_err(|error| CommandError::internal(error.to_string()))?;
-    if include_catalog {
-        let revision = analysis_revision
-            .ok_or_else(|| CommandError::internal("Import projection revision is missing"))?;
+    if let Some(revision) = analysis_revision.filter(|_| include_catalog) {
         let marker = VersionedEnvelope::from_serializable(
             "analysis_projection_complete",
             1,

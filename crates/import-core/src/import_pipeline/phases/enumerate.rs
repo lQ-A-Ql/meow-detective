@@ -58,7 +58,7 @@ pub(crate) fn run_enumeration_phase(
             ));
         }
     };
-    super::catalog_publication::finish_catalog(ctx, data_source, &mut stats)?;
+    super::catalog_publication::finish_catalog(ctx, &mut stats)?;
     reject_cancelled_before_analysis(ctx, data_source)?;
     Ok(stats)
 }

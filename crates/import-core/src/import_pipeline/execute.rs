@@ -192,20 +192,15 @@ pub(super) fn execute_observed_import_job(
         let _source_fence = publication
             .as_ref()
             .map(|lease| lease.fence_connection(&source_conn));
-        let stats = profile::measure_command(profiling.as_ref(), Phase::Catalog, || {
-            phases::run_enumeration_phase(&mut ctx, &ds)
-        })?;
-        ctx.task_stage(transport::dto::TaskStageKeyDto::Enumerate, true);
-        profile::measure_command(profiling.as_ref(), Phase::CatalogProjection, || {
-            super::fjall_projection::mirror_source_records(&ctx, &ds.id.0)
-        })?;
+        let mut catalog = crate::native_catalog_service::build_catalog(&mut ctx, &ds)?;
+        phases::populate_file_graph(&mut ctx, &ds, &mut catalog.stats);
         let profiler = ctx.profiler.clone();
         let pipeline_msg = profile::measure_command(
             profiler.as_ref(),
             transport::dto::import_benchmark::ImportBenchmarkPhaseDto::Analysis,
             || phases::run_analyze_phase(&mut ctx, &ds),
         )?;
-        let message = finalize(&mut ctx, &ds, &stats, &pipeline_msg)?;
+        let message = finalize(&mut ctx, &ds, &catalog.stats, &pipeline_msg)?;
         if ctx.import_config.kind != domain::DataSourceKind::NestedRange {
             ctx.task_stage(transport::dto::TaskStageKeyDto::Index, true);
         }
@@ -233,6 +228,7 @@ fn finalize(
             &ctx.case_id.0,
             ctx.source_connection()?,
             &source.id.0,
+            ctx.options.cancel_token,
         )?;
         super::source_publication::publish_projection(ctx, source, stats.total_size, &digest)?;
         Ok(message)

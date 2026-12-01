@@ -17,10 +17,10 @@ pub(crate) use ::ceph_reconstruction::import_pipeline::{
     ceph_bluefs_file_reader, ceph_bluefs_records, ceph_bluefs_replay, ceph_bluestore_omap_records,
     ceph_device_binding, ceph_rocksdb_inventory,
 };
-mod context;
+pub(crate) mod context;
 mod emit;
 mod execute;
-mod fjall_projection;
+pub(crate) mod fjall_projection;
 pub use fjall_projection::begin_partition_projection;
 pub(crate) use fjall_projection::{
     mark_catalog_projection_seeded, mirror_analysis_records_before_sqlite_commit,
@@ -30,14 +30,14 @@ mod observed;
 pub mod options;
 mod outcome;
 pub mod partition;
-mod phases;
+pub(crate) mod phases;
 mod post_ready;
 pub(crate) mod profile;
 mod progress;
-mod runtime;
-mod setup;
-mod source_publication;
-mod source_revision;
+pub(crate) mod runtime;
+pub(crate) mod setup;
+pub(crate) mod source_publication;
+pub(crate) mod source_revision;
 
 pub use emit::{ImportEventSink, NoopImportEventSink};
 pub use execute::{

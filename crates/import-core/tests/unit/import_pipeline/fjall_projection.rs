@@ -75,9 +75,15 @@ fn both_analysis_projection_branches_return_the_published_receipt() {
     );
     drop(native);
 
-    let normal =
-        mirror_analysis_outputs_from_connections(&case, root.path(), "case", &source, &source_id.0)
-            .unwrap();
+    let normal = mirror_analysis_outputs_from_connections(
+        &case,
+        root.path(),
+        "case",
+        &source,
+        &source_id.0,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
     assert_eq!(normal, expected);
     let current =
         source_kernel::source_db::open_registered_fjall_source_read_write(root.path(), &source_id)
@@ -122,9 +128,15 @@ fn both_analysis_projection_branches_return_the_published_receipt() {
             input_digest:None, expected_batch_digest:None, created_at:now.to_rfc3339(),
             updated_at:now.to_rfc3339(), last_error_code:None,
         }).unwrap();
-    let unchanged =
-        mirror_analysis_outputs_from_connections(&case, root.path(), "case", &source, &source_id.0)
-            .unwrap();
+    let unchanged = mirror_analysis_outputs_from_connections(
+        &case,
+        root.path(),
+        "case",
+        &source,
+        &source_id.0,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
     assert_eq!(unchanged, expected);
     let actual_binding: String = source
         .query_row(
