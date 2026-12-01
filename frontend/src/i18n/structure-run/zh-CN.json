@@ -1,0 +1,40 @@
+{
+  "loading": "正在导入处理",
+  "details": "处理详情",
+  "counts": "{{targets}} 个目标 · {{activities}} 项活动",
+  "targets": "处理目标",
+  "target": "目标 {{number}}",
+  "activities": "处理活动",
+  "activity": "活动 {{number}}",
+  "moreTargets": "更多目标",
+  "moreActivities": "更多活动",
+  "states": {
+    "queued": "等待处理",
+    "running": "正在处理",
+    "succeeded": "处理完成",
+    "partial": "部分完成",
+    "failed": "处理失败",
+    "cancelled": "已经取消",
+    "interrupted": "处理中断"
+  },
+  "outcomes": {
+    "verified": "验证通过",
+    "partial": "部分覆盖",
+    "needs_evidence": "需要补充证据",
+    "unsupported_feature": "暂不支持",
+    "corrupt_metadata": "元数据损坏",
+    "conflicted": "证据存在冲突",
+    "failed": "处理失败",
+    "cancelled": "已经取消"
+  },
+  "activityStates": {
+    "pending": "等待处理",
+    "ready": "准备完成",
+    "admitted": "已经调度",
+    "running": "正在处理",
+    "succeeded": "处理完成",
+    "failed": "处理失败",
+    "blocked": "必要证据不可用",
+    "cancelled": "已经取消"
+  }
+}

@@ -7,6 +7,7 @@ import { TaskProgressContainer } from '@/features/jobs/containers/TaskProgressCo
 import { JobOutcomeBadges } from '@/features/jobs/components/JobOutcomeBadges';
 import { activeJobProgress } from '@/features/jobs/model/job-progress';
 import { taskForJob, taskStageLabel } from '@/features/jobs/model/task-progress';
+import { StructureRunStatusContainer } from '@/features/structure-runs/StructureRunStatusContainer';
 import type { ImportPhaseProgress, JobSnapshot, TaskProgress } from '@/types/models';
 
 interface JobStatusCardProps {
@@ -33,6 +34,16 @@ export function JobStatusCard({ job, tone, phase, task }: JobStatusCardProps) {
       : currentPhase
         ? getImportPhaseStateLabel(currentPhase.state)
         : '';
+
+  if (job.structureRun) {
+    return (
+      <div className={`${className} min-w-0 max-w-full overflow-hidden`}>
+        <div>{job.name}</div>
+        <StructureRunStatusContainer runId={job.structureRun.runId} />
+        <JobOutcomeBadges job={job} />
+      </div>
+    );
+  }
 
   return (
     <div className={`${className} min-w-0 max-w-full overflow-hidden`} aria-busy={active}>

@@ -1,4 +1,5 @@
 import type {
+  StructureRunCancelRequest,
   StructureActivityPage,
   StructureReceipt,
   StructureReceiptRequest,
@@ -7,11 +8,30 @@ import type {
   StructureRunInputRequest,
   StructureRunPageRequest,
   StructureRunRequest,
+  StructureRunRetryRequest,
+  StructureRunSubmission,
+  StructureRunSubmissionResult,
   StructureRunSummary,
   StructureTargetPage,
 } from '@/types/structureRun';
 import { apiClient } from './client';
 import { COMMANDS } from './commands';
+
+export function planStructureRun(request: StructureRunSubmission): Promise<StructureRunSummary> {
+  return apiClient.request<StructureRunSummary>(COMMANDS.structureRuns.PLAN, { request });
+}
+
+export function startStructureRun(request: StructureRunRequest): Promise<StructureRunSubmissionResult> {
+  return apiClient.request<StructureRunSubmissionResult>(COMMANDS.structureRuns.START, { request });
+}
+
+export function cancelStructureRun(request: StructureRunCancelRequest): Promise<StructureRunSummary> {
+  return apiClient.request<StructureRunSummary>(COMMANDS.structureRuns.CANCEL, { request });
+}
+
+export function retryStructureRun(request: StructureRunRetryRequest): Promise<StructureRunSubmissionResult> {
+  return apiClient.request<StructureRunSubmissionResult>(COMMANDS.structureRuns.RETRY, { request });
+}
 
 export function getStructureRun(request: StructureRunRequest): Promise<StructureRunSummary> {
   return apiClient.request<StructureRunSummary>(COMMANDS.structureRuns.GET_RUN, { request });

@@ -1,0 +1,40 @@
+{
+  "loading": "Import processing",
+  "details": "Processing details",
+  "counts": "{{targets}} targets · {{activities}} activities",
+  "targets": "Targets",
+  "target": "Target {{number}}",
+  "activities": "Activities",
+  "activity": "Activity {{number}}",
+  "moreTargets": "More targets",
+  "moreActivities": "More activities",
+  "states": {
+    "queued": "Queued",
+    "running": "Processing",
+    "succeeded": "Completed",
+    "partial": "Partially completed",
+    "failed": "Failed",
+    "cancelled": "Cancelled",
+    "interrupted": "Interrupted"
+  },
+  "outcomes": {
+    "verified": "Verified",
+    "partial": "Partial coverage",
+    "needs_evidence": "More evidence required",
+    "unsupported_feature": "Unsupported",
+    "corrupt_metadata": "Damaged metadata",
+    "conflicted": "Conflicting evidence",
+    "failed": "Failed",
+    "cancelled": "Cancelled"
+  },
+  "activityStates": {
+    "pending": "Pending",
+    "ready": "Ready",
+    "admitted": "Scheduled",
+    "running": "Processing",
+    "succeeded": "Completed",
+    "failed": "Failed",
+    "blocked": "Required evidence unavailable",
+    "cancelled": "Cancelled"
+  }
+}

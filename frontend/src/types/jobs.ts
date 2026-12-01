@@ -13,4 +13,5 @@ export interface JobSnapshot {
   completedPartitions?: number;
   totalPartitions?: number;
   partitionProgress?: number;
+  structureRun?: import('./structureRun').StructureRunSubmissionResult;
 }

@@ -35,6 +35,7 @@ export * from './mount';
 export * from './emulation';
 export * from './ledger';
 export * from './infrastructure';
+export * from './evidenceLineage';
 
 export interface StorageRangePlanRequest {
   sourceId: string;

@@ -13,6 +13,7 @@ export const COMMANDS = {
     CANCEL: 'cancel_evidence_task',
     COVERAGE: 'get_content_index_coverage',
   },
+  evidenceLineage: { GET: 'get_evidence_lineage' },
   registryBrowser: {
     LIST_HIVES: 'list_registry_hives',
     OPEN_HIVE: 'open_registry_hive',
@@ -25,6 +26,10 @@ export const COMMANDS = {
     LOCATE_SEARCH_HIT: 'locate_registry_search_hit',
   },
   structureRuns: {
+    PLAN: 'plan_structure_run',
+    START: 'start_structure_run',
+    CANCEL: 'cancel_structure_run',
+    RETRY: 'retry_structure_run',
     GET_RUN: 'get_structure_run',
     LIST_TARGETS: 'list_structure_targets',
     LIST_ACTIVITIES: 'list_structure_activities',
