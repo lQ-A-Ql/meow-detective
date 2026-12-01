@@ -89,7 +89,7 @@
     {
       "id": "ntfs-path-boundaries",
       "source": "crates/import-core/tests/unit/parallel_enum/path_projection.rs",
-      "sourceSha256": "ab39710eaa8af2e42b08f0c8055de5b153d68aa0a84baacad2160ff9a4dfce1a",
+      "sourceSha256": "40b71d50d58b61c89bf29b56e97b2fee781ccbdc0f275c0caa596827cbcf5d8d",
       "license": "Repository MIT",
       "features": [
         "long names",
@@ -122,13 +122,15 @@
     {
       "id": "e01-boundaries",
       "source": "crates/image-e01/tests/unit/image_e01.rs",
-      "sourceSha256": "74526145a6ce77cc431d48fbab1ce6cea9277b926894a1e441e68640b9a0b4ea",
+      "sourceSha256": "e6de6b5c3d8b468ff5dba6fc075a8e6f526f02bf56c930115dd07e429641111f",
       "license": "Repository MIT",
       "features": [
         "compressed",
         "multichunk",
         "truncated",
         "metadata limits",
+        "contiguous segment discovery",
+        "missing or excess segments",
         "bounded mutation"
       ],
       "inputBudgetBytes": 131072,
