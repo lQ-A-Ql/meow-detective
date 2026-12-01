@@ -24,6 +24,14 @@ export const COMMANDS = {
     SEARCH_HIVE: 'search_registry_hive',
     LOCATE_SEARCH_HIT: 'locate_registry_search_hit',
   },
+  structureRuns: {
+    GET_RUN: 'get_structure_run',
+    LIST_TARGETS: 'list_structure_targets',
+    LIST_ACTIVITIES: 'list_structure_activities',
+    LIST_EVENTS: 'list_structure_run_events',
+    GET_RECEIPT: 'get_structure_receipt',
+    GET_INPUT: 'get_structure_run_input',
+  },
   case: {
     GET_CURRENT_CASE: 'get_current_case',
     GET_CASE_METRICS: 'get_case_metrics',

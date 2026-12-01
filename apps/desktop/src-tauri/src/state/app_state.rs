@@ -1,6 +1,7 @@
 use app_services::active_case::ActiveCase;
 use app_services::bitlocker_runtime::BitLockerUnlockRegistry;
 use app_services::bitlocker_service::BitLockerKeyStore;
+use app_services::structure_run_query_service::StructureRunQueryService;
 use runtime_cache::RuntimeCache;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -42,6 +43,8 @@ pub struct AppState {
     /// Source-scoped evidence runtimes and opaque preview sessions.
     pub preview_runtime: Arc<PreviewRuntimeRegistry>,
     pub registry_browser: Arc<app_services::registry_browser_service::RegistryBrowserRegistry>,
+    /// Session-scoped structure run queries and opaque pagination cursors.
+    pub structure_run_queries: Arc<StructureRunQueryService>,
     /// Verified BitLocker cipher state. Credentials are never stored here.
     pub bitlocker_runtime: Arc<BitLockerUnlockRegistry>,
     /// OS-protected persistence for verified FVEK/tweak packages.
@@ -82,6 +85,7 @@ impl Default for AppState {
             registry_browser: Arc::new(
                 app_services::registry_browser_service::RegistryBrowserRegistry::default(),
             ),
+            structure_run_queries: Arc::new(StructureRunQueryService::new()),
             bitlocker_runtime: Arc::new(BitLockerUnlockRegistry::default()),
             bitlocker_key_store: crate::bitlocker_key_store::platform_bitlocker_key_store(),
             bitlocker_dictionary_attacks: Arc::new(BitLockerDictionaryAttackRegistry::default()),
