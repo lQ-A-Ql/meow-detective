@@ -16,8 +16,11 @@ mod read_demand;
 mod relation;
 mod request;
 mod revocation;
+mod run;
+mod selection;
 mod snapshot_receipt;
 mod stage;
+mod submission;
 mod target;
 mod target_query;
 mod verification;
@@ -47,13 +50,19 @@ pub use request::{
 pub use revocation::{
     revoke_case_revisions, revoke_source_generation, revoke_source_revision, RevisionReadLease,
 };
+pub use run::{
+    RunKey, RunOwner, RunRequestEnvelope, RunState, StructureRunError, MAX_RUN_EVENT_SEQUENCE,
+    MAX_RUN_REQUEST_BYTES,
+};
 pub use snapshot_receipt::{SnapshotAnalysisReceipt, SnapshotAnalysisReceiptError};
 pub use target::{
     NamespaceFilter, NamespaceOrdering, NamespaceQuery, RuntimeScope, TargetEventClock,
     TargetEventOrdering, TargetEventTimeRange, TargetKeyBound, TargetKeyOrdering, TargetKeyRange,
     TargetSelector, TargetSelectorError, TargetSequenceRange,
 };
-pub use verification::VerificationReceipt;
+pub use verification::{
+    VerificationReceipt, VerificationReceiptError, VerificationReceiptIdentity,
+};
 pub use version_selection::{VersionBoundary, VersionSelection, VersionSelectionError};
 pub use view::{
     BackingVersionRef, LayerLocator, NativeViewVersionRef, SourceCaptureRef, ViewModelError,
@@ -82,3 +91,7 @@ pub use relation::{
     MAX_GRAPH_RECOVERY_RELATIONS,
 };
 pub use stage::StructureStage;
+pub use submission::{
+    InputCaptureBinding, StructureInputRef, StructureIntakeRef, StructureSubmission,
+    StructureSubmissionError,
+};

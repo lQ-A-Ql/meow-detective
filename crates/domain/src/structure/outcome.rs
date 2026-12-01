@@ -62,6 +62,7 @@ pub enum TargetStatus {
     UnsupportedFeature,
     CorruptMetadata,
     Conflicted,
+    Failed,
     Cancelled,
 }
 
@@ -275,14 +276,16 @@ impl TargetResult {
             ) => capabilities.is_subset(&self.required_capabilities) && !complete,
             (TargetStatus::NeedsEvidence, Some(TargetFailure::MissingEvidence { .. })) => !complete,
             (
-                TargetStatus::NeedsEvidence,
+                TargetStatus::Failed,
                 Some(
                     TargetFailure::ResourceLimit { .. }
                     | TargetFailure::IoUnavailable
-                    | TargetFailure::DeadlineExceeded
-                    | TargetFailure::RequiredDependencyFailed,
+                    | TargetFailure::DeadlineExceeded,
                 ),
             ) => !complete,
+            (TargetStatus::NeedsEvidence, Some(TargetFailure::RequiredDependencyFailed)) => {
+                !complete
+            }
             (
                 TargetStatus::UnsupportedFeature,
                 Some(TargetFailure::UnsupportedFeature { capability }),

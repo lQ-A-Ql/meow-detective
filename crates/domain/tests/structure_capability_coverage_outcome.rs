@@ -867,12 +867,45 @@ fn target_statuses_roundtrip_with_corresponding_safe_failures() {
                 scope: CancellationScope::Target,
             },
         ),
+        (TargetStatus::Failed, TargetFailure::IoUnavailable),
+        (TargetStatus::Failed, TargetFailure::DeadlineExceeded),
     ] {
         let value = result(status, Some(error));
         value.validate().unwrap();
         roundtrip(&value);
         roundtrip(&status);
     }
+}
+
+#[test]
+fn execution_failures_are_distinct_from_missing_evidence() {
+    for failure in [
+        TargetFailure::IoUnavailable,
+        TargetFailure::DeadlineExceeded,
+        TargetFailure::ResourceLimit {
+            resource: ResourceKind::Bytes,
+            required: 2,
+            limit: 1,
+        },
+    ] {
+        result(TargetStatus::Failed, Some(failure.clone()))
+            .validate()
+            .unwrap();
+        assert_eq!(
+            result(TargetStatus::NeedsEvidence, Some(failure)).validate(),
+            Err(OutcomeError::InconsistentTargetStatus)
+        );
+    }
+    assert_eq!(
+        result(
+            TargetStatus::Failed,
+            Some(TargetFailure::MissingEvidence {
+                requirement: EvidenceRequirement::Member,
+            })
+        )
+        .validate(),
+        Err(OutcomeError::InconsistentTargetStatus)
+    );
 }
 
 #[test]
