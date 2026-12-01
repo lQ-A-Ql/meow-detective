@@ -332,11 +332,15 @@ pub fn write_mdraid_descriptor(
         }
         return Ok(target);
     }
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    let parent = parent.canonicalize()?;
+    let mut temporary = tempfile::NamedTempFile::new_in(&parent)?;
     std::io::Write::write_all(&mut temporary, &payload)?;
     temporary.as_file().sync_all()?;
     temporary
-        .persist_noclobber(&target)
+        .persist_noclobber(parent.join(format!(
+            "{}-{fingerprint}.json",
+            hex::encode(plan.array_uuid)
+        )))
         .map_err(|error| error.error)?;
     Ok(target)
 }
