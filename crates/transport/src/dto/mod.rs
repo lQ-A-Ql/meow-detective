@@ -29,6 +29,7 @@ pub mod correlation;
 pub mod digest;
 pub mod digest_results;
 pub mod emulation;
+pub mod evidence_lineage;
 pub mod evidence_task;
 pub use carving::*;
 pub mod files;
