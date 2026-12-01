@@ -202,6 +202,26 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0079_nested_derivation_inputs",
         include_str!("scripts/0079_nested_derivation_inputs.sql"),
     ),
+    (
+        "0080_structure_runs",
+        include_str!("scripts/0080_structure_runs.sql"),
+    ),
+    (
+        "0081_structure_intakes",
+        include_str!("scripts/0081_structure_intakes.sql"),
+    ),
+    (
+        "0082_structure_receipts",
+        include_str!("scripts/0082_structure_receipts.sql"),
+    ),
+    (
+        "0083_evidence_lineage",
+        include_str!("scripts/0083_evidence_lineage.sql"),
+    ),
+    (
+        "0084_structure_run_inputs",
+        include_str!("scripts/0084_structure_run_inputs.sql"),
+    ),
 ];
 
 pub use super::case_graph::{

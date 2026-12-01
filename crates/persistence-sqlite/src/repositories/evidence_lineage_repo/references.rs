@@ -1,0 +1,55 @@
+use domain::evidence_lineage::EvidenceRef;
+use rusqlite::{params, OptionalExtension};
+
+use super::{storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
+
+impl EvidenceLineageRepo<'_> {
+    pub fn reference(
+        &self,
+        case_id: &str,
+        reference_id: &str,
+    ) -> LineageRepoResult<Option<EvidenceRef>> {
+        storage::text(case_id)?;
+        storage::text(reference_id)?;
+        let stored = self
+            .conn
+            .query_row(
+                "SELECT reference_json FROM lineage_evidence_refs WHERE case_id=?1 AND ref_id=?2",
+                params![case_id, reference_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        stored
+            .map(|json| {
+                let reference: EvidenceRef = storage::decode(&json)?;
+                if reference.case_id() != case_id || reference.canonical_id()? != reference_id {
+                    return Err(LineageRepoError::Conflict("reference identity"));
+                }
+                Ok(reference)
+            })
+            .transpose()
+    }
+
+    pub(super) fn store_reference(&self, reference: &EvidenceRef) -> LineageRepoResult<String> {
+        self.require_reference(reference)?;
+        self.store_reference_body(reference)
+    }
+
+    pub(super) fn store_reference_body(
+        &self,
+        reference: &EvidenceRef,
+    ) -> LineageRepoResult<String> {
+        let id = reference.canonical_id()?;
+        if let Some(prior) = self.reference(reference.case_id(), &id)? {
+            if prior != *reference {
+                return Err(LineageRepoError::Conflict("reference body"));
+            }
+            return Ok(id);
+        }
+        self.conn.execute(
+            "INSERT INTO lineage_evidence_refs(case_id,ref_id,kind,reference_json) VALUES(?1,?2,?3,?4)",
+            params![reference.case_id(), id, storage::tag(&reference.kind())?, storage::encode(reference)?],
+        )?;
+        Ok(id)
+    }
+}

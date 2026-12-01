@@ -10,6 +10,8 @@ pub enum DbError {
     ReadCancelled,
     #[error("读取操作超过执行时间")]
     ReadTimedOut,
+    #[error("source revision is no longer current")]
+    SourceRevisionChanged,
     #[error("SQLite error: {0}")]
     Sqlite(#[from] rusqlite::Error),
     #[error("IO error: {0}")]
@@ -33,16 +35,22 @@ impl DbError {
         match self {
             Self::ReadCancelled => DbErrorCategory::Cancelled,
             Self::ReadTimedOut => DbErrorCategory::Timeout,
-            Self::Sqlite(_) | Self::Io(_) => DbErrorCategory::Io,
+            Self::Sqlite(_) | Self::Io(_) | Self::SourceRevisionChanged => DbErrorCategory::Io,
             Self::Migration(_) | Self::System(_) => DbErrorCategory::Internal,
         }
     }
 
     pub fn code(&self) -> Option<&'static str> {
+        if matches!(self, Self::SourceRevisionChanged) {
+            return Some("SOURCE_REVISION_CHANGED");
+        }
         matches!(self, Self::Sqlite(error) if sqlite_error_is_busy(error)).then_some("DB_BUSY")
     }
 
     pub fn user_message(&self) -> Option<&'static str> {
+        if matches!(self, Self::SourceRevisionChanged) {
+            return Some("数据源版本已经变化");
+        }
         matches!(self, Self::Sqlite(error) if sqlite_error_is_busy(error))
             .then_some("数据库正在被其他任务占用，请稍后重试")
     }

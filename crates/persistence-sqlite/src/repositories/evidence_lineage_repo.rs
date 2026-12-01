@@ -1,0 +1,92 @@
+mod adjacency;
+mod audit;
+mod availability;
+mod execution;
+mod execution_activity;
+mod execution_range;
+mod execution_validation;
+mod heads;
+mod pages;
+mod projection_claims;
+mod projection_intents;
+mod projection_query;
+mod projection_records;
+mod query;
+mod receipt_validation;
+mod receipts;
+mod records;
+mod reference_validation;
+mod references;
+mod snapshots;
+mod storage;
+mod support;
+mod versions;
+
+pub use pages::{LineagePage, LineagePageCursor, LineagePageRequest};
+pub use projection_records::{
+    ProjectionClaim, ProjectionIntent, ProjectionProgress, ProjectionRequest, ProjectionState,
+};
+pub use records::{
+    AdjacencyQuery, AssertionHeadChange, AssertionPublication, AssertionPublicationResult,
+    AssertionVersionRecord, EvidenceSupportLink, HeadExpectation,
+};
+
+use domain::evidence_lineage::EvidenceLineageError;
+use rusqlite::Connection;
+
+pub const MAX_LINEAGE_RECORD_BYTES: usize = 256 * 1024;
+pub const MAX_LINEAGE_PAGE_BYTES: u32 = 4 * 1024 * 1024;
+pub const MAX_LINEAGE_PAGE_ROWS: u16 = 256;
+pub type LineageRepoResult<T> = Result<T, LineageRepoError>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum LineageRepoError {
+    #[error(transparent)]
+    Database(#[from] crate::DbError),
+    #[error(transparent)]
+    Model(#[from] EvidenceLineageError),
+    #[error(transparent)]
+    Identity(#[from] domain::structure::CanonicalIdentityError),
+    #[error(transparent)]
+    Receipt(#[from] super::structure_receipt_repo::StructureReceiptError),
+    #[error("lineage immutable content conflicts: {0}")]
+    Conflict(&'static str),
+    #[error("lineage record is missing: {0}")]
+    NotFound(&'static str),
+    #[error("lineage binding is invalid: {0}")]
+    Binding(&'static str),
+    #[error("lineage source revision is no longer current")]
+    StaleRevision,
+    #[error("assertion head no longer matches the expected version")]
+    HeadConflict,
+    #[error("projection lease is no longer current")]
+    LostProjectionOwner,
+    #[error("lineage record is invalid: {0}")]
+    Invalid(&'static str),
+    #[error("lineage storage bound was exceeded: {0}")]
+    Limit(&'static str),
+    #[error("lineage query cursor or snapshot does not match")]
+    InvalidCursor,
+}
+
+impl From<rusqlite::Error> for LineageRepoError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Database(crate::DbError::Sqlite(error))
+    }
+}
+
+impl From<serde_json::Error> for LineageRepoError {
+    fn from(_: serde_json::Error) -> Self {
+        Self::Invalid("stored JSON")
+    }
+}
+
+pub struct EvidenceLineageRepo<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> EvidenceLineageRepo<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+}

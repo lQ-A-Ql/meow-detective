@@ -25,6 +25,32 @@ fn content() -> SourceRevisionContent {
 }
 
 #[test]
+fn exact_revision_queries_preserve_history_and_enforce_the_registered_case() {
+    let conn = setup();
+    let repository = SourceRevisionRepo::new(&conn);
+    let original = content();
+    let first = repository
+        .bind("case-a", "source-a", &original, true)
+        .unwrap();
+    let mut replacement = original.clone();
+    replacement.metadata_identity = Some("revised-metadata".into());
+    let second = repository
+        .bind("case-a", "source-a", &replacement, true)
+        .unwrap();
+    assert_eq!(repository.find_revision(&first).unwrap(), Some(original));
+    assert_eq!(
+        repository.find_revision(&second).unwrap(),
+        Some(replacement)
+    );
+    let mut unavailable = second.clone();
+    unavailable.revision += 1;
+    assert!(repository.find_revision(&unavailable).unwrap().is_none());
+    unavailable = first;
+    unavailable.case_id = "case-b".into();
+    assert!(repository.find_revision(&unavailable).is_err());
+}
+
+#[test]
 fn parent_acquisitions_use_registered_identity_deduplicate_and_reject_stale_revisions() {
     let conn = setup();
     let repo = SourceRevisionRepo::new(&conn);

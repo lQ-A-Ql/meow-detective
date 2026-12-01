@@ -1,0 +1,75 @@
+mod activities;
+mod activity_query;
+mod bootstrap;
+mod checkpoints;
+mod completion;
+mod definitions;
+mod dependencies;
+mod events;
+mod lifecycle;
+mod pagination;
+mod records;
+mod registration;
+mod storage;
+mod targets;
+
+pub use pagination::{RunPage, RunPageCursor, RunPageRequest};
+pub use records::{
+    RunActivity, RunActivityRegistration, RunActivityUpdate, RunAttemptRecord, RunCheckpoint,
+    RunCreation, RunEvent, RunEventRecord, RunRecord, RunRegistration,
+};
+pub use storage::{
+    MAX_DEPENDENCIES, MAX_RECORD_BYTES, MAX_REGISTRATION_BATCH, MAX_REGISTRATION_BYTES,
+    MAX_REGISTRATION_DEPENDENCIES,
+};
+
+use domain::structure::StructureRunError;
+use rusqlite::Connection;
+
+use crate::DbError;
+
+pub type RunRepoResult<T> = Result<T, RunRepoError>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum RunRepoError {
+    #[error(transparent)]
+    Database(#[from] DbError),
+    #[error(transparent)]
+    Model(#[from] StructureRunError),
+    #[error("structure run content conflicts with its immutable identity: {0}")]
+    Conflict(&'static str),
+    #[error("structure run or attempt is missing")]
+    NotFound,
+    #[error("structure run update lost its current attempt owner")]
+    LostOwner,
+    #[error("structure run record is invalid: {0}")]
+    Invalid(&'static str),
+    #[error("structure run storage bound was exceeded: {0}")]
+    Limit(&'static str),
+    #[error("structure run page cursor does not match this query")]
+    InvalidCursor,
+    #[error("structure run activity dependency contains a cycle")]
+    DependencyCycle,
+}
+
+impl From<rusqlite::Error> for RunRepoError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Database(DbError::Sqlite(error))
+    }
+}
+
+impl From<serde_json::Error> for RunRepoError {
+    fn from(_: serde_json::Error) -> Self {
+        Self::Invalid("stored JSON")
+    }
+}
+
+pub struct StructureRunRepo<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> StructureRunRepo<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+}
