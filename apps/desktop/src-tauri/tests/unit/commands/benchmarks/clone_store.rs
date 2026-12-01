@@ -52,7 +52,7 @@ pub(super) fn run(config: &RunConfig) -> serde_json::Value {
             "totalEntries": totals.entries,
             "totalLogicalBytes": totals.bytes,
             "populatedKeyspaces": totals.populated_keyspaces,
-            "mutableKeyspaces": totals.keyspaces,
+            "totalKeyspaces": totals.keyspaces,
         }),
         || {
             let mut progress = None;
