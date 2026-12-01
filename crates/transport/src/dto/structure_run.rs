@@ -2,6 +2,7 @@ mod activity;
 mod control;
 mod event;
 mod event_page;
+mod input;
 mod query;
 mod receipt;
 mod state;
@@ -18,6 +19,7 @@ pub use control::{
 };
 pub use event::{StructureRunEventDto, StructureRunEventPayloadDto};
 pub use event_page::StructureRunEventPageDto;
+pub use input::{StructureRunInputDto, StructureRunInputRequestDto};
 pub use query::{StructureRunPageRequestDto, StructureRunRequestDto};
 pub use receipt::{StructureReceiptDto, StructureReceiptRequestDto};
 pub use state::{StructureActivityStateDto, StructureRunStateDto, StructureTargetStatusDto};

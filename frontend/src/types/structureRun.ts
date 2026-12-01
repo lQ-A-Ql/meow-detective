@@ -143,3 +143,19 @@ export interface StructureReceipt {
   receiptId: string;
   receiptJson: StructureRunJson;
 }
+
+export interface StructureRunInputRequest {
+  runId: string;
+  attemptId: string;
+  ticketId: string;
+}
+
+export interface StructureRunInput {
+  runId: string;
+  attemptId: string;
+  ticketId: string;
+  workKey: string;
+  inputSubjectId: string;
+  definitionJson: StructureRunJson;
+  resultJson: StructureRunJson;
+}
