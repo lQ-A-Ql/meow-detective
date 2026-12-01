@@ -1,0 +1,300 @@
+#[path = "support/structure_runtime_fixture.rs"]
+mod structure_runtime_fixture;
+
+use std::{path::PathBuf, sync::atomic::AtomicBool};
+
+use app_services::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution, STRUCTURE_ENGINE_VERSION,
+    STRUCTURE_RUN_POLICY,
+};
+use domain::structure::{
+    AcquisitionId, ActivityState, BootstrapActivityDefinition, ConflictReason, RunOwner, RunState,
+    SourceRevisionContent, StructureBootstrapResult, StructureBootstrapSourceKind,
+    StructureInputRef, StructureIntakeRef, StructureSubmission, TargetFailure, TargetStatus,
+};
+use evidence_access::structure_intake_service::{
+    execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
+    StructureIntakeExecution,
+};
+use persistence_sqlite::repositories::{
+    source_revision_repo::SourceRevisionRepo,
+    structure_run_input_repo::StructureRunInputRepo,
+    structure_run_repo::{RunActivityUpdate, RunPageRequest, StructureRunRepo},
+};
+
+use structure_runtime_fixture::Fixture;
+
+struct IntakeRun {
+    fixture: Fixture,
+    owner: RunOwner,
+    definitions: Vec<BootstrapActivityDefinition>,
+    paths: Vec<PathBuf>,
+}
+
+impl IntakeRun {
+    fn new(first: &[u8]) -> Self {
+        let fixture = Fixture::new();
+        let options = fixture.request(vec![]);
+        let inputs = (0..2)
+            .map(|index| StructureInputRef::Intake {
+                intake: StructureIntakeRef {
+                    case_id: fixture.case_id.0.clone(),
+                    ticket_id: format!("ticket-{index}"),
+                    source_id: format!("source-{index}"),
+                    acquisition_id: AcquisitionId::new(format!("acquisition-{index}")).unwrap(),
+                },
+            })
+            .collect();
+        let mut submission = StructureSubmission {
+            case_id: fixture.case_id.0.clone(),
+            inputs,
+            targets: vec![],
+            version_selection: options.version_selection,
+            goals: options.goals,
+            analysis_profiles: options.analysis_profiles,
+            resource_policy: options.resource_policy,
+            adapter_hints: options.adapter_hints,
+        };
+        submission.resource_policy.cpu = 1;
+        submission.resource_policy.readers = 1;
+        let mut paths = Vec::new();
+        let definitions = [first, b"independent real RAW evidence".as_slice()]
+            .into_iter()
+            .enumerate()
+            .map(|(index, bytes)| {
+                let path = fixture.root.path().join(format!("source-{index}.raw"));
+                std::fs::write(&path, bytes).unwrap();
+                let StructureInputRef::Intake { intake } = &submission.inputs[index] else {
+                    unreachable!()
+                };
+                let definition = prepare_structure_intake(PrepareStructureIntake {
+                    connection: &fixture.connection,
+                    active_case_id: &fixture.case_id,
+                    submission: &submission,
+                    input: intake,
+                    source_kind: StructureBootstrapSourceKind::RawFile,
+                    source_path: &path,
+                })
+                .unwrap();
+                paths.push(path);
+                BootstrapActivityDefinition::new(
+                    definition,
+                    STRUCTURE_ENGINE_VERSION,
+                    STRUCTURE_RUN_POLICY,
+                    Default::default(),
+                )
+                .unwrap()
+            })
+            .collect();
+        let owner = submit_structure_run(
+            &fixture.connection,
+            &fixture.case_id,
+            &submission,
+            "actual-intake-edge",
+            None,
+        )
+        .unwrap()
+        .run
+        .registration
+        .owner;
+        Self {
+            fixture,
+            owner,
+            definitions,
+            paths,
+        }
+    }
+
+    fn freeze_first_and_interrupt(&self) -> (RunOwner, StructureBootstrapResult) {
+        let runs = StructureRunRepo::new(&self.fixture.connection);
+        runs.transition(&self.owner, RunState::Queued, RunState::Running)
+            .unwrap();
+        runs.register_bootstrap_activities(&self.owner, &self.definitions)
+            .unwrap();
+        let key = self.definitions[0].key().unwrap();
+        for (expected, next) in [
+            (ActivityState::Pending, ActivityState::Ready),
+            (ActivityState::Ready, ActivityState::Admitted),
+            (ActivityState::Admitted, ActivityState::Running),
+        ] {
+            runs.transition_activity(
+                &self.owner,
+                RunActivityUpdate {
+                    work_key: &key,
+                    expected,
+                    next,
+                    receipt: None,
+                    failure: None,
+                },
+            )
+            .unwrap();
+        }
+        let result = execute_structure_intake(StructureIntakeExecution {
+            connection: &self.fixture.connection,
+            case_root: self.fixture.root.path(),
+            active_case_id: &self.fixture.case_id,
+            definition: &self.definitions[0].bootstrap,
+            owner_id: &self.owner.owner_id,
+            cancel: &AtomicBool::new(false),
+            content_workers: 1,
+        })
+        .unwrap();
+        assert!(matches!(result, StructureBootstrapResult::Frozen { .. }));
+        runs.transition(&self.owner, RunState::Running, RunState::Interrupted)
+            .unwrap();
+        let next = RunOwner {
+            key: self.owner.key.clone(),
+            attempt_id: uuid::Uuid::new_v4().to_string(),
+            owner_id: uuid::Uuid::new_v4().to_string(),
+        };
+        runs.retry(&self.owner, RunState::Interrupted, &next)
+            .unwrap();
+        (next, result)
+    }
+
+    fn execute(&self, owner: &RunOwner) -> RunState {
+        execute_structure_run(StructureRunExecution {
+            connection: &self.fixture.connection,
+            case_root: self.fixture.root.path(),
+            active_case_id: &self.fixture.case_id,
+            owner,
+            cancel: &AtomicBool::new(false),
+        })
+        .unwrap()
+    }
+
+    fn assert_partial_history(
+        &self,
+        owner: &RunOwner,
+        frozen: &StructureBootstrapResult,
+        failure: TargetFailure,
+    ) {
+        assert_eq!(self.execute(owner), RunState::Partial);
+        let inputs = StructureRunInputRepo::new(&self.fixture.connection);
+        assert_eq!(
+            inputs.find(owner, "ticket-0").unwrap().unwrap().result,
+            *frozen
+        );
+        assert_eq!(inputs.current_attempt_statistics(owner).unwrap().frozen, 2);
+        let targets = StructureRunRepo::new(&self.fixture.connection)
+            .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
+            .unwrap();
+        assert_eq!(targets.entries.len(), 2);
+        assert_eq!(
+            targets
+                .entries
+                .iter()
+                .filter(|result| result.status == TargetStatus::Verified)
+                .count(),
+            1
+        );
+        assert_eq!(
+            targets
+                .entries
+                .iter()
+                .find_map(|result| result.error.as_ref()),
+            Some(&failure)
+        );
+    }
+}
+
+#[test]
+fn zero_length_raw_and_nonempty_raw_complete_in_the_same_run_with_actual_receipts() {
+    let run = IntakeRun::new(b"");
+    assert_eq!(run.execute(&run.owner), RunState::Succeeded);
+    let first = StructureRunInputRepo::new(&run.fixture.connection)
+        .find(&run.owner, "ticket-0")
+        .unwrap()
+        .unwrap();
+    let StructureBootstrapResult::Frozen { receipt } = first.result else {
+        unreachable!()
+    };
+    assert_eq!(receipt.logical.logical_size, 0);
+    assert_eq!(
+        receipt.logical.logical_sha256,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    let targets = StructureRunRepo::new(&run.fixture.connection)
+        .list_targets(
+            &run.owner.key,
+            &run.owner.attempt_id,
+            RunPageRequest::default(),
+        )
+        .unwrap();
+    assert_eq!(targets.entries.len(), 2);
+    assert!(targets
+        .entries
+        .iter()
+        .all(|result| result.status == TargetStatus::Verified && !result.evidence_ids.is_empty()));
+}
+
+#[test]
+fn unavailable_historical_frozen_input_keeps_its_receipt_and_independent_target() {
+    let run = IntakeRun::new(b"actual historical bytes");
+    let (next, frozen) = run.freeze_first_and_interrupt();
+    std::fs::remove_file(&run.paths[0]).unwrap();
+    run.assert_partial_history(&next, &frozen, TargetFailure::IoUnavailable);
+}
+
+#[test]
+fn unavailable_zero_length_frozen_input_has_an_explicit_failed_target() {
+    let run = IntakeRun::new(b"");
+    let (next, frozen) = run.freeze_first_and_interrupt();
+    std::fs::remove_file(&run.paths[0]).unwrap();
+    run.assert_partial_history(&next, &frozen, TargetFailure::IoUnavailable);
+}
+
+#[test]
+fn replaced_current_revision_preserves_frozen_history_and_reports_input_conflict() {
+    let run = IntakeRun::new(b"original historical bytes");
+    let (next, frozen) = run.freeze_first_and_interrupt();
+    let StructureBootstrapResult::Frozen { receipt } = &frozen else {
+        unreachable!()
+    };
+    std::fs::write(
+        &run.paths[0],
+        b"replacement evidence with a new real revision",
+    )
+    .unwrap();
+    let factory =
+        evidence_access::source_runtime::open_factory(&run.paths[0], &domain::DataSourceKind::Raw)
+            .unwrap();
+    let content = evidence_access::source_runtime::content::capture_from_factory_with_workers(
+        &run.paths[0],
+        &domain::DataSourceKind::Raw,
+        &factory,
+        &AtomicBool::new(false),
+        1,
+    )
+    .unwrap();
+    let reference = SourceRevisionRepo::new(&run.fixture.connection)
+        .bind(
+            &receipt.capture.source.case_id,
+            &receipt.capture.source.source_id,
+            &SourceRevisionContent::captured(
+                receipt.capture.acquisition_id.clone(),
+                content.logical_size,
+                factory.metadata_identity().map(str::to_owned),
+                content.logical_sha256.clone(),
+            ),
+            true,
+        )
+        .unwrap();
+    assert!(reference.revision > receipt.capture.source.revision);
+    let control = source_kernel::source_db::open_source_db(
+        run.fixture.root.path(),
+        &domain::DataSourceId(reference.source_id.clone()),
+    )
+    .unwrap();
+    evidence_access::source_runtime::content::persist_registered_content(
+        &control, &reference, &content,
+    )
+    .unwrap();
+    run.assert_partial_history(
+        &next,
+        &frozen,
+        TargetFailure::Conflicted {
+            reason: ConflictReason::InputChanged,
+        },
+    );
+}

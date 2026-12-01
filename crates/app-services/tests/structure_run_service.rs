@@ -1,0 +1,241 @@
+#[path = "support/structure_runtime_fixture.rs"]
+mod structure_runtime_fixture;
+
+use std::sync::atomic::AtomicBool;
+
+use app_services::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution, StructureRunServiceError,
+};
+use domain::{
+    structure::{RunState, StructureSubmission, TargetSelector, TargetStatus},
+    CaseId,
+};
+use persistence_sqlite::repositories::{
+    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
+    structure_run_repo::{RunPageRequest, StructureRunRepo},
+};
+use source_reconstruction::structure_runtime::{registered_source_seed, source_scope_id};
+
+use structure_runtime_fixture::Fixture;
+
+#[test]
+fn actual_registered_bytes_produce_persisted_activity_definitions_events_and_target_receipts() {
+    let fixture = Fixture::new();
+    let capture = fixture.source("persisted-raw", b"actual raw evidence bytes");
+    let request = fixture.request(vec![capture]);
+    let submission = StructureSubmission::from_registered(&request).unwrap();
+    let creation = submit_structure_run(
+        &fixture.connection,
+        &fixture.case_id,
+        &submission,
+        "registered-raw-request",
+        None,
+    )
+    .unwrap();
+    assert!(creation.created);
+    assert_eq!(creation.run.state, RunState::Queued);
+    let owner = &creation.run.registration.owner;
+    let state = execute_structure_run(StructureRunExecution {
+        connection: &fixture.connection,
+        case_root: fixture.root.path(),
+        active_case_id: &fixture.case_id,
+        owner,
+        cancel: &AtomicBool::new(false),
+    })
+    .unwrap();
+    assert_eq!(state, RunState::Succeeded);
+    let repository = StructureRunRepo::new(&fixture.connection);
+    let stored = repository.get(&owner.key).unwrap().unwrap();
+    assert_eq!(stored.state, RunState::Succeeded);
+    let results = repository
+        .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
+        .unwrap();
+    assert_eq!(results.entries.len(), 1);
+    assert_eq!(results.entries[0].status, TargetStatus::Verified);
+    assert_eq!(results.entries[0].evidence_ids.len(), 1);
+    let receipt_id = results.entries[0].evidence_ids.first().unwrap();
+    let StoredStructureReceipt::Range(receipt) = StructureReceiptRepo::new(&fixture.connection)
+        .get_for_run(owner, receipt_id)
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("actual byte verification must persist its range receipt");
+    };
+    assert_eq!(
+        receipt.output_sha256,
+        infrastructure::hashing::sha256_bytes(b"actual raw evidence bytes")
+    );
+    assert_eq!(receipt.bytes_verified, 25);
+    assert!(!receipt.scope_fingerprint.is_empty());
+    assert!(!receipt.generation_identity.is_empty());
+    let reopened = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    assert_eq!(
+        StructureReceiptRepo::new(&reopened)
+            .get_for_run(owner, receipt_id)
+            .unwrap(),
+        Some(StoredStructureReceipt::Range(receipt))
+    );
+    let activity_count: u64 = fixture
+        .connection
+        .query_row(
+            "SELECT COUNT(*) FROM structure_run_activity_definitions WHERE case_id=?1 AND run_id=?2",
+            rusqlite::params![fixture.case_id.0, owner.key.run_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(activity_count, 2);
+    assert!(stored.event_sequence > activity_count);
+}
+
+#[test]
+fn duplicate_registered_submission_uses_one_run_after_input_order_is_normalized() {
+    let fixture = Fixture::new();
+    let request = fixture.request(vec![
+        fixture.source("first-raw", b"first evidence"),
+        fixture.source("second-raw", b"second evidence"),
+    ]);
+    let submission = StructureSubmission::from_registered(&request).unwrap();
+    let first = submit_structure_run(
+        &fixture.connection,
+        &fixture.case_id,
+        &submission,
+        "one-submission",
+        None,
+    )
+    .unwrap();
+    let mut reordered = submission.clone();
+    reordered.inputs.reverse();
+    reordered.inputs.push(submission.inputs[0].clone());
+    let next = submit_structure_run(
+        &fixture.connection,
+        &fixture.case_id,
+        &reordered,
+        "one-submission",
+        None,
+    )
+    .unwrap();
+    assert!(!next.created);
+    assert_eq!(first.run, next.run);
+    reordered.resource_policy.cpu += 1;
+    assert!(submit_structure_run(
+        &fixture.connection,
+        &fixture.case_id,
+        &reordered,
+        "one-submission",
+        None,
+    )
+    .is_err());
+}
+
+#[test]
+fn an_unmatched_explicit_target_cannot_be_reported_as_a_successful_run() {
+    let fixture = Fixture::new();
+    let capture = fixture.source("selected-raw", b"targeted bytes");
+    let mut request = fixture.request(vec![capture.clone()]);
+    let scope = source_scope_id(&request).unwrap();
+    let seed = registered_source_seed(&fixture.connection, &capture, &scope).unwrap();
+    request.targets.push(TargetSelector::Block {
+        view_id: seed.capability.view_id,
+        range: domain::structure::ByteRange::new(0, 1).unwrap(),
+    });
+    request.targets.push(TargetSelector::Block {
+        view_id: "unrelated-view".into(),
+        range: domain::structure::ByteRange::new(0, 1).unwrap(),
+    });
+    let creation = submit_structure_run(
+        &fixture.connection,
+        &fixture.case_id,
+        &StructureSubmission::from_registered(&request).unwrap(),
+        "bad-target",
+        None,
+    )
+    .unwrap();
+    assert!(matches!(
+        execute_structure_run(StructureRunExecution {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            active_case_id: &fixture.case_id,
+            owner: &creation.run.registration.owner,
+            cancel: &AtomicBool::new(false),
+        }),
+        Err(StructureRunServiceError::InvalidRequest)
+    ));
+    assert_eq!(
+        StructureRunRepo::new(&fixture.connection)
+            .get(creation.run.key())
+            .unwrap()
+            .unwrap()
+            .state,
+        RunState::Queued
+    );
+}
+
+#[test]
+fn cancellation_before_execution_has_no_read_activities_and_is_persisted() {
+    let fixture = Fixture::new();
+    let request = fixture.request(vec![fixture.source("cancelled-raw", b"cancel me")]);
+    let creation = submit_structure_run(
+        &fixture.connection,
+        &fixture.case_id,
+        &StructureSubmission::from_registered(&request).unwrap(),
+        "cancel-before-read",
+        None,
+    )
+    .unwrap();
+    let owner = &creation.run.registration.owner;
+    assert_eq!(
+        execute_structure_run(StructureRunExecution {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            active_case_id: &fixture.case_id,
+            owner,
+            cancel: &AtomicBool::new(true),
+        })
+        .unwrap(),
+        RunState::Cancelled
+    );
+    let activities: u64 = fixture
+        .connection
+        .query_row(
+            "SELECT COUNT(*) FROM structure_activities WHERE case_id=?1",
+            [&fixture.case_id.0],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(activities, 0);
+}
+
+#[test]
+fn active_case_cannot_submit_or_execute_a_foreign_case_run() {
+    let fixture = Fixture::new();
+    let request = fixture.request(vec![fixture.source("case-raw", b"case bytes")]);
+    let submission = StructureSubmission::from_registered(&request).unwrap();
+    assert!(matches!(
+        submit_structure_run(
+            &fixture.connection,
+            &CaseId("foreign".into()),
+            &submission,
+            "foreign",
+            None
+        ),
+        Err(StructureRunServiceError::CaseMismatch)
+    ));
+    let creation = submit_structure_run(
+        &fixture.connection,
+        &fixture.case_id,
+        &submission,
+        "authorized",
+        None,
+    )
+    .unwrap();
+    assert!(matches!(
+        execute_structure_run(StructureRunExecution {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            active_case_id: &CaseId("foreign".into()),
+            owner: &creation.run.registration.owner,
+            cancel: &AtomicBool::new(false),
+        }),
+        Err(StructureRunServiceError::CaseMismatch)
+    ));
+}

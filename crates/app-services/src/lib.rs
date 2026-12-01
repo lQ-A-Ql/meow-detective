@@ -78,6 +78,8 @@ pub mod staging;
 pub mod step_recorder;
 pub mod storage_range_service;
 pub mod storage_recovery_service;
+pub mod structure_run_query_service;
+pub mod structure_run_service;
 pub mod text_service;
 pub mod timeline_service;
 pub mod v2_governance_service;
