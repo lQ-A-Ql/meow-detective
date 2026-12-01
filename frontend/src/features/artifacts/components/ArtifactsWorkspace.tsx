@@ -1,8 +1,6 @@
 import { useMemo } from 'react';
 import { ActionIcon } from '@/components/controls/ActionIcon';
-import { CircleAlert, LoaderCircle } from '@/components/icons';
 import { Tooltip } from '@/app/components/ui/tooltip';
-import { StatusNotice } from '@/app/components/ui/status-notice';
 
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
@@ -15,6 +13,7 @@ import type { ArtifactsWorkspaceModel } from '@/features/artifacts/use-artifacts
 import type { ArtifactRow } from '@/types/models';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
+import { CapabilityProgressPanel } from '@/features/capability/components/CapabilityProgressPanel';
 
 interface ArtifactsWorkspaceProps {
   model: ArtifactsWorkspaceModel;
@@ -75,31 +74,16 @@ export function ArtifactsWorkspace({ model }: ArtifactsWorkspaceProps) {
             ))}
           </div>
         </ContextBar>
-        {model.artifactsAdvisory ? (
-          <StatusNotice tone={model.artifactsAdvisory.tone} className="py-2">
-            <div className="flex items-center gap-2">
-              {model.artifactsAdvisory.active ? (
-                <LoaderCircle size={12} className="shrink-0 animate-spin" />
-              ) : (
-                <CircleAlert size={12} className="shrink-0" />
-              )}
-              <span className="min-w-0 flex-1">{t(model.artifactsAdvisory.messageKey)}</span>
-              {model.artifactsAdvisory.retryable ? (
-                <Button
-                  type="button"
-                  shape="pill"
-                  variant="forensicsOutline"
-                  size="xs"
-                  onClick={model.retryArtifactsCapability}
-                  disabled={model.retryingArtifacts}
-                >
-                  <ActionIcon name="refresh" />
-                  {t('artifacts.capability.retry')}
-                </Button>
-              ) : null}
-            </div>
-            {model.artifactsRetryError ? <div className="mt-1">{model.artifactsRetryError}</div> : null}
-          </StatusNotice>
+        {model.artifactsCapabilities.length ? (
+          <CapabilityProgressPanel
+            rows={model.artifactsCapabilities}
+            sources={model.dataSources}
+            onAction={model.retryArtifactsCapability}
+            pendingSourceId={model.retryingArtifactsSourceId}
+            errors={model.artifactsRetryErrors}
+            action="retry"
+            testId="artifacts-capability-progress"
+          />
         ) : null}
         {model.systemdStateCounts ? (
           <div className="flex flex-wrap gap-3 border-b border-forensics-divider px-4 py-2 font-mono text-[10px] text-forensics-muted">

@@ -96,9 +96,15 @@ pub fn get_data_sources_for_case(
             partitions,
             gpt_disk_guid,
             linux_root_mounts,
+            derivation: None,
         });
     }
 
+    crate::file_service::data_source_derivation::enrich_data_source_derivations(
+        case_conn,
+        &case_id.0,
+        &mut summaries,
+    )?;
     Ok(summaries)
 }
 

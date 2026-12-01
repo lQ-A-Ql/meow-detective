@@ -143,6 +143,30 @@ fn fixed_inputs_reject_rebinding_cycles_and_parent_changes() {
     );
 }
 
+#[test]
+fn derivation_parents_returns_multi_parent_ownership_with_names_and_kinds() {
+    let conn = setup();
+    conn.execute_batch(
+        "INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
+        ('pv-a','case-a','PV Disk A','raw','a.raw'),
+        ('pv-b','case-a','PV Disk B','raw','b.raw'),
+        ('lvm','case-a','LVM vg0/root','lvm_logical_volume','lvm.json');",
+    )
+    .unwrap();
+    let repo = SourceRevisionRepo::new(&conn);
+    let parent_a = repo.bind("case-a", "pv-a", &content(), true).unwrap();
+    let parent_b = repo.bind("case-a", "pv-b", &content(), true).unwrap();
+    repo.bind_inputs("case-a", "lvm", &[parent_a, parent_b])
+        .unwrap();
+    let rows = repo.derivation_parents("case-a").unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].derived_source_id, "lvm");
+    assert_eq!(rows[0].parent_source_id, "pv-a");
+    assert_eq!(rows[0].parent_name, "PV Disk A");
+    assert_eq!(rows[1].parent_source_id, "pv-b");
+    assert_eq!(rows[1].parent_name, "PV Disk B");
+}
+
 fn source_revision(conn: &rusqlite::Connection, source_id: &str) -> SourceRevisionRef {
     conn.execute(
         "INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES(?1,'case-a',?1,'raw',?1)",

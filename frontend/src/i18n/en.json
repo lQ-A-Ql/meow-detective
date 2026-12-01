@@ -123,7 +123,13 @@
     "dataSourceKinds": {
       "localDisk": "Local disk",
       "directory": "Directory",
-      "archive": "Archive"
+      "archive": "Archive",
+      "cephRbd": "Ceph RBD",
+      "cephFs": "CephFS",
+      "mdRaid": "MD RAID",
+      "lvmLogicalVolume": "LVM logical volume",
+      "btrfsPool": "Btrfs pool",
+      "nestedRange": "Nested range"
     },
     "yes": "Yes",
     "no": "No",
@@ -654,14 +660,7 @@
       "bytesAvailable": "Available {{available}}",
       "rebuild": "Rebuild now",
       "rebuilding": "Rebuilding…",
-      "rebuildFailed": "Rebuild failed: {{message}}",
-      "capabilityRunningTitle": "Timeline projection is being built",
-      "capabilityRunningDescription": "Some events are temporarily unavailable; committed events stay visible and the list refreshes when building completes.",
-      "capabilityPartialTitle": "Timeline shows partial results",
-      "capabilityPartialDescription": "Events are still being appended in the background; committed rows are shown and are not the complete timeline.",
-      "capabilityFailedTitle": "Timeline projection failed",
-      "capabilityFailedDescription": "The timeline projection did not finish; you can retry the rebuild manually.",
-      "capabilityRetry": "Retry rebuild"
+      "rebuildFailed": "Rebuild failed: {{message}}"
     }
   },
   "reports": {
@@ -1873,6 +1872,9 @@
     },
     "dataSources": {
       "title": "Data sources",
+      "rootsDerived": "{{roots}} primary / {{derived}} derived",
+      "derivation": "Derivation",
+      "derivedAs": "Derived as {{kind}}",
       "sha256": "Evidence SHA-256",
       "physicalDiskHash": "Original disk hash",
       "physicalDiskHashHint": "Reads validated original-disk logical bytes; container file bytes are excluded.",
@@ -2977,6 +2979,38 @@
   },
   "analysisProgress": {
     "title": "Data Source Extraction Progress"
+  },
+  "capabilityProgress": {
+    "derivedFrom": "Derived from {{parents}}",
+    "labels": {
+      "artifacts": "Artifacts processing progress",
+      "timeline": "Timeline generation progress"
+    },
+    "count": "{{done}} / {{total}}",
+    "processed": "{{done}} processed",
+    "actions": {
+      "retry": "Retry",
+      "rebuild": "Rebuild"
+    },
+    "phases": {
+      "identity": "Resolve source identity",
+      "workspace": "Prepare workspace",
+      "events": "Generate events",
+      "graphPrepare": "Prepare event relationships",
+      "graph": "Generate event relationships"
+    },
+    "states": {
+      "pending": "Pending",
+      "queued": "Queued",
+      "running": "Running",
+      "partial": "Partial",
+      "deferred": "Deferred",
+      "failed": "Failed",
+      "stale": "Stale",
+      "cancelled": "Cancelled",
+      "ready": "Ready",
+      "notApplicable": "Not applicable"
+    }
   },
   "analysisPanels": {
     "status": {

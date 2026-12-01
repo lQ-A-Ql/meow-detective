@@ -8,7 +8,8 @@ import {
 } from '@/features/timeline/hooks';
 import { useTimelineSelectionModel } from '@/features/timeline/use-timeline-page-model';
 import { useCapabilityMatrix } from '@/features/capability/hooks';
-import { mostUrgentTimelineRow } from '@/features/capability/gating';
+import { selectCapabilityProgressRows } from '@/features/capability/capability-progress-model';
+import { useDataSources } from '@/features/case/hooks';
 import type { TimelineEvent } from '@/types/models';
 
 const MIN_BUCKET_COUNT = 20;
@@ -85,9 +86,11 @@ export function useTimelineWorkspaceModel() {
   });
   const projectionStatusQuery = useTimelineProjectionStatus();
   const { data: capabilityMatrix } = useCapabilityMatrix();
-  // Case-wide urgent timeline row (failed > deferred > running/queued > partial);
-  // undefined when every timeline row is ready or the matrix has no rows.
-  const timelineCapability = useMemo(() => mostUrgentTimelineRow(capabilityMatrix), [capabilityMatrix]);
+  const { data: dataSources } = useDataSources();
+  const timelineCapabilities = useMemo(
+    () => selectCapabilityProgressRows(capabilityMatrix, 'timeline'),
+    [capabilityMatrix],
+  );
   const rebuildProjectionMutation = useRebuildTimelineProjection();
   const rebuildProjection = useCallback(
     (dataSourceId?: string) => rebuildProjectionMutation.mutate(dataSourceId),
@@ -227,8 +230,10 @@ export function useTimelineWorkspaceModel() {
     projectionState: projectionStatusQuery.data?.state,
     projectionSources: projectionStatusQuery.data?.sources ?? [],
     projectionRebuilding: rebuildProjectionMutation.isPending,
+    projectionRebuildingSourceId: rebuildProjectionMutation.isPending ? rebuildProjectionMutation.variables : undefined,
     projectionRebuildError: rebuildProjectionMutation.error,
-    timelineCapability,
+    timelineCapabilities,
+    dataSources: dataSources ?? [],
     rebuildProjection,
     selectedEvent,
     setDraftTimeEnd,

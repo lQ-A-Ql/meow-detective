@@ -12,6 +12,7 @@ import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
 import { TimelineHistogram } from '@/features/timeline/components/TimelineHistogram';
 import { TimelineProjectionBanner } from '@/features/timeline/components/TimelineProjectionBanner';
 import { TimelineRangeSelector } from '@/features/timeline/components/TimelineRangeSelector';
+import { CapabilityProgressPanel } from '@/features/capability/components/CapabilityProgressPanel';
 import type { TimelineWorkspaceModel } from '@/features/timeline/use-timeline-workspace-model';
 import type { TimelineEvent } from '@/types/models';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
@@ -181,17 +182,25 @@ export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
             data-testid="timeline-table-pane"
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-r border-forensics-border"
           >
-            <TimelineProjectionBanner
-              state={model.projectionState}
-              sources={model.projectionSources}
-              rebuilding={model.projectionRebuilding}
-              rebuildError={model.projectionRebuildError}
-              onRebuild={model.rebuildProjection}
-              capabilityState={model.timelineCapability?.state}
-              capabilityProgress={model.timelineCapability?.progress}
-              capabilityDetail={model.timelineCapability?.detail}
-              capabilityError={model.timelineCapability?.errorCode}
-            />
+            {model.timelineCapabilities.length ? (
+              <CapabilityProgressPanel
+                rows={model.timelineCapabilities}
+                sources={model.dataSources}
+                onAction={model.rebuildProjection}
+                pendingSourceId={model.projectionRebuildingSourceId}
+                actionsDisabled={model.projectionRebuilding}
+                action="rebuild"
+                testId="timeline-capability-progress"
+              />
+            ) : (
+              <TimelineProjectionBanner
+                state={model.projectionState}
+                sources={model.projectionSources}
+                rebuilding={model.projectionRebuilding}
+                rebuildError={model.projectionRebuildError}
+                onRebuild={model.rebuildProjection}
+              />
+            )}
             <DenseDataTableFrame layout="fill" variant="plain">
               <DenseDataTable<TimelineEvent>
                 rows={model.tableEvents}

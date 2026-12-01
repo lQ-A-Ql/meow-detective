@@ -7,11 +7,10 @@ import {
 } from '@/features/artifacts/hooks';
 import { useArtifactsSelectionModel } from '@/features/artifacts/use-artifacts-page-model';
 import { useCapabilityMatrix, useRetrySourceCapability } from '@/features/capability/hooks';
-import { artifactAdvisoryPresentation, pickArtifactsCapabilityAdvisory } from './capability-advisory';
+import { selectCapabilityProgressRows } from '@/features/capability/capability-progress-model';
+import { useDataSources } from '@/features/case/hooks';
 import { errorMessage } from '@/lib/errors';
-import type { ArtifactRow, SourceCapability } from '@/types/models';
-
-export { pickArtifactsCapabilityAdvisory } from './capability-advisory';
+import type { ArtifactRow } from '@/types/models';
 
 /** Owns artifact queries, persisted selection state, and cross-workspace navigation. */
 export function useArtifactsWorkspaceModel() {
@@ -32,6 +31,7 @@ export function useArtifactsWorkspaceModel() {
   );
   const totalRows = artifactRowsQuery.data?.pages[0]?.total ?? 0;
   const selectedArtifactQuery = useArtifactById(selectedArtifactId);
+  const { data: dataSources } = useDataSources();
 
   useEffect(() => {
     const selectedArtifact = selectedArtifactQuery.data;
@@ -50,15 +50,24 @@ export function useArtifactsWorkspaceModel() {
     selectedArtifactQuery.data ?? tableRows.find((row) => row?.id === selectedArtifactId) ?? tableRows[0];
   const { data: capabilityMatrix } = useCapabilityMatrix();
   const capabilityRetry = useRetrySourceCapability();
-  const artifactsCapability = useMemo<SourceCapability | undefined>(
-    () => pickArtifactsCapabilityAdvisory(capabilityMatrix?.sources ?? []),
+  const artifactsCapabilities = useMemo(
+    () => selectCapabilityProgressRows(capabilityMatrix, 'artifacts'),
     [capabilityMatrix],
   );
-  const advisory = artifactsCapability ? artifactAdvisoryPresentation(artifactsCapability) : undefined;
-  const retryArtifactsCapability = useCallback(() => {
-    if (!artifactsCapability || !advisory?.retryable || capabilityRetry.isPending) return;
-    capabilityRetry.mutate({ dataSourceId: artifactsCapability.dataSourceId, capability: 'artifacts' });
-  }, [artifactsCapability, advisory?.retryable, capabilityRetry]);
+  const retryArtifactsCapability = useCallback(
+    (dataSourceId: string) => {
+      if (capabilityRetry.isPending) return;
+      capabilityRetry.mutate({ dataSourceId, capability: 'artifacts' });
+    },
+    [capabilityRetry],
+  );
+  const retryErrors = useMemo(() => {
+    const errors = new Map<string, string>();
+    if (capabilityRetry.error && capabilityRetry.variables?.dataSourceId) {
+      errors.set(capabilityRetry.variables.dataSourceId, errorMessage(capabilityRetry.error));
+    }
+    return errors;
+  }, [capabilityRetry.error, capabilityRetry.variables?.dataSourceId]);
   const systemdStateCounts = useMemo(() => {
     if (selectedArtifactFamily !== 'LinuxSystemConfig') return undefined;
     return tableRows.reduce<Record<string, number>>((counts, row) => {
@@ -105,13 +114,11 @@ export function useArtifactsWorkspaceModel() {
     selectArtifactFamily: setSelectedArtifactFamily,
     tableRows,
     totalRows,
-    artifactsAdvisory: advisory,
+    artifactsCapabilities,
+    dataSources: dataSources ?? [],
     retryArtifactsCapability,
-    retryingArtifacts: capabilityRetry.isPending,
-    artifactsRetryError:
-      capabilityRetry.error && capabilityRetry.variables?.dataSourceId === artifactsCapability?.dataSourceId
-        ? errorMessage(capabilityRetry.error)
-        : undefined,
+    retryingArtifactsSourceId: capabilityRetry.isPending ? capabilityRetry.variables?.dataSourceId : undefined,
+    artifactsRetryErrors: retryErrors,
     systemdStateCounts,
   };
 }

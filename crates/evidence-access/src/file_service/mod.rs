@@ -12,6 +12,7 @@ pub mod catalog_entry;
 pub mod catalog_walk;
 pub(crate) mod cephfs_adapter;
 mod checkpointed_enumeration;
+mod data_source_derivation;
 mod data_sources;
 mod derived_filesystem;
 mod enumeration;

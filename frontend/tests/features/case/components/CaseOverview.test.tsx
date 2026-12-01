@@ -85,4 +85,43 @@ describe('DataSourcesPanel', () => {
     within(panel).getByRole('button', { name: 'SHA-256' }).click();
     expect(onCalculate).toHaveBeenCalledWith('physical-0', 'sha256');
   });
+
+  it('orders derived sources after their parents and renders the complete parent ownership', () => {
+    const root: DataSourceSummary = {
+      ...dataSource,
+      id: 'root-disk',
+      name: 'Evidence Disk',
+      kind: 'raw',
+      sourcePath: 'disk.raw',
+    };
+    const derived: DataSourceSummary = {
+      ...dataSource,
+      id: 'lvm-root',
+      name: 'LVM vg0/root',
+      kind: 'lvm_logical_volume',
+      sourcePath: 'lvm.json',
+      derivation: {
+        relationKind: 'lvm_logical_volume',
+        parents: [{ dataSourceId: root.id, name: root.name, kind: root.kind, revision: 4 }],
+      },
+    };
+    render(
+      <DataSourcesPanel
+        dataSources={[derived, root]}
+        editingDataSourceId={undefined}
+        editingDataSourceName=""
+        setEditingDataSourceId={vi.fn()}
+        setEditingDataSourceName={vi.fn()}
+        onRename={vi.fn()}
+        onRequestDelete={vi.fn()}
+      />,
+    );
+
+    const rootNode = screen.getAllByText('Evidence Disk')[0];
+    const derivedNode = screen.getByText('LVM vg0/root');
+    expect(rootNode.compareDocumentPosition(derivedNode) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const ownership = screen.getByTestId('data-source-derivation-lvm-root');
+    expect(ownership).toHaveTextContent('Evidence Disk');
+    expect(ownership).toHaveTextContent('派生类型：LVM 逻辑卷');
+  });
 });

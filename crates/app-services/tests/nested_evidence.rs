@@ -98,6 +98,23 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 result.derived_data_source_id,
                 repeated.result.derived_data_source_id
             );
+            let inputs =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    conn,
+                )
+                .inputs(&case.active.meta.id.0, &result.derived_data_source_id)
+                .unwrap();
+            assert_eq!(inputs.len(), 1);
+            assert_eq!(inputs[0].source_id, "parent");
+            assert_eq!(
+                inputs[0],
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    conn,
+                )
+                .current(&case.active.meta.id.0, "parent")
+                .unwrap()
+                .0
+            );
             assert_eq!(result.lineage.parent_file_id.as_deref(), Some("child"));
             let source = DataSourceRepo::new(conn)
                 .find_by_case(&case.active.meta.id)?
@@ -142,6 +159,24 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                     .unwrap()
                     .import_state,
                 "ready"
+            );
+            let summaries = app_services::file_service::get_data_sources_for_case(
+                conn,
+                &case.active.case_root,
+                &case.active.meta.id,
+            )
+            .unwrap();
+            let derived_summary = summaries
+                .iter()
+                .find(|summary| summary.id == source.id.0)
+                .unwrap();
+            let derivation = derived_summary.derivation.as_ref().unwrap();
+            assert_eq!(derivation.relation_kind, "nested_range");
+            assert_eq!(derivation.parents[0].data_source_id, "parent");
+            assert_eq!(derivation.parents[0].name, "parent");
+            assert_eq!(
+                derivation.locator.as_ref().unwrap().nested_file_path,
+                "child.vhd"
             );
             let ready = app_services::source_db::open_ready_source_read_only_by_id(
                 conn,

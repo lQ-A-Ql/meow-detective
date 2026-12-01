@@ -20,6 +20,7 @@ import {
   releaseEmulation,
 } from '@/lib/api/emulation';
 import { errorMessage } from '@/lib/errors';
+import { dataSourceQualifiedName } from '@/lib/data-source-utils';
 import { shouldReleaseOnBypassError } from '@/features/emulation/linux-bypass-policy';
 import { useCapabilityMatrix } from '@/features/capability/hooks';
 import { isSourceCapabilityEligible } from '@/features/capability/gating';
@@ -143,7 +144,7 @@ function isEmulationSource(source: DataSourceSummary, matrix: CapabilityMatrix |
 function toSourceView(source: DataSourceSummary): EmulationSourceView {
   return {
     id: source.id,
-    name: source.name,
+    name: dataSourceQualifiedName(source),
     kind: source.kind.toUpperCase(),
     platform: source.platform.toUpperCase(),
     partitionCount: source.partitions?.length ?? 0,

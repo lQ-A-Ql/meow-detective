@@ -18,7 +18,7 @@ pub fn get_data_sources_real(
     let file_repo = FileRepo::new(conn);
     let sources = ds_repo.find_by_case(case_id)?;
 
-    sources
+    let mut summaries = sources
         .into_iter()
         .map(|source| {
             let storage = ds_repo.find_storage(&source.id)?.ok_or_else(|| {
@@ -85,9 +85,16 @@ pub fn get_data_sources_real(
                 partitions,
                 gpt_disk_guid,
                 linux_root_mounts,
+                derivation: None,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, FileServiceError>>()?;
+    super::data_source_derivation::enrich_data_source_derivations(
+        conn,
+        &case_id.0,
+        &mut summaries,
+    )?;
+    Ok(summaries)
 }
 
 fn original_disk_sha256(

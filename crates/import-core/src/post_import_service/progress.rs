@@ -68,10 +68,12 @@ impl CapabilityProgress {
                 emit(work, reporter.finish_stage(Stage::Prepare, false));
             }
             emit(work, reporter.start_work(stage, Some(step)));
+            publish_capability_progress(work, 0, None, timeline_phase(step));
             *previous = Some(step);
         }
         if let Some(event) = reporter.advance_work(done, total, Unit::Items, false) {
             emit(work, event);
+            publish_capability_progress(work, done, total, timeline_phase(step));
         }
     }
 
@@ -95,6 +97,23 @@ fn emit(work: &CapabilityWork, event: transport::dto::TaskProgressDto) {
         serde_json::to_value(event).expect("task progress serialization"),
     ) {
         tracing::warn!(%error, "Post-import task progress delivery failed");
+    }
+}
+
+fn publish_capability_progress(work: &CapabilityWork, done: u64, total: Option<u64>, phase: &str) {
+    if let Err(error) = events::progress(work, done, total, phase) {
+        tracing::warn!(%error, "Post-import capability progress delivery failed");
+    }
+}
+
+fn timeline_phase(step: transport::dto::TaskProgressWorkDto) -> &'static str {
+    use transport::dto::TaskProgressWorkDto as Step;
+    match step {
+        Step::TimelineIdentity => "identity",
+        Step::TimelineWorkspace => "workspace",
+        Step::TimelineEvents => "events",
+        Step::TimelineGraphPrepare => "graphPrepare",
+        Step::TimelineGraph => "graph",
     }
 }
 

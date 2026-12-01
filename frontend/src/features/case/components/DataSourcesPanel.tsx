@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { PencilLine, Trash2 } from '@/components/icons';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
@@ -9,8 +10,10 @@ import { formatPartitionDisplayName, partitionDisplayLabel } from '@/lib/partiti
 import { DIGEST_ALGORITHMS } from '@/lib/digest-algorithms';
 import type { DataSourceSummary, DataSourcePartition } from '@/types/models';
 import type { DigestAlgorithm, EvidenceDigest } from '@/types/digest';
+import { orderDataSourcesByLineage } from '../data-source-lineage-model';
 import { LinuxRootMounts } from './LinuxRootMounts';
 import { createLinuxRootMountViewModel } from '../linux-root-mount-view-model';
+import { sourceKindLabel } from '@/lib/data-source-utils';
 
 const processingStateTone = {
   pending: 'border-forensics-border bg-forensics-panel text-forensics-muted',
@@ -54,23 +57,32 @@ export function DataSourcesPanel({
   showHeader = true,
 }: DataSourcesPanelProps) {
   const { t } = useTranslation();
+  const orderedSources = useMemo(() => orderDataSourcesByLineage(dataSources ?? []), [dataSources]);
+  const derivedCount = orderedSources.filter(({ source }) => Boolean(source.derivation)).length;
   return (
     <>
       {showHeader ? (
         <div className="flex h-10 shrink-0 items-center justify-between px-4 text-[10px] uppercase tracking-[0.08em] text-forensics-ink-3">
           <span>{t('caseHome.dataSources.title')}</span>
           <span className="font-mono text-[10px] text-forensics-muted-light">
-            {t('caseHome.count', { count: dataSources?.length ?? 0 })}
+            {t('caseHome.dataSources.rootsDerived', {
+              roots: (dataSources?.length ?? 0) - derivedCount,
+              derived: derivedCount,
+            })}
           </span>
         </div>
       ) : null}
       <ScrollArea className="min-h-0 flex-1">
-        {dataSources?.length ? (
-          dataSources.map((source) => {
+        {orderedSources.length ? (
+          orderedSources.map(({ source, depth }) => {
             const isEditing = editingDataSourceId === source.id;
             const partitionCount = source.partitions?.length ?? 0;
             return (
-              <div key={source.id} className="border-b border-forensics-line px-4 py-3 last:border-b-0">
+              <div
+                key={source.id}
+                className="border-b border-forensics-line px-4 py-3 last:border-b-0"
+                style={{ paddingLeft: `${16 + Math.min(depth, 3) * 12}px` }}
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     {isEditing ? (
@@ -135,9 +147,41 @@ export function DataSourcesPanel({
                       </div>
                     )}
                     <div className="mt-1 text-[10px] uppercase tracking-wider text-forensics-muted-light">
-                      {source.kind}
+                      {sourceKindLabel(source.kind)}
                     </div>
                     <div className="mt-1 text-[11px] text-forensics-muted font-mono break-all">{source.sourcePath}</div>
+                    {source.derivation ? (
+                      <div
+                        className="mt-2 border border-forensics-border bg-forensics-panel px-2.5 py-2"
+                        data-testid={`data-source-derivation-${source.id}`}
+                      >
+                        <div className="text-[10px] uppercase tracking-wider text-forensics-muted">
+                          {t('caseHome.dataSources.derivation')}
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {source.derivation.parents.map((parent) => (
+                            <span
+                              key={parent.dataSourceId}
+                              className="border border-forensics-border px-1.5 py-0.5 text-[10px] text-forensics-text-secondary"
+                              title={`${parent.kind} · ${parent.dataSourceId} · r${parent.revision}`}
+                            >
+                              {parent.name}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="mt-1 text-[10px] text-forensics-muted">
+                          {t('caseHome.dataSources.derivedAs', {
+                            kind: sourceKindLabel(source.derivation.relationKind),
+                          })}
+                        </div>
+                        {source.derivation.locator ? (
+                          <div className="mt-1 break-all font-mono text-[10px] text-forensics-muted-light">
+                            {source.derivation.locator.nestedFilePath} @ {source.derivation.locator.offset} +{' '}
+                            {source.derivation.locator.length}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                     {source.gptDiskGuid ? (
                       <div className="mt-1 font-mono text-[10px] break-all text-forensics-muted-light">
                         {t('caseHome.dataSources.gptDiskGuid', { value: source.gptDiskGuid })}

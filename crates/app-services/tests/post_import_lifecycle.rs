@@ -250,6 +250,23 @@ fn scoped_executor_completes_both_capabilities_after_real_directory_import() {
             Some(fixture.source.0.as_str())
         );
     }
+    let capability_progress = events
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|event| event.topic == transport::events::EventTopic::CapabilityProgress)
+        .map(|event| event.payload.clone())
+        .collect::<Vec<_>>();
+    assert!(capability_progress.iter().any(|event| {
+        event["capability"] == "timeline"
+            && event["dataSourceId"].as_str() == Some(fixture.source.0.as_str())
+            && event.get("done").is_some()
+    }));
+    assert!(capability_progress.iter().any(|event| {
+        event["capability"] == "artifacts"
+            && event["dataSourceId"].as_str() == Some(fixture.source.0.as_str())
+    }));
 }
 
 #[test]

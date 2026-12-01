@@ -35,16 +35,20 @@ pub(super) fn status(
 pub(super) fn progress(
     work: &CapabilityWork,
     done: u64,
-    total: u64,
+    total: Option<u64>,
     phase: &str,
 ) -> std::io::Result<()> {
+    let mut payload = serde_json::json!({
+        "caseId": work.row.case_id, "dataSourceId": work.row.data_source_id,
+        "capability": work.row.capability, "done": done, "phase": phase,
+    });
+    if let Some(total) = total {
+        payload["total"] = serde_json::Value::from(total);
+    }
     emit(
         work.events.as_deref(),
         EventTopic::CapabilityProgress,
-        serde_json::json!({
-            "caseId": work.row.case_id, "dataSourceId": work.row.data_source_id,
-            "capability": work.row.capability, "done": done, "total": total, "phase": phase,
-        }),
+        payload,
     )
 }
 

@@ -27,6 +27,29 @@ export interface DataSourceSummary {
   gptDiskGuid?: string;
   partitions?: DataSourcePartition[];
   linuxRootMounts?: LinuxRootMount[];
+  derivation?: DataSourceDerivation;
+}
+
+export interface DataSourceDerivationParent {
+  dataSourceId: string;
+  name: string;
+  kind: string;
+  revision: number;
+}
+
+export interface DataSourceDerivationLocator {
+  parentDataSourceId: string;
+  parentFileId?: string;
+  nestedFilePath: string;
+  offset: number;
+  length: number;
+  probeKind: string;
+}
+
+export interface DataSourceDerivation {
+  relationKind: string;
+  parents: DataSourceDerivationParent[];
+  locator?: DataSourceDerivationLocator;
 }
 
 export interface LinuxRootMount {

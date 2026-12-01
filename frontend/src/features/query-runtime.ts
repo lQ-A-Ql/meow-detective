@@ -8,12 +8,12 @@ import {
   invalidateEventProjectionQueries,
   invalidatePartialResultQueries,
 } from '@/features/cache-invalidation';
-import type { CapabilityStatusChangedPayload, IndexCacheStatus, PartialResult } from '@/types/models';
+import type { CapabilityEventPayload, IndexCacheStatus, PartialResult } from '@/types/models';
 
 function subscribeToProjectionInvalidations(queryClient: QueryClient) {
   const unsubscribeJobs = subscribeToJobSnapshotEvents(queryClient);
   const unsubs = PROJECTION_EVENT_TOPICS.map((topic) =>
-    subscribeToEvent<CapabilityStatusChangedPayload>(topic, (event) => {
+    subscribeToEvent<CapabilityEventPayload>(topic, (event) => {
       invalidateEventProjectionQueries(queryClient, topic, event.payload);
     }),
   );

@@ -47,3 +47,14 @@ export interface CapabilityStatusChangedPayload {
   state?: CapabilityState;
   revision?: number;
 }
+
+export interface CapabilityProgressPayload {
+  caseId: string;
+  dataSourceId: string;
+  capability: CapabilityKind;
+  done: number;
+  total?: number;
+  phase?: string;
+}
+
+export type CapabilityEventPayload = CapabilityStatusChangedPayload & Partial<CapabilityProgressPayload>;

@@ -1,6 +1,8 @@
 import type { QueryClient, QueryFilters } from '@tanstack/react-query';
 import type {
+  CapabilityEventPayload,
   CapabilityKind,
+  CapabilityMatrix,
   CapabilityStatusChangedPayload,
   EventTopic,
   IndexCacheStatus,
@@ -21,6 +23,7 @@ export const PROJECTION_EVENT_TOPICS = [
   'timeline-updated',
   'search-index-progress',
   'capability-status-changed',
+  'capability-progress',
 ] as const satisfies readonly EventTopic[];
 
 export const timelineQueryKeys = {
@@ -71,7 +74,7 @@ export const projectionQueryKeys = {
 } as const;
 
 type ProjectionKey = keyof typeof projectionQueryKeys;
-type QueryInvalidator = Pick<QueryClient, 'cancelQueries' | 'invalidateQueries'>;
+type QueryInvalidator = Pick<QueryClient, 'cancelQueries' | 'invalidateQueries' | 'setQueryData'>;
 
 const importProjectionKeys: ProjectionKey[] = [
   'caseDataSources',
@@ -204,10 +207,27 @@ function invalidateCapabilityPublication(queryClient: QueryInvalidator, payload:
   void queryClient.invalidateQueries(filters);
 }
 
+function updateCapabilityProgress(queryClient: QueryInvalidator, payload: CapabilityEventPayload) {
+  const { caseId, dataSourceId, capability, done, total, phase } = payload;
+  if (!caseId || !dataSourceId || !capability || done === undefined) return;
+  const queryKey = [...CAPABILITY_MATRIX_QUERY_KEY, caseId];
+  queryClient.setQueryData<CapabilityMatrix>(queryKey, (current) =>
+    current
+      ? {
+          sources: current.sources.map((row) =>
+            row.dataSourceId === dataSourceId && row.capability === capability
+              ? { ...row, progress: { done, ...(total === undefined ? {} : { total }), ...(phase ? { phase } : {}) } }
+              : row,
+          ),
+        }
+      : current,
+  );
+}
+
 export function invalidateEventProjectionQueries(
   queryClient: QueryInvalidator,
   topic: EventTopic,
-  payload: CapabilityStatusChangedPayload = {},
+  payload: CapabilityEventPayload = {},
 ) {
   switch (topic) {
     case 'data-source-imported':
@@ -222,7 +242,10 @@ export function invalidateEventProjectionQueries(
       }
       return;
     case 'capability-status-changed':
-      invalidateCapabilityPublication(queryClient, payload);
+      invalidateCapabilityPublication(queryClient, payload as CapabilityStatusChangedPayload);
+      return;
+    case 'capability-progress':
+      updateCapabilityProgress(queryClient, payload);
       return;
     case 'artifact-added':
       scheduleProjectionInvalidation(queryClient, ['artifacts', 'timeline']);

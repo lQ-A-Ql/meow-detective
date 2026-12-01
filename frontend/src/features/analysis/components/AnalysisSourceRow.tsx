@@ -3,7 +3,7 @@ import { TreeRow } from '@/components/tree/TreeRow';
 import { useTranslation } from 'react-i18next';
 
 import { TreeConnector } from '@/components/tree/TreeConnector';
-import { dataSourcePlatformLabel, sourceKindIconLarge } from '@/lib/data-source-utils';
+import { dataSourcePlatformLabel, dataSourceQualifiedName, sourceKindIconLarge } from '@/lib/data-source-utils';
 import type { AnalysisSourceRowData } from '../analysis-source-rows';
 import type { AnalysisSourceSidebarProps } from './analysis-source-sidebar-types';
 
@@ -16,6 +16,7 @@ interface Props {
 export function AnalysisSourceRow({ row, model, onSelectOrToggle }: Props) {
   const { t } = useTranslation();
   const { source, selected } = row;
+  const sourceName = dataSourceQualifiedName(source);
   if (row.kind === 'source') {
     const SourceIcon = sourceKindIconLarge(source.kind);
     return (
@@ -25,13 +26,13 @@ export function AnalysisSourceRow({ row, model, onSelectOrToggle }: Props) {
         hasChildren
         selected={selected}
         active={selected}
-        ariaLabel={source.name}
+        ariaLabel={sourceName}
         disabled={model.disabled}
         onActivate={() => onSelectOrToggle(source.id, selected, row.expanded)}
         onToggle={() => onSelectOrToggle(source.id, selected, row.expanded)}
         toggleLabel={t(row.expanded ? 'analysis.sidebar.collapseSource' : 'analysis.sidebar.expandSource')}
         icon={<SourceIcon size={12} className="shrink-0 text-forensics-ink-3" />}
-        label={source.name}
+        label={sourceName}
         meta={
           source.fileCount !== undefined ? (
             <span className="font-mono text-[9px] text-forensics-ink-3">{source.fileCount}</span>
@@ -60,7 +61,7 @@ export function AnalysisSourceRow({ row, model, onSelectOrToggle }: Props) {
           active={active}
           selected={active}
           disabled={model.disabled}
-          ariaLabel={`${source.name} / ${module.displayName}`}
+          ariaLabel={`${sourceName} / ${module.displayName}`}
           connector={<TreeConnector depth={1} isLast={row.isLast} />}
           icon={<Puzzle size={11} className="shrink-0" />}
           label={module.displayName}
@@ -105,7 +106,7 @@ export function AnalysisSourceRow({ row, model, onSelectOrToggle }: Props) {
         active={active}
         selected={active}
         disabled={model.disabled}
-        ariaLabel={`${source.name} / ${label}`}
+        ariaLabel={`${sourceName} / ${label}`}
         connector={<TreeConnector depth={1} isLast={row.isLast} />}
         icon={<Icon size={11} className="shrink-0" />}
         label={count === undefined ? label : `${label}(${count})`}

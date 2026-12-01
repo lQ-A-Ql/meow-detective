@@ -198,6 +198,10 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0078_structure_namespace_checkpoints",
         include_str!("scripts/0078_structure_namespace_checkpoints.sql"),
     ),
+    (
+        "0079_nested_derivation_inputs",
+        include_str!("scripts/0079_nested_derivation_inputs.sql"),
+    ),
 ];
 
 pub use super::case_graph::{

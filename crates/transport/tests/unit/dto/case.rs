@@ -57,6 +57,23 @@ fn data_source_summary_serializes_provenance_fields_as_frontend_contract() {
     let dto = DataSourceSummaryDto {
         gpt_disk_guid: Some("12345678-9abc-def0-1122-334455667788".into()),
         linux_root_mounts: Vec::new(),
+        derivation: Some(crate::dto::DataSourceDerivationDto {
+            relation_kind: "lvm_logical_volume".into(),
+            parents: vec![crate::dto::DataSourceDerivationParentDto {
+                data_source_id: "parent-1".into(),
+                name: "Evidence Disk".into(),
+                kind: "raw".into(),
+                revision: 3,
+            }],
+            locator: Some(crate::dto::DataSourceDerivationLocatorDto {
+                parent_data_source_id: "parent-1".into(),
+                parent_file_id: Some("file-1".into()),
+                nested_file_path: "disk.vhd".into(),
+                offset: 0,
+                length: 4096,
+                probe_kind: "vhd-fixed-range".into(),
+            }),
+        }),
         id: "ds-1".to_string(),
         name: "Evidence".to_string(),
         kind: "raw".to_string(),
@@ -149,6 +166,12 @@ fn data_source_summary_serializes_provenance_fields_as_frontend_contract() {
     assert_eq!(value["provenanceStatus"], "recorded");
     assert_eq!(value["warnings"][0], "metadata warning");
     assert_eq!(value["partitions"][0]["kindLabel"], "NTFS");
+    assert_eq!(value["derivation"]["relationKind"], "lvm_logical_volume");
+    assert_eq!(
+        value["derivation"]["parents"][0]["dataSourceId"],
+        "parent-1"
+    );
+    assert_eq!(value["derivation"]["locator"]["nestedFilePath"], "disk.vhd");
     assert!(value.get("source_hash_sha256").is_none());
     assert!(value.get("source_hash").is_none());
     assert!(value.get("canonical_source_path").is_none());
@@ -160,6 +183,7 @@ fn data_source_summary_skips_missing_optional_provenance_fields() {
     let dto = DataSourceSummaryDto {
         gpt_disk_guid: None,
         linux_root_mounts: Vec::new(),
+        derivation: None,
         id: "ds-legacy".to_string(),
         name: "Legacy".to_string(),
         kind: "raw".to_string(),
@@ -209,6 +233,7 @@ fn data_source_summary_skips_missing_optional_provenance_fields() {
     assert!(value.get("provenanceStatus").is_none());
     assert!(value.get("warnings").is_none());
     assert!(value.get("partitions").is_none());
+    assert!(value.get("derivation").is_none());
 }
 
 #[test]

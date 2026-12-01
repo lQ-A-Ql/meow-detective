@@ -1,5 +1,10 @@
 use serde::{Deserialize, Serialize};
 
+mod data_source_derivation;
+pub use data_source_derivation::{
+    DataSourceDerivationDto, DataSourceDerivationLocatorDto, DataSourceDerivationParentDto,
+};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaseSummaryDto {
@@ -85,6 +90,8 @@ pub struct DataSourceSummaryDto {
     pub gpt_disk_guid: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub linux_root_mounts: Vec<LinuxRootMountDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derivation: Option<DataSourceDerivationDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

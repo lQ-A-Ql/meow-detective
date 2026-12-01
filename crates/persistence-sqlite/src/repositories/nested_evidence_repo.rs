@@ -14,6 +14,17 @@ pub struct NestedEvidenceRepo<'a> {
     conn: &'a Connection,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NestedEvidenceDerivedRow {
+    pub derived_data_source_id: String,
+    pub parent_data_source_id: String,
+    pub nested_file_path: String,
+    pub parent_file_id: Option<String>,
+    pub offset: u64,
+    pub length: u64,
+    pub probe_kind: String,
+}
+
 impl<'a> NestedEvidenceRepo<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
@@ -75,6 +86,43 @@ impl<'a> NestedEvidenceRepo<'a> {
                 nested_file_path: row.get(1)?,
                 parent_file_id: row.get(2)?,
                 derived_data_source_id: row.get::<_, Option<String>>(3)?.map(DataSourceId),
+                offset: u64::try_from(row.get::<_, i64>(4)?).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        4,
+                        rusqlite::types::Type::Integer,
+                        Box::new(error),
+                    )
+                })?,
+                length: u64::try_from(row.get::<_, i64>(5)?).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        5,
+                        rusqlite::types::Type::Integer,
+                        Box::new(error),
+                    )
+                })?,
+                probe_kind: row.get(6)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn find_for_case(&self, case_id: &str) -> DbResult<Vec<NestedEvidenceDerivedRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT lineage.derived_data_source_id, lineage.parent_data_source_id,
+                    lineage.nested_file_path, lineage.parent_file_id,
+                    lineage.offset, lineage.length, lineage.probe_kind
+             FROM nested_evidence_lineage AS lineage
+             JOIN data_sources AS derived ON derived.id = lineage.derived_data_source_id
+             WHERE derived.case_id = ?1
+             ORDER BY lineage.derived_data_source_id, lineage.parent_data_source_id,
+                      lineage.nested_file_path",
+        )?;
+        let rows = stmt.query_map([case_id], |row| {
+            Ok(NestedEvidenceDerivedRow {
+                derived_data_source_id: row.get(0)?,
+                parent_data_source_id: row.get(1)?,
+                nested_file_path: row.get(2)?,
+                parent_file_id: row.get(3)?,
                 offset: u64::try_from(row.get::<_, i64>(4)?).map_err(|error| {
                     rusqlite::Error::FromSqlConversionFailure(
                         4,

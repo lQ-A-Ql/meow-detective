@@ -123,7 +123,13 @@
     "dataSourceKinds": {
       "localDisk": "本地磁盘",
       "directory": "目录",
-      "archive": "归档"
+      "archive": "归档",
+      "cephRbd": "Ceph RBD",
+      "cephFs": "CephFS",
+      "mdRaid": "MD RAID",
+      "lvmLogicalVolume": "LVM 逻辑卷",
+      "btrfsPool": "Btrfs 池",
+      "nestedRange": "嵌套范围"
     },
     "yes": "是",
     "no": "否",
@@ -654,14 +660,7 @@
       "bytesAvailable": "可用 {{available}}",
       "rebuild": "立即重建",
       "rebuilding": "重建中…",
-      "rebuildFailed": "重建失败：{{message}}",
-      "capabilityRunningTitle": "时间线正在生成中",
-      "capabilityRunningDescription": "部分事件暂不可见，已有事件可查看，生成完成后列表将自动刷新。",
-      "capabilityPartialTitle": "时间线仅为部分结果",
-      "capabilityPartialDescription": "后台仍在补充事件，当前展示的是已提交的部分行，不代表完整时间线。",
-      "capabilityFailedTitle": "时间线生成失败",
-      "capabilityFailedDescription": "时间线投影未能完成，可手动重试重建。",
-      "capabilityRetry": "重试重建"
+      "rebuildFailed": "重建失败：{{message}}"
     }
   },
   "reports": {
@@ -1868,6 +1867,9 @@
     },
     "dataSources": {
       "title": "已有数据源",
+      "rootsDerived": "{{roots}} 个原始 / {{derived}} 个派生",
+      "derivation": "派生归属",
+      "derivedAs": "派生类型：{{kind}}",
       "sha256": "证据 SHA-256",
       "physicalDiskHash": "原始磁盘哈希",
       "physicalDiskHashHint": "读取经过验证的原始磁盘逻辑字节，不计算容器文件字节。",
@@ -2972,6 +2974,38 @@
   },
   "analysisProgress": {
     "title": "数据源提取进度"
+  },
+  "capabilityProgress": {
+    "derivedFrom": "归属：{{parents}}",
+    "labels": {
+      "artifacts": "Artifacts 处理进度",
+      "timeline": "Timeline 生成进度"
+    },
+    "count": "{{done}} / {{total}}",
+    "processed": "已处理 {{done}}",
+    "actions": {
+      "retry": "重试",
+      "rebuild": "重建"
+    },
+    "phases": {
+      "identity": "确认来源身份",
+      "workspace": "准备工作区",
+      "events": "生成事件",
+      "graphPrepare": "准备事件关系",
+      "graph": "生成事件关系"
+    },
+    "states": {
+      "pending": "等待",
+      "queued": "排队",
+      "running": "运行中",
+      "partial": "部分完成",
+      "deferred": "延后",
+      "failed": "失败",
+      "stale": "需要更新",
+      "cancelled": "已取消",
+      "ready": "完成",
+      "notApplicable": "不适用"
+    }
   },
   "analysisPanels": {
     "status": {

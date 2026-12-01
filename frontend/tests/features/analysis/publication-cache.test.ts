@@ -1,7 +1,8 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { invalidateEventProjectionQueries } from '@/features/cache-invalidation';
 import { ANALYSIS_QUERY_OPTIONS } from '@/features/analysis/query-options';
+import type { CapabilityMatrix } from '@/types/models';
 
 describe('published analysis cache', () => {
   it.each(['ready', 'partial'] as const)('refreshes an inactive zero result after %s publication', async (state) => {
@@ -90,6 +91,41 @@ describe('published analysis cache', () => {
     expect(observer.getCurrentResult().data).toBe(1695);
     expect(reads).toBe(2);
     unsubscribe();
+    client.clear();
+  });
+
+  it('patches source-specific capability progress without invalidating the matrix on every frame', () => {
+    const client = new QueryClient();
+    const queryKey = ['capability', 'matrix', 'case-a'];
+    client.setQueryData<CapabilityMatrix>(queryKey, {
+      sources: [
+        {
+          dataSourceId: 'derived-a',
+          capability: 'timeline',
+          state: 'running',
+          revision: 2,
+          derived: false,
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+      ],
+    });
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+
+    invalidateEventProjectionQueries(client, 'capability-progress', {
+      caseId: 'case-a',
+      dataSourceId: 'derived-a',
+      capability: 'timeline',
+      done: 8,
+      total: 20,
+      phase: 'events',
+    });
+
+    expect(client.getQueryData<CapabilityMatrix>(queryKey)?.sources[0].progress).toEqual({
+      done: 8,
+      total: 20,
+      phase: 'events',
+    });
+    expect(invalidate).not.toHaveBeenCalled();
     client.clear();
   });
 });

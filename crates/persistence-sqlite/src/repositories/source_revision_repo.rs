@@ -4,6 +4,15 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 
 mod ancestors;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataSourceRevisionParentRow {
+    pub derived_source_id: String,
+    pub parent_source_id: String,
+    pub parent_revision: u64,
+    pub parent_name: String,
+    pub parent_kind: String,
+}
+
 pub struct SourceRevisionRepo<'a> {
     conn: &'a Connection,
 }
@@ -233,6 +242,28 @@ impl<'a> SourceRevisionRepo<'a> {
             require_case(self.conn, case_id, &input.source_id)?;
         }
         Ok(inputs)
+    }
+
+    pub fn derivation_parents(&self, case_id: &str) -> DbResult<Vec<DataSourceRevisionParentRow>> {
+        let mut statement = self.conn.prepare(
+            "SELECT input.derived_source_id, input.parent_source_id, input.parent_revision,
+                    parent.name, parent.kind
+             FROM structure_view_inputs AS input
+             JOIN data_sources AS derived ON derived.id = input.derived_source_id
+             JOIN data_sources AS parent ON parent.id = input.parent_source_id
+             WHERE derived.case_id = ?1
+             ORDER BY input.derived_source_id, input.parent_source_id",
+        )?;
+        let rows = statement.query_map([case_id], |row| {
+            Ok(DataSourceRevisionParentRow {
+                derived_source_id: row.get(0)?,
+                parent_source_id: row.get(1)?,
+                parent_revision: row.get(2)?,
+                parent_name: row.get(3)?,
+                parent_kind: row.get(4)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     pub fn require_current_inputs(&self, case_id: &str, derived_source_id: &str) -> DbResult<()> {

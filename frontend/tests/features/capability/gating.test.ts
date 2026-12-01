@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  capabilityStateFor,
-  findSourceCapability,
-  isSourceCapabilityEligible,
-  mostUrgentTimelineRow,
-} from '@/features/capability/gating';
+import { capabilityStateFor, findSourceCapability, isSourceCapabilityEligible } from '@/features/capability/gating';
 import type { CapabilityMatrix, SourceCapability } from '@/types/models';
 
 function row(
@@ -62,39 +57,5 @@ describe('isSourceCapabilityEligible', () => {
     const m = matrix([row('source-1', 'search', 'ready'), row('source-1', 'catalog', 'pending')]);
     expect(findSourceCapability(m, 'source-1', 'catalog')?.state).toBe('pending');
     expect(capabilityStateFor(m, 'source-1', 'search')).toBe('ready');
-  });
-});
-
-describe('mostUrgentTimelineRow', () => {
-  it('returns undefined when every timeline row is ready', () => {
-    const m = matrix([row('a', 'timeline', 'ready'), row('b', 'timeline', 'ready')]);
-    expect(mostUrgentTimelineRow(m)).toBeUndefined();
-  });
-
-  it('ignores ready and notApplicable rows', () => {
-    const m = matrix([row('a', 'timeline', 'ready'), row('b', 'timeline', 'notApplicable')]);
-    expect(mostUrgentTimelineRow(m)).toBeUndefined();
-  });
-
-  it('ranks failed above deferred above running above partial', () => {
-    const m = matrix([
-      row('partial', 'timeline', 'partial'),
-      row('running', 'timeline', 'running'),
-      row('deferred', 'timeline', 'deferred'),
-      row('failed', 'timeline', 'failed'),
-    ]);
-    expect(mostUrgentTimelineRow(m)?.dataSourceId).toBe('failed');
-
-    expect(
-      mostUrgentTimelineRow(matrix([row('a', 'timeline', 'running'), row('b', 'timeline', 'deferred')]))?.dataSourceId,
-    ).toBe('b');
-    expect(
-      mostUrgentTimelineRow(matrix([row('a', 'timeline', 'partial'), row('b', 'timeline', 'running')]))?.dataSourceId,
-    ).toBe('b');
-  });
-
-  it('treats queued like running', () => {
-    const m = matrix([row('a', 'timeline', 'queued')]);
-    expect(mostUrgentTimelineRow(m)?.state).toBe('queued');
   });
 });

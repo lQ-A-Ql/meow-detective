@@ -8,6 +8,7 @@ import { LinuxAnalysisView } from '@/features/analysis/components/LinuxAnalysisV
 import { WindowsAnalysisView } from '@/features/analysis/components/WindowsAnalysisView';
 import type { AnalysisWorkspaceModel } from '@/features/analysis/use-analysis-workspace-model';
 import type { CapabilityProgress } from '@/types/models';
+import { Progress } from '@/app/components/ui/progress';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 
@@ -32,14 +33,24 @@ function AnalysisCapabilityHint({
   const { t } = useTranslation();
   const progressText = formatArtifactProgress(artifactsProgress);
   if (artifactsState === 'running' || artifactsState === 'queued') {
+    const total = artifactsProgress?.total ?? 0;
+    const done = artifactsProgress?.done ?? 0;
     return (
-      <div className="flex items-center gap-2 border-b border-forensics-warning-border bg-forensics-warning-bg px-4 py-2 text-[11px] text-forensics-warning-text">
-        <LoaderCircle size={12} className="shrink-0 animate-spin" />
-        <span className="min-w-0 flex-1">
-          {progressText
-            ? t('analysis.capability.artifactsRunningWithProgress', { progress: progressText })
-            : t('analysis.capability.artifactsRunning')}
-        </span>
+      <div className="border-b border-forensics-warning-border bg-forensics-warning-bg px-4 py-2 text-[11px] text-forensics-warning-text">
+        <div className="flex items-center gap-2">
+          <LoaderCircle size={12} className="shrink-0 animate-spin" />
+          <span className="min-w-0 flex-1">
+            {progressText
+              ? t('analysis.capability.artifactsRunningWithProgress', { progress: progressText })
+              : t('analysis.capability.artifactsRunning')}
+          </span>
+        </div>
+        <Progress
+          className="mt-2 h-1"
+          value={total > 0 ? Math.min(100, Math.round((done / total) * 100)) : undefined}
+          indeterminate={total <= 0}
+          aria-label={t('analysis.capability.artifactsRunning')}
+        />
       </div>
     );
   }

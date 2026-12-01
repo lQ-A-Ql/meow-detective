@@ -8,6 +8,7 @@ import { useFileTreeKeyboard } from '@/hooks/use-file-tree-keyboard';
 import { useFileTreeReveal } from './use-file-tree-reveal';
 import { useResizablePanel } from '@/hooks/use-resizable-panel';
 import { formatPartitionRootDisplayName } from '@/lib/partition-display';
+import { dataSourceQualifiedName } from '@/lib/data-source-utils';
 import {
   findTreeNode,
   findTreeRoot,
@@ -149,7 +150,7 @@ export function useFileTree({
     if (!dataSources || dataSources.length === 0) return rootTree ?? [];
     return dataSources.map((ds) => ({
       id: dataSourceNodeId(ds.id),
-      name: ds.name,
+      name: dataSourceQualifiedName(ds),
       depth: 0,
       hasChildren: rootsForDataSource(rootTree, ds.id, dataSources).length > 0,
       dataSourceId: ds.id,

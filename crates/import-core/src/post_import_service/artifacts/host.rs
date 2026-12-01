@@ -48,7 +48,7 @@ pub(super) fn run(
                 if let Err(error) = events::progress(
                     work,
                     progress.processed_candidates,
-                    progress.total_candidates,
+                    Some(progress.total_candidates),
                     &progress.label,
                 ) {
                     event_error = Some(error);

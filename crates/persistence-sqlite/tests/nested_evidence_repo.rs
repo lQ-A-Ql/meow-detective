@@ -56,6 +56,29 @@ fn lineage_round_trips_proved_range() {
 }
 
 #[test]
+fn lineage_finds_derivations_for_one_case_with_parent_metadata() {
+    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
+    persistence_sqlite::runner::run_all(&conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO cases(id,name) VALUES('case','Case');
+         INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
+            ('parent','case','Parent VHD','raw','parent.raw'),
+            ('derived','case','Nested VHD','nested_range','nested');
+         INSERT INTO nested_evidence_lineage
+            (parent_data_source_id,nested_file_path,parent_file_id,derived_data_source_id,offset,length,probe_kind)
+         VALUES('parent','child.vhd','file-1','derived',0,4096,'vhd-fixed-range');",
+    )
+    .unwrap();
+    let rows =
+        persistence_sqlite::repositories::nested_evidence_repo::NestedEvidenceRepo::new(&conn)
+            .find_for_case("case")
+            .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].derived_data_source_id, "derived");
+    assert_eq!(rows[0].parent_file_id.as_deref(), Some("file-1"));
+}
+
+#[test]
 fn lineage_rejects_negative_ranges_in_legacy_schema() {
     let conn = persistence_sqlite::connection::open_in_memory().unwrap();
     conn.execute_batch("CREATE TABLE nested_evidence_lineage (parent_data_source_id TEXT NOT NULL, nested_file_path TEXT NOT NULL, parent_file_id TEXT, derived_data_source_id TEXT, offset INTEGER NOT NULL, length INTEGER NOT NULL, probe_kind TEXT NOT NULL, PRIMARY KEY(parent_data_source_id,nested_file_path));").unwrap();

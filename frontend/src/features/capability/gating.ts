@@ -53,30 +53,3 @@ export function isCapabilityDeferred(state: CapabilityState | undefined): boolea
 export function isCapabilityFailed(state: CapabilityState | undefined): boolean {
   return state === 'failed';
 }
-
-/**
- * Pick the most urgent non-ready timeline row for the case-wide banner:
- * failed > deferred > running/queued > partial > ready. Returns undefined
- * when every timeline row is ready or the matrix has no timeline rows.
- */
-export function mostUrgentTimelineRow(matrix: CapabilityMatrix | undefined): SourceCapability | undefined {
-  const rows = (matrix?.sources ?? []).filter((row) => row.capability === 'timeline');
-  const rank = (state: CapabilityState): number => {
-    switch (state) {
-      case 'failed':
-        return 0;
-      case 'deferred':
-        return 1;
-      case 'queued':
-      case 'running':
-        return 2;
-      case 'partial':
-        return 3;
-      default:
-        return 4;
-    }
-  };
-  return rows
-    .filter((row) => row.state !== 'ready' && row.state !== 'notApplicable')
-    .sort((left, right) => rank(left.state) - rank(right.state))[0];
-}

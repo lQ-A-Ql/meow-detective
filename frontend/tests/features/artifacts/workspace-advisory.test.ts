@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickArtifactsCapabilityAdvisory } from '@/features/artifacts/capability-advisory';
+import { selectCapabilityProgressRows } from '@/features/capability/capability-progress-model';
 import type { SourceCapability } from '@/types/models';
 
 function row(state: SourceCapability['state'], extra: Partial<SourceCapability> = {}): SourceCapability {
@@ -14,33 +14,49 @@ function row(state: SourceCapability['state'], extra: Partial<SourceCapability> 
   };
 }
 
-describe('pickArtifactsCapabilityAdvisory', () => {
-  it('surfaces a partial row instead of treating it as complete', () => {
-    const advisory = pickArtifactsCapabilityAdvisory([row('partial', { detail: 'retryableFailures=2 warnings=1' })]);
-    expect(advisory?.state).toBe('partial');
-    expect(advisory?.detail).toContain('retryableFailures=2');
+describe('selectCapabilityProgressRows', () => {
+  it('keeps every non-ready source so parallel derivations remain distinguishable', () => {
+    const rows = selectCapabilityProgressRows(
+      {
+        sources: [
+          row('running', { dataSourceId: 'source-a', progress: { done: 4, total: 10 } }),
+          row('running', { dataSourceId: 'source-b', progress: { done: 2 } }),
+          row('ready', { dataSourceId: 'source-c' }),
+        ],
+      },
+      'artifacts',
+    );
+    expect(rows.map((entry) => entry.dataSourceId)).toEqual(['source-a', 'source-b']);
   });
 
-  it('ignores a ready row so complete results show no advisory', () => {
-    expect(pickArtifactsCapabilityAdvisory([row('ready')])).toBeUndefined();
+  it('ignores a ready row so complete results render no progress row', () => {
+    expect(selectCapabilityProgressRows({ sources: [row('ready')] }, 'artifacts')).toEqual([]);
   });
 
-  it('prefers running/queued over partial and deferred', () => {
-    expect(pickArtifactsCapabilityAdvisory([row('deferred'), row('partial'), row('running')])?.state).toBe('running');
-    expect(pickArtifactsCapabilityAdvisory([row('deferred'), row('partial'), row('queued')])?.state).toBe('queued');
-  });
-
-  it('prefers partial over deferred', () => {
-    expect(pickArtifactsCapabilityAdvisory([row('deferred'), row('partial')])?.state).toBe('partial');
+  it('sorts active work before partial and deferred work', () => {
+    const rows = selectCapabilityProgressRows(
+      {
+        sources: [
+          row('deferred', { dataSourceId: 'deferred' }),
+          row('partial', { dataSourceId: 'partial' }),
+          row('running', { dataSourceId: 'running' }),
+        ],
+      },
+      'artifacts',
+    );
+    expect(rows.map((entry) => entry.state)).toEqual(['running', 'partial', 'deferred']);
   });
 
   it('only considers the artifacts capability kind', () => {
     expect(
-      pickArtifactsCapabilityAdvisory([{ ...row('partial'), capability: 'timeline' }, row('ready')]),
-    ).toBeUndefined();
+      selectCapabilityProgressRows(
+        { sources: [{ ...row('partial'), capability: 'timeline' }, row('ready')] },
+        'artifacts',
+      ),
+    ).toEqual([]);
   });
 
-  it('returns undefined when the matrix has no artifacts row', () => {
-    expect(pickArtifactsCapabilityAdvisory([])).toBeUndefined();
+  it('returns no rows when the matrix is absent', () => {
+    expect(selectCapabilityProgressRows(undefined, 'artifacts')).toEqual([]);
   });
 });

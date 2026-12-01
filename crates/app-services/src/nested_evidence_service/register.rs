@@ -12,6 +12,7 @@ use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     nested_evidence_repo::{NestedEvidenceRepo, NestedRangeLocator},
+    source_revision_repo::SourceRevisionRepo,
 };
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
@@ -71,6 +72,7 @@ pub fn register_fixed_vhd_range(
             return Err(NestedEvidenceError::WrongCase);
         }
         factory.validate_snapshot()?;
+        bind_nested_parent(conn, case_id, &source_id, &locator.parent_id)?;
         None
     } else {
         let mut reader = factory.open_reader()?;
@@ -125,8 +127,22 @@ fn persist_range(
     let repo = NestedEvidenceRepo::new(&tx);
     repo.insert_range(id, locator)?;
     repo.upsert(lineage)?;
+    bind_nested_parent(&tx, case_id, id, &locator.parent_id)?;
     tx.commit().map_err(persistence_sqlite::DbError::from)?;
     Ok(())
+}
+
+fn bind_nested_parent(
+    conn: &Connection,
+    case_id: &CaseId,
+    derived_id: &DataSourceId,
+    parent_id: &DataSourceId,
+) -> Result<(), NestedEvidenceError> {
+    let revisions = SourceRevisionRepo::new(conn);
+    let (parent, _) = revisions.current(&case_id.0, &parent_id.0)?;
+    revisions
+        .bind_inputs(&case_id.0, &derived_id.0, &[parent])
+        .map_err(Into::into)
 }
 
 fn check_cancel(cancel: &AtomicBool) -> Result<(), NestedEvidenceError> {

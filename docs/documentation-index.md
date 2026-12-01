@@ -56,13 +56,13 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | Tauri commands | 172 |
 | app-services source modules | 59 |
 | SQLite repositories | 72 logical repositories |
-| SQLite migration scripts | 79 |
-| frontend test files | 174 |
+| SQLite migration scripts | 80 |
+| frontend test files | 175 |
 
 | 路径 | 数量 |
 |---|---:|
 | `frontend/src/app/pages/*.tsx` | 12 |
-| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 174 |
+| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 175 |
 | `apps/desktop/src-tauri/src/commands/**/*.rs` | 172 |
 
 应用服务能力包的源码预算由 `scripts/baselines/crate-budget-policy.csv` 管理。2026-11-30 按职责检查后的统计如下；源码预算在当前行数基础上预留 10%，向上取整至 100 行。内部依赖数量预算、责任人和有效期由同一策略文件管理。
