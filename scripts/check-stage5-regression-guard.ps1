@@ -349,7 +349,8 @@ foreach ($pattern in @(
     'mod\s+reader;',
     'pub\s+use\s+source_kernel::partition_probe::\{[\s\S]{0,400}\bfs_magic\b[\s\S]{0,400}\bpartition_index\b[\s\S]{0,400}\bprobe\b[\s\S]{0,400}\btypes\b',
     'pub\s+use\s+attach::\{[^}]*attach_data_source[^}]*classify_data_source_path',
-    'pub\s+use\s+lvm::\{[^}]*expand_lvm_pool_candidates[^}]*expand_lvm_pool_candidates_with_sources',
+    'pub\s+use\s+lvm::expand_lvm_pool_candidates;',
+    'pub\s+use\s+lvm::\{[^}]*CollectionPlanError[^}]*ImageCollectionPlan',
     'pub\s+use\s+probe::\{[^}]*detect_image_filesystem[^}]*partition_display_name[^}]*volume_display_name',
     'pub\s+use\s+types::\{[\s\S]{0,400}PartitionStatus[\s\S]{0,120}Result'
   )) {
