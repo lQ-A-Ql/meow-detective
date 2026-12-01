@@ -262,6 +262,9 @@ impl TargetResult {
         }
         let complete = self.coverage.is_complete()?;
         let proven = self.coverage.has_proven_portion()?;
+        let unfulfilled = !complete
+            || (matches!(&self.coverage, TargetCoverage::Bytes(coverage) if coverage.target_size == 0)
+                && self.evidence_ids.is_empty());
         if proven && self.evidence_ids.is_empty() {
             return Err(OutcomeError::MissingEvidenceReferences);
         }
@@ -273,8 +276,10 @@ impl TargetResult {
             (
                 TargetStatus::NeedsEvidence,
                 Some(TargetFailure::MissingCapabilities { capabilities }),
-            ) => capabilities.is_subset(&self.required_capabilities) && !complete,
-            (TargetStatus::NeedsEvidence, Some(TargetFailure::MissingEvidence { .. })) => !complete,
+            ) => capabilities.is_subset(&self.required_capabilities) && unfulfilled,
+            (TargetStatus::NeedsEvidence, Some(TargetFailure::MissingEvidence { .. })) => {
+                unfulfilled
+            }
             (
                 TargetStatus::Failed,
                 Some(
@@ -282,9 +287,9 @@ impl TargetResult {
                     | TargetFailure::IoUnavailable
                     | TargetFailure::DeadlineExceeded,
                 ),
-            ) => !complete,
+            ) => unfulfilled,
             (TargetStatus::NeedsEvidence, Some(TargetFailure::RequiredDependencyFailed)) => {
-                !complete
+                unfulfilled
             }
             (
                 TargetStatus::UnsupportedFeature,

@@ -1,3 +1,5 @@
+mod bootstrap;
+mod bootstrap_activity;
 mod canonical_digest;
 mod canonical_identity;
 mod capability;
@@ -26,6 +28,17 @@ mod target_query;
 mod verification;
 mod version_selection;
 mod view;
+pub use bootstrap::{
+    BootstrapLogicalIdentity, BootstrapPhysicalIdentity, BootstrapPhysicalMember,
+    StructureBootstrapDefinition, StructureBootstrapError, StructureBootstrapReceipt,
+    StructureBootstrapResult, StructureBootstrapSourceKind, MAX_BOOTSTRAP_PHYSICAL_MEMBERS,
+    STRUCTURE_BOOTSTRAP_SCHEMA,
+};
+pub use bootstrap_activity::{
+    BootstrapActivityDefinition, BootstrapActivityError, BootstrapActivityKind,
+    BOOTSTRAP_ACTIVITY_ADAPTER, BOOTSTRAP_ACTIVITY_GOAL, BOOTSTRAP_ACTIVITY_OPERATION,
+    BOOTSTRAP_ACTIVITY_SCHEMA_VERSION, MAX_BOOTSTRAP_ACTIVITY_DEPENDENCIES,
+};
 pub use canonical_digest::canonical_identity_digest;
 pub use canonical_identity::{canonical_identity, CanonicalIdentityError};
 pub use capability::{CapabilityError, CapabilityIntegrity, CapabilityKind, CapabilityRef};
