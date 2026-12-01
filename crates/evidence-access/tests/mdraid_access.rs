@@ -141,7 +141,7 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
     );
     drop(factory);
     let mut tampered = plans[0].clone();
-    tampered.source_content[0].logical_sha256 = "a".repeat(64);
+    tampered.source_content[0].source_path.clear();
     std::fs::write(&descriptor, serde_json::to_vec(&tampered).unwrap()).unwrap();
     assert!(matches!(
         evidence_access::mdraid::read_mdraid_descriptor(&descriptor),
@@ -192,16 +192,19 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
     changed.write_all(&[expected[0] ^ 0x80]).unwrap();
     changed.sync_all().unwrap();
     changed
-        .set_times(std::fs::FileTimes::new().set_modified(original_modified))
+        .set_times(
+            std::fs::FileTimes::new()
+                .set_modified(original_modified + std::time::Duration::from_secs(2)),
+        )
         .unwrap();
     drop(changed);
-    plans[0].source_snapshot.validate().unwrap();
+    assert!(plans[0].source_snapshot.validate().is_err());
     assert!(matches!(
-        evidence_access::mdraid::verify_mdraid_source_content(
+        evidence_access::mdraid::open_mdraid_reader(
             &plans[0],
             &std::sync::atomic::AtomicBool::new(false),
         ),
-        Err(evidence_access::mdraid::MdRaidPlanError::SourceContentChanged),
+        Err(evidence_access::mdraid::MdRaidPlanError::Io(_)),
     ));
     let result = PreparedMdRaidFilesystem::open(&descriptor, &AtomicBool::new(false))
         .map_err(|error| evidence_access::file_service::FileServiceError::other(error.to_string()))

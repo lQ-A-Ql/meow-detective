@@ -23,7 +23,9 @@ impl EmulationRegistry {
         data_source_id: &str,
     ) -> Result<(), EmulationRegistryError> {
         self.cleanup_matching(|entry| {
-            entry.case_id == case_id && entry.status.data_source_id == data_source_id
+            entry.case_id == case_id
+                && (entry.status.data_source_id == data_source_id
+                    || entry.dependency_ids.iter().any(|id| id == data_source_id))
         })
     }
 

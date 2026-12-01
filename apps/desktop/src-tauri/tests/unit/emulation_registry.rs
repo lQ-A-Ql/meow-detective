@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+#[path = "emulation_registry/derived_linux_private.rs"]
+mod derived_linux_private;
 #[path = "emulation_registry/derived_private.rs"]
 mod derived_private;
 
@@ -42,15 +44,21 @@ fn firmware_detection_uses_the_primary_gpt_header() {
     let directory = tempfile::tempdir().unwrap();
     let mut bytes = vec![0u8; 4096];
     bytes[512..520].copy_from_slice(b"EFI PART");
+    bytes[524..528].copy_from_slice(&92u32.to_le_bytes());
+    bytes[584..592].copy_from_slice(&2u64.to_le_bytes());
+    bytes[592..596].copy_from_slice(&4u32.to_le_bytes());
+    bytes[596..600].copy_from_slice(&128u32.to_le_bytes());
     let provider: Arc<dyn BlockProvider> = Arc::new(MemoryProvider(bytes));
     let identity = ParentIdentity::new(provider.len(), [1; 32]).unwrap();
-    let disk = CowDisk::create(
-        &directory.path().join("overlay.cow"),
-        provider,
-        identity,
-        CowDiskConfig::default(),
-    )
-    .unwrap();
+    let disk = Arc::new(
+        CowDisk::create(
+            &directory.path().join("overlay.cow"),
+            provider,
+            identity,
+            CowDiskConfig::default(),
+        )
+        .unwrap(),
+    );
 
     assert_eq!(
         detect_firmware(&disk).unwrap(),
@@ -92,7 +100,11 @@ fn poisoned_overlay_cannot_launch() {
                 error: None,
             },
             workspace,
-            disk,
+            disk: Some(disk),
+            media: Vec::new(),
+            media_plan: None,
+            source_scope: None,
+            dependency_ids: vec!["source".into()],
             backend: None,
             vmware: None,
             boot_started_at: None,
@@ -106,6 +118,60 @@ fn poisoned_overlay_cannot_launch() {
             evidence_emulation::EmulationError::CorruptOverlay(_)
         ))
     ));
+}
+
+#[test]
+fn dependency_cleanup_releases_the_session_disk_before_removing_its_workspace() {
+    let directory = tempfile::tempdir().unwrap();
+    let session_id = format!("emulation-{}", uuid::Uuid::new_v4());
+    let provider: Arc<dyn BlockProvider> = Arc::new(MemoryProvider(vec![0; 4096]));
+    let owner = Arc::downgrade(&provider);
+    let workspace =
+        super::workspace::SessionWorkspace::create(directory.path(), &session_id).unwrap();
+    let workspace_path = workspace.root().to_path_buf();
+    let identity = ParentIdentity::new(provider.len(), [0x41; 32]).unwrap();
+    let disk = Arc::new(
+        CowDisk::create(
+            workspace.overlay_path(),
+            provider,
+            identity,
+            CowDiskConfig::default(),
+        )
+        .unwrap(),
+    );
+    let registry = EmulationRegistry::default();
+    registry.entries.lock().unwrap().insert(
+        session_id.clone(),
+        EmulationEntry {
+            case_id: "case".into(),
+            status: EmulationSessionStatus {
+                session_id: session_id.clone(),
+                data_source_id: "derived".into(),
+                state: EmulationState::DescriptorReady,
+                guest_phase: EmulationGuestPhase::Unknown,
+                logical_length: 4096,
+                maintenance_media: false,
+                error: None,
+            },
+            workspace,
+            disk: Some(disk),
+            media: Vec::new(),
+            media_plan: None,
+            source_scope: None,
+            dependency_ids: vec!["parent".into(), "derived".into()],
+            backend: None,
+            vmware: None,
+            boot_started_at: None,
+            op_lock: Arc::new(std::sync::Mutex::new(())),
+        },
+    );
+    registry.cleanup_source("case", "parent").unwrap();
+    assert!(owner.upgrade().is_none());
+    assert!(!workspace_path.exists());
+    assert_eq!(
+        registry.status(&session_id).unwrap().state,
+        EmulationState::Released
+    );
 }
 
 #[test]
@@ -346,22 +412,24 @@ fn sampled_test_identity(
     ParentIdentity::new(provider.len(), digest.finalize().into()).unwrap()
 }
 
-fn firmware_test_disk(bytes: Vec<u8>, directory: &tempfile::TempDir) -> CowDisk {
+fn firmware_test_disk(bytes: Vec<u8>, directory: &tempfile::TempDir) -> Arc<CowDisk> {
     let provider: Arc<dyn BlockProvider> = Arc::new(MemoryProvider(bytes));
     let identity = ParentIdentity::new(provider.len(), [1; 32]).unwrap();
-    CowDisk::create(
-        &directory.path().join("overlay.cow"),
-        provider,
-        identity,
-        CowDiskConfig::default(),
+    Arc::new(
+        CowDisk::create(
+            &directory.path().join("overlay.cow"),
+            provider,
+            identity,
+            CowDiskConfig::default(),
+        )
+        .unwrap(),
     )
-    .unwrap()
 }
 
 #[test]
 fn gpt_with_bios_boot_partition_prefers_legacy_firmware() {
     let directory = tempfile::tempdir().unwrap();
-    let mut bytes = vec![0u8; 2 * 512 + 128 * 128];
+    let mut bytes = vec![0u8; 8192 * 512];
     bytes[512..520].copy_from_slice(b"EFI PART");
     bytes[512 + 12..512 + 16].copy_from_slice(&92u32.to_le_bytes());
     bytes[512 + 72..512 + 80].copy_from_slice(&2u64.to_le_bytes());
@@ -382,7 +450,7 @@ fn gpt_with_bios_boot_partition_prefers_legacy_firmware() {
 #[test]
 fn gpt_without_bios_boot_partition_keeps_efi_firmware() {
     let directory = tempfile::tempdir().unwrap();
-    let mut bytes = vec![0u8; 2 * 512 + 128 * 128];
+    let mut bytes = vec![0u8; 8192 * 512];
     bytes[512..520].copy_from_slice(b"EFI PART");
     bytes[512 + 12..512 + 16].copy_from_slice(&92u32.to_le_bytes());
     bytes[512 + 72..512 + 80].copy_from_slice(&2u64.to_le_bytes());

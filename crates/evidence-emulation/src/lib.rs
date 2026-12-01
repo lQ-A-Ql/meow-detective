@@ -8,6 +8,7 @@
 //! fresh session.
 
 mod cache;
+mod cow_view;
 mod crc32c;
 mod disk;
 mod error;
@@ -19,8 +20,10 @@ mod overlay;
 mod vm_options;
 mod vmdk;
 mod vmx;
+mod vmx_disks;
 
-pub use disk::{CowDisk, CowDiskConfig};
+pub use cow_view::{CowDisk, CowDiskView};
+pub use disk::CowDiskConfig;
 pub use error::EmulationError;
 pub use identity::ParentIdentity;
 pub use iso9660::{build_iso, IsoFile};

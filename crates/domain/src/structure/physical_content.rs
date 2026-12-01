@@ -9,7 +9,7 @@ use super::SourceRevisionRef;
 pub struct PhysicalContentBinding {
     pub source: SourceRevisionRef,
     pub logical_size: u64,
-    pub logical_sha256: String,
+    pub metadata_identity: String,
     pub manifest_sha256: String,
     pub backing_paths: Vec<PathBuf>,
 }

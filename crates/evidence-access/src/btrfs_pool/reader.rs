@@ -6,7 +6,7 @@ use std::{
     },
 };
 
-use crate::source_runtime::content::ContentVerifiedReader;
+use crate::source_runtime::content::SnapshotReader;
 use evidence_core::EvidenceReader;
 
 use super::{BtrfsPoolMember, BtrfsPoolPlan, BtrfsSourceError};
@@ -37,7 +37,7 @@ pub(super) fn mount(
             &member.content.source_kind,
             cancel,
         )?;
-        let reader = ContentVerifiedReader::new(
+        let reader = SnapshotReader::new(
             factory.open_reader_with_cancel(cancel)?,
             Arc::new(member.content.clone()),
         )?;

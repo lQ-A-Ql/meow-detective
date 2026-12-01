@@ -38,9 +38,9 @@ pub(super) fn capture(
             }
             let physical = matches!(sources.source_kind(&id).map_err(io::Error::other)?,
                 domain::DataSourceKind::Raw | domain::DataSourceKind::E01)
-                && revision.logical_sha256_status == domain::structure::DigestVerification::Verified;
+                && revision.metadata_identity.as_deref().is_some_and(|value| value.starts_with("metadata-v1:"));
             if !physical && !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
-                return Err(io::Error::other("source dependency has neither published data nor verified physical content"));
+                return Err(io::Error::other("source dependency has neither published data nor captured physical metadata"));
             }
             Ok((
                 reference.clone(),
@@ -53,7 +53,7 @@ pub(super) fn capture(
                     "sourceDb": storage.source_db_rel_path,
                     "model": storage.storage_model,
                     "schema": storage.schema_version,
-                    "state": if physical && reference != source { "verified_physical_content" } else { storage.import_state.as_str() },
+                    "state": if physical && reference != source { "captured_physical_metadata" } else { storage.import_state.as_str() },
                     "platform": storage.platform,
                 })
                 .to_string(),

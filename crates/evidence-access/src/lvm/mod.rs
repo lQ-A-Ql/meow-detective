@@ -24,7 +24,6 @@ pub(crate) use read_plan::plan_lvm_identity_range;
 pub use read_plan::{plan_lvm_range, LvmRangePlan, LvmRangePlanError, LvmRangeSource};
 pub(crate) use reader::open_lvm_identity_reader;
 pub use reader::{
-    lvm_reader_content_bytes, open_lvm_reader, open_lvm_volume_reader, verify_lvm_source_content,
-    LvmVolumeReader,
+    lvm_reader_content_bytes, open_lvm_reader, open_lvm_volume_reader, LvmVolumeReader,
 };
 pub use registered_discovery::{discover_volumes_from_registered_sources, RegisteredPvInput};

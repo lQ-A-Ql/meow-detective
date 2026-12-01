@@ -85,11 +85,10 @@ fn exercise(name: &str, filesystem: &str) {
             .bind(
                 &case.meta.id.0,
                 &id.0,
-                &SourceRevisionContent::captured(
+                &SourceRevisionContent::observed(
                     AcquisitionId(format!("capture-{index}")),
                     content.logical_size,
-                    None,
-                    content.logical_sha256.clone(),
+                    Some(content.metadata_identity()),
                 ),
                 true,
             )

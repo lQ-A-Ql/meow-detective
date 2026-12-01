@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::{CaseId, DataSourceKind};
+use domain::CaseId;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::{params, Connection, OptionalExtension};
 use transport::dto::{
@@ -99,7 +99,7 @@ pub fn get_linux_evidence_set_summary(
         }
     }
     let capability_level = capability_level(&import_set, &derived_sources);
-    let mdraid_arrays = match mdraid::load_persisted_arrays(conn, import_set_id, &sources) {
+    let mdraid_arrays = match mdraid::load_persisted_arrays(&derived_sources, &sources) {
         Ok(arrays) => arrays,
         Err(error) => {
             diagnostics.push(format!("MD RAID catalog unavailable: {error}"));
@@ -387,43 +387,49 @@ fn load_derived_sources(
     sources: &BTreeMap<String, domain::DataSource>,
 ) -> Result<Vec<LinuxDerivedSourceSummaryDto>> {
     let repo = DataSourceRepo::new(conn);
-    let scope_id = format!("scope:ceph:{import_set_id}");
-    let lineage_ids = conn
-        .prepare(
-            "SELECT derived_data_source_id FROM ceph_rbd_derived_lineage
-             WHERE parent_ceph_scope_id = ?1
-             UNION
-             SELECT derived_data_source_id FROM ceph_fs_derived_lineage
-             WHERE parent_ceph_scope_id = ?1",
-        )?
-        .query_map([scope_id], |row| row.get::<_, String>(0))?
-        .collect::<std::result::Result<BTreeSet<_>, _>>()?;
-    let member_paths = conn
-        .prepare("SELECT source_path FROM linux_import_set_members WHERE import_set_id = ?1")?
+    let Some(first) = sources.values().next() else {
+        return Ok(Vec::new());
+    };
+    let case = repo.case_id(&first.id)?;
+    let inputs =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+            .derivation_parents(&case.0)?;
+    let mut parents = BTreeMap::<String, Vec<String>>::new();
+    for input in inputs {
+        parents
+            .entry(input.derived_source_id)
+            .or_default()
+            .push(input.parent_source_id);
+    }
+    let mut owned = conn
+        .prepare("SELECT data_source_id FROM linux_import_set_members WHERE import_set_id = ?1 AND data_source_id IS NOT NULL")?
         .query_map([import_set_id], |row| row.get::<_, String>(0))?
         .collect::<std::result::Result<BTreeSet<_>, _>>()?;
+    loop {
+        let next = parents
+            .iter()
+            .filter(|(source, parents)| {
+                !owned.contains(*source)
+                    && !parents.is_empty()
+                    && parents.iter().all(|parent| owned.contains(parent))
+            })
+            .map(|(source, _)| source.clone())
+            .collect::<Vec<_>>();
+        if next.is_empty() {
+            break;
+        }
+        owned.extend(next);
+    }
     let mut derived = Vec::new();
     for source in sources.values() {
-        let belongs_to_set = match source.kind {
-            DataSourceKind::CephRbd | DataSourceKind::CephFs => lineage_ids.contains(&source.id.0),
-            DataSourceKind::MdRaid => {
-                let payload = std::fs::read(&source.source_path)?;
-                let plan =
-                    serde_json::from_slice::<::evidence_access::mdraid::MdRaidArrayPlan>(&payload)?;
-                mdraid_plan_belongs_to_set(&plan, &member_paths)
-            }
-            _ => false,
-        };
-        if !belongs_to_set {
+        if !parents.contains_key(&source.id.0) || !owned.contains(&source.id.0) {
             continue;
         }
         derived.push(LinuxDerivedSourceSummaryDto {
             data_source_id: source.id.0.clone(),
             kind: source.kind.to_string(),
             import_state: repo
-                .find_storage(&source.id)
-                .ok()
-                .flatten()
+                .find_storage(&source.id)?
                 .map(|storage| storage.import_state)
                 .unwrap_or_else(|| "unknown".to_string()),
             provenance_status: format!("{:?}", source.provenance.provenance_status)
@@ -432,25 +438,6 @@ fn load_derived_sources(
         });
     }
     Ok(derived)
-}
-
-fn mdraid_plan_belongs_to_set(
-    plan: &::evidence_access::mdraid::MdRaidArrayPlan,
-    member_paths: &BTreeSet<String>,
-) -> bool {
-    !plan.members.is_empty()
-        && plan.members.iter().all(|member| match &member.origin {
-            ::evidence_access::mdraid::MdRaidMemberOrigin::Lvm { identity, .. } => {
-                !identity.pv_sources.is_empty()
-                    && identity
-                        .pv_sources
-                        .iter()
-                        .all(|pv| member_paths.contains(&pv.source_path))
-            }
-            ::evidence_access::mdraid::MdRaidMemberOrigin::Direct { source_path, .. } => {
-                member_paths.contains(source_path)
-            }
-        })
 }
 
 fn capability_level(

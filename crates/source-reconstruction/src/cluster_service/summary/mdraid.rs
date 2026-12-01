@@ -1,30 +1,27 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::{DataSource, DataSourceKind};
-use rusqlite::Connection;
-use transport::dto::{LinuxMdRaidArrayDto, LinuxMdRaidMemberDto};
+use transport::dto::{LinuxDerivedSourceSummaryDto, LinuxMdRaidArrayDto, LinuxMdRaidMemberDto};
 
 use super::Result;
 
 pub(super) fn load_persisted_arrays(
-    conn: &Connection,
-    import_set_id: &str,
+    derived: &[LinuxDerivedSourceSummaryDto],
     sources: &BTreeMap<String, DataSource>,
 ) -> Result<Vec<LinuxMdRaidArrayDto>> {
-    let member_paths = conn
-        .prepare("SELECT source_path FROM linux_import_set_members WHERE import_set_id = ?1")?
-        .query_map([import_set_id], |row| row.get::<_, String>(0))?
-        .collect::<std::result::Result<BTreeSet<_>, _>>()?;
+    let ids = derived
+        .iter()
+        .map(|source| source.data_source_id.as_str())
+        .collect::<BTreeSet<_>>();
     sources
         .values()
-        .filter(|source| source.kind == DataSourceKind::MdRaid)
+        .filter(|source| {
+            source.kind == DataSourceKind::MdRaid && ids.contains(source.id.0.as_str())
+        })
         .map(|source| {
             let payload = std::fs::read(&source.source_path)?;
             let plan: evidence_access::mdraid::MdRaidArrayPlan = serde_json::from_slice(&payload)?;
-            if !super::mdraid_plan_belongs_to_set(&plan, &member_paths) {
-                return Ok(None);
-            }
-            Ok(Some(LinuxMdRaidArrayDto {
+            Ok(LinuxMdRaidArrayDto {
                 array_uuid: hex::encode(plan.array_uuid),
                 name: plan.name,
                 level: plan.level,
@@ -46,8 +43,7 @@ pub(super) fn load_persisted_arrays(
                         super_offset_sectors: member.superblock.super_offset_sectors,
                     })
                     .collect(),
-            }))
+            })
         })
-        .filter_map(|result| result.transpose())
         .collect()
 }

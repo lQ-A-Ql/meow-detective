@@ -86,7 +86,7 @@ pub(super) fn collect(
     Ok(results)
 }
 
-fn root_entries(text: &str) -> Vec<(u32, String, String)> {
+pub fn root_entries(text: &str) -> Vec<(u32, String, String)> {
     text.lines()
         .enumerate()
         .filter_map(|(index, line)| {
@@ -134,26 +134,38 @@ fn matches_spec(
     partition: &DataSourcePartitionDto,
     record: Option<&crate::partition_query_service::PartitionRecord>,
 ) -> bool {
+    matches_linux_root_spec(
+        spec,
+        partition.filesystem_uuid.as_deref(),
+        partition.gpt_partition_uuid.as_deref(),
+        record.and_then(|record| {
+            record
+                .lvm_vg_name
+                .as_deref()
+                .zip(record.lvm_lv_name.as_deref())
+        }),
+    )
+}
+
+pub fn matches_linux_root_spec(
+    spec: &str,
+    filesystem_uuid: Option<&str>,
+    partition_uuid: Option<&str>,
+    lvm: Option<(&str, &str)>,
+) -> bool {
     let uuid = spec
         .strip_prefix("UUID=")
         .or_else(|| spec.strip_prefix("/dev/disk/by-uuid/"));
     if let Some(uuid) = uuid {
-        return partition
-            .filesystem_uuid
-            .as_deref()
-            .is_some_and(|value| value.eq_ignore_ascii_case(uuid));
+        return filesystem_uuid.is_some_and(|value| value.eq_ignore_ascii_case(uuid));
     }
     let partuuid = spec
         .strip_prefix("PARTUUID=")
         .or_else(|| spec.strip_prefix("/dev/disk/by-partuuid/"));
     if let Some(uuid) = partuuid {
-        return partition
-            .gpt_partition_uuid
-            .as_deref()
-            .is_some_and(|value| value.eq_ignore_ascii_case(uuid));
+        return partition_uuid.is_some_and(|value| value.eq_ignore_ascii_case(uuid));
     }
-    let Some(record) = record else { return false };
-    let (Some(vg), Some(lv)) = (&record.lvm_vg_name, &record.lvm_lv_name) else {
+    let Some((vg, lv)) = lvm else {
         return false;
     };
     spec == format!("/dev/{vg}/{lv}")

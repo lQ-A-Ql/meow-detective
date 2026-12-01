@@ -95,7 +95,7 @@ fn build_analysis_options(
                     }
                 };
                 let reader = plan
-                    .verified_factory(path, &kind, &cancel)
+                    .source_factory(path, &kind, &cancel)
                     .map_err(std::io::Error::other)?
                     .open_reader_with_cancel(&cancel)?;
                 if let Some(lease) = &lease {

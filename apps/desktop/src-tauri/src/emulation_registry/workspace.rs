@@ -37,6 +37,26 @@ pub(super) struct SessionWorkspace {
 }
 
 impl SessionWorkspace {
+    pub(super) fn create_medium(&self, index: usize) -> Result<Self, WorkspaceError> {
+        if index >= 15 {
+            return Err(WorkspaceError::EscapedCase);
+        }
+        let root = self.root.join(format!("media-{index}"));
+        fs::create_dir(&root)?;
+        validate_owned_directory(&self.root, &root)?;
+        let mount = root.join("mount");
+        fs::create_dir(&mount)?;
+        Ok(Self {
+            overlay: root.join("overlay.cow"),
+            vmdk: root.join("disk.vmdk"),
+            vmx: root.join("machine.vmx"),
+            provenance: root.join("provenance.json"),
+            maintenance_iso: root.join("maintenance.iso"),
+            root,
+            mount,
+        })
+    }
+
     pub(super) fn create(case_root: &Path, session_id: &str) -> Result<Self, WorkspaceError> {
         let canonical_case = case_root.canonicalize()?;
         let base = canonical_case.join("emulation");
@@ -116,6 +136,29 @@ impl SessionWorkspace {
         atomic_write(&self.provenance, &json)
     }
 
+    pub(super) fn write_media_provenance(
+        &self,
+        ids: ProvenanceIds<'_>,
+        plan: &transport::dto::EmulationMediaPlanDto,
+        dependencies: &[String],
+        options: VmOptions,
+    ) -> Result<(), WorkspaceError> {
+        let value = serde_json::json!({
+            "schemaVersion": 4, "sessionId": ids.session_id,
+            "caseId": ids.case_id, "dataSourceId": ids.data_source_id,
+            "mediaPlan": plan, "dependencyIds": dependencies,
+            "options": {
+                "processorCount": options.processor_count,
+                "memoryMib": options.memory_mib,
+                "networkMode": network_mode_name(options.network_mode),
+                "clipboard": options.clipboard,
+                "timeSync": options.time_sync,
+            },
+            "evidenceAccess": "read-only-parent-with-application-cow",
+        });
+        atomic_write(&self.provenance, &serde_json::to_vec_pretty(&value)?)
+    }
+
     /// Writes the generated maintenance CD image and returns its absolute
     /// path for the VMX attachment.
     pub(super) fn write_maintenance_iso(&self, bytes: &[u8]) -> Result<PathBuf, WorkspaceError> {
@@ -150,6 +193,7 @@ pub(super) struct EmulationProvenance<'a> {
     session_id: &'a str,
     case_id: &'a str,
     data_source_id: &'a str,
+    dependency_ids: Vec<String>,
     source_identity_sha256: String,
     source_identity_scope: &'static str,
     source_trust_policy: &'static str,
@@ -208,6 +252,7 @@ impl<'a> EmulationProvenance<'a> {
             session_id: ids.session_id,
             case_id: ids.case_id,
             data_source_id: ids.data_source_id,
+            dependency_ids: vec![ids.data_source_id.into()],
             source_identity_sha256: encode_hex(identity.sha256()),
             source_identity_scope: "caseDataSourceIdentity",
             source_trust_policy: "importTrusted",
@@ -218,12 +263,7 @@ impl<'a> EmulationProvenance<'a> {
             },
             created_at: chrono::Utc::now().to_rfc3339(),
             evidence_access: "read-only-parent-with-application-cow",
-            guest_network: match guest.options.network_mode {
-                evidence_emulation::VmNetworkMode::Off => "disabled",
-                evidence_emulation::VmNetworkMode::HostOnly => "host-only",
-                evidence_emulation::VmNetworkMode::Nat => "nat",
-                evidence_emulation::VmNetworkMode::Bridged => "bridged",
-            },
+            guest_network: network_mode_name(guest.options.network_mode),
             guest_clipboard: guest.options.clipboard,
             guest_time_sync: guest.options.time_sync,
             guest_processor_count: guest.options.processor_count,
@@ -234,6 +274,15 @@ impl<'a> EmulationProvenance<'a> {
             recovery_media,
             derived_ntfs: guest.derived_ntfs,
         }
+    }
+}
+
+fn network_mode_name(mode: evidence_emulation::VmNetworkMode) -> &'static str {
+    match mode {
+        evidence_emulation::VmNetworkMode::Off => "disabled",
+        evidence_emulation::VmNetworkMode::HostOnly => "host-only",
+        evidence_emulation::VmNetworkMode::Nat => "nat",
+        evidence_emulation::VmNetworkMode::Bridged => "bridged",
     }
 }
 

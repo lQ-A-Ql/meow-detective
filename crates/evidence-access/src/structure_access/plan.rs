@@ -145,20 +145,21 @@ fn open_target(
             #[derive(Serialize)]
             struct CollectionSourceIdentity<'a> {
                 collection_fingerprint: &'a str,
-                logical_sha256: &'a str,
+                metadata_identity: &'a str,
                 source_path: &'a str,
             }
             let collection_fingerprint = collection.content_fingerprint();
+            let metadata_identity = content.metadata_identity();
             let fingerprint = canonical_identity(
                 "collection-source-v3",
                 &CollectionSourceIdentity {
                     collection_fingerprint: &collection_fingerprint,
-                    logical_sha256: &content.logical_sha256,
+                    metadata_identity: &metadata_identity,
                     source_path: &content.source_path,
                 },
             )
             .map_err(std::io::Error::other)?;
-            let factory = collection.verified_factory(path, kind, cancel)?;
+            let factory = collection.source_factory(path, kind, cancel)?;
             Ok((fingerprint, factory.open_reader_with_cancel(cancel)?))
         }
         AccessTarget::MdRaid(plan) => Ok((

@@ -45,7 +45,7 @@ impl EmulationRegistry {
     pub(super) fn insert_entry(
         &self,
         session_id: String,
-        entry: EmulationEntry,
+        mut entry: EmulationEntry,
     ) -> Result<(), EmulationRegistryError> {
         let mut entries = self.entries.lock().map_err(|_| Self::lock_error())?;
         if entries.values().any(|current| {
@@ -56,6 +56,9 @@ impl EmulationRegistry {
             if let Some(backend) = entry.backend.as_ref() {
                 let _ = backend.stop();
             }
+            entry.media.clear();
+            entry.disk.take();
+            entry.source_scope.take();
             entry.workspace.remove_best_effort();
             return Err(EmulationRegistryError::AlreadyActive {
                 session_id: entry.status.session_id.clone(),

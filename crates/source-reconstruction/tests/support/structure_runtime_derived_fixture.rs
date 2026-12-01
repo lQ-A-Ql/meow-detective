@@ -161,11 +161,10 @@ fn register_inputs(case: &Fixture, contents: &[SourceContent]) -> Vec<SourceRevi
                 .bind(
                     &case.case_id.0,
                     &source.id.0,
-                    &SourceRevisionContent::captured(
+                    &SourceRevisionContent::observed(
                         domain::structure::AcquisitionId(format!("native-capture-{index}")),
                         content.logical_size,
-                        None,
-                        content.logical_sha256.clone(),
+                        Some(content.metadata_identity()),
                     ),
                     true,
                 )

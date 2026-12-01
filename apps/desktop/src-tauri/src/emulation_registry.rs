@@ -17,6 +17,8 @@ mod guest;
 mod guest_phase;
 mod linux_bypass_ops;
 mod materials;
+mod media;
+mod media_materials;
 mod network;
 mod prepare;
 mod query;
@@ -29,7 +31,6 @@ mod vmware;
 mod workspace;
 
 use backend_status::refresh_backend;
-use guest::guest_profile_for_source;
 use guest_phase::refresh_guest_phase;
 pub(crate) use materials::maintenance_tool_available;
 use materials::{detect_firmware, prepare_machine_materials};
@@ -124,7 +125,11 @@ struct EmulationEntry {
     case_id: String,
     status: EmulationSessionStatus,
     workspace: SessionWorkspace,
-    disk: Arc<CowDisk>,
+    disk: Option<Arc<CowDisk>>,
+    media: Vec<media::SessionMedia>,
+    media_plan: Option<transport::dto::EmulationMediaPlanDto>,
+    source_scope: Option<app_services::mount_service::EmulationSourceScope>,
+    dependency_ids: Vec<String>,
     backend: Option<EmulationBackendHandle>,
     vmware: Option<VmwareControl>,
     boot_started_at: Option<Instant>,

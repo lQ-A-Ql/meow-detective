@@ -206,7 +206,6 @@ impl From<crate::source_runtime::content::ContentError> for LvmPlanError {
                 Self::InvalidContentIdentity
             }
             crate::source_runtime::content::ContentError::Io(error) => Self::Io(error),
-            other => Self::Io(std::io::Error::other(other)),
         }
     }
 }

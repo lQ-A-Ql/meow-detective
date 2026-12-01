@@ -19,7 +19,9 @@ use source_kernel::{
     },
 };
 
-use crate::source_runtime::content::{verify_content_chunk, SourceContent, CONTENT_CHUNK_BYTES};
+use crate::source_runtime::content::SourceContent;
+
+const READ_UNIT_BYTES: u64 = 1024 * 1024;
 
 pub(super) struct LeafContentReader {
     inner: Box<dyn EvidenceReader>,
@@ -63,17 +65,12 @@ impl LeafContentReader {
     }
 
     fn unit(&self) -> io::Result<(LeafReadKey, ByteRange)> {
-        let start = self.position / CONTENT_CHUNK_BYTES as u64 * CONTENT_CHUNK_BYTES as u64;
+        let start = self.position / READ_UNIT_BYTES * READ_UNIT_BYTES;
         let range = ByteRange::new(
             start,
-            (self.content.logical_size - start).min(CONTENT_CHUNK_BYTES as u64),
+            (self.content.logical_size - start).min(READ_UNIT_BYTES),
         )
         .map_err(io::Error::other)?;
-        let digest = self
-            .content
-            .chunk_sha256
-            .get((start / CONTENT_CHUNK_BYTES as u64) as usize)
-            .ok_or_else(|| invalid("leaf content verification unit is absent"))?;
         let key = LeafReadKey::new(LeafReadIdentity {
             case_id: domain::CaseId(self.scope.source().case_id.clone()),
             backing: self.backing.clone(),
@@ -81,14 +78,13 @@ impl LeafContentReader {
             file_version: Some(self.scope.fingerprint().into()),
             space: AddressSpace::LogicalBlock,
             transform_identity: format!("decoded-source/{}/1", self.content.source_kind),
-            verification_unit: format!("source-content-sha256/{CONTENT_CHUNK_BYTES}"),
+            verification_unit: format!("source-read-window/{READ_UNIT_BYTES}"),
             version_witness_sha256: canonical_identity_digest(
                 "registered-leaf-unit-witness-v1",
                 &(
                     self.scope.fingerprint(),
                     self.backing.content_manifest_sha256.as_deref(),
                     range,
-                    digest,
                 ),
             )
             .map_err(io::Error::other)?,
@@ -110,8 +106,6 @@ impl LeafContentReader {
             let scope = &self.scope;
             let inner = &mut self.inner;
             let demand = &self.demand;
-            let content = &self.content;
-            let unit_index = range.start() / CONTENT_CHUNK_BYTES as u64;
             return global_leaf_cache()
                 .fetch_fresh(
                     key,
@@ -125,8 +119,6 @@ impl LeafContentReader {
                             key,
                             range,
                             demand,
-                            content,
-                            unit_index,
                             control_cancel,
                             deadline,
                             control_cancel,
@@ -140,8 +132,6 @@ impl LeafContentReader {
         let scope = &self.scope;
         let inner = &mut self.inner;
         let demand = &self.demand;
-        let content = &self.content;
-        let unit_index = range.start() / CONTENT_CHUNK_BYTES as u64;
         global_leaf_cache()
             .fetch(
                 key,
@@ -156,8 +146,6 @@ impl LeafContentReader {
                         key,
                         range,
                         demand,
-                        content,
-                        unit_index,
                         cancel,
                         None,
                         cancel,
@@ -175,8 +163,6 @@ impl LeafContentReader {
         key: &LeafReadKey,
         range: ByteRange,
         demand: &ReadDemand,
-        content: &SourceContent,
-        unit_index: u64,
         read_cancel: &AtomicBool,
         read_deadline: Option<u64>,
         admission_cancel: &AtomicBool,
@@ -236,7 +222,6 @@ impl LeafContentReader {
             .checked_sub(stored_before)
             .ok_or_else(|| invalid("leaf physical read counters decreased"))?;
         let stored = if stored == 0 { range.length() } else { stored };
-        verify_content_chunk(content, unit_index, &bytes)?;
         permit
             .record_service_bytes(stored)
             .map_err(io::Error::other)?;

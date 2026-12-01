@@ -39,6 +39,7 @@ pub mod emulation_efi_fallback;
 pub mod emulation_ext4_repair;
 pub mod emulation_fs_repair;
 pub mod emulation_linux_bypass;
+pub use emulation_services::emulation_lvm_view;
 pub mod emulation_osdata;
 pub mod entity_resolution;
 pub mod evidence_tasks;

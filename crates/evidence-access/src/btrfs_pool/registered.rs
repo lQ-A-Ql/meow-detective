@@ -80,7 +80,8 @@ pub fn validate_inputs(
         used.insert(path);
         let (_, known) = SourceRevisionRepo::new(conn).current(case_id, &input.source_id)?;
         if known.logical_size != member.content.logical_size
-            || known.logical_sha256.as_deref() != Some(member.content.logical_sha256.as_str())
+            || known.metadata_identity.as_deref()
+                != Some(member.content.metadata_identity().as_str())
             || sources.source_kind(&DataSourceId(input.source_id.clone()))?
                 != member.content.source_kind
         {

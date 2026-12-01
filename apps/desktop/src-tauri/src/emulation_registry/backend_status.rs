@@ -10,20 +10,32 @@ pub(super) fn refresh_backend(entry: &mut EmulationEntry) {
         // Quiescing legitimately has its handles checked out by `release`.
         return;
     }
-    let Some(backend) = entry.backend.as_ref() else {
+    let backends = entry
+        .backend
+        .iter()
+        .chain(
+            entry
+                .media
+                .iter()
+                .filter_map(|medium| medium.backend.as_ref()),
+        )
+        .collect::<Vec<_>>();
+    if backends.is_empty() {
         entry.status.state = EmulationState::FailedCleanupPending;
         entry.status.error = Some("emulation mount backend handle is missing".to_string());
         return;
-    };
-    match backend.poll_exit() {
-        Ok(None) => {}
-        Ok(Some(error)) => {
-            entry.status.state = EmulationState::FailedCleanupPending;
-            entry.status.error = Some(error);
-        }
-        Err(error) => {
-            entry.status.state = EmulationState::FailedCleanupPending;
-            entry.status.error = Some(error.to_string());
+    }
+    for backend in backends {
+        match backend.poll_exit() {
+            Ok(None) => {}
+            Ok(Some(error)) => {
+                entry.status.state = EmulationState::FailedCleanupPending;
+                entry.status.error = Some(error);
+            }
+            Err(error) => {
+                entry.status.state = EmulationState::FailedCleanupPending;
+                entry.status.error = Some(error.to_string());
+            }
         }
     }
     refresh_guest_phase(entry);

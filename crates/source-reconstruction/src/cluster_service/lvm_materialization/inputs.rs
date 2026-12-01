@@ -45,16 +45,19 @@ pub(super) fn validate_registered(
             .ok_or(LvmPlanError::InvalidContentIdentity)?;
         revisions.require_current(input)?;
         let (current, known) = revisions.current(&case_id.0, &input.source_id)?;
-        if current != *input
-            || known.logical_size != source.content.logical_size
-            || known
-                .logical_sha256
-                .as_deref()
-                .is_some_and(|digest| digest != source.content.logical_sha256)
-        {
+        if current != *input || known.logical_size != source.content.logical_size {
             return Err(LvmPlanError::InvalidContentIdentity);
         }
-        if known.logical_sha256.is_none() {
+        if matches!(
+            kind,
+            domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+        ) {
+            if known.metadata_identity.as_deref()
+                != Some(source.content.metadata_identity().as_str())
+            {
+                return Err(LvmPlanError::InvalidContentIdentity);
+            }
+        } else {
             let version =
                 persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(conn)
                     .version_for_source(&case_id.0, &input.source_id)?

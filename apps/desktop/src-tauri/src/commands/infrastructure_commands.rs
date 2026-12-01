@@ -15,7 +15,7 @@ pub async fn get_infrastructure_graph(
     tauri::async_runtime::spawn_blocking(move || {
         let active = require_active_case(&app_state)?;
         let connection = get_case_read_connection(&app_state)?;
-        app_services::infrastructure_graph_service::get_infrastructure_graph_read_only(
+        app_services::infrastructure_graph_service::get_infrastructure_graph(
             &connection,
             &active.case_root,
             &domain::CaseId(active.case_id.clone()),

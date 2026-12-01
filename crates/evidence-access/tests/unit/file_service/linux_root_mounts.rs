@@ -7,6 +7,39 @@ use std::ops::Deref;
 const FS_UUID: &str = "10325476-98ba-dcfe-1122-334455667788";
 const PART_UUID: &str = "00112233-4455-6677-8899-AABBCCDDEEFF";
 
+#[test]
+fn shared_root_matcher_distinguishes_filesystem_partition_and_native_lvm_identities() {
+    assert!(matches_linux_root_spec(
+        "/dev/pve/root",
+        None,
+        None,
+        Some(("pve", "root"))
+    ));
+    assert!(matches_linux_root_spec(
+        "/dev/mapper/vg--a-root--lv",
+        None,
+        None,
+        Some(("vg-a", "root-lv"))
+    ));
+    assert!(matches_linux_root_spec(
+        &format!("UUID={FS_UUID}"),
+        Some(FS_UUID),
+        None,
+        None
+    ));
+    assert!(!matches_linux_root_spec(
+        &format!("UUID={PART_UUID}"),
+        Some(FS_UUID),
+        Some(PART_UUID),
+        None
+    ));
+    assert!(!matches_linux_root_spec(
+        "/dev/pve/other",
+        None,
+        None,
+        Some(("pve", "root"))
+    ));
+}
 struct TestDb {
     _root: tempfile::TempDir,
     conn: Connection,

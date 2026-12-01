@@ -1,8 +1,62 @@
-/// GPT (GUID Partition Table) parser.
-/// Reads GPT header at LBA 1 + partition entries at LBA 2.
-///
-/// GPT Header (92 bytes): "EFI PART" magic, revision, header size,
-/// first/last usable LBA, partition entry LBA, count, size.
+//! GPT partition metadata and bounded disk-table access.
+
+/// GRUB's native BIOS boot partition type.
+pub const BIOS_BOOT_PARTITION_GUID: [u8; 16] = *b"Hah!IdontNeedEFI";
+
+pub fn read_gpt_partitions<R: std::io::Read + std::io::Seek + ?Sized>(
+    reader: &mut R,
+    disk_bytes: u64,
+) -> std::io::Result<Option<Vec<GptPartition>>> {
+    use std::io::{Error, ErrorKind, SeekFrom};
+    if disk_bytes < 1024 {
+        return Ok(None);
+    }
+    let mut bytes = [0; 512];
+    reader.seek(SeekFrom::Start(512))?;
+    reader.read_exact(&mut bytes)?;
+    if &bytes[..8] != b"EFI PART" {
+        return Ok(None);
+    }
+    let invalid = || Error::new(ErrorKind::InvalidData, "GPT partition geometry is invalid");
+    let header = parse_gpt_header(&bytes).ok_or_else(invalid)?;
+    if header.partition_count == 0
+        || header.partition_count > 4096
+        || !(128..=4096).contains(&header.entry_size)
+        || !header.entry_size.is_multiple_of(8)
+    {
+        return Err(invalid());
+    }
+    let length = u64::from(header.partition_count)
+        .checked_mul(u64::from(header.entry_size))
+        .ok_or_else(invalid)?;
+    let offset = header
+        .partition_entry_lba
+        .checked_mul(512)
+        .ok_or_else(invalid)?;
+    if offset < 1024
+        || offset
+            .checked_add(length)
+            .is_none_or(|end| end > disk_bytes)
+    {
+        return Err(invalid());
+    }
+    let mut entries = vec![0; length as usize];
+    reader.seek(SeekFrom::Start(offset))?;
+    reader.read_exact(&mut entries)?;
+    let partitions = parse_gpt_entries(&entries, header.entry_size, header.partition_count);
+    if partitions.iter().any(|partition| {
+        partition.start_lba > partition.end_lba
+            || partition
+                .end_lba
+                .checked_add(1)
+                .and_then(|end| end.checked_mul(512))
+                .is_none_or(|end| end > disk_bytes)
+    }) {
+        return Err(invalid());
+    }
+    Ok(Some(partitions))
+}
+
 #[derive(Debug, Clone)]
 pub struct GptHeader {
     /// Disk GUID stored in the GPT header, distinct from every partition GUID.

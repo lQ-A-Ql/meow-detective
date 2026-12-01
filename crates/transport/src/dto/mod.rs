@@ -29,6 +29,8 @@ pub mod correlation;
 pub mod digest;
 pub mod digest_results;
 pub mod emulation;
+mod emulation_media;
+pub use emulation_media::{EmulationMediaDto, EmulationMediaPlanDto};
 pub mod evidence_task;
 pub use carving::*;
 pub mod files;

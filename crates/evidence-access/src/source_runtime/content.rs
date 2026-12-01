@@ -5,37 +5,26 @@ use std::{
 
 use domain::DataSourceKind;
 
-mod factory;
-mod reader;
 mod registered;
-mod scan;
-mod telemetry;
-pub use factory::VerifiedFactory;
-pub(crate) use reader::{verify_content_chunk, ContentVerifiedReader};
+mod snapshot_factory;
+mod snapshot_reader;
 pub use registered::persist_registered_content;
 pub(crate) use registered::{
     load_registered_content, physical_backing_paths, physical_manifest_sha256,
 };
-pub(crate) use scan::requested_workers as worker_limit;
-
-pub const CONTENT_CHUNK_BYTES: usize = 1024 * 1024;
+pub(crate) use snapshot_factory::SnapshotFactory;
+pub(crate) use snapshot_reader::SnapshotReader;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ContentError {
-    #[error("source content access failed: {0}")]
+    #[error("source metadata access failed: {0}")]
     Io(std::io::Error),
-    #[error("source content identity is invalid")]
+    #[error("source metadata identity is invalid")]
     InvalidIdentity,
-    #[error("source content changed since planning")]
+    #[error("source metadata changed since planning")]
     Changed,
-    #[error("source content verification cancelled")]
+    #[error("source preparation cancelled")]
     Cancelled,
-    #[error("content scan worker count must be at least four")]
-    InvalidWorkerCount,
-    #[error("source does not support the requested independent content readers")]
-    ParallelReaderUnsupported,
-    #[error("content scan worker terminated unexpectedly")]
-    WorkerPanicked,
 }
 
 impl From<std::io::Error> for ContentError {
@@ -54,60 +43,29 @@ pub struct SourceContent {
     pub source_path: String,
     pub source_kind: DataSourceKind,
     pub logical_size: u64,
-    pub logical_sha256: String,
-    pub chunk_bytes: u32,
-    pub chunk_sha256: Vec<String>,
+    pub snapshot: super::snapshot::SourceSnapshot,
 }
 
 impl SourceContent {
-    pub(crate) fn estimated_bytes(size: u64) -> Result<u64, ContentError> {
-        size.div_ceil(CONTENT_CHUNK_BYTES as u64)
-            .checked_mul((64 + std::mem::size_of::<String>()) as u64)
-            .and_then(|bytes| bytes.checked_mul(2))
-            .and_then(|bytes| bytes.checked_add(4096))
-            .ok_or(ContentError::InvalidIdentity)
+    pub(crate) fn estimated_bytes() -> u64 {
+        64 * 1024
     }
 
     pub fn validate(&self) -> Result<(), ContentError> {
-        if self.chunk_bytes != CONTENT_CHUNK_BYTES as u32
-            || self.logical_size.div_ceil(CONTENT_CHUNK_BYTES as u64)
-                != self.chunk_sha256.len() as u64
-            || !valid_digest(&self.logical_sha256)
-            || !self.chunk_sha256.iter().all(|digest| valid_digest(digest))
-        {
+        if self.source_path.is_empty() || !self.snapshot.contains(Path::new(&self.source_path)) {
             return Err(ContentError::InvalidIdentity);
         }
         Ok(())
     }
 
-    pub fn verify(&self, cancel: &AtomicBool) -> Result<(), ContentError> {
-        self.validate()?;
+    pub fn validate_snapshot(&self, cancel: &AtomicBool) -> Result<(), ContentError> {
         check_cancel(cancel)?;
-        let factory = super::open_factory_with_cancel(
-            Path::new(&self.source_path),
-            &self.source_kind,
-            cancel,
-        )?;
-        self.verify_factory(&factory, cancel)
-    }
-
-    pub(crate) fn verify_factory(
-        &self,
-        factory: &evidence_core::SharedReaderFactory,
-        cancel: &AtomicBool,
-    ) -> Result<(), ContentError> {
-        self.verify_factory_with_workers(factory, cancel, worker_limit()?)
-    }
-
-    pub(crate) fn verify_factory_with_workers(
-        &self,
-        factory: &evidence_core::SharedReaderFactory,
-        cancel: &AtomicBool,
-        workers: usize,
-    ) -> Result<(), ContentError> {
         self.validate()?;
-        scan::scan(factory, Some(self), cancel, workers)?;
-        Ok(())
+        self.snapshot.validate().map_err(|_| ContentError::Changed)
+    }
+
+    pub fn metadata_identity(&self) -> String {
+        self.snapshot.metadata_identity()
     }
 }
 
@@ -127,25 +85,20 @@ pub(crate) fn capture_factory(
     factory: &evidence_core::SharedReaderFactory,
     cancel: &AtomicBool,
 ) -> Result<SourceContent, ContentError> {
-    capture_factory_with_workers(path, kind, factory, cancel, worker_limit()?)
-}
-
-pub(crate) fn capture_factory_with_workers(
-    path: &Path,
-    kind: &DataSourceKind,
-    factory: &evidence_core::SharedReaderFactory,
-    cancel: &AtomicBool,
-    workers: usize,
-) -> Result<SourceContent, ContentError> {
-    let result = scan::scan(factory, None, cancel, workers)?;
-    Ok(SourceContent {
+    check_cancel(cancel)?;
+    factory.validate_snapshot()?;
+    let snapshot = super::snapshot::SourceSnapshot::capture_images(&[
+        crate::datasource_service::LvmDiscoverySource::new(path, kind.clone()),
+    ])?;
+    let content = SourceContent {
         source_path: path.canonicalize()?.to_string_lossy().into_owned(),
         source_kind: kind.clone(),
-        logical_size: result.size,
-        logical_sha256: result.digest,
-        chunk_bytes: CONTENT_CHUNK_BYTES as u32,
-        chunk_sha256: result.chunks,
-    })
+        logical_size: factory.logical_size(),
+        snapshot,
+    };
+    content.validate_snapshot(cancel)?;
+    factory.validate_snapshot()?;
+    Ok(content)
 }
 
 fn check_cancel(cancel: &AtomicBool) -> Result<(), ContentError> {
@@ -153,13 +106,6 @@ fn check_cancel(cancel: &AtomicBool) -> Result<(), ContentError> {
         return Err(ContentError::Cancelled);
     }
     Ok(())
-}
-
-fn valid_digest(digest: &str) -> bool {
-    digest.len() == 64
-        && digest
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 #[cfg(test)]

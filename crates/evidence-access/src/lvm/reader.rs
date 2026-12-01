@@ -3,8 +3,6 @@ use std::sync::{atomic::AtomicBool, Arc};
 
 use evidence_core::{reader::ReaderInfo, EvidenceReader};
 
-use crate::source_runtime::content::CONTENT_CHUNK_BYTES;
-
 use super::plan::{LvmPlanError, LvmVolumePlan};
 
 pub struct LvmVolumeReader {
@@ -169,34 +167,13 @@ pub(super) fn validated_identity_pool(
     Ok((pool, index))
 }
 
-pub fn verify_lvm_source_content(
-    plan: &LvmVolumePlan,
-    cancel: &AtomicBool,
-) -> Result<(), LvmPlanError> {
-    plan.validate()?;
-    plan.source_snapshot.validate()?;
-    for source in &plan.sources {
-        source.content.verify(cancel)?;
-    }
-    plan.source_snapshot.validate()?;
-    Ok(())
-}
-
 pub fn lvm_reader_content_bytes(plan: &LvmVolumePlan) -> u64 {
     let manifest = plan
         .sources
         .iter()
-        .map(|source| {
-            (source.content.chunk_sha256.len() * std::mem::size_of::<String>()) as u64
-                + source
-                    .content
-                    .chunk_sha256
-                    .iter()
-                    .map(|digest| digest.len() as u64)
-                    .sum::<u64>()
-        })
+        .map(|source| source.content.snapshot.metadata_bytes() + source.source_path.len() as u64)
         .sum::<u64>();
-    (CONTENT_CHUNK_BYTES as u64).saturating_mul(plan.sources.len() as u64) + manifest
+    (1024 * 1024_u64).saturating_mul(plan.sources.len() as u64) + manifest
 }
 
 fn check_cancel(cancel: &AtomicBool) -> Result<(), LvmPlanError> {

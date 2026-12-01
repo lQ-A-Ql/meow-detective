@@ -83,21 +83,25 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
         .any(|node| node.details["entityKind"] == "pod"
             && graph.edges.iter().any(|edge| edge.from == node.id
                 && edge.kind == StructureRelationKind::ContentDependency)));
-    let read_only = app_services::infrastructure_graph_service::get_infrastructure_graph_read_only(
-        &fixture.case_conn,
+    let query_connection =
+        persistence_sqlite::open_existing_case_read_only(&fixture.root.path().join("app.db"))
+            .unwrap();
+    let read_only = app_services::infrastructure_graph_service::get_infrastructure_graph(
+        &query_connection,
         fixture.root.path(),
         &fixture.case_id,
     )
     .unwrap();
-    let writable = app_services::infrastructure_graph_service::get_infrastructure_graph(
-        &fixture.case_conn,
-        fixture.root.path(),
-        &fixture.case_id,
-    )
-    .unwrap();
+    let from_case_connection =
+        app_services::infrastructure_graph_service::get_infrastructure_graph(
+            &fixture.case_conn,
+            fixture.root.path(),
+            &fixture.case_id,
+        )
+        .unwrap();
     assert_eq!(
         serde_json::to_value(read_only).unwrap(),
-        serde_json::to_value(writable).unwrap()
+        serde_json::to_value(from_case_connection).unwrap()
     );
     let repo = StructureViewAttemptRepo::new(&fixture.case_conn);
     let mut attempt = repo
@@ -118,7 +122,7 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
         .unwrap();
     repo.bind(&fixture.case_id.0, &attempt).unwrap();
     assert!(
-        app_services::infrastructure_graph_service::get_infrastructure_graph_read_only(
+        app_services::infrastructure_graph_service::get_infrastructure_graph(
             &fixture.case_conn,
             fixture.root.path(),
             &fixture.case_id,

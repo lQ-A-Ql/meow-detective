@@ -1,7 +1,7 @@
 use crate::{
     datasource_service::LvmPhysicalVolumeSource,
     source_runtime::{
-        content::{ContentVerifiedReader, SourceContent},
+        content::{SnapshotReader, SourceContent},
         snapshot::SourceSnapshot,
     },
 };
@@ -257,7 +257,7 @@ fn open_inputs(
                     if let Some(scope) = &scope {
                         factory.bind_reader_scope(scope.clone());
                     }
-                    Box::new(ContentVerifiedReader::new(
+                    Box::new(SnapshotReader::new(
                         factory.open_reader_with_cancel(cancel)?,
                         Arc::new(content.clone()),
                     )?) as Box<dyn EvidenceReader>

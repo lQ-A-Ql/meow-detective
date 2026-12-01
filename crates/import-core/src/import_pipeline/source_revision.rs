@@ -30,11 +30,10 @@ pub(super) fn bind(
             .unwrap_or_else(|| source.id.0.clone()),
     );
     let content = match content {
-        Some(content) => SourceRevisionContent::captured(
+        Some(content) => SourceRevisionContent::observed(
             acquisition_id.clone(),
             factory.logical_size(),
-            metadata_identity,
-            content.logical_sha256.clone(),
+            Some(content.metadata_identity()),
         ),
         None => SourceRevisionContent::observed(
             acquisition_id,

@@ -182,30 +182,14 @@ fn annotate_boot_path_assessment(
 /// without evidence).
 fn assess_gpt_disk_boot_path(context: &EvidenceContext) -> Option<BootPathAssessment> {
     use evidence_core::volume::gpt::{
-        classify_partition_type, parse_gpt_entries, parse_gpt_header, GptPartitionType,
+        classify_partition_type, read_gpt_partitions, GptPartitionType, BIOS_BOOT_PARTITION_GUID,
     };
-    use std::io::{Read, Seek, SeekFrom};
-
-    const BIOS_BOOT_PARTITION: [u8; 16] = *b"Hah!IdontNeedEFI";
     let mut reader = context.reader().ok()?;
-    let mut header = [0u8; 512];
-    reader.seek(SeekFrom::Start(512)).ok()?;
-    reader.read_exact(&mut header).ok()?;
-    let header = parse_gpt_header(&header)?;
-    let count = header.partition_count.min(4096);
-    let entry_size = header.entry_size.clamp(128, 4096);
-    let byte_len = count as usize * entry_size as usize;
-    reader
-        .seek(SeekFrom::Start(
-            header.partition_entry_lba.checked_mul(512)?,
-        ))
-        .ok()?;
-    let mut entries = vec![0u8; byte_len];
-    reader.read_exact(&mut entries).ok()?;
-    let partitions = parse_gpt_entries(&entries, entry_size, count);
+    let length = reader.info().size;
+    let partitions = read_gpt_partitions(reader.as_mut(), length).ok()??;
     if partitions
         .iter()
-        .any(|partition| partition.type_guid == BIOS_BOOT_PARTITION)
+        .any(|partition| partition.type_guid == BIOS_BOOT_PARTITION_GUID)
     {
         return Some(BootPathAssessment::BootPathPresent);
     }

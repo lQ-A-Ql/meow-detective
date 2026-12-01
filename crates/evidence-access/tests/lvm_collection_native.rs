@@ -179,14 +179,14 @@ fn collection_admission_propagates_thin_transaction_failure() {
 }
 
 #[test]
-fn collection_content_detects_replacement_with_unchanged_length_and_timestamps() {
+fn collection_snapshot_rejects_source_metadata_changes() {
     let _budget = COLLECTION_BUDGET.lock().unwrap();
     use std::io::{Seek, SeekFrom, Write};
     let workspace = tempfile::tempdir().unwrap();
     let sources = sources(workspace.path());
     let cancel = AtomicBool::new(false);
     let plan = std::sync::Arc::new(ImageCollectionPlan::prepare(&sources, &cancel).unwrap());
-    plan.verify_content(&cancel).unwrap();
+    plan.validate_snapshot().unwrap();
     let factory = plan
         .logical_volume_factory(&plan.logical_volume_candidates()[0])
         .unwrap();
@@ -208,36 +208,29 @@ fn collection_content_detects_replacement_with_unchanged_length_and_timestamps()
     file.seek(SeekFrom::Start(changed_offset)).unwrap();
     file.write_all(&[byte[0] ^ 0x80]).unwrap();
     file.sync_all().unwrap();
-    file.set_times(std::fs::FileTimes::new().set_modified(modified))
-        .unwrap();
+    file.set_times(
+        std::fs::FileTimes::new().set_modified(modified + std::time::Duration::from_secs(2)),
+    )
+    .unwrap();
     drop(file);
-    plan.validate_snapshot().unwrap();
+    assert!(plan.validate_snapshot().is_err());
     assert!(plan
         .validate_member_inputs(0, &sources[0].source_path, &DataSourceKind::Raw, &cancel)
-        .is_ok());
-    let verification = plan.verify_content(&cancel);
-    assert!(
-        matches!(
-            verification,
-            Err(CollectionPlanError::Content(
-                evidence_access::source_runtime::content::ContentError::Changed
-            ))
-        ),
-        "{verification:?}"
-    );
-    let mut direct = plan
-        .verified_factory(&sources[1].source_path, &DataSourceKind::Raw, &cancel)
-        .unwrap()
-        .open_reader()
-        .unwrap();
-    direct.seek(SeekFrom::Start(changed_offset)).unwrap();
-    assert!(direct.read_exact(&mut byte).is_err());
+        .is_err());
+    assert!(plan
+        .source_factory(&sources[1].source_path, &DataSourceKind::Raw, &cancel)
+        .is_err());
     assert!(factory.open_reader().is_err());
     assert!(plan
         .validate_member_inputs(0, &sources[0].source_path, &DataSourceKind::Raw, &cancel)
         .is_err());
     assert!(matches!(
-        plan.verify_content(&AtomicBool::new(true)),
+        plan.validate_member_inputs(
+            0,
+            &sources[0].source_path,
+            &DataSourceKind::Raw,
+            &AtomicBool::new(true)
+        ),
         Err(CollectionPlanError::Cancelled)
     ));
 }
@@ -296,11 +289,11 @@ fn independently_complete_cloned_vgs_keep_separate_content_and_physical_owners()
         plan_a
             .source_content(&first, &DataSourceKind::Raw)
             .unwrap()
-            .logical_sha256,
+            .metadata_identity(),
         plan_b
             .source_content(&second, &DataSourceKind::Raw)
             .unwrap()
-            .logical_sha256
+            .metadata_identity()
     );
     for (plan, acquisition, slice) in [
         (&plan_a, "node-a", &members[..2]),
@@ -373,10 +366,12 @@ fn independently_complete_cloned_vgs_keep_separate_content_and_physical_owners()
     changed.write_all(&[byte[0] ^ 0x40]).unwrap();
     changed.sync_all().unwrap();
     changed
-        .set_times(std::fs::FileTimes::new().set_modified(modified))
+        .set_times(
+            std::fs::FileTimes::new().set_modified(modified + std::time::Duration::from_secs(2)),
+        )
         .unwrap();
     drop(changed);
-    plan_b.validate_snapshot().unwrap();
+    assert!(plan_b.validate_snapshot().is_err());
     plan_a
         .validate_member_inputs(
             0,
@@ -393,17 +388,17 @@ fn independently_complete_cloned_vgs_keep_separate_content_and_physical_owners()
             &AtomicBool::new(false),
         )
         .unwrap();
-    plan_b
+    assert!(plan_b
         .validate_member_inputs(
             0,
             &members[2],
             &DataSourceKind::Raw,
-            &AtomicBool::new(false),
+            &AtomicBool::new(false)
         )
-        .unwrap();
+        .is_err());
     assert!(plan_b
         .validate_member_inputs(1, &second, &DataSourceKind::Raw, &AtomicBool::new(false))
-        .is_ok());
-    assert!(plan_b.verify_content(&AtomicBool::new(false)).is_err());
-    plan_a.verify_content(&AtomicBool::new(false)).unwrap();
+        .is_err());
+    assert!(plan_b.validate_snapshot().is_err());
+    plan_a.validate_snapshot().unwrap();
 }

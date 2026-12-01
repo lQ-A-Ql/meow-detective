@@ -33,6 +33,21 @@ pub(crate) struct LinuxControllerDecision {
 }
 
 impl LinuxControllerEvidence {
+    pub(crate) fn decision_for_media(self, count: usize) -> LinuxControllerDecision {
+        if count > 2 && self.lsi {
+            LinuxControllerDecision {
+                adapter: VmdkAdapter::LsiLogic,
+                reason: "initramfs contains mptspi; selected SCSI for multiple media",
+            }
+        } else {
+            self.decision()
+        }
+    }
+
+    pub(crate) fn has_supported_driver(self) -> bool {
+        self.ide || self.lsi
+    }
+
     pub(crate) fn merge(&mut self, other: Self) {
         self.ide |= other.ide;
         self.lsi |= other.lsi;
@@ -88,6 +103,12 @@ pub(crate) fn inspect_filesystem(fs: &dyn FileSystemReader) -> LinuxControllerEv
     let mut evidence = LinuxControllerEvidence::default();
     for path in paths {
         evidence.found_initramfs = true;
+        let (builtin_ide, builtin_lsi) = inspect_builtin_modules(fs, &path);
+        evidence.ide |= builtin_ide;
+        evidence.lsi |= builtin_lsi;
+        if evidence.ide && evidence.lsi {
+            break;
+        }
         let Ok(bytes) = fs.read_file_range(&path, 0, MAX_INITRAMFS_BYTES.saturating_add(1)) else {
             continue;
         };
@@ -107,6 +128,40 @@ pub(crate) fn inspect_filesystem(fs: &dyn FileSystemReader) -> LinuxControllerEv
         }
     }
     evidence
+}
+
+fn inspect_builtin_modules(fs: &dyn FileSystemReader, initramfs: &str) -> (bool, bool) {
+    let name = initramfs.rsplit('/').next().unwrap_or(initramfs);
+    let version = name.strip_prefix("initrd.img-").or_else(|| {
+        name.strip_prefix("initramfs-")
+            .map(|name| name.strip_suffix(".img").unwrap_or(name))
+    });
+    let Some(version) = version else {
+        return (false, false);
+    };
+    let mut ide = false;
+    let mut lsi = false;
+    for root in ["lib/modules", "usr/lib/modules"] {
+        let path = format!("{root}/{version}/modules.builtin");
+        let Ok(bytes) = fs.read_file_range(&path, 0, 1024 * 1024 + 1) else {
+            continue;
+        };
+        if bytes.len() > 1024 * 1024 {
+            continue;
+        }
+        for line in bytes.split(|byte| *byte == b'\n') {
+            ide |= is_kernel_module_entry(line, b"ata_piix.ko");
+            lsi |= is_kernel_module_entry(line, b"mptspi.ko");
+        }
+        tracing::info!(
+            version,
+            ide,
+            lsi,
+            "Linux builtin storage driver evidence inspected"
+        );
+        break;
+    }
+    (ide, lsi)
 }
 
 fn collect_candidates(fs: &dyn FileSystemReader, directory: &str, paths: &mut Vec<String>) {

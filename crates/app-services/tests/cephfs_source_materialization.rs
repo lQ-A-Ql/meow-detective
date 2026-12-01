@@ -132,11 +132,10 @@ fn fixture() -> Fixture {
             .bind(
                 &case_id.0,
                 source_id,
-                &SourceRevisionContent::captured(
+                &SourceRevisionContent::observed(
                     AcquisitionId(format!("fixture:{source_id}")),
                     content.logical_size,
-                    None,
-                    content.logical_sha256.clone(),
+                    Some(content.metadata_identity()),
                 ),
                 true,
             )
@@ -151,7 +150,8 @@ fn fixture() -> Fixture {
             &store,
             source_id,
             "physical-parent",
-            &content.logical_sha256,
+            &domain::structure::canonical_identity_digest("fixture-source-metadata-v1", &content)
+                .unwrap(),
         )
         .unwrap();
         let key = persistence_source::fjall::encode_key(

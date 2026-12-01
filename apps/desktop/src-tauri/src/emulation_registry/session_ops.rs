@@ -40,12 +40,23 @@ impl EmulationRegistry {
         &self,
         session_id: &str,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
-        let (op_lock, vmx_path, disk) = {
+        let (op_lock, vmx_path, disks) = {
             let mut entries = self.entries.lock().map_err(|_| Self::lock_error())?;
             let entry = entries
                 .get_mut(session_id)
                 .ok_or_else(|| EmulationRegistryError::NotFound(session_id.to_string()))?;
-            Self::require_usable_disk(&entry.disk)?;
+            for disk in entry
+                .disk
+                .iter()
+                .chain(entry.media.iter().map(|medium| &medium.disk))
+            {
+                Self::require_usable_disk(disk)?;
+            }
+            if let Some(scope) = &entry.source_scope {
+                scope
+                    .validate()
+                    .map_err(app_services::mount_service::MountServiceError::from)?;
+            }
             refresh_backend(entry);
             if entry.status.state != EmulationState::DescriptorReady {
                 return Err(EmulationRegistryError::Vmware(
@@ -55,12 +66,22 @@ impl EmulationRegistry {
             (
                 Arc::clone(&entry.op_lock),
                 entry.workspace.vmx_path().to_path_buf(),
-                Arc::clone(&entry.disk),
+                if entry.media.is_empty() {
+                    entry.disk.iter().cloned().collect::<Vec<_>>()
+                } else {
+                    entry
+                        .media
+                        .iter()
+                        .map(|medium| medium.disk.clone())
+                        .collect()
+                },
             )
         };
         let _op_guard = op_lock.lock().map_err(|_| Self::lock_error())?;
         self.require_state(session_id, EmulationState::DescriptorReady)?;
-        disk.flush()?;
+        for disk in disks {
+            disk.flush()?;
+        }
         let control = vmware::launch(&vmx_path)
             .map_err(|error| EmulationRegistryError::Vmware(error.to_string()))?;
         // The op guard is still held, so no release or edit could have
@@ -144,8 +165,20 @@ impl EmulationRegistry {
         )?;
         let _op_guard = session.op_lock.lock().map_err(|_| Self::lock_error())?;
         self.require_state(session_id, EmulationState::DescriptorReady)?;
+        let disk = {
+            let entries = self.entries.lock().map_err(|_| Self::lock_error())?;
+            let entry = entries
+                .get(session_id)
+                .ok_or_else(|| EmulationRegistryError::NotFound(session_id.into()))?;
+            entry
+                .media_plan
+                .as_ref()
+                .and_then(|plan| plan.boot_data_source_id.as_ref())
+                .and_then(|id| entry.media.iter().find(|medium| &medium.source_id == id))
+                .map_or_else(|| session.disk.clone(), |medium| medium.disk.clone())
+        };
         let mut result = app_services::emulation_efi_fallback::install_efi_fallback(
-            &session.disk,
+            &disk,
             &session.data_source_id,
         )?;
         result.session_id = session_id.to_string();
@@ -194,7 +227,10 @@ impl EmulationRegistry {
             return Err(EmulationRegistryError::Vmware(state_error.to_string()));
         }
         Ok(EditSession {
-            disk: Arc::clone(&entry.disk),
+            disk: entry
+                .disk
+                .clone()
+                .ok_or_else(|| EmulationRegistryError::NotFound(session_id.into()))?,
             data_source_id: entry.status.data_source_id.clone(),
             op_lock: Arc::clone(&entry.op_lock),
         })
@@ -216,7 +252,18 @@ impl EmulationRegistry {
             )));
         }
         if expected == EmulationState::DescriptorReady {
-            Self::require_usable_disk(&entry.disk)?;
+            if let Some(scope) = &entry.source_scope {
+                scope
+                    .validate()
+                    .map_err(app_services::mount_service::MountServiceError::from)?;
+            }
+            for disk in entry
+                .disk
+                .iter()
+                .chain(entry.media.iter().map(|medium| &medium.disk))
+            {
+                Self::require_usable_disk(disk)?;
+            }
         }
         Ok(())
     }
@@ -262,7 +309,7 @@ impl EmulationRegistry {
         let _op_guard = op_lock.lock().map_err(|_| Self::lock_error())?;
         // Take the resources and mark Quiescing while holding the op guard;
         // launch and host-side edits are serialized behind the same guard.
-        let (vmware, disk, backend) = {
+        let (vmware, disk, backend, mut media) = {
             let mut entries = self.entries.lock().map_err(|_| Self::lock_error())?;
             let entry = entries
                 .get_mut(session_id)
@@ -275,12 +322,26 @@ impl EmulationRegistry {
             entry.boot_started_at = None;
             (
                 entry.vmware.take(),
-                Arc::clone(&entry.disk),
+                entry
+                    .disk
+                    .clone()
+                    .ok_or_else(|| EmulationRegistryError::NotFound(session_id.into()))?,
                 entry.backend.take(),
+                std::mem::take(&mut entry.media),
             )
         };
         // The long stop/flush/unmount sequence runs without the global lock.
-        let outcome = quiesce_resources(vmware.as_ref(), &disk, backend.as_ref());
+        let outcome = quiesce_resources(vmware.as_ref(), &disk, backend.as_ref()).and_then(|()| {
+            for medium in &mut media {
+                if let Some(backend) = &medium.backend {
+                    backend
+                        .stop()
+                        .map_err(|error| EmulationRegistryError::Backend(error.to_string()))?;
+                }
+                medium.backend.take();
+            }
+            Ok(())
+        });
         let mut entries = self.entries.lock().map_err(|_| Self::lock_error())?;
         let entry = entries
             .get_mut(session_id)
@@ -290,12 +351,18 @@ impl EmulationRegistry {
                 entry.status.state = EmulationState::Released;
                 entry.status.error = None;
                 let status = entry.status.clone();
+                entry.disk.take();
+                entry.source_scope.take();
+                drop(disk);
+                drop(media);
+                drop(backend);
                 // The overlay and materials are single-session disposable
                 // artifacts; the backend is stopped, so drop the workspace.
                 entry.workspace.remove_best_effort();
                 Ok(status)
             }
             Err(error) => {
+                entry.media = media;
                 // Put the handles back so a retry attempts the full sequence
                 // again; both stop paths are idempotent.
                 if entry.vmware.is_none() {

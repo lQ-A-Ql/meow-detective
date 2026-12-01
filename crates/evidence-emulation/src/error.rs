@@ -4,6 +4,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum EmulationError {
+    #[error("emulation media mapping is invalid: {0}")]
+    InvalidMediaMapping(&'static str),
     #[error("derived NTFS boot disk is unsupported: {0}")]
     InvalidDerivedVolume(&'static str),
     #[error("emulation I/O failed: {0}")]

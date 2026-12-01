@@ -457,20 +457,23 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     changed.write_all(&[0x19]).unwrap();
     changed.sync_all().unwrap();
     changed
-        .set_times(std::fs::FileTimes::new().set_modified(original_modified))
+        .set_times(
+            std::fs::FileTimes::new()
+                .set_modified(original_modified + std::time::Duration::from_secs(2)),
+        )
         .unwrap();
     drop(changed);
-    assert_eq!(
+    assert_ne!(
         std::fs::metadata(&paths[0]).unwrap().modified().unwrap(),
         original_modified
     );
-    plans[0].source_snapshot.validate().unwrap();
+    assert!(plans[0].source_snapshot.validate().is_err());
     assert!(matches!(
-        evidence_access::mdraid::verify_mdraid_source_content(
+        evidence_access::mdraid::open_mdraid_reader(
             &plans[0],
             &std::sync::atomic::AtomicBool::new(false),
         ),
-        Err(evidence_access::mdraid::MdRaidPlanError::SourceContentChanged),
+        Err(evidence_access::mdraid::MdRaidPlanError::Io(_)),
     ));
     let updated = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
     let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
@@ -494,7 +497,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     let (_, mut content) = revisions
         .current(&case.meta.id.0, &changed_parent.source_id)
         .unwrap();
-    content.logical_sha256 = Some(
+    content.metadata_identity = Some(
         updated[0]
             .source_content
             .iter()
@@ -502,8 +505,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
                 std::path::Path::new(&content.source_path) == paths[0].canonicalize().unwrap()
             })
             .unwrap()
-            .logical_sha256
-            .clone(),
+            .metadata_identity(),
     );
     revisions
         .bind(&case.meta.id.0, &changed_parent.source_id, &content, true)
@@ -625,11 +627,10 @@ fn register_inputs(
                 .bind(
                     &case_id.0,
                     &source.id.0,
-                    &domain::structure::SourceRevisionContent::captured(
+                    &domain::structure::SourceRevisionContent::observed(
                         domain::structure::AcquisitionId(acquisition.to_owned()),
                         content.logical_size,
-                        None,
-                        content.logical_sha256.clone(),
+                        Some(content.metadata_identity()),
                     ),
                     true,
                 )

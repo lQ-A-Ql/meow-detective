@@ -2464,6 +2464,7 @@ dependencies = [
  "dokan-sys",
  "domain",
  "embed-resource",
+ "evidence-access",
  "evidence-block",
  "evidence-core",
  "evidence-emulation",

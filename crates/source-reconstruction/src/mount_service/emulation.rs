@@ -80,6 +80,14 @@ pub(super) fn inspect_preflight(
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> Result<super::preflight_cache::Facts, MountServiceError> {
+    if super::emulation_media::is_composed_source(case_conn, data_source_id)? {
+        return super::emulation_media_preflight::inspect(
+            case_conn,
+            case_root,
+            case_id,
+            data_source_id,
+        );
+    }
     prepare_physical_mount_source(case_conn, data_source_id)?;
     let source =
         source_db::open_ready_source_read_only_by_id(case_conn, case_root, case_id, data_source_id)
@@ -189,6 +197,7 @@ fn windows_preflight(
     };
     Ok(EmulationPreflightDto {
         data_source_id: data_source_id.0.clone(),
+        media_plan: None,
         direct_volume: None,
         installs,
         recommended_boot_route,
@@ -200,7 +209,7 @@ fn windows_preflight(
 /// reads the distro identity and boot prerequisites. Direct boot is always
 /// the recommended route — no OSDATA-style blocker exists and the
 /// maintenance CD is a Windows PE concept.
-fn linux_preflight(
+pub(super) fn linux_preflight(
     case_conn: &Connection,
     case_id: &CaseId,
     source: &source_kernel::source_db::ReadySourceConnection,
@@ -239,6 +248,7 @@ fn linux_preflight(
         guest: Some(guest),
         preflight: EmulationPreflightDto {
             data_source_id: data_source_id.0.clone(),
+            media_plan: None,
             direct_volume: None,
             installs,
             recommended_boot_route: EmulationBootRouteDto::DirectSystem,

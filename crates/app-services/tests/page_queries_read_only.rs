@@ -387,7 +387,7 @@ fn dashboard_graph_correlation_and_infrastructure_queries_do_not_build_or_replac
             &active.meta.id.0,
         )
         .unwrap();
-        infrastructure_graph_service::get_infrastructure_graph_read_only(
+        infrastructure_graph_service::get_infrastructure_graph(
             &case,
             &active.case_root,
             &active.meta.id,

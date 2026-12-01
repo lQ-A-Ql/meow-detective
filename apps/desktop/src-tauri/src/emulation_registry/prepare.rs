@@ -1,5 +1,17 @@
 //! prepare for emulation sessions.
 use super::*;
+
+struct SingleSessionRequest<'a> {
+    case_conn: &'a rusqlite::Connection,
+    case_root: &'a Path,
+    case_id: &'a CaseId,
+    data_source_id: &'a DataSourceId,
+    recovery_iso: Option<&'a Path>,
+    options: VmOptions,
+    preflight: transport::dto::EmulationPreflightDto,
+    guest: super::guest::GuestProfile,
+}
+
 impl EmulationRegistry {
     pub fn prepare_session(
         &self,
@@ -11,13 +23,50 @@ impl EmulationRegistry {
         options: VmOptions,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
         self.reject_duplicate(case_root, data_source_id)?;
-        let preflight = app_services::mount_service::emulation_preflight(
+        let facts = app_services::mount_service::prepare_emulation_preflight(
             case_conn,
             case_root,
             case_id,
             data_source_id,
         )?;
-        let guest = guest_profile_for_source(case_conn, case_root, case_id, data_source_id)?;
+        if facts.preflight.media_plan.is_some() {
+            return self.prepare_composed(
+                case_conn,
+                case_root,
+                case_id,
+                data_source_id,
+                facts,
+                options,
+            );
+        }
+        let preflight = facts.preflight;
+        let guest = super::guest::guest_profile(facts.guest);
+        self.prepare_single_session(SingleSessionRequest {
+            case_conn,
+            case_root,
+            case_id,
+            data_source_id,
+            recovery_iso,
+            options,
+            preflight,
+            guest,
+        })
+    }
+
+    fn prepare_single_session(
+        &self,
+        request: SingleSessionRequest<'_>,
+    ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
+        let SingleSessionRequest {
+            case_conn,
+            case_root,
+            case_id,
+            data_source_id,
+            recovery_iso,
+            options,
+            preflight,
+            guest,
+        } = request;
         if guest.is_linux && recovery_iso.is_some() {
             return Err(EmulationRegistryError::RecoveryMedia(
                 "Recovery media is unavailable for Linux emulation".to_string(),
@@ -120,7 +169,11 @@ impl EmulationRegistry {
                 case_id: ids.case_id.to_owned(),
                 status: status.clone(),
                 workspace,
-                disk,
+                disk: Some(disk),
+                media: Vec::new(),
+                media_plan: None,
+                source_scope: None,
+                dependency_ids: vec![ids.data_source_id.into()],
                 backend: Some(backend),
                 vmware: None,
                 boot_started_at: None,

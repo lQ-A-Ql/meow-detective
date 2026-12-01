@@ -204,7 +204,7 @@ fn open_generation(
     if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
         return Ok((
             None,
-            format!("verified-physical-revision:{}", source.revision),
+            format!("physical-metadata-revision:{}", source.revision),
         ));
     }
     persistence_source::publication::catalog_publication::verify_registered_catalog(

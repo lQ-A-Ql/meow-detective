@@ -2,6 +2,7 @@ use std::io::{Read, Seek};
 use std::path::PathBuf;
 
 mod admission;
+mod boxed;
 mod factory;
 mod metrics;
 pub use metrics::EvidenceReadMetrics;

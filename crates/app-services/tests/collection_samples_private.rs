@@ -122,9 +122,9 @@ fn exercise(variable: &str, members: usize) {
         let content = plan
             .source_content(&source.source_path, &source.source_kind)
             .unwrap();
-        assert_eq!(content.logical_sha256.len(), 64);
+        assert!(!content.snapshot.is_empty());
         let mut verified = plan
-            .verified_factory(&source.source_path, &source.source_kind, &cancel)
+            .source_factory(&source.source_path, &source.source_kind, &cancel)
             .unwrap()
             .open_reader()
             .unwrap();

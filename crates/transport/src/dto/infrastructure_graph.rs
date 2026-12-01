@@ -10,6 +10,8 @@ pub struct InfrastructureGraphNodeDto {
     pub status: String,
     pub confidence: String,
     pub provenance_json: String,
+    pub source_ids: Vec<String>,
+    pub evidence: Vec<InfrastructureEvidenceDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
 }
@@ -22,6 +24,21 @@ pub struct InfrastructureGraphEdgeDto {
     pub relation_kind: String,
     pub confidence: String,
     pub provenance_json: String,
+    pub evidence: Vec<InfrastructureEvidenceDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InfrastructureEvidenceDto {
+    pub data_source_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_number: Option<u64>,
+    pub parser: String,
+    pub assertion_kind: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

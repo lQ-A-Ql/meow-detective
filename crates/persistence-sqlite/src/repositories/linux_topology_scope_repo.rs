@@ -34,6 +34,27 @@ impl<'a> LinuxTopologyScopeRepo<'a> {
         Self { conn }
     }
 
+    pub fn case_memberships(&self, case_id: &str) -> DbResult<Vec<LinuxTopologyScopeMembership>> {
+        let mut statement = self.conn.prepare(
+            "SELECT scope.id, scope.scope_kind, scope.name, member.data_source_id,
+                    member.confidence, member.provenance_json
+             FROM linux_topology_scopes AS scope
+             JOIN linux_topology_memberships AS member ON member.scope_id = scope.id
+             WHERE scope.case_id = ?1 ORDER BY scope.id, member.data_source_id",
+        )?;
+        let rows = statement.query_map([case_id], |row| {
+            Ok(LinuxTopologyScopeMembership {
+                scope_id: row.get(0)?,
+                scope_kind: row.get(1)?,
+                scope_name: row.get(2)?,
+                data_source_id: row.get(3)?,
+                confidence: row.get(4)?,
+                provenance_json: row.get(5)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
     pub fn insert(&self, record: &LinuxTopologyScopeRecord) -> DbResult<()> {
         self.conn.execute(
             "INSERT INTO linux_topology_scopes (
@@ -180,6 +201,15 @@ impl<'a> LinuxTopologyScopeRepo<'a> {
             .optional()
             .map_err(Into::into)
     }
+}
+
+pub struct LinuxTopologyScopeMembership {
+    pub scope_id: String,
+    pub scope_kind: String,
+    pub scope_name: String,
+    pub data_source_id: String,
+    pub confidence: String,
+    pub provenance_json: String,
 }
 
 #[cfg(test)]

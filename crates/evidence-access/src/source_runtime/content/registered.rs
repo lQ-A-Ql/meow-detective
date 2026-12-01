@@ -14,12 +14,7 @@ pub fn persist_registered_content(
     content: &SourceContent,
 ) -> persistence_sqlite::DbResult<()> {
     content.validate().map_err(error)?;
-    let sources = [crate::datasource_service::LvmDiscoverySource::new(
-        &content.source_path,
-        content.source_kind.clone(),
-    )];
-    let snapshot =
-        crate::source_runtime::snapshot::SourceSnapshot::capture_images(&sources).map_err(error)?;
+    content.snapshot.validate().map_err(error)?;
     let payload = serde_json::to_vec(content).map_err(error)?;
     let manifest_sha256 = physical_manifest_sha256(content).map_err(error)?;
     persistence_source::detail::write_physical_content(
@@ -27,9 +22,9 @@ pub fn persist_registered_content(
         &PhysicalContentBinding {
             source: source.clone(),
             logical_size: content.logical_size,
-            logical_sha256: content.logical_sha256.clone(),
+            metadata_identity: content.metadata_identity(),
             manifest_sha256,
-            backing_paths: snapshot.paths().map(Path::to_path_buf).collect(),
+            backing_paths: content.snapshot.paths().map(Path::to_path_buf).collect(),
         },
         &payload,
     )
@@ -51,7 +46,7 @@ pub(crate) fn load_registered_content(
     SourceRevisionRepo::new(conn).require_current(source)?;
     let (_, revision) =
         SourceRevisionRepo::new(conn).current(&source.case_id, &source.source_id)?;
-    let bytes = SourceContent::estimated_bytes(revision.logical_size).map_err(error)?;
+    let bytes = SourceContent::estimated_bytes();
     let permit = source_kernel::resource_budget::global_pool()
         .acquire(
             source_kernel::resource_budget::Resources {
@@ -73,9 +68,9 @@ pub(crate) fn load_registered_content(
     let sources = DataSourceRepo::new(conn);
     let id = domain::DataSourceId(source.source_id.clone());
     if content.logical_size != revision.logical_size
-        || revision.logical_sha256.as_deref() != Some(content.logical_sha256.as_str())
+        || revision.metadata_identity.as_deref() != Some(content.metadata_identity().as_str())
         || binding.logical_size != content.logical_size
-        || binding.logical_sha256 != content.logical_sha256
+        || binding.metadata_identity != content.metadata_identity()
         || sources.source_kind(&id)? != content.source_kind
         || Path::new(&sources.source_path(&id)?)
             .canonicalize()
@@ -112,7 +107,7 @@ pub(crate) fn physical_backing_paths(
         let (_, revision) =
             SourceRevisionRepo::new(conn).current(&dependency.case_id, &dependency.source_id)?;
         if binding.logical_size != revision.logical_size
-            || revision.logical_sha256.as_deref() != Some(binding.logical_sha256.as_str())
+            || revision.metadata_identity.as_deref() != Some(binding.metadata_identity.as_str())
         {
             return Err(error(
                 "physical backing identity differs from source revision",

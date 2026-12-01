@@ -12,7 +12,6 @@ use domain::DataSourceId;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
 use transport::dto::{EmulationInstallDto, EmulationInstallPlatformDto};
 
 use super::emulation::EvidenceContext;
@@ -302,17 +301,6 @@ fn open_fs_by_label(
             .map(|fs| Box::new(fs) as Box<dyn FileSystemReader>),
         _ => None,
     }
-}
-
-/// The guest profile a Linux data source should boot with: the VMware
-/// guestid derived from the distro's os-release ID.
-pub fn linux_guest_profile(
-    case_conn: &Connection,
-    case_root: &std::path::Path,
-    case_id: &domain::CaseId,
-    data_source_id: &DataSourceId,
-) -> Result<LinuxGuestProfile, MountServiceError> {
-    super::preflight_cache::guest_profile(case_conn, case_root, case_id, data_source_id)
 }
 
 pub(super) fn inspect_guest_profile(

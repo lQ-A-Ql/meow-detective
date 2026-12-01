@@ -56,7 +56,7 @@ pub fn validate_collection_publication(
         revisions.require_current(&reference)?;
         let expected = plan.source_content(&member.source_path, &member.source_kind)?;
         if content.logical_size != expected.logical_size
-            || content.logical_sha256.as_deref() != Some(expected.logical_sha256.as_str())
+            || content.metadata_identity.as_deref() != Some(expected.metadata_identity().as_str())
         {
             return Err(ClusterServiceError::IncompleteImportSet);
         }

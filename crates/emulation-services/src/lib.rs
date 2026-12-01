@@ -11,5 +11,6 @@ pub mod emulation_efi_fallback;
 pub mod emulation_ext4_repair;
 pub mod emulation_fs_repair;
 pub mod emulation_linux_bypass;
+pub mod emulation_lvm_view;
 pub mod emulation_osdata;
 mod lvm_mapping;

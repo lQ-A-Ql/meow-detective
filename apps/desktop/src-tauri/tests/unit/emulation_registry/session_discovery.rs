@@ -52,7 +52,7 @@ fn write_workspace(root: &Path, uuid: &str, source: &str) -> std::path::PathBuf 
     std::fs::create_dir_all(&directory).expect("workspace");
     std::fs::write(
         directory.join("provenance.json"),
-        format!(r#"{{"sessionId":"emulation-{uuid}","dataSourceId":"{source}"}}"#),
+        format!(r#"{{"sessionId":"emulation-{uuid}","dataSourceId":"{source}","dependencyIds":["{source}"]}}"#),
     )
     .expect("provenance");
     std::fs::write(directory.join("machine.vmx"), b"config.version = \"8\"").expect("vmx");

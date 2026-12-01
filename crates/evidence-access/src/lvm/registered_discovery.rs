@@ -145,10 +145,8 @@ fn capture_input(
         let (_, known) = SourceRevisionRepo::new(connection)
             .current(&input.source.case_id, &input.source.source_id)?;
         if known.logical_size != content.logical_size
-            || known
-                .logical_sha256
-                .as_deref()
-                .is_some_and(|digest| digest != content.logical_sha256)
+            || matches!(kind, DataSourceKind::Raw | DataSourceKind::E01)
+                && known.metadata_identity.as_deref() != Some(content.metadata_identity().as_str())
         {
             return Err(LvmPlanError::SourceContentChanged);
         }

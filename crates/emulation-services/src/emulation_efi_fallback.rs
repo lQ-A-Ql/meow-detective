@@ -18,9 +18,7 @@
 
 use std::sync::Arc;
 
-use evidence_core::volume::gpt::{
-    classify_partition_type, parse_gpt_entries, parse_gpt_header, GptPartitionType,
-};
+use evidence_core::volume::gpt::{classify_partition_type, read_gpt_partitions, GptPartitionType};
 use evidence_core::{EvidenceReader, FileSystemReader, PartitionWindowReader};
 use evidence_emulation::CowDisk;
 use transport::dto::{EmulationEfiFallbackResultDto, EmulationEfiFallbackStrategyDto};
@@ -31,11 +29,6 @@ use crate::emulation_cow_reader::CowDiskReader;
 /// One loader binary is a few hundred KiB; anything beyond this bound means
 /// the enumeration is looking at something unexpected.
 const MAX_LOADER_BYTES: u64 = 16 * 1024 * 1024;
-/// Mirrors the firmware-detection bounds: real GPT layouts hold a handful of
-/// entries.
-const MAX_GPT_ENTRY_COUNT: u32 = 4096;
-const MAX_GPT_ENTRY_SIZE: u32 = 4096;
-
 struct CowFatIo {
     disk: Arc<CowDisk>,
     partition_offset: u64,
@@ -84,35 +77,12 @@ struct EspLocation {
 }
 
 fn locate_esp(disk: &Arc<CowDisk>) -> Result<EspLocation, EmulationBypassError> {
-    if disk.len() < 1024 {
-        return Err(EmulationBypassError::Unsupported(
-            "the data source is too small to be GPT-partitioned".to_string(),
-        ));
-    }
-    let mut header = [0u8; 512];
-    disk.read_exact_at(512, &mut header)
-        .map_err(|error| EmulationBypassError::EvidenceRead(error.to_string()))?;
-    let Some(header) = parse_gpt_header(&header) else {
-        return Err(EmulationBypassError::Unsupported(
-            "the data source is not GPT-partitioned; legacy boot needs no EFI fallback".to_string(),
-        ));
-    };
-    let count = header.partition_count.min(MAX_GPT_ENTRY_COUNT);
-    let entry_size = header.entry_size.clamp(128, MAX_GPT_ENTRY_SIZE);
-    let byte_len = count as usize * entry_size as usize;
-    let Some(offset) = header
-        .partition_entry_lba
-        .checked_mul(512)
-        .filter(|offset| offset + byte_len as u64 <= disk.len())
-    else {
-        return Err(EmulationBypassError::Unsupported(
-            "the GPT entry array lies outside the disk".to_string(),
-        ));
-    };
-    let mut entries = vec![0u8; byte_len];
-    disk.read_exact_at(offset, &mut entries)
-        .map_err(|error| EmulationBypassError::EvidenceRead(error.to_string()))?;
-    parse_gpt_entries(&entries, entry_size, count)
+    let mut reader = CowDiskReader::new(disk.clone());
+    read_gpt_partitions(&mut reader, disk.len())
+        .map_err(|error| EmulationBypassError::EvidenceRead(error.to_string()))?
+        .ok_or_else(|| {
+            EmulationBypassError::Unsupported("source has no GPT partition table".into())
+        })?
         .iter()
         .find(|partition| {
             classify_partition_type(&partition.type_guid) == GptPartitionType::EfiSystem

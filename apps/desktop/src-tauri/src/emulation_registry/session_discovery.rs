@@ -24,6 +24,7 @@ pub(super) enum SessionDiscoveryError {
 struct ProvenanceRecord {
     session_id: String,
     data_source_id: String,
+    dependency_ids: Vec<String>,
 }
 
 /// Finds a VM belonging to `data_source_id` that is currently listed by
@@ -74,7 +75,10 @@ where
         let Some(record) = read_provenance(&root)? else {
             continue;
         };
-        if record.data_source_id != data_source_id || !valid_session_id(&record.session_id) {
+        if (record.data_source_id != data_source_id
+            && !record.dependency_ids.iter().any(|id| id == data_source_id))
+            || !valid_session_id(&record.session_id)
+        {
             continue;
         }
         let vmx = root.join(VMX_FILE);

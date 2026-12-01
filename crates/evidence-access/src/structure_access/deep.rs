@@ -34,10 +34,7 @@ fn verify_input(
     cancel: &AtomicBool,
 ) -> Result<(), TargetAccessError> {
     let (_, content) = SourceRevisionRepo::new(conn).current(&input.case_id, &input.source_id)?;
-    let expected = content
-        .logical_sha256
-        .as_deref()
-        .ok_or(TargetAccessError::UnsupportedTarget)?;
+    let expected = content.logical_sha256.as_deref();
     let mut demand = ReadDemand::new(
         input.clone(),
         format!("source-revision:{}:{}", input.source_id, input.revision),
@@ -61,7 +58,7 @@ fn verify_input(
         },
         batch,
         "registered-source/1",
-        Some(expected),
+        expected,
         false,
         cancel,
     )?

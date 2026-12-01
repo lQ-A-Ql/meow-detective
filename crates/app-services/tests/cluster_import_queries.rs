@@ -191,6 +191,34 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
     let case = case_service::create_case(temporary.path(), "MD RAID summary", None).unwrap();
     let conn = case.connection().unwrap();
     let import_set_id = "mdraid-summary-set";
+    let parent = DataSource {
+        id: DataSourceId("summary-parent".into()),
+        name: "Parent metadata".into(),
+        kind: DataSourceKind::Raw,
+        source_path: "member.raw".into(),
+        imported_at: chrono::Utc::now(),
+        provenance: DataSourceProvenance::unknown(),
+    };
+    DataSourceRepo::new(&conn)
+        .insert_with_storage(
+            &case.meta.id,
+            &parent,
+            &DataSourceStorage::source_db(&parent.id.0, Some("linux"), None),
+        )
+        .unwrap();
+    let parent_revision =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&conn)
+            .bind(
+                &case.meta.id.0,
+                &parent.id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId(import_set_id.into()),
+                    0,
+                    None,
+                ),
+                true,
+            )
+            .unwrap();
     LinuxImportSetRepo::new(&conn)
         .insert(&LinuxImportSetRecord {
             id: import_set_id.into(),
@@ -210,7 +238,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
             member_index: 0,
             source_path: "member.raw".into(),
             source_kind: "raw".into(),
-            data_source_id: None,
+            data_source_id: Some(parent.id.0.clone()),
             import_state: "ready".into(),
             last_error: None,
         })
@@ -294,6 +322,9 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
     storage.import_state = "pending".into();
     DataSourceRepo::new(&conn)
         .insert_with_storage(&case.meta.id, &source, &storage)
+        .unwrap();
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&conn)
+        .bind_inputs(&case.meta.id.0, &source.id.0, &[parent_revision])
         .unwrap();
 
     let summary =

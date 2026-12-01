@@ -80,9 +80,14 @@ fn fresh_import_reuses_preflight_across_sequential_and_concurrent_consumers() {
     for attempt in 0..2 {
         let work = ProcessMeasurement::start().unwrap();
         let started = Instant::now();
-        let result =
-            mount_service::emulation_preflight(&conn, &active.case_root, &active.meta.id, &source)
-                .unwrap();
+        let facts = mount_service::prepare_emulation_preflight(
+            &conn,
+            &active.case_root,
+            &active.meta.id,
+            &source,
+        )
+        .unwrap();
+        let result = facts.preflight;
         assert!(!result.installs.is_empty());
         if platform == DataSourcePlatform::Linux {
             assert!(
@@ -92,8 +97,7 @@ fn fresh_import_reuses_preflight_across_sequential_and_concurrent_consumers() {
                     .any(|install| install.os_release_pretty_name.is_some()),
                 "Linux installation identity must be read from the filesystem"
             );
-            mount_service::linux_guest_profile(&conn, &active.case_root, &active.meta.id, &source)
-                .unwrap();
+            assert!(facts.guest.is_some());
         }
         let counters = work.snapshot();
         assert!(

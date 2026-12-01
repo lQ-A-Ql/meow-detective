@@ -28,7 +28,7 @@ pub enum CollectionPlanError {
     DuplicateIdentity,
     #[error("collection member does not match the shared image plan")]
     MemberMismatch,
-    #[error("collection content verification failed: {0}")]
+    #[error("collection source metadata validation failed: {0}")]
     Content(crate::source_runtime::content::ContentError),
     #[error("collection Btrfs pool discovery failed: {0}")]
     Btrfs(#[from] crate::btrfs_pool::BtrfsSourceError),
@@ -86,6 +86,7 @@ impl ImageCollectionPlan {
         sources: &[LvmDiscoverySource],
         cancel: &AtomicBool,
     ) -> Result<Self, CollectionPlanError> {
+        let mut phase_started = std::time::Instant::now();
         let preparation = source_kernel::resource_budget::global_pool()
             .acquire(
                 source_kernel::resource_budget::Resources {
@@ -107,13 +108,19 @@ impl ImageCollectionPlan {
             }
             canonical.push(LvmDiscoverySource::new(path, source.source_kind.clone()));
         }
+        let content = super::collection_content::CollectionContent::capture(&canonical, cancel)?;
         let source_snapshots = canonical
             .iter()
-            .map(|source| SourceSnapshot::capture_images(std::slice::from_ref(source)))
+            .map(|source| {
+                content
+                    .get(&source.source_path, &source.source_kind)
+                    .map(|identity| identity.snapshot.clone())
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let snapshot = SourceSnapshot::merged(&source_snapshots);
-        let content = super::collection_content::CollectionContent::capture(&canonical, cancel)?;
+        report_stage(&mut phase_started, "source-metadata");
         let (mut probes, pv_infos, mut md_members) = inspect_sources(&canonical, &content, cancel)?;
+        report_stage(&mut phase_started, "partition-and-native-probes");
         let btrfs_pools = crate::btrfs_pool::discover(
             &canonical,
             &mut probes,
@@ -128,12 +135,14 @@ impl ImageCollectionPlan {
             },
             cancel,
         )?;
+        report_stage(&mut phase_started, "btrfs-discovery");
         let mut warnings = Vec::new();
         let complete = super::collection_groups::complete_groups(&pv_infos, &mut warnings)?;
         for group in complete {
             check_cancel(cancel)?;
             md_members.extend(expand_group(&canonical, &mut probes, group, &content)?);
         }
+        report_stage(&mut phase_started, "logical-volume-expansion");
         for probe in &mut probes {
             probe.warnings.extend(warnings.iter().cloned());
         }
@@ -152,6 +161,7 @@ impl ImageCollectionPlan {
             &logical_volumes,
             &btrfs_pools,
         )?;
+        report_stage(&mut phase_started, "observations-and-admission");
         Ok(Self {
             sources: canonical,
             probes,
@@ -164,13 +174,6 @@ impl ImageCollectionPlan {
             btrfs_pools,
             _memory: memory,
         })
-    }
-
-    pub fn verify_content(&self, cancel: &AtomicBool) -> Result<(), CollectionPlanError> {
-        check_cancel(cancel)?;
-        self.validate_snapshot()?;
-        self.content.verify(cancel)?;
-        self.validate_snapshot()
     }
 
     pub fn content_fingerprint(&self) -> String {
@@ -232,7 +235,7 @@ impl ImageCollectionPlan {
             .map(|identity| identity.as_ref())
     }
 
-    pub fn verified_factory(
+    pub fn source_factory(
         &self,
         path: &Path,
         kind: &domain::DataSourceKind,
@@ -284,7 +287,6 @@ impl ImageCollectionPlan {
     }
 
     pub fn validate_snapshot(&self) -> Result<(), CollectionPlanError> {
-        self.content.validate_reads()?;
         self.snapshot.validate()?;
         Ok(())
     }
@@ -313,6 +315,15 @@ impl ImageCollectionPlan {
     pub fn btrfs_pools(&self) -> &[crate::btrfs_pool::BtrfsPoolPlan] {
         &self.btrfs_pools
     }
+}
+
+fn report_stage(started: &mut std::time::Instant, phase: &'static str) {
+    tracing::info!(
+        phase,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "Collection preparation stage completed"
+    );
+    *started = std::time::Instant::now();
 }
 
 type SourceDiscovery = (

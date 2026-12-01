@@ -36,7 +36,7 @@ pub(super) fn validate_registered(
         let (current, known) = revisions.current(&case_id.0, &input.source_id)?;
         if current != *input
             || known.logical_size != content.logical_size
-            || known.logical_sha256.as_deref() != Some(content.logical_sha256.as_str())
+            || known.metadata_identity.as_deref() != Some(content.metadata_identity().as_str())
         {
             return Err(MdRaidPlanError::InvalidContentIdentity);
         }

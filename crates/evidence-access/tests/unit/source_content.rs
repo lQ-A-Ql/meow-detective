@@ -1,104 +1,155 @@
 use super::*;
-use crate::datasource_service;
-use std::fs::{File, FileTimes, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::sync::Arc;
+use evidence_core::{EvidenceReader, EvidenceReaderFactory, ReaderInfo, SharedReaderFactory};
+use std::{
+    fs::{File, FileTimes, OpenOptions},
+    io::{Read, Seek, SeekFrom, Write},
+    sync::{atomic::AtomicU64, Arc},
+};
 
-#[test]
-fn verified_content_checks_partial_reads_final_chunk_seek_and_retains_verified_bytes() {
-    let workspace = tempfile::tempdir().unwrap();
-    let path = workspace.path().join("content.raw");
-    let seed = std::fs::read(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../testdata/fixtures/public-small/mdraid/oracle.bin"),
-    )
-    .unwrap();
-    let mut expected = seed.repeat(5);
-    expected.truncate(CONTENT_CHUNK_BYTES + 257);
-    File::create(&path).unwrap().write_all(&expected).unwrap();
-    let original_time = path.metadata().unwrap().modified().unwrap();
-    let content = capture(&path, &DataSourceKind::Raw, &AtomicBool::new(false)).unwrap();
-    assert_eq!(content.chunk_sha256.len(), 2);
-    assert_eq!(content.logical_size, expected.len() as u64);
-    assert_eq!(
-        content.logical_sha256,
-        crate::hash_service::HashService::sha256_file(&path).unwrap()
-    );
-    let source = datasource_service::open_evidence_reader(&path, &DataSourceKind::Raw).unwrap();
-    let mut verified =
-        reader::ContentVerifiedReader::new(source, Arc::new(content.clone())).unwrap();
-    verified
-        .seek(SeekFrom::Start(CONTENT_CHUNK_BYTES as u64 - 7))
-        .unwrap();
-    let mut bytes = [0u8; 264];
-    verified.read_exact(&mut bytes).unwrap();
-    assert_eq!(bytes, expected[CONTENT_CHUNK_BYTES - 7..]);
-    assert_eq!(verified.read(&mut bytes).unwrap(), 0);
-    assert!(verified.seek(SeekFrom::Current(-i64::MAX)).is_err());
-    let mut changed = OpenOptions::new().write(true).open(&path).unwrap();
-    changed
-        .seek(SeekFrom::Start(CONTENT_CHUNK_BYTES as u64 + 3))
-        .unwrap();
-    changed
-        .write_all(&[expected[CONTENT_CHUNK_BYTES + 3] ^ 0x80])
-        .unwrap();
-    changed.sync_all().unwrap();
-    changed
-        .set_times(FileTimes::new().set_modified(original_time))
-        .unwrap();
-    drop(changed);
-    verified.seek(SeekFrom::End(-257)).unwrap();
-    let mut cached = [0; 257];
-    verified.read_exact(&mut cached).unwrap();
-    assert_eq!(cached, expected[CONTENT_CHUNK_BYTES..]);
-    let source = datasource_service::open_evidence_reader(&path, &DataSourceKind::Raw).unwrap();
-    let mut changed = reader::ContentVerifiedReader::new(source, Arc::new(content)).unwrap();
-    changed.seek(SeekFrom::End(-1)).unwrap();
-    let mut untouched = [0x5a];
-    assert_eq!(
-        changed.read(&mut untouched).unwrap_err().kind(),
-        std::io::ErrorKind::InvalidData
-    );
-    assert_eq!(untouched, [0]);
+struct ObservedFactory {
+    inner: SharedReaderFactory,
+    opened: Arc<AtomicU64>,
+}
+
+impl EvidenceReaderFactory for ObservedFactory {
+    fn open_reader(&self) -> std::io::Result<Box<dyn EvidenceReader>> {
+        self.opened.fetch_add(1, Ordering::Relaxed);
+        self.inner.open_reader()
+    }
+    fn logical_size(&self) -> u64 {
+        self.inner.logical_size()
+    }
+    fn preferred_read_granularity(&self) -> usize {
+        self.inner.preferred_read_granularity()
+    }
+    fn capabilities(&self) -> evidence_core::ReaderCapabilities {
+        self.inner.capabilities()
+    }
+    fn validate_snapshot(&self) -> std::io::Result<()> {
+        self.inner.validate_snapshot()
+    }
+}
+
+struct ObservedReader {
+    inner: Box<dyn EvidenceReader>,
+    bytes: Arc<AtomicU64>,
+}
+impl Read for ObservedReader {
+    fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.inner.read(output)?;
+        self.bytes.fetch_add(count as u64, Ordering::Relaxed);
+        Ok(count)
+    }
+}
+impl Seek for ObservedReader {
+    fn seek(&mut self, target: SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(target)
+    }
+}
+impl EvidenceReader for ObservedReader {
+    fn info(&self) -> &ReaderInfo {
+        self.inner.info()
+    }
+    fn validate_read_scope(&self) -> std::io::Result<()> {
+        self.inner.validate_read_scope()
+    }
 }
 
 #[test]
-fn source_content_hashing_rejects_cancellation_and_accepts_empty_raw_images() {
+fn preparation_captures_large_image_metadata_without_opening_a_content_reader() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().join("large.raw");
+    File::create(&path)
+        .unwrap()
+        .set_len(16 * 1024 * 1024 * 1024)
+        .unwrap();
+    let opened = Arc::new(AtomicU64::new(0));
+    let factory: SharedReaderFactory = Arc::new(ObservedFactory {
+        inner: super::super::open_factory(&path, &DataSourceKind::Raw).unwrap(),
+        opened: opened.clone(),
+    });
+    let started = std::time::Instant::now();
+    let content = capture_factory(
+        &path,
+        &DataSourceKind::Raw,
+        &factory,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(content.logical_size, 16 * 1024 * 1024 * 1024);
+    assert_eq!(opened.load(Ordering::Relaxed), 0);
+    let json = serde_json::to_value(&content).unwrap();
+    assert!(json.get("logicalSha256").is_none());
+    assert!(json.get("chunkSha256").is_none());
+    content.validate_snapshot(&AtomicBool::new(false)).unwrap();
+    eprintln!(
+        "metadata preparation: logical_bytes={} opened_content_readers=0 elapsed_ms={}",
+        content.logical_size,
+        started.elapsed().as_millis()
+    );
+}
+
+#[test]
+fn preparation_rejects_cancellation_and_accepts_empty_raw_images() {
     let workspace = tempfile::tempdir().unwrap();
     let path = workspace.path().join("empty.raw");
     File::create(&path).unwrap();
     assert!(matches!(
         capture(&path, &DataSourceKind::Raw, &AtomicBool::new(true)),
-        Err(ContentError::Cancelled),
+        Err(ContentError::Cancelled)
     ));
     let content = capture(&path, &DataSourceKind::Raw, &AtomicBool::new(false)).unwrap();
     assert_eq!(content.logical_size, 0);
-    assert_eq!(content.chunk_sha256, Vec::<String>::new());
-    assert_eq!(
-        content.logical_sha256,
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    );
+    assert!(!content.snapshot.is_empty());
 }
 
 #[test]
-fn e01_content_identity_and_verified_reads_use_decompressed_logical_bytes() {
+fn snapshot_reads_only_requested_bytes_and_rejects_changed_source_metadata() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().join("metadata.raw");
+    let seed = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/fixtures/public-small/mdraid/oracle.bin"),
+    )
+    .unwrap();
+    let expected = seed.repeat((2 * 1024 * 1024_usize).div_ceil(seed.len()));
+    File::create(&path).unwrap().write_all(&expected).unwrap();
+    let content = capture(&path, &DataSourceKind::Raw, &AtomicBool::new(false)).unwrap();
+    let bytes = Arc::new(AtomicU64::new(0));
+    let reader = ObservedReader {
+        inner: super::super::open_factory(&path, &DataSourceKind::Raw)
+            .unwrap()
+            .open_reader()
+            .unwrap(),
+        bytes: bytes.clone(),
+    };
+    let mut reader = SnapshotReader::new(Box::new(reader), Arc::new(content)).unwrap();
+    for offset in [0, 1024 * 1024, 0] {
+        reader.seek(SeekFrom::Start(offset as u64)).unwrap();
+        let mut actual = [0; 4096];
+        reader.read_exact(&mut actual).unwrap();
+        assert_eq!(actual, expected[offset..offset + actual.len()]);
+    }
+    assert_eq!(bytes.load(Ordering::Relaxed), 3 * 4096);
+    let changed = OpenOptions::new().write(true).open(&path).unwrap();
+    changed
+        .set_times(FileTimes::new().set_modified(
+            path.metadata().unwrap().modified().unwrap() + std::time::Duration::from_secs(2),
+        ))
+        .unwrap();
+    let mut output = [0x5a; 32];
+    assert!(reader.read_exact(&mut output).is_err());
+    assert_eq!(output, [0; 32]);
+    eprintln!("metadata read audit: requested_bytes=12288 source_bytes=12288");
+}
+
+#[test]
+fn e01_preparation_records_logical_length_and_segment_snapshot() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
     let content = capture(&path, &DataSourceKind::E01, &AtomicBool::new(false)).unwrap();
-    let mut independent = image_e01::E01Reader::open(&path).unwrap();
-    let expected = crate::hash_service::HashService::sha256_reader(&mut independent).unwrap();
-    assert_eq!(content.logical_sha256, expected);
-    assert_ne!(
-        content.logical_sha256,
-        crate::hash_service::HashService::sha256_file(&path).unwrap()
-    );
-    let source = datasource_service::open_evidence_reader(&path, &DataSourceKind::E01).unwrap();
-    let mut verified = reader::ContentVerifiedReader::new(source, Arc::new(content)).unwrap();
-    verified.seek(SeekFrom::End(-17)).unwrap();
-    independent.seek(SeekFrom::End(-17)).unwrap();
-    let mut actual = [0; 17];
-    let mut expected = [0; 17];
-    verified.read_exact(&mut actual).unwrap();
-    independent.read_exact(&mut expected).unwrap();
-    assert_eq!(actual, expected);
+    let reader = image_e01::E01Reader::open(&path).unwrap();
+    assert_eq!(content.logical_size, reader.info().size);
+    assert_eq!(content.snapshot.paths().count(), 1);
+    content.validate_snapshot(&AtomicBool::new(false)).unwrap();
 }

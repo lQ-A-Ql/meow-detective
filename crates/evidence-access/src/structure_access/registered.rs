@@ -292,7 +292,7 @@ fn open_content_reader(
         source_kind: kind,
         logical_size: content.logical_size,
         acquisition_id: revision.acquisition_id.0,
-        content_sha256: Some(content.logical_sha256.clone()),
+        content_sha256: revision.logical_sha256,
     };
     let manifest_sha256 = crate::source_runtime::content::physical_manifest_sha256(&content)?;
     let backing = super::source_binding::backing_version(&binding, &manifest_sha256)

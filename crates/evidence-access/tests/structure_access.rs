@@ -212,7 +212,7 @@ fn collection_ranges_reject_unknown_members_bounds_cancellation_and_content_chan
     #[derive(Serialize)]
     struct CollectionSourceIdentity<'a> {
         collection_fingerprint: &'a str,
-        logical_sha256: &'a str,
+        metadata_identity: &'a str,
         source_path: &'a str,
     }
     let workspace = workspace();
@@ -282,11 +282,12 @@ fn collection_ranges_reject_unknown_members_bounds_cancellation_and_content_chan
     .unwrap();
     let content = collection.source_content(&paths[0], &kind).unwrap();
     let collection_fingerprint = collection.content_fingerprint();
+    let metadata_identity = content.metadata_identity();
     let expected_fingerprint = canonical_identity(
         "collection-source-v3",
         &CollectionSourceIdentity {
             collection_fingerprint: &collection_fingerprint,
-            logical_sha256: &content.logical_sha256,
+            metadata_identity: &metadata_identity,
             source_path: &content.source_path,
         },
     )
@@ -322,6 +323,11 @@ fn collection_ranges_reject_unknown_members_bounds_cancellation_and_content_chan
     changed.seek(SeekFrom::Start(range.start())).unwrap();
     changed.write_all(&[expected_bytes[0] ^ 0xff]).unwrap();
     changed.flush().unwrap();
+    changed
+        .set_times(std::fs::FileTimes::new().set_modified(
+            paths[0].metadata().unwrap().modified().unwrap() + std::time::Duration::from_secs(2),
+        ))
+        .unwrap();
     assert!(view.read(&mut [0; 1]).is_err());
     drop(changed);
     drop(view);
@@ -386,7 +392,7 @@ fn md_full_view_empty_eof_and_read_cancellation_preserve_boundaries() {
 }
 
 #[test]
-fn collection_truncation_keeps_unexpected_eof_error() {
+fn collection_truncation_rejects_changed_metadata_before_reading() {
     let workspace = workspace();
     let paths = native_members(workspace.path());
     let sources = paths
@@ -415,8 +421,10 @@ fn collection_truncation_keeps_unexpected_eof_error() {
         .open(&paths[0])
         .unwrap();
     changed.set_len(0).unwrap();
-    let error = view.read(&mut [0; 1]).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+    let mut output = [0x5a; 16];
+    let error = view.read(&mut output).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(output, [0x5a; 16]);
     drop(changed);
     drop(view);
     drop(collection);

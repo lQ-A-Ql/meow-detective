@@ -181,9 +181,8 @@ impl Projection<'_> {
         let manifest_sha256 = crate::source_runtime::content::physical_manifest_sha256(&content)
             .map_err(|_| RegisteredMappingError::Changed)?;
         if binding.logical_size != source.logical_size
-            || source.content_sha256.as_deref() != Some(binding.logical_sha256.as_str())
             || content.logical_size != binding.logical_size
-            || content.logical_sha256 != binding.logical_sha256
+            || binding.metadata_identity != content.metadata_identity()
             || content.source_kind != source.source_kind
             || binding.manifest_sha256 != manifest_sha256
         {

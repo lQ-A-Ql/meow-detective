@@ -34,7 +34,7 @@ impl Default for CowDiskConfig {
     }
 }
 
-pub struct CowDisk {
+pub(crate) struct OverlayDisk {
     parent: Arc<dyn BlockProvider>,
     identity: ParentIdentity,
     config: CowDiskConfig,
@@ -46,7 +46,7 @@ struct DiskState {
     cache: ClusterLru,
 }
 
-impl CowDisk {
+impl OverlayDisk {
     pub fn source_volume_mapping(&self) -> Option<crate::SourceVolumeMapping> {
         self.config.source_volume
     }
@@ -76,10 +76,6 @@ impl CowDisk {
 
     pub fn len(&self) -> u64 {
         self.identity.logical_length()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        false
     }
 
     pub fn read_exact_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), EmulationError> {

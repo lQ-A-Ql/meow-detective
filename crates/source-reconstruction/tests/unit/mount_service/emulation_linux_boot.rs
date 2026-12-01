@@ -197,8 +197,8 @@ fn gpt_disk_image(esp: Option<&[u8]>, bios_boot: bool) -> Vec<u8> {
     if bios_boot {
         let entry = 2 * SECTOR + slot * 128;
         disk[entry..entry + 16].copy_from_slice(b"Hah!IdontNeedEFI");
-        disk[entry + 32..entry + 40].copy_from_slice(&4096u64.to_le_bytes());
-        disk[entry + 40..entry + 48].copy_from_slice(&8191u64.to_le_bytes());
+        disk[entry + 32..entry + 40].copy_from_slice(&34u64.to_le_bytes());
+        disk[entry + 40..entry + 48].copy_from_slice(&2047u64.to_le_bytes());
     }
     disk
 }

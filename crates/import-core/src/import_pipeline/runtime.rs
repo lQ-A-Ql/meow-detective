@@ -183,7 +183,7 @@ pub(super) fn prepare_runtime(
                 )
                 .map(|factory| std::sync::Arc::new(factory) as evidence_core::SharedReaderFactory)
             } else if let Some(plan) = &ctx.import_config.collection_plan {
-                plan.verified_factory(
+                plan.source_factory(
                     &ctx.import_config.source_path,
                     &ctx.import_config.kind,
                     ctx.options.cancel_token,

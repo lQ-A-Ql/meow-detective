@@ -107,12 +107,13 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
 
     let profile = active
         .with_conn(|case_conn| {
-            app_services::mount_service::linux_guest_profile(
+            app_services::mount_service::prepare_emulation_preflight(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
                 &data_source_id,
             )
+            .map(|facts| facts.guest.expect("Linux guest profile"))
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
         .expect("derive the guest profile");

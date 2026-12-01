@@ -45,6 +45,9 @@ impl transport::ServiceErrorCategory for MountServiceError {
             Self::DerivedVolume(evidence_emulation::EmulationError::InvalidDerivedVolume(_)) => {
                 transport::ErrorCategory::Unsupported
             }
+            Self::DerivedVolume(evidence_emulation::EmulationError::InvalidMediaMapping(_)) => {
+                transport::ErrorCategory::Unsupported
+            }
             Self::DerivedVolume(_) | Self::Block(_) => transport::ErrorCategory::Io,
             Self::Database(_) | Self::SourceMetadata(_) | Self::Reader(_) | Self::Catalog(_) => {
                 transport::ErrorCategory::Io

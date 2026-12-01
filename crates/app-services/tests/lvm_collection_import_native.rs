@@ -144,6 +144,84 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     assert_eq!(lv_sources.len(), 1);
     let logical = &lv_sources[0];
     assert_eq!(logical.kind, domain::DataSourceKind::LvmLogicalVolume);
+    let media =
+        app_services::mount_service::plan_emulation_media(&connection, &case.meta.id, &logical.id)
+            .unwrap();
+    assert_eq!(media.media.len(), 2);
+    assert_eq!(media.dependencies.len(), 3);
+    let preflight = app_services::mount_service::emulation_preflight(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+        &logical.id,
+    )
+    .unwrap();
+    let boot = preflight.media_plan.unwrap();
+    assert_eq!(boot.media.len(), 2);
+    assert!(boot
+        .blockers
+        .iter()
+        .any(|blocker| blocker == "no-linux-install"));
+    assert!(boot
+        .blockers
+        .iter()
+        .any(|blocker| blocker == "no-boot-media"));
+    let summary = cluster_service::get_linux_evidence_set_summary(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+        &plan.import_set_id,
+    )
+    .unwrap();
+    assert!(summary
+        .derived_sources
+        .iter()
+        .any(|source| source.data_source_id == logical.id.0));
+    let graph = app_services::infrastructure_graph_service::get_infrastructure_graph(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+    )
+    .unwrap();
+    assert!(graph
+        .nodes
+        .iter()
+        .any(|node| node.id == format!("data-source:{}", logical.id.0)));
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .filter(|node| node.kind == "lvm_physical_volume")
+            .count(),
+        2
+    );
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .filter(|node| node.kind == "volume_group")
+            .count(),
+        1
+    );
+    let volume = graph
+        .nodes
+        .iter()
+        .filter(|node| node.kind == "logical_volume")
+        .collect::<Vec<_>>();
+    assert_eq!(volume.len(), 1);
+    assert!(graph.edges.iter().any(|edge| {
+        edge.source_id == volume[0].id
+            && edge.target_id == format!("data-source:{}", logical.id.0)
+            && edge.relation_kind == "materializes_as"
+    }));
+    assert!(graph
+        .nodes
+        .iter()
+        .filter(|node| node.kind == "filesystem")
+        .all(|node| !matches!(node.name.as_str(), "LVM" | "BitLocker")));
+    if let Some(path) = std::env::var_os("FORENSICS_CLUSTER_GRAPH_OUTPUT") {
+        std::fs::write(path, serde_json::to_vec_pretty(&graph).unwrap()).unwrap();
+    }
     {
         let prepared = Arc::new(
             evidence_access::lvm::PreparedLvmFilesystem::open(&logical.source_path, &cancel)
@@ -519,7 +597,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .current(&case.meta.id.0, &input.source_id)
             .unwrap();
         revision_content.logical_size = content.logical_size;
-        revision_content.logical_sha256 = Some(content.logical_sha256.clone());
+        revision_content.metadata_identity = Some(content.metadata_identity());
         let replacement_reference = revisions
             .bind(&case.meta.id.0, &input.source_id, &revision_content, true)
             .unwrap();

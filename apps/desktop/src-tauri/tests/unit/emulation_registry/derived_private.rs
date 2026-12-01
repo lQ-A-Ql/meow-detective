@@ -61,7 +61,7 @@ fn direct_volume_disk_and_winpe_session() {
         let entries = registry.entries.lock().unwrap();
         let entry = entries.get(&status.session_id).unwrap();
         (
-            Arc::clone(&entry.disk),
+            Arc::clone(entry.disk.as_ref().expect("active session disk")),
             entry.workspace.vmx_path().to_path_buf(),
             entry.workspace.root().to_path_buf(),
         )

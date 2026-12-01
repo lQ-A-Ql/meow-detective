@@ -41,7 +41,7 @@ fn native_shared_collection_plan_releases_after_reader_and_source_retirement() {
         .member_probe(0, &sources[0].source_path, &DataSourceKind::Raw)
         .unwrap();
     let factory = borrowed
-        .verified_factory(
+        .source_factory(
             &sources[0].source_path,
             &DataSourceKind::Raw,
             &AtomicBool::new(false),

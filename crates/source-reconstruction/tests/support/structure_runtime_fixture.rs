@@ -89,11 +89,10 @@ impl Fixture {
             .bind(
                 &self.case_id.0,
                 id,
-                &SourceRevisionContent::captured(
+                &SourceRevisionContent::observed(
                     acquisition.clone(),
                     bytes.len() as u64,
-                    None,
-                    content.logical_sha256.clone(),
+                    Some(content.metadata_identity()),
                 ),
                 true,
             )
@@ -109,7 +108,8 @@ impl Fixture {
             &store,
             id,
             "import",
-            &content.logical_sha256,
+            &domain::structure::canonical_identity_digest("fixture-source-metadata-v1", &content)
+                .unwrap(),
         )
         .unwrap();
         let key = persistence_source::fjall::encode_key(

@@ -74,7 +74,7 @@ pub(super) fn fixture() -> Fixture {
         .insert(&case_id, &source)
         .unwrap();
     let factory = collection
-        .verified_factory(&paths[1], &DataSourceKind::Raw, &AtomicBool::new(false))
+        .source_factory(&paths[1], &DataSourceKind::Raw, &AtomicBool::new(false))
         .unwrap();
     let content = collection
         .source_content(&paths[1], &DataSourceKind::Raw)
@@ -83,11 +83,10 @@ pub(super) fn fixture() -> Fixture {
         .bind(
             &case_id.0,
             &source_id.0,
-            &SourceRevisionContent::captured(
+            &SourceRevisionContent::observed(
                 AcquisitionId("native-fixture".into()),
                 factory.logical_size(),
-                None,
-                content.logical_sha256.clone(),
+                Some(content.metadata_identity()),
             ),
             true,
         )

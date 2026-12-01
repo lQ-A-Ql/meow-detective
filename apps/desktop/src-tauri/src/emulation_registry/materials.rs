@@ -183,63 +183,21 @@ pub(super) fn prepare_machine_materials(
         .map_err(|error| EmulationRegistryError::Workspace(error.to_string()))
 }
 
-pub(super) fn detect_firmware(disk: &CowDisk) -> Result<VmwareFirmware, EmulationError> {
-    if disk.len() < 1024 {
-        return Ok(VmwareFirmware::Bios);
-    }
-    let mut gpt_header = [0u8; 512];
-    disk.read_exact_at(512, &mut gpt_header)?;
-    if &gpt_header[..8] != b"EFI PART" {
-        return Ok(VmwareFirmware::Bios);
-    }
-    // A GPT disk carrying GRUB's BIOS boot partition boots legacy: the core
-    // image embedded there does not depend on an ESP fallback loader, which
-    // a fresh VM (empty NVRAM) cannot substitute when it is missing. A
-    // header that fails to parse keeps the EFI verdict of the magic check.
-    let Some(header) = evidence_core::volume::gpt::parse_gpt_header(&gpt_header) else {
-        return Ok(VmwareFirmware::Efi);
-    };
-    Ok(if gpt_has_bios_boot_partition(disk, &header)? {
-        VmwareFirmware::Bios
-    } else {
-        VmwareFirmware::Efi
+pub(super) fn detect_firmware(
+    disk: &std::sync::Arc<CowDisk>,
+) -> Result<VmwareFirmware, EmulationError> {
+    let mut reader = app_services::emulation_cow_reader::CowDiskReader::new(disk.clone());
+    let partitions = evidence_core::volume::gpt::read_gpt_partitions(&mut reader, disk.len())?;
+    Ok(match partitions {
+        Some(partitions)
+            if !partitions.iter().any(|partition| {
+                partition.type_guid == evidence_core::volume::gpt::BIOS_BOOT_PARTITION_GUID
+            }) =>
+        {
+            VmwareFirmware::Efi
+        }
+        _ => VmwareFirmware::Bios,
     })
-}
-
-/// GRUB's BIOS boot partition type GUID — the on-disk bytes literally spell
-/// "Hah!IdontNeedEFI".
-const GPT_BIOS_BOOT_PARTITION: [u8; 16] = *b"Hah!IdontNeedEFI";
-
-/// Sanity bounds for the GPT entry array read: real tables hold a handful of
-/// 128-byte entries; anything larger indicates a malformed header, not a
-/// legitimate layout.
-const MAX_GPT_ENTRY_COUNT: u32 = 4096;
-const MAX_GPT_ENTRY_SIZE: u32 = 4096;
-
-fn gpt_has_bios_boot_partition(
-    disk: &CowDisk,
-    header: &evidence_core::volume::gpt::GptHeader,
-) -> Result<bool, EmulationError> {
-    let count = header.partition_count.min(MAX_GPT_ENTRY_COUNT);
-    let entry_size = header.entry_size.clamp(128, MAX_GPT_ENTRY_SIZE);
-    let byte_len = count as usize * entry_size as usize;
-    let Some(offset) = header.partition_entry_lba.checked_mul(512) else {
-        return Ok(false);
-    };
-    if byte_len == 0
-        || offset
-            .checked_add(byte_len as u64)
-            .is_none_or(|end| end > disk.len())
-    {
-        return Ok(false);
-    }
-    let mut entries = vec![0u8; byte_len];
-    disk.read_exact_at(offset, &mut entries)?;
-    Ok(
-        evidence_core::volume::gpt::parse_gpt_entries(&entries, entry_size, count)
-            .iter()
-            .any(|partition| partition.type_guid == GPT_BIOS_BOOT_PARTITION),
-    )
 }
 
 fn write_guest_maintenance(

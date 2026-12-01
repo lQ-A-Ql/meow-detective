@@ -28,7 +28,11 @@ pub(super) fn refresh_network_facts(
 ) -> DbResult<Vec<String>> {
     let (facts, diagnostics) = collect_network_facts(case_conn, case_root, case_id)?;
     let repo = InfrastructureNetworkFactRepo::new(case_conn);
-    let mut by_source = std::collections::BTreeMap::<String, Vec<Fact>>::new();
+    let mut by_source = repo
+        .list_host_sources(&case_id.0)?
+        .into_iter()
+        .map(|(_, source)| (source, Vec::new()))
+        .collect::<std::collections::BTreeMap<String, Vec<Fact>>>();
     for fact in facts {
         by_source
             .entry(fact.data_source_id.clone())

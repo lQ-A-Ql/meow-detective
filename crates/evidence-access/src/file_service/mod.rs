@@ -24,6 +24,7 @@ mod filesystem_range;
 mod fjall_read;
 pub use fjall_read::record_to_domain;
 mod linux_root_mounts;
+pub use linux_root_mounts::{matches_linux_root_spec, root_entries as linux_root_mount_entries};
 mod metadata;
 mod parallel_enumeration;
 mod partition_identity;

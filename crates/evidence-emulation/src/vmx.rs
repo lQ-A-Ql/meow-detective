@@ -27,6 +27,7 @@ impl VmwareFirmware {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VmxConfig {
     disk_path: String,
+    additional_disks: Vec<String>,
     disk_adapter: VmdkAdapter,
     recovery_iso_path: Option<String>,
     maintenance_iso_path: Option<String>,
@@ -42,6 +43,7 @@ impl VmxConfig {
         validate_relative_path(disk_path)?;
         Ok(Self {
             disk_path: disk_path.replace('/', "\\"),
+            additional_disks: Vec::new(),
             // IDE is present in legacy and modern Windows/PE images without
             // requiring an image-specific VMware SCSI driver.
             disk_adapter: VmdkAdapter::Ide,
@@ -76,6 +78,24 @@ impl VmxConfig {
     pub fn with_disk_adapter(mut self, adapter: VmdkAdapter) -> Self {
         self.disk_adapter = adapter;
         self
+    }
+
+    pub fn with_additional_disks(mut self, paths: &[String]) -> Result<Self, EmulationError> {
+        if paths.len() + 1 > crate::vmx_disks::slots(self.disk_adapter).len() {
+            return Err(invalid_vmx(
+                "media count exceeds selected controller capacity",
+            ));
+        }
+        let mut seen = std::collections::BTreeSet::from([self.disk_path.to_ascii_lowercase()]);
+        for path in paths {
+            validate_relative_path(path)?;
+            let path = path.replace('/', "\\");
+            if !seen.insert(path.to_ascii_lowercase()) {
+                return Err(invalid_vmx("duplicate evidence media"));
+            }
+            self.additional_disks.push(path);
+        }
+        Ok(self)
     }
 
     pub fn with_options(mut self, options: VmOptions) -> Result<Self, EmulationError> {
@@ -125,7 +145,7 @@ impl VmxConfig {
             }
         }
         validate_isolation_exceptions(&settings, options)?;
-        validate_disk_settings(&settings)?;
+        crate::vmx_disks::validate(&settings)?;
         let guest_os = match settings.get("guestOS").map(String::as_str) {
             Some(id) if GUEST_OS_WHITELIST.contains(&id) => id,
             _ => return Err(invalid_vmx("guestOS is not in the supported whitelist")),
@@ -198,6 +218,17 @@ impl VmxConfig {
                 ("scsi0:0.fileName", self.disk_path.clone()),
                 ("scsi0:0.present", "TRUE".to_string()),
             ]),
+        }
+        for (path, (file, device, present)) in self
+            .additional_disks
+            .iter()
+            .zip(crate::vmx_disks::slots(self.disk_adapter).iter().skip(1))
+        {
+            values.extend([
+                (*file, path.clone()),
+                (*device, "disk".into()),
+                (*present, "TRUE".into()),
+            ]);
         }
         if let Some(iso_path) = &self.recovery_iso_path {
             values.extend([
@@ -332,46 +363,6 @@ fn base_security_settings() -> [(&'static str, &'static str); 17] {
     ]
 }
 
-fn validate_disk_settings(settings: &BTreeMap<String, String>) -> Result<(), EmulationError> {
-    let scsi_path = settings.get("scsi0:0.fileName");
-    let ide_path = settings.get("ide0:0.fileName");
-    match (scsi_path, ide_path) {
-        (Some(path), None) => {
-            for (key, expected) in [
-                ("scsi0.present", "TRUE"),
-                ("scsi0.virtualDev", "lsilogic"),
-                ("scsi0:0.deviceType", "disk"),
-                ("scsi0:0.present", "TRUE"),
-            ] {
-                if settings.get(key).map(String::as_str) != Some(expected) {
-                    return Err(invalid_vmx("SCSI evidence disk settings are incomplete"));
-                }
-            }
-            if settings.keys().any(|key| key.starts_with("ide0")) {
-                return Err(invalid_vmx(
-                    "SCSI evidence disk must not expose an IDE controller",
-                ));
-            }
-            validate_relative_path(path)
-        }
-        (None, Some(path)) => {
-            for (key, expected) in [("ide0:0.deviceType", "disk"), ("ide0:0.present", "TRUE")] {
-                if settings.get(key).map(String::as_str) != Some(expected) {
-                    return Err(invalid_vmx("IDE evidence disk settings are incomplete"));
-                }
-            }
-            if settings.keys().any(|key| key.starts_with("scsi0")) {
-                return Err(invalid_vmx(
-                    "IDE evidence disk must not expose an SCSI controller",
-                ));
-            }
-            validate_relative_path(path)
-        }
-        (None, None) => Err(invalid_vmx("evidence disk settings are missing")),
-        (Some(_), Some(_)) => Err(invalid_vmx("evidence disk must use exactly one controller")),
-    }
-}
-
 fn parse_settings(value: &str) -> Result<BTreeMap<String, String>, EmulationError> {
     let mut settings = BTreeMap::new();
     for line in value.lines().filter(|line| !line.trim().is_empty()) {
@@ -392,7 +383,7 @@ fn parse_settings(value: &str) -> Result<BTreeMap<String, String>, EmulationErro
     Ok(settings)
 }
 
-fn validate_relative_path(value: &str) -> Result<(), EmulationError> {
+pub(crate) fn validate_relative_path(value: &str) -> Result<(), EmulationError> {
     if value.is_empty()
         || value.contains(['\r', '\n', '"'])
         || value.starts_with(['\\', '/'])

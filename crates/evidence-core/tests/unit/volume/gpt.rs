@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn bounded_disk_table_reader_rejects_malformed_geometry_before_allocating_entries() {
+    let mut bytes = vec![0; 4096];
+    bytes[512..520].copy_from_slice(b"EFI PART");
+    bytes[524..528].copy_from_slice(&92u32.to_le_bytes());
+    bytes[584..592].copy_from_slice(&2u64.to_le_bytes());
+    bytes[592..596].copy_from_slice(&4u32.to_le_bytes());
+    bytes[596..600].copy_from_slice(&128u32.to_le_bytes());
+    let mut reader = std::io::Cursor::new(bytes.clone());
+    assert!(read_gpt_partitions(&mut reader, 4096)
+        .unwrap()
+        .unwrap()
+        .is_empty());
+    for (position, value) in [(592, u32::MAX), (596, 127), (596, 4104)] {
+        let mut invalid = bytes.clone();
+        invalid[position..position + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(read_gpt_partitions(&mut std::io::Cursor::new(invalid), 4096).is_err());
+    }
+    assert!(read_gpt_partitions(&mut std::io::Cursor::new(bytes), 1024).is_err());
+}
+#[test]
 fn corrupt_header_length_and_reversed_partition_range_are_rejected() {
     let mut header = [0u8; 512];
     header[..8].copy_from_slice(b"EFI PART");

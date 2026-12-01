@@ -16,7 +16,7 @@ pub(crate) mod persisted_inputs;
 mod prepared;
 
 use crate::source_runtime::content::SourceContent;
-pub use content::{mdraid_reader_content_bytes, verify_mdraid_source_content};
+pub use content::mdraid_reader_content_bytes;
 pub use discovery::discover_linux_evidence_set_mdraid_with_cancel;
 pub use discovery::discover_mdraid_from_collection;
 pub use discovery::{discover_linux_evidence_set_mdraid, MdRaidDiscoveryMember};
