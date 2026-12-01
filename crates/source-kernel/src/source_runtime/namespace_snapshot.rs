@@ -331,13 +331,14 @@ fn open_inputs(
     )?;
     let scope =
         SourceReadScope::acquire(case_root, source).map_err(NamespaceSnapshotError::Scope)?;
-    let control = crate::source_db::open_registered_source_db_read_only(
-        &case,
-        case_root,
-        &domain::DataSourceId(source.source_id.clone()),
-    )?;
-    let generation_name = persistence_source::detail::generation_name(&control)?;
-    let native = persistence_source::runtime::open_source_read_only(case_root, &source.source_id)?;
+    let native = persistence_source::runtime::open_source_read_only(case_root, &source.source_id)?
+        .catalog_handle(&source.source_id)?;
+    let generation_name = native
+        .source_root()
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(NamespaceSnapshotError::InvalidCatalog)?
+        .to_owned();
     let manifest = native.generation_manifest(&source.source_id)?;
     let snapshot = native.snapshot();
     native.require_projection_complete(&snapshot, &source.source_id)?;

@@ -3,6 +3,7 @@
 
 mod artifact_root;
 mod catalog_browse;
+mod catalog_identity;
 mod extensions;
 mod open;
 pub mod partition_marker;
