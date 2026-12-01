@@ -8,9 +8,7 @@ use domain::structure::{CapabilityIntegrity, StructureRequest, TargetCoverage, T
 use rusqlite::Connection;
 use source_kernel::source_runtime::verification::VerificationBatch;
 
-use super::{
-    frontier::CapabilityEntry, ActivityDefinition, ActivityProof, RuntimeError, StructureOperation,
-};
+use super::{frontier::CapabilityEntry, ActivityDefinition, ActivityProof, RuntimeError};
 
 pub struct ExecutionContext<'a> {
     pub connection: &'a Connection,
@@ -29,43 +27,6 @@ pub struct ActivityOutput {
     pub target_results: Vec<TargetResult>,
     pub analysis: Option<super::LayerAnalysisResult>,
     pub read_plan: Option<domain::structure::ReadOperationPlan>,
-}
-
-pub(super) fn execute_in_worker(
-    operation: &dyn StructureOperation,
-    activity: &ActivityDefinition,
-    context: &ExecutionContext<'_>,
-) -> Result<ActivityOutput, RuntimeError> {
-    let root = context.case_root;
-    let request = context.request;
-    let attempt_id = context.attempt_id;
-    let owner_id = context.owner_id;
-    let batch = context.batch;
-    let input_proofs = context.input_proofs;
-    let cancel = context.cancel;
-    std::thread::scope(|workers| {
-        let worker = workers.spawn(move || {
-            let connection =
-                persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
-            operation.execute(
-                activity,
-                &ExecutionContext {
-                    connection: &connection,
-                    case_root: root,
-                    request,
-                    attempt_id,
-                    owner_id,
-                    batch,
-                    input_proofs,
-                    cancel,
-                },
-            )
-        });
-        match worker.join() {
-            Ok(result) => result,
-            Err(reason) => std::panic::resume_unwind(reason),
-        }
-    })
 }
 
 impl ActivityOutput {

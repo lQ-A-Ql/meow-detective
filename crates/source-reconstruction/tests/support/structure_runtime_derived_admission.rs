@@ -12,7 +12,7 @@ use source_reconstruction::structure_runtime::{
     RuntimeError, RuntimeStart,
 };
 
-use super::{activity, fixture::Fixture, native::NativeDerived, request};
+use super::{activity, fixture::Fixture, native::NativeDerived, request, runs};
 
 pub fn assert_immutable_versions_and_owner_checks() {
     let native = NativeDerived::md();
@@ -193,15 +193,23 @@ pub fn assert_raw_source_execution() {
         assert!(output.read_plan.is_none());
     }
     drop(batch);
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "raw-run",
+        "raw-attempt",
+        "raw-owner",
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: "raw-run",
-            attempt_id: "raw-attempt",
-            owner_id: "raw-owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         vec![seed],

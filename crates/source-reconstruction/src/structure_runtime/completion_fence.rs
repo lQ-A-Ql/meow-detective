@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use domain::structure::{ActivityState, ResourceKind, TargetFailure, TargetStatus};
 use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo, structure_activity_repo::StructureActivityRepo,
+    source_revision_repo::SourceRevisionRepo,
+    structure_run_repo::{RunActivityUpdate, StructureRunRepo},
 };
 use rusqlite::{Transaction, TransactionBehavior};
 
@@ -126,19 +127,18 @@ fn commit_success(
     require_owner(start, output)?;
     output.proof.validate().map_err(proof_state::classify)?;
     SourceRevisionRepo::new(&transaction).require_current(output.proof.source_revision())?;
-    if !StructureActivityRepo::new(&transaction).transition(
-        &start.request.case_id,
-        start.run_id,
-        key,
-        start.attempt_id,
-        start.owner_id,
-        expected,
-        ActivityState::Succeeded,
-        Some(output.proof.id()),
-        None,
-    )? {
-        return Err(RuntimeError::LostOwner);
-    }
+    let owner = super::persistence::owner(start)?;
+    super::receipt_storage::persist(&transaction, &owner, &output.proof)?;
+    StructureRunRepo::new(&transaction).transition_activity_in_transaction(
+        &owner,
+        RunActivityUpdate {
+            work_key: key,
+            expected,
+            next: ActivityState::Succeeded,
+            receipt: Some(output.proof.id()),
+            failure: None,
+        },
+    )?;
     require_owner(start, output)?;
     output.proof.validate().map_err(proof_state::classify)?;
     if let Err(error) = transaction.commit() {

@@ -6822,6 +6822,7 @@ dependencies = [
  "ceph-reconstruction",
  "ceph-wire",
  "chrono",
+ "crossbeam-channel",
  "domain",
  "evidence-access",
  "evidence-block",

@@ -44,10 +44,18 @@ pub(super) fn definition(
 pub(super) fn requested_coverage(target_size: u64, range: ByteRange) -> TargetCoverage {
     TargetCoverage::Bytes(ByteCoverage {
         target_size,
-        requested: vec![range],
+        requested: if target_size == 0 {
+            vec![]
+        } else {
+            vec![range]
+        },
         verified: vec![],
         native_holes: vec![],
-        unknown: vec![range],
+        unknown: if target_size == 0 {
+            vec![]
+        } else {
+            vec![range]
+        },
         unreadable: vec![],
     })
 }

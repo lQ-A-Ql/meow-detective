@@ -11,6 +11,7 @@ use persistence_sqlite::repositories::{
 use super::super::{frontier::CapabilityEntry, RuntimeError};
 use super::definition::requested_coverage;
 
+/// Describes an authorized capture. Its scheduled operation verifies current availability.
 pub fn registered_source_seed(
     conn: &rusqlite::Connection,
     capture: &SourceCaptureRef,
@@ -20,10 +21,9 @@ pub fn registered_source_seed(
         .validate()
         .map_err(|_| RuntimeError::InvalidDefinition)?;
     let repository = SourceRevisionRepo::new(conn);
-    let (_, content) = repository.current(&capture.source.case_id, &capture.source.source_id)?;
-    if content.logical_size == 0 {
-        return Err(RuntimeError::InvalidDefinition);
-    }
+    let content = repository
+        .find_revision(&capture.source)?
+        .ok_or(RuntimeError::InvalidDefinition)?;
     let kind = DataSourceRepo::new(conn)
         .source_kind(&domain::DataSourceId(capture.source.source_id.clone()))?;
     if !matches!(
@@ -32,7 +32,6 @@ pub fn registered_source_seed(
     ) {
         return super::derived::seed(conn, capture, scope_id, content.logical_size);
     }
-    repository.require_current(&capture.source)?;
     if content.acquisition_id != capture.acquisition_id {
         return Err(RuntimeError::InvalidDefinition);
     }

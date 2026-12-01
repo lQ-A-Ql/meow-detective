@@ -2,11 +2,21 @@ use std::io;
 
 use domain::structure::{CancellationScope, ConflictReason, MetadataFailure, TargetFailure};
 
-pub(super) fn proof_failure(error: &io::Error) -> Option<TargetFailure> {
+pub fn proof_failure(error: &io::Error) -> Option<TargetFailure> {
     use evidence_access::{
         source_runtime::content::ContentError, structure_access::TargetAccessError,
     };
     use source_kernel::source_runtime::{lease::SourceInvalidated, range_view::RangeReadError};
+    if error.get_ref().is_some_and(|cause| {
+        matches!(
+            cause.downcast_ref::<persistence_sqlite::DbError>(),
+            Some(persistence_sqlite::DbError::SourceRevisionChanged)
+        )
+    }) {
+        return Some(TargetFailure::Conflicted {
+            reason: ConflictReason::InputChanged,
+        });
+    }
     if let Some(TargetAccessError::Io(inner)) = error
         .get_ref()
         .and_then(|cause| cause.downcast_ref::<TargetAccessError>())

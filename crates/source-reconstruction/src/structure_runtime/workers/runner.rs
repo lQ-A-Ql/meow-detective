@@ -1,0 +1,123 @@
+use std::sync::{atomic::Ordering, Arc};
+
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+use domain::structure::{CancellationScope, TargetFailure};
+use rusqlite::Connection;
+
+use super::super::{ActivityOutput, ExecutionContext, RuntimeError};
+use super::{
+    ActivityCompletion, ActivityWorkItem, SharedState, WorkerContext, MAX_COMPLETION_WAIT,
+};
+
+pub(super) fn run<P: Send>(
+    context: WorkerContext<'_>,
+    work: Receiver<ActivityWorkItem<P>>,
+    completed: Sender<ActivityCompletion<P>>,
+    shared: Arc<SharedState>,
+) {
+    let _exit = WorkerExit {
+        context,
+        shared: &shared,
+    };
+    let mut connection = None;
+    loop {
+        let item = match work.recv_timeout(MAX_COMPLETION_WAIT) {
+            Ok(item) => item,
+            Err(RecvTimeoutError::Timeout) => {
+                if shared.stopped.load(Ordering::Acquire) || context.cancel.load(Ordering::Acquire)
+                {
+                    drop(connection.take());
+                }
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
+        let result =
+            if shared.stopped.load(Ordering::Acquire) || context.cancel.load(Ordering::Acquire) {
+                Err(RuntimeError::Target(TargetFailure::Cancelled {
+                    scope: CancellationScope::Run,
+                }))
+            } else {
+                execute(&context, &shared, &mut connection, &item)
+            };
+        if matches!(&result, Err(error) if !matches!(error, RuntimeError::Target(_))) {
+            shared.stopped.store(true, Ordering::Release);
+            context.cancel.store(true, Ordering::Release);
+        }
+        if context.cancel.load(Ordering::Acquire) {
+            drop(connection.take());
+        }
+        let completion = ActivityCompletion {
+            key: item.key,
+            result,
+            permit: item.permit,
+        };
+        if completed.send(completion).is_err() {
+            break;
+        }
+    }
+}
+
+fn execute<P>(
+    context: &WorkerContext<'_>,
+    shared: &SharedState,
+    connection: &mut Option<Connection>,
+    item: &ActivityWorkItem<P>,
+) -> Result<ActivityOutput, RuntimeError> {
+    let _running = Running::enter(shared);
+    if connection.is_none() {
+        *connection = Some(persistence_sqlite::open_existing_case_read_only(
+            &context.case_root.join("app.db"),
+        )?);
+    }
+    let operation = context
+        .registry
+        .get(
+            &item.definition.work.adapter_id,
+            &item.definition.work.operation_id,
+        )
+        .expect("validated worker operation was removed");
+    operation.execute(
+        &item.definition,
+        &ExecutionContext {
+            connection: connection.as_ref().expect("worker connection was opened"),
+            case_root: context.case_root,
+            request: context.request,
+            attempt_id: context.attempt_id,
+            owner_id: context.owner_id,
+            batch: context.batch,
+            input_proofs: &item.input_proofs,
+            cancel: context.cancel,
+        },
+    )
+}
+
+struct Running<'a>(&'a SharedState);
+
+impl<'a> Running<'a> {
+    fn enter(shared: &'a SharedState) -> Self {
+        let active = shared.running.fetch_add(1, Ordering::AcqRel) + 1;
+        shared.peak_running.fetch_max(active, Ordering::AcqRel);
+        Self(shared)
+    }
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.running.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+struct WorkerExit<'a> {
+    context: WorkerContext<'a>,
+    shared: &'a SharedState,
+}
+
+impl Drop for WorkerExit<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.shared.stopped.store(true, Ordering::Release);
+            self.context.cancel.store(true, Ordering::Release);
+        }
+    }
+}

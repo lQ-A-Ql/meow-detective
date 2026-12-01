@@ -8,11 +8,9 @@ use std::{
 };
 
 use domain::structure::{
-    canonical_identity_digest, ByteRangeSet, ReadDemand, ReadVerification, StructureAttemptRef,
-    VerificationReceipt,
+    ReadDemand, StructureAttemptRef, VerificationReceipt, VerificationReceiptIdentity,
 };
 use evidence_core::{reader::ReaderResourceHold, EvidenceReader};
-use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -347,32 +345,18 @@ fn key(
     request: &VerificationRequest<'_>,
     attempt: &StructureAttemptRef,
 ) -> io::Result<String> {
-    #[derive(Serialize)]
-    struct ReceiptIdentity<'a> {
-        scope: &'a str,
-        generation: &'a str,
-        target: &'a str,
-        ranges: &'a ByteRangeSet,
-        adapter: &'a str,
-        policy: &'a str,
-        verification: ReadVerification,
-        expected: Option<&'a str>,
-        attempt: &'a StructureAttemptRef,
+    VerificationReceiptIdentity {
+        scope: scope.fingerprint(),
+        generation: scope.generation_identity(),
+        target: &request.demand.target_fingerprint,
+        ranges: &request.demand.ranges,
+        adapter: request.adapter_version,
+        policy: request.policy_version,
+        verification: request.demand.verification,
+        expected: request.expected_sha256,
+        attempt,
     }
-    canonical_identity_digest(
-        "registered-verification-receipt-v1",
-        &ReceiptIdentity {
-            scope: scope.fingerprint(),
-            generation: scope.generation_identity(),
-            target: &request.demand.target_fingerprint,
-            ranges: &request.demand.ranges,
-            adapter: request.adapter_version,
-            policy: request.policy_version,
-            verification: request.demand.verification,
-            expected: request.expected_sha256,
-            attempt,
-        },
-    )
+    .id()
     .map_err(io::Error::other)
 }
 

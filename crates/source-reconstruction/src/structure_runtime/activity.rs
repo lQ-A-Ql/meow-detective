@@ -56,6 +56,9 @@ impl ActivityDefinition {
             TargetFailure::Conflicted { .. } => TargetStatus::Conflicted,
             TargetFailure::Cancelled { .. } => TargetStatus::Cancelled,
             TargetFailure::UnsupportedFeature { .. } => TargetStatus::UnsupportedFeature,
+            TargetFailure::ResourceLimit { .. }
+            | TargetFailure::IoUnavailable
+            | TargetFailure::DeadlineExceeded => TargetStatus::Failed,
             _ => TargetStatus::NeedsEvidence,
         };
         let result = TargetResult {
@@ -97,6 +100,12 @@ pub enum RuntimeError {
     Frontier(#[from] super::frontier::FrontierError),
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
+    #[error(transparent)]
+    RunStorage(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    #[error(transparent)]
+    ReceiptStorage(
+        #[from] persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError,
+    ),
     #[error(transparent)]
     AnalysisStorage(#[from] persistence_source::analysis_results::AnalysisResultError),
     #[error("runtime activity definition is invalid")]

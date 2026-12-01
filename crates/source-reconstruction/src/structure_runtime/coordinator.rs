@@ -1,18 +1,16 @@
 use std::{
     collections::BTreeMap,
     path::Path,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
+    sync::{atomic::AtomicBool, Arc},
 };
 
 use domain::structure::{
     ActivityState, CancellationScope, StructureAttemptRef, StructureRequest, TargetFailure,
     TargetResult,
 };
-use persistence_sqlite::repositories::structure_activity_repo::{
-    ActivityRecord, StructureActivityRepo,
+use persistence_sqlite::repositories::{
+    structure_activity_repo::ActivityRecord,
+    structure_run_repo::{RunActivityUpdate, StructureRunRepo},
 };
 use rusqlite::Connection;
 use source_kernel::source_runtime::verification::VerificationBatch;
@@ -20,7 +18,7 @@ use source_kernel::source_runtime::verification::VerificationBatch;
 use super::{
     frontier::{CapabilityEntry, CapabilityIndex, Frontier, PendingBindings},
     source_scope_id, ActivityDag, ActivityDefinition, ActivityProof, BindingContext,
-    BindingDecision, ExecutableRegistry, ExecutionContext, RuntimeError,
+    BindingDecision, ExecutableRegistry, RuntimeError,
 };
 
 pub struct RuntimeReport {
@@ -62,6 +60,7 @@ pub fn run(
     if !start.connection.is_autocommit() {
         return Err(RuntimeError::InvalidDefinition);
     }
+    super::persistence::owner(&start)?;
     let scope_id = source_scope_id(start.request)?;
     if seeds.iter().any(|entry| entry.scope_id != scope_id) {
         return Err(RuntimeError::InvalidDefinition);
@@ -97,7 +96,7 @@ pub fn run(
         .sum();
     let mut runtime = Coordinator {
         start,
-        batch,
+        batch: Arc::new(batch),
         dag: ActivityDag::new(limit, limit * 4)?,
         capabilities: CapabilityIndex::with_limits(limit, limit * 8)?,
         capability_roles,
@@ -121,8 +120,8 @@ pub fn run(
 
 pub(super) struct Coordinator<'a> {
     pub(super) start: RuntimeStart<'a>,
-    batch: VerificationBatch,
-    dag: ActivityDag,
+    pub(super) batch: Arc<VerificationBatch>,
+    pub(super) dag: ActivityDag,
     pub(super) capabilities: CapabilityIndex,
     pub(super) capability_roles: usize,
     pub(super) frontier: Frontier,
@@ -170,46 +169,7 @@ impl Coordinator<'_> {
         Ok(())
     }
 
-    fn drive(&mut self) -> Result<(), RuntimeError> {
-        loop {
-            if self.start.cancel.load(Ordering::Acquire) && !self.states.is_empty() {
-                self.cancel_active()?;
-                break;
-            }
-            while let Some(id) = self.frontier.pop() {
-                self.discover(&id)?;
-            }
-            if self.start.cancel.load(Ordering::Acquire) {
-                self.cancel_active()?;
-                break;
-            }
-            while let Some(key) = self.readiness.pop_blocked() {
-                self.fail(
-                    &key,
-                    ActivityState::Blocked,
-                    TargetFailure::RequiredDependencyFailed,
-                )?;
-            }
-            if let Some(key) = self.readiness.pop_ready() {
-                if self.start.cancel.load(Ordering::Acquire) {
-                    self.fail(
-                        &key,
-                        ActivityState::Cancelled,
-                        TargetFailure::Cancelled {
-                            scope: CancellationScope::Run,
-                        },
-                    )?;
-                    continue;
-                }
-                self.execute(&key)?;
-            } else {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn cancel_active(&mut self) -> Result<(), RuntimeError> {
+    pub(super) fn cancel_active(&mut self) -> Result<(), RuntimeError> {
         let active = self
             .states
             .iter()
@@ -228,7 +188,7 @@ impl Coordinator<'_> {
         Ok(())
     }
 
-    fn discover(&mut self, id: &str) -> Result<(), RuntimeError> {
+    pub(super) fn discover(&mut self, id: &str) -> Result<(), RuntimeError> {
         let changed = self
             .capabilities
             .get(id)?
@@ -330,66 +290,7 @@ impl Coordinator<'_> {
         Ok(())
     }
 
-    fn execute(&mut self, key: &str) -> Result<(), RuntimeError> {
-        match self
-            .states
-            .get(key)
-            .copied()
-            .ok_or(RuntimeError::InvalidDefinition)?
-        {
-            ActivityState::Pending => {
-                self.transition(key, ActivityState::Ready, None, None)?;
-                self.transition(key, ActivityState::Admitted, None, None)?;
-                self.transition(key, ActivityState::Running, None, None)?;
-            }
-            ActivityState::Ready => {
-                self.transition(key, ActivityState::Admitted, None, None)?;
-                self.transition(key, ActivityState::Running, None, None)?;
-            }
-            ActivityState::Admitted => {
-                self.transition(key, ActivityState::Running, None, None)?;
-            }
-            ActivityState::Running => {}
-            ActivityState::Succeeded
-            | ActivityState::Failed
-            | ActivityState::Blocked
-            | ActivityState::Cancelled => return Ok(()),
-        }
-        let definition = self.dag.get(key).expect("ready activity is absent").clone();
-        let handler = self
-            .start
-            .registry
-            .get(&definition.work.adapter_id, &definition.work.operation_id)
-            .ok_or(RuntimeError::MissingOperation)?;
-        let context = ExecutionContext {
-            connection: self.start.connection,
-            case_root: self.start.case_root,
-            request: self.start.request,
-            attempt_id: self.start.attempt_id,
-            owner_id: self.start.owner_id,
-            batch: &self.batch,
-            input_proofs: &self.proofs,
-            cancel: self.start.cancel,
-        };
-        let outcome = super::execution::execute_in_worker(handler, &definition, &context)
-            .and_then(|output| self.complete(key, &definition, output));
-        match outcome {
-            Ok(()) => Ok(()),
-            Err(RuntimeError::Target(failure)) => {
-                let state = match failure {
-                    TargetFailure::Cancelled { .. } => ActivityState::Cancelled,
-                    TargetFailure::MissingCapabilities { .. }
-                    | TargetFailure::MissingEvidence { .. }
-                    | TargetFailure::RequiredDependencyFailed => ActivityState::Blocked,
-                    _ => ActivityState::Failed,
-                };
-                self.fail(key, state, failure)
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    fn fail(
+    pub(super) fn fail(
         &mut self,
         key: &str,
         state: ActivityState,
@@ -405,7 +306,7 @@ impl Coordinator<'_> {
         Ok(())
     }
 
-    fn transition(
+    pub(super) fn transition(
         &mut self,
         key: &str,
         next: ActivityState,
@@ -416,19 +317,17 @@ impl Coordinator<'_> {
             .states
             .get(key)
             .ok_or(RuntimeError::InvalidDefinition)?;
-        if !StructureActivityRepo::new(self.start.connection).transition(
-            &self.start.request.case_id,
-            self.start.run_id,
-            key,
-            self.start.attempt_id,
-            self.start.owner_id,
-            expected,
-            next,
-            receipt,
-            failure,
-        )? {
-            return Err(RuntimeError::LostOwner);
-        }
+        let owner = super::persistence::owner(&self.start)?;
+        StructureRunRepo::new(self.start.connection).transition_activity(
+            &owner,
+            RunActivityUpdate {
+                work_key: key,
+                expected,
+                next,
+                receipt,
+                failure,
+            },
+        )?;
         self.states.insert(key.into(), next);
         if next.is_terminal() {
             self.readiness.completed(key, next);

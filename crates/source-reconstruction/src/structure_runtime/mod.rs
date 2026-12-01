@@ -4,19 +4,24 @@ mod analysis;
 pub mod analysis_inputs;
 mod completion_fence;
 mod coordinator;
+mod coordinator_drive;
+mod coordinator_work;
 mod dag;
 mod execution;
 pub mod frontier;
 pub mod namespace_file_verifier;
 mod namespace_processing;
 mod namespace_run;
+mod persistence;
 mod proof;
 mod proof_state;
 mod read_plan_proof;
 mod readiness;
+mod receipt_storage;
 mod registered;
 mod registry;
 mod report;
+pub mod workers;
 
 pub use activity::{source_scope_id, ActivityDefinition, RuntimeError};
 pub use analysis::{
@@ -34,6 +39,7 @@ pub use namespace_run::{
     NamespaceRun, NamespaceRunError, NamespaceRunMode, NamespaceRunReport, NamespaceRunRequest,
 };
 pub use proof::ActivityProof;
+pub use proof_state::proof_failure as classify_input_error;
 pub use readiness::Readiness;
 pub use registered::{registered_registry, registered_source_seed};
 pub use registry::{

@@ -1,5 +1,7 @@
 #[path = "support/structure_runtime_fixture.rs"]
 mod fixture;
+#[path = "support/structure_runtime_run.rs"]
+mod runs;
 
 use std::{collections::BTreeSet, sync::atomic::AtomicBool};
 
@@ -9,6 +11,7 @@ use domain::structure::{
 use persistence_sqlite::repositories::structure_activity_repo::{
     ActivityRecord, StructureActivityRepo,
 };
+use persistence_sqlite::repositories::structure_run_repo::RunRepoError;
 use source_reconstruction::structure_runtime::{
     frontier::{CapabilityEntry, CapabilityIndex},
     registered_registry, registered_source_seed, run, source_scope_id, ActivityDefinition,
@@ -34,22 +37,30 @@ fn capability_capacity_exhaustion_returns_a_failed_activity_and_target_report() 
     assert_eq!(definitions.len(), 1);
     let expected_key = definitions[0].key().unwrap();
     let expected_target = definitions[0].target.identity().unwrap();
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "capacity-review",
+        ATTEMPT,
+        OWNER,
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: "capacity-review",
-            attempt_id: ATTEMPT,
-            owner_id: OWNER,
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         vec![seed],
         vec![],
     )
     .expect("capacity exhaustion must return a report with a typed target failure");
-    assert_eq!(report.run_id, "capacity-review");
+    assert_eq!(report.run_id, activity_run_id);
     assert_eq!(report.activities.len(), 1);
     assert_eq!(report.target_results.len(), 1);
     assert_eq!(report.pending_bindings, 0);
@@ -65,7 +76,7 @@ fn capability_capacity_exhaustion_returns_a_failed_activity_and_target_report() 
     ));
     let target = &report.target_results[0];
     assert_eq!(target.target_id, expected_target);
-    assert_eq!(target.status, TargetStatus::NeedsEvidence);
+    assert_eq!(target.status, TargetStatus::Failed);
     assert_eq!(target.error, activity.failure);
     assert!(target.evidence_ids.is_empty());
     assert!(!target.coverage.has_proven_portion().unwrap());
@@ -97,9 +108,17 @@ fn batch_owner_conflict_preserves_existing_activity_and_removes_all_new_batch_ro
     let first_key = definitions[0].key().unwrap();
     let later_key = definitions[1].key().unwrap();
     assert!(first_key < later_key);
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "batch-review",
+        ATTEMPT,
+        OWNER,
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let prior = ActivityRecord {
         case_id: request.case_id.clone(),
-        run_id: "batch-review".into(),
+        run_id: activity_run_id,
         work_key: later_key.clone(),
         attempt_id: ATTEMPT.into(),
         owner_id: "other-owner".into(),
@@ -123,14 +142,17 @@ fn batch_owner_conflict_preserves_existing_activity_and_removes_all_new_batch_ro
             request: &request,
             registry: &registry,
             run_id: &prior.run_id,
-            attempt_id: ATTEMPT,
-            owner_id: OWNER,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         seeds,
         definitions,
     );
-    assert!(matches!(outcome, Err(RuntimeError::LostOwner)));
+    assert!(matches!(
+        outcome,
+        Err(RuntimeError::RunStorage(RunRepoError::LostOwner))
+    ));
     assert!(repository
         .get(&request.case_id, &prior.run_id, &first_key)
         .unwrap()
@@ -170,15 +192,23 @@ fn run_cancellation_marks_both_parent_and_dependent_cancelled_with_run_scope() {
         .map(|definition| definition.target.identity().unwrap())
         .collect::<BTreeSet<_>>();
     assert_eq!(target_ids.len(), 2);
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "cancel-chain-review",
+        ATTEMPT,
+        OWNER,
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: "cancel-chain-review",
-            attempt_id: ATTEMPT,
-            owner_id: OWNER,
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(true),
         },
         seeds,

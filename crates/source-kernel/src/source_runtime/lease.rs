@@ -216,6 +216,7 @@ enum PublicationHook {
         rollback: fn(&SourcePublicationLease) -> bool,
     },
     ReadScope(super::read_scope::SourceReadScope),
+    ReadScopes(Vec<super::read_scope::SourceReadScope>),
     VerifiedScope {
         scope: super::read_scope::SourceReadScope,
         failed: Arc<std::sync::atomic::AtomicBool>,
@@ -238,6 +239,9 @@ unsafe extern "C" fn commit_hook_callback(data: *mut std::ffi::c_void) -> std::f
     let rollback = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match hook {
         PublicationHook::Publication { lease, rollback } => rollback(lease),
         PublicationHook::ReadScope(scope) => scope.validate_epoch().is_err(),
+        PublicationHook::ReadScopes(scopes) => {
+            scopes.iter().any(|scope| scope.validate_epoch().is_err())
+        }
         PublicationHook::VerifiedScope { scope, failed } => {
             failed.load(Ordering::Acquire) || scope.validate_epoch().is_err()
         }
@@ -252,6 +256,32 @@ pub struct SourcePublicationFence<'a> {
 }
 
 impl<'a> SourcePublicationFence<'a> {
+    pub fn for_read_scopes(
+        connection: &'a rusqlite::Connection,
+        scopes: &[super::read_scope::SourceReadScope],
+    ) -> io::Result<Self> {
+        if scopes.is_empty() || scopes.len() > 1024 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "publication requires a bounded nonempty input scope set",
+            ));
+        }
+        let case_id = &scopes[0].source().case_id;
+        for scope in scopes {
+            if &scope.source().case_id != case_id {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "publication scopes belong to different cases",
+                ));
+            }
+            scope.validate()?;
+        }
+        Ok(Self::install_hook(
+            connection,
+            PublicationHook::ReadScopes(scopes.to_vec()),
+        ))
+    }
+
     fn install(
         connection: &'a rusqlite::Connection,
         lease: SourcePublicationLease,

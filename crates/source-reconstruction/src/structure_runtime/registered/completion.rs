@@ -31,18 +31,21 @@ impl StructureOperation for CompleteBlockOperation {
         let TargetCoverage::Bytes(coverage) = &context.changed.capability.coverage else {
             return Err(RuntimeError::InvalidDefinition);
         };
-        if coverage.requested.len() != 1 {
-            return Err(RuntimeError::InvalidDefinition);
+        let range = match coverage.requested.as_slice() {
+            [range] => *range,
+            [] if coverage.target_size == 0 => domain::structure::ByteRange::new(0, 0)
+                .map_err(|_| RuntimeError::InvalidDefinition)?,
+            _ => return Err(RuntimeError::InvalidDefinition),
         };
         let target = TargetSelector::Block {
             view_id: context.changed.capability.view_id.clone(),
-            range: coverage.requested[0],
+            range,
         };
         Ok(BindingDecision::Bound(vec![definition(
             self.descriptor(),
             context.changed,
             target,
-            requested_coverage(coverage.target_size, coverage.requested[0]),
+            requested_coverage(coverage.target_size, range),
             serde_json::Value::Null,
             &context.request.goals,
         )?]))

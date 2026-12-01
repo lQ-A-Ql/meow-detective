@@ -1,5 +1,7 @@
 #[path = "support/structure_runtime_fixture.rs"]
 mod fixture;
+#[path = "support/structure_runtime_run.rs"]
+mod runs;
 
 use std::{collections::BTreeSet, sync::atomic::AtomicBool};
 
@@ -30,15 +32,23 @@ fn verified_bytes_trigger_the_next_layer_once_and_reports_release_read_ownership
             StructureStage::ReadVerification
         ])
     );
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "read-run",
+        "read-attempt",
+        "read-owner",
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: "read-run",
-            attempt_id: "read-attempt",
-            owner_id: "read-owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         vec![seed.clone(), seed],
@@ -81,15 +91,23 @@ fn changed_source_fails_its_target_while_independent_source_completes() {
         b"changed content bytes!",
     )
     .unwrap();
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "independent",
+        "attempt",
+        "owner",
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
-            run_id: "independent",
-            attempt_id: "attempt",
-            owner_id: "owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         vec![first, second],
@@ -138,15 +156,23 @@ fn run_cancellation_records_terminal_activity_without_claiming_verified_output()
     let request = fixture.request(vec![capture.clone()]);
     let scope = source_scope_id(&request).unwrap();
     let seed = registered_source_seed(&fixture.connection, &capture, &scope).unwrap();
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "cancelled",
+        "attempt",
+        "owner",
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
-            run_id: "cancelled",
-            attempt_id: "attempt",
-            owner_id: "owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(true),
         },
         vec![seed],
@@ -169,15 +195,17 @@ fn foreign_scope_and_unavailable_exact_version_are_rejected_without_activity_exe
     seed.scope_id = "foreign-scope".into();
     let registry = registered_registry().unwrap();
     let cancel = AtomicBool::new(false);
+    let owner = runs::running(&fixture.connection, &request, "foreign", "attempt", "owner");
+    let activity_run_id = owner.activity_run_id().unwrap();
     let result = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: "foreign",
-            attempt_id: "attempt",
-            owner_id: "owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &cancel,
         },
         vec![seed],
@@ -188,15 +216,23 @@ fn foreign_scope_and_unavailable_exact_version_are_rejected_without_activity_exe
         view_id: "unavailable-version".into(),
     };
     let seed = registered_source_seed(&fixture.connection, &capture, &scope).unwrap();
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "wrong-version",
+        "attempt",
+        "owner",
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let result = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: "wrong-version",
-            attempt_id: "attempt",
-            owner_id: "owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &cancel,
         },
         vec![seed],
@@ -396,6 +432,8 @@ fn new_execution_attempt_keeps_stable_work_keys_and_uses_independent_receipts() 
         ("run-a", "attempt-a", "owner-a"),
         ("run-b", "attempt-b", "owner-b"),
     ] {
+        let owner = runs::running(&fixture.connection, &request, run_id, attempt_id, owner_id);
+        let activity_run_id = owner.activity_run_id().unwrap();
         reports.push(
             run(
                 RuntimeStart {
@@ -403,9 +441,9 @@ fn new_execution_attempt_keeps_stable_work_keys_and_uses_independent_receipts() 
                     case_root: fixture.root.path(),
                     request: &request,
                     registry: &registry,
-                    run_id,
-                    attempt_id,
-                    owner_id,
+                    run_id: &activity_run_id,
+                    attempt_id: &owner.attempt_id,
+                    owner_id: &owner.owner_id,
                     cancel: &cancel,
                 },
                 vec![seed.clone()],

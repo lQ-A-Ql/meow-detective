@@ -6,6 +6,8 @@ mod fixture;
 mod identity;
 #[path = "support/structure_runtime_derived_fixture.rs"]
 mod native;
+#[path = "support/structure_runtime_run.rs"]
+mod runs;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -222,15 +224,23 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
         );
         receipts
     };
+    let owner = runs::running(
+        &native.case.connection,
+        &request,
+        "native-run",
+        &attempt.attempt_id,
+        &attempt.owner,
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &native.case.connection,
             case_root: native.case.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
-            run_id: "native-run",
-            attempt_id: &attempt.attempt_id,
-            owner_id: &attempt.owner,
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         vec![seed],
@@ -311,15 +321,23 @@ fn a_parent_revision_replacement_fails_the_derived_target_without_successful_byt
     revisions
         .bind(&parent.case_id, &parent.source_id, &content, true)
         .unwrap();
+    let owner = runs::running(
+        &native.case.connection,
+        &request,
+        "replaced-input",
+        "attempt",
+        "owner",
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &native.case.connection,
             case_root: native.case.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
-            run_id: "replaced-input",
-            attempt_id: "attempt",
-            owner_id: "owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         vec![seed],

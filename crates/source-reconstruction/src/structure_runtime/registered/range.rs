@@ -73,8 +73,13 @@ impl StructureOperation for RegisteredRangeOperation {
         let TargetSelector::Block { range, .. } = activity.target else {
             return Err(RuntimeError::InvalidDefinition);
         };
-        let (_, source) = SourceRevisionRepo::new(context.connection)
+        let (current, source) = SourceRevisionRepo::new(context.connection)
             .current(&parameters.source.case_id, &parameters.source.source_id)?;
+        if current != parameters.source {
+            return Err(super::derived::conflict(
+                domain::structure::ConflictReason::InputChanged,
+            ));
+        }
         let capture = context
             .request
             .source_scope
@@ -160,9 +165,9 @@ pub(super) fn verify_range(
     std::sync::Arc<source_kernel::source_runtime::verification::ValidatedReceipt>,
     RuntimeError,
 > {
-    let (_, source) = SourceRevisionRepo::new(context.connection)
+    let (current, source) = SourceRevisionRepo::new(context.connection)
         .current(&parameters.source.case_id, &parameters.source.source_id)?;
-    if parameters.target_size != source.logical_size {
+    if current != parameters.source || parameters.target_size != source.logical_size {
         return Err(super::derived::conflict(
             domain::structure::ConflictReason::InputChanged,
         ));
@@ -217,8 +222,16 @@ pub(super) fn range_output(
 ) -> Result<ActivityOutput, RuntimeError> {
     let coverage = TargetCoverage::Bytes(ByteCoverage {
         target_size: parameters.target_size,
-        requested: vec![range],
-        verified: vec![range],
+        requested: if parameters.target_size == 0 {
+            vec![]
+        } else {
+            vec![range]
+        },
+        verified: if parameters.target_size == 0 {
+            vec![]
+        } else {
+            vec![range]
+        },
         native_holes: vec![],
         unknown: vec![],
         unreadable: vec![],
@@ -259,6 +272,9 @@ pub(super) fn target_error(error: TargetAccessError) -> RuntimeError {
             RuntimeError::Target(TargetFailure::UnsupportedFeature {
                 capability: CapabilityKind::BlockRange,
             })
+        }
+        TargetAccessError::Database(persistence_sqlite::DbError::SourceRevisionChanged) => {
+            super::derived::conflict(domain::structure::ConflictReason::InputChanged)
         }
         TargetAccessError::Database(error) => RuntimeError::Database(error),
         _ => RuntimeError::Target(TargetFailure::CorruptMetadata {

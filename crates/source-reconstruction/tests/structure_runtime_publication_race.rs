@@ -2,6 +2,8 @@
 mod fixture;
 #[path = "support/structure_layer_fixture.rs"]
 mod layers;
+#[path = "support/structure_runtime_run.rs"]
+mod runs;
 
 use std::{
     collections::BTreeMap,
@@ -12,11 +14,13 @@ use std::{
 };
 
 use domain::structure::{
-    ActivityState, ConflictReason, SourceCaptureRef, StructureAttemptRef, StructureRequest,
-    TargetFailure, TargetStatus,
+    ActivityState, ConflictReason, RunOwner, SourceCaptureRef, StructureAttemptRef,
+    StructureRequest, TargetFailure, TargetStatus,
 };
-use persistence_sqlite::repositories::structure_activity_repo::{
-    ActivityRecord, StructureActivityRepo,
+use persistence_sqlite::repositories::{
+    structure_activity_repo::{ActivityRecord, StructureActivityRepo},
+    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
+    structure_run_repo::{RunActivityRegistration, RunActivityUpdate, StructureRunRepo},
 };
 use rusqlite::{functions::FunctionFlags, Connection, TransactionBehavior};
 use source_kernel::source_runtime::{
@@ -101,10 +105,11 @@ fn running_record(
     connection: &Connection,
     request: &StructureRequest,
     definition: &ActivityDefinition,
-) -> ActivityRecord {
+) -> (RunOwner, ActivityRecord) {
+    let owner = runs::running(connection, request, RUN, ATTEMPT, OWNER);
     let mut record = ActivityRecord {
         case_id: request.case_id.clone(),
-        run_id: RUN.into(),
+        run_id: owner.activity_run_id().unwrap(),
         work_key: definition.key().unwrap(),
         attempt_id: ATTEMPT.into(),
         owner_id: OWNER.into(),
@@ -115,29 +120,40 @@ fn running_record(
         output_receipt: None,
         failure: None,
     };
-    let repository = StructureActivityRepo::new(connection);
-    assert!(repository.insert_pending(&record).unwrap());
+    let repository = StructureRunRepo::new(connection);
+    assert_eq!(
+        repository
+            .register_activities(
+                &owner,
+                &[RunActivityRegistration {
+                    activity: record.clone(),
+                    definition: serde_json::to_value(definition).unwrap(),
+                    dependencies: definition.dependencies.clone(),
+                }],
+            )
+            .unwrap(),
+        1
+    );
     for state in [
         ActivityState::Ready,
         ActivityState::Admitted,
         ActivityState::Running,
     ] {
-        assert!(repository
-            .transition(
-                &record.case_id,
-                &record.run_id,
-                &record.work_key,
-                &record.attempt_id,
-                &record.owner_id,
-                record.state,
-                state,
-                None,
-                None,
+        repository
+            .transition_activity(
+                &owner,
+                RunActivityUpdate {
+                    work_key: &record.work_key,
+                    expected: record.state,
+                    next: state,
+                    receipt: None,
+                    failure: None,
+                },
             )
-            .unwrap());
+            .unwrap();
         record.state = state;
     }
-    record
+    (owner, record)
 }
 
 fn assert_commit_hook_rejection(error: rusqlite::Error) {
@@ -153,7 +169,11 @@ fn real_raw_receipt_fence_rejects_revocation_after_the_last_validation_and_termi
     let fixture = Fixture::new();
     let capture = fixture.source("fenced-raw", b"real RAW bytes protected at SQLite commit");
     let (request, definition, output) = range_output(&fixture, &capture);
-    let record = running_record(&fixture.connection, &request, &definition);
+    let (owner, record) = running_record(&fixture.connection, &request, &definition);
+    let before = StructureRunRepo::new(&fixture.connection)
+        .get(&owner.key)
+        .unwrap()
+        .unwrap();
     let publication = SourcePublicationLease::acquire_verified_scope(
         SourceReadScope::acquire(fixture.root.path(), &capture.source).unwrap(),
     )
@@ -163,22 +183,31 @@ fn real_raw_receipt_fence_rejects_revocation_after_the_last_validation_and_termi
     publication.validate().unwrap();
     let transaction =
         rusqlite::Transaction::new_unchecked(&writer, TransactionBehavior::Immediate).unwrap();
-    assert!(StructureActivityRepo::new(&transaction)
-        .transition(
-            &record.case_id,
-            RUN,
-            &record.work_key,
-            ATTEMPT,
-            OWNER,
-            ActivityState::Running,
-            ActivityState::Succeeded,
-            Some(output.proof.id()),
-            None,
+    let receipt_scope = StructureReceiptScope {
+        owner: owner.clone(),
+        source_revision: capture.source.clone(),
+    };
+    StructureReceiptRepo::new(&transaction)
+        .insert_in_transaction(
+            &receipt_scope,
+            &StoredStructureReceipt::Range(output.proof.read_receipt().unwrap().clone()),
         )
-        .unwrap());
+        .unwrap();
+    StructureRunRepo::new(&transaction)
+        .transition_activity_in_transaction(
+            &owner,
+            RunActivityUpdate {
+                work_key: &record.work_key,
+                expected: ActivityState::Running,
+                next: ActivityState::Succeeded,
+                receipt: Some(output.proof.id()),
+                failure: None,
+            },
+        )
+        .unwrap();
     assert_eq!(
         StructureActivityRepo::new(&fixture.connection)
-            .get(&record.case_id, RUN, &record.work_key)
+            .get(&record.case_id, &record.run_id, &record.work_key)
             .unwrap(),
         Some(record.clone())
     );
@@ -192,10 +221,22 @@ fn real_raw_receipt_fence_rejects_revocation_after_the_last_validation_and_termi
     assert!(writer.is_autocommit());
     assert_eq!(
         StructureActivityRepo::new(&fixture.connection)
-            .get(&record.case_id, RUN, &record.work_key)
+            .get(&record.case_id, &record.run_id, &record.work_key)
             .unwrap(),
         Some(record)
     );
+    assert_eq!(
+        StructureRunRepo::new(&fixture.connection)
+            .get(&owner.key)
+            .unwrap()
+            .unwrap(),
+        before
+    );
+    assert!(StructureReceiptRepo::new(&fixture.connection)
+        .list(&receipt_scope, Default::default())
+        .unwrap()
+        .entries
+        .is_empty());
     drop(fence);
     writer
         .execute(
@@ -295,15 +336,17 @@ fn revoked_success_transaction_never_publishes_its_capability_or_runs_its_depend
         .map(|capture| registered_source_seed(&fixture.connection, capture, &scope).unwrap())
         .collect();
     let registry = registered_registry().unwrap();
+    let owner = runs::running(&fixture.connection, &request, RUN, ATTEMPT, OWNER);
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: RUN,
-            attempt_id: ATTEMPT,
-            owner_id: OWNER,
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         seeds,
@@ -344,7 +387,7 @@ fn revoked_success_transaction_never_publishes_its_capability_or_runs_its_depend
     let observer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
     assert_eq!(
         StructureActivityRepo::new(&observer)
-            .get(&request.case_id, RUN, &failed.work_key)
+            .get(&request.case_id, &activity_run_id, &failed.work_key)
             .unwrap()
             .as_ref(),
         Some(failed)
@@ -366,9 +409,12 @@ fn successful_activity_transactions_hide_uncommitted_receipts_from_a_second_conn
         &source_scope_id(&request).unwrap(),
     )
     .unwrap();
+    let owner = runs::running(&fixture.connection, &request, RUN, ATTEMPT, OWNER);
+    let activity_run_id = owner.activity_run_id().unwrap();
     let observer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
     let observations = Arc::new(AtomicUsize::new(0));
     let observed = Arc::clone(&observations);
+    let observed_run = activity_run_id.clone();
     fixture
         .connection
         .create_scalar_function(
@@ -380,7 +426,7 @@ fn successful_activity_transactions_hide_uncommitted_receipts_from_a_second_conn
                 let prior: (String, Option<String>) = observer.query_row(
                     "SELECT state,output_receipt FROM structure_activities
                      WHERE run_id=?1 AND work_key=?2",
-                    rusqlite::params![RUN, key],
+                    rusqlite::params![observed_run, key],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
                 assert_eq!(prior, ("running".into(), None));
@@ -404,9 +450,9 @@ fn successful_activity_transactions_hide_uncommitted_receipts_from_a_second_conn
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: RUN,
-            attempt_id: ATTEMPT,
-            owner_id: OWNER,
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         vec![seed],
@@ -501,15 +547,17 @@ fn real_receipts_from_foreign_owners_or_attempts_are_rejected_before_revoked_inp
                     revoke_after_read,
                 }))
                 .unwrap();
+            let current = runs::running(&fixture.connection, &request, RUN, ATTEMPT, OWNER);
+            let activity_run_id = current.activity_run_id().unwrap();
             let result = run(
                 RuntimeStart {
                     connection: &fixture.connection,
                     case_root: fixture.root.path(),
                     request: &request,
                     registry: &registry,
-                    run_id: RUN,
-                    attempt_id: ATTEMPT,
-                    owner_id: OWNER,
+                    run_id: &activity_run_id,
+                    attempt_id: &current.attempt_id,
+                    owner_id: &current.owner_id,
                     cancel: &AtomicBool::new(false),
                 },
                 vec![seed],
@@ -522,7 +570,7 @@ fn real_receipts_from_foreign_owners_or_attempts_are_rejected_before_revoked_inp
                 .query_row(
                     "SELECT COUNT(*),COUNT(output_receipt) FROM structure_activities
                      WHERE case_id=?1 AND run_id=?2 AND state='running' AND owner_id=?3",
-                    rusqlite::params![request.case_id, RUN, OWNER],
+                    rusqlite::params![request.case_id, activity_run_id, current.owner_id],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .unwrap();

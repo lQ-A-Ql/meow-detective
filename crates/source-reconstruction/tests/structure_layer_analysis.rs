@@ -2,12 +2,15 @@
 mod fixture;
 #[path = "support/structure_layer_fixture.rs"]
 mod layers;
+#[path = "support/structure_runtime_run.rs"]
+mod runs;
 
 use std::sync::atomic::AtomicBool;
 
 use domain::structure::{ActivityState, StructureGoal, TargetStatus};
-use persistence_sqlite::repositories::structure_activity_repo::{
-    ActivityRecord, StructureActivityRepo,
+use persistence_sqlite::repositories::{
+    structure_activity_repo::ActivityRecord,
+    structure_run_repo::{RunActivityRegistration, RunActivityUpdate, StructureRunRepo},
 };
 use source_reconstruction::structure_runtime::{
     analysis_source_seeds, frontier::CapabilityIndex, register_layer_analysis, run,
@@ -48,15 +51,23 @@ fn control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_ba
     .unwrap();
     let mut registry = ExecutableRegistry::new(16).unwrap();
     register_layer_analysis(&mut registry).unwrap();
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "metadata-run",
+        "metadata-attempt",
+        "metadata-owner",
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: "metadata-run",
-            attempt_id: "metadata-attempt",
-            owner_id: "metadata-owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         seeds,
@@ -131,12 +142,19 @@ fn running_analysis_activity_resumes_with_its_original_owner_and_attempt() {
     };
     assert_eq!(definitions.len(), 1);
     let definition = definitions.pop().unwrap();
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "resumable-run",
+        "resumable-attempt",
+        "resumable-owner",
+    );
     let mut record = ActivityRecord {
         case_id: request.case_id.clone(),
-        run_id: "resumable-run".into(),
+        run_id: owner.activity_run_id().unwrap(),
         work_key: definition.key().unwrap(),
-        attempt_id: "resumable-attempt".into(),
-        owner_id: "resumable-owner".into(),
+        attempt_id: owner.attempt_id.clone(),
+        owner_id: owner.owner_id.clone(),
         definition_sha256: definition.definition_digest().unwrap(),
         input_capability_ids: definition.work.input_capability_versions.clone(),
         target_id: definition.target.identity().unwrap(),
@@ -144,26 +162,32 @@ fn running_analysis_activity_resumes_with_its_original_owner_and_attempt() {
         output_receipt: None,
         failure: None,
     };
-    let repo = StructureActivityRepo::new(&fixture.connection);
-    repo.insert_pending(&record).unwrap();
+    let repo = StructureRunRepo::new(&fixture.connection);
+    repo.register_activities(
+        &owner,
+        &[RunActivityRegistration {
+            activity: record.clone(),
+            definition: serde_json::to_value(&definition).unwrap(),
+            dependencies: definition.dependencies.clone(),
+        }],
+    )
+    .unwrap();
     for state in [
         ActivityState::Ready,
         ActivityState::Admitted,
         ActivityState::Running,
     ] {
-        assert!(repo
-            .transition(
-                &record.case_id,
-                &record.run_id,
-                &record.work_key,
-                &record.attempt_id,
-                &record.owner_id,
-                record.state,
-                state,
-                None,
-                None,
-            )
-            .unwrap());
+        repo.transition_activity(
+            &owner,
+            RunActivityUpdate {
+                work_key: &record.work_key,
+                expected: record.state,
+                next: state,
+                receipt: None,
+                failure: None,
+            },
+        )
+        .unwrap();
         record.state = state;
     }
     let report = run(
@@ -258,15 +282,23 @@ fn exact_analysis_view_filters_other_sources_and_keeps_one_summary_proof() {
     };
     let mut registry = ExecutableRegistry::new(16).unwrap();
     register_layer_analysis(&mut registry).unwrap();
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "exact-run",
+        "attempt",
+        "owner",
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: "exact-run",
-            attempt_id: "attempt",
-            owner_id: "owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         second_seed.into_iter().chain(first_seed).collect(),
@@ -411,15 +443,23 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
     );
     let mut registry = ExecutableRegistry::new(16).unwrap();
     register_layer_analysis(&mut registry).unwrap();
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "layer-combination",
+        "attempt",
+        "owner",
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: "layer-combination",
-            attempt_id: "attempt",
-            owner_id: "owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         seeds,
@@ -509,15 +549,23 @@ fn member_metadata_waits_for_its_own_view_kv_evidence_and_preserves_an_independe
     );
     let mut registry = ExecutableRegistry::new(16).unwrap();
     register_layer_analysis(&mut registry).unwrap();
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "requirements",
+        "attempt",
+        "owner",
+    );
+    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: "requirements",
-            attempt_id: "attempt",
-            owner_id: "owner",
+            run_id: &activity_run_id,
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
             cancel: &AtomicBool::new(false),
         },
         seeds,
