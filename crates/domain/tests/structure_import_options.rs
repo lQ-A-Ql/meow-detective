@@ -58,6 +58,7 @@ fn submission() -> StructureSubmission {
         import_options: Some(StructureImportOptions {
             sources: vec![source("source-a", 0), source("source-b", 1)],
             analysis_mode: StructureImportAnalysisMode::BudgetedContent,
+            max_import_workers: Some(1),
             max_analysis_workers: Some(4),
         }),
     }
@@ -84,6 +85,7 @@ fn import_settings_round_trip_with_existing_source_platform_and_analysis_values(
         original.validate().unwrap();
         let value = serde_json::to_value(&original).unwrap();
         assert_eq!(value["importOptions"]["analysisMode"], wire);
+        assert_eq!(value["importOptions"]["maxImportWorkers"], 1);
         assert_eq!(value["importOptions"]["maxAnalysisWorkers"], 4);
         assert_eq!(
             value["importOptions"]["sources"][1],
@@ -165,7 +167,7 @@ fn input_and_import_source_order_preserve_the_same_persistent_request() {
 fn each_persisted_import_setting_participates_in_the_submission_fingerprint() {
     let original = submission();
     let expected = original.fingerprint().unwrap();
-    let mut variants = vec![original.clone(); 8];
+    let mut variants = vec![original.clone(); 9];
     variants[0].import_options.as_mut().unwrap().analysis_mode =
         StructureImportAnalysisMode::FullContent;
     variants[1]
@@ -187,6 +189,11 @@ fn each_persisted_import_setting_participates_in_the_submission_fingerprint() {
         member.platform = DataSourcePlatform::Windows;
     }
     variants[7].import_options = None;
+    variants[8]
+        .import_options
+        .as_mut()
+        .unwrap()
+        .max_import_workers = Some(2);
     for variant in variants {
         variant.validate().unwrap();
         assert_ne!(variant.fingerprint().unwrap(), expected);
@@ -197,12 +204,14 @@ fn each_persisted_import_setting_participates_in_the_submission_fingerprint() {
 fn optional_profile_and_worker_limits_keep_absence_and_maximum_values() {
     let mut original = submission();
     let options = original.import_options.as_mut().unwrap();
+    options.max_import_workers = None;
     options.max_analysis_workers = None;
     for source in &mut options.sources {
         source.profile = None;
         source.import_set = None;
     }
     let encoded = serde_json::to_value(&original).unwrap();
+    assert!(encoded["importOptions"].get("maxImportWorkers").is_none());
     assert!(encoded["importOptions"].get("maxAnalysisWorkers").is_none());
     assert!(encoded["importOptions"]["sources"][0]
         .get("profile")
@@ -219,12 +228,12 @@ fn optional_profile_and_worker_limits_keep_absence_and_maximum_values() {
         .as_mut()
         .unwrap()
         .max_analysis_workers = Some(u32::MAX);
+    original.import_options.as_mut().unwrap().max_import_workers = Some(u32::MAX);
     let restored: StructureSubmission =
         serde_json::from_slice(&serde_json::to_vec(&original).unwrap()).unwrap();
-    assert_eq!(
-        restored.import_options.unwrap().max_analysis_workers,
-        Some(u32::MAX)
-    );
+    let options = restored.import_options.unwrap();
+    assert_eq!(options.max_analysis_workers, Some(u32::MAX));
+    assert_eq!(options.max_import_workers, Some(u32::MAX));
 }
 
 #[test]
@@ -359,6 +368,10 @@ fn malformed_import_settings_and_host_path_fields_fail_during_deserialization() 
     }
     for (pointer, value) in [
         ("/importOptions/analysisMode", json!("unknown")),
+        ("/importOptions/maxImportWorkers", json!(0)),
+        ("/importOptions/maxImportWorkers", json!(4_294_967_296_u64)),
+        ("/importOptions/maxImportWorkers", json!(-1)),
+        ("/importOptions/maxImportWorkers", json!(1.5)),
         ("/importOptions/maxAnalysisWorkers", json!(0)),
         (
             "/importOptions/maxAnalysisWorkers",

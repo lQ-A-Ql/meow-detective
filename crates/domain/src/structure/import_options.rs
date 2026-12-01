@@ -43,6 +43,8 @@ pub struct StructureImportOptions {
     pub sources: Vec<StructureSourceImportOptions>,
     pub analysis_mode: StructureImportAnalysisMode,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_import_workers: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_analysis_workers: Option<u32>,
 }
 
@@ -93,6 +95,9 @@ impl StructureImportOptions {
     pub fn validate(&self) -> Result<(), StructureImportOptionsError> {
         if self.sources.is_empty() || self.sources.len() > 1024 {
             return Err(StructureImportOptionsError::Sources);
+        }
+        if self.max_import_workers == Some(0) {
+            return Err(StructureImportOptionsError::ImportWorkers);
         }
         if self.max_analysis_workers == Some(0) {
             return Err(StructureImportOptionsError::AnalysisWorkers);
@@ -153,6 +158,7 @@ impl<'de> Deserialize<'de> for StructureImportOptions {
         struct Record {
             sources: Vec<StructureSourceImportOptions>,
             analysis_mode: StructureImportAnalysisMode,
+            max_import_workers: Option<u32>,
             max_analysis_workers: Option<u32>,
         }
         let options = Record::deserialize(deserializer)?;
@@ -193,6 +199,8 @@ pub enum StructureImportOptionsError {
     ImportSet,
     #[error("structure import set members must be Linux RAW or E01 sources")]
     ImportSetSource,
+    #[error("structure import workers must be positive when specified")]
+    ImportWorkers,
     #[error("structure import analysis workers must be positive when specified")]
     AnalysisWorkers,
 }
