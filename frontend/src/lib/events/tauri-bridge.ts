@@ -37,6 +37,7 @@ export async function startTauriEventBridge(): Promise<void> {
     'file-extract-progress',
     'capability-status-changed',
     'capability-progress',
+    'structure-run-changed',
   ];
 
   await Promise.all(
@@ -46,4 +47,5 @@ export async function startTauriEventBridge(): Promise<void> {
       }),
     ),
   );
+  window.dispatchEvent(new Event('structure-events-ready'));
 }

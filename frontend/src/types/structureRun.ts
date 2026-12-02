@@ -1,3 +1,6 @@
+import type { StructureCoverageSummary } from './structureCoverage';
+import type { StructureGoalResultRecordedEvent, StructureGoalSupportRecordedEvent } from './structureGoal';
+
 /** Canonical decimal u64 text. Convert with BigInt only when arithmetic is required. */
 export type StructureRunU64 = string;
 
@@ -74,6 +77,9 @@ export interface StructureTarget {
   targetId: string;
   status: StructureTargetStatus;
   coverageJson: StructureRunJson;
+  coverageSummary: StructureCoverageSummary;
+  lineageSubjects: StructureRunJson[];
+  sourceLineageSubjects: StructureRunJson[];
   resultJson: StructureRunJson;
 }
 
@@ -113,6 +119,8 @@ export type StructureRunEventPayload =
   | { kind: 'activity_registered'; workKey: string }
   | { kind: 'activity_state_changed'; workKey: string; state: StructureActivityState }
   | { kind: 'target_recorded'; targetId: string }
+  | StructureGoalResultRecordedEvent
+  | StructureGoalSupportRecordedEvent
   | { kind: 'checkpoint_saved'; workKey: string; checkpointId: string };
 
 export interface StructureRunEvent {

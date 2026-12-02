@@ -20,7 +20,8 @@ export type EventTopic =
   | 'analysis-extraction-progress'
   | 'file-extract-progress'
   | 'capability-status-changed'
-  | 'capability-progress';
+  | 'capability-progress'
+  | 'structure-run-changed';
 
 export interface EventEnvelope<T = unknown> {
   eventId: string;

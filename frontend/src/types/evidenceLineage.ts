@@ -1,3 +1,10 @@
+import type {
+  EvidenceLineageExecutionSummary,
+  EvidenceLineageFactSummary,
+  EvidenceLineageNodeSummary,
+  EvidenceLineageSupportSummary,
+} from './evidenceLineageSummary';
+
 /** Complete domain JSON text. Preserve it without converting integers to JavaScript numbers. */
 export type EvidenceLineageJson = string;
 export type EvidenceLineageU64 = string;
@@ -39,6 +46,7 @@ export type EvidenceLineageEntry =
       depth: number;
       availabilityJson: EvidenceLineageJson;
       linked: boolean;
+      summary: EvidenceLineageNodeSummary;
     }
   | {
       kind: 'fact';
@@ -47,9 +55,10 @@ export type EvidenceLineageEntry =
       definitionJson: EvidenceLineageJson;
       relation: EvidenceLineageRelation;
       ledgerSequence: EvidenceLineageU64;
+      summary: EvidenceLineageFactSummary;
     }
-  | { kind: 'support'; linkJson: EvidenceLineageJson }
-  | { kind: 'execution'; linkJson: EvidenceLineageJson };
+  | { kind: 'support'; linkJson: EvidenceLineageJson; summary: EvidenceLineageSupportSummary }
+  | { kind: 'execution'; linkJson: EvidenceLineageJson; summary: EvidenceLineageExecutionSummary };
 
 export interface EvidenceLineagePage {
   subjectJson: EvidenceLineageJson;

@@ -4,6 +4,10 @@ import { Button } from '@/app/components/ui/button';
 import { Disclosure } from '@/app/components/ui/disclosure';
 import { Progress } from '@/app/components/ui/progress';
 import type { useStructureRunStatus } from './use-structure-run-status';
+import { coverageSummaryModel } from './coverage-summary';
+import { StructureCoverageView } from './StructureCoverageView';
+import { StructureGoalDiagnosticsView } from './StructureGoalDiagnosticsView';
+import { StructureLineageView } from './StructureLineageView';
 
 interface Props {
   model: ReturnType<typeof useStructureRunStatus>;
@@ -27,6 +31,11 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
       ) : null}
       {active || model.loading ? <Progress value={null} indeterminate aria-label={t('structureRun.loading')} /> : null}
       {model.errorText ? <div role="alert">{model.errorText}</div> : null}
+      {model.errorText ? (
+        <Button shape="pill" variant="ghost" onClick={model.reloadResults}>
+          {t('structureRun.reloadResults')}
+        </Button>
+      ) : null}
       <div className="flex gap-2">
         {active ? (
           <Button shape="pill" variant="ghost" disabled={model.actions.pending} onClick={model.actions.cancel}>
@@ -45,20 +54,33 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
         summary={t('structureRun.details')}
       >
         <div className="space-y-2">
+          <StructureGoalDiagnosticsView state={model.goals} />
           <div>{t('structureRun.targets')}</div>
           {model.targets.map((target, index) => (
-            <div key={target.targetId} className="flex min-w-0 justify-between gap-3">
-              <span title={target.targetId}>{t('structureRun.target', { number: index + 1 })}</span>
-              <span>{t(`structureRun.outcomes.${target.status}`)}</span>
-              {!active && target.status !== 'verified' && summary?.state !== 'succeeded' ? (
-                <Button
-                  shape="pill"
-                  variant="ghost"
-                  disabled={model.actions.pending}
-                  onClick={() => model.actions.retryTarget(target.targetId)}
+            <div key={target.targetId} className="min-w-0 space-y-1">
+              <div className="flex min-w-0 justify-between gap-3">
+                <span title={target.targetId}>{t('structureRun.target', { number: index + 1 })}</span>
+                <span>{t(`structureRun.outcomes.${target.status}`)}</span>
+                {!active && target.status !== 'verified' && summary?.state !== 'succeeded' ? (
+                  <Button
+                    shape="pill"
+                    variant="ghost"
+                    disabled={model.actions.pending}
+                    onClick={() => model.actions.retryTarget(target.targetId)}
+                  >
+                    {t('common.retry')}
+                  </Button>
+                ) : null}
+              </div>
+              <StructureCoverageView model={coverageSummaryModel(target.coverageSummary, t)} />
+              {target.lineageSubjects.length || target.sourceLineageSubjects.length ? (
+                <Disclosure
+                  open={model.lineage.targetId === target.targetId}
+                  onToggle={(event) => model.lineage.select(target, event.currentTarget.open)}
+                  summary={t('structureRun.lineage.title')}
                 >
-                  {t('common.retry')}
-                </Button>
+                  {model.lineage.targetId === target.targetId ? <StructureLineageView state={model.lineage} /> : null}
+                </Disclosure>
               ) : null}
             </div>
           ))}
