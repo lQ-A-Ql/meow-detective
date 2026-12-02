@@ -38,16 +38,6 @@ pub fn open_case(root: &Path) -> Result<ActiveCase> {
             Some(&active.meta.id.0),
         )
     });
-    let recovered = active.with_conn(|conn| {
-        crate::capability_service::requeue_running(conn, &active.meta.id)
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
-    })?;
-    if recovered > 0 {
-        tracing::info!(
-            recovered,
-            "requeued interrupted capability presentation rows"
-        );
-    }
     Ok(active)
 }
 

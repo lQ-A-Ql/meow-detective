@@ -3,13 +3,17 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use domain::{structure::RunState, CaseId, DataSourceId, JobId};
+use domain::{
+    structure::{RunOwner, RunState, StructureInputRef, StructureSubmission},
+    CaseId, DataSourceId,
+};
 use persistence_sqlite::repositories::{
     job_repo::JobRepo,
-    source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
+    source_revision_repo::SourceRevisionRepo,
+    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
     structure_run_repo::{RunRecord, StructureRunRepo},
 };
-use source_kernel::task_runtime::{TaskPriority, TaskScope};
+use source_kernel::task_runtime::{TaskPriority, TaskRegistrationError, TaskScope};
 
 use structure_runtime::structure_import_service::{
     submit_structure_processing, StructureProcessingRequest,
@@ -20,106 +24,114 @@ use super::{queue, worker, ExecutableCapability, PostImportError, PostImportRunt
 pub(super) fn enqueue(
     runtime: &PostImportRuntime,
     root: &Path,
-    row: SourceCapabilityRow,
+    run: RunRecord,
     priority: TaskPriority,
 ) -> Result<bool, PostImportError> {
-    let task = queue::task_id(&row)?;
-    if runtime.tasks.is_running(&task) {
+    let work = worker::Work::new(runtime, root, &run)?;
+    if runtime.tasks.is_running(&work.job.0) {
         return Ok(false);
+    }
+    if run.state != RunState::Queued {
+        return Err(PostImportError::AlreadyActive);
     }
     let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
-    let current = SourceCapabilityRepo::new(&connection)
-        .get(&row.case_id, &row.data_source_id, &row.capability)?
-        .ok_or(PostImportError::Interrupted)?;
-    if current.revision != row.revision || !matches!(current.state.as_str(), "pending" | "queued") {
-        return Ok(false);
-    }
-    let kind =
-        ExecutableCapability::parse(&row.capability).ok_or(PostImportError::ExecutionFailed)?;
-    let run = prepare(&connection, root, &row, kind)?;
-    let work = worker::Work {
-        runtime: runtime.clone(),
-        row: row.clone(),
-        root: root.to_path_buf(),
-        job: JobId(
-            run.registration
-                .job_id
-                .ok_or(PostImportError::Interrupted)?,
-        ),
-        owner: run.registration.owner,
-    };
-    match run.state {
-        RunState::Queued => {}
-        RunState::Running => return Err(PostImportError::AlreadyActive),
-        state => {
-            structure_runtime::structure_import_service::publish_import_outcome(
-                &connection,
-                root,
-                &work.owner,
-                state,
-            )?;
-            super::result::publish(&connection, &work, state)?;
-            return Ok(false);
-        }
-    }
+    super::result::active(&connection, &work)?;
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = Arc::clone(&cancel);
     let owner = work.owner.clone();
-    if let Err(error) = runtime.tasks.spawn_scoped_parallel(
-        task,
+    let job = work.job.clone();
+    match runtime.tasks.spawn_scoped_parallel(
+        job.0.clone(),
         TaskScope::data_source(
-            &row.case_id,
-            &row.data_source_id,
-            queue::family(&row.case_id, &row.data_source_id, kind),
+            &owner.key.case_id,
+            &work.source,
+            queue::family(&owner.key.case_id, &work.source, work.kind),
         ),
         priority,
         cancel,
         move || worker::run(work, worker_cancel).map_err(|error| error.to_string()),
     ) {
-        StructureRunRepo::new(&connection).transition(
-            &owner,
-            RunState::Queued,
-            RunState::Failed,
-        )?;
-        structure_runtime::structure_import_service::publish_import_outcome(
-            &connection,
-            root,
-            &owner,
-            RunState::Failed,
-        )?;
-        super::cancellation::cancel_row(&connection, &row)?;
-        return Err(error.into());
+        Ok(()) => Ok(true),
+        Err(TaskRegistrationError::DuplicateTaskId(_)) => Ok(false),
+        Err(error) => {
+            structure_runtime::structure_run_control_service::registration_failed(
+                &connection,
+                &owner,
+                &job,
+            )?;
+            let failed = StructureRunRepo::new(&connection)
+                .get(&owner.key)?
+                .ok_or(PostImportError::Interrupted)?;
+            super::result::publish(
+                &connection,
+                &worker::Work::new(runtime, root, &failed)?,
+                failed.state,
+            )?;
+            Err(error.into())
+        }
     }
-    Ok(true)
 }
 
-fn prepare(
+pub(super) fn prepare(
     connection: &rusqlite::Connection,
     root: &Path,
-    row: &SourceCapabilityRow,
+    case: &CaseId,
+    source: &str,
     kind: ExecutableCapability,
+    previous: Option<RunRecord>,
 ) -> Result<RunRecord, PostImportError> {
-    let key = queue::request_key(row);
-    if let Some(run) = StructureRunRepo::new(connection).find_by_client_key(&row.case_id, &key)? {
-        return Ok(run);
+    if let Some(run) = previous {
+        if run.state.allows_retry() {
+            let submission: StructureSubmission =
+                serde_json::from_value(run.registration.request.payload.clone())?;
+            let (current, content) =
+                SourceRevisionRepo::new(connection).current(&case.0, source)?;
+            if matches!(
+                submission.inputs.as_slice(),
+                [StructureInputRef::Registered { capture }]
+                    if capture.source == current && capture.acquisition_id == content.acquisition_id
+            ) {
+                return retry_attempt(connection, &run);
+            }
+        }
+        if matches!(run.state, RunState::Queued | RunState::Running) {
+            return Ok(run);
+        }
     }
     let jobs = JobRepo::new(connection);
-    let job = jobs.create(&row.case_id, "Source processing")?;
-    match submit_structure_processing(StructureProcessingRequest {
+    let job = jobs.create(&case.0, "Source processing")?;
+    let key = format!("source-processing:{}", uuid::Uuid::new_v4());
+    let created = submit_structure_processing(StructureProcessingRequest {
         connection,
         case_root: root,
-        case_id: &CaseId(row.case_id.clone()),
-        source_id: &DataSourceId(row.data_source_id.clone()),
+        case_id: case,
+        source_id: &DataSourceId(source.into()),
         job_id: &job,
         request_key: &key,
         selection: kind.selection(),
         max_analysis_workers: None,
-    }) {
-        Ok(run) => Ok(run.run),
-        Err(error) => {
-            jobs.fail(&job, "Source processing could not be prepared")?;
-            super::cancellation::cancel_row(connection, row)?;
-            Err(error.into())
-        }
-    }
+    })?;
+    Ok(created.run)
+}
+
+pub(super) fn retry_attempt(
+    connection: &rusqlite::Connection,
+    run: &RunRecord,
+) -> Result<RunRecord, PostImportError> {
+    let previous = &run.registration.owner;
+    let next = RunOwner {
+        key: previous.key.clone(),
+        attempt_id: uuid::Uuid::new_v4().to_string(),
+        owner_id: uuid::Uuid::new_v4().to_string(),
+    };
+    StructureRunControlRepo::new(connection).retry_in_transaction(
+        previous,
+        run.state,
+        &next,
+        &RunControlScope::Run,
+        &format!("source-processing-retry:{}", next.attempt_id),
+    )?;
+    StructureRunRepo::new(connection)
+        .get(&next.key)?
+        .ok_or(PostImportError::Interrupted)
 }

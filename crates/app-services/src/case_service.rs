@@ -30,6 +30,12 @@ pub enum CaseServiceError {
     Io(#[from] std::io::Error),
     #[error("Database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
+    #[error(transparent)]
+    RunStorage(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    #[error(transparent)]
+    RunControl(
+        #[from] persistence_sqlite::repositories::structure_run_control_repo::RunControlError,
+    ),
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
     #[error("Case already exists at path: {0}")]
@@ -92,6 +98,7 @@ impl transport::ServiceErrorCategory for CaseServiceError {
             | Self::DataSourceDeleteRollbackFailed { .. }
             | Self::StorageHandlesInUse(_) => transport::ErrorCategory::Io,
             Self::Db(_) => transport::ErrorCategory::Io,
+            Self::RunStorage(_) | Self::RunControl(_) => transport::ErrorCategory::Internal,
             Self::Json(_) => transport::ErrorCategory::Parser,
             Self::AlreadyExists(_) | Self::InvalidCaseDir(_) => {
                 transport::ErrorCategory::Validation

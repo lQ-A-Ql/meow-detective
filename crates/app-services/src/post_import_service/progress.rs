@@ -23,6 +23,7 @@ use transport::{
 use super::worker::Work;
 
 pub(super) struct CapabilityProgress {
+    work: Work,
     events: Option<Arc<dyn ApplicationEventSink>>,
     case_id: String,
     source_id: String,
@@ -42,17 +43,18 @@ struct ProgressState {
 impl CapabilityProgress {
     pub(super) fn new(work: &Work, cancel: Arc<AtomicBool>) -> Self {
         Self {
+            work: work.clone(),
             events: work.runtime.events.clone(),
-            case_id: work.row.case_id.clone(),
-            source_id: work.row.data_source_id.clone(),
-            capability: work.row.capability.clone(),
+            case_id: work.owner.key.case_id.clone(),
+            source_id: work.source.clone(),
+            capability: work.kind.wire().into(),
             cancel,
             state: Mutex::new(ProgressState {
                 reporter: TaskProgressReporter::for_capability(
                     &work.job.0,
-                    &work.row.case_id,
-                    &work.row.data_source_id,
-                    work.row.capability == "artifacts",
+                    &work.owner.key.case_id,
+                    &work.source,
+                    work.kind == super::ExecutableCapability::Artifacts,
                 ),
                 categories: BTreeMap::new(),
                 timeline_step: None,
@@ -113,6 +115,20 @@ impl CapabilityProgress {
         self.emit(EventTopic::CapabilityProgress, payload);
     }
 
+    fn active(&self) {
+        let result =
+            source_kernel::connection::open_existing_case_db(&self.work.root.join("app.db"))
+                .map_err(super::PostImportError::from)
+                .and_then(|connection| super::result::active(&connection, &self.work));
+        if let Err(cause) = result {
+            let mut error = self.error.lock().unwrap();
+            if error.is_none() {
+                *error = Some(std::io::Error::other(cause.to_string()));
+                self.cancel.store(true, Ordering::Release);
+            }
+        }
+    }
+
     fn emit(&self, topic: EventTopic, payload: serde_json::Value) {
         let mut error = self.error.lock().unwrap();
         if error.is_some() {
@@ -127,6 +143,9 @@ impl CapabilityProgress {
 
 impl NativeProcessingProgress for CapabilityProgress {
     fn run_changed(&self, signal: &transport::dto::StructureRunSignalDto) {
+        if signal.scope == transport::dto::StructureRunSignalScopeDto::Run {
+            self.active();
+        }
         self.emit(
             EventTopic::StructureRunChanged,
             serde_json::to_value(signal).expect("run signal serialization"),

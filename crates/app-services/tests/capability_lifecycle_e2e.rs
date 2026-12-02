@@ -1,4 +1,4 @@
-//! Real-E01 acceptance for detached catalog publication and managed timeline work.
+//! Real-E01 acceptance for unified import and managed timeline work.
 //! Set FORENSICS_E01_FIXTURE to an existing E01 filesystem image and run:
 //!
 //! ```text
@@ -6,8 +6,8 @@
 //! cargo test -p app-services --test capability_lifecycle_e2e -- --include-ignored --nocapture
 //! ```
 //!
-//! Catalog/search are ready while timeline/artifacts remain queued. A managed
-//! timeline request completes Timeline/Graph and leaves artifact work queued.
+//! Unified import publishes catalog, search, timeline and artifact results.
+//! A managed timeline request preserves the published capability results.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -101,13 +101,13 @@ fn detached_import_lifecycle_capability_matrix() {
             );
             assert_eq!(
                 matrix_state(&before.sources, &source_id, CapabilityKindDto::Timeline),
-                CapabilityStateDto::Queued,
-                "timeline must be queued before its worker starts"
+                CapabilityStateDto::Ready,
+                "timeline must be ready after unified import"
             );
             assert_eq!(
                 matrix_state(&before.sources, &source_id, CapabilityKindDto::Artifacts),
-                CapabilityStateDto::Queued,
-                "detached artifact extraction must be queued"
+                CapabilityStateDto::Ready,
+                "artifact extraction must be ready after unified import"
             );
 
             let runtime = PostImportRuntime {
@@ -144,7 +144,7 @@ fn detached_import_lifecycle_capability_matrix() {
             );
             assert_eq!(
                 matrix_state(&after.sources, &source_id, CapabilityKindDto::Artifacts),
-                CapabilityStateDto::Queued,
+                CapabilityStateDto::Ready,
             );
             Ok(outcome)
         })

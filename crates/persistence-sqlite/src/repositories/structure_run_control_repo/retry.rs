@@ -18,13 +18,36 @@ impl StructureRunControlRepo<'_> {
         scope: &RunControlScope,
         client_request_key: &str,
     ) -> RunControlResult<RunControlRetry> {
+        if !self.conn.is_autocommit() {
+            return self.retry_in_transaction(previous, expected, next, scope, client_request_key);
+        }
+        let transaction = self.write()?;
+        let retried =
+            self.retry_in_transaction(previous, expected, next, scope, client_request_key)?;
+        transaction.commit()?;
+        Ok(retried)
+    }
+
+    /// The caller commits processing admission, attempt selection and Job admission together.
+    pub fn retry_in_transaction(
+        &self,
+        previous: &RunOwner,
+        expected: RunState,
+        next: &RunOwner,
+        scope: &RunControlScope,
+        client_request_key: &str,
+    ) -> RunControlResult<RunControlRetry> {
+        if self.conn.transaction_state(Some(rusqlite::MAIN_DB))?
+            != rusqlite::TransactionState::Write
+        {
+            return Err(RunControlError::Transaction);
+        }
         label(client_request_key)?;
         scope.validate()?;
         previous
             .validate()
             .map_err(|_| RunControlError::InvalidScope)?;
         next.validate().map_err(|_| RunControlError::InvalidScope)?;
-        let transaction = self.write()?;
         if let Some(intent) = self.find_retry(&previous.key, client_request_key)? {
             if intent.previous != *previous
                 || intent.previous_state != expected
@@ -37,7 +60,6 @@ impl StructureRunControlRepo<'_> {
                 .get_attempt(&next.key, &next.attempt_id)?
                 .filter(|attempt| attempt.owner == *next)
                 .ok_or(RunControlError::InvalidRecord)?;
-            transaction.commit()?;
             return Ok(RunControlRetry {
                 created: false,
                 attempt,
@@ -62,7 +84,6 @@ impl StructureRunControlRepo<'_> {
             client_request_key: client_request_key.into(),
         })?;
         self.readmit_job(next, &job)?;
-        transaction.commit()?;
         Ok(RunControlRetry {
             created: true,
             attempt,

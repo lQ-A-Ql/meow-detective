@@ -131,12 +131,6 @@ fn push_source_rows(
     Ok(())
 }
 
-/// Requeue presentation rows for case-open scheduling. Execution ownership is
-/// validated against the shared processing-phase ledger when a worker claims.
-pub fn requeue_running(conn: &Connection, case_id: &CaseId) -> Result<u64, CapabilityServiceError> {
-    Ok(SourceCapabilityRepo::new(conn).requeue_running(&case_id.0)?)
-}
-
 fn processing_dto(
     repo: &SourceCapabilityRepo<'_>,
     case: &str,

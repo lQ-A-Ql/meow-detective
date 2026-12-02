@@ -1,13 +1,15 @@
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::{atomic::AtomicBool, Arc},
+};
 
 use domain::{structure::RunState, CaseId};
 use persistence_sqlite::repositories::{
-    source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
     structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::StructureRunRepo,
+    structure_run_repo::{RunRecord, StructureRunRepo},
 };
 
-use super::{queue, ExecutableCapability, PostImportError, PostImportRuntime};
+use super::{worker, ExecutableCapability, PostImportError, PostImportRuntime};
 
 pub(super) fn cancel(
     runtime: &PostImportRuntime,
@@ -17,71 +19,41 @@ pub(super) fn cancel(
     kind: ExecutableCapability,
 ) -> Result<bool, PostImportError> {
     let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
-    let Some(row) = SourceCapabilityRepo::new(&connection).get(&case.0, source, kind.wire())?
+    let Some(run) = StructureRunRepo::new(&connection).find_processing_run(
+        &case.0,
+        source,
+        kind.selection().profile_id(),
+        true,
+    )?
     else {
         return Ok(false);
     };
-    if !matches!(row.state.as_str(), "pending" | "queued" | "running") {
-        return Ok(false);
-    }
-    let runs = StructureRunRepo::new(&connection);
-    if let Some(run) = runs.find_by_client_key(&case.0, &queue::request_key(&row))? {
-        if matches!(run.state, RunState::Queued | RunState::Running) {
-            StructureRunControlRepo::new(&connection)
-                .cancel(&run.registration.owner, &RunControlScope::Run)?;
-        }
-        runtime.tasks.cancel(&queue::task_id(&row)?);
-        if !runtime.tasks.is_running(&queue::task_id(&row)?) {
-            let current = runs
-                .get(&run.registration.owner.key)?
-                .ok_or(PostImportError::Interrupted)?;
-            if current.state == RunState::Queued {
-                runs.transition(
-                    &current.registration.owner,
-                    RunState::Queued,
-                    RunState::Cancelled,
-                )?;
-                structure_runtime::structure_import_service::publish_import_outcome(
-                    &connection,
-                    root,
-                    &current.registration.owner,
-                    RunState::Cancelled,
-                )?;
-            }
-        }
-    }
-    cancel_row(&connection, &row)
+    cancel_run(runtime, root, &run)
 }
 
-pub(super) fn cancel_row(
-    connection: &rusqlite::Connection,
-    row: &SourceCapabilityRow,
+pub(super) fn cancel_run(
+    runtime: &PostImportRuntime,
+    root: &Path,
+    run: &RunRecord,
 ) -> Result<bool, PostImportError> {
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    let rows = SourceCapabilityRepo::new(&transaction);
-    let Some(mut current) = rows.get(&row.case_id, &row.data_source_id, &row.capability)? else {
-        return Ok(false);
-    };
-    if current.revision != row.revision
-        || !matches!(current.state.as_str(), "pending" | "queued" | "running")
+    let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let runs = StructureRunRepo::new(&connection);
+    let current = runs.get(run.key())?.ok_or(PostImportError::Interrupted)?;
+    if current.registration.owner != run.registration.owner
+        || !matches!(current.state, RunState::Queued | RunState::Running)
     {
         return Ok(false);
     }
-    current.state = "cancelled".into();
-    current.revision = current
-        .revision
-        .checked_add(1)
-        .ok_or(PostImportError::Interrupted)?;
-    current.phase = None;
-    current.detail = Some("Source processing cancelled".into());
-    current.error_code = None;
-    current.derived = 0;
-    current.updated_at = chrono::Utc::now().to_rfc3339();
-    rows.upsert(&current)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    let work = worker::Work::new(runtime, root, &current)?;
+    StructureRunControlRepo::new(&connection).cancel(&work.owner, &RunControlScope::Run)?;
+    runtime.tasks.cancel(&work.job.0);
+    if !runtime.tasks.is_running(&work.job.0) {
+        let current = runs.get(run.key())?.ok_or(PostImportError::Interrupted)?;
+        if current.registration.owner == work.owner && current.state == RunState::Queued {
+            worker::run(work, Arc::new(AtomicBool::new(true)))?;
+        } else if current.state == RunState::Running {
+            return Err(PostImportError::Interrupted);
+        }
+    }
     Ok(true)
 }

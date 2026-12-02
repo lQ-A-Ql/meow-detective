@@ -11,6 +11,7 @@ mod goal_results;
 mod job_query;
 mod lifecycle;
 mod pagination;
+mod processing_query;
 mod records;
 mod registration;
 mod storage;

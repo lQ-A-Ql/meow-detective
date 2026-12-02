@@ -13,15 +13,34 @@ const RUN_COLUMNS: &str =
 
 impl StructureRunRepo<'_> {
     pub fn create(&self, registration: &RunRegistration) -> RunRepoResult<RunCreation> {
+        if !self.conn.is_autocommit() {
+            return self.create_in_transaction(registration);
+        }
+        let transaction = self.write()?;
+        let created = self.create_in_transaction(registration)?;
+        transaction.commit()?;
+        Ok(created)
+    }
+
+    /// The caller commits admission and registration in the same write transaction.
+    pub fn create_in_transaction(
+        &self,
+        registration: &RunRegistration,
+    ) -> RunRepoResult<RunCreation> {
+        if self.conn.transaction_state(Some(rusqlite::MAIN_DB))?
+            != rusqlite::TransactionState::Write
+        {
+            return Err(RunRepoError::Invalid(
+                "registration requires a write transaction",
+            ));
+        }
         registration.validate()?;
         let payload = storage::object(&registration.request.payload)?;
-        let transaction = self.write()?;
         let owner = &registration.owner;
         if let Some(prior) =
             self.find_by_client_key(&owner.key.case_id, &registration.client_request_key)?
         {
             require_same_submission(&prior.registration, registration)?;
-            transaction.commit()?;
             return Ok(RunCreation {
                 created: false,
                 run: prior,
@@ -59,7 +78,6 @@ impl StructureRunRepo<'_> {
             },
         )?;
         let run = self.get(&owner.key)?.ok_or(RunRepoError::NotFound)?;
-        transaction.commit()?;
         Ok(RunCreation { created: true, run })
     }
 

@@ -8,7 +8,6 @@ pub mod analysis_scan_repo;
 pub mod audit_repo;
 pub mod batch_repo;
 pub mod bitlocker_restore_intent_repo;
-pub mod capability_execution_repo;
 pub mod case_graph_repo;
 pub mod case_repo;
 pub mod catalog_publication_repo;

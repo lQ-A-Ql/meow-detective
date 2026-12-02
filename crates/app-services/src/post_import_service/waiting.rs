@@ -4,41 +4,37 @@ use std::{
     time::Duration,
 };
 
-use domain::{structure::RunState, CaseId};
-use persistence_sqlite::repositories::{
-    source_capability_repo::SourceCapabilityRow, structure_run_repo::StructureRunRepo,
-};
+use domain::structure::RunState;
+use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
 
-use super::{queue, ExecutableCapability, PostImportError, PostImportRuntime};
+use super::{PostImportError, PostImportRuntime};
 
 pub(super) fn wait(
     runtime: &PostImportRuntime,
     root: &Path,
-    row: &SourceCapabilityRow,
+    run: &RunRecord,
     cancel: &AtomicBool,
 ) -> Result<(), PostImportError> {
-    let task = queue::task_id(row)?;
-    while runtime.tasks.is_running(&task) {
+    let task = run
+        .registration
+        .job_id
+        .as_deref()
+        .ok_or(PostImportError::Interrupted)?;
+    while runtime.tasks.is_running(task) {
         if cancel.load(Ordering::Acquire) {
-            super::cancellation::cancel(
-                runtime,
-                &CaseId(row.case_id.clone()),
-                root,
-                &row.data_source_id,
-                ExecutableCapability::parse(&row.capability)
-                    .ok_or(PostImportError::ExecutionFailed)?,
-            )?;
+            super::cancellation::cancel_run(runtime, root, run)?;
             return Err(PostImportError::Cancelled);
         }
-        if let Some(Err(_)) = runtime.tasks.wait_task(&task, Duration::from_millis(250)) {
-            return Err(PostImportError::ExecutionFailed);
-        }
+        let _ = runtime.tasks.wait_task(task, Duration::from_millis(250));
     }
     let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
-    let run = StructureRunRepo::new(&connection)
-        .find_by_client_key(&row.case_id, &queue::request_key(row))?
+    let attempt = StructureRunRepo::new(&connection)
+        .get_attempt(run.key(), &run.registration.owner.attempt_id)?
         .ok_or(PostImportError::Interrupted)?;
-    match run.state {
+    if attempt.owner != run.registration.owner {
+        return Err(PostImportError::Interrupted);
+    }
+    match attempt.state {
         RunState::Succeeded => Ok(()),
         RunState::Cancelled => Err(PostImportError::Cancelled),
         RunState::Partial | RunState::Failed => Err(PostImportError::ExecutionFailed),

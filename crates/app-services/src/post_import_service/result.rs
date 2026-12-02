@@ -14,17 +14,51 @@ use transport::events::EventTopic;
 
 use super::{worker::Work, PostImportError, PostImportRuntime};
 
+pub(super) fn active(conn: &rusqlite::Connection, work: &Work) -> Result<(), PostImportError> {
+    let transaction =
+        rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+            .map_err(persistence_sqlite::DbError::from)?;
+    let run = StructureRunRepo::new(&transaction)
+        .get(&work.owner.key)?
+        .ok_or(PostImportError::Interrupted)?;
+    if run.registration.owner != work.owner {
+        return Err(PostImportError::Interrupted);
+    }
+    if !matches!(run.state, RunState::Queued | RunState::Running) {
+        return Ok(());
+    }
+    let state = run.state.as_str();
+    if SourceCapabilityRepo::new(&transaction)
+        .get(&work.owner.key.case_id, &work.source, work.kind.wire())?
+        .is_some_and(|row| row.state == state)
+    {
+        return Ok(());
+    }
+    let row = project(&transaction, work, run.state, state, None, None)?;
+    transaction
+        .commit()
+        .map_err(persistence_sqlite::DbError::from)?;
+    status(&work.runtime, &row)
+}
+
 pub(super) fn publish(
     conn: &rusqlite::Connection,
     work: &Work,
     state: RunState,
 ) -> Result<(), PostImportError> {
     let result = processing_result(conn, work)?;
-    let row_state = match state {
-        RunState::Succeeded => "ready",
-        RunState::Partial => "partial",
-        RunState::Cancelled => "cancelled",
-        RunState::Failed | RunState::Interrupted => "failed",
+    let row_state = match (state, result.as_ref()) {
+        (RunState::Succeeded | RunState::Partial, Some(result)) => {
+            if result.is_complete() {
+                "ready"
+            } else {
+                "partial"
+            }
+        }
+        (RunState::Succeeded, None) => return Err(PostImportError::Interrupted),
+        (RunState::Partial, None) => "partial",
+        (RunState::Cancelled, _) => "cancelled",
+        (RunState::Failed | RunState::Interrupted, _) => "failed",
         _ => return Err(PostImportError::Interrupted),
     };
     let detail = match state {
@@ -34,20 +68,32 @@ pub(super) fn publish(
         RunState::Cancelled => Some("Source processing cancelled"),
         _ => None,
     };
-    if let Some(row) = complete(conn, &work.row, row_state, detail, result.as_ref())? {
-        status(&work.runtime, &row)?;
-        if row_state == "ready" && row.capability == "timeline" {
-            let result = result.ok_or(PostImportError::Interrupted)?;
-            import_core::application_events::publish_application_event(
-                work.runtime.events.as_deref(),
-                EventTopic::TimelineUpdated,
-                serde_json::json!({
-                    "caseId": row.case_id,
-                    "dataSourceId": row.data_source_id,
-                    "eventCount": result.counts.timeline_records,
-                }),
-            )?;
-        }
+    let transaction =
+        rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+            .map_err(persistence_sqlite::DbError::from)?;
+    let row = project(
+        &transaction,
+        work,
+        state,
+        row_state,
+        detail,
+        result.as_ref(),
+    )?;
+    transaction
+        .commit()
+        .map_err(persistence_sqlite::DbError::from)?;
+    status(&work.runtime, &row)?;
+    if row_state == "ready" && row.capability == "timeline" {
+        let result = result.ok_or(PostImportError::Interrupted)?;
+        import_core::application_events::publish_application_event(
+            work.runtime.events.as_deref(),
+            EventTopic::TimelineUpdated,
+            serde_json::json!({
+                "caseId": row.case_id,
+                "dataSourceId": row.data_source_id,
+                "eventCount": result.counts.timeline_records,
+            }),
+        )?;
     }
     Ok(())
 }
@@ -70,53 +116,54 @@ pub(super) fn status(
     Ok(())
 }
 
-fn complete(
-    conn: &rusqlite::Connection,
-    request: &SourceCapabilityRow,
+fn project(
+    transaction: &rusqlite::Transaction<'_>,
+    work: &Work,
+    run_state: RunState,
     state: &str,
     detail: Option<&str>,
     result: Option<&NativeProcessingResult>,
-) -> Result<Option<SourceCapabilityRow>, PostImportError> {
-    let transaction = conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    let rows = SourceCapabilityRepo::new(&transaction);
-    let Some(current) = rows.get(
-        &request.case_id,
-        &request.data_source_id,
-        &request.capability,
-    )?
-    else {
-        return Ok(None);
-    };
-    if current.revision != request.revision
-        || !matches!(current.state.as_str(), "pending" | "queued" | "running")
-    {
-        return Ok(None);
+) -> Result<SourceCapabilityRow, PostImportError> {
+    let run = StructureRunRepo::new(transaction)
+        .get(&work.owner.key)?
+        .ok_or(PostImportError::Interrupted)?;
+    if run.registration.owner != work.owner || run.state != run_state {
+        return Err(PostImportError::Interrupted);
     }
-    let mut row = current;
-    row.state = state.into();
-    row.phase = Some("done".into());
-    row.detail = detail.map(str::to_owned);
-    row.error_code = None;
-    row.derived = 0;
-    row.updated_at = chrono::Utc::now().to_rfc3339();
+    let rows = SourceCapabilityRepo::new(transaction);
+    let revision = rows
+        .get(&work.owner.key.case_id, &work.source, work.kind.wire())?
+        .map_or(0, |row| row.revision)
+        .checked_add(1)
+        .ok_or(PostImportError::Interrupted)?;
+    let mut row = SourceCapabilityRow {
+        case_id: work.owner.key.case_id.clone(),
+        data_source_id: work.source.clone(),
+        capability: work.kind.wire().into(),
+        state: state.into(),
+        revision,
+        progress_done: 0,
+        progress_total: None,
+        phase: Some(
+            if matches!(run_state, RunState::Queued | RunState::Running) {
+                state
+            } else {
+                "done"
+            }
+            .into(),
+        ),
+        detail: detail.map(str::to_owned),
+        error_code: None,
+        derived: 0,
+        updated_at: chrono::Utc::now().to_rfc3339(),
+    };
     if let Some(result) = result {
         row.progress_done = i64::try_from(result.counts.scanned_inputs)
             .map_err(|_| PostImportError::Interrupted)?;
         row.progress_total = Some(row.progress_done);
     }
-    if state == "ready" {
-        row.revision = row
-            .revision
-            .checked_add(1)
-            .ok_or(PostImportError::Interrupted)?;
-    }
     rows.upsert(&row)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(Some(row))
+    Ok(row)
 }
 
 fn processing_result(
@@ -144,7 +191,7 @@ fn processing_result(
                     .subject
                     .source()
                     .map(|capture| &capture.source.source_id)
-                    != Some(&work.row.data_source_id)
+                    != Some(&work.source)
             {
                 continue;
             }

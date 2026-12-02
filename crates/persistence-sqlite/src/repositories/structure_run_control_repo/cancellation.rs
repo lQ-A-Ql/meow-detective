@@ -9,6 +9,21 @@ impl StructureRunControlRepo<'_> {
     /// Persist intent only; the existing runtime owns activity cancellation and publication.
     pub fn cancel(&self, owner: &RunOwner, scope: &RunControlScope) -> RunControlResult<bool> {
         let transaction = self.write()?;
+        let changed = self.cancel_in_transaction(owner, scope)?;
+        transaction.commit()?;
+        Ok(changed)
+    }
+
+    pub fn cancel_in_transaction(
+        &self,
+        owner: &RunOwner,
+        scope: &RunControlScope,
+    ) -> RunControlResult<bool> {
+        if self.conn.transaction_state(Some(rusqlite::MAIN_DB))?
+            != rusqlite::TransactionState::Write
+        {
+            return Err(RunControlError::Transaction);
+        }
         let run = self.current(owner)?;
         if !matches!(run.state, RunState::Queued | RunState::Running) {
             return Err(RunControlError::LostOwner);
@@ -16,7 +31,6 @@ impl StructureRunControlRepo<'_> {
         self.validate_scope(owner, &run, scope, false)?;
         let existing = self.snapshot(owner)?.cancellation;
         if existing == Some(RunControlScope::Run) {
-            transaction.commit()?;
             return Ok(false);
         }
         let changed = match scope {
@@ -35,7 +49,6 @@ impl StructureRunControlRepo<'_> {
                 changed
             }
         };
-        transaction.commit()?;
         Ok(changed)
     }
 

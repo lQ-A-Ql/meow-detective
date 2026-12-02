@@ -123,21 +123,7 @@ impl<'a> SourceCapabilityRepo<'a> {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    /// Restart reconciliation: rows left `running` by a dead process fall back to
-    /// `queued`. No attempts column exists, so only the state reverts. Returns
-    /// the number of rows recovered.
-    pub fn requeue_running(&self, case_id: &str) -> DbResult<u64> {
-        let changed = self.conn.execute(
-            "UPDATE source_capability SET
-                state = 'queued', updated_at = datetime('now')
-             WHERE case_id = ?1 AND state = 'running'",
-            params![case_id],
-        )?;
-        Ok(u64::try_from(changed).unwrap_or(0))
-    }
-
-    /// Rows eligible for shell-side re-enqueue after case open: `queued` or
-    /// `pending` for this case only.
+    /// Pending and queued capability projections for this case.
     pub fn list_pending(&self, case_id: &str) -> DbResult<Vec<SourceCapabilityRow>> {
         let mut statement = self.conn.prepare(
             "SELECT case_id, data_source_id, capability, state, revision,

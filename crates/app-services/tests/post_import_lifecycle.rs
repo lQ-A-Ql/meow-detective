@@ -17,15 +17,11 @@ use persistence_source::analysis_results::{
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
     job_repo::JobRepo,
-    source_capability_repo::SourceCapabilityRepo,
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
+    structure_run_repo::{RunPageRequest, RunRecord, StructureRunRepo},
 };
 use std::collections::BTreeSet;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    mpsc, Arc, Mutex,
-};
+use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 use std::time::Duration;
 use transport::dto::{CapabilityKindDto, CapabilityStateDto, TimelineProjectionStateDto};
 
@@ -33,10 +29,10 @@ use transport::dto::{CapabilityKindDto, CapabilityStateDto, TimelineProjectionSt
 mod unified_import_fixture;
 
 struct ImportedCase {
-    _root: tempfile::TempDir,
     case: app_services::active_case::ActiveCase,
     source: DataSourceId,
     outcome: unified_import_fixture::ImportOutcome,
+    _root: tempfile::TempDir,
 }
 
 #[derive(Default)]
@@ -53,10 +49,12 @@ impl post_import_service::ApplicationEventSink for ProgressEvents {
 }
 
 fn import_directory() -> ImportedCase {
-    import_directory_with_entries(
+    let fixture = import_directory_with_entries(
         DataSourcePlatform::Windows,
         &[("document.txt", "investigation text\n")],
-    )
+    );
+    assert_eq!(fixture.outcome.state, RunState::Succeeded);
+    fixture
 }
 
 fn import_directory_with_entries(
@@ -90,7 +88,6 @@ fn import_directory_with_entries(
                 capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
             })
             .unwrap();
-            assert_eq!(outcome.state, RunState::Succeeded);
             let source = DataSourceRepo::new(conn)
                 .find_by_case(&case.meta.id)?
                 .remove(0)
@@ -131,24 +128,48 @@ fn state(fixture: &ImportedCase, kind: CapabilityKindDto) -> CapabilityStateDto 
     .state
 }
 
-fn capability_revision(fixture: &ImportedCase, capability: &str) -> i64 {
+fn processing_run(
+    fixture: &ImportedCase,
+    kind: post_import_service::ExecutableCapability,
+) -> RunRecord {
     let conn = fixture.case.connection().unwrap();
-    SourceCapabilityRepo::new(&conn)
-        .get(&fixture.case.meta.id.0, &fixture.source.0, capability)
+    let profile = match kind {
+        post_import_service::ExecutableCapability::Artifacts => "native-artifacts",
+        post_import_service::ExecutableCapability::Timeline => "native-timeline",
+    };
+    StructureRunRepo::new(&conn)
+        .find_processing_run(&fixture.case.meta.id.0, &fixture.source.0, profile, false)
         .unwrap()
         .unwrap()
-        .revision
 }
 
-fn persisted_timeline_result(
+fn prepare_processing(
     fixture: &ImportedCase,
-    client_request_key: &str,
-) -> NativeProcessingResult {
+    selection: structure_runtime::structure_import_service::NativeProcessingSelection,
+) -> RunRecord {
+    use structure_runtime::structure_import_service::{
+        submit_structure_processing, StructureProcessingRequest,
+    };
     let conn = fixture.case.connection().unwrap();
-    let run = StructureRunRepo::new(&conn)
-        .find_by_client_key(&fixture.case.meta.id.0, client_request_key)
-        .unwrap()
+    let job = JobRepo::new(&conn)
+        .create(&fixture.case.meta.id.0, "Source processing")
         .unwrap();
+    submit_structure_processing(StructureProcessingRequest {
+        connection: &conn,
+        case_root: &fixture.case.case_root,
+        case_id: &fixture.case.meta.id,
+        source_id: &fixture.source,
+        job_id: &job,
+        request_key: &format!("test-processing:{}", uuid::Uuid::new_v4()),
+        selection,
+        max_analysis_workers: Some(1),
+    })
+    .unwrap()
+    .run
+}
+
+fn persisted_timeline_result(fixture: &ImportedCase, run: &RunRecord) -> NativeProcessingResult {
+    let conn = fixture.case.connection().unwrap();
     let owner = &run.registration.owner;
     let activities = StructureRunRepo::new(&conn)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
@@ -295,18 +316,11 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     )
     .unwrap();
     assert!(timeline_events_before > 0);
-    let mut timeline_request_key = None;
+    let mut timeline_run = None;
     for kind in [
         post_import_service::ExecutableCapability::Artifacts,
         post_import_service::ExecutableCapability::Timeline,
     ] {
-        let revision = capability_revision(&fixture, kind.wire());
-        let request_key = format!(
-            "source-processing:{}:{}:{}",
-            fixture.source.0,
-            kind.wire(),
-            revision + 1
-        );
         assert!(matches!(
             post_import_service::retry_capability(
                 &runtime,
@@ -319,7 +333,7 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
             post_import_service::RetryOutcome::Accepted
         ));
         if kind == post_import_service::ExecutableCapability::Timeline {
-            timeline_request_key = Some(request_key);
+            timeline_run = Some(processing_run(&fixture, kind));
         }
     }
     let completed_tasks = runtime.tasks.wait_all(Duration::from_secs(20));
@@ -436,8 +450,20 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
         event["capability"] == "artifacts"
             && event["dataSourceId"].as_str() == Some(fixture.source.0.as_str())
     }));
-    let timeline_result =
-        persisted_timeline_result(&fixture, timeline_request_key.as_deref().unwrap());
+    for capability in ["artifacts", "timeline"] {
+        let events = events.0.lock().unwrap();
+        let states = events
+            .iter()
+            .filter(|event| {
+                event.topic == transport::events::EventTopic::CapabilityStatusChanged
+                    && event.payload["capability"] == capability
+            })
+            .map(|event| event.payload["state"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(states.first(), Some(&"queued"));
+        assert_eq!(states.last(), Some(&"ready"));
+    }
+    let timeline_result = persisted_timeline_result(&fixture, timeline_run.as_ref().unwrap());
     assert_eq!(timeline_result.kind, NativeProcessingKind::Timeline);
     assert_eq!(timeline_result.details["alreadyProjected"], true);
     assert_eq!(timeline_result.details["fileActivityInsertedCount"], 0);
@@ -453,9 +479,14 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
         DataSourcePlatform::Linux,
         &[("home/investigator/.bash_history", "pwd\nls -la\n")],
     );
+    assert_eq!(fixture.outcome.state, RunState::Succeeded);
     let mut runtime = runtime();
     let events = Arc::new(ProgressEvents::default());
     runtime.events = Some(events.clone());
+    prepare_processing(
+        &fixture,
+        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+    );
     assert!(post_import_service::cancel_capability(
         &runtime,
         &fixture.case.meta.id,
@@ -477,7 +508,7 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
     }
     assert_eq!(
         state(&fixture, CapabilityKindDto::Timeline),
-        CapabilityStateDto::Queued
+        CapabilityStateDto::Ready
     );
     assert_eq!(
         state(&fixture, CapabilityKindDto::Artifacts),
@@ -526,7 +557,22 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
             )
         })
         .unwrap();
+    assert!(before.total_nodes > 0);
+    let before_jobs = fixture
+        .case
+        .with_conn(|conn| {
+            Ok(JobRepo::new(conn)
+                .list_recent(20)?
+                .into_iter()
+                .map(|job| job.id.0)
+                .collect::<BTreeSet<_>>())
+        })
+        .unwrap();
     let runtime = runtime();
+    prepare_processing(
+        &fixture,
+        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+    );
     post_import_service::enqueue_case_pending(
         &runtime,
         &fixture.case.meta.id,
@@ -550,7 +596,19 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
         })
         .unwrap();
     assert_eq!(after.projection_status, "ready");
-    assert!(after.total_nodes > before.total_nodes);
+    assert_eq!(after.total_nodes, before.total_nodes);
+    let conn = fixture.case.connection().unwrap();
+    assert_eq!(
+        JobRepo::new(&conn)
+            .list_recent(20)
+            .unwrap()
+            .iter()
+            .filter(|job| job.kind == "Case projections"
+                && job.status == "completed"
+                && !before_jobs.contains(&job.id.0))
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -703,7 +761,7 @@ fn requested_rebuild_uses_the_same_capability_executor_and_read_model() {
     }
     assert_eq!(
         state(&fixture, CapabilityKindDto::Artifacts),
-        CapabilityStateDto::Queued
+        CapabilityStateDto::Ready
     );
 }
 
@@ -711,6 +769,10 @@ fn requested_rebuild_uses_the_same_capability_executor_and_read_model() {
 fn rejected_registration_cannot_leave_a_retry_queued() {
     let fixture = import_directory();
     let runtime = runtime();
+    prepare_processing(
+        &fixture,
+        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+    );
     post_import_service::cancel_capability(
         &runtime,
         &fixture.case.meta.id,
@@ -732,7 +794,15 @@ fn rejected_registration_cannot_leave_a_retry_queued() {
     .is_err());
     assert_eq!(
         state(&fixture, CapabilityKindDto::Artifacts),
-        CapabilityStateDto::Cancelled
+        CapabilityStateDto::Failed
+    );
+    assert_eq!(
+        processing_run(
+            &fixture,
+            post_import_service::ExecutableCapability::Artifacts
+        )
+        .state,
+        RunState::Interrupted
     );
     assert_eq!(
         runtime.tasks.task_count_for_case(&fixture.case.meta.id.0),
@@ -742,46 +812,97 @@ fn rejected_registration_cannot_leave_a_retry_queued() {
 
 #[test]
 fn explicit_artifact_retry_executes_a_new_canonical_attempt() {
-    use persistence_sqlite::repositories::processing_phase_repo::{
-        DataSourceProcessingPhaseRepo, ProcessingPhase,
-    };
     let fixture = import_directory();
     let runtime = runtime();
-    post_import_service::enqueue_case_pending(
+    let before = prepare_processing(
+        &fixture,
+        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+    );
+    assert!(post_import_service::cancel_capability(
         &runtime,
         &fixture.case.meta.id,
         &fixture.case.case_root,
+        &fixture.source.0,
+        post_import_service::ExecutableCapability::Artifacts,
     )
-    .unwrap();
-    for (_, result) in runtime.tasks.wait_all(Duration::from_secs(20)) {
-        result.unwrap();
-    }
-    let conn = fixture.case.connection().unwrap();
-    let repo = DataSourceProcessingPhaseRepo::new(&conn);
-    let before = repo
-        .find(&fixture.source, ProcessingPhase::Artifacts)
-        .unwrap()
-        .unwrap();
-    assert!(matches!(
-        post_import_service::retry_capability(
-            &runtime,
-            &fixture.case.meta.id,
-            &fixture.case.case_root,
-            &fixture.source.0,
-            post_import_service::ExecutableCapability::Artifacts,
+    .unwrap());
+    let case = fixture.case.meta.id.clone();
+    let root = fixture.case.case_root.clone();
+    let source = fixture.source.clone();
+    let (entered, observed) = mpsc::channel();
+    let (release, wait) = mpsc::sync_channel(0);
+    let source_root = root.clone();
+    let source_id = source.clone();
+    runtime
+        .tasks
+        .spawn_scoped_parallel(
+            "source-read".into(),
+            TaskScope::data_source(&case.0, &source.0, "source-read"),
+            TaskPriority::Interactive,
+            Arc::new(AtomicBool::new(false)),
+            move || {
+                let conn = source_db::open_source_db(&source_root, &source_id)
+                    .map_err(|error| error.to_string())?;
+                conn.query_row("SELECT COUNT(*) FROM graph_nodes", [], |row| {
+                    row.get::<_, u64>(0)
+                })
+                .map_err(|error| error.to_string())?;
+                entered.send(()).unwrap();
+                wait.recv().unwrap();
+                Ok(())
+            },
         )
-        .unwrap(),
-        post_import_service::RetryOutcome::Accepted
-    ));
+        .unwrap();
+    observed.recv_timeout(Duration::from_secs(2)).unwrap();
+    let outcomes = std::thread::scope(|threads| {
+        let requests = (0..2)
+            .map(|_| {
+                threads.spawn(|| {
+                    post_import_service::retry_capability(
+                        &runtime,
+                        &case,
+                        &root,
+                        &source.0,
+                        post_import_service::ExecutableCapability::Artifacts,
+                    )
+                    .unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+        requests
+            .into_iter()
+            .map(|request| request.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    release.send(()).unwrap();
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| matches!(outcome, post_import_service::RetryOutcome::Accepted))
+            .count(),
+        1
+    );
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| matches!(outcome, post_import_service::RetryOutcome::AlreadyActive))
+            .count(),
+        1
+    );
     for (_, result) in runtime.tasks.wait_all(Duration::from_secs(20)) {
         result.unwrap();
     }
-    let after = repo
-        .find(&fixture.source, ProcessingPhase::Artifacts)
-        .unwrap()
-        .unwrap();
-    assert_ne!(before.attempt_id, after.attempt_id);
-    drop(conn);
+    let after = processing_run(
+        &fixture,
+        post_import_service::ExecutableCapability::Artifacts,
+    );
+    assert_eq!(before.key(), after.key());
+    assert_eq!(after.attempt_number, before.attempt_number + 1);
+    assert_ne!(
+        before.registration.owner.attempt_id,
+        after.registration.owner.attempt_id
+    );
+    assert_eq!(after.state, RunState::Succeeded);
     assert_eq!(
         state(&fixture, CapabilityKindDto::Artifacts),
         CapabilityStateDto::Ready
@@ -797,7 +918,12 @@ fn android_partial_extraction_publishes_available_facts_and_a_partial_capability
             ("system/packages.xml", "<packages><package"),
         ],
     );
+    assert_eq!(fixture.outcome.state, RunState::Partial);
     let runtime = runtime();
+    prepare_processing(
+        &fixture,
+        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+    );
     post_import_service::enqueue_case_pending(
         &runtime,
         &fixture.case.meta.id,
@@ -827,48 +953,112 @@ fn android_partial_extraction_publishes_available_facts_and_a_partial_capability
 }
 
 #[test]
-fn case_retirement_revokes_and_drains_queued_capabilities() {
+fn case_open_resumes_queued_processing_after_job_recovery() {
+    let fixture = import_directory();
+    let before = prepare_processing(
+        &fixture,
+        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+    );
+    {
+        let conn = fixture.case.connection().unwrap();
+        app_services::job_service::recover_interrupted_jobs(&conn).unwrap();
+        let job = JobRepo::new(&conn)
+            .find_by_id(&domain::JobId(before.registration.job_id.clone().unwrap()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(job.status, "failed");
+        assert_eq!(
+            StructureRunRepo::new(&conn)
+                .get(before.key())
+                .unwrap()
+                .unwrap()
+                .state,
+            RunState::Queued
+        );
+    }
+    let runtime = runtime();
+    assert_eq!(
+        post_import_service::enqueue_case_pending(
+            &runtime,
+            &fixture.case.meta.id,
+            &fixture.case.case_root,
+        )
+        .unwrap(),
+        1
+    );
+    for (_, result) in runtime.tasks.wait_all(Duration::from_secs(20)) {
+        result.unwrap();
+    }
+    let after = processing_run(
+        &fixture,
+        post_import_service::ExecutableCapability::Artifacts,
+    );
+    assert_eq!(after.key(), before.key());
+    assert_eq!(after.attempt_number, before.attempt_number + 1);
+    assert_eq!(after.state, RunState::Succeeded);
+    let conn = fixture.case.connection().unwrap();
+    assert_eq!(
+        JobRepo::new(&conn)
+            .find_by_id(&domain::JobId(after.registration.job_id.unwrap()))
+            .unwrap()
+            .unwrap()
+            .status,
+        "completed"
+    );
+}
+
+#[test]
+fn queued_processing_runs_are_cancelled_before_source_retirement() {
     let fixture = import_directory();
     let runtime = runtime();
-    let cancel = Arc::new(AtomicBool::new(false));
-    let worker_cancel = Arc::clone(&cancel);
-    let (entered, observed) = mpsc::channel();
-    runtime
-        .tasks
-        .spawn_scoped_parallel(
-            "source-operation".into(),
-            TaskScope::data_source(
-                &fixture.case.meta.id.0,
-                &fixture.source.0,
-                "source-operation",
-            ),
-            TaskPriority::Interactive,
-            cancel,
-            move || {
-                entered.send(()).unwrap();
-                while !worker_cancel.load(Ordering::Acquire) {
-                    std::thread::yield_now();
-                }
-                Ok(())
-            },
-        )
-        .unwrap();
-    observed.recv_timeout(Duration::from_secs(2)).unwrap();
-    post_import_service::enqueue_case_pending(
-        &runtime,
-        &fixture.case.meta.id,
-        &fixture.case.case_root,
-    )
-    .unwrap();
-    let conn = fixture.case.connection().unwrap();
+    prepare_processing(
+        &fixture,
+        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+    );
+    prepare_processing(
+        &fixture,
+        structure_runtime::structure_import_service::NativeProcessingSelection::Timeline,
+    );
+    let conn = persistence_sqlite::open_existing(&fixture.case.db_path()).unwrap();
     assert_eq!(
         case_service::mark_open_capabilities_cancelled(&conn, &fixture.case.meta.id.0).unwrap(),
         2
     );
-    drop(conn);
-    runtime
-        .tasks
-        .retire_case_and_drain(&fixture.case.meta.id.0, Duration::from_secs(5));
+    for kind in [
+        post_import_service::ExecutableCapability::Artifacts,
+        post_import_service::ExecutableCapability::Timeline,
+    ] {
+        let run = processing_run(&fixture, kind);
+        assert_eq!(
+            persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(&conn)
+                .snapshot(&run.registration.owner)
+                .unwrap()
+                .cancellation,
+            Some(persistence_sqlite::repositories::structure_run_control_repo::RunControlScope::Run)
+        );
+        assert_eq!(run.state, RunState::Cancelled);
+        assert_eq!(
+            JobRepo::new(&conn)
+                .find_by_id(&domain::JobId(run.registration.job_id.unwrap()))
+                .unwrap()
+                .unwrap()
+                .status,
+            "cancelled"
+        );
+    }
+    assert!(
+        case_service::close_case_drain(&conn, &fixture.case.meta.id.0, 0)
+            .unwrap()
+            .fully_drained
+    );
+    runtime.tasks.retire_source_and_drain(
+        &fixture.case.meta.id.0,
+        &fixture.source.0,
+        Duration::from_secs(5),
+    );
+    for (_, result) in runtime.tasks.wait_all(Duration::from_secs(20)) {
+        result.unwrap();
+    }
     assert_eq!(
         runtime.tasks.task_count_for_case(&fixture.case.meta.id.0),
         0
