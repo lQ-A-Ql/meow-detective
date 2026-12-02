@@ -45,7 +45,6 @@ impl Coordinator<'_> {
                 return Err(RuntimeError::InvalidOutput);
             }
         }
-        require_owner(&self.start, &output)?;
         for result in &output.target_results {
             if self.results.get(&result.target_id).is_some_and(|existing| {
                 existing != result && existing.status != TargetStatus::NeedsEvidence

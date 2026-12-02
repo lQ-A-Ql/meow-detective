@@ -19,9 +19,9 @@ use persistence_sqlite::repositories::{
 };
 
 pub struct Fixture {
-    pub root: tempfile::TempDir,
     pub connection: rusqlite::Connection,
     pub case_id: CaseId,
+    pub root: tempfile::TempDir,
     _capture_gate: MutexGuard<'static, ()>,
 }
 

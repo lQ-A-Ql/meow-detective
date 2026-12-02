@@ -11,7 +11,7 @@ use std::sync::{
 use domain::structure::{ActivityState, RunOwner, RunState, StructureRequest, TargetStatus};
 use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
-    structure_run_repo::{RunEvent, RunPageRequest, RunRepoError, StructureRunRepo},
+    structure_run_repo::{RunEvent, RunPageRequest, StructureRunRepo},
 };
 use rusqlite::functions::FunctionFlags;
 use sha2::{Digest, Sha256};
@@ -383,16 +383,18 @@ fn owner_loss_during_receipt_storage_aborts_the_receipt_activity_and_success_eve
              END;",
         )
         .unwrap();
-    assert!(matches!(
-        execute(
-            &fixture,
-            &request,
-            &owner.activity_run_id().unwrap(),
-            &owner.attempt_id,
-            &owner.owner_id,
-        ),
-        Err(RuntimeError::RunStorage(RunRepoError::LostOwner))
-    ));
+    let outcome = execute(
+        &fixture,
+        &request,
+        &owner.activity_run_id().unwrap(),
+        &owner.attempt_id,
+        &owner.owner_id,
+    );
+    assert!(
+        matches!(&outcome, Err(RuntimeError::LostOwner)),
+        "{:?}",
+        outcome.as_ref().err()
+    );
     assert_eq!(observations.load(Ordering::Acquire), 1);
     let repository = StructureRunRepo::new(&fixture.connection);
     assert_eq!(

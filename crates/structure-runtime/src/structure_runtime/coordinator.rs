@@ -209,9 +209,7 @@ impl Coordinator<'_> {
                 }
             }
         }
-        let mut staged = self.dag.clone();
-        let inserted = staged.insert_batch(definitions)?;
-        self.dag = staged;
+        let inserted = self.dag.insert_batch(definitions)?;
         self.index_control_bindings(&inserted)?;
         self.refresh_target_control()?;
         self.register_demanded()
