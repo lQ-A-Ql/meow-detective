@@ -6,6 +6,23 @@ use super::{
     MAX_MD_DEVICES, SECTOR_SIZE,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeRecoveryBranch {
+    Direct,
+    Xor,
+    Raid6P,
+    Raid6Q,
+    Raid6Pq,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeRecoverySelection {
+    pub branch: NativeRecoveryBranch,
+    /// Native slots consumed by the successful branch, in consumption order.
+    /// A successful target retry contains only the target slot.
+    pub helper_slots: Vec<u32>,
+}
+
 /// Recover one native step from actual helper read results, indexed by native slot.
 /// Omitted helpers and `None` results are unavailable; successful target retries are
 /// retained. Every supplied buffer and declared helper must match `output.len()`.
@@ -14,6 +31,15 @@ pub fn recover_range(
     inputs: &[(u32, Option<Vec<u8>>)],
     output: &mut [u8],
 ) -> io::Result<()> {
+    recover_range_with_selection(recovery, inputs, output).map(|_| ())
+}
+
+/// Returns the inputs selected by the same native execution that produced `output`.
+pub fn recover_range_with_selection(
+    recovery: &MdRecoveryPlan,
+    inputs: &[(u32, Option<Vec<u8>>)],
+    output: &mut [u8],
+) -> io::Result<NativeRecoverySelection> {
     let count = validate_parameters(recovery, output.len())?;
     let helpers = validate_helpers(recovery, count, output.len())?;
     if inputs.len() > helpers.len() {
@@ -33,10 +59,8 @@ pub fn recover_range(
         }
         columns[*slot as usize] = bytes.clone();
     }
-    if !rebuild_recovery_range(&recovery.parameters, &columns, output)? {
-        return Err(MdReadPlanError::InvalidMapping.into());
-    }
-    Ok(())
+    rebuild_recovery_range(&recovery.parameters, &columns, output)?
+        .ok_or_else(|| MdReadPlanError::InvalidMapping.into())
 }
 
 fn validate_parameters(recovery: &MdRecoveryPlan, length: usize) -> io::Result<usize> {

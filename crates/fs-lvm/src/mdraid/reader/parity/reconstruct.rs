@@ -1,4 +1,5 @@
 use super::{parity_placement, Placement};
+use crate::mdraid::recovery::{NativeRecoveryBranch, NativeRecoverySelection};
 
 const GF_POLYNOMIAL: u8 = 0x1d;
 
@@ -12,7 +13,7 @@ pub(super) fn rebuild(
     target: Placement,
     columns: &[Option<Vec<u8>>],
     output: &mut [u8],
-) -> std::io::Result<bool> {
+) -> std::io::Result<Option<NativeRecoverySelection>> {
     let data = data_columns(level, layout, n, data_disks, row, columns);
     let missing = data
         .iter()
@@ -24,7 +25,7 @@ pub(super) fn rebuild(
         [first, second] => rebuild_two(
             level, layout, n, row, target, &data, columns, *first, *second, output,
         ),
-        _ => Ok(false),
+        _ => Ok(None),
     }
 }
 
@@ -54,46 +55,67 @@ fn rebuild_one(
     data: &[Option<Vec<u8>>],
     columns: &[Option<Vec<u8>>],
     output: &mut [u8],
-) -> std::io::Result<bool> {
+) -> std::io::Result<Option<NativeRecoverySelection>> {
     let Some(data_position) = (0..data.len()).find(|position| {
         parity_placement(level, layout, n, row, *position).column == target.column
     }) else {
-        return Ok(false);
+        return Ok(None);
     };
     if let Some(value) = &data[data_position] {
         output.copy_from_slice(value);
-        return Ok(true);
+        return Ok(Some(NativeRecoverySelection {
+            branch: NativeRecoveryBranch::Direct,
+            helper_slots: vec![target.column as u32],
+        }));
     }
     if let Some(parity) = columns.get(target.p).and_then(Clone::clone) {
         let mut value = parity;
+        let mut helper_slots = vec![target.p as u32];
         for (position, bytes) in data.iter().enumerate() {
             if position != data_position {
                 if let Some(bytes) = bytes {
                     xor_assign(&mut value, bytes);
+                    helper_slots
+                        .push(parity_placement(level, layout, n, row, position).column as u32);
                 }
             }
         }
         output.copy_from_slice(&value);
-        return Ok(true);
+        return Ok(Some(NativeRecoverySelection {
+            branch: if level == 6 {
+                NativeRecoveryBranch::Raid6P
+            } else {
+                NativeRecoveryBranch::Xor
+            },
+            helper_slots,
+        }));
     }
     if level != 6 {
-        return Ok(false);
+        return Ok(None);
     }
-    let Some(q) = target.q.and_then(|q| columns.get(q)).and_then(Clone::clone) else {
-        return Ok(false);
+    let Some(q_slot) = target.q else {
+        return Ok(None);
+    };
+    let Some(q) = columns.get(q_slot).and_then(Clone::clone) else {
+        return Ok(None);
     };
     let exponent = parity_placement(level, layout, n, row, data_position).q_exponent;
     let mut syndrome = q;
+    let mut helper_slots = vec![q_slot as u32];
     for (position, bytes) in data.iter().enumerate() {
         if position != data_position {
             if let Some(bytes) = bytes {
                 let exponent = parity_placement(level, layout, n, row, position).q_exponent;
                 xor_assign(&mut syndrome, &mul_bytes(bytes, gf_pow(exponent)));
+                helper_slots.push(parity_placement(level, layout, n, row, position).column as u32);
             }
         }
     }
     output.copy_from_slice(&div_bytes(&syndrome, gf_pow(exponent)));
-    Ok(true)
+    Ok(Some(NativeRecoverySelection {
+        branch: NativeRecoveryBranch::Raid6Q,
+        helper_slots,
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -108,16 +130,20 @@ fn rebuild_two(
     first: usize,
     second: usize,
     output: &mut [u8],
-) -> std::io::Result<bool> {
+) -> std::io::Result<Option<NativeRecoverySelection>> {
     if level != 6 {
-        return Ok(false);
+        return Ok(None);
     }
     let Some(mut p_syndrome) = columns.get(target.p).and_then(Clone::clone) else {
-        return Ok(false);
+        return Ok(None);
     };
-    let Some(mut q_syndrome) = target.q.and_then(|q| columns.get(q)).and_then(Clone::clone) else {
-        return Ok(false);
+    let Some(q_slot) = target.q else {
+        return Ok(None);
     };
+    let Some(mut q_syndrome) = columns.get(q_slot).and_then(Clone::clone) else {
+        return Ok(None);
+    };
+    let mut helper_slots = vec![target.p as u32, q_slot as u32];
     for (position, bytes) in data.iter().enumerate() {
         if position == first || position == second {
             continue;
@@ -126,6 +152,7 @@ fn rebuild_two(
             xor_assign(&mut p_syndrome, bytes);
             let exponent = parity_placement(level, layout, n, row, position).q_exponent;
             xor_assign(&mut q_syndrome, &mul_bytes(bytes, gf_pow(exponent)));
+            helper_slots.push(parity_placement(level, layout, n, row, position).column as u32);
         }
     }
     let first_placement = parity_placement(level, layout, n, row, first);
@@ -142,10 +169,13 @@ fn rebuild_two(
     } else if target.column == second_placement.column {
         &second_value
     } else {
-        return Ok(false);
+        return Ok(None);
     };
     output.copy_from_slice(selected);
-    Ok(true)
+    Ok(Some(NativeRecoverySelection {
+        branch: NativeRecoveryBranch::Raid6Pq,
+        helper_slots,
+    }))
 }
 
 fn xor_assign(target: &mut [u8], source: &[u8]) {
