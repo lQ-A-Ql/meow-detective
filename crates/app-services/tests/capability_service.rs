@@ -11,9 +11,9 @@ use persistence_sqlite::repositories::{
 use transport::dto::{CapabilityKindDto, CapabilityStateDto};
 
 struct Fixture {
-    _root: tempfile::TempDir,
     case: app_services::active_case::ActiveCase,
     source: DataSourceId,
+    _root: tempfile::TempDir,
 }
 
 fn fixture(import_state: &str, platform: Option<&str>) -> Fixture {
