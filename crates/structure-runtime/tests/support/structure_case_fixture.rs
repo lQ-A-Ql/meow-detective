@@ -8,9 +8,9 @@ use domain::{CaseId, CaseMeta};
 use persistence_sqlite::repositories::case_repo::CaseRepo;
 
 pub struct Fixture {
-    pub root: tempfile::TempDir,
     pub connection: rusqlite::Connection,
     pub case_id: CaseId,
+    pub root: tempfile::TempDir,
     _capture_gate: MutexGuard<'static, ()>,
 }
 

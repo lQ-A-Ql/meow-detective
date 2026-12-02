@@ -6,7 +6,6 @@ use transport::CommandError;
 use crate::import_pipeline::{
     context::{ImportContentKind, ImportJobContext},
     options::JobOutcomeCounts,
-    progress::ObservedImportSink,
     runtime, setup, ImportJobOptions,
 };
 
@@ -38,12 +37,6 @@ pub fn build_native_catalog(
 
 fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, NativeCatalogError> {
     ensure_active(request.connection, request.case_root, request.cancel)?;
-    let progress = ObservedImportSink::new(
-        request.event_sink,
-        &request.job_id.0,
-        &request.case_id.0,
-        request.source.kind == domain::DataSourceKind::NestedRange,
-    );
     let mut counts = JobOutcomeCounts::default();
     let source_path = request.import_config.source_path_display.clone();
     let mut ctx = ImportJobContext {
@@ -55,7 +48,7 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         job_id: request.job_id,
         options: ImportJobOptions {
             projection_policy: timeline::TimelineProjectionPolicy::default(),
-            event_sink: Some(&progress),
+            event_sink: request.event_sink,
             cancel_token: request.cancel,
             max_import_workers: request.max_workers,
             max_analysis_workers: None,
@@ -116,7 +109,6 @@ fn execute_catalog(
         super::build_catalog(ctx, source)?
     };
     let result = super::completion::publish(ctx, source, catalog, input, validate_publication)?;
-    ctx.task_stage(transport::dto::TaskStageKeyDto::Publish, true);
     crate::import_pipeline::phases::emit_data_source_ready(ctx, source)?;
     Ok(result)
 }

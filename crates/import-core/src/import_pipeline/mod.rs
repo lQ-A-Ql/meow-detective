@@ -28,7 +28,6 @@ pub mod options;
 pub mod partition;
 pub(crate) mod phases;
 pub(crate) mod profile;
-pub(crate) mod progress;
 pub(crate) mod resource_error;
 pub(crate) mod runtime;
 pub(crate) mod setup;

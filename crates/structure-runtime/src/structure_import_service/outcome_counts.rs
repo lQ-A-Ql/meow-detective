@@ -24,6 +24,7 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
     storage_control_repo::{StorageControlRepo, StorageOperationState},
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
+    structure_run_control_repo::StructureRunControlRepo,
     structure_run_input_repo::StructureRunInputRepo,
     structure_run_repo::{RunActivity, RunPageRequest, StructureRunRepo},
 };
@@ -56,13 +57,20 @@ pub(super) fn collect(
     owner: &RunOwner,
     submission: &StructureSubmission,
 ) -> Result<OutcomeReport> {
+    let selected = StructureRunControlRepo::new(connection)
+        .required_input_source_ids(owner)
+        .map_err(|error| error.into_run_error())?;
     let mut report = OutcomeReport {
         counts: JobOutcomeCounts::default(),
         sources: BTreeMap::new(),
         catalog_identities: BTreeSet::new(),
         receipts: BTreeSet::new(),
     };
-    for input in &submission.inputs {
+    for input in submission
+        .inputs
+        .iter()
+        .filter(|input| selected.contains(input.source_id()))
+    {
         let source = match input {
             StructureInputRef::Registered { capture } => SourceOutcome {
                 capture: Some(capture.clone()),

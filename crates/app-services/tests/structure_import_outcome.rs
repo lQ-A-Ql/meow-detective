@@ -1,5 +1,7 @@
 #[path = "support/structure_import_outcome_fixture.rs"]
 mod fixture;
+#[path = "support/structure_import_outcome_retry.rs"]
+mod retry;
 #[path = "support/structure_import_outcome_unavailability.rs"]
 mod unavailability;
 

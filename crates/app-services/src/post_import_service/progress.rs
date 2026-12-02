@@ -1,22 +1,14 @@
-use std::{
-    collections::BTreeMap,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
-    },
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
 };
 
-use domain::structure::RunState;
 use import_core::{
     application_events::{publish_application_event, ApplicationEventSink},
     native_processing_service::NativeProcessingProgress,
 };
-use source_kernel::task_runtime::progress::TaskProgressReporter;
 use transport::{
-    dto::{
-        AnalysisExtractionProgressDto, TaskProgressDto, TaskProgressStateDto as State,
-        TaskProgressUnitDto as Unit, TaskProgressWorkDto as Step, TaskStageKeyDto as Stage,
-    },
+    dto::{AnalysisExtractionProgressDto, TaskProgressWorkDto as Step},
     events::EventTopic,
 };
 
@@ -29,15 +21,7 @@ pub(super) struct CapabilityProgress {
     source_id: String,
     capability: String,
     cancel: Arc<AtomicBool>,
-    state: Mutex<ProgressState>,
     error: Mutex<Option<std::io::Error>>,
-}
-
-struct ProgressState {
-    reporter: TaskProgressReporter,
-    categories: BTreeMap<String, (u64, u64)>,
-    timeline_step: Option<Step>,
-    analysis_started: bool,
 }
 
 impl CapabilityProgress {
@@ -49,56 +33,12 @@ impl CapabilityProgress {
             source_id: work.source.clone(),
             capability: work.kind.wire().into(),
             cancel,
-            state: Mutex::new(ProgressState {
-                reporter: TaskProgressReporter::for_capability(
-                    &work.job.0,
-                    &work.owner.key.case_id,
-                    &work.source,
-                    work.kind == super::ExecutableCapability::Artifacts,
-                ),
-                categories: BTreeMap::new(),
-                timeline_step: None,
-                analysis_started: false,
-            }),
             error: Mutex::new(None),
         }
     }
 
-    pub(super) fn start(&self) {
-        self.task(self.state.lock().unwrap().reporter.start(Stage::Prepare));
-    }
-
-    pub(super) fn publish(&self) {
-        let mut state = self.state.lock().unwrap();
-        let phase = if self.capability == "artifacts" {
-            Stage::Analyze
-        } else {
-            Stage::Index
-        };
-        self.task(state.reporter.finish_stage(Stage::Prepare, false));
-        self.task(state.reporter.finish_stage(phase, false));
-        self.task(state.reporter.start(Stage::Publish));
-    }
-
-    pub(super) fn finish(&self, state: RunState) {
-        let state = match state {
-            RunState::Succeeded => State::Completed,
-            RunState::Partial => State::Partial,
-            RunState::Cancelled => State::Cancelled,
-            _ => State::Failed,
-        };
-        self.task(self.state.lock().unwrap().reporter.finish(state));
-    }
-
     pub(super) fn take_error(&self) -> Option<std::io::Error> {
         self.error.lock().unwrap().take()
-    }
-
-    fn task(&self, progress: TaskProgressDto) {
-        self.emit(
-            EventTopic::JobProgress,
-            serde_json::to_value(progress).expect("task progress serialization"),
-        );
     }
 
     fn capability(&self, done: u64, total: Option<u64>, phase: &str) {
@@ -153,24 +93,6 @@ impl NativeProcessingProgress for CapabilityProgress {
     }
 
     fn analysis(&self, progress: AnalysisExtractionProgressDto) {
-        let mut state = self.state.lock().unwrap();
-        if !state.analysis_started {
-            self.task(state.reporter.finish_stage(Stage::Prepare, false));
-            self.task(state.reporter.start(Stage::Analyze));
-            state.analysis_started = true;
-        }
-        state.categories.insert(
-            progress.category.clone(),
-            (progress.processed_candidates, progress.total_candidates),
-        );
-        let done = state.categories.values().map(|(done, _)| *done).sum();
-        let total = state.categories.values().map(|(_, total)| *total).sum();
-        if let Some(update) = state
-            .reporter
-            .observe(Stage::Analyze, done, Some(total), Unit::Items)
-        {
-            self.task(update);
-        }
         self.capability(
             progress.processed_candidates,
             Some(progress.total_candidates),
@@ -190,10 +112,6 @@ impl NativeProcessingProgress for CapabilityProgress {
         done: u64,
         total: Option<u64>,
     ) {
-        let stage = match step {
-            Step::TimelineIdentity | Step::TimelineWorkspace => Stage::Prepare,
-            Step::TimelineEvents | Step::TimelineGraphPrepare | Step::TimelineGraph => Stage::Index,
-        };
         let phase = match step {
             Step::TimelineIdentity => "identity",
             Step::TimelineWorkspace => "workspace",
@@ -201,18 +119,6 @@ impl NativeProcessingProgress for CapabilityProgress {
             Step::TimelineGraphPrepare => "graphPrepare",
             Step::TimelineGraph => "graph",
         };
-        let mut state = self.state.lock().unwrap();
-        if state.timeline_step != Some(step) {
-            if stage == Stage::Index {
-                self.task(state.reporter.finish_stage(Stage::Prepare, false));
-            }
-            self.task(state.reporter.start_work(stage, Some(step)));
-            self.capability(0, None, phase);
-            state.timeline_step = Some(step);
-        }
-        if let Some(update) = state.reporter.advance_work(done, total, Unit::Items, false) {
-            self.task(update);
-            self.capability(done, total, phase);
-        }
+        self.capability(done, total, phase);
     }
 }

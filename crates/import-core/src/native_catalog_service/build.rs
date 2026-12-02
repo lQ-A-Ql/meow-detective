@@ -24,7 +24,6 @@ pub(crate) fn build_catalog(
     let stats = profile::measure_command(profiler.as_ref(), Phase::Catalog, || {
         phases::enumerate::run_enumeration_phase(ctx, source)
     })?;
-    ctx.task_stage(transport::dto::TaskStageKeyDto::Enumerate, true);
     let content = catalog_content(ctx)?;
     let projection_digest =
         profile::measure_command(profiler.as_ref(), Phase::CatalogProjection, || {

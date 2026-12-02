@@ -16,7 +16,6 @@ sha2.workspace = true
 uuid.workspace = true
 rusqlite.workspace = true
 sysinfo.workspace = true
-indicatif.workspace = true
 
 domain.workspace = true
 transport.workspace = true

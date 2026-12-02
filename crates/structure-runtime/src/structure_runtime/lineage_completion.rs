@@ -28,15 +28,23 @@ pub(super) fn prepare(
         return Ok(None);
     }
     let owner = super::persistence::owner(start)?;
-    Ok(Some(evidence_lineage::prepare(
-        start.connection,
-        start.case_root,
-        &owner,
-        activity,
-        output,
-        &start.request.resource_policy,
-        start.cancel,
-    )?))
+    Ok(Some(
+        evidence_lineage::prepare(
+            start.connection,
+            start.case_root,
+            &owner,
+            activity,
+            output,
+            &start.request.resource_policy,
+            start.cancel,
+        )
+        .map_err(|error| match error {
+            evidence_lineage::LineagePublicationError::Io(error) => {
+                super::proof_state::classify(error)
+            }
+            error => RuntimeError::Lineage(error),
+        })?,
+    ))
 }
 
 pub(super) fn checkpoint(prepared: &PreparedLineage) -> Result<RunCheckpoint, RuntimeError> {

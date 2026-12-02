@@ -77,7 +77,6 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
         &work,
         Arc::clone(&cancel),
     ));
-    progress.start();
     let capabilities = work
         .runtime
         .capabilities
@@ -107,18 +106,13 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
                 .ok_or(PostImportError::Interrupted)?
                 .state;
             super::result::publish(&conn, &work, state)?;
-            progress.finish(state);
             if let Some(progress_error) = progress.take_error() {
                 return Err(progress_error.into());
             }
             return Err(error.into());
         }
     };
-    if matches!(state, RunState::Succeeded | RunState::Partial) {
-        progress.publish();
-    }
     super::result::publish(&conn, &work, state)?;
-    progress.finish(state);
     if let Some(error) = progress.take_error() {
         return Err(error.into());
     }

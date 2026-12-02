@@ -114,7 +114,6 @@ fn assert_cache_status(
 #[derive(Default)]
 struct RecordingImportEventSink {
     events: Mutex<Vec<String>>,
-    tasks: Mutex<Vec<transport::dto::TaskProgressDto>>,
     analysis: Mutex<Vec<transport::dto::AnalysisExtractionProgressDto>>,
     timeline: Mutex<Vec<TimelineUpdate>>,
     signals: Mutex<Vec<transport::dto::StructureRunSignalDto>>,
@@ -140,10 +139,6 @@ impl RecordingImportEventSink {
 }
 
 impl ImportEventSink for RecordingImportEventSink {
-    fn task_progress(&self, progress: &transport::dto::TaskProgressDto) {
-        self.tasks.lock().unwrap().push(progress.clone());
-    }
-
     fn job_progress(&self, _job_id: &str, progress: u32, detail: &str) {
         if detail.starts_with("analysis-audit:") {
             eprintln!("[import-profile] {progress}% {detail}");
@@ -1133,18 +1128,6 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
                 progress.work == transport::dto::TaskProgressWorkDto::TimelineEvents
                     && progress.done == actual_catalog
                     && progress.total == Some(actual_catalog)
-            }));
-            let tasks = event_sink.tasks.lock().unwrap();
-            assert!(!tasks.is_empty());
-            assert!(tasks.iter().all(|progress| progress.progress < 100));
-            assert!(tasks
-                .iter()
-                .any(|progress| progress.stage == transport::dto::TaskStageKeyDto::Enumerate));
-            assert!(tasks.iter().any(|progress| {
-                progress.stages.iter().any(|stage| {
-                    stage.key == transport::dto::TaskStageKeyDto::Publish
-                        && stage.state == transport::dto::TaskProgressStateDto::Completed
-                })
             }));
             Ok(())
         })

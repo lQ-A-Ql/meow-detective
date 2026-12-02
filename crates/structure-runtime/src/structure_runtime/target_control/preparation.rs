@@ -1,6 +1,6 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use domain::structure::{RunOwner, StructureInputRef, StructureSubmission};
+use domain::structure::{RunOwner, StructureSubmission};
 use persistence_sqlite::repositories::{
     structure_run_control_repo::{RunAttemptSelection, RunControlScope, StructureRunControlRepo},
     structure_run_repo::StructureRunRepo,
@@ -44,59 +44,44 @@ pub fn prepare_attempt_selection(
         return Ok(selection);
     }
     let mut consumers = TargetConsumers::for_submission(submission)?;
-    let Some(previous) = snapshot.retry_from else {
-        return Ok(RunAttemptSelection {
-            target_ids: consumers.targets().clone(),
-            input_source_ids: submission
-                .inputs
-                .iter()
-                .map(|input| input.source_id().into())
-                .collect(),
-            work_keys: BTreeSet::new(),
-        });
-    };
-    let aliases = repository
-        .bootstrap_aliases(owner)
-        .map_err(TargetControlError::from)?;
-    let history = RetryHistory::load(
-        connection,
-        &previous,
-        submission.resource_policy.active_work_items as usize,
-        &mut consumers,
-    )?;
     let mut dag = ActivityDag::new(consumers.limit, consumers.limit * 4)?;
-    dag.insert_batch(history.definitions.values().cloned().collect())?;
-    if let Some((_, definition)) = dag.definitions().next() {
-        consumers.scope_id = definition.scope_id.clone();
-        consumers.observe(&dag)?;
-    }
-    for (key, capabilities) in &history.capabilities {
-        consumers.record_capabilities(&dag, key, capabilities)?;
-    }
-    let roots = retry_roots(
-        snapshot.selection.as_ref(),
-        &history,
-        &dag,
-        &consumers,
-        &aliases,
-    )?;
+    let (roots, sources, aliases) = if let Some(previous) = snapshot.retry_from {
+        let aliases = repository
+            .bootstrap_aliases(owner)
+            .map_err(TargetControlError::from)?;
+        let history = RetryHistory::load(
+            connection,
+            &previous,
+            submission.resource_policy.active_work_items as usize,
+            &mut consumers,
+        )?;
+        dag.insert_batch(history.definitions.values().cloned().collect())?;
+        if let Some((_, definition)) = dag.definitions().next() {
+            consumers.scope_id = definition.scope_id.clone();
+            consumers.observe(&dag)?;
+        }
+        for (key, capabilities) in &history.capabilities {
+            consumers.record_capabilities(&dag, key, capabilities)?;
+        }
+        let roots = retry_roots(
+            snapshot.selection.as_ref(),
+            &history,
+            &dag,
+            &consumers,
+            &aliases,
+        )?;
+        (roots, history.sources, aliases)
+    } else {
+        (
+            consumers.targets().clone(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+        )
+    };
     let mut inputs = BTreeSet::new();
     for root in &roots {
-        for input in &submission.inputs {
-            let id = match input {
-                StructureInputRef::Registered { capture } => {
-                    domain::structure::canonical_identity("source-capture-v1", capture)?
-                }
-                input => input
-                    .identity()
-                    .map_err(|_| RuntimeError::InvalidDefinition)?,
-            };
-            if &id == root || aliases.get(&id) == Some(root) {
-                inputs.insert(input.source_id().into());
-            }
-        }
         inputs.extend(super::preparation_inputs::required_inputs(
-            root, submission, &history, &dag, &consumers,
+            root, submission, &sources, &aliases, &dag, &consumers,
         )?);
     }
     Ok(RunAttemptSelection {

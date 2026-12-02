@@ -1,17 +1,17 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{canonical_identity, StructureInputRef, StructureSubmission};
 
 use super::{
     super::{ActivityDag, RuntimeError},
-    history::RetryHistory,
     TargetConsumers,
 };
 
 pub(super) fn required_inputs(
     root: &str,
     submission: &StructureSubmission,
-    history: &RetryHistory,
+    sources: &BTreeMap<String, BTreeSet<String>>,
+    aliases: &BTreeMap<String, String>,
     dag: &ActivityDag,
     consumers: &TargetConsumers,
 ) -> Result<BTreeSet<String>, RuntimeError> {
@@ -21,9 +21,22 @@ pub(super) fn required_inputs(
         .map(|input| input.source_id().to_owned())
         .collect::<BTreeSet<_>>();
     let mut inputs = BTreeSet::new();
+    for input in &submission.inputs {
+        let id = match input {
+            StructureInputRef::Registered { capture } => {
+                canonical_identity("source-capture-v1", capture)?
+            }
+            input => input
+                .identity()
+                .map_err(|_| RuntimeError::InvalidDefinition)?,
+        };
+        if id == root || aliases.get(&id).is_some_and(|alias| alias == root) {
+            inputs.insert(input.source_id().into());
+        }
+    }
     let roots = consumers.target_roots(root)?;
     for key in super::demand::closure(dag, consumers, roots.clone())? {
-        inputs.extend(history.sources.get(&key).into_iter().flatten().cloned());
+        inputs.extend(sources.get(&key).into_iter().flatten().cloned());
         if let Some(target) = dag
             .get(&key)
             .and_then(|definition| definition.subject.target())

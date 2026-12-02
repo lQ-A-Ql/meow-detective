@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeSet, path::Path};
 
 use domain::structure::{RunOwner, RunState, StructureInputRef, StructureSubmission};
 use persistence_sqlite::repositories::{
@@ -88,7 +88,11 @@ fn publish_source_failures(
     report: &outcome_counts::OutcomeReport,
 ) -> Result<(), StructureImportError> {
     let case = domain::CaseId(owner.key.case_id.clone());
-    for input in &submission.inputs {
+    for input in submission
+        .inputs
+        .iter()
+        .filter(|input| report.sources.contains_key(input.source_id()))
+    {
         let source = &report.sources[input.source_id()];
         if source.published.is_some() {
             continue;
@@ -150,15 +154,19 @@ fn publish_sets(
         RunState::Interrupted => "interrupted",
         _ => return Err(StructureImportError::InputSettings),
     };
-    let mut totals = BTreeMap::<String, (u32, u32, Option<String>)>::new();
-    for source in &options.sources {
+    let mut touched = BTreeSet::new();
+    for source in options
+        .sources
+        .iter()
+        .filter(|source| report.sources.contains_key(&source.source_id))
+    {
         let storage = sources.find_storage(&domain::DataSourceId(source.source_id.clone()))?;
         let outcome = report
             .sources
             .get(&source.source_id)
             .ok_or(StructureImportError::InputSettings)?;
         if let Some(member) = &source.import_set {
-            if !totals.contains_key(&member.id) {
+            if touched.insert(member.id.clone()) {
                 let (case, count): (String, u32) = connection
                     .query_row(
                         "SELECT case_id,member_count FROM linux_import_sets WHERE id=?1",
@@ -176,15 +184,6 @@ fn publish_sets(
                 .filter(|storage| storage.import_state == member_state)
                 .and_then(|storage| storage.last_error.clone())
                 .or(error);
-            let counts = totals.entry(member.id.clone()).or_default();
-            if matches!(member_state, "ready" | "ready_metadata") {
-                counts.0 += 1;
-            } else if member_state == "failed" {
-                counts.1 += 1;
-            }
-            if counts.2.is_none() {
-                counts.2 = error.clone();
-            }
             if storage.is_some() {
                 if sources
                     .case_id(&domain::DataSourceId(source.source_id.clone()))?
@@ -204,8 +203,25 @@ fn publish_sets(
             sets.update_member_state(&member.id, member.index, member_state, error.as_deref())?;
         }
     }
-    for (set, (ready, failed, error)) in totals {
-        sets.update_state(&set, set_state, ready, failed, error.as_deref())?;
+    for set in touched {
+        let members = sets.find_members(&set)?;
+        let ready = members
+            .iter()
+            .filter(|member| matches!(member.import_state.as_str(), "ready" | "ready_metadata"))
+            .count() as u32;
+        let failed = members
+            .iter()
+            .filter(|member| member.import_state == "failed")
+            .count() as u32;
+        let error = members
+            .iter()
+            .find_map(|member| member.last_error.as_deref());
+        let set_state = if state == RunState::Succeeded && ready as usize != members.len() {
+            "partial"
+        } else {
+            set_state
+        };
+        sets.update_state(&set, set_state, ready, failed, error)?;
     }
     Ok(())
 }

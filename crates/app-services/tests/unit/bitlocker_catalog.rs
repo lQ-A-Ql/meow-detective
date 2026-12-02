@@ -388,7 +388,7 @@ fn unlocked_ntfs_catalog_uses_common_activity_new_generation_and_preserves_recei
     let encoded = serde_json::to_string(result).unwrap();
     assert_eq!(
         serde_json::from_str::<UnlockedCatalogResult>(&encoded).unwrap(),
-        *result
+        **result
     );
     for forbidden in [
         "passphrase",

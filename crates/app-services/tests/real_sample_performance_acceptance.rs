@@ -263,18 +263,6 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
         })
         .unwrap();
     let after = input_metadata(&fixture);
-    let task_progress = sink.task_report();
-    let expected_task_state = if summary["warningCount"].as_u64().unwrap() > 0
-        || summary["skippedCount"].as_u64().unwrap() > 0
-        || summary["failedCount"].as_u64().unwrap() > 0
-    {
-        "partial"
-    } else {
-        "completed"
-    };
-    let task_passed = task_progress["last"]["state"] == expected_task_state
-        && task_progress["monotonicViolations"] == 0
-        && (import_elapsed_ms < 4000 || task_progress["heartbeats"].as_u64().unwrap_or(0) > 0);
     let required_passed = summary["sourceCount"] == 1
         && summary["state"] == "ready"
         && summary["platform"] == platform.as_storage_str()
@@ -283,8 +271,7 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
         && before == after
         && queries["allRequiredPassed"] == true
         && queries["timeline"]["total"].as_u64().unwrap_or(0) > 0
-        && queries["artifacts"]["total"].as_u64().unwrap_or(0) > 0
-        && task_passed;
+        && queries["artifacts"]["total"].as_u64().unwrap_or(0) > 0;
     let status = if !required_passed {
         "failed"
     } else if summary["warningCount"].as_u64().unwrap() > 0
@@ -299,8 +286,7 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
         "schemaVersion":1, "status":status, "caseRoot":active.case_root, "sourceId":source_id.0,
         "platform":platform.as_storage_str(), "import":summary, "analysis":analysis,
         "queries":queries, "inputMetadataUnchanged":before == after,
-        "timelineBuild":timeline_build, "taskProgress":task_progress,
-        "managedTaskProgress":*sink.managed_tasks.lock().unwrap(),
+        "timelineBuild":timeline_build,
         "observationLimits":["Input metadata equality does not replace a full evidence digest", "RSS is a sampled observation"]
     });
     let report_path = output.join("acceptance.json");
@@ -333,11 +319,6 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
             > 0,
         "artifact extraction must produce real records"
     );
-    assert_eq!(report["taskProgress"]["last"]["state"], expected_task_state);
-    assert_eq!(report["taskProgress"]["monotonicViolations"], 0);
-    if import_elapsed_ms >= 4000 {
-        assert!(report["taskProgress"]["heartbeats"].as_u64().unwrap() > 0);
-    }
 }
 
 fn run_import(
@@ -389,24 +370,9 @@ struct ProgressSink {
     phases: Mutex<BTreeMap<String, Value>>,
     analysis: Mutex<BTreeMap<String, transport::dto::AnalysisExtractionProgressDto>>,
     analysis_window: Mutex<Option<(Instant, Instant)>>,
-    managed_tasks: Mutex<BTreeMap<String, transport::dto::TaskProgressDto>>,
-    tasks: Mutex<TaskAudit>,
-}
-
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TaskAudit {
-    events: u64,
-    heartbeats: u64,
-    monotonic_violations: u64,
-    estimates: u64,
-    last: Option<transport::dto::TaskProgressDto>,
 }
 
 impl ProgressSink {
-    fn task_report(&self) -> Value {
-        serde_json::to_value(&*self.tasks.lock().unwrap()).unwrap()
-    }
     fn emit(&self, value: Value) {
         let mut last = self.last.lock().unwrap();
         if last.is_none_or(|instant| instant.elapsed() >= Duration::from_secs(2)) {
@@ -433,28 +399,6 @@ impl ProgressSink {
 }
 
 impl ImportEventSink for ProgressSink {
-    fn task_progress(&self, progress: &transport::dto::TaskProgressDto) {
-        self.managed_tasks
-            .lock()
-            .unwrap()
-            .insert(progress.job_id.clone(), progress.clone());
-        let mut audit = self.tasks.lock().unwrap();
-        audit.events += 1;
-        audit.heartbeats += u64::from(progress.heartbeat);
-        audit.estimates += u64::from(progress.eta_seconds.is_some());
-        if let Some(previous) = &audit.last {
-            if progress.seq <= previous.seq {
-                return;
-            }
-            if progress.progress < previous.progress {
-                audit.monotonic_violations += 1;
-            }
-        }
-        audit.last = Some(progress.clone());
-        self.emit(json!({"phase":"weightedTask", "percent":progress.progress,
-            "stage":progress.stage, "work":progress.work, "completed":progress.completed_units, "total":progress.total_units,
-            "heartbeat":progress.heartbeat, "seq":progress.seq, "etaSeconds":progress.eta_seconds}));
-    }
     fn job_progress(&self, _: &str, progress: u32, _: &str) {
         self.emit(json!({"phase":"import","percent":progress}));
     }

@@ -253,7 +253,7 @@ fn install(fixture: &mut Fixture, source: String) -> Arc<Revocation> {
         .authorizer(Some(move |context: AuthContext<'_>| {
             match context.action {
                 AuthAction::Transaction {
-                    operation: TransactionOperation::Commit,
+                    operation: TransactionOperation::Unknown,
                 } if observed.pending.swap(false, Ordering::AcqRel) => {
                     observed.committed.store(true, Ordering::Release);
                 }

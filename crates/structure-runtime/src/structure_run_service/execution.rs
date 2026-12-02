@@ -23,17 +23,6 @@ pub fn execute_structure_run(
         return Err(StructureRunServiceError::NotQueued);
     }
     let submission = submission_from_record(&stored.registration)?;
-    if execution.cancel.load(Ordering::Acquire) {
-        let started = std::time::Instant::now();
-        repository.transition(owner, RunState::Queued, RunState::Cancelled)?;
-        return super::import_recording::finish(
-            &execution,
-            &submission,
-            stored.registration.job_id.as_deref(),
-            started,
-            Ok(RunState::Cancelled),
-        );
-    }
     let selection = crate::structure_runtime::target_control::prepare_attempt_selection(
         execution.connection,
         owner,
@@ -45,6 +34,17 @@ pub fn execute_structure_run(
     .record_attempt_selection(owner, &selection)
     .map_err(crate::structure_runtime::target_control::TargetControlError::from)
     .map_err(crate::structure_runtime::RuntimeError::from)?;
+    if execution.cancel.load(Ordering::Acquire) {
+        let started = std::time::Instant::now();
+        repository.transition(owner, RunState::Queued, RunState::Cancelled)?;
+        return super::import_recording::finish(
+            &execution,
+            &submission,
+            stored.registration.job_id.as_deref(),
+            started,
+            Ok(RunState::Cancelled),
+        );
+    }
     let resources =
         crate::structure_runtime::run_resources::RunResources::new(&submission.resource_policy)
             .map_err(crate::structure_runtime::RuntimeError::from)?;

@@ -136,7 +136,8 @@ impl Fixture {
     pub fn execute(
         &self,
         cancelled: bool,
-    ) -> Result<RunState, structure_runtime::structure_run_service::StructureRunServiceError> {
+    ) -> Result<RunState, Box<structure_runtime::structure_run_service::StructureRunServiceError>>
+    {
         execute_structure_run(StructureRunExecution {
             connection: &self.runtime.connection,
             case_root: self.runtime.root.path(),
@@ -145,6 +146,7 @@ impl Fixture {
             cancel: &Arc::new(AtomicBool::new(cancelled)),
             capabilities: &StructureRunCapabilityPort::ordinary(),
         })
+        .map_err(Box::new)
     }
 
     pub fn job(&self) -> JobSummaryRow {

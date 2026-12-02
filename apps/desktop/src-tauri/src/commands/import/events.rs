@@ -1,10 +1,6 @@
 //! Desktop adapter for import pipeline events.
 
 use app_services::import_pipeline::ImportEventSink;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
 use tauri::AppHandle;
 use transport::dto::{
     DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
@@ -18,15 +14,11 @@ mod processing;
 #[derive(Clone)]
 pub(crate) struct TauriImportEventSink {
     app: AppHandle,
-    sequence: Arc<AtomicU64>,
 }
 
 impl TauriImportEventSink {
     pub(crate) fn new(app: &AppHandle) -> Self {
-        Self {
-            app: app.clone(),
-            sequence: Arc::new(AtomicU64::new(0)),
-        }
+        Self { app: app.clone() }
     }
 }
 
@@ -37,11 +29,6 @@ impl app_services::import_job_coordinator::ImportSubmissionEvents for TauriImpor
 }
 
 impl ImportEventSink for TauriImportEventSink {
-    fn task_progress(&self, progress: &transport::dto::TaskProgressDto) {
-        let mut progress = progress.clone();
-        progress.seq = self.sequence.fetch_add(1, Ordering::Relaxed) + 1;
-        event_bridge::emit_task_progress(&self.app, &progress);
-    }
     fn job_progress(&self, job_id: &str, progress: u32, detail: &str) {
         event_bridge::emit_job_progress(&self.app, job_id, progress, detail);
     }

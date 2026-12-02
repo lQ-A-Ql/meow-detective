@@ -386,53 +386,6 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
         .unwrap()
             == timeline_events_before
     );
-    let progress = events
-        .0
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|event| event.payload.get("stages").is_some())
-        .map(|event| {
-            serde_json::from_value::<transport::dto::TaskProgressDto>(event.payload.clone())
-                .unwrap()
-        })
-        .collect::<Vec<_>>();
-    for kind in [
-        transport::dto::TaskProgressKindDto::Analysis,
-        transport::dto::TaskProgressKindDto::Timeline,
-    ] {
-        let completed = progress
-            .iter()
-            .rev()
-            .find(|event| event.kind == kind)
-            .unwrap();
-        assert_eq!(
-            completed.state,
-            transport::dto::TaskProgressStateDto::Completed
-        );
-        assert_eq!(completed.progress, 100);
-        if kind == transport::dto::TaskProgressKindDto::Timeline {
-            let identity = progress
-                .iter()
-                .rev()
-                .find(|event| {
-                    event.kind == kind
-                        && event.work == Some(transport::dto::TaskProgressWorkDto::TimelineIdentity)
-                })
-                .expect("real timeline identity work event");
-            assert_eq!(identity.stage, transport::dto::TaskStageKeyDto::Prepare);
-            assert_eq!(identity.total_units, Some(identity.completed_units));
-            assert!(identity.completed_units > 0);
-            assert_eq!(
-                identity.data_source_id.as_deref(),
-                Some(fixture.source.0.as_str())
-            );
-        }
-        assert_eq!(
-            completed.data_source_id.as_deref(),
-            Some(fixture.source.0.as_str())
-        );
-    }
     let capability_progress = events
         .0
         .lock()
@@ -444,7 +397,9 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     assert!(capability_progress.iter().any(|event| {
         event["capability"] == "timeline"
             && event["dataSourceId"].as_str() == Some(fixture.source.0.as_str())
-            && event.get("done").is_some()
+            && event["phase"] == "identity"
+            && event["done"].as_u64().is_some_and(|done| done > 0)
+            && event["total"] == event["done"]
     }));
     assert!(capability_progress.iter().any(|event| {
         event["capability"] == "artifacts"
