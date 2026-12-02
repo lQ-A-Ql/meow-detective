@@ -244,7 +244,7 @@ fn execute_nested(
         },
     )
     .map_err(CommandError::from_typed_service_error)?;
-    let state = structure_runtime::structure_run_service::execute_structure_run(
+    let state = structure_runtime::structure_run_control_service::execute_and_publish(
         structure_runtime::structure_run_service::StructureRunExecution {
             connection: conn,
             case_root: &ctx.root,

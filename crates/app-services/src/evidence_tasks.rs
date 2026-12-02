@@ -284,6 +284,11 @@ pub fn finish(
     let repo = EvidenceTaskRepo::new(&tx);
     let job = JobRepo::new(&tx);
     let id = domain::JobId(task_id.into());
+    let run_owns_job =
+        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&tx)
+            .find_by_job(task_id)
+            .map_err(CommandError::from_service_error)?
+            .is_some();
     match result {
         Ok(result) => {
             let total = match &result {
@@ -306,8 +311,10 @@ pub fn finish(
                 .map_err(|_| CommandError::internal("Task result encoding failed"))?;
             repo.finish(&case.0, task_id, "completed", Some(&json), None)
                 .map_err(CommandError::from_service_error)?;
-            job.complete_committed(&id, "Evidence task completed")
-                .map_err(CommandError::from_service_error)?;
+            if !run_owns_job {
+                job.complete_committed(&id, "Evidence task completed")
+                    .map_err(CommandError::from_service_error)?;
+            }
         }
         Err(error) => {
             let cancelled = error.category == "cancelled";
@@ -319,12 +326,14 @@ pub fn finish(
                 Some(&error.code),
             )
             .map_err(CommandError::from_service_error)?;
-            if cancelled {
-                job.cancel(&id, "Evidence task cancelled").map(|_| ())
-            } else {
-                job.fail(&id, "Evidence task failed")
+            if !run_owns_job {
+                if cancelled {
+                    job.cancel(&id, "Evidence task cancelled").map(|_| ())
+                } else {
+                    job.fail(&id, "Evidence task failed")
+                }
+                .map_err(CommandError::from_service_error)?;
             }
-            .map_err(CommandError::from_service_error)?;
         }
     }
     tx.commit().map_err(CommandError::from_service_error)?;
