@@ -29,9 +29,9 @@ fn saved_native_probe_drives_catalog_namespace_and_restores_the_same_receipts() 
                 case_root: fixture.root.path(),
                 request: &request,
                 registry: &registry,
-                run_id: &owner.activity_run_id().unwrap(),
-                attempt_id: &owner.attempt_id,
-                owner_id: &owner.owner_id,
+                owner: &owner,
+                submission: &domain::structure::StructureSubmission::from_registered(&request)
+                    .unwrap(),
                 cancel: &fixture.cancel,
             },
             vec![native_source_seed(&fixture.connection, &input.capture, &scope).unwrap()],

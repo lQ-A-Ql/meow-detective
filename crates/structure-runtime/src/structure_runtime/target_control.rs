@@ -23,6 +23,7 @@ pub use error::TargetControlError;
 pub use execution_consumers::ActivityConsumers;
 pub use persistence::PersistedTargetControl;
 pub use preparation::prepare_attempt_selection;
+pub(crate) use preparation::prepare_attempt_selection_for_run;
 pub use retry::{plan_retry, RetryPlan, RetryState};
 pub use roots::TargetConsumers;
 pub(in crate::structure_runtime) use runtime::RuntimeTargetControl;

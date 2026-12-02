@@ -31,6 +31,7 @@ use crate::structure_runtime::{
 use fixture::Fixture;
 
 struct Prepared {
+    owner: domain::structure::RunOwner,
     resources: RunResources,
     request: StructureRequest,
     registry: ExecutableRegistry,
@@ -99,6 +100,14 @@ fn prepare(fixture: &Fixture, count: usize, source_bytes: usize) -> Prepared {
         }
     }
     Prepared {
+        owner: domain::structure::RunOwner {
+            key: domain::structure::RunKey {
+                case_id: request.case_id.clone(),
+                run_id: "worker-pool".into(),
+            },
+            attempt_id: "worker-attempt".into(),
+            owner_id: "worker-owner".into(),
+        },
         resources: RunResources::new(&request.resource_policy).unwrap(),
         request,
         registry,
@@ -125,8 +134,7 @@ fn context<'a>(
         case_root: fixture.root.path(),
         request: &prepared.request,
         registry: &prepared.registry,
-        attempt_id: "worker-attempt",
-        owner_id: "worker-owner",
+        owner: &prepared.owner,
         batch,
         cancel,
         resources: &prepared.resources,

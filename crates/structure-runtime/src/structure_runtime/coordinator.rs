@@ -5,8 +5,8 @@ use std::{
 };
 
 use domain::structure::{
-    ActivityState, CancellationScope, SourceCaptureRef, StructureAttemptRef, StructureRequest,
-    TargetFailure, TargetResult,
+    ActivityState, CancellationScope, RunOwner, SourceCaptureRef, StructureAttemptRef,
+    StructureRequest, StructureSubmission, TargetFailure, TargetResult,
 };
 use persistence_sqlite::repositories::{
     structure_activity_repo::ActivityRecord,
@@ -40,10 +40,9 @@ pub struct RuntimeStart<'a> {
     pub connection: &'a Connection,
     pub case_root: &'a Path,
     pub request: &'a StructureRequest,
+    pub submission: &'a StructureSubmission,
     pub registry: &'a ExecutableRegistry,
-    pub run_id: &'a str,
-    pub attempt_id: &'a str,
-    pub owner_id: &'a str,
+    pub owner: &'a RunOwner,
     pub cancel: &'a Arc<AtomicBool>,
 }
 
@@ -56,25 +55,33 @@ pub fn run(
         .request
         .validate()
         .map_err(|_| RuntimeError::InvalidDefinition)?;
-    if [start.run_id, start.attempt_id, start.owner_id]
-        .iter()
-        .any(|value| value.trim().is_empty())
-    {
-        return Err(RuntimeError::InvalidDefinition);
-    }
-    if !start.connection.is_autocommit() {
-        return Err(RuntimeError::InvalidDefinition);
-    }
-    super::persistence::owner(&start)?;
     super::goal_requirements::validate_analysis_profiles(
         &start.request.goals,
         &start.request.analysis_profiles,
     )?;
+    run_validated(start, seeds, initial)
+}
+
+pub(crate) fn run_validated(
+    start: RuntimeStart<'_>,
+    seeds: Vec<CapabilityEntry>,
+    initial: Vec<ActivityDefinition>,
+) -> Result<RuntimeReport, RuntimeError> {
+    if !start.connection.is_autocommit() {
+        return Err(RuntimeError::InvalidDefinition);
+    }
+    super::persistence::require_running_owner(&start)?;
+    let activity_run_id = start
+        .owner
+        .activity_run_id()
+        .map_err(|_| RuntimeError::InvalidDefinition)?;
     let resources = Arc::new(super::run_resources::RunResources::new(
         &start.request.resource_policy,
     )?);
     let _resource_scope = resources.enter();
-    super::lineage_completion::recover(&start)?;
+    if !start.cancel.load(std::sync::atomic::Ordering::Acquire) {
+        super::lineage_completion::recover(&start)?;
+    }
     let scope_id = source_scope_id(start.request)?;
     if seeds.iter().any(|entry| entry.scope_id != scope_id) {
         return Err(RuntimeError::InvalidDefinition);
@@ -89,8 +96,9 @@ pub fn run(
         .sum();
     let target_control = super::target_control::RuntimeTargetControl::new(
         start.connection,
-        &super::persistence::owner(&start)?,
+        start.owner,
         start.request,
+        start.submission,
     )?;
     let mut runtime = Coordinator {
         authorized_captures: start
@@ -105,6 +113,7 @@ pub fn run(
             })
             .collect::<Result<_, RuntimeError>>()?,
         start,
+        activity_run_id,
         batch: Arc::new(batch),
         dag: ActivityDag::new(limit, limit * 4)?,
         capabilities: CapabilityIndex::with_limits(limit, limit * 8)?,
@@ -132,8 +141,8 @@ pub fn run(
 
 fn verification_batch(start: &RuntimeStart<'_>) -> Result<VerificationBatch, RuntimeError> {
     let attempt = Some(StructureAttemptRef {
-        attempt_id: start.attempt_id.into(),
-        owner: start.owner_id.into(),
+        attempt_id: start.owner.attempt_id.clone(),
+        owner: start.owner.owner_id.clone(),
     });
     let batch = if start
         .request
@@ -156,6 +165,7 @@ fn verification_batch(start: &RuntimeStart<'_>) -> Result<VerificationBatch, Run
 
 pub(super) struct Coordinator<'a> {
     pub(super) start: RuntimeStart<'a>,
+    pub(super) activity_run_id: String,
     pub(super) batch: Arc<VerificationBatch>,
     pub(super) dag: ActivityDag,
     pub(super) capabilities: CapabilityIndex,
@@ -373,9 +383,8 @@ impl Coordinator<'_> {
             .states
             .get(key)
             .ok_or(RuntimeError::InvalidDefinition)?;
-        let owner = super::persistence::owner(&self.start)?;
         StructureRunRepo::new(self.start.connection).transition_activity(
-            &owner,
+            self.start.owner,
             RunActivityUpdate {
                 work_key: key,
                 expected,
@@ -394,16 +403,17 @@ impl Coordinator<'_> {
 
     fn report(mut self) -> Result<RuntimeReport, RuntimeError> {
         self.refresh_target_control()?;
-        let owner = super::persistence::owner(&self.start)?;
-        let control =
-            super::target_control::PersistedTargetControl::load(self.start.connection, &owner)?;
+        let control = super::target_control::PersistedTargetControl::load(
+            self.start.connection,
+            self.start.owner,
+        )?;
         let plan = self
             .target_control
             .demand(&control, self.start.request, &self.dag)?;
         let cancelled = plan.cancelled_results(self.start.request, &self.dag)?;
         for result in super::target_control::bootstrap_failed_targets(
             self.start.connection,
-            &owner,
+            self.start.owner,
             &self.target_control.submission,
         )? {
             self.results
@@ -412,6 +422,7 @@ impl Coordinator<'_> {
         }
         let mut report = super::report::collect(super::report::ReportContext {
             start: &self.start,
+            activity_run_id: &self.activity_run_id,
             dag: &self.dag,
             states: &self.states,
             proofs: &self.proofs,

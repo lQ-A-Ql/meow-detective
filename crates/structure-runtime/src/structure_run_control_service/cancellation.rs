@@ -10,11 +10,9 @@ use persistence_sqlite::repositories::structure_run_control_repo::{
 use source_kernel::active_case::ActiveCase;
 use transport::dto::{StructureRunCancelRequestDto, StructureRunSummaryDto};
 
-use crate::structure_run_service::{execute_structure_run, StructureRunExecution};
+use crate::structure_run_service::StructureRunExecution;
 
-use super::{
-    metadata, publish_job_outcome, Result, StructureRunControlError, StructureRunControlService,
-};
+use super::{metadata, Result, StructureRunControlError, StructureRunControlService};
 
 pub(super) fn cancel(
     service: &StructureRunControlService,
@@ -30,11 +28,11 @@ pub(super) fn cancel(
             .connection()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
         let run = metadata::run(&connection, &active.meta.id, &request.run_id)?;
-        let job = metadata::job(&connection, &run)?;
-        let owner = &run.registration.owner;
+        let job = metadata::job(&connection, &run.record)?;
+        let owner = &run.record.registration.owner;
         let controls = StructureRunControlRepo::new(&connection);
         controls.validate_request_scope(owner, &scope)?;
-        if !matches!(run.state, RunState::Queued | RunState::Running) {
+        if !matches!(run.record.state, RunState::Queued | RunState::Running) {
             drop(connection);
             return metadata::summary(active, request.run_id.clone());
         }
@@ -46,16 +44,19 @@ pub(super) fn cancel(
         if service.tasks.is_running(&job.0) {
             service.tasks.cancel(&job.0);
             Some(job.0)
-        } else if run.state == RunState::Queued {
-            let state = execute_structure_run(StructureRunExecution {
-                connection: &connection,
-                case_root: &active.case_root,
-                active_case_id: &active.meta.id,
-                owner,
-                cancel: &Arc::new(AtomicBool::new(true)),
-                capabilities: service.capabilities.as_ref(),
-            })?;
-            publish_job_outcome(&connection, &active.case_root, owner, &job, state)?;
+        } else if run.record.state == RunState::Queued {
+            super::worker::execute_validated_and_publish(
+                StructureRunExecution {
+                    connection: &connection,
+                    case_root: &active.case_root,
+                    active_case_id: &active.meta.id,
+                    owner,
+                    cancel: &Arc::new(AtomicBool::new(true)),
+                    capabilities: service.capabilities.as_ref(),
+                },
+                &run,
+                || {},
+            )?;
             None
         } else {
             return Err(StructureRunControlError::WorkerUnavailable);

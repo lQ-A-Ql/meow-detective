@@ -137,14 +137,14 @@ impl Coordinator<'_> {
         &mut self,
         keys: &std::collections::BTreeSet<String>,
     ) -> Result<(), RuntimeError> {
-        let owner = super::persistence::owner(&self.start)?;
+        let owner = self.start.owner;
         for key in super::persistence::registration_order(&self.dag, keys)? {
             if self.states[&key] != ActivityState::Succeeded {
                 continue;
             }
             let repository = StructureRunRepo::new(self.start.connection);
             let activity = StructureActivityRepo::new(self.start.connection)
-                .get(&owner.key.case_id, self.start.run_id, &key)?
+                .get(&owner.key.case_id, &self.activity_run_id, &key)?
                 .ok_or(RuntimeError::LostOwner)?;
             let receipt_id = activity
                 .output_receipt
@@ -182,7 +182,7 @@ impl Coordinator<'_> {
                 continue;
             }
             let output =
-                stored.restore(&self.start, &definition, &owner, &checkpoint.checkpoint_id)?;
+                stored.restore(&self.start, &definition, owner, &checkpoint.checkpoint_id)?;
             self.validate_inputs(&definition, &output)?;
             if let Some(native) = &output.native {
                 native.validate_stored(
@@ -203,8 +203,7 @@ impl Coordinator<'_> {
                         connection: self.start.connection,
                         case_root: self.start.case_root,
                         request: self.start.request,
-                        attempt_id: self.start.attempt_id,
-                        owner_id: self.start.owner_id,
+                        owner,
                         batch: &self.batch,
                         input_proofs: &self.proofs,
                         cancel: self.start.cancel,
@@ -330,8 +329,8 @@ fn restore_proof(
         receipt.target_id.clone(),
         receipt.input_capability_ids.clone(),
         StructureAttemptRef {
-            attempt_id: start.attempt_id.into(),
-            owner: start.owner_id.into(),
+            attempt_id: start.owner.attempt_id.clone(),
+            owner: start.owner.owner_id.clone(),
         },
         receipt.verifier_id.clone(),
         receipt.policy_version.clone(),

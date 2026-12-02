@@ -48,16 +48,14 @@ fn verified_bytes_trigger_the_next_layer_once_and_reports_release_read_ownership
         "read-attempt",
         "read-owner",
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         vec![seed.clone(), seed],
@@ -107,16 +105,14 @@ fn changed_source_fails_its_target_while_independent_source_completes() {
         "attempt",
         "owner",
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         vec![first, second],
@@ -172,16 +168,14 @@ fn run_cancellation_records_terminal_activity_without_claiming_verified_output()
         "attempt",
         "owner",
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(true)),
         },
         vec![seed],
@@ -205,16 +199,14 @@ fn foreign_scope_is_rejected_without_activity_execution() {
     let registry = registered_registry().unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let owner = runs::running(&fixture.connection, &request, "foreign", "attempt", "owner");
-    let activity_run_id = owner.activity_run_id().unwrap();
     let result = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &cancel,
         },
         vec![seed],
@@ -257,7 +249,6 @@ fn unmatched_registered_targets_have_persisted_failures_without_claiming_reads()
         "attempt",
         "owner",
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let registry = ExecutableRegistry::new(1).unwrap();
     let report = run(
         RuntimeStart {
@@ -265,9 +256,8 @@ fn unmatched_registered_targets_have_persisted_failures_without_claiming_reads()
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         vec![seed],
@@ -348,9 +338,9 @@ fn unmatched_exact_and_historical_versions_return_each_selected_target_failure()
                 case_root: fixture.root.path(),
                 request: &request,
                 registry: &registered_registry().unwrap(),
-                run_id: &owner.activity_run_id().unwrap(),
-                attempt_id: &owner.attempt_id,
-                owner_id: &owner.owner_id,
+                owner: &owner,
+                submission: &domain::structure::StructureSubmission::from_registered(&request)
+                    .unwrap(),
                 cancel: &Arc::new(AtomicBool::new(false)),
             },
             vec![first_seed.clone(), second_seed.clone()],
@@ -437,8 +427,14 @@ fn real_receipt_rejects_expanded_coverage_foreign_views_and_unbound_receipt_refe
         connection: &fixture.connection,
         case_root: fixture.root.path(),
         request: &request,
-        attempt_id: "attempt",
-        owner_id: "owner",
+        owner: &domain::structure::RunOwner {
+            key: domain::structure::RunKey {
+                case_id: request.case_id.clone(),
+                run_id: "range-output".into(),
+            },
+            attempt_id: "attempt".into(),
+            owner_id: "owner".into(),
+        },
         batch: &batch,
         input_proofs: &BTreeMap::new(),
         cancel: &Arc::new(AtomicBool::new(false)),
@@ -538,8 +534,14 @@ fn revoked_real_read_proof_returns_a_typed_failure_for_its_dependent_target() {
         connection: &fixture.connection,
         case_root: fixture.root.path(),
         request: &request,
-        attempt_id: "attempt",
-        owner_id: "owner",
+        owner: &domain::structure::RunOwner {
+            key: domain::structure::RunKey {
+                case_id: request.case_id.clone(),
+                run_id: "revoked-range".into(),
+            },
+            attempt_id: "attempt".into(),
+            owner_id: "owner".into(),
+        },
         batch: &batch,
         input_proofs: &BTreeMap::new(),
         cancel: &cancel,
@@ -608,7 +610,6 @@ fn new_execution_attempt_keeps_stable_work_keys_and_uses_independent_receipts() 
         ("run-b", "attempt-b", "owner-b"),
     ] {
         let owner = runs::running(&fixture.connection, &request, run_id, attempt_id, owner_id);
-        let activity_run_id = owner.activity_run_id().unwrap();
         reports.push(
             run(
                 RuntimeStart {
@@ -616,9 +617,9 @@ fn new_execution_attempt_keeps_stable_work_keys_and_uses_independent_receipts() 
                     case_root: fixture.root.path(),
                     request: &request,
                     registry: &registry,
-                    run_id: &activity_run_id,
-                    attempt_id: &owner.attempt_id,
-                    owner_id: &owner.owner_id,
+                    owner: &owner,
+                    submission: &domain::structure::StructureSubmission::from_registered(&request)
+                        .unwrap(),
                     cancel: &cancel,
                 },
                 vec![seed.clone()],

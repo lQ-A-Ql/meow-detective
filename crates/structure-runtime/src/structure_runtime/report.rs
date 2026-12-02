@@ -9,6 +9,7 @@ use super::{
 
 pub(super) struct ReportContext<'a> {
     pub start: &'a RuntimeStart<'a>,
+    pub activity_run_id: &'a str,
     pub dag: &'a ActivityDag,
     pub states: &'a BTreeMap<String, ActivityState>,
     pub proofs: &'a BTreeMap<String, Arc<ActivityProof>>,
@@ -29,10 +30,10 @@ pub(super) fn collect(mut context: ReportContext<'_>) -> Result<RuntimeReport, R
         .keys()
         .map(|key| {
             let activity = repository
-                .get(&context.start.request.case_id, context.start.run_id, key)?
+                .get(&context.start.request.case_id, context.activity_run_id, key)?
                 .ok_or(RuntimeError::LostOwner)?;
-            if activity.attempt_id != context.start.attempt_id
-                || activity.owner_id != context.start.owner_id
+            if activity.attempt_id != context.start.owner.attempt_id
+                || activity.owner_id != context.start.owner.owner_id
                 || Some(&activity.state) != context.states.get(key)
             {
                 return Err(RuntimeError::LostOwner);
@@ -54,7 +55,7 @@ pub(super) fn collect(mut context: ReportContext<'_>) -> Result<RuntimeReport, R
         })
         .collect();
     Ok(RuntimeReport {
-        run_id: context.start.run_id.into(),
+        run_id: context.activity_run_id.into(),
         activities,
         unavailable_activities,
         revocation_witnesses,

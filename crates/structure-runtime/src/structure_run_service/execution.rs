@@ -3,10 +3,7 @@ use std::sync::atomic::Ordering;
 use domain::structure::{RunState, StructureInputRef, StructureSubmission};
 use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
 
-use super::{
-    StructureRunExecution, StructureRunServiceError, STRUCTURE_ENGINE_VERSION,
-    STRUCTURE_RUN_POLICY, STRUCTURE_SUBMISSION_SCHEMA,
-};
+use super::{StructureRunExecution, StructureRunServiceError, ValidatedRun};
 
 pub fn execute_structure_run(
     execution: StructureRunExecution<'_>,
@@ -15,18 +12,22 @@ pub fn execute_structure_run(
     if owner.key.case_id != execution.active_case_id.0 {
         return Err(StructureRunServiceError::CaseMismatch);
     }
+    let run = ValidatedRun::load(execution.connection, &owner.key)?;
+    run.require_queued(owner)?;
+    execute_validated_run(execution, &run)
+}
+
+pub(crate) fn execute_validated_run(
+    execution: StructureRunExecution<'_>,
+    run: &ValidatedRun,
+) -> Result<RunState, StructureRunServiceError> {
+    let owner = execution.owner;
     let repository = StructureRunRepo::new(execution.connection);
-    let stored = repository
-        .get(&owner.key)?
-        .ok_or(StructureRunServiceError::InvalidRequest)?;
-    if stored.registration.owner != *owner || stored.state != RunState::Queued {
-        return Err(StructureRunServiceError::NotQueued);
-    }
-    let submission = submission_from_record(&stored.registration)?;
-    let selection = crate::structure_runtime::target_control::prepare_attempt_selection(
+    let submission = &run.submission;
+    let selection = crate::structure_runtime::target_control::prepare_attempt_selection_for_run(
         execution.connection,
         owner,
-        &submission,
+        run,
     )?;
     persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
         execution.connection,
@@ -39,8 +40,8 @@ pub fn execute_structure_run(
         repository.transition(owner, RunState::Queued, RunState::Cancelled)?;
         return super::import_recording::finish(
             &execution,
-            &submission,
-            stored.registration.job_id.as_deref(),
+            submission,
+            run.record.registration.job_id.as_deref(),
             started,
             Ok(RunState::Cancelled),
         );
@@ -57,7 +58,7 @@ pub fn execute_structure_run(
         Some(super::content::prepare(
             &execution,
             submission.bind_captures(&[])?,
-            &submission,
+            run,
         )?)
     } else {
         None
@@ -65,14 +66,14 @@ pub fn execute_structure_run(
     repository.transition(owner, RunState::Queued, RunState::Running)?;
     let started = std::time::Instant::now();
     let outcome = match content {
-        Some(content) => super::content::execute(&execution, content),
-        None => execute_submission(&execution, &submission),
+        Some(content) => super::content::execute(&execution, content, run),
+        None => execute_submission(&execution, run),
     };
     let outcome = super::completion::finish_outcome(execution.connection, owner, outcome);
     super::import_recording::finish(
         &execution,
-        &submission,
-        stored.registration.job_id.as_deref(),
+        submission,
+        run.record.registration.job_id.as_deref(),
         started,
         outcome,
     )
@@ -80,15 +81,16 @@ pub fn execute_structure_run(
 
 fn execute_submission(
     execution: &StructureRunExecution<'_>,
-    submission: &StructureSubmission,
+    run: &ValidatedRun,
 ) -> Result<RunState, StructureRunServiceError> {
-    let captures = super::bootstrap::execute_inputs(execution, submission)?;
+    let submission = &run.submission;
+    let captures = super::bootstrap::execute_inputs(execution, run)?;
     if captures.is_empty() {
         return finish_bootstrap(execution, submission);
     }
     let request = super::content::request(submission, captures);
-    let content = super::content::prepare(execution, request, submission)?;
-    super::content::execute(execution, content)
+    let content = super::content::prepare(execution, request, run)?;
+    super::content::execute(execution, content, run)
 }
 
 fn finish_bootstrap(
@@ -118,21 +120,4 @@ fn finish_bootstrap(
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
     Ok(state)
-}
-
-fn submission_from_record(
-    registration: &persistence_sqlite::repositories::structure_run_repo::RunRegistration,
-) -> Result<StructureSubmission, StructureRunServiceError> {
-    if registration.request.schema != STRUCTURE_SUBMISSION_SCHEMA
-        || registration.engine_version != STRUCTURE_ENGINE_VERSION
-        || registration.policy_version != STRUCTURE_RUN_POLICY
-    {
-        return Err(StructureRunServiceError::InvalidRequest);
-    }
-    let submission: StructureSubmission =
-        serde_json::from_value(registration.request.payload.clone())?;
-    if submission.fingerprint()? != registration.request.request_sha256 {
-        return Err(StructureRunServiceError::InvalidRequest);
-    }
-    Ok(submission)
 }

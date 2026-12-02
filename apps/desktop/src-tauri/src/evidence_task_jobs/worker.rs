@@ -253,6 +253,7 @@ fn execute_nested(
             cancel,
             capabilities: ctx.capabilities.as_ref(),
         },
+        || {},
     )
     .map_err(CommandError::from_typed_service_error)?;
     result.import_state = match state {

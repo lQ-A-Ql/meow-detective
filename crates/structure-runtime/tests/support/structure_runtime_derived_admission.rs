@@ -34,25 +34,41 @@ pub fn assert_immutable_versions_and_owner_checks() {
     let resources = RunResources::new(&request.resource_policy).unwrap();
     let _resource_scope = resources.enter();
     let consumers = ActivityConsumers::direct(&definition).unwrap();
+    let owner = domain::structure::RunOwner {
+        key: domain::structure::RunKey {
+            case_id: request.case_id.clone(),
+            run_id: "derived-admission".into(),
+        },
+        attempt_id: "attempt".into(),
+        owner_id: "owner".into(),
+    };
     let mut context = ExecutionContext {
         connection: &native.case.connection,
         case_root: native.case.root.path(),
         request: &request,
-        attempt_id: "attempt",
-        owner_id: "owner",
+        owner: &owner,
         batch: &batch,
         input_proofs: &BTreeMap::new(),
         cancel: &cancel,
         resources: &resources,
         consumers: &consumers,
     };
-    for (attempt, owner) in [("another-attempt", "owner"), ("attempt", "another-owner")] {
-        context.attempt_id = attempt;
-        context.owner_id = owner;
-        assert!(handler.execute(&definition, &context).is_err());
+    for (attempt_id, owner_id) in [("another-attempt", "owner"), ("attempt", "another-owner")] {
+        let invalid = domain::structure::RunOwner {
+            attempt_id: attempt_id.into(),
+            owner_id: owner_id.into(),
+            ..owner.clone()
+        };
+        assert!(handler
+            .execute(
+                &definition,
+                &ExecutionContext {
+                    owner: &invalid,
+                    ..context
+                },
+            )
+            .is_err());
     }
-    context.attempt_id = "attempt";
-    context.owner_id = "owner";
     let mut changed = request.clone();
     changed.version_selection = VersionSelection::Exact {
         view_id: "unavailable-native-view".into(),
@@ -197,8 +213,14 @@ pub fn assert_raw_source_execution() {
                     connection: &fixture.connection,
                     case_root: fixture.root.path(),
                     request: &request,
-                    attempt_id: "raw-attempt",
-                    owner_id: "raw-owner",
+                    owner: &domain::structure::RunOwner {
+                        key: domain::structure::RunKey {
+                            case_id: request.case_id.clone(),
+                            run_id: "raw-deep-verification".into(),
+                        },
+                        attempt_id: "raw-attempt".into(),
+                        owner_id: "raw-owner".into(),
+                    },
                     batch: &batch,
                     input_proofs: &BTreeMap::new(),
                     cancel: &Arc::new(AtomicBool::new(false)),
@@ -224,16 +246,14 @@ pub fn assert_raw_source_execution() {
         "raw-attempt",
         "raw-owner",
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         vec![seed],

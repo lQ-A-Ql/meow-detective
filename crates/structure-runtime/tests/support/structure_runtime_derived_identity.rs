@@ -45,8 +45,14 @@ pub fn assert_stable_attempts() {
                     connection: &native.case.connection,
                     case_root: native.case.root.path(),
                     request: &request,
-                    attempt_id,
-                    owner_id: owner,
+                    owner: &domain::structure::RunOwner {
+                        key: domain::structure::RunKey {
+                            case_id: request.case_id.clone(),
+                            run_id: "stable-derived-attempt".into(),
+                        },
+                        attempt_id: attempt_id.into(),
+                        owner_id: owner.into(),
+                    },
                     batch: &batch,
                     input_proofs: &BTreeMap::new(),
                     cancel: &cancel,

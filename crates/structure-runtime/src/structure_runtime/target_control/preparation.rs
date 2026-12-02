@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{RunOwner, StructureSubmission};
-use persistence_sqlite::repositories::{
-    structure_run_control_repo::{RunAttemptSelection, RunControlScope, StructureRunControlRepo},
-    structure_run_repo::StructureRunRepo,
+use persistence_sqlite::repositories::structure_run_control_repo::{
+    RunAttemptSelection, RunControlScope, StructureRunControlRepo,
 };
 use rusqlite::Connection;
 
@@ -19,22 +18,31 @@ pub fn prepare_attempt_selection(
     owner: &RunOwner,
     submission: &StructureSubmission,
 ) -> Result<RunAttemptSelection, RuntimeError> {
-    submission
-        .validate()
-        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let run = crate::structure_run_service::ValidatedRun::load(connection, &owner.key).map_err(
+        |error| match error {
+            crate::structure_run_service::StructureRunServiceError::Storage(error) => {
+                RuntimeError::RunStorage(error)
+            }
+            _ => RuntimeError::InvalidDefinition,
+        },
+    )?;
+    if &run.submission != submission {
+        return Err(RuntimeError::InvalidDefinition);
+    }
+    prepare_attempt_selection_for_run(connection, owner, &run)
+}
+
+pub(crate) fn prepare_attempt_selection_for_run(
+    connection: &Connection,
+    owner: &RunOwner,
+    run: &crate::structure_run_service::ValidatedRun,
+) -> Result<RunAttemptSelection, RuntimeError> {
+    let submission = &run.submission;
     let repository = StructureRunControlRepo::new(connection);
     let snapshot = repository
         .snapshot(owner)
         .map_err(TargetControlError::from)?;
-    let run = StructureRunRepo::new(connection)
-        .get(&owner.key)?
-        .ok_or(RuntimeError::LostOwner)?;
-    if run.registration.owner != *owner
-        || run.registration.request.request_sha256
-            != submission
-                .fingerprint()
-                .map_err(|_| RuntimeError::InvalidDefinition)?
-    {
+    if run.record.registration.owner != *owner {
         return Err(RuntimeError::InvalidDefinition);
     }
     if let Some(selection) = repository

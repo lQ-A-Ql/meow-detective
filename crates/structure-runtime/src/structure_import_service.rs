@@ -16,6 +16,7 @@ use crate::structure_intake_service::StructureIntakeServiceError;
 
 pub use crate::structure_runtime::native_processing::NativeProcessingSelection;
 pub use outcome::publish_import_outcome;
+pub(crate) use outcome::publish_validated_import_outcome;
 pub use processing::{submit_structure_processing, StructureProcessingRequest};
 pub use submission::submit_structure_import;
 

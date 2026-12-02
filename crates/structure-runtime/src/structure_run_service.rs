@@ -8,6 +8,7 @@ mod import_recording;
 mod input_seeds;
 mod production_registry;
 mod submission;
+mod validated;
 mod worker_limits;
 
 use std::path::Path;
@@ -20,7 +21,9 @@ use persistence_sqlite::repositories::{
 };
 
 pub use execution::execute_structure_run;
+pub(crate) use execution::execute_validated_run;
 pub use submission::submit_structure_run;
+pub(crate) use validated::ValidatedRun;
 
 pub const STRUCTURE_SUBMISSION_SCHEMA: &str = "structure-submission-v1";
 pub const STRUCTURE_ENGINE_VERSION: &str = "structure-runtime/3";

@@ -30,12 +30,12 @@ pub(super) fn start(
         .connection()
         .map_err(|_| StructureRunControlError::SessionUnavailable)?;
     let record = metadata::run(&connection, &active.meta.id, &request.run_id)?;
-    let job = metadata::job(&connection, &record)?;
-    super::schedule_owned_run(
+    let job = metadata::job(&connection, &record.record)?;
+    schedule_validated_run(
         &connection,
         &active.case_root,
         &active.meta.id,
-        &record.registration.owner,
+        &record,
         &job,
         &service.tasks,
         Arc::clone(&service.capabilities),
@@ -52,15 +52,35 @@ pub fn schedule_owned_run(
     capabilities: Arc<dyn RuntimeCapabilityPort>,
 ) -> Result<StructureRunSubmissionResultDto> {
     let record = metadata::run(connection, case_id, &owner.key.run_id)?;
-    if record.registration.owner != *owner {
+    if record.record.registration.owner != *owner {
         return Err(StructureRunControlError::Unavailable);
     }
-    if metadata::job(connection, &record)? != *job {
+    if metadata::job(connection, &record.record)? != *job {
         return Err(StructureRunControlError::JobBinding);
     }
-    let owner = &record.registration.owner;
-    let response = metadata::response(&owner.key.run_id, &owner.attempt_id, record.state);
-    if record.state != RunState::Queued || tasks.is_running(&job.0) {
+    schedule_validated_run(
+        connection,
+        case_root,
+        case_id,
+        &record,
+        job,
+        tasks,
+        capabilities,
+    )
+}
+
+fn schedule_validated_run(
+    connection: &rusqlite::Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    run: &crate::structure_run_service::ValidatedRun,
+    job: &JobId,
+    tasks: &TaskManager,
+    capabilities: Arc<dyn RuntimeCapabilityPort>,
+) -> Result<StructureRunSubmissionResultDto> {
+    let owner = &run.record.registration.owner;
+    let response = metadata::response(&owner.key.run_id, &owner.attempt_id, run.record.state);
+    if run.record.state != RunState::Queued || tasks.is_running(&job.0) {
         return Ok(response);
     }
     let scheduled = worker::ScheduledRun {
@@ -72,7 +92,6 @@ pub fn schedule_owned_run(
         case_root: case_root.to_owned(),
         case_id: case_id.clone(),
         owner: owner.clone(),
-        job: job.clone(),
         capabilities,
     };
     let cancel = Arc::new(AtomicBool::new(false));
@@ -88,7 +107,7 @@ pub fn schedule_owned_run(
     ) {
         Ok(()) | Err(TaskRegistrationError::DuplicateTaskId(_)) => Ok(response),
         Err(error) => {
-            registration_failed(connection, &record.registration.owner, job)?;
+            registration_failed(connection, owner, job)?;
             Err(error.into())
         }
     }

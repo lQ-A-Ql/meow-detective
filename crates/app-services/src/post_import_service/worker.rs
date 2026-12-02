@@ -1,9 +1,6 @@
 use std::{
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
+    sync::{atomic::AtomicBool, Arc},
 };
 
 use super::{ExecutableCapability, PostImportError, PostImportRuntime};
@@ -11,11 +8,7 @@ use domain::{
     structure::{RunOwner, RunState, StructureInputRef, StructureSubmission},
     CaseId, JobId,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::{RunRecord, StructureRunRepo},
-};
+use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
 use structure_runtime::{
     structure_run_control_service::execute_and_publish,
     structure_run_service::StructureRunExecution,
@@ -65,14 +58,6 @@ impl Work {
 
 pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportError> {
     let conn = source_kernel::connection::open_existing_case_db(&work.root.join("app.db"))?;
-    begin(&conn, &work)?;
-    if StructureRunControlRepo::new(&conn)
-        .snapshot(&work.owner)?
-        .cancellation
-        == Some(RunControlScope::Run)
-    {
-        cancel.store(true, Ordering::Release);
-    }
     let progress = Arc::new(super::progress::CapabilityProgress::new(
         &work,
         Arc::clone(&cancel),
@@ -88,14 +73,17 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
         &work.owner,
         Some(progress.clone()),
         || {
-            execute_and_publish(StructureRunExecution {
-                connection: &conn,
-                case_root: &work.root,
-                active_case_id: &case,
-                owner: &work.owner,
-                cancel: &cancel,
-                capabilities: &capabilities,
-            })
+            execute_and_publish(
+                StructureRunExecution {
+                    connection: &conn,
+                    case_root: &work.root,
+                    active_case_id: &case,
+                    owner: &work.owner,
+                    cancel: &cancel,
+                    capabilities: &capabilities,
+                },
+                || {},
+            )
         },
     );
     let state = match outcome {
@@ -126,24 +114,5 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
             &work.root,
         )?;
     }
-    Ok(())
-}
-
-fn begin(connection: &rusqlite::Connection, work: &Work) -> Result<(), PostImportError> {
-    let transaction =
-        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    let current = StructureRunRepo::new(&transaction)
-        .get(&work.owner.key)?
-        .ok_or(PostImportError::Interrupted)?;
-    if current.registration.owner != work.owner || current.state != RunState::Queued {
-        return Err(PostImportError::Interrupted);
-    }
-    if !JobRepo::new(&transaction).start(&work.job)? {
-        return Err(PostImportError::Interrupted);
-    }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
     Ok(())
 }

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use domain::structure::{
     ActivityState, BootstrapActivityDefinition, SourceCaptureRef, StructureBootstrapResult,
-    StructureInputRef, StructureSubmission,
+    StructureInputRef,
 };
 use persistence_sqlite::repositories::{
     structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
@@ -11,14 +11,16 @@ use persistence_sqlite::repositories::{
 };
 
 use super::{
-    StructureRunExecution, StructureRunServiceError, STRUCTURE_ENGINE_VERSION, STRUCTURE_RUN_POLICY,
+    StructureRunExecution, StructureRunServiceError, ValidatedRun, STRUCTURE_ENGINE_VERSION,
+    STRUCTURE_RUN_POLICY,
 };
 use crate::structure_intake_service::{load_structure_intake_definition, StructureIntakeExecution};
 
 pub(super) fn execute_inputs(
     execution: &StructureRunExecution<'_>,
-    submission: &StructureSubmission,
+    run: &ValidatedRun,
 ) -> Result<Vec<SourceCaptureRef>, StructureRunServiceError> {
+    let submission = &run.submission;
     let required =
         persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
             execution.connection,
@@ -88,12 +90,8 @@ pub(super) fn execute_inputs(
                 source_kernel::source_runtime::invalidate_source(&input.case_id, &input.source_id);
             }
         }
-        let result = super::bootstrap_observation::execute(
-            execution,
-            definition,
-            submission,
-            intake_execution,
-        )?;
+        let result =
+            super::bootstrap_observation::execute(execution, definition, run, intake_execution)?;
         persist_result(execution, definition, &result)?;
         if let Some(capture) = result.capture() {
             captures.push(capture.clone());

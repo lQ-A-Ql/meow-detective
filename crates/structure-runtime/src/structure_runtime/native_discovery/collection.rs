@@ -125,8 +125,8 @@ impl StructureOperation for CollectionOperation {
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
             activity.work.input_capability_versions.clone(),
             StructureAttemptRef {
-                attempt_id: context.attempt_id.into(),
-                owner: context.owner_id.into(),
+                attempt_id: context.owner.attempt_id.clone(),
+                owner: context.owner.owner_id.clone(),
             },
             activity.work.adapter_id.clone(),
             activity.work.policy_version.clone(),

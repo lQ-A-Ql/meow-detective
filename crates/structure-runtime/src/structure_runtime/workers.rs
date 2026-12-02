@@ -15,7 +15,7 @@ use std::{
 };
 
 use crossbeam_channel::{Receiver, Sender, TrySendError};
-use domain::structure::StructureRequest;
+use domain::structure::{RunOwner, StructureRequest};
 use source_kernel::source_runtime::verification::VerificationBatch;
 
 use super::{ExecutableRegistry, RuntimeError};
@@ -30,8 +30,7 @@ pub struct WorkerContext<'a> {
     pub case_root: &'a Path,
     pub request: &'a StructureRequest,
     pub registry: &'a ExecutableRegistry,
-    pub attempt_id: &'a str,
-    pub owner_id: &'a str,
+    pub owner: &'a RunOwner,
     pub batch: &'a VerificationBatch,
     pub cancel: &'a Arc<AtomicBool>,
     pub resources: &'a super::run_resources::RunResources,
@@ -72,12 +71,6 @@ impl<'scope, P: Send + 'scope> ActivityWorkerPool<'scope, P> {
         context: WorkerContext<'env>,
         activity_count: usize,
     ) -> Result<Self, RuntimeError> {
-        if [context.attempt_id, context.owner_id]
-            .iter()
-            .any(|value| value.trim().is_empty())
-        {
-            return Err(RuntimeError::InvalidDefinition);
-        }
         let limits = WorkerPoolLimits::for_request(context.request, activity_count)?;
         let (work, receiver) = crossbeam_channel::bounded(limits.capacity());
         let (sender, completed) = crossbeam_channel::bounded(limits.capacity());

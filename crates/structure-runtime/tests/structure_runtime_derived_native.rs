@@ -154,8 +154,14 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
                         connection: &native.case.connection,
                         case_root: native.case.root.path(),
                         request: &selected,
-                        attempt_id: &attempt.attempt_id,
-                        owner_id: &attempt.owner,
+                        owner: &domain::structure::RunOwner {
+                            key: domain::structure::RunKey {
+                                case_id: selected.case_id.clone(),
+                                run_id: "verify-native".into(),
+                            },
+                            attempt_id: attempt.attempt_id.clone(),
+                            owner_id: attempt.owner.clone(),
+                        },
                         batch: &batch,
                         input_proofs: &BTreeMap::new(),
                         cancel: &Arc::new(AtomicBool::new(false)),
@@ -251,16 +257,14 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
         &attempt.attempt_id,
         &attempt.owner,
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &native.case.connection,
             case_root: native.case.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         vec![seed],
@@ -348,16 +352,14 @@ fn a_parent_revision_replacement_fails_the_derived_target_without_successful_byt
         "attempt",
         "owner",
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &native.case.connection,
             case_root: native.case.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         vec![seed],
@@ -410,8 +412,14 @@ fn an_exact_derived_seed_rejects_a_conflicted_storage_object_before_reading() {
                 connection: &native.case.connection,
                 case_root: native.case.root.path(),
                 request: &request,
-                attempt_id: "attempt",
-                owner_id: "owner",
+                owner: &domain::structure::RunOwner {
+                    key: domain::structure::RunKey {
+                        case_id: request.case_id.clone(),
+                        run_id: "conflicted-native".into(),
+                    },
+                    attempt_id: "attempt".into(),
+                    owner_id: "owner".into(),
+                },
                 batch: &batch,
                 input_proofs: &BTreeMap::new(),
                 cancel: &Arc::new(AtomicBool::new(false)),

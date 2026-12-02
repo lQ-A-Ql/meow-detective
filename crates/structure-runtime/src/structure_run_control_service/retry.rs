@@ -24,19 +24,19 @@ pub(super) fn retry(
             .connection()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
         let run = metadata::run(&connection, &active.meta.id, &request.run_id)?;
-        let job = metadata::job(&connection, &run)?;
+        let job = metadata::job(&connection, &run.record)?;
         let controls = StructureRunControlRepo::new(&connection);
-        if let Some(intent) = controls.find_retry(run.key(), &request.client_request_key)? {
+        if let Some(intent) = controls.find_retry(run.record.key(), &request.client_request_key)? {
             if intent.scope != scope {
                 return Err(RunControlError::Conflict.into());
             }
             let attempt = StructureRunRepo::new(&connection)
-                .get_attempt(run.key(), &intent.next.attempt_id)?
+                .get_attempt(run.record.key(), &intent.next.attempt_id)?
                 .ok_or(StructureRunControlError::Unavailable)?;
             if attempt.owner != intent.next {
                 return Err(StructureRunControlError::Unavailable);
             }
-            if run.registration.owner != intent.next || attempt.state != RunState::Queued {
+            if run.record.registration.owner != intent.next || attempt.state != RunState::Queued {
                 return Ok(metadata::response(
                     &request.run_id,
                     &attempt.owner.attempt_id,
@@ -47,7 +47,7 @@ pub(super) fn retry(
             if service.tasks.is_running(&job.0) {
                 return Err(StructureRunControlError::WorkerActive);
             }
-            let owner = &run.registration.owner;
+            let owner = &run.record.registration.owner;
             let identity = (&owner.key, &request.client_request_key);
             let next = RunOwner {
                 key: owner.key.clone(),
@@ -56,7 +56,13 @@ pub(super) fn retry(
                 owner_id: canonical_identity("structure-control-retry-owner-v1", &identity)
                     .map_err(|_| StructureRunControlError::InvalidRequest)?,
             };
-            controls.retry(owner, run.state, &next, &scope, &request.client_request_key)?;
+            controls.retry(
+                owner,
+                run.record.state,
+                &next,
+                &scope,
+                &request.client_request_key,
+            )?;
         }
     }
     service.start(

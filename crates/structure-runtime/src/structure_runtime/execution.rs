@@ -4,7 +4,9 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use domain::structure::{CapabilityIntegrity, StructureRequest, TargetCoverage, TargetResult};
+use domain::structure::{
+    CapabilityIntegrity, RunOwner, StructureRequest, TargetCoverage, TargetResult,
+};
 use rusqlite::Connection;
 use source_kernel::source_runtime::verification::VerificationBatch;
 
@@ -17,8 +19,7 @@ pub struct ExecutionContext<'a> {
     pub connection: &'a Connection,
     pub case_root: &'a Path,
     pub request: &'a StructureRequest,
-    pub attempt_id: &'a str,
-    pub owner_id: &'a str,
+    pub owner: &'a RunOwner,
     pub batch: &'a VerificationBatch,
     pub input_proofs: &'a BTreeMap<String, Arc<ActivityProof>>,
     pub cancel: &'a Arc<AtomicBool>,
@@ -26,12 +27,12 @@ pub struct ExecutionContext<'a> {
     pub consumers: &'a super::target_control::ActivityConsumers,
 }
 
-impl ExecutionContext<'_> {
+impl<'a> ExecutionContext<'a> {
     pub fn require_running_activity(
         &self,
         connection: &Connection,
         activity: &ActivityDefinition,
-    ) -> Result<domain::structure::RunOwner, RuntimeError> {
+    ) -> Result<&'a RunOwner, RuntimeError> {
         super::persistence::require_running_activity(connection, self, activity)
     }
 }

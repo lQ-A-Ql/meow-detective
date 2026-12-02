@@ -40,16 +40,14 @@ fn a_revoked_input_prevents_atomic_report_publication_and_preserves_retry_state(
         .transition(owner, RunState::Queued, RunState::Running)
         .unwrap();
     let registry = registered_registry().unwrap();
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner,
+            submission: &StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         seeds,
@@ -73,6 +71,7 @@ fn a_revoked_input_prevents_atomic_report_publication_and_preserves_retry_state(
         &fixture.connection,
         fixture.root.path(),
         owner,
+        &StructureSubmission::from_registered(&request).unwrap(),
         &report,
         false,
     );

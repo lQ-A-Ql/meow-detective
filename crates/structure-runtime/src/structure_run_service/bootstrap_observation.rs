@@ -4,7 +4,7 @@ use domain::{
     structure::{
         ActivityState, BootstrapActivityDefinition, CancellationScope, CapabilityKind,
         ConflictReason, MetadataFailure, RunState, SourceCaptureRef, StructureBootstrapResult,
-        StructureInputRef, StructureSubmission, TargetFailure,
+        StructureInputRef, TargetFailure,
     },
     JobId,
 };
@@ -33,12 +33,12 @@ use crate::structure_intake_service::{
     StructureIntakeObservation, StructureIntakeServiceError,
 };
 
-use super::{StructureRunExecution, StructureRunServiceError};
+use super::{StructureRunExecution, StructureRunServiceError, ValidatedRun};
 
 pub(super) fn execute(
     execution: &StructureRunExecution<'_>,
     definition: &BootstrapActivityDefinition,
-    submission: &StructureSubmission,
+    run: &ValidatedRun,
     intake_execution: StructureIntakeExecution<'_>,
 ) -> Result<StructureBootstrapResult, StructureRunServiceError> {
     let input = &definition.bootstrap.input;
@@ -58,15 +58,15 @@ pub(super) fn execute(
     {
         return Err(StructureRunServiceError::InvalidRequest);
     }
-    let job = require_running(execution.connection, execution, definition, submission)?;
-    let result = observe(execution, definition, submission, intake_execution, &job);
+    let job = require_running(execution.connection, execution, definition, run)?;
+    let result = observe(execution, definition, run, intake_execution, &job);
     match result {
         Ok(result) => Ok(result),
         Err(error) => {
             let Some(failure) = target_failure(&error) else {
                 return Err(error);
             };
-            require_running(execution.connection, execution, definition, submission)?;
+            require_running(execution.connection, execution, definition, run)?;
             Ok(fail_structure_intake_observation(
                 intake_execution,
                 failure,
@@ -78,13 +78,13 @@ pub(super) fn execute(
 fn observe(
     execution: &StructureRunExecution<'_>,
     definition: &BootstrapActivityDefinition,
-    submission: &StructureSubmission,
+    run: &ValidatedRun,
     intake_execution: StructureIntakeExecution<'_>,
     job: &JobId,
 ) -> Result<StructureBootstrapResult, StructureRunServiceError> {
     let observed = begin_structure_intake_observation(intake_execution)?;
-    let catalog = catalog(execution, definition, submission, &observed, job)?;
-    require_running(execution.connection, execution, definition, submission)?;
+    let catalog = catalog(execution, definition, run, &observed, job)?;
+    require_running(execution.connection, execution, definition, run)?;
     Ok(complete_structure_intake_observation(
         intake_execution,
         observed,
@@ -95,10 +95,11 @@ fn observe(
 fn catalog(
     execution: &StructureRunExecution<'_>,
     definition: &BootstrapActivityDefinition,
-    submission: &StructureSubmission,
+    run: &ValidatedRun,
     observed: &StructureIntakeObservation,
     job: &JobId,
 ) -> Result<CatalogBuildResult, StructureRunServiceError> {
+    let submission = &run.submission;
     let source = observed.source();
     let settings = submission
         .import_options
@@ -154,27 +155,27 @@ fn catalog(
             member_index: member.index,
             member_count: member.count,
         });
-    build_catalog(execution, definition, submission, observed, job, config)
+    build_catalog(execution, definition, run, observed, job, config)
 }
 
 fn build_catalog(
     execution: &StructureRunExecution<'_>,
     definition: &BootstrapActivityDefinition,
-    submission: &StructureSubmission,
+    run: &ValidatedRun,
     observed: &StructureIntakeObservation,
     job: &JobId,
     config: ImportSourceConfig,
 ) -> Result<CatalogBuildResult, StructureRunServiceError> {
+    let submission = &run.submission;
     let publication_error = RefCell::new(None);
     let validate = |connection: &rusqlite::Connection| {
-        let validated = require_running(connection, execution, definition, submission).and_then(
-            |current_job| {
+        let validated =
+            require_running(connection, execution, definition, run).and_then(|current_job| {
                 if current_job != *job {
                     return Err(StructureRunServiceError::InvalidRequest);
                 }
                 Ok(observed.validate_publication(connection, execution.cancel)?)
-            },
-        );
+            });
         match validated {
             Ok(()) => Ok(()),
             Err(error) => {
@@ -213,16 +214,17 @@ fn require_running(
     connection: &rusqlite::Connection,
     execution: &StructureRunExecution<'_>,
     definition: &BootstrapActivityDefinition,
-    submission: &StructureSubmission,
+    run: &ValidatedRun,
 ) -> Result<JobId, StructureRunServiceError> {
+    let submission = &run.submission;
     let owner = execution.owner;
     let runs = StructureRunRepo::new(connection);
-    let run = runs.get(&owner.key)?.ok_or(RunRepoError::LostOwner)?;
+    let current = runs.get(&owner.key)?.ok_or(RunRepoError::LostOwner)?;
     let attempt = runs
         .get_attempt(&owner.key, &owner.attempt_id)?
         .ok_or(RunRepoError::LostOwner)?;
-    if run.registration.owner != *owner
-        || run.state != RunState::Running
+    if current.registration.owner != *owner
+        || current.state != RunState::Running
         || attempt.owner != *owner
         || attempt.state != RunState::Running
     {
@@ -230,9 +232,7 @@ fn require_running(
     }
     if owner.key.case_id != execution.active_case_id.0
         || submission.case_id != owner.key.case_id
-        || run.registration.request.schema != super::STRUCTURE_SUBMISSION_SCHEMA
-        || run.registration.request.request_sha256 != definition.bootstrap.request_sha256
-        || submission.fingerprint()? != definition.bootstrap.request_sha256
+        || run.record.registration.request.request_sha256 != definition.bootstrap.request_sha256
         || !submission.inputs.contains(&StructureInputRef::Intake {
             intake: definition.bootstrap.input.clone(),
         })
@@ -254,8 +254,10 @@ fn require_running(
         return Err(RunRepoError::LostOwner.into());
     }
     let job = JobId(
-        run.registration
+        run.record
+            .registration
             .job_id
+            .clone()
             .ok_or(StructureRunServiceError::InvalidRequest)?,
     );
     if JobRepo::new(connection).find_by_id(&job)?.is_none() {

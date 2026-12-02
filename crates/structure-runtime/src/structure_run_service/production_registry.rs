@@ -11,27 +11,28 @@ use domain::{
     CaseId, JobId,
 };
 use import_core::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 
-use super::{StructureRunExecution, StructureRunServiceError};
+use super::{StructureRunExecution, StructureRunServiceError, ValidatedRun};
 
 pub(super) fn build(
     execution: &StructureRunExecution<'_>,
-    submission: &StructureSubmission,
+    run: &ValidatedRun,
     captures: &[SourceCaptureRef],
 ) -> Result<ExecutableRegistry, StructureRunServiceError> {
     let mut registry = registered_registry()?;
+    let submission = &run.submission;
     let Some(options) = &submission.import_options else {
         register_published_catalog(&mut registry)?;
         register_analysis(&mut registry, execution, submission, captures)?;
         return Ok(registry);
     };
-    let job = StructureRunRepo::new(execution.connection)
-        .get(&execution.owner.key)?
-        .and_then(|record| record.registration.job_id)
-        .map(JobId)
+    let job = run
+        .record
+        .registration
+        .job_id
+        .as_ref()
+        .map(|id| JobId(id.clone()))
         .ok_or(StructureRunServiceError::InvalidRequest)?;
     let sources = DataSourceRepo::new(execution.connection)
         .find_by_case(&CaseId(submission.case_id.clone()))?;

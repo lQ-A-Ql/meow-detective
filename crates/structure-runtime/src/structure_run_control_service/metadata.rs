@@ -1,11 +1,9 @@
 use domain::{
-    structure::{RunKey, RunState, StructureSubmission},
+    structure::{RunKey, RunState},
     JobId,
 };
 use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_run_control_repo::RunControlScope,
-    structure_run_repo::{RunRecord, StructureRunRepo},
+    job_repo::JobRepo, structure_run_control_repo::RunControlScope, structure_run_repo::RunRecord,
 };
 use source_kernel::active_case::ActiveCase;
 use transport::dto::{
@@ -14,59 +12,18 @@ use transport::dto::{
 };
 
 use super::{Result, StructureRunControlError};
+use crate::structure_run_service::ValidatedRun;
 
 pub(super) fn run(
     connection: &rusqlite::Connection,
     case_id: &domain::CaseId,
     run_id: &str,
-) -> Result<RunRecord> {
+) -> Result<ValidatedRun> {
     let key = RunKey {
         case_id: case_id.0.clone(),
         run_id: run_id.into(),
     };
-    key.validate()
-        .map_err(|_| StructureRunControlError::InvalidRequest)?;
-    let repository = StructureRunRepo::new(connection);
-    let record = repository
-        .get(&key)?
-        .ok_or(StructureRunControlError::Unavailable)?;
-    let owner = &record.registration.owner;
-    let attempt = repository
-        .get_attempt(&key, &owner.attempt_id)?
-        .ok_or(StructureRunControlError::Unavailable)?;
-    if attempt.owner != *owner
-        || attempt.state != record.state
-        || attempt.number != record.attempt_number
-    {
-        return Err(StructureRunControlError::Unavailable);
-    }
-    submission(&record)?;
-    Ok(record)
-}
-
-pub(super) fn submission(record: &RunRecord) -> Result<StructureSubmission> {
-    use crate::structure_run_service::{
-        STRUCTURE_ENGINE_VERSION, STRUCTURE_RUN_POLICY, STRUCTURE_SUBMISSION_SCHEMA,
-    };
-    let registration = &record.registration;
-    if registration.request.schema != STRUCTURE_SUBMISSION_SCHEMA
-        || registration.engine_version != STRUCTURE_ENGINE_VERSION
-        || registration.policy_version != STRUCTURE_RUN_POLICY
-    {
-        return Err(StructureRunControlError::InvalidRequest);
-    }
-    let submission: StructureSubmission =
-        serde_json::from_value(registration.request.payload.clone())
-            .map_err(|_| StructureRunControlError::InvalidRequest)?;
-    if submission.case_id != registration.owner.key.case_id
-        || submission
-            .fingerprint()
-            .map_err(|_| StructureRunControlError::InvalidRequest)?
-            != registration.request.request_sha256
-    {
-        return Err(StructureRunControlError::InvalidRequest);
-    }
-    Ok(submission)
+    Ok(ValidatedRun::load(connection, &key)?)
 }
 
 pub(super) fn job(connection: &rusqlite::Connection, record: &RunRecord) -> Result<JobId> {

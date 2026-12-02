@@ -40,6 +40,8 @@ fn flat_vmdk_path() -> PathBuf {
 
 #[test]
 fn unified_import_executes_native_catalog_and_preserves_all_iso_file_bytes() {
+    let _subscriber =
+        tracing::subscriber::set_default(tracing_subscriber::fmt().with_test_writer().finish());
     let path = iso_path();
     verify_public_image_import(&path, &path, 1);
 }

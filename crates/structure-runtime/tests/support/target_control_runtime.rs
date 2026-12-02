@@ -77,7 +77,7 @@ impl StructureOperation for ObservedOperation {
         let output = self.operation().execute(definition, context)?;
         output.proof.validate()?;
         self.executed.lock().unwrap().push((
-            context.attempt_id.into(),
+            context.owner.attempt_id.clone(),
             definition.subject.identity().unwrap(),
             definition.work.operation_id.clone(),
         ));

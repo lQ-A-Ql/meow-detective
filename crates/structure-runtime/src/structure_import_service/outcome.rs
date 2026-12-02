@@ -2,8 +2,10 @@ use std::{collections::BTreeSet, path::Path};
 
 use domain::structure::{RunOwner, RunState, StructureInputRef, StructureSubmission};
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, linux_import_set_repo::LinuxImportSetRepo,
-    structure_run_repo::StructureRunRepo,
+    datasource_repo::DataSourceRepo,
+    job_repo::JobRepo,
+    linux_import_set_repo::LinuxImportSetRepo,
+    structure_run_repo::{RunRecord, StructureRunRepo},
 };
 
 use super::{outcome_counts, StructureImportError};
@@ -14,10 +16,44 @@ pub fn publish_import_outcome(
     owner: &RunOwner,
     state: RunState,
 ) -> Result<(), StructureImportError> {
-    let runs = StructureRunRepo::new(connection);
-    let record = runs
+    let record = StructureRunRepo::new(connection)
         .get(&owner.key)?
         .ok_or(StructureImportError::InputSettings)?;
+    let submission: StructureSubmission =
+        serde_json::from_value(record.registration.request.payload.clone())
+            .map_err(crate::structure_run_service::StructureRunServiceError::from)?;
+    submission.validate()?;
+    publish_record(connection, case_root, owner, state, &record, &submission)
+}
+
+pub(crate) fn publish_validated_import_outcome(
+    connection: &rusqlite::Connection,
+    case_root: &Path,
+    owner: &RunOwner,
+    state: RunState,
+    run: &crate::structure_run_service::ValidatedRun,
+) -> Result<(), StructureImportError> {
+    let record = StructureRunRepo::new(connection)
+        .get(&owner.key)?
+        .ok_or(StructureImportError::InputSettings)?;
+    publish_record(
+        connection,
+        case_root,
+        owner,
+        state,
+        &record,
+        &run.submission,
+    )
+}
+
+fn publish_record(
+    connection: &rusqlite::Connection,
+    case_root: &Path,
+    owner: &RunOwner,
+    state: RunState,
+    record: &RunRecord,
+    submission: &StructureSubmission,
+) -> Result<(), StructureImportError> {
     if record.registration.owner != *owner
         || record.state != state
         || !(state.is_terminal() || state == RunState::Interrupted)
@@ -31,11 +67,7 @@ pub fn publish_import_outcome(
             .clone()
             .ok_or(StructureImportError::InputSettings)?,
     );
-    let submission: StructureSubmission =
-        serde_json::from_value(record.registration.request.payload.clone())
-            .map_err(crate::structure_run_service::StructureRunServiceError::from)?;
-    submission.validate()?;
-    let report = outcome_counts::collect(connection, case_root, owner, &submission)?;
+    let report = outcome_counts::collect(connection, case_root, owner, submission)?;
     let transaction =
         rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(persistence_sqlite::DbError::from)?;
@@ -64,8 +96,8 @@ pub fn publish_import_outcome(
         }
         return Ok(());
     }
-    publish_source_failures(&transaction, owner, &job, &submission, &report)?;
-    publish_sets(&transaction, &submission, &report, state)?;
+    publish_source_failures(&transaction, owner, &job, submission, &report)?;
+    publish_sets(&transaction, submission, &report, state)?;
     jobs.update_outcome_counts(
         &job,
         report.counts.warning_count,

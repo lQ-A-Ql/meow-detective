@@ -49,7 +49,6 @@ fn native_observation_persists_a_source_activity_and_snapshot_without_a_target_r
         "attempt",
         "owner",
     );
-    let namespace = owner.activity_run_id().unwrap();
     let seed = native_source_seed(
         &fixture.connection,
         &capture,
@@ -64,9 +63,8 @@ fn native_observation_persists_a_source_activity_and_snapshot_without_a_target_r
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &namespace,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         vec![seed],
@@ -160,7 +158,6 @@ fn a_missing_native_source_records_its_failure_and_preserves_an_independent_targ
         "attempt",
         "owner",
     );
-    let namespace = owner.activity_run_id().unwrap();
     std::fs::remove_file(fixture.root.path().join("missing-native.raw")).unwrap();
     let mut registry = registered_registry().unwrap();
     register_native_discovery(&mut registry).unwrap();
@@ -170,9 +167,8 @@ fn a_missing_native_source_records_its_failure_and_preserves_an_independent_targ
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &namespace,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         seeds,
@@ -236,7 +232,6 @@ fn source_cancellation_records_activity_failure_without_empty_coverage() {
         "attempt",
         "owner",
     );
-    let namespace = owner.activity_run_id().unwrap();
     let seed = native_source_seed(
         &fixture.connection,
         &capture,
@@ -252,9 +247,8 @@ fn source_cancellation_records_activity_failure_without_empty_coverage() {
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &namespace,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &cancel,
         },
         vec![seed],
@@ -341,9 +335,8 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &owner.activity_run_id().unwrap(),
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         seeds,

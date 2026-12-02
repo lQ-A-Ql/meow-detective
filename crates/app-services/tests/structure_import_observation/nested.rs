@@ -135,14 +135,17 @@ fn execute_published(
     run: &RunCreation,
     cancelled: bool,
 ) -> Result<RunState, structure_runtime::structure_run_control_service::StructureRunControlError> {
-    execute_and_publish(StructureRunExecution {
-        connection: &fixture.connection,
-        case_root: fixture.root.path(),
-        active_case_id: &fixture.case_id,
-        owner: &run.run.registration.owner,
-        cancel: &Arc::new(AtomicBool::new(cancelled)),
-        capabilities: &StructureRunCapabilityPort::ordinary(),
-    })
+    execute_and_publish(
+        StructureRunExecution {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            active_case_id: &fixture.case_id,
+            owner: &run.run.registration.owner,
+            cancel: &Arc::new(AtomicBool::new(cancelled)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
+        },
+        || {},
+    )
 }
 
 fn assert_job_unchanged(fixture: &Fixture, before: &JobSummaryRow) {

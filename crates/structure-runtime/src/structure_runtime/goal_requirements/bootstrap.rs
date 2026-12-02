@@ -18,8 +18,11 @@ pub fn bootstrap_goal_report(
 ) -> Result<StructureGoalReport, RuntimeError> {
     validate_analysis_profiles(&submission.goals, &submission.analysis_profiles)?;
     let required =
-        super::super::target_control::prepare_attempt_selection(connection, owner, submission)?
-            .input_source_ids;
+        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+            connection,
+        )
+        .required_input_source_ids(owner)
+        .map_err(super::super::target_control::TargetControlError::from)?;
     let mut results = Vec::new();
     for input in &submission.inputs {
         let StructureInputRef::Intake { intake } = input else {

@@ -158,8 +158,8 @@ fn require_capacity(used: usize, additional: usize, limit: usize) -> Result<usiz
 }
 
 fn require_owner(start: &RuntimeStart<'_>, output: &ActivityOutput) -> Result<(), RuntimeError> {
-    if output.proof.attempt().attempt_id != start.attempt_id
-        || output.proof.attempt().owner != start.owner_id
+    if output.proof.attempt().attempt_id != start.owner.attempt_id
+        || output.proof.attempt().owner != start.owner.owner_id
         || output.proof.source_revision().case_id != start.request.case_id
     {
         return Err(RuntimeError::InvalidOutput);
@@ -284,10 +284,10 @@ fn commit_success(
     }
     output.proof.validate().map_err(proof_state::classify)?;
     SourceRevisionRepo::new(&transaction).require_current(output.proof.source_revision())?;
-    let owner = super::persistence::owner(start)?;
+    let owner = start.owner;
     control.guard_publication(
         &transaction,
-        &owner,
+        owner,
         start.request,
         dag,
         key,
@@ -298,14 +298,14 @@ fn commit_success(
             super::stored_output::with_target_results(checkpoint, &output.target_results)
         })
         .transpose()?;
-    super::receipt_storage::persist(&transaction, &owner, &output.proof)?;
+    super::receipt_storage::persist(&transaction, owner, &output.proof)?;
     if let Some(checkpoint) = &checkpoint {
         StructureRunRepo::new(&transaction)
-            .save_checkpoint_in_transaction(&owner, key, checkpoint)?;
+            .save_checkpoint_in_transaction(owner, key, checkpoint)?;
     }
     super::lineage_completion::save_checkpoint(start, &transaction, key, lineage)?;
     StructureRunRepo::new(&transaction).transition_activity_in_transaction(
-        &owner,
+        owner,
         RunActivityUpdate {
             work_key: key,
             expected,

@@ -63,8 +63,14 @@ fn with_context(
         connection: &fixture.connection,
         case_root: fixture.root.path(),
         request,
-        attempt_id: "analysis-source-attempt",
-        owner_id: "analysis-source-owner",
+        owner: &domain::structure::RunOwner {
+            key: domain::structure::RunKey {
+                case_id: request.case_id.clone(),
+                run_id: "analysis-source".into(),
+            },
+            attempt_id: "analysis-source-attempt".into(),
+            owner_id: "analysis-source-owner".into(),
+        },
         batch: &batch,
         input_proofs: proofs,
         cancel: &cancel,

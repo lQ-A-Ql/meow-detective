@@ -23,14 +23,16 @@ pub fn bootstrap_failed_targets(
         return Ok(Vec::new());
     }
     let controls = StructureRunControlRepo::new(connection);
-    let selection = super::prepare_attempt_selection(connection, owner, submission)?;
+    let required = controls
+        .required_input_source_ids(owner)
+        .map_err(TargetControlError::from)?;
     let inputs = StructureRunInputRepo::new(connection);
     let mut required_failed = false;
     for input in &submission.inputs {
         let StructureInputRef::Intake { intake } = input else {
             continue;
         };
-        if !selection.input_source_ids.contains(&intake.source_id) {
+        if !required.contains(&intake.source_id) {
             continue;
         }
         let record = inputs

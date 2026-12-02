@@ -268,9 +268,9 @@ impl Fixture {
                 case_root: self.root.path(),
                 request,
                 registry: &registry,
-                run_id: &owner.activity_run_id().unwrap(),
-                attempt_id: &owner.attempt_id,
-                owner_id: &owner.owner_id,
+                owner,
+                submission: &domain::structure::StructureSubmission::from_registered(request)
+                    .unwrap(),
                 cancel: &self.cancel,
             },
             seeds,

@@ -91,8 +91,8 @@ impl StructureOperation for LayerAnalysisOperation {
             target_id.clone(),
             activity.work.input_capability_versions.clone(),
             StructureAttemptRef {
-                attempt_id: context.attempt_id.into(),
-                owner: context.owner_id.into(),
+                attempt_id: context.owner.attempt_id.clone(),
+                owner: context.owner.owner_id.clone(),
             },
             self.profile.id().into(),
             "layer-analysis-v1".into(),

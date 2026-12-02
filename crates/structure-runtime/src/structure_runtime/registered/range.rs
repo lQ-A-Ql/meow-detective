@@ -212,8 +212,8 @@ pub(super) fn verify_range(
     )
     .map_err(|_| RuntimeError::InvalidDefinition)?
     .with_attempt(domain::structure::StructureAttemptRef {
-        attempt_id: context.attempt_id.into(),
-        owner: context.owner_id.into(),
+        attempt_id: context.owner.attempt_id.clone(),
+        owner: context.owner.owner_id.clone(),
     })
     .map_err(|_| RuntimeError::InvalidDefinition)?;
     let expected = (range.start() == 0 && range.length() == parameters.target_size)

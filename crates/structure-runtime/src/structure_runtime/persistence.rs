@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::structure::{ActivityState, RunOwner, RunState};
+use domain::structure::RunOwner;
 use persistence_sqlite::repositories::{
     structure_activity_repo::ActivityRecord,
     structure_run_repo::{
@@ -12,117 +12,88 @@ use persistence_sqlite::repositories::{
 
 use super::{ActivityDag, ActivityDefinition, ExecutionContext, RuntimeError, RuntimeStart};
 
-pub(super) fn owner(start: &RuntimeStart<'_>) -> Result<RunOwner, RuntimeError> {
-    current_owner(
-        start.connection,
-        &start.request.case_id,
-        start.run_id,
-        start.attempt_id,
-        start.owner_id,
-    )
-}
-
-fn current_owner(
-    connection: &rusqlite::Connection,
-    case_id: &str,
-    activity_run_id: &str,
-    attempt_id: &str,
-    owner_id: &str,
-) -> Result<RunOwner, RuntimeError> {
-    let repository = StructureRunRepo::new(connection);
-    let owner = repository
-        .find_owner_by_activity_run_id(case_id, activity_run_id)?
-        .ok_or(RuntimeError::LostOwner)?;
-    if owner.attempt_id != attempt_id
-        || owner.owner_id != owner_id
-        || owner
-            .activity_run_id()
-            .map_err(|_| RuntimeError::LostOwner)?
-            != activity_run_id
-    {
+pub(super) fn require_running_owner(start: &RuntimeStart<'_>) -> Result<(), RuntimeError> {
+    let owner = start.owner;
+    if owner.key.case_id != start.request.case_id {
         return Err(RuntimeError::LostOwner);
     }
-    let current = repository.get(&owner.key)?.ok_or(RuntimeError::LostOwner)?;
-    let attempt = repository
-        .get_attempt(&owner.key, &owner.attempt_id)?
-        .ok_or(RuntimeError::LostOwner)?;
-    if current.registration.owner != owner
-        || current.state != RunState::Running
-        || attempt.owner != owner
-        || attempt.state != RunState::Running
-    {
+    let running: bool = start
+        .connection
+        .query_row(
+            "SELECT EXISTS (
+                SELECT 1 FROM structure_runs AS run
+                JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
+                    AND attempt.run_id=run.run_id AND attempt.attempt_id=run.current_attempt_id
+                WHERE run.case_id=?1 AND run.run_id=?2 AND run.current_attempt_id=?3
+                    AND run.owner_id=?4 AND run.state='running'
+                    AND attempt.owner_id=?4 AND attempt.state='running'
+             )",
+            rusqlite::params![
+                owner.key.case_id,
+                owner.key.run_id,
+                owner.attempt_id,
+                owner.owner_id,
+            ],
+            |row| row.get(0),
+        )
+        .map_err(persistence_sqlite::DbError::from)?;
+    if !running {
         return Err(RuntimeError::LostOwner);
     }
-    Ok(owner)
+    Ok(())
 }
 
-pub(super) fn require_running_activity(
+pub(super) fn require_running_activity<'a>(
     connection: &rusqlite::Connection,
-    context: &ExecutionContext<'_>,
+    context: &ExecutionContext<'a>,
     activity: &ActivityDefinition,
-) -> Result<RunOwner, RuntimeError> {
+) -> Result<&'a RunOwner, RuntimeError> {
     let path = connection.path().ok_or(RuntimeError::LostOwner)?;
     if std::fs::canonicalize(path)? != context.case_root.join("app.db").canonicalize()? {
         return Err(RuntimeError::LostOwner);
     }
-    let mut statement = connection
-        .prepare(
-            "SELECT link.activity_run_id FROM structure_run_activity_links AS link
+    let owner = context.owner;
+    if owner.key.case_id != context.request.case_id {
+        return Err(RuntimeError::LostOwner);
+    }
+    let running: bool = connection
+        .query_row(
+            "SELECT EXISTS (
+         SELECT 1 FROM structure_run_activity_links AS link
          JOIN structure_runs AS run ON run.case_id=link.case_id AND run.run_id=link.run_id
              AND run.current_attempt_id=link.attempt_id
+         JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
+             AND attempt.run_id=run.run_id AND attempt.attempt_id=run.current_attempt_id
          JOIN structure_activities AS activity ON activity.case_id=link.case_id
              AND activity.run_id=link.activity_run_id AND activity.work_key=link.work_key
-         WHERE link.case_id=?1 AND link.attempt_id=?2 AND run.owner_id=?3
-             AND link.work_key=?4 AND run.state='running' AND activity.state='running'
-             AND activity.definition_sha256=?5 LIMIT 2",
-        )
-        .map_err(persistence_sqlite::DbError::from)?;
-    let namespaces = statement
-        .query_map(
+         WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3 AND run.owner_id=?4
+             AND link.work_key=?5 AND run.state='running' AND attempt.state='running'
+             AND attempt.owner_id=?4 AND activity.state='running'
+             AND activity.attempt_id=?3 AND activity.owner_id=?4
+             AND activity.definition_sha256=?6)",
             rusqlite::params![
-                context.request.case_id,
-                context.attempt_id,
-                context.owner_id,
+                owner.key.case_id,
+                owner.key.run_id,
+                owner.attempt_id,
+                owner.owner_id,
                 activity.key()?,
                 activity.definition_digest()?,
             ],
-            |row| row.get::<_, String>(0),
+            |row| row.get(0),
         )
-        .map_err(persistence_sqlite::DbError::from)?
-        .collect::<Result<Vec<_>, _>>()
         .map_err(persistence_sqlite::DbError::from)?;
-    let [stored] = namespaces.as_slice() else {
-        return Err(RuntimeError::LostOwner);
-    };
-    let owner = current_owner(
-        connection,
-        &context.request.case_id,
-        stored,
-        context.attempt_id,
-        context.owner_id,
-    )?;
-    let record =
-        persistence_sqlite::repositories::structure_activity_repo::StructureActivityRepo::new(
-            connection,
-        )
-        .get(&context.request.case_id, stored, &activity.key()?)?
-        .ok_or(RuntimeError::LostOwner)?;
-    if record.state != ActivityState::Running
-        || record.attempt_id != context.attempt_id
-        || record.owner_id != context.owner_id
-        || record.definition_sha256 != activity.definition_digest()?
-    {
+    if !running {
         return Err(RuntimeError::LostOwner);
     }
     context
         .consumers
-        .require_active(connection, &owner, activity)?;
+        .require_active(connection, owner, activity)?;
     Ok(owner)
 }
 
 pub(super) fn register(
     start: &RuntimeStart<'_>,
-    owner: &RunOwner,
+    activity_run_id: &str,
     dag: &ActivityDag,
     keys: &BTreeSet<String>,
 ) -> Result<(), RuntimeError> {
@@ -137,17 +108,17 @@ pub(super) fn register(
             Ok(RunActivityRegistration {
                 activity: ActivityRecord {
                     case_id: start.request.case_id.clone(),
-                    run_id: start.run_id.into(),
+                    run_id: activity_run_id.into(),
                     work_key: key.clone(),
-                    attempt_id: start.attempt_id.into(),
-                    owner_id: start.owner_id.into(),
+                    attempt_id: start.owner.attempt_id.clone(),
+                    owner_id: start.owner.owner_id.clone(),
                     definition_sha256: definition.definition_digest()?,
                     input_capability_ids: definition.work.input_capability_versions.clone(),
                     target_id: definition
                         .subject
                         .identity()
                         .map_err(|_| RuntimeError::InvalidDefinition)?,
-                    state: ActivityState::Pending,
+                    state: domain::structure::ActivityState::Pending,
                     output_receipt: None,
                     failure: None,
                 },
@@ -157,7 +128,7 @@ pub(super) fn register(
             })
         })
         .collect::<Result<Vec<_>, RuntimeError>>()?;
-    register_batches(start, owner, &definitions)?;
+    register_batches(start, start.owner, &definitions)?;
     Ok(())
 }
 

@@ -39,22 +39,17 @@ pub fn execute(
                 return Err(CommandError::timeout("Import group admission timed out"));
             }
         };
-    let jobs = persistence_sqlite::repositories::job_repo::JobRepo::new(&connection);
-    if !jobs
-        .start(&job.job_id)
-        .map_err(crate::connection::command_error_from_db)?
-    {
-        return settle_queued(&connection, job, RunState::Cancelled);
-    }
-    started();
-    execute_and_publish(StructureRunExecution {
-        connection: &connection,
-        case_root: &job.case_root,
-        active_case_id: &job.case_id,
-        owner: &job.owner,
-        cancel: &cancel,
-        capabilities: job.capabilities.as_ref(),
-    })
+    execute_and_publish(
+        StructureRunExecution {
+            connection: &connection,
+            case_root: &job.case_root,
+            active_case_id: &job.case_id,
+            owner: &job.owner,
+            cancel: &cancel,
+            capabilities: job.capabilities.as_ref(),
+        },
+        started,
+    )
     .map_err(CommandError::from_typed_service_error)
 }
 

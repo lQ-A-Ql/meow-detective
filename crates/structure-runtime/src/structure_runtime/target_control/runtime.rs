@@ -3,7 +3,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use domain::structure::{RunOwner, StructureRequest, TargetFailure};
+use domain::structure::{RunOwner, StructureRequest, StructureSubmission, TargetFailure};
 use persistence_sqlite::repositories::structure_run_control_repo::{
     RunAttemptSelection, RunControlScope, StructureRunControlRepo,
 };
@@ -31,16 +31,17 @@ impl RuntimeTargetControl {
         connection: &Connection,
         owner: &RunOwner,
         request: &StructureRequest,
+        submission: &StructureSubmission,
     ) -> Result<Self, RuntimeError> {
         let control = PersistedTargetControl::load(connection, owner)?;
         let mut consumers = TargetConsumers::new(request)?;
-        let run =
-            persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(connection)
-                .get(&owner.key)?
-                .ok_or(RuntimeError::LostOwner)?;
-        let submission = serde_json::from_value(run.registration.request.payload)
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
-        let resolved = super::prepare_attempt_selection(connection, owner, &submission)?;
+        let resolved = match StructureRunControlRepo::new(connection)
+            .attempt_selection(owner)
+            .map_err(super::TargetControlError::from)?
+        {
+            Some(selection) => selection,
+            None => super::prepare_attempt_selection(connection, owner, submission)?,
+        };
         if control.retry_from.is_some() && !consumers.explicit {
             for root in &resolved.target_ids {
                 consumers.admit_result(root)?;
@@ -60,7 +61,7 @@ impl RuntimeTargetControl {
             consumers,
             resolved,
             retry: control.retry_from.is_some(),
-            submission,
+            submission: submission.clone(),
             input_aliases,
             plan: DemandPlan::default(),
             activities: ActivityCancellation::default(),

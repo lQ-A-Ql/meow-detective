@@ -1,5 +1,5 @@
 use crate::structure_runtime::RuntimeReport;
-use domain::structure::{RunOwner, RunState, TargetStatus};
+use domain::structure::{RunOwner, RunState, StructureSubmission, TargetStatus};
 use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo, structure_run_input_repo::StructureRunInputRepo,
     structure_run_repo::StructureRunRepo,
@@ -36,6 +36,7 @@ pub(super) fn commit_report(
     connection: &rusqlite::Connection,
     root: &std::path::Path,
     owner: &RunOwner,
+    submission: &StructureSubmission,
     report: &RuntimeReport,
     cancelled: bool,
 ) -> Result<RunState, StructureRunServiceError> {
@@ -57,15 +58,6 @@ pub(super) fn commit_report(
         revisions.require_current(scope.source())?;
     }
     let repository = StructureRunRepo::new(&transaction);
-    let submission: domain::structure::StructureSubmission = serde_json::from_value(
-        repository
-            .get(&owner.key)?
-            .ok_or(StructureRunServiceError::InvalidRequest)?
-            .registration
-            .request
-            .payload,
-    )
-    .map_err(|_| StructureRunServiceError::InvalidRequest)?;
     for (work_key, failure) in &report.unavailable_activities {
         repository.record_activity_unavailability_in_transaction(owner, work_key, failure)?;
     }

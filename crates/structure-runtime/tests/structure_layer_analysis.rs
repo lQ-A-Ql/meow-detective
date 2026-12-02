@@ -58,16 +58,14 @@ fn control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_ba
         "metadata-attempt",
         "metadata-owner",
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         seeds,
@@ -207,9 +205,8 @@ fn running_analysis_activity_resumes_with_its_original_owner_and_attempt() {
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &record.run_id,
-            attempt_id: &record.attempt_id,
-            owner_id: &record.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         seeds,
@@ -300,16 +297,14 @@ fn exact_analysis_view_filters_other_sources_and_keeps_one_summary_proof() {
         "attempt",
         "owner",
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         second_seed.into_iter().chain(first_seed).collect(),
@@ -395,8 +390,14 @@ fn namespace_summary_rejects_changed_counts_and_unbound_page_proofs() {
                 connection: &fixture.connection,
                 case_root: fixture.root.path(),
                 request: &request,
-                attempt_id: "attempt",
-                owner_id: "owner",
+                owner: &domain::structure::RunOwner {
+                    key: domain::structure::RunKey {
+                        case_id: request.case_id.clone(),
+                        run_id: "layer-analysis".into(),
+                    },
+                    attempt_id: "attempt".into(),
+                    owner_id: "owner".into(),
+                },
                 batch: &batch,
                 input_proofs: &BTreeMap::new(),
                 cancel: &Arc::new(AtomicBool::new(false)),
@@ -477,16 +478,14 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
         "attempt",
         "owner",
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         seeds,
@@ -583,16 +582,14 @@ fn member_metadata_waits_for_its_own_view_kv_evidence_and_preserves_an_independe
         "attempt",
         "owner",
     );
-    let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
-            run_id: &activity_run_id,
-            attempt_id: &owner.attempt_id,
-            owner_id: &owner.owner_id,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
         seeds,

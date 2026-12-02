@@ -48,6 +48,7 @@ pub use analysis_inputs::{
     MinimumIntegrity,
 };
 pub use capability_port::RuntimeCapabilityPort;
+pub(crate) use coordinator::run_validated;
 pub use coordinator::{run, RuntimeReport, RuntimeStart};
 pub use dag::ActivityDag;
 pub use domain::structure::ActivitySubject;

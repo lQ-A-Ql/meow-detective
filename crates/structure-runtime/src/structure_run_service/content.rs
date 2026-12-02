@@ -1,11 +1,11 @@
 use std::sync::atomic::Ordering;
 
 use crate::structure_runtime::{
-    frontier::CapabilityEntry, run, source_scope_id, ExecutableRegistry, RuntimeStart,
+    frontier::CapabilityEntry, run_validated, source_scope_id, ExecutableRegistry, RuntimeStart,
 };
 use domain::structure::{RunState, SourceCaptureRef, StructureRequest, StructureSubmission};
 
-use super::{StructureRunExecution, StructureRunServiceError};
+use super::{StructureRunExecution, StructureRunServiceError, ValidatedRun};
 
 pub(super) struct PreparedContent {
     request: StructureRequest,
@@ -32,12 +32,12 @@ pub(super) fn request(
 pub(super) fn prepare(
     execution: &StructureRunExecution<'_>,
     request: StructureRequest,
-    submission: &StructureSubmission,
+    run: &ValidatedRun,
 ) -> Result<PreparedContent, StructureRunServiceError> {
+    let submission = &run.submission;
     let scope_id = source_scope_id(&request)?;
     let mut seeds = super::input_seeds::prepare(execution, &request, submission, &scope_id)?;
-    let mut registry =
-        super::production_registry::build(execution, submission, &request.source_scope)?;
+    let mut registry = super::production_registry::build(execution, run, &request.source_scope)?;
     execution
         .capabilities
         .configure(execution.connection, &request, &mut registry, &mut seeds)?;
@@ -51,17 +51,16 @@ pub(super) fn prepare(
 pub(super) fn execute(
     execution: &StructureRunExecution<'_>,
     content: PreparedContent,
+    run: &ValidatedRun,
 ) -> Result<RunState, StructureRunServiceError> {
-    let activity_run_id = execution.owner.activity_run_id()?;
-    let report = run(
+    let report = run_validated(
         RuntimeStart {
             connection: execution.connection,
             case_root: execution.case_root,
             request: &content.request,
+            submission: &run.submission,
             registry: &content.registry,
-            run_id: &activity_run_id,
-            attempt_id: &execution.owner.attempt_id,
-            owner_id: &execution.owner.owner_id,
+            owner: execution.owner,
             cancel: execution.cancel,
         },
         content.seeds,
@@ -71,6 +70,7 @@ pub(super) fn execute(
         execution.connection,
         execution.case_root,
         execution.owner,
+        &run.submission,
         &report,
         execution.cancel.load(Ordering::Acquire),
     )

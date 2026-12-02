@@ -9,7 +9,7 @@ pub(super) fn recover(start: &RuntimeStart<'_>) -> Result<(), RuntimeError> {
     evidence_lineage::recover_pending_for_run(
         start.connection,
         start.case_root,
-        &super::persistence::owner(start)?,
+        start.owner,
         &start.request.resource_policy,
         start.cancel,
     )?;
@@ -27,12 +27,11 @@ pub(super) fn prepare(
     {
         return Ok(None);
     }
-    let owner = super::persistence::owner(start)?;
     Ok(Some(
         evidence_lineage::prepare(
             start.connection,
             start.case_root,
-            &owner,
+            start.owner,
             activity,
             output,
             &start.request.resource_policy,
@@ -65,8 +64,7 @@ pub(super) fn stage(
     let Some(prepared) = prepared else {
         return Ok(());
     };
-    let owner = super::persistence::owner(start)?;
-    evidence_lineage::stage_in_transaction(transaction, &owner, activity, output, prepared)?;
+    evidence_lineage::stage_in_transaction(transaction, start.owner, activity, output, prepared)?;
     Ok(())
 }
 
@@ -78,7 +76,7 @@ pub(super) fn save_checkpoint(
 ) -> Result<(), RuntimeError> {
     if let Some(prepared) = prepared {
         StructureRunRepo::new(transaction).save_checkpoint_in_transaction(
-            &super::persistence::owner(start)?,
+            start.owner,
             key,
             &checkpoint(prepared)?,
         )?;
@@ -97,7 +95,7 @@ pub(super) fn drain(
     let report = evidence_lineage::drain(
         start.connection,
         &mut recovered,
-        start.owner_id,
+        &start.owner.owner_id,
         &start.request.resource_policy,
         start.cancel,
         None,
