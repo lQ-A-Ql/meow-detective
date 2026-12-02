@@ -6,6 +6,7 @@ import { taskHeartbeatState } from '@/features/jobs/model/task-progress';
 import { mergeTaskJobs } from '@/features/jobs/model/task-progress';
 import { taskForJob } from '@/features/jobs/model/task-progress';
 import { taskDuration } from '@/features/jobs/model/task-progress';
+import { buildBottomDrawerModel } from '@/features/jobs/model/bottom-drawer-model';
 import i18n from '@/i18n';
 import { JobStatusCard } from '@/features/jobs/components/JobStatusCard';
 import type { TaskProgress, JobSnapshot } from '@/types/models';
@@ -41,6 +42,41 @@ const task: TaskProgress = {
 };
 
 describe('weighted progress and independent heartbeat', () => {
+  it.each(['queued', 'running'] as const)('keeps a %s structure run visible when its native task finishes', (state) => {
+    const job: JobSnapshot = {
+      id: task.jobId,
+      name: 'Structure import',
+      scope: 'Evidence',
+      progress: 0,
+      status: state === 'queued' ? 'pending' : 'running',
+      detail: '',
+      warningCount: 1,
+      skippedCount: 0,
+      failedCount: 0,
+      partial: true,
+      structureRun: { runId: 'run', attemptId: 'attempt', state },
+    };
+    const store = createImportEventStateStore('case');
+    store.ingestTask({ ...task, state: 'partial', progress: 100 });
+    const model = buildBottomDrawerModel({
+      drawerOpen: true,
+      toggleDrawer() {},
+      jobs: [job],
+      importSignals: store.getSnapshot(),
+      t: i18n.t,
+    });
+
+    expect(mergeTaskJobs([job], store.getSnapshot().tasksByJob, [], i18n.t)).toEqual([job]);
+    expect(model.activeJob).toBe(job);
+    expect([...model.pendingJobs, ...model.runningJobs]).toEqual([job]);
+    expect(model.completedJobs).toEqual([]);
+    expect(model.warningJobs).toEqual([]);
+    expect(model.activeTask).toBeUndefined();
+    expect(model.activePhase).toBeUndefined();
+    expect(model.headline).toBe(i18n.t(`structureRun.states.${state}`));
+    expect(model.warningIssues).toHaveLength(1);
+  });
+
   it('shows actual background capability tasks without duplicating registered import jobs', () => {
     const received = { ...task, kind: 'analysis' as const };
     const jobs = mergeTaskJobs([], { job: received }, [], i18n.t);

@@ -1,4 +1,5 @@
 {
+  "status": "Processing status",
   "loading": "Import processing",
   "details": "Processing details",
   "counts": "{{targets}} targets · {{activities}} activities",

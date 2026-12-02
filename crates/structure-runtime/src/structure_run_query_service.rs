@@ -20,7 +20,6 @@ use transport::dto::{
 };
 
 pub use error::StructureRunQueryError;
-pub use mapping::run_state as project_run_state;
 
 type Result<T> = std::result::Result<T, StructureRunQueryError>;
 

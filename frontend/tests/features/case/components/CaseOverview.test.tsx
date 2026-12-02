@@ -1,7 +1,32 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render as renderComponent, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataSourcesPanel } from '@/features/case/components/CaseOverview';
 import type { DataSourceSummary } from '@/types/models';
+import { structureRunStatus } from '../../../fixtures/structure-run-status';
+
+let queryClient: QueryClient;
+
+beforeEach(() => {
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+  });
+  queryClient.setQueryData(['case', 'current'], { id: 'case-run-status' }, { updatedAt: 1 });
+  queryClient.setQueryData(
+    ['structure-run', 'case-run-status', structureRunStatus.runId, JSON.stringify([0, 1])],
+    structureRunStatus,
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+});
+
+function render(component: ReactNode) {
+  return renderComponent(<QueryClientProvider client={queryClient}>{component}</QueryClientProvider>);
+}
 
 const dataSource: DataSourceSummary = {
   id: 'derived-rbd',
@@ -11,21 +36,16 @@ const dataSource: DataSourceSummary = {
   importedAt: '2026-07-17T00:00:00Z',
   platform: 'linux',
   importState: 'ready',
-  processing: {
-    state: 'failed',
-    totalCount: 6,
-    readyCount: 4,
-    pendingCount: 0,
-    runningCount: 0,
-    failedCount: 1,
-    deferredCount: 1,
-    lastError: 'Search phase failed',
-    phases: [],
+  structureRun: {
+    runId: structureRunStatus.runId,
+    attemptId: structureRunStatus.attemptId,
+    state: structureRunStatus.state,
   },
+  catalogVersion: 'catalog-publication-2',
 };
 
 describe('DataSourcesPanel', () => {
-  it('renders the backend processing aggregate without deriving phase semantics', () => {
+  it('renders the shared processing status and keeps result pages deferred until expansion', () => {
     render(
       <DataSourcesPanel
         dataSources={[dataSource]}
@@ -38,10 +58,56 @@ describe('DataSourcesPanel', () => {
       />,
     );
 
-    expect(screen.getByText('处理失败').getAttribute('title')).toBe('Search phase failed');
-    expect(screen.getByText('阶段 4/6')).toBeTruthy();
-    expect(screen.getByText('失败 1')).toBeTruthy();
-    expect(screen.getByText('延后 1')).toBeTruthy();
+    expect(screen.getByText('处理状态')).toBeInTheDocument();
+    expect(screen.getByText('处理失败')).toHaveAttribute('data-slot', 'badge');
+    expect(screen.getByText('3 个目标 · 8 项活动')).toBeInTheDocument();
+    expect(screen.getByText('处理详情').closest('details')).not.toHaveAttribute('open');
+    expect(queryClient.isFetching()).toBe(0);
+    for (const key of ['structure-targets', 'structure-activities', 'structure-goals']) {
+      const queries = queryClient.getQueryCache().findAll({ queryKey: [key] });
+      expect(queries).toHaveLength(1);
+      expect(queries[0].state.fetchStatus).toBe('idle');
+      expect(queries[0].state.data).toBeUndefined();
+    }
+  });
+
+  it('does not infer a processing state for a source without a run', () => {
+    render(
+      <DataSourcesPanel
+        dataSources={[{ ...dataSource, structureRun: undefined }]}
+        editingDataSourceId={undefined}
+        editingDataSourceName=""
+        setEditingDataSourceId={vi.fn()}
+        setEditingDataSourceName={vi.fn()}
+        onRename={vi.fn()}
+        onRequestDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(dataSource.name)).toBeInTheDocument();
+    expect(screen.queryByText('处理状态')).not.toBeInTheDocument();
+    expect(screen.queryByText('处理详情')).not.toBeInTheDocument();
+  });
+
+  it('shares the related run status across sources without fetching result pages', () => {
+    render(
+      <DataSourcesPanel
+        dataSources={[dataSource, { ...dataSource, id: 'second-source', name: 'Second source' }]}
+        editingDataSourceId={undefined}
+        editingDataSourceName=""
+        setEditingDataSourceId={vi.fn()}
+        setEditingDataSourceName={vi.fn()}
+        onRename={vi.fn()}
+        onRequestDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByText('处理失败')).toHaveLength(2);
+    expect(screen.getAllByText('3 个目标 · 8 项活动')).toHaveLength(2);
+    expect(queryClient.getQueryCache().findAll({ queryKey: ['structure-run'] })).toHaveLength(1);
+    expect(queryClient.isFetching()).toBe(0);
+    expect(queryClient.getQueryCache().findAll({ queryKey: ['structure-targets'] })[0].state.data).toBeUndefined();
+    expect(queryClient.getQueryCache().findAll({ queryKey: ['structure-activities'] })[0].state.data).toBeUndefined();
   });
 
   it('does not render an automatic evidence hash progress row', () => {

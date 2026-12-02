@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { DataSourceSummary } from '@/types/models';
+import type { StructureRunSubmissionResult } from '@/types/structureRun';
 import {
   dataSourcePlatformLabel,
   inferDataSourcePlatform,
@@ -22,6 +23,12 @@ function dataSource(platform: DataSourceSummary['platform'], overrides: Partial<
 }
 
 describe('data source platform selection', () => {
+  it('uses the shared structure run reference and an optional published catalog version', () => {
+    expectTypeOf<DataSourceSummary['structureRun']>().toEqualTypeOf<StructureRunSubmissionResult | undefined>();
+    expectTypeOf<DataSourceSummary['catalogVersion']>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<Extract<keyof DataSourceSummary, 'processing'>>().toBeNever();
+  });
+
   it('exposes only backend-supported persisted platform values', () => {
     expectTypeOf<DataSourcePlatform>().toEqualTypeOf<'windows' | 'linux' | 'android'>();
     expectTypeOf<DataSourceSummary['platform']>().toEqualTypeOf<'windows' | 'linux' | 'android'>();

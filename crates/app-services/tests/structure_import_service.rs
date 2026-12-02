@@ -237,6 +237,20 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
         associated.state,
         transport::dto::StructureRunStateDto::Succeeded
     );
+    let sources = app_services::file_service::get_data_sources_for_case(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+    )
+    .unwrap();
+    let visible_source = sources.iter().find(|item| item.id == source.id.0).unwrap();
+    assert_eq!(visible_source.structure_run.as_ref(), Some(&associated));
+    assert_eq!(
+        visible_source.catalog_version.as_ref(),
+        Some(&result.publication.manifest.immutable_data_digest)
+    );
+    let wire = serde_json::to_value(visible_source).unwrap();
+    assert!(wire.get("processing").is_none());
     verify_all_iso_file_bytes(&fixture, &source.id, &entries, logical);
 }
 

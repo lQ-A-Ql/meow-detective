@@ -66,6 +66,7 @@ impl From<FileServiceError> for ArtifactServiceError {
     fn from(error: FileServiceError) -> Self {
         match error {
             FileServiceError::Db(error) => Self::Db(error),
+            FileServiceError::Run(error) => Self::Other(error.to_string()),
             FileServiceError::Io(error) => Self::Io(error),
             FileServiceError::NotFound(message) => Self::NotFound(message),
             FileServiceError::InvalidInput(message) => Self::InvalidInput(message),

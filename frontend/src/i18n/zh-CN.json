@@ -1709,15 +1709,6 @@
       "failed": "计算失败",
       "unavailable": "当前数据源不可计算"
     },
-    "processing": {
-      "pending": "等待处理",
-      "running": "处理中",
-      "ready": "处理完成",
-      "failed": "处理失败",
-      "deferred": "部分延后",
-      "phase": "阶段 {{ready}}/{{total}}",
-      "deferredCount": "延后 {{count}}"
-    },
     "partitions": {
       "gptPartitionUuid": "GPT 分区 UUID（PARTUUID）：{{value}}",
       "filesystemUuid": "文件系统 UUID：{{value}}",

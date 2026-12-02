@@ -20,6 +20,7 @@ pub mod source_db;
 pub mod source_runtime;
 pub mod storage_manifest;
 pub mod storage_runtime;
+pub mod structure_run_status;
 pub mod task_runtime;
 
 pub use e01_reader_cache::{

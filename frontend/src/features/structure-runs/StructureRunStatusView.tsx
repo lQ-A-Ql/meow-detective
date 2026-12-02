@@ -23,7 +23,10 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
     <div className="mt-2 min-w-0 space-y-2 text-[11px]" aria-live="polite">
       {summary ? (
         <>
-          <Badge variant="secondary">{t(`structureRun.states.${summary.state}`)}</Badge>
+          <div className="flex items-center gap-2">
+            <span>{t('structureRun.status')}</span>
+            <Badge variant="secondary">{t(`structureRun.states.${summary.state}`)}</Badge>
+          </div>
           <div className="text-forensics-text-secondary">
             {t('structureRun.counts', { targets: summary.targetCount, activities: summary.activityCount })}
           </div>

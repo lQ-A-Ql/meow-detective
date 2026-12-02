@@ -6,6 +6,8 @@ use thiserror::Error;
 pub enum FileServiceError {
     #[error("database error: {0}")]
     Db(#[from] DbError),
+    #[error(transparent)]
+    Run(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
     #[error("not found: {0}")]
@@ -131,7 +133,7 @@ impl transport::ServiceErrorCategory for FileServiceError {
             Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
             Self::Security(_) => transport::ErrorCategory::Security,
             Self::Integrity(_) => transport::ErrorCategory::Parser,
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Run(_) | Self::Other(_) => transport::ErrorCategory::Internal,
         }
     }
 

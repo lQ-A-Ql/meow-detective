@@ -77,9 +77,9 @@ pub use bitlocker_dictionary::{BitLockerDictionaryAttackDto, BitLockerDictionary
 pub use capability::*;
 pub use case::{
     CaseMetricsDto, CaseSummaryDto, DataSourceDerivationDto, DataSourceDerivationLocatorDto,
-    DataSourceDerivationParentDto, DataSourcePartitionDto, DataSourceProcessingPhaseDto,
-    DataSourceProcessingSummaryDto, DataSourceSummaryDto, DirectNtfsVolumeDto, LinuxRootMountDto,
-    NestedEvidenceLineageDto, NestedEvidenceMaterializedDto, RecentCaseDto, RecentObjectDto,
+    DataSourceDerivationParentDto, DataSourcePartitionDto, DataSourceSummaryDto,
+    DirectNtfsVolumeDto, LinuxRootMountDto, NestedEvidenceLineageDto,
+    NestedEvidenceMaterializedDto, RecentCaseDto, RecentObjectDto,
 };
 pub use correlation::{
     CorrelationClusterDto, CorrelationConfidenceDto, CorrelationEdgeDto, CorrelationEdgeKindDto,

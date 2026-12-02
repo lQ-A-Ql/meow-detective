@@ -9,7 +9,7 @@ pub(super) fn source_summary(source: DataSourceSummaryDto) -> Value {
         "evidenceSize": source.evidence_size, "hashStatus": source.hash_status,
         "sourceHash": source.source_hash, "readerKind": source.reader_kind,
         "provenanceStatus": source.provenance_status,
-        "processing": source.processing.as_ref().map(|summary| &summary.state),
+        "structureRun": source.structure_run,
         "partitions": source.partitions.into_iter().map(|partition| json!({
             "index":partition.index, "name":partition.name, "kindLabel":partition.kind_label,
             "status":partition.status, "filesystem":partition.filesystem,

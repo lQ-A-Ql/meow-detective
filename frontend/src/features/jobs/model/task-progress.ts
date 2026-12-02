@@ -66,6 +66,7 @@ export function mergeTaskJobs(
       partial: task.state === 'partial',
     }));
   const observed = jobs.map((job): JobSnapshot => {
+    if (job.structureRun) return job;
     const task = tasks[job.id];
     if (job.status === 'completed' && jobHasPartialOutcome(job)) {
       return { ...job, status: 'warning', progress: Math.min(task?.progress ?? job.progress, 99) };

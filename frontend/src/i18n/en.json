@@ -1714,15 +1714,6 @@
       "failed": "Calculation failed",
       "unavailable": "This data source cannot be calculated"
     },
-    "processing": {
-      "pending": "Pending",
-      "running": "Processing",
-      "ready": "Completed",
-      "failed": "Failed",
-      "deferred": "Deferred",
-      "phase": "Phase {{ready}}/{{total}}",
-      "deferredCount": "Deferred {{count}}"
-    },
     "partitions": {
       "gptPartitionUuid": "GPT partition UUID (PARTUUID): {{value}}",
       "filesystemUuid": "Filesystem UUID: {{value}}",

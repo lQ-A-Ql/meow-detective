@@ -31,6 +31,7 @@ mod partition_identity;
 mod partition_roots;
 mod preview_runtime;
 mod source_read;
+mod source_run;
 mod viewer;
 pub use viewer::{preview_lvm_identity_from_datasource, PreviewLvmIdentity};
 mod visibility;
@@ -44,8 +45,7 @@ pub use browse::{
 };
 pub use checkpointed_enumeration::replace_placeholder_root_checkpointed;
 pub use data_sources::{
-    get_data_sources_real, get_recent_objects_for_case, get_recent_objects_real,
-    rename_data_source_real,
+    get_recent_objects_for_case, get_recent_objects_real, rename_data_source_real,
 };
 pub use enumeration::enumerate_filesystem_with_root_name_and_cancel_with_catalog;
 pub use enumeration::{

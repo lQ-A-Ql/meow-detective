@@ -1,26 +1,16 @@
 use crate::structure_runtime::ActivityDefinition;
-use domain::structure::{ActivityState, RunOwner, RunState, TargetResult, TargetStatus};
+use domain::structure::{ActivityState, RunOwner, TargetResult, TargetStatus};
 use persistence_sqlite::repositories::structure_run_repo::{RunActivity, RunEvent, RunEventRecord};
 use rusqlite::Connection;
 use transport::dto::{
     StructureActivityDto, StructureActivityStateDto, StructureGoalMetadataDto,
-    StructureGoalSupportDto, StructureRunEventDto, StructureRunEventPayloadDto,
-    StructureRunStateDto, StructureTargetDto, StructureTargetStatusDto,
+    StructureGoalSupportDto, StructureRunEventDto, StructureRunEventPayloadDto, StructureTargetDto,
+    StructureTargetStatusDto,
 };
 
 use super::{bootstrap_activity, Result, StructureRunQueryError};
 
-pub fn run_state(state: RunState) -> StructureRunStateDto {
-    match state {
-        RunState::Queued => StructureRunStateDto::Queued,
-        RunState::Running => StructureRunStateDto::Running,
-        RunState::Succeeded => StructureRunStateDto::Succeeded,
-        RunState::Partial => StructureRunStateDto::Partial,
-        RunState::Failed => StructureRunStateDto::Failed,
-        RunState::Cancelled => StructureRunStateDto::Cancelled,
-        RunState::Interrupted => StructureRunStateDto::Interrupted,
-    }
-}
+pub use source_kernel::structure_run_status::run_state;
 
 pub(super) fn activity_state(state: ActivityState) -> StructureActivityStateDto {
     match state {

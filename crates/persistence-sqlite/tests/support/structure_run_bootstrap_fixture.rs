@@ -202,7 +202,7 @@ impl Fixture {
     }
 
     pub fn prepare_input_terminal(&self, index: usize, result: &StructureBootstrapResult) {
-        if matches!(result, StructureBootstrapResult::Frozen { .. }) {
+        if result.receipt_id().is_some() {
             self.start(&self.definitions[index].key().unwrap());
         }
     }
@@ -210,13 +210,15 @@ impl Fixture {
     pub fn complete_input_state(&self, index: usize, result: &StructureBootstrapResult) {
         let work_key = self.definitions[index].key().unwrap();
         let update = match result {
-            StructureBootstrapResult::Frozen { receipt } => RunActivityUpdate {
-                work_key: &work_key,
-                expected: ActivityState::Running,
-                next: ActivityState::Succeeded,
-                receipt: Some(&receipt.id),
-                failure: None,
-            },
+            StructureBootstrapResult::Frozen { .. } | StructureBootstrapResult::Observed { .. } => {
+                RunActivityUpdate {
+                    work_key: &work_key,
+                    expected: ActivityState::Running,
+                    next: ActivityState::Succeeded,
+                    receipt: result.receipt_id(),
+                    failure: None,
+                }
+            }
             StructureBootstrapResult::Failed { failure, .. } => RunActivityUpdate {
                 work_key: &work_key,
                 expected: ActivityState::Pending,

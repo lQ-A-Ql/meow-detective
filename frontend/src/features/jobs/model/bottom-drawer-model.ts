@@ -92,25 +92,29 @@ export function buildBottomDrawerModel(input: BottomDrawerModelInput): BottomDra
     buildQueryIssue('dataSources', input.t('bottomDrawer.issues.sources.dataSources'), input.dataSourcesError, input.t),
     buildQueryIssue('trace', input.t('bottomDrawer.issues.sources.trace'), input.traceError, input.t),
   ].filter((issue): issue is DrawerIssue => Boolean(issue));
-  const processingIssues = buildDataSourceProcessingIssues(dataSources, input.t);
   const importPhaseIssue = buildImportPhaseIssue(input.importSignals.latestPhase, input.t);
   const errorIssues = [
     ...queryIssues,
     ...failedJobs.map((job) => buildFailedJobIssue(job, input.t, storedJobIds.has(job.id))),
-    ...processingIssues.filter((issue) => issue.severity === 'error'),
     ...(importPhaseIssue ? [importPhaseIssue] : []),
   ];
   const warningIssues = [
     ...buildWarningIssues(input.warnings ?? []),
     ...buildJobWarningIssues(jobs, input.t, storedJobIds),
-    ...processingIssues.filter((issue) => issue.severity === 'warning'),
   ];
   const activeJob = runningJobs[0] ?? cancellingJobs[0] ?? pendingJobs[0];
-  const activeTask = activeJob ? input.importSignals.tasksByJob[activeJob.id] : undefined;
-  const phase = activeJob ? input.importSignals.phasesByJob[activeJob.id] : input.importSignals.latestPhase;
-  const cancellation = activeJob
-    ? input.importSignals.cancellationsByJob[activeJob.id]
-    : input.importSignals.latestCancellation;
+  const activeRun = activeJob?.structureRun;
+  const activeTask = activeJob && !activeRun ? input.importSignals.tasksByJob[activeJob.id] : undefined;
+  const phase = activeRun
+    ? undefined
+    : activeJob
+      ? input.importSignals.phasesByJob[activeJob.id]
+      : input.importSignals.latestPhase;
+  const cancellation = activeRun
+    ? undefined
+    : activeJob
+      ? input.importSignals.cancellationsByJob[activeJob.id]
+      : input.importSignals.latestCancellation;
   const typedHeadline =
     cancellation && (!activeJob || cancellation.jobId === activeJob.id)
       ? `${cancellation.safeToClose ? input.t('bottomDrawer.labels.safeToClose') : cancellation.state}`
@@ -145,6 +149,7 @@ export function buildBottomDrawerModel(input: BottomDrawerModelInput): BottomDra
     importSignals: input.importSignals,
     trace: input.trace ?? [],
     headline:
+      (activeRun ? input.t(`structureRun.states.${activeRun.state}`) : undefined) ||
       (activeTask ? taskStageLabel(activeTask, activeTask.stage, input.t) : undefined) ||
       typedHeadline ||
       activeJob?.detail ||
@@ -258,54 +263,6 @@ function jobIssueMeta(job: JobSnapshot, t: TFunction, countsAvailable: boolean):
       ? [{ label: t('bottomDrawer.partitionProgress.title'), value: job.currentPartition }]
       : []),
   ];
-}
-
-function buildDataSourceProcessingIssues(dataSources: DataSourceSummary[], t: TFunction): DrawerIssue[] {
-  return dataSources.flatMap(
-    (source) =>
-      source.processing?.phases.flatMap((phase) => {
-        const warningDetails = stringArray(phase.stats.warningDetails);
-        const warningCount = numericValue(phase.stats.warningCount, warningDetails.length);
-        const issues: DrawerIssue[] = [];
-        if (phase.state === 'failed' || phase.state === 'deferred') {
-          issues.push({
-            id: `source-phase-${source.id}-${phase.phase}-${phase.state}`,
-            severity: phase.state === 'failed' ? 'error' : 'warning',
-            title: `${source.name} / ${phase.phase}`,
-            detail: phase.lastError || `${phase.phase} ${phase.state}`,
-            meta: [
-              { label: t('bottomDrawer.issues.meta.source'), value: source.id },
-              { label: t('bottomDrawer.issues.meta.phase'), value: phase.phase },
-              { label: t('bottomDrawer.issues.meta.status'), value: phase.state },
-            ],
-          });
-        }
-        if (warningCount > 0) {
-          const truncated = phase.stats.warningDetailsTruncated === true;
-          issues.push({
-            id: `source-phase-${source.id}-${phase.phase}-warnings`,
-            severity: 'warning',
-            title: `${source.name} / ${phase.phase}`,
-            detail: warningDetails[0] || `${warningCount} processing warning(s)`,
-            meta: [
-              { label: t('bottomDrawer.issues.meta.source'), value: source.id },
-              { label: t('bottomDrawer.issues.meta.phase'), value: phase.phase },
-              { label: t('bottomDrawer.labels.warnings'), value: warningCount.toString() },
-            ],
-            details: warningDetails.length > 0 ? `${warningDetails.join('\n')}${truncated ? '\n...' : ''}` : undefined,
-          });
-        }
-        return issues;
-      }) ?? [],
-  );
-}
-
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-}
-
-function numericValue(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 function formatErrorDetails(details: unknown) {

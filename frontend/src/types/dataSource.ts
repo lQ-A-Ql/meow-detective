@@ -1,3 +1,5 @@
+import type { StructureRunSubmissionResult } from './structureRun';
+
 export interface DataSourceSummary {
   id: string;
   name: string;
@@ -14,7 +16,8 @@ export interface DataSourceSummary {
   importState?: 'pending' | 'importing' | 'ready' | 'ready_metadata' | 'failed' | string;
   schemaVersion?: string;
   lastError?: string;
-  processing?: DataSourceProcessingSummary;
+  structureRun?: StructureRunSubmissionResult;
+  catalogVersion?: string;
   sourceHash?: string;
   hashStatus?: string;
   originalDiskSha256?: string;
@@ -78,31 +81,6 @@ export interface NestedEvidenceMaterialized {
   derivedDataSourceId: string;
   importState: string;
   importJobId?: string;
-}
-
-export interface DataSourceProcessingSummary {
-  state: 'pending' | 'running' | 'ready' | 'failed' | 'deferred';
-  totalCount: number;
-  readyCount: number;
-  pendingCount: number;
-  runningCount: number;
-  failedCount: number;
-  deferredCount: number;
-  lastError?: string;
-  phases: DataSourceProcessingPhase[];
-}
-
-export interface DataSourceProcessingPhase {
-  phase: 'catalog' | 'graph' | 'platform' | 'artifacts' | 'timeline' | 'search';
-  state: 'pending' | 'running' | 'ready' | 'failed' | 'deferred';
-  version: number;
-  stats: Record<string, unknown>;
-  lastError?: string;
-  startedAt?: string;
-  completedAt?: string;
-  heartbeatAt?: string;
-  leaseExpiresAt?: string;
-  updatedAt: string;
 }
 
 export interface DataSourcePartition {

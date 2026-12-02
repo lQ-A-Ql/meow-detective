@@ -14,6 +14,7 @@ mod pagination;
 mod processing_query;
 mod records;
 mod registration;
+mod source_query;
 mod storage;
 mod targets;
 

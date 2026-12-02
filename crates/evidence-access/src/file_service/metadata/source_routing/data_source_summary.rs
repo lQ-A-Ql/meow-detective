@@ -18,6 +18,7 @@ type SourceInventory = (
     Vec<transport::dto::DataSourcePartitionDto>,
     Option<String>,
     Vec<transport::dto::LinuxRootMountDto>,
+    Option<String>,
 );
 
 /// Build sanitized summaries for every data source in a case.
@@ -39,9 +40,6 @@ pub fn get_data_sources_for_case(
                 ))
             })?;
         let platform = crate::file_service::data_sources::required_data_source_platform(&storage)?;
-        let processing = crate::processing_phase_service::get_data_source_processing_summary(
-            case_conn, &source.id,
-        )?;
         let original_disk_sha256 = crate::digest_service::current_logical_disk_sha256(
             case_conn,
             case_root,
@@ -50,7 +48,7 @@ pub fn get_data_sources_for_case(
         )
         .ok()
         .flatten();
-        let (file_count, partitions, gpt_disk_guid, linux_root_mounts) =
+        let (file_count, partitions, gpt_disk_guid, linux_root_mounts, catalog_version) =
             source_inventory(case_conn, case_root, case_id, &source, &platform)?;
 
         summaries.push(DataSourceSummaryDto {
@@ -69,7 +67,8 @@ pub fn get_data_sources_for_case(
             import_state: Some(storage.import_state),
             schema_version: storage.schema_version,
             last_error: storage.last_error,
-            processing,
+            structure_run: None,
+            catalog_version,
             source_hash: source.provenance.source_hash_sha256,
             hash_status: Some(data_source_hash_status_label(
                 &source.provenance.hash_status,
@@ -100,6 +99,7 @@ pub fn get_data_sources_for_case(
         });
     }
 
+    crate::file_service::source_run::enrich(case_conn, case_id, &mut summaries)?;
     crate::file_service::data_source_derivation::enrich_data_source_derivations(
         case_conn,
         &case_id.0,
@@ -118,7 +118,7 @@ fn source_inventory(
     let Some(source_conn) =
         open_source_for_data_source(case_conn, case_root, case_id, &source.id).ok()
     else {
-        return Ok((None, Vec::new(), None, Vec::new()));
+        return Ok((None, Vec::new(), None, Vec::new(), None));
     };
     let file_count = FileRepo::new(&source_conn)
         .count_by_data_source(&source.id)
@@ -136,5 +136,14 @@ fn source_inventory(
     } else {
         Vec::new()
     };
-    Ok((file_count, partitions, disk_guid, roots))
+    let store = persistence_source::detail::require_source_store(&source_conn)?;
+    let manifest = persistence_source::fjall::read_source_generation_manifest(&store, &source.id.0)
+        .map_err(|error| FileServiceError::other(error.to_string()))?;
+    Ok((
+        file_count,
+        partitions,
+        disk_guid,
+        roots,
+        Some(manifest.immutable_data_digest),
+    ))
 }

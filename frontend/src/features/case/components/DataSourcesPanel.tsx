@@ -14,14 +14,7 @@ import { orderDataSourcesByLineage } from '../data-source-lineage-model';
 import { LinuxRootMounts } from './LinuxRootMounts';
 import { createLinuxRootMountViewModel } from '../linux-root-mount-view-model';
 import { sourceKindLabel } from '@/lib/data-source-utils';
-
-const processingStateTone = {
-  pending: 'border-forensics-border bg-forensics-panel text-forensics-muted',
-  running: 'border-forensics-info-border bg-forensics-info-bg text-forensics-info-text',
-  ready: 'border-forensics-success-border bg-forensics-success-bg text-forensics-success-text',
-  failed: 'border-forensics-error-border bg-forensics-error-bg text-forensics-error-text',
-  deferred: 'border-forensics-warning-border bg-forensics-warning-bg text-forensics-warning-text',
-} as const;
+import { StructureRunStatusContainer } from '@/features/structure-runs/StructureRunStatusContainer';
 
 export interface DataSourcesPanelProps {
   dataSources: DataSourceSummary[] | undefined;
@@ -242,31 +235,8 @@ export function DataSourcesPanel({
                         ) : null}
                       </div>
                     ) : null}
-                    {source.processing ? (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]">
-                        <span
-                          className={`border px-2 py-0.5 font-light ${processingStateTone[source.processing.state]}`}
-                          title={source.processing.lastError}
-                        >
-                          {t(`caseHome.processing.${source.processing.state}`)}
-                        </span>
-                        <span className="font-mono text-forensics-muted">
-                          {t('caseHome.processing.phase', {
-                            ready: source.processing.readyCount,
-                            total: source.processing.totalCount,
-                          })}
-                        </span>
-                        {source.processing.failedCount > 0 ? (
-                          <span className="font-mono text-forensics-error-text">
-                            {t('caseHome.jobStates.failed', { count: source.processing.failedCount })}
-                          </span>
-                        ) : null}
-                        {source.processing.deferredCount > 0 ? (
-                          <span className="font-mono text-forensics-warning-text">
-                            {t('caseHome.processing.deferredCount', { count: source.processing.deferredCount })}
-                          </span>
-                        ) : null}
-                      </div>
+                    {source.structureRun ? (
+                      <StructureRunStatusContainer key={source.structureRun.runId} runId={source.structureRun.runId} />
                     ) : null}
                     {partitionCount > 0 ? (
                       <div className="mt-3 space-y-2">

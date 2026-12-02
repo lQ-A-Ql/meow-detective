@@ -1,4 +1,5 @@
 {
+  "status": "处理状态",
   "loading": "正在导入处理",
   "details": "处理详情",
   "counts": "{{targets}} 个目标 · {{activities}} 项活动",
