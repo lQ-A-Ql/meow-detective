@@ -20,12 +20,11 @@ use persistence_sqlite::repositories::{
     structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
-use source_kernel::active_case::ActiveCase;
+use source_kernel::{active_case::ActiveCase, task_runtime::TaskManager};
 use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 use structure_runtime::{
     structure_run_control_service::{StructureRunControlError, StructureRunControlService},
     structure_run_query_service::StructureRunQueryService,
-    task_runtime::TaskManager,
 };
 use transport::dto::{
     StructureRunCancelRequestDto, StructureRunRequestDto, StructureRunRetryRequestDto,
@@ -90,6 +89,95 @@ fn record(
 }
 
 #[test]
+fn preparation_failure_interrupts_the_run_and_finishes_its_bound_job() {
+    let fixture = Fixture::new();
+    let request = submission(&fixture, false);
+    let active = active(&fixture);
+    let tasks = Arc::new(TaskManager::new());
+    let service = StructureRunControlService::new(
+        Arc::clone(&tasks),
+        Arc::new(StructureRunCapabilityPort::ordinary()),
+    );
+    let planned = service.plan(&active, &request).unwrap();
+    let job = record(&active, &planned.run_id)
+        .registration
+        .job_id
+        .unwrap();
+    std::fs::create_dir_all(active.case_root.join("cache")).unwrap();
+    app_services::case_service::delete_data_source_in(
+        &active.connection().unwrap(),
+        &active.case_root,
+        "control-evidence",
+    )
+    .unwrap();
+    service
+        .start(
+            &active,
+            &StructureRunRequestDto {
+                run_id: planned.run_id.clone(),
+            },
+        )
+        .unwrap();
+    assert!(tasks
+        .wait_task(&job, Duration::from_secs(10))
+        .unwrap()
+        .is_err());
+    assert_eq!(
+        record(&active, &planned.run_id).state,
+        RunState::Interrupted
+    );
+    let connection = active.connection().unwrap();
+    assert_eq!(
+        JobRepo::new(&connection)
+            .find_by_id(&domain::JobId(job))
+            .unwrap()
+            .unwrap()
+            .status,
+        "failed"
+    );
+}
+
+#[test]
+fn retired_case_registration_interrupts_the_run_and_its_job_together() {
+    let fixture = Fixture::new();
+    let request = submission(&fixture, false);
+    let active = active(&fixture);
+    let tasks = Arc::new(TaskManager::new());
+    let service = StructureRunControlService::new(
+        Arc::clone(&tasks),
+        Arc::new(StructureRunCapabilityPort::ordinary()),
+    );
+    let planned = service.plan(&active, &request).unwrap();
+    let job = record(&active, &planned.run_id)
+        .registration
+        .job_id
+        .unwrap();
+    tasks.retire_case_and_drain(&fixture.case_id.0, Duration::from_secs(1));
+    assert!(service
+        .start(
+            &active,
+            &StructureRunRequestDto {
+                run_id: planned.run_id.clone()
+            }
+        )
+        .is_err());
+    assert_eq!(
+        record(&active, &planned.run_id).state,
+        RunState::Interrupted
+    );
+    let connection = active.connection().unwrap();
+    assert_eq!(
+        JobRepo::new(&connection)
+            .find_by_id(&domain::JobId(job))
+            .unwrap()
+            .unwrap()
+            .status,
+        "failed"
+    );
+    assert_eq!(tasks.task_count(), 0);
+}
+
+#[test]
 fn metadata_plan_is_idempotent_and_start_executes_the_real_registered_input() {
     let fixture = Fixture::new();
     let request = submission(&fixture, false);
@@ -133,7 +221,14 @@ fn metadata_plan_is_idempotent_and_start_executes_the_real_registered_input() {
         .unwrap();
     assert_eq!(tasks.wait_task(&job, Duration::from_secs(30)), Some(Ok(())));
     let completed = record(&active, &first.run_id);
-    assert_eq!(completed.state, RunState::Succeeded);
+    assert_eq!(
+        completed.state,
+        RunState::Succeeded,
+        "persisted goals: {:?}",
+        StructureRunRepo::new(&active.connection().unwrap())
+            .goal_results(completed.key(), &completed.registration.owner.attempt_id)
+            .unwrap()
+    );
     let connection = active.connection().unwrap();
     let targets = StructureRunRepo::new(&connection)
         .list_targets(

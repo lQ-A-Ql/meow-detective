@@ -37,12 +37,19 @@ impl TargetConsumers {
         Ok(selected)
     }
 
-    pub(super) fn target_roots(&self, target: &str) -> BTreeSet<String> {
-        let mut roots = self.roots.get(target).cloned().unwrap_or_default();
-        if roots.is_empty() {
-            roots.extend(self.discovery.get(target).into_iter().flatten().cloned());
+    pub(super) fn target_roots(&self, target: &str) -> TargetControlResult<BTreeSet<String>> {
+        let selected = self.resolve(Some(&RunControlScope::Targets {
+            target_ids: BTreeSet::from([target.into()]),
+        }))?;
+        let mut roots = BTreeSet::new();
+        for subject in selected {
+            let mut required = self.roots.get(&subject).cloned().unwrap_or_default();
+            if required.is_empty() {
+                required.extend(self.discovery.get(&subject).into_iter().flatten().cloned());
+            }
+            required.extend(self.required.get(&subject).into_iter().flatten().cloned());
+            roots.extend(required);
         }
-        roots.extend(self.required.get(target).into_iter().flatten().cloned());
-        roots
+        Ok(roots)
     }
 }

@@ -21,7 +21,7 @@ pub(super) fn required_inputs(
         .map(|input| input.source_id().to_owned())
         .collect::<BTreeSet<_>>();
     let mut inputs = BTreeSet::new();
-    let roots = consumers.target_roots(root);
+    let roots = consumers.target_roots(root)?;
     for key in super::demand::closure(dag, consumers, roots.clone())? {
         inputs.extend(history.sources.get(&key).into_iter().flatten().cloned());
         if let Some(target) = dag

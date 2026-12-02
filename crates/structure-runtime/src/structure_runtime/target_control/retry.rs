@@ -39,16 +39,16 @@ pub fn plan_retry(
         return Err(TargetControlError::InvalidRequest);
     }
     let selected = consumers.resolve(Some(scope))?;
-    let explicit = matches!(scope, RunControlScope::Targets { .. });
     let mut plan = RetryPlan::default();
     for target in selected {
         if !retryable(dag, consumers, &target, &prior)? {
-            if explicit {
+            if matches!(scope, RunControlScope::Targets { target_ids } if target_ids.contains(&target))
+            {
                 return Err(TargetControlError::NotRetryable(target));
             }
             continue;
         }
-        let roots = consumers.target_roots(&target);
+        let roots = consumers.target_roots(&target)?;
         let roots = if prior
             .targets
             .get(&target)
@@ -119,7 +119,7 @@ fn retryable(
         return Ok(true);
     }
     let mut executed = false;
-    for key in closure(dag, consumers, consumers.target_roots(target))? {
+    for key in closure(dag, consumers, consumers.target_roots(target)?)? {
         executed |= prior.activities.contains_key(&key);
         if prior.unavailable_work.contains(&key)
             || prior.incomplete_work.contains(&key)

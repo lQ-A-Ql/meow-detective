@@ -45,7 +45,7 @@ impl DemandPlan {
         let mut allocation_bytes = 0u64;
         for target in &plan.active_targets {
             consumers.require_target(target)?;
-            let roots = consumers.target_roots(target);
+            let roots = consumers.target_roots(target)?;
             if roots.is_empty() {
                 plan.unresolved_targets.insert(target.clone());
             }
