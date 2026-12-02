@@ -93,22 +93,6 @@ impl Coordinator<'_> {
             return Ok(());
         }
         self.restore_outputs(&keys)?;
-        for key in &keys {
-            let Some(proof) = self.proofs.get(key).cloned() else {
-                continue;
-            };
-            let capabilities = self
-                .capabilities
-                .entries()
-                .filter(|entry| {
-                    self.proofs
-                        .get(&entry.capability.id)
-                        .is_some_and(|output| output.id() == proof.id())
-                })
-                .cloned()
-                .collect::<Vec<_>>();
-            self.record_control_capabilities(key, &capabilities)?;
-        }
         self.block_unavailable_inputs(&keys)?;
         Ok(())
     }
@@ -121,6 +105,17 @@ impl Coordinator<'_> {
         self.target_control
             .consumers
             .record_capabilities(&self.dag, key, capabilities)?;
+        Ok(())
+    }
+
+    pub(in crate::structure_runtime) fn record_published_capabilities(
+        &mut self,
+        key: &str,
+        capabilities: &[CapabilityEntry],
+    ) -> Result<(), RuntimeError> {
+        self.target_control
+            .consumers
+            .record_validated_capabilities(&self.dag, key, capabilities)?;
         Ok(())
     }
 

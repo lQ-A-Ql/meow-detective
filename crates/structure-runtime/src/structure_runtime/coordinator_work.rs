@@ -60,10 +60,9 @@ impl Coordinator<'_> {
             }))
         } else {
             result.and_then(|output| {
-                let capabilities = output.capabilities.clone();
                 self.complete(key, &definition, output)?;
                 self.target_control.completed(key);
-                self.record_control_capabilities(key, &capabilities)
+                Ok(())
             })
         };
         match outcome {

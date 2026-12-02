@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, VecDeque};
 
 use domain::structure::{CapabilityError, CapabilityKind, CapabilityRef};
 
-pub use capability_index::CapabilityIndex;
+pub use capability_index::{CapabilityIndex, PreparedCapabilityBatch};
 pub use pending_bindings::PendingBindings;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

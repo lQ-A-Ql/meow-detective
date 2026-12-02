@@ -1,10 +1,14 @@
+#[path = "support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
+
 use std::collections::BTreeSet;
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{
     ByteCoverage, ByteRange, CapabilityIntegrity, CapabilityKind, CapabilityRef, TargetCoverage,
 };
 use structure_runtime::structure_runtime::frontier::{
-    BindingPrerequisite, CapabilityEntry, CapabilityIndex, Frontier, FrontierError,
+    self, BindingPrerequisite, CapabilityEntry, CapabilityIndex, Frontier, FrontierError,
     FrontierResource, PendingBindings,
 };
 
@@ -490,6 +494,74 @@ fn batch_publication_returns_only_new_ids_in_first_occurrence_order() {
     assert_eq!(frontier.pop(), Some(existing.capability.id));
     assert_eq!(frontier.pop(), Some(second.capability.id));
     assert_eq!(frontier.pop(), Some(first.capability.id));
+    assert!(frontier.is_empty());
+}
+
+#[test]
+fn abandoning_a_prepared_batch_preserves_the_index_and_frontier() {
+    let existing = member("existing-member", "collection-1", &["existing"]);
+    let first = member("first-member", "collection-1", &["data"]);
+    let second = member("second-member", "collection-1", &["parity"]);
+    let mut index = CapabilityIndex::new(3).unwrap();
+    let mut frontier = Frontier::new(3).unwrap();
+    assert_eq!(
+        index
+            .prepare_batch(std::slice::from_ref(&existing), &mut frontier)
+            .unwrap()
+            .publish(),
+        vec![existing.capability.id.clone()]
+    );
+    let entries = [first.clone(), second.clone()];
+    {
+        let _prepared = index.prepare_batch(&entries, &mut frontier).unwrap();
+    }
+    assert_eq!(index.len(), 1);
+    assert_eq!(index.get(&existing.capability.id).unwrap(), Some(&existing));
+    for entry in &entries {
+        assert!(index.get(&entry.capability.id).unwrap().is_none());
+        for role in &entry.native_roles {
+            assert!(index
+                .matching(&member_prerequisite("collection-1", role))
+                .unwrap()
+                .is_empty());
+        }
+    }
+    assert_eq!(frontier.len(), 1);
+    assert_eq!(
+        index
+            .prepare_batch(&entries, &mut frontier)
+            .unwrap()
+            .publish(),
+        vec![first.capability.id.clone(), second.capability.id.clone()]
+    );
+    assert_eq!(frontier.pop(), Some(existing.capability.id));
+    assert_eq!(frontier.pop(), Some(first.capability.id));
+    assert_eq!(frontier.pop(), Some(second.capability.id));
+    assert!(frontier.is_empty());
+}
+
+#[test]
+fn publishing_a_prepared_batch_preserves_input_order_in_ids_and_frontier() {
+    let mut entries = [
+        member("first-member", "collection-1", &["data"]),
+        member("second-member", "collection-1", &["parity"]),
+    ];
+    entries.sort_by(|left, right| right.capability.id.cmp(&left.capability.id));
+    let expected = entries
+        .iter()
+        .map(|entry| entry.capability.id.clone())
+        .collect::<Vec<_>>();
+    let mut index = CapabilityIndex::new(2).unwrap();
+    let mut frontier = Frontier::new(2).unwrap();
+    let prepared = index.prepare_batch(&entries, &mut frontier).unwrap();
+    let published = prepared.publish();
+    assert_eq!(published, expected);
+    assert_eq!(index.len(), 2);
+    assert_eq!(frontier.len(), 2);
+    for entry in &entries {
+        assert_eq!(index.get(&entry.capability.id).unwrap(), Some(entry));
+        assert_eq!(frontier.pop(), Some(entry.capability.id.clone()));
+    }
     assert!(frontier.is_empty());
 }
 

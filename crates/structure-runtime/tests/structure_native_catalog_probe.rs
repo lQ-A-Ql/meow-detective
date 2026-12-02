@@ -1,3 +1,5 @@
+#[path = "support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
 #[path = "support/native_catalog_runtime_fixture.rs"]
 mod catalog_fixture;
 #[path = "support/native_catalog_runtime_state.rs"]
@@ -7,6 +9,7 @@ mod fixture;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{canonical_identity, StructureBootstrapSourceKind};
 use evidence_access::datasource_service::{
     FrozenCollectionSource, ImageCollectionCatalogSnapshot, ImageCollectionPlan,
@@ -14,7 +17,7 @@ use evidence_access::datasource_service::{
 };
 use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
 use structure_runtime::structure_runtime::{
-    frontier::{CapabilityEntry, CapabilityIndex},
+    frontier::{self, CapabilityEntry, CapabilityIndex},
     native_catalog::{register_native_catalog, NativeCatalogInput},
     native_discovery::{
         native_source_seed, register_native_discovery, BLUESTORE_CANDIDATE_ROLE,

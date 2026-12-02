@@ -88,12 +88,6 @@ pub(crate) fn run_validated(
     }
     let limit = start.request.resource_policy.active_work_items as usize;
     let batch = verification_batch(&start)?;
-    let capability_roles = seeds
-        .iter()
-        .map(|entry| (&entry.capability.id, entry.native_roles.len()))
-        .collect::<BTreeMap<_, _>>()
-        .into_values()
-        .sum();
     let target_control = super::target_control::RuntimeTargetControl::new(
         start.connection,
         start.owner,
@@ -117,7 +111,6 @@ pub(crate) fn run_validated(
         batch: Arc::new(batch),
         dag: ActivityDag::new(limit, limit * 4)?,
         capabilities: CapabilityIndex::with_limits(limit, limit * 8)?,
-        capability_roles,
         frontier: Frontier::new(limit)?,
         pending: PendingBindings::with_limits(limit, limit * 8)?,
         waiting: BTreeMap::new(),
@@ -133,7 +126,8 @@ pub(crate) fn run_validated(
     };
     runtime
         .capabilities
-        .publish_batch_to_frontier(seeds, &mut runtime.frontier)?;
+        .prepare_batch(&seeds, &mut runtime.frontier)?
+        .publish();
     runtime.insert(initial)?;
     runtime.drive()?;
     runtime.report()
@@ -169,7 +163,6 @@ pub(super) struct Coordinator<'a> {
     pub(super) batch: Arc<VerificationBatch>,
     pub(super) dag: ActivityDag,
     pub(super) capabilities: CapabilityIndex,
-    pub(super) capability_roles: usize,
     pub(super) frontier: Frontier,
     pending: PendingBindings,
     waiting: BTreeMap<String, (String, String, String)>,

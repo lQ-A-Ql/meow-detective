@@ -1,3 +1,5 @@
+#[path = "support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
 #[path = "support/native_catalog_runtime_fixture.rs"]
 mod catalog_fixture;
 #[path = "support/native_catalog_runtime_input.rs"]
@@ -7,10 +9,11 @@ mod fixture;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{canonical_identity, StructureBootstrapSourceKind, StructureGoal};
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use structure_runtime::structure_runtime::{
-    frontier::CapabilityIndex,
+    frontier::{self, CapabilityIndex},
     native_discovery::{
         native_source_seed, register_native_discovery, NativeObservationKind, NativeStoragePlan,
     },

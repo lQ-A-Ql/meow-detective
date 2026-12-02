@@ -1,5 +1,9 @@
+#[path = "support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
+
 use std::collections::BTreeSet;
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{
     ByteCoverage, ByteRange, CapabilityIntegrity, CapabilityKind, CapabilityRef, CoverageContext,
     KeyBoundary, KeyCoverage, KeyOrdering, NamespaceCoverage, NamespacePage, NamespacePageEnd,
@@ -10,7 +14,7 @@ use structure_runtime::structure_runtime::{
     analysis_inputs::{
         match_inputs, AnalysisInputError, AnalysisInputRequirement, MinimumIntegrity,
     },
-    frontier::{BindingPrerequisite, CapabilityEntry, CapabilityIndex},
+    frontier::{self, BindingPrerequisite, CapabilityEntry, CapabilityIndex},
 };
 
 fn digest(bytes: &[u8]) -> String {

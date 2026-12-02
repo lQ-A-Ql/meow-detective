@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use domain::structure::{ActivityState, ResourceKind, TargetFailure, TargetStatus};
 use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
@@ -8,7 +6,7 @@ use persistence_sqlite::repositories::{
 use rusqlite::{Transaction, TransactionBehavior};
 
 use super::{
-    coordinator::Coordinator, frontier::CapabilityEntry, proof_state, ActivityDefinition,
+    coordinator::Coordinator, frontier::FrontierError, proof_state, ActivityDefinition,
     ActivityOutput, RuntimeError, RuntimeStart,
 };
 
@@ -20,10 +18,12 @@ impl Coordinator<'_> {
         mut output: ActivityOutput,
     ) -> Result<(), RuntimeError> {
         require_owner(&self.start, &output)?;
-        output.validate(definition).map_err(|error| match error {
-            RuntimeError::Io(error) => proof_state::classify(error),
-            error => error,
-        })?;
+        output
+            .validate_binding(definition)
+            .map_err(|error| match error {
+                RuntimeError::Io(error) => proof_state::classify(error),
+                error => error,
+            })?;
         self.validate_inputs(definition, &output)?;
         if let Some(native) = &output.native {
             native.validate_stored(
@@ -52,7 +52,10 @@ impl Coordinator<'_> {
                 return Err(RuntimeError::InvalidOutput);
             }
         }
-        let roles = self.prepare_capabilities(&output.capabilities)?;
+        let prepared = self
+            .capabilities
+            .prepare_batch(&output.capabilities, &mut self.frontier)
+            .map_err(publication_error)?;
         let expected = *self
             .states
             .get(key)
@@ -77,20 +80,17 @@ impl Coordinator<'_> {
             lineage.as_ref(),
         )?;
         super::lineage_completion::drain(&self.start, lineage)?;
-        self.publish_output(key, output, roles)
+        let ids = prepared.publish();
+        self.publish_output(key, output, ids)
     }
 
     pub(super) fn publish_output(
         &mut self,
         key: &str,
         output: ActivityOutput,
-        roles: usize,
+        ids: Vec<String>,
     ) -> Result<(), RuntimeError> {
-        let ids = self
-            .capabilities
-            .publish_batch_to_frontier(output.capabilities, &mut self.frontier)
-            .expect("validated capability publication changed during exclusive completion");
-        self.capability_roles = roles;
+        self.record_published_capabilities(key, &output.capabilities)?;
         self.states.insert(key.into(), ActivityState::Succeeded);
         self.readiness.completed(key, ActivityState::Succeeded);
         for id in ids {
@@ -114,47 +114,20 @@ impl Coordinator<'_> {
         self.proofs.insert(key.into(), output.proof);
         Ok(())
     }
-
-    pub(super) fn prepare_capabilities(
-        &self,
-        entries: &[CapabilityEntry],
-    ) -> Result<usize, RuntimeError> {
-        let mut added = BTreeMap::<&str, &CapabilityEntry>::new();
-        for entry in entries {
-            entry.validate()?;
-            if let Some(existing) = self.capabilities.get(&entry.capability.id)? {
-                if existing != entry {
-                    return Err(super::frontier::FrontierError::CapabilityConflict.into());
-                }
-                continue;
-            }
-            if let Some(existing) = added.insert(&entry.capability.id, entry) {
-                if existing != entry {
-                    return Err(super::frontier::FrontierError::CapabilityConflict.into());
-                }
-            }
-        }
-        let limit = self.start.request.resource_policy.active_work_items as usize;
-        require_capacity(self.capabilities.len(), added.len(), limit)?;
-        require_capacity(self.frontier.len(), added.len(), limit)?;
-        let mut roles = self.capability_roles;
-        for entry in added.into_values() {
-            roles = require_capacity(roles, entry.native_roles.len(), limit * 8)?;
-        }
-        Ok(roles)
-    }
 }
 
-fn require_capacity(used: usize, additional: usize, limit: usize) -> Result<usize, RuntimeError> {
-    let required = used.checked_add(additional).ok_or(RuntimeError::Capacity)?;
-    if required > limit {
-        return Err(RuntimeError::Target(TargetFailure::ResourceLimit {
+pub(super) fn publication_error(error: FrontierError) -> RuntimeError {
+    match error {
+        FrontierError::CapacityExceeded {
+            required, limit, ..
+        } => RuntimeError::Target(TargetFailure::ResourceLimit {
             resource: ResourceKind::ActiveWork,
             required: required as u64,
             limit: limit as u64,
-        }));
+        }),
+        FrontierError::CapacityOverflow { .. } => RuntimeError::Capacity,
+        error => error.into(),
     }
-    Ok(required)
 }
 
 fn require_owner(start: &RuntimeStart<'_>, output: &ActivityOutput) -> Result<(), RuntimeError> {

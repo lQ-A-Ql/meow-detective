@@ -10,7 +10,9 @@ use structure_runtime::structure_runtime::{
     target_control::ActivityConsumers, BindingContext, BindingDecision, ExecutionContext,
 };
 
-use super::{activity, native::NativeDerived, request};
+use super::{
+    activity, capability_index_test_ext::CapabilityIndexTestExt, native::NativeDerived, request,
+};
 
 pub fn assert_stable_attempts() {
     let native = NativeDerived::md();

@@ -191,6 +191,10 @@ impl Coordinator<'_> {
                     self.start.cancel,
                 )?;
             }
+            let prepared = self
+                .capabilities
+                .prepare_batch(&output.capabilities, &mut self.frontier)
+                .map_err(super::completion_fence::publication_error)?;
             let restored = self
                 .start
                 .registry
@@ -214,14 +218,15 @@ impl Coordinator<'_> {
             match restored {
                 Ok(()) => {}
                 Err(RuntimeError::Target(failure)) => {
+                    drop(prepared);
                     self.record_control_capabilities(&key, &output.capabilities)?;
                     self.target_control.record_unavailable(&key, failure);
                     continue;
                 }
                 Err(error) => return Err(error),
             }
-            let roles = self.prepare_capabilities(&output.capabilities)?;
-            self.publish_output(&key, output, roles)?;
+            let ids = prepared.publish();
+            self.publish_output(&key, output, ids)?;
         }
         Ok(())
     }
@@ -299,7 +304,7 @@ impl StoredOutput {
             native,
             read_plan: self.read_plan,
         };
-        output.validate(definition)?;
+        output.validate_binding(definition)?;
         output.target_results = published;
         Ok(output)
     }

@@ -1,3 +1,5 @@
+#[path = "../support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
 #[path = "../support/core_runtime_fixture.rs"]
 mod fixture;
 
@@ -10,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{
     ByteRange, StructureAttemptRef, StructureGoal, StructureRequest, TargetFailure, TargetSelector,
     TargetStatus,
@@ -24,9 +27,11 @@ use super::{
     WorkerPoolLimits, MAX_COMPLETION_WAIT,
 };
 use crate::structure_runtime::{
-    frontier::CapabilityIndex, registered_registry, registered_source_seed,
-    run_resources::RunResources, source_scope_id, ActivityDefinition, BindingContext,
-    BindingDecision, ExecutableRegistry, RuntimeError,
+    frontier::{self, CapabilityIndex},
+    registered_registry, registered_source_seed,
+    run_resources::RunResources,
+    source_scope_id, ActivityDefinition, BindingContext, BindingDecision, ExecutableRegistry,
+    RuntimeError,
 };
 use fixture::Fixture;
 

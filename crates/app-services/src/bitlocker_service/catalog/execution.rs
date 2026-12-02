@@ -38,7 +38,6 @@ pub(super) fn execute(
         context,
     )?;
     context.require_running_activity(&writer, activity)?;
-    output.validate(activity)?;
     Ok(output)
 }
 

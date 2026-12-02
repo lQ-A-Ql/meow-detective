@@ -48,6 +48,16 @@ pub struct ActivityOutput {
 
 impl ActivityOutput {
     pub fn validate(&self, activity: &ActivityDefinition) -> Result<(), RuntimeError> {
+        for entry in &self.capabilities {
+            entry.validate()?;
+        }
+        self.validate_binding(activity)
+    }
+
+    pub(super) fn validate_binding(
+        &self,
+        activity: &ActivityDefinition,
+    ) -> Result<(), RuntimeError> {
         activity.validate()?;
         self.proof.validate()?;
         if self.analysis.is_some() && self.native.is_some() {
@@ -82,7 +92,6 @@ impl ActivityOutput {
                 return Err(RuntimeError::InvalidOutput);
             }
             for entry in &self.capabilities {
-                entry.validate()?;
                 if entry.scope_id != activity.scope_id {
                     return Err(RuntimeError::InvalidOutput);
                 }
@@ -109,7 +118,6 @@ impl ActivityOutput {
                 );
             }
             for entry in &self.capabilities {
-                entry.validate()?;
                 if entry.scope_id != activity.scope_id
                     || entry.capability.revision != capture.source.revision
                     || entry.capability.kind != domain::structure::CapabilityKind::Namespace
@@ -168,7 +176,6 @@ impl ActivityOutput {
             super::read_plan_proof::validate(plan, activity, &self.proof)?;
         }
         for entry in &self.capabilities {
-            entry.validate()?;
             if entry.scope_id != activity.scope_id
                 || entry.capability.target_id != target_id
                 || entry.capability.view_id != target.view_id()

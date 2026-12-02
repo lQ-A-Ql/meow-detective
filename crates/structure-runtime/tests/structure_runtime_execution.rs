@@ -1,3 +1,5 @@
+#[path = "support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
 #[path = "support/core_runtime_fixture.rs"]
 mod fixture;
 #[path = "support/structure_runtime_run.rs"]
@@ -8,6 +10,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{
     ActivityState, ByteRange, CapabilityKind, EvidenceRequirement, RunState, StructureGoal,
     StructureStage, TargetCoverage, TargetFailure, TargetSelector, TargetStatus, VersionBoundary,
@@ -15,8 +18,9 @@ use domain::structure::{
 };
 use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
 use structure_runtime::structure_runtime::{
-    registered_registry, registered_source_seed, run, run_resources::RunResources, source_scope_id,
-    target_control::ActivityConsumers, ExecutableRegistry, RuntimeError, RuntimeStart,
+    frontier, registered_registry, registered_source_seed, run, run_resources::RunResources,
+    source_scope_id, target_control::ActivityConsumers, ExecutableRegistry, RuntimeError,
+    RuntimeStart,
 };
 
 use fixture::Fixture;

@@ -63,7 +63,7 @@ pub(in crate::structure_runtime) fn namespace_seed(
     scope_id: &str,
     proof: &SnapshotAnalysisProof,
 ) -> Result<CapabilityEntry, RuntimeError> {
-    let entry = CapabilityEntry {
+    Ok(CapabilityEntry {
         capability: CapabilityRef::new(
             target.identity().map_err(|_| RuntimeError::InvalidOutput)?,
             target.view_id().into(),
@@ -81,9 +81,7 @@ pub(in crate::structure_runtime) fn namespace_seed(
             NATIVE_CATALOG_NAMESPACE_ROLE.into(),
             format!("native-platform-{}", platform.as_storage_str()),
         ]),
-    };
-    entry.validate()?;
-    Ok(entry)
+    })
 }
 
 pub(super) fn namespace_coverage(

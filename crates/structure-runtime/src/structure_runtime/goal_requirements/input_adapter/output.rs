@@ -91,7 +91,6 @@ pub(in crate::structure_runtime) fn validate_output(
         return Err(RuntimeError::InvalidOutput);
     }
     for entry in capabilities {
-        entry.validate()?;
         if entry.scope_id != activity.scope_id
             || entry.capability.revision != payload.capture.source.revision
             || entry.capability.integrity != domain::structure::CapabilityIntegrity::Observed

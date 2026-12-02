@@ -157,7 +157,7 @@ fn metadata_entry(
     generation_digest: &str,
 ) -> Result<CapabilityEntry, RuntimeError> {
     let view = canonical_identity("native-source-view-v1", capture)?;
-    let entry = CapabilityEntry {
+    Ok(CapabilityEntry {
         capability: CapabilityRef::new(
             canonical_identity("source-capture-v1", capture)?,
             view.clone(),
@@ -191,7 +191,5 @@ fn metadata_entry(
         .map_err(|_| RuntimeError::InvalidOutput)?,
         scope_id: scope.into(),
         native_roles: BTreeSet::from([role.into()]),
-    };
-    entry.validate()?;
-    Ok(entry)
+    })
 }

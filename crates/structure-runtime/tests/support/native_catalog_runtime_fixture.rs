@@ -17,8 +17,8 @@ use persistence_sqlite::repositories::{
 };
 
 pub struct Fixture {
-    pub root: tempfile::TempDir,
     pub connection: rusqlite::Connection,
+    pub root: tempfile::TempDir,
     pub case_id: CaseId,
     pub job_id: JobId,
     pub cancel: Arc<AtomicBool>,

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use domain::structure::{ActivitySubject, StructureRequest};
 
 use super::{
-    super::{frontier::CapabilityEntry, source_scope_id, ActivityDag, ActivityOutput},
+    super::{frontier::CapabilityEntry, source_scope_id, ActivityDag},
     TargetControlError, TargetControlResult,
 };
 
@@ -180,22 +180,21 @@ impl TargetConsumers {
         Ok(())
     }
 
-    pub fn record_output(
-        &mut self,
-        dag: &ActivityDag,
-        work_key: &str,
-        output: &ActivityOutput,
-    ) -> TargetControlResult<()> {
-        let definition = dag
-            .get(work_key)
-            .ok_or_else(|| TargetControlError::UnknownActivity(work_key.into()))?;
-        output.validate(definition)?;
-        self.record_capabilities(dag, work_key, &output.capabilities)
-    }
-
     /// Index committed checkpoint relations even when its old proof is currently unavailable.
     /// This records dependency demand only and never renews read or publication authorization.
     pub fn record_capabilities(
+        &mut self,
+        dag: &ActivityDag,
+        work_key: &str,
+        capabilities: &[CapabilityEntry],
+    ) -> TargetControlResult<()> {
+        for entry in capabilities {
+            entry.validate().map_err(super::super::RuntimeError::from)?;
+        }
+        self.record_validated_capabilities(dag, work_key, capabilities)
+    }
+
+    pub(in crate::structure_runtime) fn record_validated_capabilities(
         &mut self,
         dag: &ActivityDag,
         work_key: &str,
@@ -205,7 +204,6 @@ impl TargetConsumers {
             return Err(TargetControlError::UnknownActivity(work_key.into()));
         }
         for entry in capabilities {
-            entry.validate().map_err(super::super::RuntimeError::from)?;
             if entry.scope_id != self.scope_id {
                 return Err(TargetControlError::ScopeMismatch);
             }

@@ -1,3 +1,5 @@
+#[path = "support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
 #[path = "support/core_runtime_fixture.rs"]
 mod fixture;
 #[path = "support/structure_runtime_run.rs"]
@@ -8,6 +10,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{
     ActivityState, CancellationScope, StructureRequest, TargetFailure, TargetStatus,
 };
@@ -16,7 +19,7 @@ use persistence_sqlite::repositories::structure_activity_repo::{
 };
 use persistence_sqlite::repositories::structure_run_repo::RunRepoError;
 use structure_runtime::structure_runtime::{
-    frontier::{CapabilityEntry, CapabilityIndex},
+    frontier::{self, CapabilityEntry, CapabilityIndex},
     registered_registry, registered_source_seed, run, source_scope_id, ActivityDefinition,
     BindingContext, BindingDecision, ExecutableRegistry, RuntimeError, RuntimeStart,
 };

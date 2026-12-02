@@ -1,3 +1,5 @@
+#[path = "support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
 #[path = "support/native_catalog_runtime_execution.rs"]
 mod catalog_execution;
 #[path = "support/native_catalog_runtime_input.rs"]
@@ -11,9 +13,10 @@ use fixture as catalog_fixture;
 
 use std::collections::BTreeMap;
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{canonical_identity, ActivitySubject};
 use structure_runtime::structure_runtime::{
-    frontier::CapabilityIndex,
+    frontier::{self, CapabilityIndex},
     native_catalog::{native_catalog_activity, register_native_catalog},
     native_discovery::{native_source_seed, register_native_discovery},
     source_scope_id, ActivityDefinition, ActivityOutput, BindingContext, BindingDecision,

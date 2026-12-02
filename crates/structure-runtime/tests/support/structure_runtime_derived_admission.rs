@@ -15,7 +15,10 @@ use structure_runtime::structure_runtime::{
     target_control::ActivityConsumers, ExecutionContext, RuntimeError, RuntimeStart,
 };
 
-use super::{activity, fixture::Fixture, native::NativeDerived, request, runs};
+use super::{
+    activity, capability_index_test_ext::CapabilityIndexTestExt, fixture::Fixture,
+    native::NativeDerived, request, runs,
+};
 
 pub fn assert_immutable_versions_and_owner_checks() {
     let native = NativeDerived::md();

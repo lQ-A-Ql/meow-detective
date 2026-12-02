@@ -65,8 +65,16 @@ fn saved_native_probe_drives_catalog_namespace_and_restores_the_same_receipts() 
             .unwrap();
         assert_eq!(catalog.capture, input.capture);
         let repository = StructureRunRepo::new(&fixture.connection);
+        let probe_receipt = report
+            .activities
+            .iter()
+            .find(|activity| &activity.work_key == probe_key)
+            .unwrap()
+            .output_receipt
+            .as_deref()
+            .unwrap();
         let probe_checkpoint = repository
-            .latest_checkpoint(&owner.key, &owner.attempt_id, probe_key)
+            .get_checkpoint(&owner.key, &owner.attempt_id, probe_key, probe_receipt)
             .unwrap()
             .unwrap();
         let candidates: Vec<structure_runtime::structure_runtime::frontier::CapabilityEntry> =

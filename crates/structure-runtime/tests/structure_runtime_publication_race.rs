@@ -1,3 +1,5 @@
+#[path = "support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
 #[path = "support/core_runtime_fixture.rs"]
 mod fixture;
 #[path = "support/structure_layer_fixture.rs"]
@@ -13,6 +15,7 @@ use std::{
     },
 };
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{
     ActivityState, ConflictReason, RunOwner, SourceCaptureRef, StructureAttemptRef,
     StructureRequest, TargetFailure, TargetStatus,
@@ -27,8 +30,11 @@ use source_kernel::source_runtime::{
     read_scope::SourceReadScope, verification::VerificationBatch, SourcePublicationLease,
 };
 use structure_runtime::structure_runtime::{
-    frontier::CapabilityIndex, registered_registry, registered_source_seed, run,
-    run_resources::RunResources, source_scope_id, target_control::ActivityConsumers,
+    frontier::{self, CapabilityIndex},
+    registered_registry, registered_source_seed, run,
+    run_resources::RunResources,
+    source_scope_id,
+    target_control::ActivityConsumers,
     validate_namespace_for_processing, ActivityDefinition, ActivityOutput, ActivityProof,
     BindingContext, BindingDecision, ExecutableDescriptor, ExecutableRegistry, ExecutionContext,
     RuntimeError, RuntimeStart, StructureOperation,

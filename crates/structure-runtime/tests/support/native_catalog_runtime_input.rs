@@ -73,8 +73,8 @@ impl Fixture {
         })
         .unwrap()
         {
-            StructureBootstrapResult::Frozen { receipt } => receipt.capture,
-            StructureBootstrapResult::Observed { .. } => panic!("RAW input must be frozen"),
+            StructureBootstrapResult::Observed { receipt } => receipt.capture,
+            StructureBootstrapResult::Frozen { .. } => panic!("RAW input must be observed"),
             StructureBootstrapResult::Failed { failure, .. } => panic!("{failure:?}"),
         };
         let mut import_config = prepare_import_source_config_with_kind(

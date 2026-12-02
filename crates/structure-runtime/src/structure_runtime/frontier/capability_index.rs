@@ -14,6 +14,28 @@ pub struct CapabilityIndex {
     by_prerequisite: BTreeMap<BindingPrerequisite, BTreeSet<String>>,
 }
 
+pub struct PreparedCapabilityBatch<'a> {
+    index: &'a mut CapabilityIndex,
+    frontier: &'a mut Frontier,
+    entries: Vec<(CapabilityEntry, bool)>,
+}
+
+impl PreparedCapabilityBatch<'_> {
+    /// Consumes the exclusively reserved batch after its durable commit succeeds.
+    pub fn publish(self) -> Vec<String> {
+        let mut ids = Vec::with_capacity(self.entries.len());
+        for (entry, enqueue) in self.entries {
+            let id = entry.capability.id.clone();
+            self.index.insert_entry(entry);
+            if enqueue {
+                self.frontier.enqueue(id.clone());
+            }
+            ids.push(id);
+        }
+        ids
+    }
+}
+
 impl CapabilityIndex {
     /// Applies the same bound to capability entries and role associations.
     pub fn new(limit: usize) -> Result<Self, FrontierError> {
@@ -32,45 +54,31 @@ impl CapabilityIndex {
         })
     }
 
-    pub fn publish(&mut self, entry: CapabilityEntry) -> Result<bool, FrontierError> {
-        if !self.prepare_publication(&entry)? {
-            return Ok(false);
-        }
-        self.insert_entry(entry);
-        Ok(true)
-    }
-
-    pub fn publish_to_frontier(
-        &mut self,
-        entry: CapabilityEntry,
-        frontier: &mut Frontier,
-    ) -> Result<bool, FrontierError> {
-        Ok(!self
-            .publish_batch_to_frontier(vec![entry], frontier)?
-            .is_empty())
-    }
-
-    /// Checks the complete batch before mutating either index or frontier.
-    pub fn publish_batch_to_frontier(
-        &mut self,
-        entries: Vec<CapabilityEntry>,
-        frontier: &mut Frontier,
-    ) -> Result<Vec<String>, FrontierError> {
-        let mut staged = BTreeMap::<String, (CapabilityEntry, bool)>::new();
-        let mut added_ids = Vec::new();
+    /// Validates once and reserves exclusive access without changing either collection.
+    pub fn prepare_batch<'a>(
+        &'a mut self,
+        entries: &[CapabilityEntry],
+        frontier: &'a mut Frontier,
+    ) -> Result<PreparedCapabilityBatch<'a>, FrontierError> {
+        let mut staged = BTreeMap::<&str, &CapabilityEntry>::new();
+        let mut added = Vec::new();
         let mut entry_count = self.entries.len();
         let mut role_count = self.role_count;
         let mut queued_count = frontier.queue.len();
         for entry in entries {
-            if let Some((existing, _)) = staged.get(&entry.capability.id) {
-                if existing != &entry {
+            if let Some(existing) = staged.get(entry.capability.id.as_str()) {
+                if *existing != entry {
                     return Err(FrontierError::CapabilityConflict);
                 }
                 continue;
             }
-            if !self.prepare_publication(&entry)? {
+            if let Some(existing) = self.entries.get(&entry.capability.id) {
+                if existing != entry {
+                    return Err(FrontierError::CapabilityConflict);
+                }
                 continue;
             }
+            entry.validate()?;
             require_capacity(
                 entry_count,
                 1,
@@ -95,20 +103,14 @@ impl CapabilityIndex {
             }
             entry_count += 1;
             role_count += entry.native_roles.len();
-            let id = entry.capability.id.clone();
-            added_ids.push(id.clone());
-            staged.insert(id, (entry, enqueue));
+            staged.insert(&entry.capability.id, entry);
+            added.push((entry.clone(), enqueue));
         }
-        for id in &added_ids {
-            let (entry, enqueue) = staged
-                .remove(id)
-                .expect("validated publication batch entry is absent");
-            self.insert_entry(entry);
-            if enqueue {
-                frontier.enqueue(id.clone());
-            }
-        }
-        Ok(added_ids)
+        Ok(PreparedCapabilityBatch {
+            index: self,
+            frontier,
+            entries: added,
+        })
     }
 
     pub fn get(&self, id: &str) -> Result<Option<&CapabilityEntry>, FrontierError> {
@@ -144,30 +146,6 @@ impl CapabilityIndex {
 
     pub(in crate::structure_runtime) fn entries(&self) -> impl Iterator<Item = &CapabilityEntry> {
         self.entries.values()
-    }
-
-    fn prepare_publication(&self, entry: &CapabilityEntry) -> Result<bool, FrontierError> {
-        if let Some(existing) = self.entries.get(&entry.capability.id) {
-            return if existing == entry {
-                Ok(false)
-            } else {
-                Err(FrontierError::CapabilityConflict)
-            };
-        }
-        entry.validate()?;
-        require_capacity(
-            self.entries.len(),
-            1,
-            self.entry_limit,
-            FrontierResource::CapabilityEntries,
-        )?;
-        require_capacity(
-            self.role_count,
-            entry.native_roles.len(),
-            self.role_limit,
-            FrontierResource::CapabilityRoles,
-        )?;
-        Ok(true)
     }
 
     fn insert_entry(&mut self, entry: CapabilityEntry) {

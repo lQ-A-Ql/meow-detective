@@ -1,3 +1,5 @@
+#[path = "support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
 #[path = "support/native_catalog_runtime_execution.rs"]
 mod catalog_execution;
 #[path = "support/native_catalog_runtime_input.rs"]
@@ -27,8 +29,10 @@ use fixture as catalog_fixture;
 
 use std::{collections::BTreeSet, sync::atomic::Ordering};
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{ActivityState, CapabilityKind, TargetCoverage, TargetStatus};
 use structure_runtime::structure_runtime::{
+    frontier,
     native_catalog::{
         native_catalog_activity, validate_capability, validate_result, NATIVE_CATALOG_SOURCE_ROLE,
     },

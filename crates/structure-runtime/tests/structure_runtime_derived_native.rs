@@ -1,5 +1,7 @@
 #[path = "support/structure_runtime_derived_admission.rs"]
 mod admission;
+#[path = "support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
 #[path = "support/core_runtime_fixture.rs"]
 mod fixture;
 #[path = "support/structure_runtime_derived_identity.rs"]
@@ -15,6 +17,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{
     ActivityState, ByteRange, CapabilityIntegrity, CapabilityKind, ConflictReason,
     StructureAttemptRef, StructureGoal, StructureRequest, TargetFailure, TargetSelector,
@@ -26,7 +29,7 @@ use persistence_sqlite::repositories::{
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::verification::VerificationBatch;
 use structure_runtime::structure_runtime::{
-    frontier::{CapabilityEntry, CapabilityIndex},
+    frontier::{self, CapabilityEntry, CapabilityIndex},
     registered_registry, registered_source_seed, run,
     run_resources::RunResources,
     source_scope_id,

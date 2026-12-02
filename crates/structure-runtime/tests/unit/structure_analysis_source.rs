@@ -1,3 +1,5 @@
+#[path = "../support/capability_index_test_ext.rs"]
+mod capability_index_test_ext;
 #[path = "../support/core_runtime_fixture.rs"]
 mod fixture;
 
@@ -6,6 +8,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{
     ByteRange, ByteRangeSet, ReadDemand, ReadIntent, ReadVerification, SourceCaptureRef,
     StructureRequest,
@@ -14,9 +17,12 @@ use evidence_access::structure_access::{verify_registered_access, RegisteredAcce
 use source_kernel::source_runtime::verification::VerificationBatch;
 
 use crate::structure_runtime::{
-    frontier::CapabilityIndex, registered_registry, registered_source_seed,
-    run_resources::RunResources, source_scope_id, target_control::ActivityConsumers, ActivityProof,
-    BindingContext, BindingDecision, ExecutionContext, RuntimeError,
+    frontier::{self, CapabilityIndex},
+    registered_registry, registered_source_seed,
+    run_resources::RunResources,
+    source_scope_id,
+    target_control::ActivityConsumers,
+    ActivityProof, BindingContext, BindingDecision, ExecutionContext, RuntimeError,
 };
 
 use fixture::Fixture;
