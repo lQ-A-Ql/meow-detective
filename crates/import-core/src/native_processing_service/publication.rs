@@ -1,3 +1,4 @@
+use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo;
 use rusqlite::Transaction;
 use transport::CommandError;
@@ -9,16 +10,23 @@ pub fn publish_processing_capability(
     result: &NativeProcessingResult,
 ) -> Result<(), CommandError> {
     let capability = match result.kind {
+        NativeProcessingKind::Graph => "graph",
+        NativeProcessingKind::Search => "search",
+        NativeProcessingKind::Platform => "platformFacts",
         NativeProcessingKind::Artifacts | NativeProcessingKind::Android => "artifacts",
         NativeProcessingKind::Timeline => "timeline",
-        _ => return Ok(()),
+        NativeProcessingKind::Email => return Ok(()),
     };
     crate::import_pipeline::capability::mark_capability(
         transaction,
         &domain::CaseId(result.source_revision.case_id.clone()),
         &domain::DataSourceId(result.source_revision.source_id.clone()),
         capability,
-        if result.is_complete() {
+        if result.kind == NativeProcessingKind::Platform
+            && result.platform == DataSourcePlatform::Unknown
+        {
+            "notApplicable"
+        } else if result.is_complete() {
             "ready"
         } else {
             "partial"

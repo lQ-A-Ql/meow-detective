@@ -17,7 +17,10 @@ struct Fixture {
 }
 
 fn fixture(import_state: &str, platform: Option<&str>) -> Fixture {
-    let root = tempfile::tempdir().unwrap();
+    let parent =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-capabilities");
+    std::fs::create_dir_all(&parent).unwrap();
+    let root = tempfile::tempdir_in(parent).unwrap();
     let case =
         app_services::case_service::create_case(root.path(), "Capability service", None).unwrap();
     let source = DataSourceId("capability-source".into());
@@ -74,7 +77,15 @@ fn derived_read_model_does_not_write_presentation_rows() {
     );
     assert_eq!(
         state(&fixture, CapabilityKindDto::Search),
-        CapabilityStateDto::Ready
+        CapabilityStateDto::Pending
+    );
+    assert_eq!(
+        state(&fixture, CapabilityKindDto::Graph),
+        CapabilityStateDto::Pending
+    );
+    assert_eq!(
+        state(&fixture, CapabilityKindDto::PlatformFacts),
+        CapabilityStateDto::Pending
     );
     assert_eq!(
         state(&fixture, CapabilityKindDto::Artifacts),
@@ -181,7 +192,7 @@ fn interrupted_task_is_requeued_without_creating_other_capabilities() {
 }
 
 #[test]
-fn unknown_platform_derives_artifacts_and_facts_not_applicable() {
+fn unknown_platform_does_not_complete_unexecuted_platform_processing() {
     let fixture = fixture("ready", None);
     assert_eq!(
         state(&fixture, CapabilityKindDto::Artifacts),
@@ -189,6 +200,62 @@ fn unknown_platform_derives_artifacts_and_facts_not_applicable() {
     );
     assert_eq!(
         state(&fixture, CapabilityKindDto::PlatformFacts),
-        CapabilityStateDto::NotApplicable
+        CapabilityStateDto::Pending
+    );
+}
+
+#[test]
+fn confirmed_processing_states_remain_independent_of_catalog_and_timeline() {
+    let fixture = fixture("ready", Some("windows"));
+    fixture
+        .case
+        .with_conn(|conn| {
+            let repository = SourceCapabilityRepo::new(conn);
+            for (capability, state) in [
+                ("search", "failed"),
+                ("graph", "partial"),
+                ("platformFacts", "notApplicable"),
+                ("timeline", "ready"),
+            ] {
+                repository.upsert(&SourceCapabilityRow {
+                    case_id: fixture.case.meta.id.0.clone(),
+                    data_source_id: fixture.source.0.clone(),
+                    capability: capability.into(),
+                    state: state.into(),
+                    revision: 4,
+                    progress_done: 3,
+                    progress_total: Some(5),
+                    phase: Some("done".into()),
+                    detail: None,
+                    error_code: None,
+                    derived: 0,
+                    updated_at: chrono::Utc::now().to_rfc3339(),
+                })?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let matrix = derive(&fixture);
+    for (kind, expected) in [
+        (CapabilityKindDto::Search, CapabilityStateDto::Failed),
+        (CapabilityKindDto::Graph, CapabilityStateDto::Partial),
+        (
+            CapabilityKindDto::PlatformFacts,
+            CapabilityStateDto::NotApplicable,
+        ),
+    ] {
+        let row = matrix
+            .sources
+            .iter()
+            .find(|row| row.capability == kind)
+            .unwrap();
+        assert_eq!(row.state, expected);
+        assert_eq!(row.revision, 4);
+        assert!(!row.derived);
+        assert_eq!(row.progress.as_ref().unwrap().done, 3);
+    }
+    assert_eq!(
+        state(&fixture, CapabilityKindDto::Timeline),
+        CapabilityStateDto::Ready
     );
 }

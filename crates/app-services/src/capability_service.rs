@@ -44,11 +44,8 @@ pub fn ensure_source_belongs(
 
 /// Derive the per-source capability matrix at read time.
 ///
-/// `catalog` follows `import_state`; `search` mirrors catalog; `timeline` follows
-/// confirmed execution rows or the published marker; `graph` mirrors timeline
-/// because file activity and graph records are published together;
-/// `platformFacts` follows the evidence platform; `artifacts` preserves a
-/// task-confirmed row and otherwise defaults to pending / notApplicable.
+/// Catalog follows its publication state. Processing capabilities use their own
+/// confirmed rows; timeline also exposes its native publication marker.
 pub fn derive_capability_matrix(
     conn: &Connection,
     case_root: &Path,
@@ -83,7 +80,7 @@ pub fn derive_capability_matrix(
     Ok(CapabilityMatrixDto { sources: out })
 }
 
-/// Append the six derived rows for one source to the matrix accumulator.
+/// Append the six capability rows for one source.
 fn push_source_rows(
     out: &mut Vec<SourceCapabilityDto>,
     source_id: &str,
@@ -109,39 +106,19 @@ fn push_source_rows(
             ..Default::default()
         },
     ));
-    out.push(base_dto(
-        source_id,
+    for kind in [
         CapabilityKindDto::Search,
-        catalog_state,
-        now,
-        DerivedRowMeta {
-            detail: Some("derived from catalog".to_string()),
-            derived: true,
-            ..Default::default()
-        },
-    ));
+        CapabilityKindDto::Graph,
+        CapabilityKindDto::PlatformFacts,
+    ] {
+        out.push(processing_dto(cap_repo, case_id, source_id, kind, now)?);
+    }
 
     let entry = timeline
         .sources
         .iter()
         .find(|entry| entry.data_source_id == source_id);
-    out.extend(timeline_dtos(cap_repo, case_id, source_id, entry, now)?);
-
-    let facts_state = match (supported, import_ready) {
-        (true, true) => CapabilityStateDto::Ready,
-        (true, false) => CapabilityStateDto::Pending,
-        (false, _) => CapabilityStateDto::NotApplicable,
-    };
-    out.push(base_dto(
-        source_id,
-        CapabilityKindDto::PlatformFacts,
-        facts_state,
-        now,
-        DerivedRowMeta {
-            derived: true,
-            ..Default::default()
-        },
-    ));
+    out.push(timeline_dto(cap_repo, case_id, source_id, entry, now)?);
 
     out.push(artifact_dto(
         cap_repo,
@@ -160,17 +137,42 @@ pub fn requeue_running(conn: &Connection, case_id: &CaseId) -> Result<u64, Capab
     Ok(SourceCapabilityRepo::new(conn).requeue_running(&case_id.0)?)
 }
 
-fn timeline_dtos(
+fn processing_dto(
+    repo: &SourceCapabilityRepo<'_>,
+    case: &str,
+    source: &str,
+    kind: CapabilityKindDto,
+    now: &str,
+) -> Result<SourceCapabilityDto, CapabilityServiceError> {
+    if let Some(row) = repo
+        .get(case, source, kind_wire(kind))?
+        .filter(|row| row.derived == 0)
+    {
+        return row_dto(kind, row);
+    }
+    Ok(base_dto(
+        source,
+        kind,
+        CapabilityStateDto::Pending,
+        now,
+        DerivedRowMeta {
+            derived: true,
+            ..Default::default()
+        },
+    ))
+}
+
+fn timeline_dto(
     repo: &SourceCapabilityRepo<'_>,
     case: &str,
     source: &str,
     marker: Option<&TimelineProjectionSourceStatusDto>,
     now: &str,
-) -> Result<[SourceCapabilityDto; 2], CapabilityServiceError> {
+) -> Result<SourceCapabilityDto, CapabilityServiceError> {
     let confirmed = repo
         .get(case, source, "timeline")?
         .filter(|row| row.derived == 0);
-    let timeline = if let Some(row) = confirmed {
+    Ok(if let Some(row) = confirmed {
         row_dto(CapabilityKindDto::Timeline, row)?
     } else {
         let (state, detail, derived) = timeline_mapping(marker);
@@ -185,10 +187,7 @@ fn timeline_dtos(
                 ..Default::default()
             },
         )
-    };
-    let mut graph = timeline.clone();
-    graph.capability = CapabilityKindDto::Graph;
-    Ok([timeline, graph])
+    })
 }
 
 fn timeline_mapping(

@@ -210,6 +210,13 @@ fn unified_import_completes_catalog_and_all_requested_processing() {
     assert_eq!(fixture.outcome.job.status, "completed");
     assert!(!fixture.outcome.job.partial);
     assert_eq!(fixture.outcome.job.failed_count, 0);
+    let conn = fixture.case.connection().unwrap();
+    let matrix = capability_service::derive_capability_matrix(
+        &conn,
+        &fixture.case.case_root,
+        &fixture.case.meta.id,
+    )
+    .unwrap();
     for kind in [
         CapabilityKindDto::Catalog,
         CapabilityKindDto::Search,
@@ -218,9 +225,16 @@ fn unified_import_completes_catalog_and_all_requested_processing() {
         CapabilityKindDto::PlatformFacts,
         CapabilityKindDto::Artifacts,
     ] {
-        assert_eq!(state(&fixture, kind), CapabilityStateDto::Ready);
+        let row = matrix
+            .sources
+            .iter()
+            .find(|row| row.data_source_id == fixture.source.0 && row.capability == kind)
+            .unwrap();
+        assert_eq!(row.state, CapabilityStateDto::Ready);
+        if kind != CapabilityKindDto::Catalog {
+            assert!(!row.derived);
+        }
     }
-    let conn = fixture.case.connection().unwrap();
     let status =
         get_timeline_projection_status(&conn, &fixture.case.case_root, &fixture.case.meta.id)
             .unwrap();
