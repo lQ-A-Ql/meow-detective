@@ -27,25 +27,6 @@ pub struct NativeProcessingInput {
     pub max_workers: Option<usize>,
 }
 
-pub fn register_native_processing(
-    registry: &mut ExecutableRegistry,
-    inputs: Vec<NativeProcessingInput>,
-    analysis_mode: ImportAnalysisMode,
-    max_workers: Option<usize>,
-    projection_policy: TimelineProjectionPolicy,
-    progress: Option<Arc<dyn NativeProcessingProgress>>,
-) -> Result<(), RuntimeError> {
-    register_selected_native_processing(
-        registry,
-        inputs,
-        analysis_mode,
-        max_workers,
-        projection_policy,
-        NativeProcessingSelection::All,
-        progress,
-    )
-}
-
 pub fn register_selected_native_processing(
     registry: &mut ExecutableRegistry,
     inputs: Vec<NativeProcessingInput>,

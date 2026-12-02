@@ -14,16 +14,19 @@ use fixture as catalog_fixture;
 use std::collections::{BTreeMap, BTreeSet};
 
 use capability_index_test_ext::CapabilityIndexTestExt;
-use domain::structure::{canonical_identity, StructureGoal};
+use domain::structure::{
+    canonical_identity, RunOwner, SourceCaptureRef, StructureGoal, StructureRequest,
+};
 use structure_runtime::structure_runtime::{
     frontier::{self, CapabilityIndex},
-    native_catalog::{native_catalog_activity, NativeCatalogInput},
-    native_ceph::{
-        catalog_ceph_seed, published_ceph_seed, register_native_ceph, NATIVE_CEPH_PUBLISHED_ROLE,
+    native_catalog::{
+        native_catalog_activity, published_source_seed, register_published_catalog,
+        NativeCatalogInput,
     },
+    native_ceph::{catalog_ceph_seed, register_native_ceph, NATIVE_CEPH_PUBLISHED_ROLE},
     native_discovery::native_source_seed,
-    source_scope_id, ActivityOutput, ActivityProof, BindingContext, BindingDecision,
-    ExecutableRegistry, NativeActivityResult,
+    source_scope_id, ActivityDefinition, ActivityOutput, ActivityProof, BindingContext,
+    BindingDecision, ExecutableRegistry, NativeActivityResult, RuntimeError,
 };
 
 fn published(fixture: &fixture::Fixture, input: &NativeCatalogInput) -> ActivityOutput {
@@ -45,6 +48,49 @@ fn published(fixture: &fixture::Fixture, input: &NativeCatalogInput) -> Activity
         .unwrap()
 }
 
+fn published_query(
+    fixture: &fixture::Fixture,
+    capture: &SourceCaptureRef,
+) -> (
+    ExecutableRegistry,
+    StructureRequest,
+    RunOwner,
+    ActivityDefinition,
+) {
+    let request = fixture.request(vec![capture.clone()]);
+    let entry = published_source_seed(
+        &fixture.connection,
+        capture,
+        &source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
+    let mut registry = ExecutableRegistry::new(4).unwrap();
+    register_published_catalog(&mut registry).unwrap();
+    let admitted = BTreeMap::from([(
+        canonical_identity("source-capture-v1", capture).unwrap(),
+        capture.clone(),
+    )]);
+    let capabilities = CapabilityIndex::new(8).unwrap();
+    let operations = registry.matching(&entry);
+    assert_eq!(operations.len(), 1);
+    let BindingDecision::Bound(mut activities) = operations[0]
+        .bind(&BindingContext {
+            request: &request,
+            changed: &entry,
+            capabilities: &capabilities,
+            admitted_captures: &admitted,
+        })
+        .unwrap()
+    else {
+        panic!("published catalog query must bind the registered source")
+    };
+    assert_eq!(activities.len(), 1);
+    let activity = activities.remove(0);
+    let owner = fixture.running(&request, "ceph-published-query");
+    fixture.admit(&owner, &activity);
+    (registry, request, owner, activity)
+}
+
 #[test]
 fn actual_filesystem_catalog_does_not_publish_bluestore_capabilities() {
     let fixture = fixture::Fixture::new();
@@ -58,16 +104,17 @@ fn actual_filesystem_catalog_does_not_publish_bluestore_capabilities() {
     };
     let scope = source_scope_id(&fixture.request(vec![input.capture.clone()])).unwrap();
     assert!(catalog_ceph_seed(result, &scope, proof).unwrap().is_none());
-    assert!(published_ceph_seed(
-        &fixture.connection,
-        fixture.root.path(),
-        &input.capture,
-        &scope,
-        proof,
-        &fixture.cancel,
-    )
-    .unwrap()
-    .is_none());
+    let (registry, request, owner, activity) = published_query(&fixture, &input.capture);
+    let queried = fixture
+        .execute(&registry, &request, &owner, &activity)
+        .unwrap();
+    queried.validate(&activity).unwrap();
+    assert!(matches!(&queried.native,
+        Some(NativeActivityResult::PublishedCatalog(result)) if result.capture == input.capture));
+    assert_eq!(queried.capabilities.len(), 1);
+    assert!(!queried.capabilities[0]
+        .native_roles
+        .contains(NATIVE_CEPH_PUBLISHED_ROLE));
 }
 
 #[test]
@@ -77,50 +124,39 @@ fn selected_source_inspection_does_not_open_an_unselected_missing_image() {
     let unselected = fixture.input("unselected");
     let output = published(&fixture, &selected);
     std::fs::remove_file(&unselected.import_config.source_path).unwrap();
-    let ActivityProof::Snapshot(proof) = output.proof.as_ref() else {
-        panic!()
-    };
-    let request = fixture.request(vec![selected.capture.clone()]);
-    assert!(published_ceph_seed(
-        &fixture.connection,
-        fixture.root.path(),
-        &selected.capture,
-        &source_scope_id(&request).unwrap(),
-        proof,
-        &fixture.cancel,
-    )
-    .unwrap()
-    .is_none());
+    let (registry, request, owner, activity) = published_query(&fixture, &selected.capture);
+    let queried = fixture
+        .execute(&registry, &request, &owner, &activity)
+        .unwrap();
+    queried.validate(&activity).unwrap();
+    assert!(matches!(&queried.native,
+        Some(NativeActivityResult::PublishedCatalog(result)) if result.capture == selected.capture));
     output.proof.validate().unwrap();
 }
 
 #[test]
-fn published_evidence_rejects_another_real_acquisition_identity() {
+fn published_source_seed_rejects_another_real_acquisition_identity() {
     let fixture = fixture::Fixture::new();
     let selected = fixture.input("selected");
     let unrelated = fixture.input("unrelated");
-    let output = published(&fixture, &selected);
-    let ActivityProof::Snapshot(proof) = output.proof.as_ref() else {
-        panic!()
-    };
+    published(&fixture, &selected);
+    let (registry, request, owner, activity) = published_query(&fixture, &selected.capture);
     let mut capture = selected.capture.clone();
     capture.acquisition_id = unrelated.capture.acquisition_id;
-    let scope = source_scope_id(&fixture.request(vec![selected.capture])).unwrap();
     assert!(matches!(
-        published_ceph_seed(
+        published_source_seed(
             &fixture.connection,
-            fixture.root.path(),
             &capture,
-            &scope,
-            proof,
-            &fixture.cancel,
+            &source_scope_id(&request).unwrap(),
         ),
-        Err(structure_runtime::structure_runtime::RuntimeError::Target(
-            domain::structure::TargetFailure::Conflicted {
-                reason: domain::structure::ConflictReason::InputChanged,
-            }
-        ))
+        Err(RuntimeError::InvalidDefinition)
     ));
+    let output = fixture
+        .execute(&registry, &request, &owner, &activity)
+        .unwrap();
+    output.validate(&activity).unwrap();
+    assert!(matches!(&output.native,
+        Some(NativeActivityResult::PublishedCatalog(result)) if result.capture == selected.capture));
 }
 
 #[test]
@@ -129,13 +165,12 @@ fn ceph_binding_rejects_a_capture_outside_the_admitted_runtime_set() {
     let admitted = fixture.input("admitted");
     let excluded = fixture.input("excluded");
     let request = fixture.request(vec![admitted.capture.clone()]);
-    let mut candidate = native_source_seed(
+    let candidate = native_source_seed(
         &fixture.connection,
         &excluded.capture,
         &source_scope_id(&request).unwrap(),
     )
     .unwrap();
-    candidate.native_roles = BTreeSet::from([NATIVE_CEPH_PUBLISHED_ROLE.into()]);
     let mut capabilities = CapabilityIndex::new(8).unwrap();
     capabilities.publish(candidate.clone()).unwrap();
     let admitted_captures = BTreeMap::from([(
@@ -166,13 +201,12 @@ fn range_read_goal_does_not_bind_ceph_import_work() {
     let input = fixture.input("range");
     let mut request = fixture.request(vec![input.capture.clone()]);
     request.goals = BTreeSet::from([StructureGoal::RangeRead]);
-    let mut candidate = native_source_seed(
+    let candidate = native_source_seed(
         &fixture.connection,
         &input.capture,
         &source_scope_id(&request).unwrap(),
     )
     .unwrap();
-    candidate.native_roles = BTreeSet::from([NATIVE_CEPH_PUBLISHED_ROLE.into()]);
     let mut capabilities = CapabilityIndex::new(8).unwrap();
     capabilities.publish(candidate.clone()).unwrap();
     let admitted_captures = BTreeMap::from([(

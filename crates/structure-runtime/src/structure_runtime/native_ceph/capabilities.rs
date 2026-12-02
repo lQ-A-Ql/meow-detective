@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
+use std::collections::BTreeSet;
 
 use domain::structure::{
     canonical_identity, canonical_identity_digest, CapabilityIntegrity, CapabilityKind,
@@ -29,33 +29,6 @@ pub fn catalog_ceph_seed(
         "native-catalog",
         &result.publication.manifest.immutable_data_digest,
         &result.publication.manifest.immutable_data_digest,
-    )?))
-}
-
-pub fn published_ceph_seed(
-    connection: &rusqlite::Connection,
-    root: &Path,
-    capture: &SourceCaptureRef,
-    scope_id: &str,
-    proof: &SnapshotAnalysisProof,
-    cancel: &AtomicBool,
-) -> Result<Option<CapabilityEntry>, RuntimeError> {
-    proof
-        .validate()
-        .map_err(super::super::proof_state::classify)?;
-    if proof.receipt().source_revision != capture.source {
-        return Err(RuntimeError::InvalidOutput);
-    }
-    let Some(evidence) = super::evidence::query(connection, root, capture, cancel)? else {
-        return Ok(None);
-    };
-    Ok(Some(metadata_entry(
-        capture,
-        scope_id,
-        super::NATIVE_CEPH_PUBLISHED_ROLE,
-        &proof.receipt().verifier_id,
-        &evidence.manifest.immutable_data_digest,
-        &evidence.manifest.immutable_data_digest,
     )?))
 }
 

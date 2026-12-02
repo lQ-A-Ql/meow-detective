@@ -22,7 +22,7 @@ use std::{
 
 use super::{ExecutableRegistry, RuntimeError};
 
-pub use capabilities::{catalog_ceph_seed, published_ceph_seed};
+pub use capabilities::catalog_ceph_seed;
 pub use payload::{
     NativeCephDiscovery, NativeCephInventory, NativeCephKvState, NativeCephResult,
     NativeCephSourceEvidence, NativeRbdPlan, NativeRbdPublication,

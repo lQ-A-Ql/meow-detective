@@ -1,17 +1,15 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use domain::structure::{
-    canonical_identity, SourceCaptureRef, StructureAttemptRef, StructureGoal, StructureRequest,
-};
+use domain::structure::{canonical_identity, SourceCaptureRef, StructureGoal, StructureRequest};
 use import_core::import_analysis::ImportAnalysisMode;
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 use structure_runtime::structure_runtime::{
     frontier::{CapabilityEntry, CapabilityIndex},
-    native_catalog::published_namespace_seed,
-    native_discovery::native_source_seed,
-    native_processing::{register_native_processing, NATIVE_PROCESSING_ADAPTER},
-    source_scope_id, ActivityDefinition, ActivitySubject, BindingContext, BindingDecision,
-    ExecutableRegistry, RuntimeError,
+    native_catalog::{published_source_seed, register_published_catalog},
+    native_processing::{
+        register_selected_native_processing, NativeProcessingSelection, NATIVE_PROCESSING_ADAPTER,
+    },
+    source_scope_id, ActivityDefinition, BindingContext, BindingDecision, ExecutableRegistry,
+    NativeActivityResult, RuntimeError,
 };
 
 use crate::fixture::Fixture;
@@ -28,54 +26,61 @@ pub fn seed(
     request: &StructureRequest,
     capture: &SourceCaptureRef,
 ) -> CapabilityEntry {
-    let scope = source_scope_id(request).unwrap();
-    let native = persistence_source::runtime::open_source_read_only(
-        fixture.root.path(),
-        &capture.source.source_id,
-    )
-    .unwrap();
-    let manifest = native
-        .verified_catalog_manifest(&capture.source.source_id, &fixture.cancel)
+    let query = fixture.request(request.source_scope.clone());
+    let scope = source_scope_id(&query).unwrap();
+    let input = published_source_seed(&fixture.connection, capture, &scope).unwrap();
+    let mut registry = ExecutableRegistry::new(4).unwrap();
+    register_published_catalog(&mut registry).unwrap();
+    let operations = registry.matching(&input);
+    assert_eq!(operations.len(), 1);
+    let admitted = query
+        .source_scope
+        .iter()
+        .map(|capture| {
+            (
+                canonical_identity("source-capture-v1", capture).unwrap(),
+                capture.clone(),
+            )
+        })
+        .collect();
+    let capabilities = CapabilityIndex::new(8).unwrap();
+    let BindingDecision::Bound(mut activities) = operations[0]
+        .bind(&BindingContext {
+            request: &query,
+            changed: &input,
+            capabilities: &capabilities,
+            admitted_captures: &admitted,
+        })
+        .unwrap()
+    else {
+        panic!("published catalog query must bind the registered source")
+    };
+    assert_eq!(activities.len(), 1);
+    let activity = activities.remove(0);
+    let owner = fixture.running(
+        &query,
+        &format!("processing-catalog-{}", capture.source.source_id),
+    );
+    fixture.admit(&owner, &activity);
+    let mut output = fixture
+        .execute(&registry, &query, &owner, &activity)
         .unwrap();
-    let input = native_source_seed(&fixture.connection, capture, &scope).unwrap();
-    let proof = SnapshotAnalysisSession::acquire(
-        fixture.root.path(),
-        &capture.source,
-        ActivitySubject::Source {
-            capture: capture.clone(),
-        }
-        .identity()
-        .unwrap(),
-        BTreeSet::from([input.capability.id]),
-        StructureAttemptRef {
-            attempt_id: "processing-seed".into(),
-            owner: "processing-seed-owner".into(),
-        },
-        "published-catalog".into(),
-        "native-processing-tests-v1".into(),
-    )
-    .unwrap()
-    .seal(&manifest)
-    .unwrap();
-    published_namespace_seed(
-        &fixture.connection,
-        fixture.root.path(),
-        capture,
-        &scope,
-        &proof,
-        &fixture.cancel,
-    )
-    .unwrap()
+    output.validate(&activity).unwrap();
+    assert!(matches!(&output.native,
+        Some(NativeActivityResult::PublishedCatalog(result)) if result.capture == *capture));
+    assert_eq!(output.capabilities.len(), 1);
+    output.capabilities.remove(0)
 }
 
 pub fn registry(mode: ImportAnalysisMode, max_workers: Option<usize>) -> ExecutableRegistry {
     let mut registry = ExecutableRegistry::new(16).unwrap();
-    register_native_processing(
+    register_selected_native_processing(
         &mut registry,
         vec![],
         mode,
         max_workers,
         Default::default(),
+        NativeProcessingSelection::All,
         None,
     )
     .unwrap();

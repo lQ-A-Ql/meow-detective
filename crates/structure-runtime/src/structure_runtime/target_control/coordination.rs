@@ -81,7 +81,7 @@ impl Coordinator<'_> {
             self.start.owner,
             keys.iter().cloned(),
         )?;
-        let states = super::super::activity_registration::register(
+        let states = super::super::persistence::register(
             &self.start,
             &self.activity_run_id,
             &self.dag,

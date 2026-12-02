@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::{
-    CapabilityIntegrity, CapabilityRef, NamespaceCoverage, NamespacePage, NamespacePageEnd,
-    SourceCaptureRef, TargetCoverage, TargetResult, TargetSelector, TargetStatus,
+    CapabilityIntegrity, CapabilityRef, NamespaceCoverage, SourceCaptureRef, TargetCoverage,
+    TargetResult, TargetSelector, TargetStatus,
 };
 use persistence_sqlite::repositories::structure_namespace_checkpoint_repo::{
     NamespaceCheckpointRecord, StructureNamespaceCheckpointRepo,
@@ -154,29 +154,6 @@ impl NativeNamespaceResult {
             native_roles: BTreeSet::from(["native-namespace-page-result".into()]),
         })
     }
-}
-
-pub(super) fn coverage_page(
-    page: &source_kernel::source_runtime::namespace_snapshot::NamespaceSnapshotPage,
-    input_cursor: Option<String>,
-) -> Result<NamespacePage, RuntimeError> {
-    let end = match (&page.next_cursor, &page.eof_witness) {
-        (Some(cursor), None) => NamespacePageEnd::More {
-            cursor: cursor.clone(),
-        },
-        (None, Some(witness_sha256)) => NamespacePageEnd::Eof {
-            witness_sha256: witness_sha256.clone(),
-        },
-        _ => return Err(RuntimeError::InvalidOutput),
-    };
-    Ok(NamespacePage {
-        input_cursor,
-        first_ordinal: page.first_ordinal,
-        object_count: page.entries.len() as u64,
-        page_sha256: page.page_sha256.clone(),
-        verified: true,
-        end,
-    })
 }
 
 pub(super) fn require_checkpoint(

@@ -193,23 +193,6 @@
         ]
       }
     ],
-    "emitted_analysis_producers": [
-      "registry.hive.v1", "registry.v1", "registry.system.network.v1", "registry.system.hardware.v1",
-      "registry.system.service.v1", "registry.system.usb.v1", "registry.system.mounted.v1", "registry.system.shutdown.v1",
-      "registry.system.shimcache.v1", "registry.system.lsa.v1", "registry.software.networkprofile.v1", "registry.software.uninstall.v1",
-      "registry.software.portable-device.v1", "registry.software.run.v1", "registry.software.winlogon.v1", "registry.ntuser.v1",
-      "registry.ntuser.browser.v1", "registry.ntuser.opensave.v1", "registry.ntuser.lastvisited.v1", "registry.ntuser.runmru.v1",
-      "registry.usrclass.shellbag.v1", "registry.usrclass.muicache.v1", "registry.amcache.application.v1", "registry.amcache.applicationfile.v1",
-      "registry.appcompat.layer.v1", "registry.sam.v1", "registry.security.policy.v1", "registry.security.lsasecret.v1", "registry.security.cachedcredential.v1",
-      "evtx.structured", "browser.history", "browser.extensions", "image.metadata.container",
-      "linux.journal", "linux.wtmp", "linux.lastlog", "linux.faillog", "linux.bash_history", "linux.zsh_history", "linux.fish_history",
-      "linux.shell_history", "linux.apt", "linux.crontab", "linux.sudo", "linux.auth_log", "linux.text_log", "linux.os_release",
-      "linux.passwd", "linux.shadow", "linux.system_config", "linux.systemd_unit", "linux.sudoers", "linux.ssh_config", "linux.ssh_key",
-      "linux.init_script", "linux.profile_script", "linux.pve_config", "linux.pve_log", "linux.docker_container", "linux.docker_image",
-      "linux.git", "linux.nginx_config", "linux.apache_config", "linux.web_access_log", "linux.web_error_log", "linux.web_root_script", "linux.mysql_config", "linux.mysql_log",
-      "email.pst", "email.ost", "email.mbox", "email.eml_emlx", "email.foxmail_box", "email.foxmail_index", "email.foxmail_account",
-      "android.system-packages.v1"
-    ],
     "production_factories": [
       {
         "code": {"path": "crates/structure-runtime/src/structure_run_service/production_registry.rs", "anchor": "pub(super) fn build("},
@@ -243,7 +226,7 @@
         "producer_ids": ["ceph_reconstruction::assess_cephfs_presence_for_scope", "source_reconstruction::derived_source_service", "ceph_reconstruction::cephfs_source"]
       },
       {
-        "id": "runtime.native-processing", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_processing.rs", "anchor": "pub fn register_native_processing("},
+        "id": "runtime.native-processing", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_processing.rs", "anchor": "pub fn register_selected_native_processing("},
         "activation": "native-import selects all six registered native kinds; native-artifacts and native-timeline select their declared subsets, platform applicability remains typed",
         "descriptors": ["native-processing/process-graph", "native-processing/process-platform", "native-processing/process-artifacts", "native-processing/process-search", "native-processing/process-timeline", "native-processing/process-android"],
         "producer_ids": ["import_core::native_processing_service::graph", "import_core::native_processing_service::platform", "import_core::native_processing_service::artifacts", "import_core::native_processing_service::search", "import_core::native_processing_service::timeline", "import_core::native_processing_service::android"]
@@ -486,7 +469,7 @@
       "code": [
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/request.rs", "anchor": "ImportSourceKindDto::Auto"},
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/structure_queue.rs", "anchor": "submit_structure_import(StructureImportRequest {"},
-        {"path": "crates/app-services/src/structure_import_execution.rs", "anchor": "execute_and_publish(StructureRunExecution {"},
+        {"path": "crates/app-services/src/structure_import_execution.rs", "anchor": "execute_and_publish("},
         {"path": "crates/structure-runtime/src/structure_run_service/content.rs", "anchor": "RuntimeStart {"},
         {"path": "crates/import-core/src/import_precheck/prepare.rs", "anchor": "classify_data_source_path"}
       ],
@@ -498,7 +481,7 @@
       "code": [
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/request.rs", "anchor": "ImportSourceKindDto::LocalDisk"},
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/structure_queue.rs", "anchor": "submit_structure_import(StructureImportRequest {"},
-        {"path": "crates/app-services/src/structure_import_execution.rs", "anchor": "execute_and_publish(StructureRunExecution {"},
+        {"path": "crates/app-services/src/structure_import_execution.rs", "anchor": "execute_and_publish("},
         {"path": "crates/transport/src/commands/import.rs", "anchor": "localDisk imports must use platform windows"}
       ],
       "boundaries": ["Explicit Windows physical-drive request and read-only OS handle", "Live device is serial and has no immutable snapshot guarantee"]

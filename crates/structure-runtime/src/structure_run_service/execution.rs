@@ -32,9 +32,7 @@ pub(crate) fn execute_validated_run(
     persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
         execution.connection,
     )
-    .record_attempt_selection(owner, &selection)
-    .map_err(crate::structure_runtime::target_control::TargetControlError::from)
-    .map_err(crate::structure_runtime::RuntimeError::from)?;
+    .record_attempt_selection(owner, &selection)?;
     if execution.cancel.load(Ordering::Acquire) {
         let started = std::time::Instant::now();
         repository.transition(owner, RunState::Queued, RunState::Cancelled)?;

@@ -19,9 +19,7 @@ pub(super) fn prepare(
         persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
             execution.connection,
         )
-        .required_input_source_ids(execution.owner)
-        .map_err(crate::structure_runtime::target_control::TargetControlError::from)
-        .map_err(crate::structure_runtime::RuntimeError::from)?;
+        .required_input_source_ids(execution.owner)?;
     let mut seeds = BTreeMap::new();
     let (range, namespace) = requested_inputs(request);
     for capture in &request.source_scope {

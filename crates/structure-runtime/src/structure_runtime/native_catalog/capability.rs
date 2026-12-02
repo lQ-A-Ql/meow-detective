@@ -111,55 +111,6 @@ pub(super) fn namespace_coverage(
     }))
 }
 
-pub fn published_namespace_seed(
-    connection: &rusqlite::Connection,
-    root: &std::path::Path,
-    capture: &SourceCaptureRef,
-    scope_id: &str,
-    proof: &SnapshotAnalysisProof,
-    cancel: &std::sync::atomic::AtomicBool,
-) -> Result<CapabilityEntry, RuntimeError> {
-    use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-    SourceRevisionRepo::new(connection).require_current(&capture.source)?;
-    let (_, content) = SourceRevisionRepo::new(connection)
-        .current(&capture.source.case_id, &capture.source.source_id)?;
-    if content.acquisition_id != capture.acquisition_id
-        || proof.receipt().source_revision != capture.source
-    {
-        return Err(RuntimeError::InvalidOutput);
-    }
-    let locator = import_core::native_catalog_service::published_namespace_locator(
-        root,
-        &capture.source,
-        512,
-        1024 * 1024,
-    )
-    .map_err(super::errors::catalog_error)?;
-    let native =
-        persistence_source::runtime::open_source_read_only(root, &capture.source.source_id)
-            .and_then(|native| native.catalog_handle(&capture.source.source_id))
-            .map_err(|error| RuntimeError::Io(std::io::Error::other(error)))?;
-    let manifest = native
-        .verified_catalog_manifest(&capture.source.source_id, cancel)
-        .map_err(|error| RuntimeError::Io(std::io::Error::other(error)))?;
-    let target = published_namespace_target(capture, &locator)?;
-    let storage =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
-            .find_storage(&domain::DataSourceId(capture.source.source_id.clone()))?
-            .ok_or(RuntimeError::InvalidOutput)?;
-    let platform = domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))
-        .map_err(|_| RuntimeError::InvalidOutput)?;
-    namespace_seed(
-        capture,
-        &target,
-        &locator,
-        &manifest.immutable_data_digest,
-        platform,
-        scope_id,
-        proof,
-    )
-}
-
 pub(in crate::structure_runtime) fn published_namespace_target(
     capture: &SourceCaptureRef,
     locator: &CatalogNamespaceLocator,

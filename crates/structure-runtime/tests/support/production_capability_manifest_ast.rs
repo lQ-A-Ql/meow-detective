@@ -307,6 +307,21 @@ pub(super) fn native_prefixes(file: &syn::File) -> BTreeMap<String, String> {
     panic!("missing native producer prefix dispatch");
 }
 
+pub(super) fn is_emitted_producer(value: &str) -> bool {
+    value.starts_with("registry.") && value.ends_with(".v1")
+        || [
+            "linux.",
+            "browser.",
+            "email.",
+            "evtx.",
+            "image.metadata.",
+            "android.",
+        ]
+        .iter()
+        .any(|prefix| value.starts_with(prefix))
+            && !value.ends_with('.')
+}
+
 pub(super) fn emitted_producers(root: &Path) -> BTreeSet<String> {
     struct Producers<'a> {
         constants: &'a BTreeMap<String, String>,
@@ -320,12 +335,7 @@ pub(super) fn emitted_producers(root: &Path) -> BTreeSet<String> {
 
         fn observe_inner(&mut self, expression: &Expr, visited: &mut BTreeSet<String>) {
             if let Some(value) = literal(expression, self.constants) {
-                if value.starts_with("registry.") && value.ends_with(".v1")
-                    || ["linux.", "browser.", "email.", "evtx.", "image.metadata."]
-                        .iter()
-                        .any(|prefix| value.starts_with(prefix))
-                        && !value.ends_with('.')
-                {
+                if is_emitted_producer(&value) {
                     self.ids.insert(value);
                 }
                 return;

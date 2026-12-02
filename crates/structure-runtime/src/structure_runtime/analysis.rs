@@ -172,15 +172,34 @@ impl StructureOperation for LayerAnalysisOperation {
 }
 
 fn validate_output_budget(details: &serde_json::Value, limit: u64) -> Result<(), RuntimeError> {
-    let bytes = serde_json::to_vec(details).map_err(|_| RuntimeError::InvalidOutput)?;
-    if bytes.len() as u64 > limit {
+    let required = serialized_bytes(details)?;
+    if required > limit {
         return Err(RuntimeError::Target(
             domain::structure::TargetFailure::ResourceLimit {
                 resource: domain::structure::ResourceKind::Bytes,
-                required: bytes.len() as u64,
+                required,
                 limit,
             },
         ));
     }
     Ok(())
+}
+
+fn serialized_bytes(value: &serde_json::Value) -> Result<u64, RuntimeError> {
+    serde_json::to_vec(value)
+        .map(|bytes| bytes.len() as u64)
+        .map_err(|_| RuntimeError::InvalidOutput)
+}
+
+fn database_error(error: persistence_sqlite::DbError) -> RuntimeError {
+    use domain::structure::{CancellationScope, TargetFailure};
+    use persistence_sqlite::DbError;
+    match error {
+        DbError::ReadCancelled => RuntimeError::Target(TargetFailure::Cancelled {
+            scope: CancellationScope::Target,
+        }),
+        DbError::ReadTimedOut => RuntimeError::Target(TargetFailure::DeadlineExceeded),
+        DbError::Io(error) => super::proof_state::classify(error),
+        error => RuntimeError::Database(error),
+    }
 }

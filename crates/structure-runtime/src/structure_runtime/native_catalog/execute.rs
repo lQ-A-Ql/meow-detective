@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use domain::{structure::StructureAttemptRef, CaseId, DataSourceId};
 use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
+use import_core::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
 use import_core::native_catalog_service::{
     build_native_catalog, published_catalog_result, CatalogBuildResult, CatalogInputPolicy,
     NativeCatalogError, NativeCatalogRequest,
@@ -12,8 +13,8 @@ use persistence_sqlite::repositories::{
 use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 
 use super::super::{
-    ActivityDefinition, ActivityOutput, ActivityProof, ExecutionContext, NativeActivityResult,
-    RuntimeError,
+    native_discovery::load_catalog_probe, ActivityDefinition, ActivityOutput, ActivityProof,
+    ExecutionContext, NativeActivityResult, RuntimeError,
 };
 use super::{
     capability::catalog_capabilities, definition::CatalogParameters, errors::catalog_error,
@@ -129,7 +130,7 @@ fn catalog(
         .find(|source| source.id == id)
         .ok_or(NativeCatalogError::SourceIdentity)
         .map_err(catalog_error)?;
-    let config = super::prepared_input::config(input, parameters, activity, context)?;
+    let config = catalog_config(input, parameters, activity, context)?;
     let validate_publication = |connection: &rusqlite::Connection| {
         for proof in context.input_proofs.values() {
             proof
@@ -170,6 +171,44 @@ fn catalog(
         validate_publication: Some(&validate_publication),
     })
     .map_err(catalog_error)
+}
+
+fn catalog_config(
+    input: &NativeCatalogInput,
+    parameters: &CatalogParameters,
+    activity: &ActivityDefinition,
+    context: &ExecutionContext<'_>,
+) -> Result<ImportSourceConfig, RuntimeError> {
+    let mut config = input.import_config.clone();
+    let Some(prepared) = load_catalog_probe(&parameters.input, activity, context)? else {
+        if !parameters.parents.is_empty()
+            || context
+                .input_proofs
+                .contains_key(&parameters.input.capability.id)
+        {
+            return Err(RuntimeError::InvalidDefinition);
+        }
+        return Ok(config);
+    };
+    config.prepared_probe = Some(prepared.probe);
+    if let Some(plan) = prepared.collection_plan {
+        let index = prepared.member_index.ok_or(RuntimeError::InvalidOutput)?;
+        let import_set_id = config.import_set.as_ref().map_or_else(
+            || input.capture.acquisition_id.0.clone(),
+            |member| member.import_set_id.clone(),
+        );
+        config.import_set = Some(ImportSetMemberConfig {
+            import_set_id,
+            member_index: index.try_into().map_err(|_| RuntimeError::Capacity)?,
+            member_count: parameters
+                .parents
+                .len()
+                .try_into()
+                .map_err(|_| RuntimeError::Capacity)?,
+        });
+        config.collection_plan = Some(plan);
+    }
+    Ok(config)
 }
 
 fn check_active(context: &ExecutionContext<'_>) -> Result<(), RuntimeError> {

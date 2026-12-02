@@ -40,9 +40,7 @@ pub(super) fn build(
         persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
             execution.connection,
         )
-        .required_input_source_ids(execution.owner)
-        .map_err(crate::structure_runtime::target_control::TargetControlError::from)
-        .map_err(crate::structure_runtime::RuntimeError::from)?;
+        .required_input_source_ids(execution.owner)?;
     let mut inputs = Vec::new();
     let mut processing_inputs = Vec::new();
     let analysis_mode = match options.analysis_mode {
@@ -138,9 +136,7 @@ fn register_analysis(
         persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
             execution.connection,
         )
-        .required_input_source_ids(execution.owner)
-        .map_err(crate::structure_runtime::target_control::TargetControlError::from)
-        .map_err(crate::structure_runtime::RuntimeError::from)?;
+        .required_input_source_ids(execution.owner)?;
     let mut inputs = Vec::new();
     for capture in captures {
         if !required.contains(&capture.source.source_id) {
@@ -173,7 +169,7 @@ fn register_analysis(
     Ok(())
 }
 
-fn import_config(
+pub(super) fn import_config(
     source: &domain::DataSource,
     settings: &domain::structure::StructureSourceImportOptions,
 ) -> Result<ImportSourceConfig, StructureRunServiceError> {
@@ -195,3 +191,7 @@ fn import_config(
         });
     Ok(config)
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/structure_run_import_config.rs"]
+mod tests;

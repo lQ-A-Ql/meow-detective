@@ -16,7 +16,6 @@ pub(super) struct ProductionRegistry {
     bootstrap_kinds: Vec<SourceKind>,
     producer_owners: Vec<ProducerOwner>,
     parser_registrations: Vec<ParserRegistration>,
-    emitted_analysis_producers: Vec<String>,
     production_factories: Vec<ProductionFactory>,
     runtime_registrations: Vec<RuntimeRegistration>,
     bitlocker_registration: BitLockerRegistration,
@@ -169,13 +168,6 @@ fn every_producer_has_one_canonical_owner_and_every_capability_resolves_to_it() 
             .iter()
             .map(String::as_str),
     );
-    references(&registry.emitted_analysis_producers, &known, true);
-    referenced.extend(
-        registry
-            .emitted_analysis_producers
-            .iter()
-            .map(String::as_str),
-    );
     assert_eq!(referenced, known, "orphan or missing producer definition");
 }
 
@@ -323,8 +315,11 @@ fn actual_native_parser_registration_sets_match_the_manifest_in_both_directions(
     }
     assert_eq!(
         registry
-            .emitted_analysis_producers
+            .parser_registrations
             .iter()
+            .flat_map(|registration| &registration.members)
+            .flat_map(|member| &member.producer_ids)
+            .filter(|producer| ast::is_emitted_producer(producer))
             .cloned()
             .collect::<BTreeSet<_>>(),
         ast::emitted_producers(&root()),
@@ -336,8 +331,10 @@ fn actual_native_parser_registration_sets_match_the_manifest_in_both_directions(
 fn real_runtime_registry_factories_publish_exactly_the_recorded_operation_sets() {
     use import_core::import_analysis::ImportAnalysisMode;
     use structure_runtime::structure_runtime::{
-        native_catalog::register_native_catalog, native_ceph::register_native_ceph,
-        native_discovery::register_native_discovery, native_processing::register_native_processing,
+        native_catalog::register_native_catalog,
+        native_ceph::register_native_ceph,
+        native_discovery::register_native_discovery,
+        native_processing::{register_selected_native_processing, NativeProcessingSelection},
         register_layer_analysis, registered_registry, ExecutableRegistry,
     };
     let manifest = load();
@@ -379,12 +376,13 @@ fn real_runtime_registry_factories_publish_exactly_the_recorded_operation_sets()
                 register_native_catalog(&mut actual, vec![], None, None).unwrap()
             }
             "runtime.native-ceph" => register_native_ceph(&mut actual).unwrap(),
-            "runtime.native-processing" => register_native_processing(
+            "runtime.native-processing" => register_selected_native_processing(
                 &mut actual,
                 vec![],
                 ImportAnalysisMode::MetadataOnly,
                 None,
                 Default::default(),
+                NativeProcessingSelection::All,
                 None,
             )
             .unwrap(),

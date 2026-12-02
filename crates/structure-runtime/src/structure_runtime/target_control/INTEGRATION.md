@@ -92,9 +92,9 @@ Guest artifacts 使用原生处理中的单一 producer。
 仅声明有效 layer profiles 时返回 `None`；未知名称返回 `UnknownProfile`，
 多个原生选择返回 `ConflictingNativeProfiles`。
 调用方将 selection 传入
-`register_selected_native_processing(registry, inputs, analysis_mode, max_workers, selection, progress)`。
-`register_native_processing` 委托相同入口并传入 `All`。
-两个原生注册接口末尾均接收 `Option<Arc<dyn NativeProcessingProgress>>`，
+`register_selected_native_processing(registry, inputs, analysis_mode, max_workers, projection_policy, selection, progress)`。
+默认原生处理传入`NativeProcessingSelection::All`。
+原生注册接口末尾接收 `Option<Arc<dyn NativeProcessingProgress>>`，
 `register_requested_analysis` 使用同一参数转发实际进度。
 
 ## Goal 结果持久化和最终事务

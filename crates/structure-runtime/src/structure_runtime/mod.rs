@@ -1,5 +1,4 @@
 mod activity;
-mod activity_registration;
 mod analysis;
 pub mod analysis_inputs;
 mod analysis_result;
@@ -28,7 +27,6 @@ mod proof;
 mod proof_state;
 mod read_plan_proof;
 mod readiness;
-mod receipt_storage;
 mod registered;
 mod registry;
 mod report;

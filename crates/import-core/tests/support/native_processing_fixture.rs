@@ -16,10 +16,10 @@ use import_core::{
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 
 pub struct Fixture {
+    pub conn: rusqlite::Connection,
     pub root: tempfile::TempDir,
     pub case_root: PathBuf,
     pub evidence: PathBuf,
-    pub conn: rusqlite::Connection,
     pub case_id: CaseId,
     pub source: Option<DataSource>,
     pub cancel: Arc<AtomicBool>,

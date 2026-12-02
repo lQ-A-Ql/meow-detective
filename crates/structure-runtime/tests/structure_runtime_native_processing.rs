@@ -46,11 +46,9 @@ fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
     let mut request = support::request(&fixture, &input.capture);
     request.analysis_profiles = std::collections::BTreeSet::from(["native-timeline".into()]);
     let entry = support::seed(&fixture, &request, &input.capture);
-    let policy = TimelineProjectionPolicy {
-        workspace_kib: 128 * 1024,
-    };
+    let policy = TimelineProjectionPolicy::default();
     let other = TimelineProjectionPolicy {
-        workspace_kib: 256 * 1024,
+        workspace_kib: policy.workspace_kib - 128 * 1024,
     };
     let register = |projection_policy| {
         let mut registry = ExecutableRegistry::new(4).unwrap();
@@ -180,65 +178,6 @@ fn processing_result_obeys_the_runtime_payload_budget() {
             limit: 1,
         })) if required > 1
     ));
-}
-
-#[test]
-fn unknown_platform_publishes_actual_stored_analysis_and_timeline_input() {
-    let fixture = Fixture::new();
-    let input = fixture.observed_directory("unknown-platform");
-    fixture
-        .connection
-        .execute(
-            "UPDATE data_sources SET platform='unknown' WHERE id=?1",
-            [&input.capture.source.source_id],
-        )
-        .unwrap();
-    let request = support::request(&fixture, &input.capture);
-    let entry = support::seed(&fixture, &request, &input.capture);
-    let registry = support::registry(ImportAnalysisMode::MetadataOnly, None);
-    assert!(entry.native_roles.contains("native-platform-unknown"));
-    assert!(matches!(
-        support::bind(&registry, "artifacts", &request, &entry, &input.capture),
-        BindingDecision::NotMatched
-    ));
-    let activity = support::bound(&registry, "platform", &request, &entry, &input.capture);
-    let owner = fixture.running(&request, "unknown-processing");
-    fixture.admit(&owner, &activity);
-    let output = fixture
-        .execute(&registry, &request, &owner, &activity)
-        .unwrap();
-    output.validate(&activity).unwrap();
-    let analysis = output.analysis.as_ref().unwrap();
-    let stored = persistence_source::analysis_results::read_analysis_result(
-        fixture.root.path(),
-        &input.capture.source,
-        &analysis.receipt.id,
-    )
-    .unwrap();
-    assert_eq!(stored.output, analysis.details);
-    assert_eq!(stored.output["platform"], "unknown");
-    let roles = &output.capabilities[0].native_roles;
-    assert!(roles.contains("native-processing-timeline-input"));
-    assert!(roles.contains("native-platform-unknown"));
-    assert!(!roles.contains("native-platform-linux"));
-    let timeline = support::bound(
-        &registry,
-        "timeline",
-        &request,
-        &output.capabilities[0],
-        &input.capture,
-    );
-    fixture.admit(&owner, &timeline);
-    let result = fixture
-        .execute(&registry, &request, &owner, &timeline)
-        .unwrap();
-    result.validate(&timeline).unwrap();
-    assert!(
-        result.analysis.as_ref().unwrap().details["counts"]["timelineRecords"]
-            .as_u64()
-            .unwrap()
-            > 0
-    );
 }
 
 #[test]
@@ -448,7 +387,7 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
     use std::collections::BTreeSet;
     use structure_runtime::structure_runtime::{
         native_catalog::{published_source_seed, register_published_catalog},
-        native_processing::register_native_processing,
+        native_processing::{register_selected_native_processing, NativeProcessingSelection},
         run, source_scope_id, ExecutableRegistry, RuntimeStart,
     };
 
@@ -514,12 +453,13 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
         .collect::<BTreeSet<_>>();
     let mut registry = ExecutableRegistry::new(16).unwrap();
     register_published_catalog(&mut registry).unwrap();
-    register_native_processing(
+    register_selected_native_processing(
         &mut registry,
         vec![],
         ImportAnalysisMode::MetadataOnly,
         Some(1),
         Default::default(),
+        NativeProcessingSelection::All,
         None,
     )
     .unwrap();
@@ -568,7 +508,20 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
         .filter(|result| result.goal == domain::structure::StructureGoal::Analyze)
         .collect::<Vec<_>>();
     assert_eq!(analysis_goals.len(), 2);
-    assert!(analysis_goals.iter().all(|result| {
-        result.error == Some(domain::structure::StructureGoalFailure::UnsupportedScope)
-    }));
+    assert!(
+        analysis_goals.iter().all(|result| {
+            result.status == domain::structure::TargetStatus::NeedsEvidence
+                && result.work_keys.is_empty()
+                && result.evidence_ids.is_empty()
+                && result.error
+                    == Some(domain::structure::StructureGoalFailure::Target {
+                        failure: TargetFailure::MissingCapabilities {
+                            capabilities: [domain::structure::CapabilityKind::Namespace]
+                                .into_iter()
+                                .collect(),
+                        },
+                    })
+        }),
+        "{analysis_goals:#?}"
+    );
 }

@@ -25,9 +25,7 @@ pub(super) fn execute_inputs(
         persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
             execution.connection,
         )
-        .required_input_source_ids(execution.owner)
-        .map_err(crate::structure_runtime::target_control::TargetControlError::from)
-        .map_err(crate::structure_runtime::RuntimeError::from)?;
+        .required_input_source_ids(execution.owner)?;
     let mut definitions = Vec::new();
     let mut captures = Vec::new();
     for input in &submission.inputs {

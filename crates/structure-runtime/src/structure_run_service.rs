@@ -9,7 +9,6 @@ mod input_seeds;
 mod production_registry;
 mod submission;
 mod validated;
-mod worker_limits;
 
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -17,7 +16,8 @@ use std::sync::Arc;
 
 use domain::structure::{RunOwner, StructureRunError, StructureSubmissionError};
 use persistence_sqlite::repositories::{
-    structure_intake_repo::StructureIntakeError, structure_run_repo::RunRepoError,
+    structure_intake_repo::StructureIntakeError, structure_run_control_repo::RunControlError,
+    structure_run_repo::RunRepoError,
 };
 
 pub use execution::execute_structure_run;
@@ -87,6 +87,15 @@ pub enum StructureRunServiceError {
     Json(#[from] serde_json::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl From<RunControlError> for StructureRunServiceError {
+    fn from(error: RunControlError) -> Self {
+        crate::structure_runtime::RuntimeError::from(
+            crate::structure_runtime::target_control::TargetControlError::from(error),
+        )
+        .into()
+    }
 }
 
 impl transport::ServiceErrorCategory for StructureRunServiceError {

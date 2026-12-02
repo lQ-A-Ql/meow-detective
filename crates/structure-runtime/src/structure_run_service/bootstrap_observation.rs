@@ -4,12 +4,12 @@ use domain::{
     structure::{
         ActivityState, BootstrapActivityDefinition, CancellationScope, CapabilityKind,
         ConflictReason, MetadataFailure, RunState, SourceCaptureRef, StructureBootstrapResult,
-        StructureInputRef, TargetFailure,
+        StructureInputRef, StructureSubmission, TargetFailure,
     },
     JobId,
 };
 use import_core::{
-    import_precheck::{ImportSetMemberConfig, ImportSourceConfig},
+    import_precheck::ImportSourceConfig,
     native_catalog_service::{
         build_native_catalog, published_catalog_result, CatalogBuildResult, CatalogInputPolicy,
         NativeCatalogError, NativeCatalogRequest,
@@ -139,22 +139,7 @@ fn catalog(
         observed.validate_publication(execution.connection, execution.cancel)?;
         return Ok(result);
     }
-    let mut config = if source.kind == domain::DataSourceKind::NestedRange {
-        let mut config = ImportSourceConfig::for_nested_range(source, settings.platform);
-        config.profile = settings.profile.clone();
-        config
-    } else {
-        ImportSourceConfig::from_registered(source, settings.platform, settings.profile.clone())
-            .map_err(|_| StructureRunServiceError::InvalidRequest)?
-    };
-    config.import_set = settings
-        .import_set
-        .as_ref()
-        .map(|member| ImportSetMemberConfig {
-            import_set_id: member.id.clone(),
-            member_index: member.index,
-            member_count: member.count,
-        });
+    let config = super::production_registry::import_config(source, settings)?;
     build_catalog(execution, definition, run, observed, job, config)
 }
 
@@ -197,7 +182,7 @@ fn build_catalog(
         import_config: config,
         input_policy: CatalogInputPolicy::Observe(observed.acquisition_id().clone()),
         cancel: execution.cancel,
-        max_workers: Some(super::worker_limits::import_workers(submission)),
+        max_workers: Some(import_workers(submission)),
         event_sink: events
             .as_deref()
             .map(|events| events as &dyn import_core::import_pipeline::ImportEventSink),
@@ -208,6 +193,15 @@ fn build_catalog(
         return Err(error);
     }
     Ok(result?)
+}
+
+fn import_workers(submission: &StructureSubmission) -> usize {
+    submission
+        .import_options
+        .as_ref()
+        .and_then(|options| options.max_import_workers)
+        .unwrap_or(submission.resource_policy.cpu)
+        .min(submission.resource_policy.cpu) as usize
 }
 
 fn require_running(

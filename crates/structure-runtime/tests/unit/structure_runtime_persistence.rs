@@ -125,6 +125,7 @@ fn persist(
         dag,
         keys,
     )
+    .map(|_| ())
 }
 
 fn count_commits(fixture: &mut Fixture) -> Arc<AtomicUsize> {

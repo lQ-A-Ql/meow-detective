@@ -13,10 +13,12 @@ use evidence_access::file_service::{
     read_file_bytes_for_case, FileServiceError, SourceReadContext,
 };
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, DbError};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use serde_json::{json, Value};
 
 use crate::structure_runtime::{ExecutionContext, RuntimeError};
+
+use super::{database_error, serialized_bytes};
 
 pub(super) fn analyze(
     context: &ExecutionContext<'_>,
@@ -287,15 +289,6 @@ fn file_error(error: FileServiceError) -> RuntimeError {
     }
 }
 
-fn database_error(error: DbError) -> RuntimeError {
-    match error {
-        DbError::ReadCancelled => cancelled(),
-        DbError::ReadTimedOut => RuntimeError::Target(TargetFailure::DeadlineExceeded),
-        DbError::Io(error) => super::super::proof_state::classify(error),
-        error => RuntimeError::Database(error),
-    }
-}
-
 fn corrupt(reason: MetadataFailure) -> RuntimeError {
     RuntimeError::Target(TargetFailure::CorruptMetadata { reason })
 }
@@ -322,10 +315,4 @@ fn missing_file_range() -> RuntimeError {
     RuntimeError::Target(TargetFailure::MissingCapabilities {
         capabilities: [CapabilityKind::FileRange].into_iter().collect(),
     })
-}
-
-fn serialized_bytes(value: &Value) -> Result<u64, RuntimeError> {
-    serde_json::to_vec(value)
-        .map(|bytes| bytes.len() as u64)
-        .map_err(|_| RuntimeError::InvalidOutput)
 }

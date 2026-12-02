@@ -1,13 +1,14 @@
-use domain::structure::{ActivityState, ResourceKind, TargetFailure, TargetStatus};
+use domain::structure::{ActivityState, ResourceKind, RunOwner, TargetFailure, TargetStatus};
 use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
+    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
     structure_run_repo::{RunActivityUpdate, StructureRunRepo},
 };
 use rusqlite::{Transaction, TransactionBehavior};
 
 use super::{
     coordinator::Coordinator, frontier::FrontierError, proof_state, ActivityDefinition,
-    ActivityOutput, RuntimeError, RuntimeStart,
+    ActivityOutput, ActivityProof, RuntimeError, RuntimeStart,
 };
 
 impl Coordinator<'_> {
@@ -271,7 +272,7 @@ fn commit_success(
             super::stored_output::with_target_results(checkpoint, &output.target_results)
         })
         .transpose()?;
-    super::receipt_storage::persist(&transaction, owner, &output.proof)?;
+    persist_receipt(&transaction, owner, &output.proof)?;
     if let Some(checkpoint) = &checkpoint {
         StructureRunRepo::new(&transaction)
             .save_checkpoint_in_transaction(owner, key, checkpoint)?;
@@ -303,5 +304,24 @@ fn commit_success(
         output.proof.validate().map_err(proof_state::classify)?;
         return Err(persistence_sqlite::DbError::from(error).into());
     }
+    Ok(())
+}
+
+fn persist_receipt(
+    transaction: &Transaction<'_>,
+    owner: &RunOwner,
+    proof: &ActivityProof,
+) -> Result<(), RuntimeError> {
+    let receipt = match proof {
+        ActivityProof::Range(proof) => StoredStructureReceipt::Range(proof.receipt().clone()),
+        ActivityProof::Snapshot(proof) => StoredStructureReceipt::Snapshot(proof.receipt().clone()),
+    };
+    StructureReceiptRepo::new(transaction).insert_in_transaction(
+        &StructureReceiptScope {
+            owner: owner.clone(),
+            source_revision: proof.source_revision().clone(),
+        },
+        &receipt,
+    )?;
     Ok(())
 }

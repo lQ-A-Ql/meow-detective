@@ -6,7 +6,7 @@ use domain::{
     CaseId, DataSourceId,
 };
 use evidence_access::file_service::{FileServiceError, SourceReadContext};
-use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, DbError};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use serde_json::{json, Value};
 
 use source_reconstruction::cluster_service::{
@@ -14,6 +14,8 @@ use source_reconstruction::cluster_service::{
 };
 
 use crate::structure_runtime::{ExecutionContext, RuntimeError};
+
+use super::{database_error, serialized_bytes};
 
 pub(in crate::structure_runtime) fn seed_available(
     connection: &rusqlite::Connection,
@@ -365,15 +367,6 @@ fn file_error(error: FileServiceError) -> RuntimeError {
     }
 }
 
-fn database_error(error: DbError) -> RuntimeError {
-    match error {
-        DbError::ReadCancelled => cancelled(),
-        DbError::ReadTimedOut => RuntimeError::Target(TargetFailure::DeadlineExceeded),
-        DbError::Io(error) => super::super::proof_state::classify(error),
-        other => RuntimeError::Database(other),
-    }
-}
-
 fn corrupt(reason: MetadataFailure) -> RuntimeError {
     RuntimeError::Target(TargetFailure::CorruptMetadata { reason })
 }
@@ -394,10 +387,4 @@ fn missing_namespace() -> RuntimeError {
     RuntimeError::Target(TargetFailure::MissingEvidence {
         requirement: EvidenceRequirement::NamespacePage,
     })
-}
-
-fn serialized_bytes(value: &Value) -> Result<u64, RuntimeError> {
-    serde_json::to_vec(value)
-        .map(|bytes| bytes.len() as u64)
-        .map_err(|_| RuntimeError::InvalidOutput)
 }

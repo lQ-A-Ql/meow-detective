@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::structure::RunOwner;
+use domain::structure::{ActivityState, RunOwner};
 use persistence_sqlite::repositories::{
-    structure_activity_repo::ActivityRecord,
+    structure_activity_repo::{ActivityRecord, StructureActivityRepo},
     structure_run_repo::{
         RunActivityRegistration, RunRepoError, StructureRunRepo, MAX_DEPENDENCIES,
         MAX_RECORD_BYTES, MAX_REGISTRATION_BATCH, MAX_REGISTRATION_BYTES,
@@ -96,9 +96,9 @@ pub(super) fn register(
     activity_run_id: &str,
     dag: &ActivityDag,
     keys: &BTreeSet<String>,
-) -> Result<(), RuntimeError> {
+) -> Result<BTreeMap<String, ActivityState>, RuntimeError> {
     if keys.is_empty() {
-        return Ok(());
+        return Ok(BTreeMap::new());
     }
     let ordered = registration_order(dag, keys)?;
     let definitions = ordered
@@ -129,7 +129,20 @@ pub(super) fn register(
         })
         .collect::<Result<Vec<_>, RuntimeError>>()?;
     register_batches(start, start.owner, &definitions)?;
-    Ok(())
+    let repository = StructureActivityRepo::new(start.connection);
+    keys.iter()
+        .map(|key| {
+            let stored = repository
+                .get(&start.request.case_id, activity_run_id, key)?
+                .ok_or(RuntimeError::LostOwner)?;
+            if stored.attempt_id != start.owner.attempt_id
+                || stored.owner_id != start.owner.owner_id
+            {
+                return Err(RuntimeError::LostOwner);
+            }
+            Ok((key.clone(), stored.state))
+        })
+        .collect()
 }
 
 pub(super) fn registration_order(
