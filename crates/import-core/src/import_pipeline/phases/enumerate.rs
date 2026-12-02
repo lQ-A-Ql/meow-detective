@@ -9,8 +9,10 @@ use evidence_access::{datasource_service, file_service};
 use super::{
     logical_enumeration::enumerate_logical_source, mark_locked_partitions_done, merge, probe,
 };
+use crate::import_pipeline::cancellation::{
+    emit_import_cancellation_state, mark_import_cancelling,
+};
 use crate::import_pipeline::context::ImportJobContext;
-use crate::import_pipeline::execute::{emit_import_cancellation_state, mark_import_cancelling};
 use crate::import_pipeline::partition::build_partition_work_profiled;
 use crate::import_pipeline::profile::{
     bytes_to_mb, elapsed_ms, emit_import_profile_progress, emit_phase_profile, mb_per_sec,
@@ -27,13 +29,13 @@ pub(crate) fn run_enumeration_phase(
     let _budget = source_kernel::resource_budget::pool_for(
         ctx.runtime.as_ref().map(|r| r.publication_lease()).as_ref(),
     )
-    .acquire(
+    .wait_for(
         source_kernel::resource_budget::Resources {
             bytes: source_kernel::resource_budget::ENUMERATION_BYTES,
             catalogs: 1,
             ..Default::default()
         },
-        Some(ctx.options.cancel_token),
+        ctx.options.cancel_token,
     )
     .map_err(CommandError::from_typed_service_error)?;
     ctx.report_job_progress(25, "Enumerating filesystem...")?;
@@ -126,7 +128,6 @@ fn enumerate_image_data_source_with_staging(
         return handle_no_pending_partitions(ctx, &manifest, failures);
     }
     enumerate_pending_partitions(ctx, data_source, &mut manifest, pending)?;
-    reject_cancelled_after_enumeration(ctx)?;
     merge::merge_enumeration_results(ctx, data_source, &manifest)
 }
 
@@ -180,6 +181,7 @@ fn persist_build_failures(
     manifest: &mut staging::StagingManifest,
     failures: &[(usize, String)],
 ) -> Result<(), CommandError> {
+    reject_cancelled_after_enumeration(ctx)?;
     if failures.is_empty() {
         return Ok(());
     }
@@ -311,6 +313,7 @@ fn validate_successful_results(
     ctx: &mut ImportJobContext<'_>,
     results: &[crate::parallel_enum::PartitionResult],
 ) -> Result<(), CommandError> {
+    reject_cancelled_after_enumeration(ctx)?;
     let failed = results
         .iter()
         .filter(|result| result.error.is_some())
@@ -408,7 +411,7 @@ fn reject_cancelled_before_analysis(
         "Cancellation acknowledged: phase=enumeration",
         true,
     );
-    Err(CommandError::internal("Import cancelled by user"))
+    Err(CommandError::cancelled("Import cancelled by user"))
 }
 
 fn reject_cancelled_after_enumeration(ctx: &mut ImportJobContext<'_>) -> Result<(), CommandError> {
@@ -431,7 +434,7 @@ fn reject_cancelled_after_enumeration(ctx: &mut ImportJobContext<'_>) -> Result<
         false,
         "Import cancellation acknowledged after enumeration",
     );
-    Err(CommandError::internal("Import cancelled by user"))
+    Err(CommandError::cancelled("Import cancelled by user"))
 }
 
 fn mark_draining_enumeration(ctx: &ImportJobContext<'_>) {

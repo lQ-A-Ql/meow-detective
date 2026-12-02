@@ -57,6 +57,7 @@ fn bytes() -> ByteCoverage {
 
 fn namespace() -> NamespaceCoverage {
     NamespaceCoverage {
+        manifest: None,
         context: context(),
         root_id: "root-7".into(),
         query_sha256: "b".repeat(64),

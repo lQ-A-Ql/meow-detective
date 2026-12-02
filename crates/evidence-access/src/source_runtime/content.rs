@@ -21,7 +21,7 @@ pub const CONTENT_CHUNK_BYTES: usize = 1024 * 1024;
 #[derive(Debug, thiserror::Error)]
 pub enum ContentError {
     #[error("source content access failed: {0}")]
-    Io(std::io::Error),
+    Io(#[source] std::io::Error),
     #[error("source content identity is invalid")]
     InvalidIdentity,
     #[error("source content changed since planning")]

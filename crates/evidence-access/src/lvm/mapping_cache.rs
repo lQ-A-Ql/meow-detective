@@ -1,16 +1,12 @@
 use crate::{
     datasource_service::LvmPhysicalVolumeSource,
-    source_runtime::{
-        content::{ContentVerifiedReader, SourceContent},
-        snapshot::SourceSnapshot,
-    },
+    source_runtime::{collection_input::CollectionInput, snapshot::SourceSnapshot},
 };
 use evidence_core::EvidenceReader;
 use sha2::{Digest, Sha256};
 use std::{
     io::{self, Read, Seek},
     ops::Deref,
-    path::Path,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, LazyLock,
@@ -30,7 +26,7 @@ static CACHE: LazyLock<moka::sync::Cache<String, Arc<Mapping>>> = LazyLock::new(
 struct Mapping {
     metadata: fs_lvm::LvmPoolPlan,
     snapshot: SourceSnapshot,
-    inputs: Vec<(u64, String, SourceContent)>,
+    inputs: Vec<(u64, String, CollectionInput)>,
     bytes: u64,
     reader_bytes: u64,
     _permit: (
@@ -99,19 +95,20 @@ pub fn clear_mapping_cache() {
 }
 
 pub(crate) type VerifiedInputOpener<'a> = dyn Fn(
-        &SourceContent,
+        &CollectionInput,
         Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
     ) -> io::Result<Box<dyn EvidenceReader>>
     + 'a;
 
 pub(crate) struct VerifiedInputs<'a> {
     pub open: &'a VerifiedInputOpener<'a>,
+    pub handles: &'a crate::source_runtime::composite_resources::PreparedHandleCount<'a>,
     pub snapshot: SourceSnapshot,
 }
 
 pub(crate) fn open(
     sources: &[LvmPhysicalVolumeSource],
-    content: impl Fn(&LvmPhysicalVolumeSource) -> io::Result<SourceContent>,
+    content: impl Fn(&LvmPhysicalVolumeSource) -> io::Result<CollectionInput>,
     cancel: &AtomicBool,
     scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
     verified_inputs: Option<VerifiedInputs<'_>>,
@@ -124,14 +121,20 @@ pub(crate) fn open(
             Ok((source.offset, source.pv_uuid.clone(), content))
         })
         .collect::<io::Result<Vec<_>>>()?;
-    inputs
-        .sort_by(|left, right| (&left.2.source_path, left.0).cmp(&(&right.2.source_path, right.0)));
+    inputs.sort_by(|left, right| {
+        (left.2.source_path(), left.0).cmp(&(right.2.source_path(), right.0))
+    });
+    crate::source_runtime::composite_resources::require_inputs(
+        inputs.iter().map(|(_, _, input)| input),
+        scope.as_ref(),
+        verified_inputs.as_ref().map(|prepared| prepared.handles),
+    )?;
     let discovery = inputs
         .iter()
         .map(|(_, _, content)| {
             crate::datasource_service::LvmDiscoverySource::new(
-                &content.source_path,
-                content.source_kind.clone(),
+                content.source_path(),
+                content.source_kind().clone(),
             )
         })
         .collect::<Vec<_>>();
@@ -159,7 +162,7 @@ pub(crate) fn open(
         .try_get_with(key, || {
             check_cancel(cancel)?;
             let permit = reserve(reader_bytes, Some(cancel))?;
-            let readers = open_inputs(&inputs, cancel, None, verified_opener)?;
+            let readers = open_inputs(&inputs, cancel, scope.clone(), verified_opener)?;
             let pool = fs_lvm::LvmPool::discover(
                 readers,
                 inputs.iter().map(|(offset, ..)| *offset).collect(),
@@ -183,7 +186,7 @@ pub(crate) fn open(
                 _permit: (permit, metadata_permit),
             }))
         })
-        .map_err(|error: Arc<io::Error>| io::Error::new(error.kind(), error.to_string()))?;
+        .map_err(cached_open_error)?;
     check_cancel(cancel)?;
     mapping.snapshot.validate()?;
     let permit = reserve(mapping.reader_bytes, Some(cancel))?;
@@ -199,6 +202,12 @@ pub(crate) fn open(
         mapping,
         _permit: permit,
     }))
+}
+fn cached_open_error(error: Arc<io::Error>) -> io::Error {
+    match source_kernel::resource_budget::ResourceError::find(error.as_ref()) {
+        Some(resource) => resource.into_io(),
+        None => io::Error::new(error.kind(), error),
+    }
 }
 fn reserve(
     bytes: u64,
@@ -230,7 +239,7 @@ fn check_cancel(cancel: &AtomicBool) -> io::Result<()> {
     Ok(())
 }
 fn open_inputs(
-    inputs: &[(u64, String, SourceContent)],
+    inputs: &[(u64, String, CollectionInput)],
     cancel: &AtomicBool,
     scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
     verified_opener: Option<&VerifiedInputOpener<'_>>,
@@ -248,20 +257,9 @@ fn open_inputs(
             }
             let mut reader = match verified_opener {
                 Some(open) => open(content, scope.clone())?,
-                None => {
-                    let factory = crate::source_runtime::open_factory_with_cancel(
-                        Path::new(&content.source_path),
-                        &content.source_kind,
-                        cancel,
-                    )?;
-                    if let Some(scope) = &scope {
-                        factory.bind_reader_scope(scope.clone());
-                    }
-                    Box::new(ContentVerifiedReader::new(
-                        factory.open_reader_with_cancel(cancel)?,
-                        Arc::new(content.clone()),
-                    )?) as Box<dyn EvidenceReader>
-                }
+                None => content
+                    .open_verified(cancel, scope.clone())
+                    .map_err(io::Error::other)?,
             };
             if offset
                 .checked_add(4 * 512)
@@ -317,6 +315,10 @@ impl Seek for HeldVolume {
     }
 }
 impl EvidenceReader for HeldVolume {
+    fn read_metrics(&self) -> evidence_core::reader::EvidenceReadMetrics {
+        self.inner.read_metrics()
+    }
+
     fn validate_read_scope(&self) -> io::Result<()> {
         self.pool.mapping.snapshot.validate()?;
         self.inner.validate_read_scope()

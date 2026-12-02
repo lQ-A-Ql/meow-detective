@@ -3,19 +3,20 @@ use crate::{
     datasource_service::LvmDiscoverySource,
     source_runtime::{
         self,
+        collection_input::CollectionInput,
         content::{self, SourceContent},
     },
 };
-use source_kernel::resource_budget::{global_pool, ResourcePermit, Resources};
+use source_kernel::resource_budget::{current_pool, global_pool, ResourcePermit, Resources};
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
 };
 
 pub(super) struct CollectionContent {
-    identities: Vec<Arc<SourceContent>>,
+    identities: Vec<Arc<CollectionInput>>,
     factories: Vec<evidence_core::SharedReaderFactory>,
-    _permits: Arc<Vec<ResourcePermit>>,
+    _permits: Arc<Vec<Arc<ResourcePermit>>>,
     failed_reads: Arc<AtomicBool>,
 }
 
@@ -32,18 +33,59 @@ impl PartialEq for CollectionContent {
 impl Eq for CollectionContent {}
 
 impl CollectionContent {
+    pub(super) fn from_frozen(
+        inputs: Vec<super::collection_frozen::FrozenCollectionSource>,
+    ) -> Result<Self, CollectionPlanError> {
+        let mut identities = Vec::with_capacity(inputs.len());
+        let mut factories = Vec::with_capacity(inputs.len());
+        let mut permits = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            input.content.validate()?;
+            input.factory.validate_snapshot()?;
+            identities.push(Arc::new(input.content));
+            factories.push(input.factory);
+            permits.push(input.permit);
+        }
+        Ok(Self {
+            identities,
+            factories,
+            _permits: Arc::new(permits),
+            failed_reads: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
     pub(super) fn fingerprint(&self) -> String {
         use sha2::{Digest, Sha256};
         let mut digest = Sha256::new();
-        digest.update(b"collection-logical-content-v1");
+        let physical = self
+            .identities
+            .iter()
+            .all(|identity| matches!(identity.as_ref(), CollectionInput::PhysicalManifest(_)));
+        if physical {
+            digest.update(b"collection-logical-content-v1");
+        } else {
+            digest.update(b"collection-input-identities-v2");
+        }
         let mut identities = self.identities.iter().collect::<Vec<_>>();
-        identities.sort_by(|left, right| left.source_path.cmp(&right.source_path));
+        identities.sort_by(|left, right| left.source_path().cmp(right.source_path()));
         for identity in identities {
-            digest.update((identity.source_path.len() as u64).to_le_bytes());
-            digest.update(identity.source_path.as_bytes());
-            digest.update(identity.source_kind.to_string().as_bytes());
-            digest.update(identity.logical_size.to_le_bytes());
-            digest.update(identity.logical_sha256.as_bytes());
+            if physical {
+                let content = identity
+                    .physical_manifest()
+                    .expect("physical collection input");
+                digest.update((content.source_path.len() as u64).to_le_bytes());
+                digest.update(content.source_path.as_bytes());
+                digest.update(content.source_kind.to_string().as_bytes());
+                digest.update(content.logical_size.to_le_bytes());
+                digest.update(content.logical_sha256.as_bytes());
+            } else {
+                digest.update(
+                    identity
+                        .identity_sha256()
+                        .expect("validated collection input")
+                        .as_bytes(),
+                );
+            }
         }
         hex::encode(digest.finalize())
     }
@@ -57,8 +99,9 @@ impl CollectionContent {
         let mut total_bytes = 0u64;
         for source in sources {
             super::collection::check_cancel(cancel)?;
-            let used = global_pool().snapshot().0;
-            let limits = global_pool().limits();
+            let pool = current_pool();
+            let used = pool.snapshot().0;
+            let limits = pool.limits();
             let (parse_bytes, parse_metadata) = if source.source_kind == domain::DataSourceKind::E01
             {
                 (1024 * 1024 * 1024, 258 * 1024 * 1024)
@@ -66,10 +109,12 @@ impl CollectionContent {
                 let parse = source_kernel::source_runtime::resources::raw_parse_request();
                 (parse.bytes, parse.metadata)
             };
-            if used.bytes.saturating_add(parse_bytes) > limits.bytes
-                || used.metadata.saturating_add(parse_metadata) > limits.metadata
+            if parse_bytes <= limits.bytes
+                && parse_metadata <= limits.metadata
+                && (used.bytes > limits.bytes - parse_bytes
+                    || used.metadata > limits.metadata - parse_metadata)
             {
-                return Err(source_kernel::resource_budget::ResourceError::Limit
+                return Err(source_kernel::resource_budget::ResourceError::Busy
                     .into_io()
                     .into());
             }
@@ -81,8 +126,17 @@ impl CollectionContent {
             let bytes = SourceContent::estimated_bytes(factory.logical_size())?;
             total_bytes = total_bytes
                 .checked_add(bytes)
-                .filter(|bytes| *bytes <= 128 * 1024 * 1024)
-                .ok_or_else(|| source_kernel::resource_budget::ResourceError::Limit.into_io())?;
+                .ok_or(content::ContentError::InvalidIdentity)?;
+            let limit = 128 * 1024 * 1024;
+            if total_bytes > limit {
+                return Err(source_kernel::resource_budget::ResourceError::Limit {
+                    resource: domain::structure::ResourceKind::Bytes,
+                    required: total_bytes,
+                    limit,
+                }
+                .into_io()
+                .into());
+            }
             let permit = global_pool()
                 .acquire(
                     Resources {
@@ -93,7 +147,7 @@ impl CollectionContent {
                     Some(cancel),
                 )
                 .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
-            permits.push(permit);
+            permits.push(Arc::new(permit));
             factories.push(factory);
         }
         let identities = capture_source_batches(sources, &factories, cancel)?;
@@ -109,11 +163,11 @@ impl CollectionContent {
         &self,
         path: &Path,
         kind: &domain::DataSourceKind,
-    ) -> Result<&Arc<SourceContent>, CollectionPlanError> {
+    ) -> Result<&Arc<CollectionInput>, CollectionPlanError> {
         let canonical = path.canonicalize()?.to_string_lossy().into_owned();
         self.identities
             .iter()
-            .find(|identity| identity.source_path == canonical && identity.source_kind == *kind)
+            .find(|identity| identity.source_path() == canonical && identity.source_kind() == kind)
             .ok_or(CollectionPlanError::MemberMismatch)
     }
 
@@ -131,12 +185,15 @@ impl CollectionContent {
             .position(|known| std::ptr::eq(known, identity))
             .ok_or(CollectionPlanError::MemberMismatch)?;
         let inner = self.factories[index].clone();
-        Ok(content::VerifiedFactory::wrap(
-            inner,
-            Arc::clone(identity),
-            self._permits.clone(),
-            self.failed_reads.clone(),
-        ))
+        match identity.as_ref() {
+            CollectionInput::PhysicalManifest(content) => Ok(content::VerifiedFactory::wrap(
+                inner,
+                Arc::new(content.clone()),
+                self._permits.clone(),
+                self.failed_reads.clone(),
+            )),
+            CollectionInput::MappedVersion(_) => Ok(inner),
+        }
     }
 
     pub(super) fn validate_reads(&self) -> Result<(), CollectionPlanError> {
@@ -158,7 +215,9 @@ impl CollectionContent {
                     .iter()
                     .zip(&self.factories[start..end])
                     .map(|(identity, factory)| {
+                        let pool = source_kernel::resource_budget::current_pool();
                         scope.spawn(move || {
+                            let _resources = pool.enter();
                             identity.verify_factory_with_workers(factory, cancel, workers)
                         })
                     })
@@ -179,7 +238,7 @@ fn capture_source_batches(
     sources: &[LvmDiscoverySource],
     factories: &[evidence_core::SharedReaderFactory],
     cancel: &AtomicBool,
-) -> Result<Vec<Arc<SourceContent>>, CollectionPlanError> {
+) -> Result<Vec<Arc<CollectionInput>>, CollectionPlanError> {
     let total_lanes = collection_scan_lanes(content::worker_limit()?);
     let batch_width = (total_lanes / 4).max(1);
     let mut identities = Vec::with_capacity(factories.len());
@@ -192,7 +251,9 @@ fn capture_source_batches(
                 .iter()
                 .zip(&factories[start..end])
                 .map(|(source, factory)| {
+                    let pool = source_kernel::resource_budget::current_pool();
                     scope.spawn(move || {
+                        let _resources = pool.enter();
                         content::capture_factory_with_workers(
                             &source.source_path,
                             &source.source_kind,
@@ -213,7 +274,7 @@ fn capture_source_batches(
                 .collect::<Vec<_>>()
         });
         for identity in scanned {
-            identities.push(Arc::new(identity?));
+            identities.push(Arc::new(identity?.into()));
         }
     }
     Ok(identities)

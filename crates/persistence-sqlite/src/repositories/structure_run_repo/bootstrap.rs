@@ -47,6 +47,12 @@ impl StructureRunRepo<'_> {
 
     pub(super) fn require_submitted_input_results(&self, owner: &RunOwner) -> RunRepoResult<()> {
         let run = self.get(&owner.key)?.ok_or(RunRepoError::NotFound)?;
+        let required =
+            crate::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+                self.conn,
+            )
+            .required_input_source_ids(owner)
+            .map_err(|error| error.into_run_error())?;
         let inputs: Vec<StructureInputRef> = match run.registration.request.payload.get("inputs") {
             Some(value) => serde_json::from_value(value.clone())?,
             None => Vec::new(),
@@ -54,7 +60,10 @@ impl StructureRunRepo<'_> {
         let tickets = inputs
             .into_iter()
             .filter_map(|input| match input {
-                StructureInputRef::Intake { intake } => Some(intake.ticket_id),
+                StructureInputRef::Intake { intake } if required.contains(&intake.source_id) => {
+                    Some(intake.ticket_id)
+                }
+                StructureInputRef::Intake { .. } => None,
                 StructureInputRef::Registered { .. } => None,
             })
             .collect::<std::collections::BTreeSet<_>>();

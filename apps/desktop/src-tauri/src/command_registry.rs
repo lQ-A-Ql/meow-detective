@@ -42,6 +42,7 @@ pub(crate) use crate::commands::{
         launch_emulation, list_emulation_sessions, prepare_emulation, release_emulation,
         repair_emulation_fs_journals,
     },
+    evidence_lineage_query::get_evidence_lineage,
     evidence_task_commands::{
         cancel_evidence_task, get_content_index_coverage, get_evidence_task, start_evidence_task,
     },
@@ -88,6 +89,9 @@ pub(crate) use crate::commands::{
     search_commands::search_files_request,
     settings_commands::{get_app_settings, save_app_settings},
     storage_recovery_commands::{get_storage_recovery_report, repair_storage_operation},
+    structure_run_control::{
+        cancel_structure_run, plan_structure_run, retry_structure_run, start_structure_run,
+    },
     structure_run_queries::{
         get_structure_receipt, get_structure_run, get_structure_run_input,
         list_structure_activities, list_structure_run_events, list_structure_targets,

@@ -1,8 +1,13 @@
+use domain::{
+    evidence_lineage::LineageSnapshot,
+    structure::{canonical_identity_digest, RunKey},
+};
 use rusqlite::{params, OptionalExtension, Row};
 
 use super::{
-    storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult, ProjectionClaim,
-    ProjectionIntent, ProjectionProgress, ProjectionState,
+    pages, storage, EvidenceLineageRepo, LineagePage, LineagePageRequest, LineageRepoError,
+    LineageRepoResult, ProjectionClaim, ProjectionIntent, ProjectionProgress, ProjectionState,
+    NATIVE_EXECUTION_PROJECTION,
 };
 
 const COLUMNS: &str =
@@ -50,7 +55,79 @@ impl EvidenceLineageRepo<'_> {
             .collect::<Result<Vec<_>, _>>()?;
         raws.into_iter().map(parse).collect()
     }
+
+    pub fn recoverable_native_projections_for_run(
+        &self,
+        key: &RunKey,
+        now_ms: u64,
+        snapshot: &LineageSnapshot,
+        page: LineagePageRequest,
+    ) -> LineageRepoResult<LineagePage<ProjectionIntent>> {
+        storage::consistent_read(self.conn, || {
+            key.validate()
+                .map_err(|_| LineageRepoError::Invalid("projection run"))?;
+            self.validate_snapshot(snapshot)?;
+            if snapshot.case_id() != key.case_id {
+                return Err(LineageRepoError::InvalidCursor);
+            }
+            storage::number(now_ms)?;
+            let query = canonical_identity_digest(
+                "native-lineage-run-recovery-v1",
+                &(key, now_ms, snapshot, page.limit, page.max_bytes),
+            )?;
+            page.validate(&query, snapshot.high_water())?;
+            let (after, after_id) = page.after();
+            pages::read(
+                self.conn,
+                RUN_RECOVERY,
+                params![
+                    key.case_id,
+                    key.run_id,
+                    NATIVE_EXECUTION_PROJECTION,
+                    now_ms,
+                    snapshot.high_water(),
+                    after,
+                    after_id,
+                    u32::from(page.limit) + 1,
+                ],
+                &page,
+                snapshot.high_water(),
+                query,
+                |row| parse(read_raw_at(row, 3)?),
+            )
+        })
+    }
 }
+
+const RUN_RECOVERY: &str =
+    "SELECT intent.ledger_sequence,intent.intent_id,
+        length(CAST(intent.case_id||intent.intent_id||intent.assertion_version_id||
+            intent.projection||intent.manifest_sha256||COALESCE(intent.owner_id,'')||
+            COALESCE(intent.cursor,'')||COALESCE(intent.failure_code,'') AS BLOB))+256,
+        intent.case_id,intent.intent_id,intent.assertion_version_id,intent.projection,
+        intent.manifest_sha256,intent.ledger_sequence,intent.state,intent.owner_id,
+        intent.attempt_number,intent.lease_until_ms,intent.completed_items,
+        intent.cursor,intent.failure_code
+     FROM structure_run_activity_checkpoints AS checkpoint
+        INDEXED BY idx_structure_run_checkpoint_latest
+     CROSS JOIN lineage_projection_intents AS intent
+     JOIN provenance_assertion_versions AS assertion
+        ON assertion.case_id=intent.case_id AND assertion.version_id=intent.assertion_version_id
+     WHERE checkpoint.case_id=?1 AND checkpoint.run_id=?2
+        AND intent.case_id=checkpoint.case_id
+        AND intent.intent_id=json_extract(checkpoint.checkpoint_json,'$.intentId')
+        AND checkpoint.checkpoint_id='lineage:'||intent.intent_id
+        AND json_extract(checkpoint.checkpoint_json,'$.caseId')=checkpoint.case_id
+        AND json_extract(checkpoint.checkpoint_json,'$.assertionVersionId')=intent.assertion_version_id
+        AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.key.caseId')=?1
+        AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.key.runId')=?2
+        AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.attemptId')=checkpoint.attempt_id
+        AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.workKey')=checkpoint.work_key
+        AND intent.projection=?3 AND intent.ledger_sequence<=?5
+        AND (intent.state IN ('pending','failed')
+            OR (intent.state='running' AND intent.lease_until_ms<=?4))
+        AND (intent.ledger_sequence>?6 OR (intent.ledger_sequence=?6 AND intent.intent_id>?7))
+     ORDER BY intent.ledger_sequence,intent.intent_id LIMIT ?8";
 
 struct RawIntent {
     intent: ProjectionIntent,
@@ -60,26 +137,30 @@ struct RawIntent {
 }
 
 fn read_raw(row: &Row<'_>) -> rusqlite::Result<RawIntent> {
+    read_raw_at(row, 0)
+}
+
+fn read_raw_at(row: &Row<'_>, offset: usize) -> rusqlite::Result<RawIntent> {
     Ok(RawIntent {
         intent: ProjectionIntent {
-            case_id: row.get(0)?,
-            intent_id: row.get(1)?,
-            assertion_version_id: row.get(2)?,
-            projection: row.get(3)?,
-            manifest_sha256: row.get(4)?,
-            ledger_sequence: row.get(5)?,
+            case_id: row.get(offset)?,
+            intent_id: row.get(offset + 1)?,
+            assertion_version_id: row.get(offset + 2)?,
+            projection: row.get(offset + 3)?,
+            manifest_sha256: row.get(offset + 4)?,
+            ledger_sequence: row.get(offset + 5)?,
             state: ProjectionState::Pending,
             claim: None,
-            lease_until_ms: row.get(9)?,
+            lease_until_ms: row.get(offset + 9)?,
             progress: ProjectionProgress {
-                completed_items: row.get(10)?,
-                cursor: row.get(11)?,
+                completed_items: row.get(offset + 10)?,
+                cursor: row.get(offset + 11)?,
             },
-            failure_code: row.get(12)?,
+            failure_code: row.get(offset + 12)?,
         },
-        state: row.get(6)?,
-        owner: row.get(7)?,
-        attempt: row.get(8)?,
+        state: row.get(offset + 6)?,
+        owner: row.get(offset + 7)?,
+        attempt: row.get(offset + 8)?,
     })
 }
 

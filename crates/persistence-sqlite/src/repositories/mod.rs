@@ -67,6 +67,7 @@ pub mod structure_intake_repo;
 pub mod structure_namespace_checkpoint_repo;
 pub mod structure_observation_repo;
 pub mod structure_receipt_repo;
+pub mod structure_run_control_repo;
 pub mod structure_run_input_repo;
 pub mod structure_run_repo;
 pub mod structure_view_attempt_repo;

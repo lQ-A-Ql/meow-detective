@@ -37,6 +37,8 @@ fn admitted_native_readers_are_charged_once_and_preserve_actual_ext4_bytes() {
     for (memory_readers, worker_limit, expected) in [(3, 3, 3), (4, 2, 2)] {
         let pool = ResourcePool::new(Resources {
             bytes: per_reader * memory_readers,
+            readers: memory_readers,
+            handles: memory_readers,
             workers: worker_limit,
             ..Default::default()
         });
@@ -86,4 +88,35 @@ fn cancellation_releases_catalog_buffers_before_creating_evidence_readers() {
     )
     .is_err());
     assert_eq!(pool.snapshot().0, Resources::default());
+}
+
+#[test]
+fn reader_buffer_overflow_keeps_the_requested_bytes_and_representable_limit() {
+    let (_root, evidence) = fixture();
+    let error = prepare_readers(
+        &filesystem_factory(evidence),
+        1,
+        u64::MAX,
+        0,
+        None,
+        &AtomicBool::new(false),
+    )
+    .err()
+    .expect("the requested reader and catalog buffer cannot fit in u64");
+    let persistence_sqlite::DbError::Io(error) = error else {
+        panic!("reader buffer overflow must preserve its native I/O cause");
+    };
+    let Some(ResourceError::Limit {
+        resource,
+        required,
+        limit,
+    }) = error
+        .get_ref()
+        .and_then(|source| source.downcast_ref::<ResourceError>())
+    else {
+        panic!("reader buffer overflow must preserve the typed resource limit");
+    };
+    assert_eq!(*resource, domain::structure::ResourceKind::Bytes);
+    assert_eq!(*required, u64::MAX);
+    assert_eq!(*limit, u64::MAX - 16 * MIB);
 }

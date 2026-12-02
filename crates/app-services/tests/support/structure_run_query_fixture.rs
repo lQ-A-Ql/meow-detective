@@ -20,7 +20,7 @@ use persistence_sqlite::{
 };
 use rusqlite::{params, Connection};
 use source_kernel::active_case::ActiveCase;
-use source_reconstruction::structure_runtime::ActivityDefinition;
+use structure_runtime::structure_runtime::{ActivityDefinition, ActivitySubject};
 use transport::dto::StructureRunPageRequestDto;
 
 pub const PRIVATE_LOCATOR: &str = r"D:\private-evidence\user-secrets\disk.E01";
@@ -243,10 +243,10 @@ pub fn activity(
     let definition = ActivityDefinition {
         work,
         stage: StructureStage::ReadVerification,
-        target,
+        subject: ActivitySubject::Target { selector: target },
         scope_id: "query-fixture-scope".into(),
         required_capabilities: BTreeSet::from([CapabilityKind::BlockRange]),
-        requested_coverage: coverage(),
+        requested_coverage: Some(coverage()),
         dependencies: dependencies.clone(),
         parameters: serde_json::json!({
             "locator": PRIVATE_LOCATOR,
@@ -262,7 +262,7 @@ pub fn activity(
         owner_id: owner.owner_id.clone(),
         definition_sha256: definition.definition_digest().unwrap(),
         input_capability_ids: definition.work.input_capability_versions.clone(),
-        target_id: definition.target.identity().unwrap(),
+        target_id: definition.subject.identity().unwrap(),
         state: ActivityState::Pending,
         output_receipt: None,
         failure: None,

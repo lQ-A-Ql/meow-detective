@@ -4,7 +4,7 @@ use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::{
     audit, pages, storage, EvidenceLineageRepo, LineagePage, LineagePageRequest, LineageRepoError,
-    LineageRepoResult,
+    LineageRepoResult, ProjectionExecutionAuthority, SnapshotExecutionEvidence,
 };
 
 impl EvidenceLineageRepo<'_> {
@@ -25,6 +25,43 @@ impl EvidenceLineageRepo<'_> {
         link: &ExecutionEvidenceLink,
         actor_id: &str,
     ) -> LineageRepoResult<bool> {
+        self.record_execution_body(tx, link, actor_id, None, None)
+    }
+
+    pub fn record_snapshot_execution_in_transaction(
+        &self,
+        tx: &Transaction<'_>,
+        link: &ExecutionEvidenceLink,
+        actor_id: &str,
+        evidence: &SnapshotExecutionEvidence,
+    ) -> LineageRepoResult<bool> {
+        evidence.require_complete()?;
+        self.record_execution_body(tx, link, actor_id, Some(evidence), None)
+    }
+
+    pub fn record_projection_execution_in_transaction(
+        &self,
+        tx: &Transaction<'_>,
+        link: &ExecutionEvidenceLink,
+        actor_id: &str,
+        evidence: Option<&SnapshotExecutionEvidence>,
+        authority: &ProjectionExecutionAuthority<'_, '_>,
+    ) -> LineageRepoResult<bool> {
+        authority.require_link(tx, link)?;
+        if let Some(evidence) = evidence {
+            evidence.require_complete()?;
+        }
+        self.record_execution_body(tx, link, actor_id, evidence, Some(authority))
+    }
+
+    fn record_execution_body(
+        &self,
+        tx: &Transaction<'_>,
+        link: &ExecutionEvidenceLink,
+        actor_id: &str,
+        evidence: Option<&SnapshotExecutionEvidence>,
+        projection: Option<&ProjectionExecutionAuthority<'_, '_>>,
+    ) -> LineageRepoResult<bool> {
         self.require_transaction(tx)?;
         storage::atomic(tx, || {
             storage::text(actor_id)?;
@@ -35,7 +72,7 @@ impl EvidenceLineageRepo<'_> {
                 }
                 return Ok(false);
             }
-            self.require_execution(link)?;
+            self.require_execution(link, evidence, projection)?;
             let subject_id = self.store_reference_body(link.subject())?;
             let receipt = EvidenceRef::receipt(link.verification().receipt().clone())?;
             let receipt_key = self.store_reference_body(&receipt)?;

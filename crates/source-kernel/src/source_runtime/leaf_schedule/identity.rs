@@ -1,5 +1,10 @@
+use std::collections::BTreeSet;
+
 use domain::{
-    structure::{canonical_identity, AddressSpace, BackingVersionRef, SourceRevisionRef},
+    structure::{
+        canonical_identity, canonical_identity_digest, AddressSpace, BackingVersionRef,
+        SourceRevisionRef,
+    },
     CaseId,
 };
 
@@ -7,21 +12,45 @@ use super::LeafScheduleError;
 
 /// Every unresolved host domain is this same `None` identity.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct HostIoDomainId(Option<String>);
+pub struct HostIoDomainId {
+    identity: Option<String>,
+    devices: BTreeSet<String>,
+}
 
 impl HostIoDomainId {
     pub fn unknown() -> Self {
-        Self(None)
+        Self::default()
     }
 
     pub fn known(value: impl Into<String>) -> Result<Self, LeafScheduleError> {
         let value = value.into();
         require_text(&value, "host_io_domain")?;
-        Ok(Self(Some(value)))
+        Ok(Self {
+            identity: Some(value.clone()),
+            devices: BTreeSet::from([value]),
+        })
+    }
+
+    pub fn from_devices(devices: BTreeSet<String>) -> Result<Self, LeafScheduleError> {
+        if devices.is_empty() {
+            return Err(LeafScheduleError::InvalidIdentity("host_storage_devices"));
+        }
+        for device in &devices {
+            require_text(device, "host_storage_device")?;
+        }
+        let digest = canonical_identity_digest("host-io-device-set-v1", &devices)?;
+        Ok(Self {
+            identity: Some(format!("host-io-devices:{digest}")),
+            devices,
+        })
     }
 
     pub fn as_known(&self) -> Option<&str> {
-        self.0.as_deref()
+        self.identity.as_deref()
+    }
+
+    pub fn device_keys(&self) -> &BTreeSet<String> {
+        &self.devices
     }
 }
 

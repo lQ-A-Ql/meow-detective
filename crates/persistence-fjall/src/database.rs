@@ -136,6 +136,10 @@ impl SourceDatabase {
         self.inner.immutable_epoch.load(Ordering::Acquire)
     }
 
+    pub(crate) fn visible_sequence(&self) -> u64 {
+        self.inner.engine.inner().visible_seqno()
+    }
+
     pub(crate) fn seal_immutable<T>(
         &self,
         epoch: u64,

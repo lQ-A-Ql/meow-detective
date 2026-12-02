@@ -9,8 +9,6 @@ use persistence_sqlite::repositories::{
     processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim},
 };
 
-use evidence_access::datasource_service::ImageCollectionPlan;
-
 mod build;
 mod catalog;
 mod inputs;
@@ -44,9 +42,24 @@ pub fn materialize_lvm_volume_with_cancel(
     inputs: &[domain::structure::SourceRevisionRef],
     cancel: &AtomicBool,
 ) -> Result<DataSource, LvmPlanError> {
+    materialize_lvm_volume_with_guard(conn, case_root, case_id, plan, inputs, cancel, None)
+}
+
+pub fn materialize_lvm_volume_with_guard(
+    conn: &rusqlite::Connection,
+    case_root: &std::path::Path,
+    case_id: &CaseId,
+    plan: &LvmVolumePlan,
+    inputs: &[domain::structure::SourceRevisionRef],
+    cancel: &AtomicBool,
+    guard: Option<&super::PublicationGuard<'_>>,
+) -> Result<DataSource, LvmPlanError> {
     ensure_not_cancelled(cancel)?;
+    if let Some(guard) = guard {
+        guard(conn).map_err(map_publication_error)?;
+    }
     let source = registration::register_lvm_volume(conn, case_root, case_id, plan, inputs)?;
-    materialize_lvm_source_catalog_with_cancel(conn, case_root, &source.id, cancel)?;
+    materialize_lvm_source_catalog_guarded(conn, case_root, &source.id, cancel, guard)?;
     Ok(source)
 }
 
@@ -63,6 +76,16 @@ pub fn materialize_lvm_source_catalog_with_cancel(
     case_root: &std::path::Path,
     source_id: &DataSourceId,
     cancel: &AtomicBool,
+) -> Result<(), LvmPlanError> {
+    materialize_lvm_source_catalog_guarded(conn, case_root, source_id, cancel, None)
+}
+
+fn materialize_lvm_source_catalog_guarded(
+    conn: &rusqlite::Connection,
+    case_root: &std::path::Path,
+    source_id: &DataSourceId,
+    cancel: &AtomicBool,
+    guard: Option<&super::PublicationGuard<'_>>,
 ) -> Result<(), LvmPlanError> {
     ensure_not_cancelled(cancel)?;
     let repo = DataSourceRepo::new(conn);
@@ -120,7 +143,11 @@ pub fn materialize_lvm_source_catalog_with_cancel(
             phase::LvmAttempt::new(record, phase::VERSION).map_err(map_publication_error)?
         }
     };
-    let validator = validator::LvmValidator { case_root };
+    let native_validator = validator::LvmValidator { case_root };
+    let validator = super::publication_guard::GuardedValidator {
+        native: &native_validator,
+        guard,
+    };
     let result = build::build_and_publish(build::CatalogBuild {
         case_conn: conn,
         case_root,
@@ -135,62 +162,37 @@ pub fn materialize_lvm_source_catalog_with_cancel(
     match result {
         Ok(()) => Ok(()),
         Err(error) => {
-            use persistence_source::publication::catalog_publication::StructurePublicationAttempt;
-            let message = error.to_string();
-            let cancelled =
-                cancel.load(Ordering::Acquire) || matches!(error, LvmPlanError::Cancelled);
-            let transaction = conn.unchecked_transaction()?;
-            DataSourceRepo::new(&transaction).update_import_state(
-                source_id,
-                if cancelled { "pending" } else { "failed" },
-                Some(&message),
-            )?;
-            attempt
-                .finish_failed(&transaction, source_id, &fingerprint, &message, cancelled)
-                .map_err(map_publication_error)?;
-            transaction.commit()?;
-            Err(if cancelled {
-                LvmPlanError::Cancelled
-            } else {
-                error
-            })
+            persist_catalog_failure(conn, source_id, &fingerprint, &attempt, cancel, error)
         }
     }
 }
 
-pub fn materialize_linux_evidence_set_lvm(
+fn persist_catalog_failure(
     conn: &rusqlite::Connection,
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-    import: &super::LinuxEvidenceSetImportPlan,
-    plan: &ImageCollectionPlan,
-) -> Result<Vec<DataSource>, LvmPlanError> {
-    materialize_linux_evidence_set_lvm_with_cancel(
-        conn,
-        case_root,
-        case_id,
-        import,
-        plan,
-        &AtomicBool::new(false),
-    )
-}
-
-pub fn materialize_linux_evidence_set_lvm_with_cancel(
-    conn: &rusqlite::Connection,
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-    import: &super::LinuxEvidenceSetImportPlan,
-    plan: &ImageCollectionPlan,
+    source_id: &DataSourceId,
+    fingerprint: &str,
+    attempt: &phase::LvmAttempt,
     cancel: &AtomicBool,
-) -> Result<Vec<DataSource>, LvmPlanError> {
-    ensure_not_cancelled(cancel)?;
-    evidence_access::lvm::discover_volumes_from_collection(plan, cancel)?
-        .iter()
-        .map(|volume| {
-            let inputs = inputs::from_collection(conn, case_id, import, volume)?;
-            materialize_lvm_volume_with_cancel(conn, case_root, case_id, volume, &inputs, cancel)
-        })
-        .collect()
+    error: LvmPlanError,
+) -> Result<(), LvmPlanError> {
+    use persistence_source::publication::catalog_publication::StructurePublicationAttempt;
+    let message = error.to_string();
+    let cancelled = cancel.load(Ordering::Acquire) || matches!(error, LvmPlanError::Cancelled);
+    let transaction = conn.unchecked_transaction()?;
+    DataSourceRepo::new(&transaction).update_import_state(
+        source_id,
+        if cancelled { "pending" } else { "failed" },
+        Some(&message),
+    )?;
+    attempt
+        .finish_failed(&transaction, source_id, fingerprint, &message, cancelled)
+        .map_err(map_publication_error)?;
+    transaction.commit()?;
+    Err(if cancelled {
+        LvmPlanError::Cancelled
+    } else {
+        error
+    })
 }
 
 fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), LvmPlanError> {

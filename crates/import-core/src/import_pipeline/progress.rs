@@ -1,16 +1,13 @@
 use super::emit::ImportEventSink;
 use source_kernel::task_runtime::progress::TaskProgressReporter;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Mutex,
-};
+use std::sync::Mutex;
 use transport::dto::{
     DataSourceSummaryDto, ImportPhaseDto, ImportPhaseProgressDto, ImportPhaseStateDto,
     IndexCacheStatusDto, JobCancellationDto, PartialResultDto, TaskProgressDto,
-    TaskProgressStateDto as State, TaskProgressUnitDto as Unit, TaskStageKeyDto as Stage,
+    TaskProgressUnitDto as Unit, TaskStageKeyDto as Stage,
 };
 
-pub(super) struct ObservedImportSink<'a> {
+pub(crate) struct ObservedImportSink<'a> {
     downstream: Option<&'a dyn ImportEventSink>,
     reporter: Mutex<TaskProgressReporter>,
     nested: bool,
@@ -28,26 +25,6 @@ impl<'a> ObservedImportSink<'a> {
     fn emit(&self, progress: &TaskProgressDto) {
         if let Some(sink) = self.downstream {
             sink.task_progress(progress);
-        }
-    }
-
-    pub fn heartbeat(&self, cancel: &AtomicBool) {
-        let mut reporter = self.reporter.lock().unwrap();
-        let progress = reporter.heartbeat(cancel.load(Ordering::Acquire));
-        self.emit(&progress);
-    }
-
-    pub fn finish(&self, state: State) {
-        let mut reporter = self.reporter.lock().unwrap();
-        let progress = reporter.finish(state);
-        self.emit(&progress);
-    }
-
-    pub fn catalog_only(&self) {
-        let mut reporter = self.reporter.lock().unwrap();
-        self.emit(&reporter.finish_stage(Stage::Analyze, true));
-        if !self.nested {
-            self.emit(&reporter.finish_stage(Stage::Index, true));
         }
     }
 

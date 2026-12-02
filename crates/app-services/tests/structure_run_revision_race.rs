@@ -1,4 +1,4 @@
-#[path = "support/structure_runtime_fixture.rs"]
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod fixture;
 
 use std::{
@@ -13,9 +13,7 @@ use std::{
     time::Duration,
 };
 
-use app_services::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution,
-};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::structure::{
     ActivityState, ConflictReason, RunOwner, RunState, SourceCaptureRef, SourceRevisionRef,
     StructureSubmission, TargetFailure, TargetStatus,
@@ -34,7 +32,10 @@ use rusqlite::{
     hooks::{AuthAction, AuthContext, Authorization, TransactionOperation},
     params, Connection,
 };
-use source_reconstruction::structure_runtime::{registered_source_seed, source_scope_id};
+use structure_runtime::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution,
+};
+use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 
 use fixture::Fixture;
 
@@ -389,7 +390,8 @@ fn execute_revision_race(point: RacePoint) {
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner: &owner,
-        cancel: &AtomicBool::new(false),
+        cancel: &Arc::new(AtomicBool::new(false)),
+        capabilities: &StructureRunCapabilityPort::ordinary(),
     });
     fixture
         .connection

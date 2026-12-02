@@ -17,6 +17,13 @@ fn runtime(temp: &tempfile::TempDir) -> SourceRuntime {
     )
 }
 
+fn resource_test_root() -> tempfile::TempDir {
+    let parent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/app-reader-resources");
+    std::fs::create_dir_all(&parent).unwrap();
+    tempfile::tempdir_in(parent).unwrap()
+}
+
 #[test]
 fn superseded_generation_cannot_open_or_commit_even_when_factory_survives() {
     let temp = tempfile::tempdir().unwrap();
@@ -188,37 +195,54 @@ fn preview_refresh_preserves_import_lease_but_source_retirement_revokes_it() {
 #[test]
 fn scoped_raw_reader_survives_workspace_and_factory_then_returns_its_bytes() {
     use crate::resource_budget::{ResourcePool, Resources, MIB};
-    let temp = tempfile::tempdir().unwrap();
+    use std::io::Read;
+    let temp = resource_test_root();
     let runtime = runtime(&temp);
+    let expected = std::fs::read(runtime.source_path()).unwrap();
     let root = ResourcePool::new(Resources {
         bytes: 1536 * MIB,
-        workers: u64::MAX,
+        readers: 1,
+        handles: 1,
+        workers: 1,
         ..Default::default()
     });
-    let workspace = root
-        .workspace(&std::sync::atomic::AtomicBool::new(false))
-        .unwrap();
-    runtime.publication_lease().bind_pool(workspace.pool());
-    let reader = runtime.open_reader().unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let workspace = root.workspace(&cancel).unwrap();
+    let pool = workspace.pool();
+    runtime.publication_lease().bind_pool(pool.clone());
+    let mut reader = runtime.open_reader().unwrap();
     let resident = runtime.factory().reader_memory_bound();
-    assert_eq!(workspace.pool().snapshot().0.bytes, resident);
+    assert_eq!(pool.snapshot().0.bytes, resident);
+    assert_eq!(pool.snapshot().0.readers, 1);
+    assert_eq!(pool.snapshot().0.handles, 1);
     drop(workspace);
+    assert!(!pool.active());
+    assert!(
+        matches!(runtime.open_reader_with_cancel(&cancel), Err(error) if error.kind() == std::io::ErrorKind::Interrupted)
+    );
+    assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
     assert_eq!(root.snapshot().0.bytes, resident);
     drop(runtime);
     assert_eq!(root.snapshot().0.bytes, resident);
+    let mut actual = Vec::new();
+    reader.read_to_end(&mut actual).unwrap();
+    assert_eq!(actual, expected);
     drop(reader);
+    assert_eq!(pool.snapshot().0, Resources::default());
     assert_eq!(root.snapshot().0, Resources::default());
 }
 #[test]
 fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     use crate::resource_budget::{ResourcePool, Resources, MIB};
+    use std::io::{Read, Seek, SeekFrom};
     let path = testing::fixtures::tiny_e01_image();
-    let temp = tempfile::tempdir().unwrap();
+    let temp = resource_test_root();
     let case = temp.path().to_string_lossy().into_owned();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
     let factory = crate::source_runtime::factory::open_factory_for_case(
         &path,
         &DataSourceKind::E01,
-        &std::sync::atomic::AtomicBool::new(false),
+        &cancel,
         &case,
     )
     .unwrap();
@@ -234,26 +258,70 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     );
     let root = ResourcePool::new(Resources {
         bytes: 1536 * MIB,
-        workers: u64::MAX,
+        readers: 1,
+        handles: 1,
+        workers: 1,
         ..Default::default()
     });
-    let workspace = root
-        .workspace(&std::sync::atomic::AtomicBool::new(false))
-        .unwrap();
-    runtime.publication_lease().bind_pool(workspace.pool());
-    let a = crate::open_e01_reader_cached(&path, &case).unwrap();
-    assert_eq!(
-        workspace.pool().snapshot().0.bytes,
-        runtime.factory().reader_memory_bound()
-    );
+    let workspace = root.workspace(&cancel).unwrap();
+    let pool = workspace.pool();
+    runtime.publication_lease().bind_pool(pool.clone());
+    let factory = runtime.factory();
+    let resident = factory.reader_memory_bound();
+    let mut imported = factory.open_reader().unwrap();
+    let mut expected = Vec::new();
+    imported.read_to_end(&mut expected).unwrap();
+    assert_eq!(expected.len(), 8 * 512);
+    assert_eq!(&expected[..12], b"FWB-TINY-E01");
+    let imported_charge = pool.snapshot().0;
+    assert_eq!(imported_charge.bytes, resident);
+    assert_eq!(imported_charge.readers, 1);
+    assert_eq!(imported_charge.handles, 1);
     drop(workspace);
-    let b = runtime.open_reader().unwrap();
-    assert_eq!(
-        root.snapshot().0.bytes,
-        runtime.factory().reader_memory_bound()
+    assert!(!pool.active());
+    assert!(!factory.reader_scope().unwrap().active());
+    assert!(
+        matches!(factory.open_reader_with_cancel(&cancel), Err(error) if error.kind() == std::io::ErrorKind::Interrupted)
     );
-    drop(a);
-    assert_eq!(root.snapshot().0.bytes, 0);
-    drop(b);
+    assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(root.snapshot().0.bytes, resident);
+    let preview_workspace = crate::resource_budget::global_pool()
+        .bounded_scope(Resources {
+            bytes: 64 * MIB,
+            readers: 1,
+            handles: 1,
+            ..Default::default()
+        })
+        .unwrap();
+    let preview_pool = preview_workspace.pool();
+    let routing = preview_pool.enter();
+    let mut preview = crate::open_e01_reader_cached(&path, &case).unwrap();
+    drop(routing);
+    assert_eq!(preview_pool.snapshot().0.bytes, resident);
+    assert_eq!(preview_pool.snapshot().0.readers, 1);
+    assert_eq!(preview_pool.snapshot().0.handles, 1);
+    assert_eq!(preview_pool.snapshot().0.metadata, 0);
+    assert_eq!(pool.snapshot().0, imported_charge);
+    let mut actual = Vec::new();
+    preview.read_to_end(&mut actual).unwrap();
+    assert_eq!(actual, expected);
+    assert!(
+        matches!(factory.open_reader_with_cancel(&cancel), Err(error) if error.kind() == std::io::ErrorKind::Interrupted)
+    );
+    imported.seek(SeekFrom::Start(0)).unwrap();
+    actual.clear();
+    imported.read_to_end(&mut actual).unwrap();
+    assert_eq!(actual, expected);
     crate::clear_e01_reader_cache_for_case(&case);
+    drop(runtime);
+    drop(factory);
+    assert_eq!(pool.snapshot().0, imported_charge);
+    drop(imported);
+    assert_eq!(pool.snapshot().0, Resources::default());
+    assert_eq!(root.snapshot().0, Resources::default());
+    drop(preview_workspace);
+    assert!(!preview_pool.active());
+    assert_eq!(preview_pool.snapshot().0.readers, 1);
+    drop(preview);
+    assert_eq!(preview_pool.snapshot().0, Resources::default());
 }

@@ -3,7 +3,10 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use domain::{structure::ReadDemand, CaseId, DataSourceId, DataSourceKind, FileEntryId};
+use domain::{
+    structure::{ReadDemand, ReadOperationPlan},
+    CaseId, DataSourceId, DataSourceKind, FileEntryId,
+};
 use evidence_core::EvidenceReader;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -15,6 +18,9 @@ use source_kernel::source_runtime::{
 };
 
 use super::{TargetAccessError, TargetAccessPlan};
+
+mod selection;
+pub use selection::{plan_registered_access_with_plan, verify_registered_access_with_plan};
 
 pub const CEPHFS_FILE_TARGET_PREFIX: &str = "cephfs-file-v1:";
 pub const BTRFS_FILE_TARGET_PREFIX: &str = "btrfs-file-v1:";
@@ -31,18 +37,7 @@ pub fn plan_registered_access(
     request: RegisteredAccessRequest,
     cancel: &AtomicBool,
 ) -> Result<TargetAccessPlan, TargetAccessError> {
-    super::plan::check_cancel(cancel)?;
-    source_kernel::source_runtime::range_view::check_active(
-        cancel,
-        request.demand.deadline_unix_ms,
-    )?;
-    let scope = acquire_registered_scope(conn, root, &request.demand.source_revision)?;
-    validate_target(conn, &request)?;
-    let reader = scope.wrap(open_reader(conn, root, &request, cancel, &scope)?)?;
-    Ok(TargetAccessPlan {
-        demand: request.demand,
-        reader,
-    })
+    selection::plan(conn, root, request, None, cancel)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -56,24 +51,16 @@ pub fn verify_registered_access(
     fresh: bool,
     cancel: &AtomicBool,
 ) -> Result<Arc<ValidatedReceipt>, TargetAccessError> {
-    super::plan::check_cancel(cancel)?;
-    source_kernel::source_runtime::range_view::check_active(
-        cancel,
-        request.demand.deadline_unix_ms,
-    )?;
-    let scope = acquire_registered_scope(conn, root, &request.demand.source_revision)?;
-    let open_scope = scope.clone();
-    verify_registered_access_in_scope(
+    selection::verify(
         conn,
         root,
-        &request,
-        scope,
+        request,
+        None,
         batch,
         adapter_version,
         expected_sha256,
         fresh,
         cancel,
-        || open_reader(conn, root, &request, cancel, &open_scope),
     )
 }
 
@@ -83,6 +70,35 @@ pub(super) fn verify_registered_access_in_scope(
     root: &Path,
     request: &RegisteredAccessRequest,
     scope: SourceReadScope,
+    batch: &VerificationBatch,
+    adapter_version: &str,
+    expected_sha256: Option<&str>,
+    fresh: bool,
+    cancel: &AtomicBool,
+    open: impl FnOnce() -> Result<Box<dyn EvidenceReader>, TargetAccessError>,
+) -> Result<Arc<ValidatedReceipt>, TargetAccessError> {
+    verify_selected_in_scope(
+        conn,
+        root,
+        request,
+        scope,
+        None,
+        batch,
+        adapter_version,
+        expected_sha256,
+        fresh,
+        cancel,
+        open,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_selected_in_scope(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    request: &RegisteredAccessRequest,
+    scope: SourceReadScope,
+    selected: Option<&ReadOperationPlan>,
     batch: &VerificationBatch,
     adapter_version: &str,
     expected_sha256: Option<&str>,
@@ -111,6 +127,7 @@ pub(super) fn verify_registered_access_in_scope(
             policy_version: REGISTERED_READ_POLICY,
             expected_sha256,
             fresh,
+            selected_plan: selected,
         },
         cancel,
         || open().map_err(std::io::Error::other),
@@ -182,6 +199,7 @@ fn open_reader(
     request: &RegisteredAccessRequest,
     cancel: &AtomicBool,
     scope: &SourceReadScope,
+    selected: Option<super::read_operations::selected::PreparedReadPlan>,
 ) -> Result<Box<dyn EvidenceReader>, TargetAccessError> {
     let reference = &request.demand.source_revision;
     let source_id = DataSourceId(reference.source_id.clone());
@@ -193,23 +211,8 @@ fn open_reader(
     let kind = repo.source_kind(&source_id)?;
     if matches!(kind, DataSourceKind::Raw | DataSourceKind::E01) {
         SourceRevisionRepo::new(conn).require_current(reference)?;
-    } else if repo
-        .find_storage(&source_id)?
-        .is_some_and(|storage| storage.import_state == "ready_metadata")
-    {
-        drop(
-            source_kernel::source_db::open_reconstruction_source_by_id(
-                conn, root, &case_id, &source_id,
-            )
-            .map_err(|error| error.into_db_error())?,
-        );
     } else {
-        drop(
-            source_kernel::source_db::open_ready_source_read_only_by_id(
-                conn, root, &case_id, &source_id,
-            )
-            .map_err(|error| error.into_db_error())?,
-        );
+        require_publication(conn, root, &case_id, &source_id)?;
     }
     if kind == DataSourceKind::BtrfsPool {
         let file_id = request
@@ -239,8 +242,13 @@ fn open_reader(
         DataSourceKind::MdRaid | DataSourceKind::LvmLogicalVolume
     ) {
         return Ok(Box::new(
-            super::operation_reader::OperationReader::open(conn, root, reference)
-                .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?,
+            super::operation_reader::OperationReader::open(
+                conn,
+                root,
+                &request.demand,
+                selected.ok_or(TargetAccessError::UnsupportedTarget)?,
+            )
+            .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?,
         ));
     }
     if kind == DataSourceKind::CephRbd {
@@ -266,9 +274,37 @@ fn open_reader(
             scope,
             &request.demand,
             cancel,
+            selected.ok_or(TargetAccessError::UnsupportedTarget)?.plan,
         );
     }
     Ok(factory.open_reader_with_cancel(cancel)?)
+}
+
+fn require_publication(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    case_id: &CaseId,
+    source_id: &DataSourceId,
+) -> Result<(), TargetAccessError> {
+    if DataSourceRepo::new(conn)
+        .find_storage(source_id)?
+        .is_some_and(|storage| storage.import_state == "ready_metadata")
+    {
+        drop(
+            source_kernel::source_db::open_reconstruction_source_by_id(
+                conn, root, case_id, source_id,
+            )
+            .map_err(|error| error.into_db_error())?,
+        );
+    } else {
+        drop(
+            source_kernel::source_db::open_ready_source_read_only_by_id(
+                conn, root, case_id, source_id,
+            )
+            .map_err(|error| error.into_db_error())?,
+        );
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -281,6 +317,7 @@ fn open_content_reader(
     scope: &SourceReadScope,
     demand: &ReadDemand,
     cancel: &AtomicBool,
+    selected: Arc<ReadOperationPlan>,
 ) -> Result<Box<dyn EvidenceReader>, TargetAccessError> {
     let (content, permit) =
         crate::source_runtime::content::load_registered_content(conn, root, reference)?;
@@ -304,6 +341,7 @@ fn open_content_reader(
         backing,
         demand.clone(),
         permit,
+        selected,
     )?))
 }
 
@@ -313,5 +351,15 @@ pub fn acquire_registered_scope(
     source: &domain::structure::SourceRevisionRef,
 ) -> Result<SourceReadScope, TargetAccessError> {
     let paths = crate::source_runtime::content::physical_backing_paths(conn, root, source)?;
-    Ok(SourceReadScope::acquire(root, source)?.with_backing_files(&paths)?)
+    let kind = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+        .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
+    let scope = if matches!(
+        kind,
+        domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+    ) {
+        SourceReadScope::acquire_physical(root, source)?
+    } else {
+        SourceReadScope::acquire(root, source)?
+    };
+    Ok(scope.with_backing_files(&paths)?)
 }

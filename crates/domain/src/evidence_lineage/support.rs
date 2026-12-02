@@ -96,11 +96,6 @@ impl SupportSemantics {
                 validation::text(&algorithm.version, "algorithm_version")?;
                 validation::digest(&algorithm.parameters_sha256, "parameters_sha256")?;
                 validation::digest(&algorithm.version_witness_sha256, "version_witness_sha256")?;
-                validation::bounded(
-                    version_conditions.len(),
-                    validation::MAX_FACT_INPUTS,
-                    "version_conditions",
-                )?;
                 for version in &version_conditions {
                     validation::text(&version.0, "object_version_id")?;
                 }

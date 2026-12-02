@@ -294,6 +294,7 @@ fn submission(case_id: &str, inputs: &[StructureIntakeRef]) -> StructureSubmissi
             page_bytes: 4096,
         },
         adapter_hints: BTreeSet::new(),
+        import_options: None,
     }
 }
 
@@ -304,7 +305,7 @@ fn ready_for_terminal(
     result: &StructureBootstrapResult,
 ) {
     let work_key = definition.key().unwrap();
-    if matches!(result, StructureBootstrapResult::Frozen { .. }) {
+    if result.capture().is_some() {
         for (expected, next) in [
             (ActivityState::Pending, ActivityState::Ready),
             (ActivityState::Ready, ActivityState::Admitted),
@@ -335,6 +336,13 @@ fn complete_activity(
     let work_key = definition.key().unwrap();
     let update = match result {
         StructureBootstrapResult::Frozen { receipt } => RunActivityUpdate {
+            work_key: &work_key,
+            expected: ActivityState::Running,
+            next: ActivityState::Succeeded,
+            receipt: Some(&receipt.id),
+            failure: None,
+        },
+        StructureBootstrapResult::Observed { receipt } => RunActivityUpdate {
             work_key: &work_key,
             expected: ActivityState::Running,
             next: ActivityState::Succeeded,
@@ -1062,6 +1070,101 @@ fn a_later_attempt_records_the_original_freeze_owner_without_rewriting_the_recei
 }
 
 #[test]
+fn deleting_a_case_cascades_its_actual_bootstrap_input_history() {
+    use persistence_sqlite::repositories::case_repo::CaseRepo;
+    let fixture = Fixture::new(1);
+    let result = fixture.freeze(0);
+    fixture.record(0, &result);
+    assert!(fixture
+        .connection
+        .execute(
+            "DELETE FROM structure_run_inputs WHERE case_id=?1",
+            [&fixture.owner.key.case_id],
+        )
+        .is_err());
+    fixture
+        .connection
+        .execute(
+            "INSERT INTO cases(id,name) VALUES('unrelated-input-case','Other case')",
+            [],
+        )
+        .unwrap();
+    CaseRepo::new(&fixture.connection)
+        .delete(&CaseId(fixture.owner.key.case_id.clone()))
+        .unwrap();
+    for table in [
+        "structure_run_inputs",
+        "structure_intakes",
+        "structure_runs",
+        "structure_run_attempts",
+    ] {
+        let count: u64 = fixture
+            .connection
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 0, "{table}");
+    }
+    assert!(CaseRepo::new(&fixture.connection)
+        .find_by_id(&CaseId("unrelated-input-case".into()))
+        .unwrap()
+        .is_some());
+    let violations: u64 = fixture
+        .connection
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+}
+
+#[test]
+fn attempt_input_statistics_count_only_the_actual_selected_input_members() {
+    use persistence_sqlite::repositories::structure_run_control_repo::{
+        RunAttemptSelection, StructureRunControlRepo,
+    };
+    let fixture = Fixture::new(2);
+    fixture.record(0, &fixture.freeze(0));
+    fixture.record(1, &fixture.fail(1, TargetFailure::IoUnavailable));
+    let selection = RunAttemptSelection {
+        target_ids: BTreeSet::from([fixture.definitions[0].input_subject_id.clone()]),
+        work_keys: BTreeSet::from([fixture.definitions[0].key().unwrap()]),
+        input_source_ids: BTreeSet::from([fixture.definitions[0]
+            .bootstrap
+            .input
+            .source_id
+            .clone()]),
+    };
+    StructureRunControlRepo::new(&fixture.connection)
+        .record_attempt_selection(&fixture.owner, &selection)
+        .unwrap();
+    let stats = StructureRunInputRepo::new(&fixture.connection)
+        .current_attempt_statistics(&fixture.owner)
+        .unwrap();
+    assert_eq!(
+        (
+            stats.registered,
+            stats.frozen,
+            stats.failed,
+            stats.unrecorded
+        ),
+        (1, 1, 0, 0)
+    );
+    assert!(matches!(
+        StructureRunInputRepo::new(&fixture.connection)
+            .find(
+                &fixture.owner,
+                &fixture.definitions[1].bootstrap.input.ticket_id
+            )
+            .unwrap()
+            .unwrap()
+            .result,
+        StructureBootstrapResult::Failed { .. }
+    ));
+}
+
+#[test]
 fn common_state_without_a_matching_common_event_cannot_record_input_success() {
     let fixture = Fixture::new(1);
     let result = fixture.freeze(0);
@@ -1069,6 +1172,7 @@ fn common_state_without_a_matching_common_event_cannot_record_input_success() {
     ready_for_terminal(&fixture.connection, &fixture.owner, definition, &result);
     let receipt_id = match &result {
         StructureBootstrapResult::Frozen { receipt } => receipt.id.as_str(),
+        StructureBootstrapResult::Observed { receipt } => receipt.id.as_str(),
         _ => unreachable!(),
     };
     let transaction =

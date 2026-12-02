@@ -18,14 +18,11 @@ use super::{
     read_scope::SourceReadScope,
 };
 
-const MAX_RECEIPTS: usize = 4096;
-type Entry = Arc<Mutex<ReceiptState>>;
+mod build;
+mod receipt;
 
-enum ReceiptState {
-    Pending,
-    Ready(Arc<ValidatedReceipt>),
-    Failed,
-}
+const MAX_RECEIPTS: usize = 4096;
+type Entry = Arc<receipt::ReceiptEntry>;
 
 pub struct ValidatedReceipt {
     receipt: VerificationReceipt,
@@ -44,6 +41,10 @@ impl std::fmt::Debug for ValidatedReceipt {
 }
 
 impl ValidatedReceipt {
+    pub fn revocation_witnesses(&self) -> Vec<super::lease::SourceReadLease> {
+        self.scope.revocation_witnesses()
+    }
+
     pub fn receipt(&self) -> &VerificationReceipt {
         &self.receipt
     }
@@ -79,6 +80,7 @@ pub struct VerificationBatch {
     verified_bytes: AtomicU64,
     reused_receipts: AtomicU64,
     deep: bool,
+    trace: Option<Arc<dyn evidence_core::reader::NativeReadTraceFactory>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +96,7 @@ pub struct VerificationRequest<'request> {
     pub policy_version: &'request str,
     pub expected_sha256: Option<&'request str>,
     pub fresh: bool,
+    pub selected_plan: Option<&'request domain::structure::ReadOperationPlan>,
 }
 
 impl VerificationBatch {
@@ -115,6 +118,7 @@ impl VerificationBatch {
             verified_bytes: AtomicU64::new(0),
             reused_receipts: AtomicU64::new(0),
             deep: false,
+            trace: None,
         })
     }
 
@@ -126,6 +130,20 @@ impl VerificationBatch {
 
     pub fn requires_input_verification(&self) -> bool {
         self.deep
+    }
+
+    pub fn with_native_trace(
+        mut self,
+        factory: Arc<dyn evidence_core::reader::NativeReadTraceFactory>,
+    ) -> io::Result<Self> {
+        if !self.entries.get_mut().map_err(lock_error)?.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "trace policy must be selected before verification",
+            ));
+        }
+        self.trace = Some(factory);
+        Ok(self)
     }
 
     pub fn stats(&self) -> io::Result<VerificationBatchStats> {
@@ -192,125 +210,28 @@ impl VerificationBatch {
             }
             entries
                 .entry(key.clone())
-                .or_insert_with(|| Arc::new(Mutex::new(ReceiptState::Pending)))
+                .or_insert_with(|| Arc::new(receipt::ReceiptEntry::new()))
                 .clone()
         };
-        let mut state = entry.lock().map_err(lock_error)?;
-        match &*state {
-            ReceiptState::Failed => {
-                return Err(io::Error::other("verification failed in this owner window"))
-            }
-            ReceiptState::Ready(receipt) if !request.fresh => {
-                receipt.validate()?;
-                check_active(cancel, request.demand.deadline_unix_ms)?;
+        let build = match entry.acquire(cancel, request.demand.deadline_unix_ms, request.fresh)? {
+            receipt::ReceiptAccess::Ready(receipt) => {
                 self.reused_receipts.fetch_add(1, Ordering::AcqRel);
-                return Ok(receipt.clone());
+                return Ok(receipt);
             }
-            _ => {}
-        }
+            receipt::ReceiptAccess::Build(build) => build,
+        };
         let reference = scope.source().clone();
-        let result = self.build_receipt(scope, &request, &key, failed.clone(), cancel, open);
+        let result = self.build_receipt(scope, &request, failed.clone(), cancel, open);
         if let Err(error) = &result {
-            failed.store(true, Ordering::Release);
-            if matches!(
-                error.kind(),
-                io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
-            ) {
-                super::invalidate_source(&reference.case_id, &reference.source_id);
+            if let Some(failure) = receipt::scope_failure(error) {
+                failed.store(true, Ordering::Release);
+                if matches!(failure, receipt::ScopeFailure::ContentConflict) {
+                    super::invalidate_source(&reference.case_id, &reference.source_id);
+                }
             }
         }
-        *state = match &result {
-            Ok(receipt) => ReceiptState::Ready(receipt.clone()),
-            Err(_) => ReceiptState::Failed,
-        };
+        build.finish(&result)?;
         result
-    }
-
-    fn build_receipt(
-        &self,
-        scope: SourceReadScope,
-        request: &VerificationRequest<'_>,
-        key: &str,
-        failed: Arc<AtomicBool>,
-        cancel: &AtomicBool,
-        open: impl FnOnce() -> io::Result<Box<dyn EvidenceReader>>,
-    ) -> io::Result<Arc<ValidatedReceipt>> {
-        let mut reader = scope.wrap(open()?)?;
-        if request.fresh {
-            reader.configure_fresh_read();
-        }
-        let reservation = match reader.reserve_work(1024 * 1024)? {
-            Some(reservation) => reservation,
-            None => Arc::new(
-                crate::resource_budget::global_pool()
-                    .acquire(
-                        crate::resource_budget::Resources {
-                            bytes: 1024 * 1024,
-                            ..Default::default()
-                        },
-                        None,
-                    )
-                    .map_err(crate::resource_budget::ResourceError::into_io)?,
-            ) as Arc<dyn ReaderResourceHold>,
-        };
-        let mut view = VerifiedView::new(
-            reader,
-            request.demand.ranges.clone(),
-            cancel,
-            request.demand.deadline_unix_ms,
-        )?;
-        let (actual, bytes_verified) =
-            read_digest(&mut view, request.demand, cancel, &self.verified_bytes)?;
-        drop(view);
-        drop(reservation);
-        if request
-            .expected_sha256
-            .is_some_and(|expected| actual != expected)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "verification output digest mismatch",
-            ));
-        }
-        if bytes_verified != request.demand.ranges.covered_bytes() {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "verification coverage is incomplete",
-            ));
-        }
-        scope.validate()?;
-        check_active(cancel, request.demand.deadline_unix_ms)?;
-        let receipt = VerificationReceipt {
-            id: key.into(),
-            source_revision: scope.source().clone(),
-            dependency_revisions: scope.dependencies().to_vec(),
-            scope_fingerprint: scope.fingerprint().into(),
-            generation_identity: scope.generation_identity().into(),
-            target_fingerprint: request.demand.target_fingerprint.clone(),
-            adapter_version: request.adapter_version.into(),
-            policy_version: request.policy_version.into(),
-            ranges: request.demand.ranges.clone(),
-            bytes_verified,
-            output_sha256: actual,
-            expected_sha256: request.expected_sha256.map(str::to_owned),
-            verification: request.demand.verification,
-            attempt: self.attempt.clone(),
-        };
-        let reservation = crate::resource_budget::global_pool()
-            .acquire(
-                crate::resource_budget::Resources {
-                    bytes: 4096 + scope.dependencies().len() as u64 * 256,
-                    ..Default::default()
-                },
-                None,
-            )
-            .map_err(crate::resource_budget::ResourceError::into_io)?;
-        Ok(Arc::new(ValidatedReceipt {
-            receipt,
-            scope,
-            _reservation: Some(Arc::new(reservation)),
-            failed,
-        }))
     }
 }
 
@@ -345,7 +266,7 @@ fn key(
     request: &VerificationRequest<'_>,
     attempt: &StructureAttemptRef,
 ) -> io::Result<String> {
-    VerificationReceiptIdentity {
+    let identity = VerificationReceiptIdentity {
         scope: scope.fingerprint(),
         generation: scope.generation_identity(),
         target: &request.demand.target_fingerprint,
@@ -357,7 +278,18 @@ fn key(
         attempt,
     }
     .id()
-    .map_err(io::Error::other)
+    .map_err(io::Error::other)?;
+    match request.selected_plan {
+        Some(plan) => domain::structure::canonical_identity_digest(
+            "registered-verification-planned-cache-v1",
+            &(
+                identity,
+                domain::structure::NativeReadPlanRef::from_plan(plan).map_err(io::Error::other)?,
+            ),
+        )
+        .map_err(io::Error::other),
+        None => Ok(identity),
+    }
 }
 
 fn lock_error<T>(_: std::sync::PoisonError<T>) -> io::Error {

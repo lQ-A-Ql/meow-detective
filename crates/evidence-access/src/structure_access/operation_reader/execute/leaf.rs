@@ -3,15 +3,45 @@ use std::{
     sync::Arc,
 };
 
-use domain::structure::{BackingVersionRef, ByteRange};
+use domain::structure::{BackingVersionRef, ByteRange, NativeReadTraceKind, ReadOperationNode};
 
 use super::{invalid, Executor, MemberReadFailure};
 
 impl Executor<'_> {
     pub(super) fn read_leaf(
         &mut self,
+        node: &ReadOperationNode,
         backing: &BackingVersionRef,
         range: ByteRange,
+    ) -> io::Result<Arc<Vec<u8>>> {
+        let attempt = self.trace.begin(
+            &node.id,
+            range,
+            "backing",
+            None,
+            NativeReadTraceKind::Leaf,
+            Some(backing),
+        )?;
+        let mut completed = 0;
+        let result = self.read_leaf_bytes(backing, range, &mut completed);
+        self.trace.finish(
+            attempt,
+            &result,
+            completed,
+            None,
+            super::super::trace::TraceControl {
+                cancel: self.cancel,
+                deadline: self.deadline,
+            },
+        )?;
+        result
+    }
+
+    fn read_leaf_bytes(
+        &mut self,
+        backing: &BackingVersionRef,
+        range: ByteRange,
+        completed: &mut u64,
     ) -> io::Result<Arc<Vec<u8>>> {
         if !self.readers.contains_key(&backing.instance_id) {
             let reader = self.open_leaf(backing, range)?;
@@ -35,11 +65,10 @@ impl Executor<'_> {
         let mut output = vec![0; range.length() as usize];
         let result = (|| {
             reader.seek(SeekFrom::Start(range.start()))?;
-            let mut completed = 0;
-            while completed < output.len() {
+            while *completed < output.len() as u64 {
                 evidence_core::reader::check_read_control(self.cancel, self.deadline)?;
                 let count = reader.read_with_control(
-                    &mut output[completed..],
+                    &mut output[*completed as usize..],
                     self.cancel,
                     self.deadline,
                 )?;
@@ -49,7 +78,7 @@ impl Executor<'_> {
                         "native member ended early",
                     ));
                 }
-                completed += count;
+                *completed += count as u64;
             }
             Ok(())
         })();

@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::{
     target_consistency,
     validation::{self, DtoResult},
-    wire, StructureTargetStatusDto,
+    wire, StructureCoverageSummaryDto, StructureTargetStatusDto,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -12,6 +12,11 @@ pub struct StructureTargetDto {
     pub target_id: String,
     pub status: StructureTargetStatusDto,
     pub coverage_json: String,
+    pub coverage_summary: StructureCoverageSummaryDto,
+    /// Complete fixed target EvidenceRef text derived from this attempt's actual receipts.
+    pub lineage_subjects: Vec<String>,
+    /// Actual receipt source revisions; these references make no Target claim.
+    pub source_lineage_subjects: Vec<String>,
     pub result_json: String,
 }
 
@@ -19,6 +24,29 @@ impl StructureTargetDto {
     pub fn validate(&self) -> DtoResult {
         validation::text(&self.target_id, "targetId")?;
         validation::result_json(&self.coverage_json, "coverageJson")?;
+        self.coverage_summary.validate()?;
+        validation::page_len(self.lineage_subjects.len())?;
+        for subject in &self.lineage_subjects {
+            validation::result_json(subject, "lineageSubjects")?;
+            let reference: serde_json::Value = serde_json::from_str(subject)
+                .map_err(|_| super::StructureRunDtoError::InvalidJson("lineageSubjects"))?;
+            if reference["kind"] != "target" || reference["targetId"] != self.target_id {
+                return Err(super::StructureRunDtoError::TargetResultMismatch(
+                    "lineageSubjects",
+                ));
+            }
+        }
+        validation::page_len(self.source_lineage_subjects.len())?;
+        for subject in &self.source_lineage_subjects {
+            validation::result_json(subject, "sourceLineageSubjects")?;
+            let reference: serde_json::Value = serde_json::from_str(subject)
+                .map_err(|_| super::StructureRunDtoError::InvalidJson("sourceLineageSubjects"))?;
+            if reference["kind"] != "source_revision" {
+                return Err(super::StructureRunDtoError::TargetResultMismatch(
+                    "sourceLineageSubjects",
+                ));
+            }
+        }
         validation::result_json(&self.result_json, "resultJson")?;
         target_consistency::validate(self)
     }
@@ -36,6 +64,9 @@ impl<'de> Deserialize<'de> for StructureTargetDto {
             target_id: String,
             status: StructureTargetStatusDto,
             coverage_json: String,
+            coverage_summary: StructureCoverageSummaryDto,
+            lineage_subjects: Vec<String>,
+            source_lineage_subjects: Vec<String>,
             result_json: String,
         }
         let target = Record::deserialize(deserializer)?;

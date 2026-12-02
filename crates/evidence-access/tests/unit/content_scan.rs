@@ -112,6 +112,8 @@ fn single_worker_raw_capture_matches_every_chunk_with_one_available_cpu() {
     let work_pool = source_kernel::resource_budget::ResourcePool::new(
         source_kernel::resource_budget::Resources {
             bytes: 32 * 1024 * 1024,
+            readers: 1,
+            handles: 1,
             ..Default::default()
         },
     );

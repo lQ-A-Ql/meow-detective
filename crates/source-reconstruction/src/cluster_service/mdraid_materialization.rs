@@ -2,15 +2,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::{CaseId, DataSource, DataSourceId};
 use evidence_access::mdraid::{
-    discover_mdraid_from_collection, mdraid_array_fingerprint, open_mdraid_reader, MdRaidArrayPlan,
-    MdRaidPlanError,
+    mdraid_array_fingerprint, open_mdraid_reader, MdRaidArrayPlan, MdRaidPlanError,
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
     processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim},
 };
-
-use evidence_access::datasource_service::ImageCollectionPlan;
 
 mod build;
 mod catalog;
@@ -37,7 +34,7 @@ pub fn materialize_mdraid_array(
     )
 }
 
-fn materialize_mdraid_array_with_cancel(
+pub fn materialize_mdraid_array_with_cancel(
     conn: &rusqlite::Connection,
     case_root: &std::path::Path,
     case_id: &CaseId,
@@ -45,10 +42,25 @@ fn materialize_mdraid_array_with_cancel(
     inputs: &[domain::structure::SourceRevisionRef],
     cancel: &AtomicBool,
 ) -> Result<DataSource, MdRaidPlanError> {
+    materialize_mdraid_array_with_guard(conn, case_root, case_id, plan, inputs, cancel, None)
+}
+
+pub fn materialize_mdraid_array_with_guard(
+    conn: &rusqlite::Connection,
+    case_root: &std::path::Path,
+    case_id: &CaseId,
+    plan: &MdRaidArrayPlan,
+    inputs: &[domain::structure::SourceRevisionRef],
+    cancel: &AtomicBool,
+    guard: Option<&super::PublicationGuard<'_>>,
+) -> Result<DataSource, MdRaidPlanError> {
     ensure_not_cancelled(cancel)?;
+    if let Some(guard) = guard {
+        guard(conn).map_err(publication::map_publication_error)?;
+    }
     let source =
         registration::register_mdraid_array(conn, case_root, case_id, plan, inputs, cancel)?;
-    materialize_mdraid_source_catalog_with_cancel(conn, case_root, &source.id, cancel)?;
+    materialize_mdraid_source_catalog_guarded(conn, case_root, &source.id, cancel, guard)?;
     Ok(source)
 }
 
@@ -70,6 +82,16 @@ pub fn materialize_mdraid_source_catalog_with_cancel(
     case_root: &std::path::Path,
     source_id: &DataSourceId,
     cancel: &AtomicBool,
+) -> Result<(), MdRaidPlanError> {
+    materialize_mdraid_source_catalog_guarded(conn, case_root, source_id, cancel, None)
+}
+
+fn materialize_mdraid_source_catalog_guarded(
+    conn: &rusqlite::Connection,
+    case_root: &std::path::Path,
+    source_id: &DataSourceId,
+    cancel: &AtomicBool,
+    guard: Option<&super::PublicationGuard<'_>>,
 ) -> Result<(), MdRaidPlanError> {
     ensure_not_cancelled(cancel)?;
     let repo = DataSourceRepo::new(conn);
@@ -114,6 +136,11 @@ pub fn materialize_mdraid_source_catalog_with_cancel(
         ProcessingPhaseClaim::Busy(_) => return Err(MdRaidPlanError::Busy),
         ProcessingPhaseClaim::Acquired(record) => phase::CatalogAttempt::new(record)?,
     };
+    let native_validator = publication::MdRaidValidator;
+    let validator = super::publication_guard::GuardedValidator {
+        native: &native_validator,
+        guard,
+    };
     let result = build::build_and_publish(build::CatalogBuild {
         case_conn: conn,
         case_root,
@@ -122,6 +149,7 @@ pub fn materialize_mdraid_source_catalog_with_cancel(
         plan: &plan,
         fingerprint: &fingerprint,
         attempt: &attempt,
+        validator: &validator,
         cancel,
     });
     match result {
@@ -145,41 +173,6 @@ pub fn materialize_mdraid_source_catalog_with_cancel(
             })
         }
     }
-}
-
-pub fn materialize_linux_evidence_set_mdraid(
-    conn: &rusqlite::Connection,
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-    import: &super::LinuxEvidenceSetImportPlan,
-    plan: &ImageCollectionPlan,
-) -> Result<Vec<DataSource>, MdRaidPlanError> {
-    materialize_linux_evidence_set_mdraid_with_cancel(
-        conn,
-        case_root,
-        case_id,
-        import,
-        plan,
-        &AtomicBool::new(false),
-    )
-}
-
-pub fn materialize_linux_evidence_set_mdraid_with_cancel(
-    conn: &rusqlite::Connection,
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-    import: &super::LinuxEvidenceSetImportPlan,
-    plan: &ImageCollectionPlan,
-    cancel: &AtomicBool,
-) -> Result<Vec<DataSource>, MdRaidPlanError> {
-    ensure_not_cancelled(cancel)?;
-    discover_mdraid_from_collection(plan, cancel)?
-        .iter()
-        .map(|array| {
-            let inputs = inputs::from_collection(conn, case_id, import, array)?;
-            materialize_mdraid_array_with_cancel(conn, case_root, case_id, array, &inputs, cancel)
-        })
-        .collect()
 }
 
 fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), MdRaidPlanError> {

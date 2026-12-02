@@ -10,7 +10,7 @@ CREATE TABLE structure_intakes (
         json_valid(locator_json) AND json_type(locator_json) = 'object'
         AND length(locator_json) BETWEEN 2 AND 65536
     ),
-    state TEXT NOT NULL CHECK (state IN ('pending', 'frozen', 'failed')),
+    state TEXT NOT NULL CHECK (state IN ('pending', 'frozen', 'observed', 'failed')),
     owner_id TEXT CHECK (owner_id IS NULL OR length(trim(owner_id)) > 0),
     capture_json TEXT CHECK (capture_json IS NULL OR json_valid(capture_json)),
     failure_json TEXT CHECK (failure_json IS NULL OR json_valid(failure_json)),
@@ -19,7 +19,7 @@ CREATE TABLE structure_intakes (
     UNIQUE (source_id),
     CHECK (
         (state = 'pending' AND capture_json IS NULL AND failure_json IS NULL)
-        OR (state = 'frozen' AND owner_id IS NOT NULL AND capture_json IS NOT NULL AND failure_json IS NULL)
+        OR (state IN ('frozen', 'observed') AND owner_id IS NOT NULL AND capture_json IS NOT NULL AND failure_json IS NULL)
         OR (state = 'failed' AND owner_id IS NOT NULL AND capture_json IS NULL AND failure_json IS NOT NULL)
     )
 );

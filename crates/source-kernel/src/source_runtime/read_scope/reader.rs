@@ -43,6 +43,13 @@ impl Seek for ScopedEvidenceReader {
 }
 
 impl EvidenceReader for ScopedEvidenceReader {
+    fn bind_operation_trace(
+        &mut self,
+        sink: Arc<dyn evidence_core::reader::NativeReadTraceSink>,
+    ) -> io::Result<bool> {
+        self.scope.validate()?;
+        self.inner.bind_operation_trace(sink)
+    }
     fn read_with_control(
         &mut self,
         bytes: &mut [u8],

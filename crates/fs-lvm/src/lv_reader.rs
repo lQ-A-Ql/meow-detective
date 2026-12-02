@@ -211,6 +211,19 @@ impl Seek for LvReader {
 }
 
 impl EvidenceReader for LvReader {
+    fn read_metrics(&self) -> evidence_core::reader::EvidenceReadMetrics {
+        let mut metrics = evidence_core::reader::EvidenceReadMetrics::default();
+        for source in &self.device_readers {
+            metrics.merge(
+                source
+                    .lock()
+                    .expect("LVM physical source metrics lock")
+                    .read_metrics(),
+            );
+        }
+        metrics
+    }
+
     fn validate_read_scope(&self) -> std::io::Result<()> {
         for source in &self.device_readers {
             source

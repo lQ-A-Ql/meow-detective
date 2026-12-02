@@ -52,16 +52,6 @@ impl AssertionDefinition {
         self.subject.validate_semantic()?;
         validation::same_case(&self.case_id, self.subject.case_id())?;
         self.scope.validate()?;
-        validation::bounded(
-            self.fixed_inputs.len(),
-            validation::MAX_FACT_INPUTS,
-            "fixed_inputs",
-        )?;
-        validation::bounded(
-            self.support_groups.len(),
-            validation::MAX_SUPPORT_GROUPS,
-            "support_groups",
-        )?;
         for input in &self.fixed_inputs {
             input.validate_semantic()?;
             validation::same_case(&self.case_id, input.case_id())?;

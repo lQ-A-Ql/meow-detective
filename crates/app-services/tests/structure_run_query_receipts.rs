@@ -1,12 +1,12 @@
-#[path = "support/structure_runtime_fixture.rs"]
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod runtime_fixture;
 
-use std::{collections::BTreeSet, sync::atomic::AtomicBool};
-
-use app_services::structure_run_query_service::{StructureRunQueryError, StructureRunQueryService};
-use app_services::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution,
+use std::{
+    collections::BTreeSet,
+    sync::{atomic::AtomicBool, Arc},
 };
+
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::structure::{
     DigestVerification, RunOwner, RunState, SourceCaptureRef, StructureAttemptRef,
     StructureSubmission,
@@ -24,6 +24,12 @@ use persistence_sqlite::{
 };
 use source_kernel::{
     active_case::ActiveCase, source_runtime::snapshot_analysis::SnapshotAnalysisSession,
+};
+use structure_runtime::structure_run_query_service::{
+    StructureRunQueryError, StructureRunQueryService,
+};
+use structure_runtime::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution,
 };
 use transport::dto::StructureReceiptRequestDto;
 
@@ -115,7 +121,8 @@ fn actual_runtime_range_receipt_is_retrieved_with_its_original_body_and_byte_dig
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Succeeded

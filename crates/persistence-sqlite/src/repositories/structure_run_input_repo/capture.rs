@@ -1,6 +1,8 @@
 use domain::{
-    structure::{DigestVerification, StructureBootstrapReceipt, StructureBootstrapSourceKind},
-    DataSourceId, DataSourceKind,
+    structure::{
+        DigestVerification, StructureBootstrapObservationReceipt, StructureBootstrapReceipt,
+    },
+    DataSourceId,
 };
 
 use crate::repositories::{
@@ -19,11 +21,7 @@ impl StructureRunInputRepo<'_> {
         let content = SourceRevisionRepo::new(self.connection)
             .find_revision(source)?
             .ok_or(StructureRunInputError::StaleCapture)?;
-        let kind = match receipt.definition.source_kind {
-            StructureBootstrapSourceKind::RawFile => DataSourceKind::Raw,
-            StructureBootstrapSourceKind::E01File => DataSourceKind::E01,
-            _ => return Err(StructureRunInputError::StaleCapture),
-        };
+        let kind = receipt.definition.source_kind.data_source_kind();
         let source_id = DataSourceId(source.source_id.clone());
         if content.acquisition_id != receipt.capture.acquisition_id
             || content.logical_size != receipt.logical.logical_size
@@ -36,16 +34,38 @@ impl StructureRunInputRepo<'_> {
                 && (content.container_sha256.as_deref()
                     != Some(receipt.physical.members[0].sha256.as_str())
                     || content.container_sha256_status != DigestVerification::Verified)
+            || receipt.physical.members.len() != 1
+                && (content.container_sha256.is_some()
+                    || content.container_sha256_status != DigestVerification::Missing)
         {
             return Err(StructureRunInputError::StaleCapture);
         }
-        self.require_original_receipt(&source_id, receipt)
+        self.require_original_receipt(&source_id, "structure-bootstrap:receipt:v1", receipt)
     }
 
-    fn require_original_receipt(
+    pub(super) fn require_observation_capture(
+        &self,
+        receipt: &StructureBootstrapObservationReceipt,
+    ) -> StructureRunInputResult<()> {
+        let source = &receipt.capture.source;
+        let content = SourceRevisionRepo::new(self.connection)
+            .find_revision(source)?
+            .ok_or(StructureRunInputError::StaleCapture)?;
+        let id = DataSourceId(source.source_id.clone());
+        if content != receipt.content
+            || DataSourceRepo::new(self.connection).source_kind(&id)?
+                != receipt.definition.source_kind.data_source_kind()
+        {
+            return Err(StructureRunInputError::StaleCapture);
+        }
+        self.require_original_receipt(&id, "structure-bootstrap:observation-receipt:v1", receipt)
+    }
+
+    fn require_original_receipt<T: serde::de::DeserializeOwned + PartialEq>(
         &self,
         source_id: &DataSourceId,
-        receipt: &StructureBootstrapReceipt,
+        key: &str,
+        receipt: &T,
     ) -> StructureRunInputResult<()> {
         let storage = DataSourceRepo::new(self.connection)
             .find_storage(source_id)?
@@ -78,9 +98,9 @@ impl StructureRunInputRepo<'_> {
         }
         let control = crate::open_existing_source_read_only(&database)?;
         let json = SourceMetaRepo::new(&control)
-            .read("structure-bootstrap:receipt:v1")?
+            .read(key)?
             .ok_or(StructureRunInputError::StaleCapture)?;
-        let original: StructureBootstrapReceipt = serde_json::from_str(&json)?;
+        let original: T = serde_json::from_str(&json)?;
         if original != *receipt {
             return Err(StructureRunInputError::StaleCapture);
         }

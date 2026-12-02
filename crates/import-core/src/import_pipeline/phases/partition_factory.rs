@@ -1,4 +1,5 @@
 use crate::import_pipeline::context::ImportJobContext;
+use crate::import_pipeline::resource_error;
 use evidence_access::datasource_service;
 use transport::CommandError;
 
@@ -29,13 +30,13 @@ pub(super) fn partition_factory(
                     .map(|factory| {
                         std::sync::Arc::new(factory) as evidence_core::SharedReaderFactory
                     })
-                    .map_err(CommandError::from_typed_service_error)
+                    .map_err(resource_error::command_error)
                 })
                 .transpose();
         };
         let factory = plan
             .logical_volume_factory(candidate)
-            .map_err(CommandError::from_typed_service_error)?;
+            .map_err(resource_error::command_error)?;
         if let Some(scope) = ctx
             .runtime
             .as_ref()

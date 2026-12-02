@@ -7,7 +7,7 @@ use super::cephfs_presence::{
     CephFsPresenceEvidence, FSMAP_PRESENCE_KEY, MDSMAP_PRESENCE_KEY,
 };
 
-pub(super) fn read_presence_evidence(
+pub fn read_presence_evidence(
     data_source_id: &DataSourceId,
     connection: &rusqlite::Connection,
 ) -> Result<CephFsPresenceEvidence, CephFsPresenceError> {

@@ -13,10 +13,11 @@ impl EvidenceLineageRepo<'_> {
         receipt: &VerificationReceipt,
         activity: &ExecutionActivity,
     ) -> LineageRepoResult<()> {
-        let TargetSelector::Block { range, .. } = activity.target else {
+        let Some(TargetSelector::Block { range, .. }) = activity.subject.target() else {
             return Err(LineageRepoError::Binding("range activity selector"));
         };
-        let TargetCoverage::Bytes(requested) = &activity.requested_coverage else {
+        let range = *range;
+        let Some(TargetCoverage::Bytes(requested)) = &activity.requested_coverage else {
             return Err(LineageRepoError::Binding("range activity coverage"));
         };
         let source = self.range_source(link, activity)?;

@@ -65,8 +65,8 @@ pub fn plan_registered_md_mapping(
         .iter()
         .map(|content| {
             (
-                PathBuf::from(&content.source_path),
-                content.source_kind.clone(),
+                PathBuf::from(content.source_path()),
+                content.source_kind().clone(),
             )
         })
         .collect::<BTreeMap<_, _>>()

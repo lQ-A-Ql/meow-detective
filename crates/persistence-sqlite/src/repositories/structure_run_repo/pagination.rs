@@ -38,6 +38,21 @@ impl Default for RunPageRequest {
     }
 }
 
+impl RunPageRequest {
+    pub fn events_after(key: &RunKey, after_sequence: u64, high_water: u64) -> Self {
+        Self {
+            cursor: Some(RunPageCursor {
+                key: key.clone(),
+                attempt_id: None,
+                kind: QueryKind::Events,
+                high_water,
+                after_sequence,
+            }),
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunPage<T> {
     pub entries: Vec<T>,

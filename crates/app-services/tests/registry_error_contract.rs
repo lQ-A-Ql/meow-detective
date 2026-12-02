@@ -1,10 +1,6 @@
 use app_services::{
-    analysis_service, case_service,
-    import_analysis::ImportAnalysisMode,
-    import_job_coordinator::{run_single_import, SingleImportRequest},
-    import_precheck,
-    mcp_host_service::McpHostServiceError,
-    registry_browser_service::RegistryBrowserError,
+    analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
+    mcp_host_service::McpHostServiceError, registry_browser_service::RegistryBrowserError,
 };
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
 use persistence_sqlite::repositories::{
@@ -13,6 +9,9 @@ use persistence_sqlite::repositories::{
 use std::sync::{atomic::AtomicBool, Arc};
 use tracing_subscriber::prelude::*;
 use transport::{ErrorCategory, ServiceErrorCategory};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import_fixture;
 
 #[test]
 fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
@@ -41,18 +40,21 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
         domain::DataSourcePlatform::Windows,
     )
     .unwrap();
-    run_single_import(SingleImportRequest {
-        connection: &connection,
-        case_id: &active.meta.id,
-        case_root: &active.case_root,
-        job_id: &job,
-        import_config: config,
-        max_import_workers: Some(1),
-        max_analysis_workers: Some(1),
-        analysis_mode: ImportAnalysisMode::MetadataOnly,
-        cancel_token: &Arc::new(AtomicBool::new(false)),
-        event_sink: None,
-    })
+    unified_import_fixture::execute(
+        &connection,
+        &active.meta.id,
+        &active.case_root,
+        config,
+        &job,
+        unified_import_fixture::ImportSettings {
+            max_import_workers: Some(1),
+            max_analysis_workers: Some(1),
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities:
+                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+        },
+    )
     .unwrap();
     let source = DataSourceRepo::new(&connection)
         .find_by_case(&active.meta.id)

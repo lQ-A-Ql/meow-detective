@@ -6,10 +6,8 @@ use std::{
 };
 
 use app_services::{
-    case_service, cluster_service, content_index_service, file_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job_with_counts, ImportJobOptions},
-    search_service, source_db, timeline_service,
+    case_service, cluster_service, content_index_service, file_service, search_service, source_db,
+    timeline_service,
 };
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
@@ -24,6 +22,10 @@ use persistence_sqlite::repositories::{
     structure_view_attempt_repo::StructureViewAttemptRepo,
 };
 
+#[path = "support/native_member_catalog.rs"]
+mod native_member_catalog;
+#[path = "support/native_source_processing.rs"]
+mod native_source_processing;
 #[path = "support/prepared_lvm_analysis.rs"]
 mod prepared_lvm_analysis;
 #[path = "support/registered_block_verification.rs"]
@@ -67,23 +69,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         let job = JobRepo::new(&connection)
             .create(&case.meta.id.0, "native PV member")
             .unwrap();
-        let (_, counts) = execute_import_job_with_counts(
+        let (_, catalog) = native_member_catalog::build(
             &connection,
             &case.meta.id,
             &case.case_root,
             config,
             &job,
-            ImportJobOptions {
-                projection_policy: Default::default(),
-                event_sink: None,
-                cancel_token: &cancel,
-                max_import_workers: Some(1),
-                max_analysis_workers: Some(1),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
-            },
-        )
-        .unwrap();
-        assert_eq!(counts.failed_count, 0);
+            &cancel,
+        );
+        assert_eq!(catalog.counts.failed, 0);
     }
     cluster_service::validate_collection_publication(
         &connection,
@@ -133,16 +127,29 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         }
     }
 
-    let lv_sources = cluster_service::materialize_linux_evidence_set_lvm(
+    let native_plans =
+        evidence_access::lvm::discover_volumes_from_collection(&shared, &cancel).unwrap();
+    assert_eq!(native_plans.len(), 1);
+    let native_inputs = DataSourceRepo::new(&connection)
+        .find_by_case(&case.meta.id)
+        .unwrap()
+        .iter()
+        .map(|source| {
+            SourceRevisionRepo::new(&connection)
+                .current(&case.meta.id.0, &source.id.0)
+                .unwrap()
+                .0
+        })
+        .collect::<Vec<_>>();
+    let logical = cluster_service::materialize_lvm_volume(
         &connection,
         &case.case_root,
         &case.meta.id,
-        &plan,
-        &shared,
+        &native_plans[0],
+        &native_inputs,
     )
     .unwrap();
-    assert_eq!(lv_sources.len(), 1);
-    let logical = &lv_sources[0];
+    let logical = &logical;
     assert_eq!(logical.kind, domain::DataSourceKind::LvmLogicalVolume);
     {
         let prepared = Arc::new(
@@ -184,15 +191,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .len(),
         3
     );
-    let repeated = cluster_service::materialize_linux_evidence_set_lvm(
+    let repeated = cluster_service::materialize_lvm_volume(
         &connection,
         &case.case_root,
         &case.meta.id,
-        &plan,
-        &shared,
+        &native_plans[0],
+        &native_inputs,
     )
     .unwrap();
-    assert_eq!(repeated[0].id, logical.id);
+    assert_eq!(repeated.id, logical.id);
     assert!(cluster_service::materialize_lvm_source_catalog(
         &connection,
         &case.case_root,
@@ -237,12 +244,12 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
 
     let cancelled = AtomicBool::new(true);
     assert!(matches!(
-        cluster_service::materialize_linux_evidence_set_lvm_with_cancel(
+        cluster_service::materialize_lvm_volume_with_cancel(
             &connection,
             &case.case_root,
             &case.meta.id,
-            &plan,
-            &shared,
+            &native_plans[0],
+            &native_inputs,
             &cancelled,
         ),
         Err(cluster_service::LvmPlanError::Cancelled)
@@ -411,17 +418,16 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         assert!(receipt.dependency_revisions.contains(parent));
     }
 
-    app_services::source_processing::finalize_source_processing_with_cancel(
+    native_source_processing::execute(
         &connection,
         &case.case_root,
         &case.meta.id,
         &logical.id,
-        Arc::new(AtomicBool::new(false)),
-    )
-    .unwrap();
+        &Arc::new(AtomicBool::new(false)),
+    );
     let processing = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&connection)
         .list_for_data_source(&logical.id).unwrap();
-    assert_eq!(processing.len(), 6);
+    assert_eq!(processing.len(), 1);
     assert!(processing.iter().all(|phase| phase.state
         == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready));
     let index_summary = content_index_service::build(
@@ -559,17 +565,19 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .read_file_header_by_id(&source_conn, &file.id, 1024)
             .is_err()
     );
-    let replacement = cluster_service::materialize_linux_evidence_set_lvm_with_cancel(
+    let updated_plans =
+        evidence_access::lvm::discover_volumes_from_collection(&updated_shared, &cancel).unwrap();
+    assert_eq!(updated_plans.len(), 1);
+    let replacement = cluster_service::materialize_lvm_volume_with_cancel(
         &connection,
         &case.case_root,
         &case.meta.id,
-        &plan,
-        &updated_shared,
+        &updated_plans[0],
+        &replacement_inputs,
         &cancel,
     )
     .unwrap();
-    assert_eq!(replacement.len(), 1);
-    let replacement = &replacement[0];
+    let replacement = &replacement;
     assert_ne!(logical.id, replacement.id);
     assert_ne!(logical.source_path, replacement.source_path);
     assert_eq!(

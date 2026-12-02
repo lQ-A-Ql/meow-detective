@@ -1,7 +1,5 @@
 #[path = "support/import_ntfs_fixture.rs"]
 mod fixture;
-#[path = "support/managed_capabilities.rs"]
-mod managed_capabilities;
 #[path = "support/import_benchmark_oracle_tests.rs"]
 mod oracle_tests;
 #[path = "support/import_projection_policy.rs"]
@@ -14,16 +12,13 @@ mod scenarios;
 mod semantics;
 #[path = "support/import_benchmark_stream.rs"]
 mod streaming;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 use app_services::import_pipeline::ImportEventSink;
 use app_services::{
-    active_case, bitlocker_runtime, capability_service, case_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{
-        execute_import_job_profiled, execute_import_job_with_counts, ImportJobOptions,
-        ImportProfiler,
-    },
-    import_precheck, post_import_service, source_db, task_runtime,
+    case_service, import_analysis::ImportAnalysisMode, import_pipeline::ImportProfiler,
+    import_precheck, source_db, structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
@@ -54,6 +49,12 @@ use transport::dto::{
 // A bare `--ignored` also selects the env-gated profile tests (one defaults to
 // 100_000 records, another panics without FORENSICS_IMPORT_FIXTURE).
 static IMPORT_ORACLE_WINDOW: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn workspace() -> tempfile::TempDir {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/import-benchmark");
+    std::fs::create_dir_all(&root).unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
 
 struct BenchmarkPhaseSink;
 
@@ -159,7 +160,7 @@ fn with_import_context<T>(
     let _oracle_window = IMPORT_ORACLE_WINDOW
         .lock()
         .unwrap_or_else(|p| p.into_inner());
-    let temporary = tempfile::TempDir::new().unwrap();
+    let temporary = workspace();
     let active = case_service::create_case(
         &temporary.path().join("cases"),
         "synthetic-benchmark",
@@ -176,41 +177,33 @@ fn with_import_context<T>(
                 )
                 .unwrap();
                 let cancel = Arc::new(AtomicBool::new(false));
-                let phase_sink = BenchmarkPhaseSink;
                 let phase_trace = std::env::var_os("FORENSICS_IMPORT_BENCH_PHASE_TRACE").is_some();
-                let options = ImportJobOptions {
-                    projection_policy: projection_policy::requested(),
-                    event_sink: phase_trace.then_some(&phase_sink as &dyn ImportEventSink),
-                    cancel_token: &cancel,
-                    max_import_workers: Some(workers),
-                    max_analysis_workers: Some(1),
-                    analysis_mode: mode,
-                };
                 let profiler = ImportProfiler::default();
-                let result = if profiling {
-                    execute_import_job_profiled(
-                        conn,
-                        &active.meta.id,
-                        &active.case_root,
-                        config,
-                        &job,
-                        options,
-                        &profiler,
-                    )
-                } else {
-                    execute_import_job_with_counts(
-                        conn,
-                        &active.meta.id,
-                        &active.case_root,
-                        config,
-                        &job,
-                        options,
-                    )
-                };
+                let mut capabilities = StructureRunCapabilityPort::ordinary()
+                    .with_timeline_policy(projection_policy::requested());
+                if profiling {
+                    capabilities = capabilities.with_import_profiler(profiler.clone());
+                }
+                if phase_trace {
+                    capabilities = capabilities.with_import_events(Arc::new(BenchmarkPhaseSink));
+                }
+                let result = unified_import::execute_terminal(
+                    conn,
+                    &active.meta.id,
+                    &active.case_root,
+                    config,
+                    &job,
+                    unified_import::ImportSettings {
+                        cancel: &cancel,
+                        max_import_workers: Some(workers),
+                        max_analysis_workers: Some(1),
+                        analysis_mode: mode,
+                        capabilities: &capabilities,
+                    },
+                );
                 result.unwrap_or_else(|error| panic!("synthetic import failed: {error}"));
                 // Capture import RSS before the correctness oracle allocates snapshots.
                 let report = profiler.report();
-                managed_capabilities::run(&active, None, std::time::Duration::from_secs(900));
                 let (source_id, state): (String, String) =
                     conn.query_row("SELECT id, import_state FROM data_sources", [], |row| {
                         Ok((row.get(0)?, row.get(1)?))
@@ -688,7 +681,7 @@ fn emit_benchmark(result: &ImportResult) {
 #[test]
 #[ignore = "heavy full-import benchmark; run explicitly with --ignored"]
 fn profiling_preserves_full_raw_catalog_graph_and_timeline() {
-    let temporary = tempfile::TempDir::new().unwrap();
+    let temporary = workspace();
     let path = temporary.path().join("synthetic.raw");
     std::fs::write(&path, fixture::image(96)).unwrap();
     let original = import(&path, false);
@@ -711,7 +704,7 @@ fn profiling_preserves_full_raw_catalog_graph_and_timeline() {
 
 #[test]
 fn compressed_e01_and_raw_produce_the_same_logical_catalog() {
-    let temporary = tempfile::TempDir::new().unwrap();
+    let temporary = workspace();
     let raw_path = temporary.path().join("synthetic.raw");
     let e01_path = temporary.path().join("synthetic.E01");
     let bytes = fixture::image(96);
@@ -734,7 +727,7 @@ fn compressed_e01_and_raw_produce_the_same_logical_catalog() {
 #[test]
 #[ignore = "heavy full-import benchmark; run explicitly with --ignored"]
 fn mft_profile_counts_invalid_records_and_the_short_final_chunk() {
-    let temporary = tempfile::TempDir::new().unwrap();
+    let temporary = workspace();
     let path = temporary.path().join("two-chunks.raw");
     std::fs::write(&path, fixture::image(10_019)).unwrap();
     verify_report(&import(&path, true).report, 10_019);
@@ -743,7 +736,7 @@ fn mft_profile_counts_invalid_records_and_the_short_final_chunk() {
 #[test]
 fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
     fn catalog() -> CatalogFixture {
-        let fixture_root = tempfile::tempdir().unwrap();
+        let fixture_root = workspace();
         let source_id = DataSourceId("source".into());
         let conn =
             app_services::source_db::open_source_db(fixture_root.path(), &source_id).unwrap();
@@ -883,7 +876,7 @@ fn synthetic_import_profile() {
         .unwrap_or_else(|_| "100000".into())
         .parse()
         .unwrap();
-    let temporary = tempfile::TempDir::new().unwrap();
+    let temporary = workspace();
     let path = temporary.path().join("synthetic.raw");
     std::fs::write(&path, fixture::image(count)).unwrap();
     let result = import(&path, true);
@@ -905,7 +898,7 @@ fn fixture_import_profile() {
 #[test]
 #[ignore = "heavy full-import benchmark; run explicitly with --ignored"]
 fn parallel_raw_and_e01_keep_the_serial_catalog_graph_and_timeline() {
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary = workspace();
     let raw = temporary.path().join("parallel.raw");
     let e01 = temporary.path().join("parallel.E01");
     let bytes = fixture::image(20_003);
@@ -933,7 +926,7 @@ fn parallel_raw_and_e01_keep_the_serial_catalog_graph_and_timeline() {
 
 #[test]
 fn cancellation_before_enumeration_keeps_native_source_control_without_runtime_open() {
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary = workspace();
     let image = temporary.path().join("cancel.raw");
     std::fs::write(&image, fixture::image(96)).unwrap();
     let active =
@@ -947,23 +940,22 @@ fn cancellation_before_enumeration_keeps_native_source_control_without_runtime_o
             )
             .unwrap();
             let cancel = Arc::new(AtomicBool::new(true));
-            let options = ImportJobOptions {
-                projection_policy: Default::default(),
-                event_sink: None,
-                cancel_token: &cancel,
-                max_import_workers: Some(4),
-                max_analysis_workers: Some(1),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
-            };
             let profiler = ImportProfiler::default();
-            assert!(execute_import_job_profiled(
+            let capabilities =
+                StructureRunCapabilityPort::ordinary().with_import_profiler(profiler.clone());
+            assert!(unified_import::execute(
                 conn,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job,
-                options,
-                &profiler
+                unified_import::ImportSettings {
+                    cancel: &cancel,
+                    max_import_workers: Some(4),
+                    max_analysis_workers: Some(1),
+                    analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &capabilities,
+                },
             )
             .is_err());
             let (source_id, state): (String, String) =

@@ -3,13 +3,13 @@ use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 use super::{BtrfsPoolMember, BtrfsPoolPlan, BtrfsSourceError, ADAPTER_VERSION, POLICY_VERSION};
 use crate::{
     datasource_service::{ImageFilesystemKind, ImageFilesystemProbe, LvmDiscoverySource},
-    source_runtime::content::SourceContent,
+    source_runtime::collection_input::CollectionInput,
 };
 
 pub fn discover(
     sources: &[LvmDiscoverySource],
     probes: &mut [ImageFilesystemProbe],
-    content: impl Fn(&LvmDiscoverySource) -> Result<SourceContent, BtrfsSourceError>,
+    content: impl Fn(&LvmDiscoverySource) -> Result<CollectionInput, BtrfsSourceError>,
     cancel: &AtomicBool,
 ) -> Result<Vec<BtrfsPoolPlan>, BtrfsSourceError> {
     let mut groups = BTreeMap::<String, Vec<BtrfsPoolMember>>::new();
@@ -19,15 +19,9 @@ pub fn discover(
             if candidate.kind != ImageFilesystemKind::Btrfs {
                 continue;
             }
-            let factory = crate::source_runtime::open_factory_with_cancel(
-                &source.source_path,
-                &source.source_kind,
-                cancel,
-            )?;
-            let identity = fs_btrfs::inspect_device(
-                factory.open_reader_with_cancel(cancel)?,
-                candidate.offset,
-            )?;
+            let input = content(source)?;
+            let identity =
+                fs_btrfs::inspect_device(input.open_verified(cancel, None)?, candidate.offset)?;
             if identity.device_count < 2 {
                 continue;
             }
@@ -35,7 +29,7 @@ pub fn discover(
                 offset: candidate.offset,
                 length: candidate.length.unwrap_or(identity.device_size),
                 identity: identity.clone(),
-                content: content(source)?,
+                content: input,
             };
             groups.entry(identity.fsid).or_default().push(member);
             pooled.push(index);

@@ -35,7 +35,8 @@ $RequiredCrates = @(
   'evidence-access',
   'import-core',
   'source-kernel',
-  'source-reconstruction'
+  'source-reconstruction',
+  'structure-runtime'
 )
 
 function Read-StrictUtf8Text {

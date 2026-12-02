@@ -23,7 +23,7 @@ fn systemd_dependency_preparation_reads_real_files_in_parallel_once() {
         .join("../../target/test-workspaces/systemd-inputs");
     std::fs::create_dir_all(&scratch).unwrap();
     let root = tempfile::tempdir_in(scratch).unwrap();
-    let workers = ExtractionSchedulingPolicy::for_current_process()
+    let workers = ExtractionSchedulingPolicy::for_current_process(None)
         .worker_count
         .min(4);
     let barrier = Arc::new(Barrier::new(workers));
@@ -57,7 +57,7 @@ fn systemd_dependency_preparation_reads_real_files_in_parallel_once() {
             Ok(CandidateSource::Reader(Box::new(file)))
         })))
     };
-    let inputs = prepare(&rows, &AtomicBool::new(false), &mut read).unwrap();
+    let inputs = prepare(&rows, &AtomicBool::new(false), &mut read, Some(workers)).unwrap();
     assert_eq!(inputs.bytes, expected);
     assert_eq!(opens.load(Ordering::SeqCst), workers);
     assert_eq!(peak.load(Ordering::SeqCst), workers);
@@ -82,12 +82,12 @@ fn unreadable_systemd_dependencies_remain_diagnostics_and_cancellation_stops_pre
             .map(|file| CandidateSource::Reader(Box::new(file)))
             .map_err(evidence_access::file_service::FileServiceError::Io)
     };
-    let inputs = prepare(&rows, &AtomicBool::new(false), &mut read).unwrap();
+    let inputs = prepare(&rows, &AtomicBool::new(false), &mut read, None).unwrap();
     assert!(inputs.read(rows.keys().next().unwrap(), 1024).is_err());
     assert!(inputs.bytes.is_empty());
     assert_eq!(opens.load(Ordering::Relaxed), 0);
     assert!(matches!(
-        prepare(&rows, &AtomicBool::new(true), &mut read),
+        prepare(&rows, &AtomicBool::new(true), &mut read, None),
         Err(AnalysisServiceError::Cancelled)
     ));
     assert_eq!(opens.load(Ordering::Relaxed), 0);
@@ -122,7 +122,7 @@ fn native_unit_read_failure_does_not_become_a_successful_parser_diagnostic() {
         })))
     };
     assert!(matches!(
-        prepare(&rows, &AtomicBool::new(false), &mut read),
+        prepare(&rows, &AtomicBool::new(false), &mut read, None),
         Err(AnalysisServiceError::Read(_))
     ));
 }

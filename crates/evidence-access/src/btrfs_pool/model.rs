@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::source_runtime::content::SourceContent;
+use crate::source_runtime::collection_input::CollectionInput;
 
 pub const ADAPTER_VERSION: &str = "fs-btrfs/pool-v1";
 pub const POLICY_VERSION: &str = "btrfs-complete-committed-v1";
@@ -12,7 +12,7 @@ pub struct BtrfsPoolMember {
     pub offset: u64,
     pub length: u64,
     pub identity: fs_btrfs::BtrfsDeviceIdentity,
-    pub content: SourceContent,
+    pub content: CollectionInput,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,7 +41,7 @@ impl BtrfsPoolPlan {
                 || member
                     .offset
                     .checked_add(member.length)
-                    .is_none_or(|end| end > member.content.logical_size)
+                    .is_none_or(|end| end > member.content.logical_size())
             {
                 return Err(BtrfsSourceError::Identity);
             }

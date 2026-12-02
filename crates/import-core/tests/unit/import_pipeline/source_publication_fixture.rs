@@ -1,23 +1,106 @@
 use super::*;
-use domain::{structure::NativeObservation, DataSource, DataSourceKind, DataSourceProvenance};
+use domain::{structure::NativeObservation, DataSource, DataSourceKind, DataSourcePlatform};
 use evidence_access::datasource_service::{ImageCollectionPlan, LvmDiscoverySource};
 use evidence_access::source_runtime::SourceIdentity;
-use persistence_source::fjall::{KeyspaceName, PersistMode, VersionedEnvelope};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo,
-    storage_control_repo::StorageOperationRecord,
-};
-use sha2::{Digest, Sha256};
 use std::{fs::File, path::PathBuf, sync::Arc};
+
+use crate::import_analysis::ImportAnalysisMode;
+use crate::import_pipeline::{
+    context::ImportContentKind, setup, source_revision, ImportJobOptions, JobOutcomeCounts,
+};
+use crate::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
 
 pub(super) struct Fixture {
     pub root: tempfile::TempDir,
     pub connection: Connection,
     pub source_connection: Connection,
-    pub publication: PreparedImportPublication,
+    pub publication: CatalogInput,
     pub reference: SourceRevisionRef,
-    pub runtime: SourceRuntime,
+    pub runtime: Arc<SourceRuntime>,
     pub native: Vec<NativeObservation>,
+}
+
+pub(super) struct CatalogInput {
+    root: PathBuf,
+    pub case_id: CaseId,
+    pub source_id: DataSourceId,
+    pub job_id: JobId,
+    pub digest: String,
+    source: DataSource,
+    config: ImportSourceConfig,
+    acquisition: AcquisitionId,
+    logical_size: u64,
+}
+
+impl CatalogInput {
+    fn context<'a>(
+        &'a self,
+        connection: &'a Connection,
+        source_connection: Option<&'a Connection>,
+        runtime: &Arc<SourceRuntime>,
+        cancel: &'a Arc<AtomicBool>,
+        counts: &'a mut JobOutcomeCounts,
+    ) -> ImportJobContext<'a> {
+        ImportJobContext {
+            conn: connection,
+            source_conn: source_connection,
+            case_id: &self.case_id,
+            case_root: &self.root,
+            source_path: &self.config.source_path_display,
+            job_id: &self.job_id,
+            options: ImportJobOptions {
+                projection_policy: Default::default(),
+                event_sink: None,
+                cancel_token: cancel,
+                max_import_workers: Some(1),
+                max_analysis_workers: Some(1),
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
+            },
+            import_config: self.config.clone(),
+            ds: Some(&self.source),
+            job_repo: JobRepo::new(connection),
+            counts,
+            content_kind: ImportContentKind::Filesystem,
+            profiler: None,
+            runtime: Some(runtime.clone()),
+        }
+    }
+}
+
+pub(super) fn publish_catalog(
+    publication: CatalogInput,
+    connection: &Connection,
+    runtime: &Arc<SourceRuntime>,
+    cancel: &Arc<AtomicBool>,
+    reference: &SourceRevisionRef,
+) -> Result<(), CommandError> {
+    let source_connection = source_kernel::source_db::open_registered_source_db(
+        connection,
+        &publication.root,
+        &publication.source_id,
+    )
+    .map_err(source_kernel::connection::command_error_from_db)?;
+    let mut counts = JobOutcomeCounts::default();
+    let context = publication.context(
+        connection,
+        Some(&source_connection),
+        runtime,
+        cancel,
+        &mut counts,
+    );
+    super::publish_catalog_projection(
+        &context,
+        &publication.source,
+        publication.logical_size,
+        &publication.digest,
+        &publication.acquisition,
+        Some(reference),
+        &|connection| {
+            SourceRevisionRepo::new(connection)
+                .require_current(reference)
+                .map_err(source_kernel::connection::command_error_from_db)
+        },
+    )
 }
 
 pub(super) fn fixture() -> Fixture {
@@ -46,7 +129,14 @@ pub(super) fn fixture() -> Fixture {
         .iter()
         .map(|path| LvmDiscoverySource::new(path, DataSourceKind::Raw))
         .collect::<Vec<_>>();
-    let collection = ImageCollectionPlan::prepare(&sources, &AtomicBool::new(false)).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let collection = {
+        let workspace = source_kernel::resource_budget::global_pool()
+            .workspace(&cancel)
+            .unwrap();
+        let _resources = workspace.pool().enter();
+        Arc::new(ImageCollectionPlan::prepare(&sources, &cancel).unwrap())
+    };
     let native = collection
         .native_observations(&paths[1], &DataSourceKind::Raw)
         .unwrap()
@@ -61,107 +151,42 @@ pub(super) fn fixture() -> Fixture {
             [&case_id.0],
         )
         .unwrap();
-    let source_id = DataSourceId(uuid::Uuid::new_v4().to_string());
-    let source = DataSource {
-        id: source_id.clone(),
-        name: "native-pv".into(),
-        kind: DataSourceKind::Raw,
-        source_path: paths[1].clone(),
-        imported_at: chrono::Utc::now(),
-        provenance: DataSourceProvenance::unknown(),
-    };
-    DataSourceRepo::new(&connection)
-        .insert(&case_id, &source)
-        .unwrap();
+    let source = evidence_access::datasource_service::attach_data_source_with_storage(
+        &connection,
+        &case_id,
+        "native-pv",
+        &paths[1],
+        DataSourceKind::Raw,
+        DataSourcePlatform::Linux,
+        None,
+    )
+    .unwrap();
+    let source_id = source.id.clone();
     let factory = collection
-        .verified_factory(&paths[1], &DataSourceKind::Raw, &AtomicBool::new(false))
+        .verified_factory(&paths[1], &DataSourceKind::Raw, &cancel)
         .unwrap();
     let content = collection
         .source_content(&paths[1], &DataSourceKind::Raw)
         .unwrap();
+    let acquisition = AcquisitionId(source_id.0.clone());
     let reference = SourceRevisionRepo::new(&connection)
         .bind(
             &case_id.0,
             &source_id.0,
             &SourceRevisionContent::captured(
-                AcquisitionId("native-fixture".into()),
-                factory.logical_size(),
-                None,
+                acquisition.clone(),
+                content.logical_size,
+                factory.metadata_identity().map(str::to_owned),
                 content.logical_sha256.clone(),
             ),
-            true,
+            false,
         )
-        .unwrap();
-    let source_connection =
-        source_kernel::source_db::open_source_db(root.path(), &source_id).unwrap();
-    DataSourceRepo::new(&source_connection)
-        .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
     let job_id = JobRepo::new(&connection)
         .create(&case_id.0, "Native publication")
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&source_connection)
-        .unwrap()
-        .unwrap();
-    let native_bytes = serde_json::to_vec(&native).unwrap();
-    let receipt = store
-        .write_envelope(
-            KeyspaceName::Meta,
-            b"native-publication-input".to_vec(),
-            &VersionedEnvelope::new(
-                "native-publication-input",
-                1,
-                job_id.0.clone(),
-                source_id.0.clone(),
-                1,
-                native_bytes,
-            ),
-            PersistMode::SyncAll,
-        )
-        .unwrap();
-    let digest = hex::encode(receipt.batch_digest);
-    persistence_source::fjall::seal_source_generation_with_control(
-        &store,
-        &source_id.0,
-        &job_id.0,
-        &digest,
-        &AtomicBool::new(false),
-        |_, _| {},
-    )
-    .unwrap();
-    let generation = persistence_source::detail::generation_name(&source_connection).unwrap();
-    let observations = prepare_source_observations(
-        &source_connection,
-        &ObservationPublication {
-            case_id: &case_id,
-            source: &reference,
-            acquisition_id: "native-fixture",
-            attempt_id: &job_id.0,
-            generation: &generation,
-            receipt: &digest,
-        },
-        &native,
-    )
-    .unwrap();
-    let now = chrono::Utc::now().to_rfc3339();
-    StorageControlRepo::new(&connection)
-        .insert_operation(&StorageOperationRecord {
-            operation_id: format!("source-import:{}", job_id.0),
-            case_id: case_id.0.clone(),
-            source_id: Some(source_id.0.clone()),
-            attempt_id: job_id.0.clone(),
-            operation_kind: "source_import".into(),
-            state: StorageOperationState::Running,
-            input_digest: Some(hex::encode(Sha256::digest(
-                serde_json::to_vec(&native).unwrap(),
-            ))),
-            expected_batch_digest: None,
-            created_at: now.clone(),
-            updated_at: now,
-            last_error_code: None,
-        })
-        .unwrap();
-    let runtime = SourceRuntime::new(
+    assert!(JobRepo::new(&connection).start(&job_id).unwrap());
+    let runtime = Arc::new(SourceRuntime::new(
         SourceIdentity {
             case_id: case_id.0.clone(),
             data_source_id: source_id.clone(),
@@ -169,23 +194,69 @@ pub(super) fn fixture() -> Fixture {
             source_kind: DataSourceKind::Raw,
             path: paths[1].clone(),
         },
-        Arc::clone(&factory),
+        factory.clone(),
+    ));
+    let mut config =
+        ImportSourceConfig::from_registered(&source, DataSourcePlatform::Linux, None).unwrap();
+    config.import_set = Some(ImportSetMemberConfig {
+        import_set_id: acquisition.0.clone(),
+        member_index: 1,
+        member_count: 2,
+    });
+    config.collection_plan = Some(collection);
+    let mut publication = CatalogInput {
+        root: root.path().into(),
+        case_id,
+        source_id,
+        job_id,
+        source,
+        config,
+        acquisition,
+        digest: String::new(),
+        logical_size: 0,
+    };
+    let mut counts = JobOutcomeCounts::default();
+    let context = publication.context(&connection, None, &runtime, &cancel, &mut counts);
+    let (source_connection, initialize) =
+        setup::open_source(&context, &publication.source).unwrap();
+    drop(context);
+    let mut context = publication.context(
+        &connection,
+        Some(&source_connection),
+        &runtime,
+        &cancel,
+        &mut counts,
     );
+    crate::import_pipeline::runtime::bind_resume_view(
+        &context,
+        &publication.source,
+        factory.as_ref(),
+        initialize,
+    )
+    .unwrap();
+    source_revision::persist_collection_content(
+        &context,
+        &publication.source,
+        factory.as_ref(),
+        &reference,
+    )
+    .unwrap();
+    let workspace = setup::admit_workspace(&context).unwrap();
+    let catalog =
+        crate::native_catalog_service::build_catalog(&mut context, &publication.source).unwrap();
+    source_revision::record_collection_verification(&context).unwrap();
+    drop(context);
+    drop(workspace);
+    publication.logical_size = catalog.stats.total_size;
+    publication.digest = catalog.projection_digest;
     Fixture {
         root,
         connection,
         source_connection,
+        publication,
         reference,
         runtime,
         native,
-        publication: PreparedImportPublication {
-            case_id,
-            source_id,
-            job_id,
-            catalog_content: None,
-            observations: Some(observations),
-            digest,
-        },
     }
 }
 

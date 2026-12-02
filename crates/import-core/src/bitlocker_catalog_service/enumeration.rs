@@ -1,0 +1,102 @@
+use domain::{DataSourceId, FileEntryId};
+use evidence_access::{
+    file_service::{self, EnumerationStats},
+    partition_query_service::PartitionQueryRepo,
+};
+use evidence_core::{EvidenceReader, FileSystemReader};
+use persistence_source::repositories::file_repo::FileRepo;
+use rusqlite::Connection;
+use std::{path::Path, sync::atomic::AtomicBool};
+
+use super::{BitLockerCatalogError, BitLockerCatalogIdentity};
+
+pub(super) fn partition_root(
+    connection: &Connection,
+    id: &DataSourceId,
+    index: u32,
+) -> Result<Option<(FileEntryId, bool)>, BitLockerCatalogError> {
+    let repo = FileRepo::new(connection);
+    let mut found = None;
+    for entry in repo.find_roots(id)? {
+        if repo.find_partition_index_by_id(&entry.id)? != Some(index as usize) {
+            continue;
+        }
+        if found.is_some() {
+            return Err(BitLockerCatalogError::PartitionRoot);
+        }
+        let placeholder = file_service::partition_placeholder_status(&entry).is_some();
+        found = Some((entry.id, placeholder));
+    }
+    Ok(found)
+}
+
+pub(super) fn enumerate(
+    connection: &Connection,
+    workspace: &Path,
+    identity: &BitLockerCatalogIdentity,
+    reader: Box<dyn EvidenceReader>,
+    cancel: &AtomicBool,
+) -> Result<EnumerationStats, BitLockerCatalogError> {
+    super::active(cancel)?;
+    let id = DataSourceId(identity.capture.source.source_id.clone());
+    let partition = PartitionQueryRepo::new(connection)
+        .find_by_data_source_and_index(&id.0, identity.partition_index as usize)?
+        .ok_or(BitLockerCatalogError::Identity)?;
+    if partition.offset != identity.partition_offset
+        || partition.length != identity.partition_length
+    {
+        return Err(BitLockerCatalogError::Identity);
+    }
+    let root = match partition_root(connection, &id, identity.partition_index)? {
+        Some((root, true)) => root,
+        Some((_, false)) => return Err(BitLockerCatalogError::PartitionRoot),
+        None => file_service::insert_partition_placeholder_root(
+            connection,
+            &id,
+            identity.partition_index as usize,
+            &partition.name,
+            "unlocked",
+        )?,
+    };
+    let stats = if identity.filesystem == "NTFS" {
+        super::ntfs::enumerate(
+            connection,
+            workspace,
+            &id,
+            identity.partition_index,
+            &partition.name,
+            reader,
+            cancel,
+        )?
+    } else {
+        let reader = open_filesystem(reader, &identity.filesystem)?;
+        file_service::enumerate_partition_parallel_with_readers(
+            connection,
+            &root,
+            vec![reader],
+            &partition.name,
+            None,
+            Some(cancel),
+        )?
+    };
+    super::active(cancel)?;
+    if !PartitionQueryRepo::new(connection).mark_catalog_ready(
+        &id.0,
+        identity.partition_index,
+        &identity.filesystem,
+    )? {
+        return Err(BitLockerCatalogError::Identity);
+    }
+    Ok(stats)
+}
+
+fn open_filesystem(
+    reader: Box<dyn EvidenceReader>,
+    filesystem: &str,
+) -> Result<Box<dyn FileSystemReader + Send>, BitLockerCatalogError> {
+    match filesystem {
+        "FAT" => Ok(Box::new(fs_fat::FatReader::open(reader, 0)?)),
+        "EXFAT" => Ok(Box::new(fs_exfat::ExfatReader::open(reader, 0)?)),
+        _ => Err(BitLockerCatalogError::UnsupportedFilesystem),
+    }
+}

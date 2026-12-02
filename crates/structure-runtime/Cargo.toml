@@ -1,0 +1,45 @@
+[package]
+name = "structure-runtime"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+crossbeam-channel.workspace = true
+hex.workspace = true
+lru.workspace = true
+petgraph.workspace = true
+rand.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+analysis-core.workspace = true
+ceph-reconstruction.workspace = true
+domain.workspace = true
+evidence-access.workspace = true
+evidence-core.workspace = true
+fs-btrfs.workspace = true
+fs-lvm.workspace = true
+image-android.workspace = true
+import-core.workspace = true
+infrastructure.workspace = true
+persistence-source.workspace = true
+persistence-sqlite.workspace = true
+source-kernel.workspace = true
+source-reconstruction.workspace = true
+transport.workspace = true
+
+[dev-dependencies]
+ceph-wire.workspace = true
+image-e01.workspace = true
+rusqlite = { workspace = true, features = ["functions"] }
+syn.workspace = true
+tempfile.workspace = true
+testing.workspace = true

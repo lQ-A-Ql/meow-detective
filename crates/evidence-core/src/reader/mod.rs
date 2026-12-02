@@ -4,7 +4,11 @@ use std::path::PathBuf;
 mod admission;
 mod factory;
 mod metrics;
+mod native_trace;
 pub use metrics::EvidenceReadMetrics;
+pub use native_trace::{
+    NativeReadTraceFactory, NativeReadTraceFailure, NativeReadTraceSession, NativeReadTraceSink,
+};
 mod fixed_vhd;
 pub use admission::{ReaderAdmission, ReaderAllocationScope, ReaderResourceHold};
 mod partition_window;
@@ -25,6 +29,12 @@ pub struct ReaderInfo {
 
 pub trait EvidenceReader: Read + Seek + Send {
     fn info(&self) -> &ReaderInfo;
+    fn bind_operation_trace(
+        &mut self,
+        _sink: std::sync::Arc<dyn NativeReadTraceSink>,
+    ) -> std::io::Result<bool> {
+        Ok(false)
+    }
     fn read_with_control(
         &mut self,
         output: &mut [u8],

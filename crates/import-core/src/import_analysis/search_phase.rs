@@ -12,7 +12,6 @@ use rusqlite::Connection;
 use search::{SearchIndex, SearchMetadataWriter};
 
 use super::{
-    extractor_policy::validate_analysis_platform,
     options::{SearchIndexPhaseOptions, SearchIndexPhaseStats},
     ImportAnalysisError,
 };
@@ -35,15 +34,14 @@ fn run_search_index_phase_with_page_size(
         ));
     }
     let _budget = source_kernel::resource_budget::pool_for(options.publication_lease.as_ref())
-        .acquire(
+        .wait_for(
             source_kernel::resource_budget::Resources {
                 bytes: 128 * source_kernel::resource_budget::MIB,
                 ..Default::default()
             },
-            Some(&options.cancel_token),
+            &options.cancel_token,
         )
         .map_err(|e| ImportAnalysisError::Io(e.into_io()))?;
-    validate_analysis_platform(options.platform)?;
     reconcile_index_generation(&options.index_dir)?;
     ensure_not_cancelled(&options)?;
     let connection =

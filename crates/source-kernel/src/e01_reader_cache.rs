@@ -81,31 +81,12 @@ impl E01ReaderCacheRegistry {
             .get_mut(&(case.into(), path.into()))
             .and_then(|plans| {
                 plans.retain(|p| p.strong_count() > 0);
-                let mut live: Vec<_> = plans.iter().filter_map(Weak::upgrade).collect();
-                live.sort_by_key(|p| p.route.scope().is_some());
-                live.pop()
+                plans.iter().rev().find_map(Weak::upgrade)
             });
         let used = self.clock.wrapping_add(1);
         let bucket = self.bucket(case);
         if let Some(shared) = shared {
-            use crate::source_runtime::resources::{CaseReaderAdmission, ReaderBudget};
-            let admission = CaseReaderAdmission {
-                budget: ReaderBudget {
-                    bytes: shared.plan.reader_memory_bound(),
-                    handles: shared.plan.segment_count() as u64,
-                    route: shared.route.clone(),
-                },
-                cancel: bucket.cancel.clone(),
-            };
-            return (
-                Some(
-                    shared
-                        .plan
-                        .clone()
-                        .with_reader_admission(Arc::new(admission)),
-                ),
-                bucket.cancel.clone(),
-            );
+            return (Some(shared.plan.clone()), bucket.cancel.clone());
         }
         let plan = bucket.plans.get_mut(path).map(|e| {
             e.used = used;
@@ -232,17 +213,36 @@ pub fn register_factory_plan(
         .push(Arc::downgrade(plan));
 }
 pub fn open_e01_reader_cached(path: &Path, case: &str) -> std::io::Result<E01Reader> {
+    use crate::source_runtime::resources::{
+        CaseReaderAdmission, ReaderBudget, ResourceRoute, WorkspaceAdmission,
+    };
     let path = path.canonicalize()?;
     let (cached, cancel) = registry().lookup(&path, case);
-    if let Some(plan) = cached {
-        return plan.open_reader();
+    let plan = match cached {
+        Some(plan) => plan,
+        None => {
+            let plan = crate::source_runtime::resources::open_e01_plan(
+                &path,
+                None,
+                Some(cancel.clone()),
+                Default::default(),
+            )?;
+            registry().insert(&path, case, plan.clone(), &cancel)?;
+            plan
+        }
+    };
+    let route = ResourceRoute::default();
+    if let Some(pool) = crate::resource_budget::global_pool().routed() {
+        route.bind(Arc::new(WorkspaceAdmission(pool)));
     }
-    let plan = crate::source_runtime::resources::open_e01_plan(
-        &path,
-        None,
-        Some(cancel.clone()),
-        Default::default(),
-    )?;
-    registry().insert(&path, case, plan.clone(), &cancel)?;
-    plan.open_reader()
+    let admission = CaseReaderAdmission {
+        budget: ReaderBudget {
+            bytes: plan.reader_memory_bound(),
+            handles: plan.segment_count() as u64,
+            route,
+        },
+        cancel,
+    };
+    plan.with_reader_admission(Arc::new(admission))
+        .open_reader()
 }

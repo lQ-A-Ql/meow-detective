@@ -1,0 +1,145 @@
+use std::collections::BTreeSet;
+
+use domain::structure::{ConflictReason, SourceCaptureRef, TargetFailure};
+use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+
+use super::{super::RuntimeError, NativeInputBinding};
+
+pub(super) fn current_capture(
+    connection: &rusqlite::Connection,
+    capture: &SourceCaptureRef,
+) -> Result<(), RuntimeError> {
+    capture
+        .validate()
+        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let repo = SourceRevisionRepo::new(connection);
+    repo.require_current(&capture.source)?;
+    let (_, content) = repo.current(&capture.source.case_id, &capture.source.source_id)?;
+    if content.acquisition_id != capture.acquisition_id {
+        return Err(conflict());
+    }
+    Ok(())
+}
+
+pub(super) fn bindings(
+    bindings: &[NativeInputBinding],
+    input_ids: &BTreeSet<String>,
+) -> Result<(), RuntimeError> {
+    let mut sources = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for binding in bindings {
+        binding
+            .capture
+            .validate()
+            .map_err(|_| RuntimeError::InvalidOutput)?;
+        binding
+            .capability
+            .validate()
+            .map_err(|_| RuntimeError::InvalidOutput)?;
+        if !input_ids.contains(&binding.capability.id)
+            || !sources.insert((
+                binding.capture.source.case_id.as_str(),
+                binding.capture.source.source_id.as_str(),
+                binding.capture.source.revision,
+            ))
+            || !ids.insert(&binding.capability.id)
+            || binding.capability.revision != binding.capture.source.revision
+        {
+            return Err(RuntimeError::InvalidOutput);
+        }
+    }
+    if bindings.is_empty() {
+        return Err(RuntimeError::InvalidOutput);
+    }
+    Ok(())
+}
+
+pub(super) fn conflict() -> RuntimeError {
+    RuntimeError::Target(TargetFailure::Conflicted {
+        reason: ConflictReason::InputChanged,
+    })
+}
+
+pub(super) fn native_error(error: impl std::error::Error + Send + Sync + 'static) -> RuntimeError {
+    RuntimeError::Io(std::io::Error::other(error))
+}
+
+pub(super) fn access_error(
+    error: evidence_access::structure_access::TargetAccessError,
+) -> RuntimeError {
+    match error {
+        evidence_access::structure_access::TargetAccessError::Io(error) => {
+            super::super::proof_state::classify(error)
+        }
+        evidence_access::structure_access::TargetAccessError::Database(error) => error.into(),
+        error => native_error(error),
+    }
+}
+
+pub(super) fn collection_error(
+    error: evidence_access::datasource_service::CollectionPlanError,
+) -> RuntimeError {
+    use evidence_access::datasource_service::{CollectionPlanError, DataSourceError};
+    match error {
+        CollectionPlanError::Io(error) | CollectionPlanError::Probe(DataSourceError::Io(error)) => {
+            super::super::proof_state::classify(error)
+        }
+        CollectionPlanError::Cancelled => cancelled(),
+        CollectionPlanError::Btrfs(error) => btrfs_error(error),
+        CollectionPlanError::MemberMismatch | CollectionPlanError::DuplicateIdentity => conflict(),
+        error => native_error(error),
+    }
+}
+
+pub(super) fn md_error(error: evidence_access::mdraid::MdRaidPlanError) -> RuntimeError {
+    use evidence_access::mdraid::MdRaidPlanError;
+    match error {
+        MdRaidPlanError::Io(error) => super::super::proof_state::classify(error),
+        MdRaidPlanError::Cancelled => cancelled(),
+        MdRaidPlanError::SourceContentChanged | MdRaidPlanError::InvalidContentIdentity => {
+            conflict()
+        }
+        MdRaidPlanError::MdRaid(
+            fs_lvm::mdraid::MdRaidError::MemberCount { .. }
+            | fs_lvm::mdraid::MdRaidError::MissingMember(_)
+            | fs_lvm::mdraid::MdRaidError::EmptyMembers,
+        ) => RuntimeError::Target(TargetFailure::MissingEvidence {
+            requirement: domain::structure::EvidenceRequirement::ReferencedContent,
+        }),
+        MdRaidPlanError::MdRaid(fs_lvm::mdraid::MdRaidError::MetadataConflict(_)) => conflict(),
+        error => native_error(error),
+    }
+}
+
+pub(super) fn lvm_error(error: evidence_access::lvm::LvmPlanError) -> RuntimeError {
+    use evidence_access::lvm::LvmPlanError;
+    match error {
+        LvmPlanError::Io(error) => super::super::proof_state::classify(error),
+        LvmPlanError::Cancelled => cancelled(),
+        LvmPlanError::SourceContentChanged | LvmPlanError::InvalidContentIdentity => conflict(),
+        error => native_error(error),
+    }
+}
+
+pub(super) fn btrfs_error(error: evidence_access::btrfs_pool::BtrfsSourceError) -> RuntimeError {
+    use evidence_access::btrfs_pool::BtrfsSourceError;
+    match error {
+        BtrfsSourceError::Pool(fs_btrfs::BtrfsPoolError::Incomplete) => {
+            RuntimeError::Target(TargetFailure::MissingEvidence {
+                requirement: domain::structure::EvidenceRequirement::ReferencedContent,
+            })
+        }
+        BtrfsSourceError::Pool(fs_btrfs::BtrfsPoolError::Conflict) | BtrfsSourceError::Identity => {
+            conflict()
+        }
+        BtrfsSourceError::Cancelled => cancelled(),
+        BtrfsSourceError::Io(error) => super::super::proof_state::classify(error),
+        error => native_error(error),
+    }
+}
+
+fn cancelled() -> RuntimeError {
+    RuntimeError::Target(TargetFailure::Cancelled {
+        scope: domain::structure::CancellationScope::Target,
+    })
+}

@@ -1,11 +1,16 @@
 //! Native catalog construction shared by import jobs and structure activities.
 
 mod build;
+mod completion;
 mod diagnostics;
 mod execution;
+mod failure;
+mod finalization;
 mod input;
 mod local_lvm;
 mod observation;
+mod platform;
+mod published;
 mod result;
 
 use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
@@ -18,9 +23,12 @@ use crate::{import_pipeline::ImportEventSink, import_precheck::ImportSourceConfi
 pub(crate) use build::build_catalog;
 pub use diagnostics::CatalogDiagnosticLocator;
 pub use execution::build_native_catalog;
+pub use failure::record_catalog_failure_in_transaction;
 pub(crate) use local_lvm::SourceLocalLvmFactory;
+pub use published::{published_catalog_result, validate_published_catalog_result};
 pub use result::{
-    CatalogBuildResult, CatalogContent, CatalogCounts, CatalogNamespaceLocator, CatalogPublication,
+    published_namespace_locator, CatalogBuildResult, CatalogContent, CatalogCounts,
+    CatalogNamespaceLocator, CatalogPublication,
 };
 
 /// A captured input is consumed without rebinding its revision. Observations
@@ -30,6 +38,9 @@ pub enum CatalogInputPolicy {
     Frozen(SourceCaptureRef),
     Observe(AcquisitionId),
 }
+
+pub type CatalogPublicationGuard<'a> =
+    dyn Fn(&rusqlite::Connection) -> Result<(), CommandError> + 'a;
 
 pub struct NativeCatalogRequest<'a> {
     pub connection: &'a rusqlite::Connection,
@@ -42,6 +53,8 @@ pub struct NativeCatalogRequest<'a> {
     pub cancel: &'a Arc<AtomicBool>,
     pub max_workers: Option<usize>,
     pub event_sink: Option<&'a dyn ImportEventSink>,
+    pub profiler: Option<&'a crate::import_pipeline::ImportProfiler>,
+    pub validate_publication: Option<&'a CatalogPublicationGuard<'a>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -58,6 +71,10 @@ pub enum NativeCatalogError {
     DerivedSource,
     #[error("a published catalog requires a separately authorized generation to be rebuilt")]
     PublishedCatalogImmutable,
+    #[error("the published catalog has no complete native build result")]
+    CatalogResultUnavailable,
+    #[error("the published catalog result differs from its native publication")]
+    CatalogResultChanged,
     #[error("{0}")]
     Operation(CommandError),
     #[error(transparent)]
@@ -70,6 +87,8 @@ pub enum NativeCatalogError {
     Namespace(#[from] source_kernel::source_runtime::namespace_snapshot::NamespaceSnapshotError),
     #[error("catalog diagnostics could not be saved: {0}")]
     Artifact(#[from] artifact_storage::ArtifactStorageError),
+    #[error("catalog publication result is invalid: {0}")]
+    ResultEncoding(#[from] serde_json::Error),
 }
 
 impl From<CommandError> for NativeCatalogError {

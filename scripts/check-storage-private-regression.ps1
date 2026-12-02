@@ -102,15 +102,15 @@ foreach ($name in @(
 }
 $testName = if ($Mode -eq 'PreparedRbd') {
     $test.Environment['FORENSICS_PVE_RBD_CASE_ROOT'] = $ExistingCaseRoot
-    'commands::import::background_job::tests::rbd_prepared_private::retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes'
+    'commands::import::tests::rbd_prepared_private::retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes'
 } elseif ($Sample -eq 'Raid') {
     $test.Environment['FORENSICS_RAID_E01_ROOT'] = $fixture
     $test.Environment['FORENSICS_RAID_CASE_OUTPUT_ROOT'] = $caseOutput
-    'commands::import::background_job::tests::raid_private::real_raid_collection_import_matches_native_md_oracles_and_finishes_processing'
+    'commands::import::tests::raid_private::real_raid_collection_import_matches_native_md_oracles_and_finishes_processing'
 } else {
     $test.Environment['FORENSICS_PVE_CLUSTER_ROOT'] = $fixture
     $test.Environment['FORENSICS_PVE_CASE_OUTPUT_ROOT'] = $caseOutput
-    'commands::import::background_job::tests::real_pve_cluster_import_attempts_every_member_and_isolates_source_databases'
+    'commands::import::tests::real_pve_cluster_import_attempts_every_member_and_isolates_source_databases'
 }
 $test.Arguments = "$testName --ignored --exact --nocapture --test-threads=1"
 Write-Host "STORAGE_SAMPLE_START sample=$Sample run=$runRoot timeoutMinutes=$TimeoutMinutes"

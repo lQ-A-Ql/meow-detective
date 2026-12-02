@@ -1,6 +1,10 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use domain::DataSourceKind;
+use evidence_core::reader::ReaderAllocationScope;
 use fs_lvm::mdraid::MdRaidSuperblock;
 use sha2::Digest;
 use thiserror::Error;
@@ -15,7 +19,7 @@ mod native_version;
 pub(crate) mod persisted_inputs;
 mod prepared;
 
-use crate::source_runtime::content::SourceContent;
+use crate::source_runtime::collection_input::CollectionInput;
 pub use content::{mdraid_reader_content_bytes, verify_mdraid_source_content};
 pub use discovery::discover_linux_evidence_set_mdraid_with_cancel;
 pub use discovery::discover_mdraid_from_collection;
@@ -175,7 +179,7 @@ pub struct MdRaidArrayPlan {
     pub min_data_size_sectors: u64,
     pub capacity_mismatch: bool,
     pub source_snapshot: crate::source_runtime::snapshot::SourceSnapshot,
-    pub source_content: Vec<SourceContent>,
+    pub source_content: Vec<CollectionInput>,
     pub members: Vec<MdRaidMemberPlan>,
 }
 
@@ -183,14 +187,23 @@ pub fn open_mdraid_reader(
     plan: &MdRaidArrayPlan,
     cancel: &AtomicBool,
 ) -> Result<fs_lvm::mdraid::MdRaidReader, MdRaidPlanError> {
+    open_mdraid_reader_scoped(plan, cancel, None)
+}
+
+pub(crate) fn open_mdraid_reader_scoped(
+    plan: &MdRaidArrayPlan,
+    cancel: &AtomicBool,
+    scope: Option<Arc<dyn ReaderAllocationScope>>,
+) -> Result<fs_lvm::mdraid::MdRaidReader, MdRaidPlanError> {
     check_cancel(cancel)?;
     validate_plan_shape(plan)?;
     validate_source_snapshot(plan)?;
     content::validate_content_bindings(plan)?;
+    crate::source_runtime::composite_resources::require_mdraid(plan, scope.as_ref())?;
     let mut members = Vec::with_capacity(plan.members.len());
     for member in &plan.members {
         check_cancel(cancel)?;
-        let mut reader = open_member_reader(plan, &member.origin, cancel)?;
+        let mut reader = open_member_reader(plan, &member.origin, cancel, scope.clone())?;
         let size = reader.info().size;
         let current = fs_lvm::mdraid::probe_superblock(&mut *reader, size);
         check_cancel(cancel)?;
@@ -255,6 +268,7 @@ fn open_member_reader(
     plan: &MdRaidArrayPlan,
     origin: &MdRaidMemberOrigin,
     cancel: &AtomicBool,
+    scope: Option<Arc<dyn ReaderAllocationScope>>,
 ) -> Result<Box<dyn evidence_core::EvidenceReader>, MdRaidPlanError> {
     check_cancel(cancel)?;
     match origin {
@@ -270,13 +284,12 @@ fn open_member_reader(
                 )
                 .into());
             }
-            crate::lvm::open_lvm_identity_reader(identity, &plan.source_content, cancel).map_err(
-                |error| match error {
+            crate::lvm::open_lvm_identity_reader(identity, &plan.source_content, cancel, scope)
+                .map_err(|error| match error {
                     crate::lvm::LvmPlanError::Cancelled => MdRaidPlanError::Cancelled,
                     crate::lvm::LvmPlanError::Io(error) => error.into(),
                     error => MdRaidPlanError::Io(std::io::Error::other(error)),
-                },
-            )
+                })
         }
         MdRaidMemberOrigin::Direct {
             source_path,
@@ -289,6 +302,7 @@ fn open_member_reader(
                 std::path::Path::new(source_path),
                 source_kind,
                 cancel,
+                scope,
             )?;
             Ok(Box::new(evidence_core::PartitionWindowReader::new(
                 reader,

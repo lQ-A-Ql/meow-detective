@@ -10,6 +10,7 @@ use crate::import_pipeline::partition::{
     format_partition_record_root_name, format_partition_root_name, partition_status_label,
 };
 use crate::import_pipeline::profile::{elapsed_ms, emit_phase_profile};
+use crate::import_pipeline::resource_error;
 
 pub(super) fn seed_manifest_if_needed(
     ctx: &mut ImportJobContext<'_>,
@@ -100,7 +101,7 @@ fn probe_image(
                 &ctx.import_config.source_path,
                 &ctx.import_config.kind,
             )
-            .map_err(CommandError::from_typed_service_error);
+            .map_err(resource_error::command_error);
     }
     if let Some(probe) = &ctx.import_config.prepared_probe {
         return Ok(probe.clone());
@@ -108,21 +109,20 @@ fn probe_image(
     if let Some(runtime) = &ctx.runtime {
         let mut reader = runtime
             .open_reader_with_cancel(ctx.options.cancel_token)
-            .map_err(CommandError::from_typed_service_error)?;
+            .map_err(resource_error::command_error)?;
         return datasource_service::detect_image_filesystem(&mut reader)
-            .map_err(CommandError::from_typed_service_error);
+            .map_err(resource_error::command_error);
     }
     let path = &ctx.import_config.source_path;
     let mut reader: Box<dyn EvidenceReader> = match ctx.import_config.kind {
         domain::DataSourceKind::E01 => {
-            Box::new(E01Reader::open(path).map_err(CommandError::from_typed_service_error)?)
+            Box::new(E01Reader::open(path).map_err(resource_error::command_error)?)
         }
         domain::DataSourceKind::Raw => {
-            Box::new(RawImageReader::open(path).map_err(CommandError::from_typed_service_error)?)
+            Box::new(RawImageReader::open(path).map_err(resource_error::command_error)?)
         }
         domain::DataSourceKind::LocalDisk => Box::new(
-            evidence_core::LocalDiskReader::open(path)
-                .map_err(CommandError::from_typed_service_error)?,
+            evidence_core::LocalDiskReader::open(path).map_err(resource_error::command_error)?,
         ),
         domain::DataSourceKind::AndroidSparse => Box::new(
             image_android::AndroidSparseReader::open(path)
@@ -144,15 +144,14 @@ fn probe_image(
             ))
         }
     };
-    datasource_service::detect_image_filesystem(&mut reader)
-        .map_err(CommandError::from_typed_service_error)
+    datasource_service::detect_image_filesystem(&mut reader).map_err(resource_error::command_error)
 }
 
 fn expand_local_lvm(
     ctx: &ImportJobContext<'_>,
     probe: &mut datasource_service::ImageFilesystemProbe,
 ) {
-    if ctx.import_config.collection_plan.is_none() {
+    if ctx.import_config.collection_plan.is_none() && ctx.import_config.prepared_probe.is_none() {
         datasource_service::expand_lvm_pool_candidates(
             probe,
             &ctx.import_config.source_path,
@@ -173,11 +172,7 @@ fn shared_member_only(
 pub(crate) fn is_exclusively_bluestore_probe(
     probe: &datasource_service::ImageFilesystemProbe,
 ) -> bool {
-    probe.candidates.is_empty()
-        && probe
-            .unsupported_volumes
-            .iter()
-            .any(|volume| volume.kind == datasource_service::UnsupportedImageKind::CephBlueStore)
+    probe.is_exclusively_bluestore_probe()
 }
 
 fn reject_multiple_bluestore_volumes(

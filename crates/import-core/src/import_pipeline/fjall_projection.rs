@@ -9,15 +9,13 @@ mod cephfs;
 mod generation;
 mod projection_state;
 mod projections;
-mod records;
 use cephfs::mirror_namespace_locators;
 use generation::{
     active_generation_root, publish as publish_source_generation, GenerationProgress,
     GenerationPublication,
 };
 use projection_state::{
-    analysis_projection_marker, analysis_projection_revision, catalog_projection_is_published,
-    ensure_analysis_projection_building, ensure_projection_building, publish_projection_marker,
+    catalog_projection_is_published, ensure_projection_building, publish_projection_marker,
 };
 
 pub(crate) fn mirror_source_records(
@@ -49,9 +47,6 @@ pub(crate) fn mirror_source_records(
     std::fs::create_dir_all(&target_root)
         .map_err(|error| CommandError::internal(error.to_string()))?;
     let result = mirror_source_records_into_root(
-        ctx.conn,
-        ctx.case_root,
-        &ctx.case_id.0,
         ctx.source_connection()?,
         source_id,
         &target_root,
@@ -118,55 +113,49 @@ pub(crate) fn mirror_partition_data_for_import(
 }
 
 fn mirror_source_records_into_root(
-    case_connection: &Connection,
-    case_root: &std::path::Path,
-    case_id: &str,
     source_connection: &Connection,
     source_id: &str,
     source_root: &std::path::Path,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<String, CommandError> {
     generation::check_cancel(cancel)?;
-    let digest = mirror_source_records_from_connections_internal(
-        case_connection,
-        case_root,
-        case_id,
-        source_connection,
-        source_id,
-        true,
-        false,
-        Some(source_root),
-        cancel,
-    )?;
+    let started = Instant::now();
+    let transaction = source_connection
+        .unchecked_transaction()
+        .map_err(|error| CommandError::internal(error.to_string()))?;
+    let source = source_kernel::storage_runtime::open_source_read_write_at_path(source_root)
+        .map_err(|_| CommandError::internal("Fjall source storage is unavailable"))?;
+    let catalog_published = catalog_projection_is_published(&source, source_id)?;
+    ensure_projection_building(&source, source_id, "projection")?;
+    if !catalog_published {
+        ::evidence_access::catalog_projection::mirror_catalog_records_from_connection_with_control(
+            &transaction,
+            &source,
+            source_id,
+            cancel,
+        )?;
+    }
     generation::check_cancel(cancel)?;
-    Ok(digest)
-}
-
-pub(crate) fn mirror_analysis_outputs_from_connections(
-    case_connection: &Connection,
-    case_root: &std::path::Path,
-    case_id: &str,
-    source_connection: &Connection,
-    source_id: &str,
-    cancel: &std::sync::atomic::AtomicBool,
-) -> Result<String, CommandError> {
-    let source_root = persistence_source::detail::require_source_store(source_connection)
-        .map_err(CommandError::from_service_error)?
-        .database()
-        .path()
-        .to_owned();
-    mirror_source_records_from_connections_internal(
-        case_connection,
-        case_root,
-        case_id,
-        source_connection,
+    mirror_namespace_locators(&transaction, &source, source_id)?;
+    generation::check_cancel(cancel)?;
+    source
+        .partition_projection_publish(source_id)
+        .map_err(|error| CommandError::internal(error.to_string()))?;
+    generation::check_cancel(cancel)?;
+    source
+        .persist(PersistMode::SyncAll)
+        .map_err(|error| CommandError::internal(error.to_string()))?;
+    let digest = publish_projection_marker(&source, source_id)?;
+    generation::check_cancel(cancel)?;
+    transaction
+        .commit()
+        .map_err(|error| CommandError::internal(error.to_string()))?;
+    tracing::info!(
         source_id,
-        false,
-        true,
-        Some(&source_root),
-        cancel,
-    )?;
-    generation::publication_receipt(source_connection, source_id)
+        elapsed_ms = started.elapsed().as_millis(),
+        "Fjall catalog projection committed"
+    );
+    Ok(digest)
 }
 
 pub(crate) fn mirror_catalog_records_from_connection(
@@ -211,161 +200,6 @@ pub fn begin_partition_projection(
     let source = source_kernel::source_db::open_fjall_source_for_build(&control, source_id)
         .map_err(|error| CommandError::internal(error.to_string()))?;
     ensure_projection_building(&source, &source_id.0, "projection")
-}
-
-#[allow(clippy::too_many_arguments)]
-fn mirror_source_records_from_connections_internal(
-    case_connection: &Connection,
-    case_root: &std::path::Path,
-    case_id: &str,
-    source_connection: &Connection,
-    source_id: &str,
-    include_catalog: bool,
-    include_analysis: bool,
-    source_root: Option<&std::path::Path>,
-    cancel: &std::sync::atomic::AtomicBool,
-) -> Result<String, CommandError> {
-    generation::check_cancel(cancel)?;
-    let started = Instant::now();
-    let sqlite_projection_transaction = source_connection
-        .unchecked_transaction()
-        .map_err(|error| CommandError::internal(error.to_string()))?;
-    let source_connection = &sqlite_projection_transaction;
-    let source = match source_root {
-        Some(source_root) => {
-            source_kernel::storage_runtime::open_source_read_write_at_path(source_root)
-        }
-        None => source_kernel::source_db::open_registered_fjall_source_read_write(
-            case_root,
-            &domain::DataSourceId(source_id.to_owned()),
-        ),
-    }
-    .map_err(|_| CommandError::internal("Fjall source storage is unavailable"))?;
-    tracing::info!(source_id, "Fjall source projection started");
-    let analysis_revision = include_analysis
-        .then(|| analysis_projection_revision(source_connection, source_id))
-        .transpose()?;
-    if include_analysis && !include_catalog {
-        let previous_analysis_revision = analysis_projection_marker(&source, source_id)?;
-        let counts_ready = source
-            .timeline_counts_ready(&source.snapshot(), source_id)
-            .map_err(|error| CommandError::internal(error.to_string()))?;
-        if let Some(revision) = analysis_revision.as_ref() {
-            if counts_ready && previous_analysis_revision.as_ref() == Some(revision) {
-                let digest = publish_projection_marker(&source, source_id, false, Some(revision))?;
-                sqlite_projection_transaction
-                    .commit()
-                    .map_err(|error| CommandError::internal(error.to_string()))?;
-                return Ok(digest);
-            }
-        }
-    }
-    let catalog_published = include_catalog && catalog_projection_is_published(&source, source_id)?;
-    if include_analysis {
-        ensure_analysis_projection_building(&source, source_id)?;
-    }
-    mirror_projection_records(
-        case_connection,
-        case_root,
-        case_id,
-        source_connection,
-        source_id,
-        &source,
-        include_catalog,
-        include_analysis,
-        catalog_published,
-        cancel,
-    )?;
-    generation::check_cancel(cancel)?;
-    source
-        .persist(PersistMode::SyncAll)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
-    tracing::info!(
-        source_id,
-        elapsed_ms = started.elapsed().as_millis(),
-        "Fjall source projection committed"
-    );
-    let projection_digest = publish_projection_marker(
-        &source,
-        source_id,
-        include_catalog,
-        analysis_revision.as_ref(),
-    )?;
-    generation::check_cancel(cancel)?;
-    sqlite_projection_transaction
-        .commit()
-        .map_err(|error| CommandError::internal(error.to_string()))?;
-    Ok(projection_digest)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn mirror_projection_records(
-    case_connection: &Connection,
-    case_root: &std::path::Path,
-    case_id: &str,
-    source_connection: &Connection,
-    source_id: &str,
-    source: &source_kernel::source_db::FjallReadWriteSourceStorageHandle,
-    include_catalog: bool,
-    include_analysis: bool,
-    catalog_published: bool,
-    cancel: &std::sync::atomic::AtomicBool,
-) -> Result<(), CommandError> {
-    generation::check_cancel(cancel)?;
-    if include_catalog {
-        ensure_projection_building(source, source_id, "projection")?;
-    }
-    if include_catalog && !catalog_published {
-        ::evidence_access::catalog_projection::mirror_catalog_records_from_connection_with_control(
-            source_connection,
-            source,
-            source_id,
-            cancel,
-        )?;
-    } else {
-        tracing::debug!(source_id, "Skipping Fjall catalog mirror");
-    }
-    generation::check_cancel(cancel)?;
-    if include_analysis {
-        let started = Instant::now();
-        projections::mirror_timeline(source_connection, source, source_id)?;
-        tracing::info!(
-            source_id,
-            elapsed_ms = started.elapsed().as_millis(),
-            "Fjall timeline mirror completed"
-        );
-        let started = Instant::now();
-        projections::mirror_artifacts(
-            case_connection,
-            case_root,
-            case_id,
-            source_connection,
-            source,
-            source_id,
-        )?;
-        tracing::info!(
-            source_id,
-            elapsed_ms = started.elapsed().as_millis(),
-            "Fjall artifact mirror completed"
-        );
-        let started = Instant::now();
-        records::mirror_linux_parser_record(source_connection, source, source_id)?;
-        records::mirror_parser_tables(source_connection, source, source_id)?;
-        tracing::info!(
-            source_id,
-            elapsed_ms = started.elapsed().as_millis(),
-            "Fjall parser mirror completed"
-        );
-    }
-    if include_catalog {
-        generation::check_cancel(cancel)?;
-        mirror_namespace_locators(source_connection, source, source_id)?;
-        generation::check_cancel(cancel)?;
-        source
-            .partition_projection_publish(source_id)
-            .map_err(|error| CommandError::internal(error.to_string()))?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

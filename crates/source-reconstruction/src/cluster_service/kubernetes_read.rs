@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{parse_kubernetes_artifact_in_workspace, Result};
 
-pub(crate) fn read_and_parse(
+pub fn read_and_parse(
     context: &mut evidence_access::file_service::SourceReadContext<'_>,
     case_root: &std::path::Path,
     artifact: &super::KubernetesMemberArtifact,

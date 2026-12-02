@@ -1,11 +1,9 @@
-#[path = "support/structure_runtime_fixture.rs"]
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod fixture;
 
-use std::sync::atomic::AtomicBool;
+use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution,
-};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::structure::{
     AcquisitionId, ByteRange, ConflictReason, RunState, SourceRevisionContent, StructureInputRef,
     StructureIntakeRef, StructureSubmission, TargetFailure, TargetSelector, TargetStatus,
@@ -15,7 +13,10 @@ use persistence_sqlite::repositories::{
     structure_intake_repo::{StructureIntakeRecord, StructureIntakeRepo},
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
-use source_reconstruction::structure_runtime::{registered_source_seed, source_scope_id};
+use structure_runtime::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution,
+};
+use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 
 use fixture::Fixture;
 
@@ -75,7 +76,8 @@ fn a_replaced_revision_is_conflicted_while_replay_and_an_independent_target_rema
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Partial
@@ -127,7 +129,8 @@ fn unreadable_input_has_a_failed_target_and_independent_actual_bytes_are_publish
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &creation.run.registration.owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Partial
@@ -185,7 +188,8 @@ fn automatic_inventory_target_and_explicit_target_share_one_persisted_outcome() 
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &creation.run.registration.owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Partial
@@ -253,7 +257,8 @@ fn queued_pending_and_failed_intakes_can_be_cancelled_without_opening_sources() 
                 case_root: fixture.root.path(),
                 active_case_id: &fixture.case_id,
                 owner: &creation.run.registration.owner,
-                cancel: &AtomicBool::new(true),
+                cancel: &Arc::new(AtomicBool::new(true)),
+                capabilities: &StructureRunCapabilityPort::ordinary(),
             })
             .unwrap(),
             RunState::Cancelled

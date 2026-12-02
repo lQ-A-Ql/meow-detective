@@ -80,6 +80,7 @@ impl StructurePublicationAttempt for RbdPublicationAttempt<'_> {
 
 pub(super) struct RbdPublicationValidator<'a> {
     pub(super) case_root: &'a Path,
+    pub(super) publication_guard: Option<&'a crate::cluster_service::PublicationGuard<'a>>,
 }
 
 impl StructurePublicationValidator for RbdPublicationValidator<'_> {
@@ -90,6 +91,9 @@ impl StructurePublicationValidator for RbdPublicationValidator<'_> {
         source: &DataSource,
         fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
+        if let Some(guard) = self.publication_guard {
+            guard(conn)?;
+        }
         let lineage_fingerprint = load_lineage_fingerprint(conn, &source.id)
             .map_err(|error| StructurePublicationError::Validation(error.to_string()))?;
         self.validate_with_fingerprints(conn, case_id, source, fingerprint, &lineage_fingerprint)

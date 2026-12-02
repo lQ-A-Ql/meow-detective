@@ -17,7 +17,11 @@ impl SourceReadScope {
                 .path()
                 .and_then(|path| Path::new(path).parent())
                 .ok_or_else(|| io::Error::other("source scope has no registered case path"))?;
-            let worker = Self::acquire(root, &self.0.source)?;
+            let worker = if self.0.physical_content {
+                Self::acquire_physical(root, &self.0.source)?
+            } else {
+                Self::acquire(root, &self.0.source)?
+            };
             let other = worker
                 .0
                 .database

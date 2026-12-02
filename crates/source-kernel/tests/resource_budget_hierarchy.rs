@@ -1,0 +1,416 @@
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc, Arc,
+};
+use std::time::Duration;
+
+use source_kernel::resource_budget::{
+    current_pool, global_pool, ResourceError, ResourceKind, ResourcePool, Resources, GLOBAL_BYTES,
+    MIB, WORKSPACE_BYTES,
+};
+
+fn limits() -> Resources {
+    Resources {
+        bytes: GLOBAL_BYTES,
+        metadata: GLOBAL_BYTES,
+        readers: 2,
+        handles: 4,
+        cpu: 2,
+        workers: 2,
+        catalogs: 2,
+        io_domains: 2,
+    }
+}
+
+#[test]
+fn nested_workspace_accounts_every_dimension_and_keeps_borrowed_permits_until_release() {
+    let root = ResourcePool::new(limits());
+    let run = root.bounded_scope(limits()).unwrap();
+    let run_pool = run.pool();
+    let workspace = run_pool.workspace(&AtomicBool::new(false)).unwrap();
+    let pool = workspace.pool();
+    let request = Resources {
+        bytes: MIB,
+        metadata: MIB,
+        readers: 1,
+        handles: 1,
+        cpu: 1,
+        workers: 1,
+        catalogs: 1,
+        io_domains: 1,
+    };
+    let permit = pool.acquire(request, None).unwrap();
+    let charged = Resources {
+        bytes: WORKSPACE_BYTES,
+        ..request
+    };
+    assert_eq!(root.snapshot().0, charged);
+    assert_eq!(run_pool.snapshot().0, charged);
+    assert_eq!(pool.snapshot().0, request);
+    drop(workspace);
+    assert_eq!(root.snapshot().0, request);
+    assert_eq!(run_pool.snapshot().0, request);
+    drop(run);
+    assert!(!pool.active());
+    assert!(matches!(
+        pool.acquire(Resources::default(), None),
+        Err(ResourceError::Busy)
+    ));
+    drop(permit);
+    assert_eq!(root.snapshot().0, Resources::default());
+    assert_eq!(run_pool.snapshot().0, Resources::default());
+}
+
+#[test]
+fn sibling_run_admission_obeys_the_shared_parent_in_all_dimensions() {
+    let root = ResourcePool::new(limits());
+    let first = root.bounded_scope(limits()).unwrap();
+    let second = root.bounded_scope(limits()).unwrap();
+    let held = first.pool().acquire(limits(), None).unwrap();
+    let pool = second.pool();
+    for request in [
+        Resources {
+            bytes: 1,
+            ..Default::default()
+        },
+        Resources {
+            metadata: 1,
+            ..Default::default()
+        },
+        Resources {
+            readers: 1,
+            ..Default::default()
+        },
+        Resources {
+            handles: 1,
+            ..Default::default()
+        },
+        Resources {
+            cpu: 1,
+            ..Default::default()
+        },
+        Resources {
+            workers: 1,
+            ..Default::default()
+        },
+        Resources {
+            catalogs: 1,
+            ..Default::default()
+        },
+        Resources {
+            io_domains: 1,
+            ..Default::default()
+        },
+    ] {
+        assert!(matches!(
+            pool.acquire(request, None),
+            Err(ResourceError::Busy)
+        ));
+        assert_eq!(pool.snapshot().0, Resources::default());
+    }
+    drop(held);
+    let permit = pool.acquire(limits(), None).unwrap();
+    assert_eq!(root.snapshot().0, limits());
+    drop(permit);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
+fn thread_scope_routes_existing_root_admission_and_restores_nested_scope() {
+    let root = ResourcePool::new(limits());
+    let run = root
+        .bounded_scope(Resources {
+            bytes: 2 * MIB,
+            ..limits()
+        })
+        .unwrap();
+    let child = run
+        .pool()
+        .bounded_scope(Resources {
+            bytes: MIB,
+            ..limits()
+        })
+        .unwrap();
+    let outer = run.pool().enter();
+    let first = root
+        .acquire(
+            Resources {
+                bytes: MIB,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(run.pool().snapshot().0.bytes, MIB);
+    assert_eq!(
+        source_kernel::resource_budget::pool_for(None)
+            .snapshot()
+            .0
+            .bytes,
+        MIB
+    );
+    let inner = child.pool().enter();
+    let second = root
+        .acquire(
+            Resources {
+                bytes: MIB,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(child.pool().snapshot().0.bytes, MIB);
+    assert_eq!(run.pool().snapshot().0.bytes, 2 * MIB);
+    drop(inner);
+    assert_eq!(current_pool().snapshot().0.bytes, 2 * MIB);
+    drop(outer);
+    drop(first);
+    drop(second);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
+fn waiting_child_cancels_without_leaking_and_can_resume_after_sibling_release() {
+    let root = ResourcePool::new(limits());
+    let first = root.bounded_scope(limits()).unwrap();
+    let second = root.bounded_scope(limits()).unwrap();
+    let request = Resources {
+        cpu: 2,
+        ..Default::default()
+    };
+    let held = first.pool().acquire(request, None).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (started, waiting) = mpsc::sync_channel(1);
+    std::thread::scope(|scope| {
+        let pool = second.pool();
+        let token = Arc::clone(&cancel);
+        let worker = scope.spawn(move || {
+            assert!(matches!(
+                pool.acquire(request, None),
+                Err(ResourceError::Busy)
+            ));
+            started.send(()).unwrap();
+            pool.wait_for(request, &token)
+        });
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        cancel.store(true, Ordering::Release);
+        assert!(matches!(
+            worker.join().unwrap(),
+            Err(ResourceError::Cancelled)
+        ));
+    });
+    assert_eq!(second.pool().snapshot().0, Resources::default());
+    drop(held);
+    let next = second
+        .pool()
+        .wait_for(request, &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(root.snapshot().0.cpu, 2);
+    drop(next);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
+fn sibling_run_workspaces_wait_without_cpu_and_cancel_or_resume_when_capacity_returns() {
+    let root = ResourcePool::new(limits());
+    let first = root.bounded_scope(limits()).unwrap();
+    let second = root.bounded_scope(limits()).unwrap();
+    let first_workspace = first.pool().workspace(&AtomicBool::new(false)).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (started, waiting) = mpsc::sync_channel(1);
+    let (finished, result) = mpsc::sync_channel(1);
+    std::thread::scope(|scope| {
+        let pool = second.pool();
+        let token = Arc::clone(&cancel);
+        let worker = scope.spawn(move || {
+            started.send(()).unwrap();
+            finished.send(pool.workspace(&token)).unwrap();
+        });
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(
+            result.recv_timeout(Duration::from_millis(75)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        assert_eq!(root.snapshot().0.bytes, WORKSPACE_BYTES);
+        assert_eq!(root.snapshot().0.cpu, 0);
+        assert_eq!(second.pool().snapshot().0, Resources::default());
+        cancel.store(true, Ordering::Release);
+        assert!(matches!(
+            result.recv_timeout(Duration::from_secs(5)).unwrap(),
+            Err(ResourceError::Cancelled)
+        ));
+        worker.join().unwrap();
+    });
+    assert_eq!(second.pool().snapshot().0, Resources::default());
+    let (started, waiting) = mpsc::sync_channel(1);
+    let (finished, result) = mpsc::sync_channel(1);
+    std::thread::scope(|scope| {
+        let pool = second.pool();
+        let worker = scope.spawn(move || {
+            started.send(()).unwrap();
+            finished
+                .send(pool.workspace(&AtomicBool::new(false)))
+                .unwrap();
+        });
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(
+            result.recv_timeout(Duration::from_millis(75)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        assert_eq!(root.snapshot().0.cpu, 0);
+        drop(first_workspace);
+        let second_workspace = result
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        worker.join().unwrap();
+        assert_eq!(root.snapshot().0.bytes, WORKSPACE_BYTES);
+        assert_eq!(root.snapshot().0.cpu, 0);
+        drop(second_workspace);
+    });
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
+fn configured_and_process_memory_caps_are_explicit_upper_bounds() {
+    let root = ResourcePool::new(limits());
+    let run = root
+        .bounded_scope(Resources {
+            bytes: MIB,
+            ..limits()
+        })
+        .unwrap();
+    assert!(matches!(
+        run.pool().acquire(
+            Resources {
+                bytes: MIB + 1,
+                ..Default::default()
+            },
+            None
+        ),
+        Err(ResourceError::Limit {
+            resource: ResourceKind::Bytes,
+            required,
+            limit: MIB,
+        }) if required == MIB + 1
+    ));
+    assert!(global_pool().limits().bytes <= GLOBAL_BYTES);
+    assert!(matches!(
+        global_pool().acquire(
+            Resources {
+                bytes: GLOBAL_BYTES + 1,
+                ..Default::default()
+            },
+            None
+        ),
+        Err(ResourceError::Limit {
+            resource: ResourceKind::Bytes,
+            required,
+            limit: GLOBAL_BYTES,
+        }) if required == GLOBAL_BYTES + 1
+    ));
+}
+
+#[test]
+fn every_dimension_reports_the_actual_request_and_limit_through_io() {
+    let root = ResourcePool::new(limits());
+    let run = root.bounded_scope(limits()).unwrap();
+    for (resource, request, expected_limit) in [
+        (
+            ResourceKind::Bytes,
+            Resources {
+                bytes: GLOBAL_BYTES + 1,
+                ..Default::default()
+            },
+            GLOBAL_BYTES,
+        ),
+        (
+            ResourceKind::Metadata,
+            Resources {
+                metadata: GLOBAL_BYTES + 1,
+                ..Default::default()
+            },
+            GLOBAL_BYTES,
+        ),
+        (
+            ResourceKind::Readers,
+            Resources {
+                readers: 3,
+                ..Default::default()
+            },
+            2,
+        ),
+        (
+            ResourceKind::Handles,
+            Resources {
+                handles: 5,
+                ..Default::default()
+            },
+            4,
+        ),
+        (
+            ResourceKind::Workers,
+            Resources {
+                workers: 3,
+                ..Default::default()
+            },
+            2,
+        ),
+        (
+            ResourceKind::Cpu,
+            Resources {
+                cpu: 3,
+                ..Default::default()
+            },
+            2,
+        ),
+        (
+            ResourceKind::Catalogs,
+            Resources {
+                catalogs: 3,
+                ..Default::default()
+            },
+            2,
+        ),
+        (
+            ResourceKind::IoDomains,
+            Resources {
+                io_domains: 3,
+                ..Default::default()
+            },
+            2,
+        ),
+    ] {
+        let error = match run.pool().acquire(request, None) {
+            Err(error) => error.into_io(),
+            Ok(_) => panic!("the actual dimension exceeds the run budget"),
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::OutOfMemory);
+        assert!(matches!(
+            error.get_ref().unwrap().downcast_ref::<ResourceError>(),
+            Some(ResourceError::Limit {
+                resource: actual_resource,
+                required,
+                limit,
+            }) if *actual_resource == resource
+                && *required == expected_limit + 1
+                && *limit == expected_limit
+        ));
+        let typed = ResourceError::find(&error).unwrap();
+        let command = transport::CommandError::from_typed_service_error(*typed);
+        assert_eq!(command.code, "RESOURCE_LIMIT");
+        let failure: domain::structure::TargetFailure =
+            serde_json::from_value(*command.details.unwrap()).unwrap();
+        failure.validate().unwrap();
+        assert_eq!(
+            failure,
+            domain::structure::TargetFailure::ResourceLimit {
+                resource,
+                required: expected_limit + 1,
+                limit: expected_limit,
+            }
+        );
+        assert_eq!(root.snapshot().0, Resources::default());
+        assert_eq!(run.pool().snapshot().0, Resources::default());
+    }
+}

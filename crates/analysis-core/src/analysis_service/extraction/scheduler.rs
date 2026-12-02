@@ -20,9 +20,9 @@ pub(super) struct ExtractionSchedulingPolicy {
 }
 
 impl ExtractionSchedulingPolicy {
-    pub(super) fn for_current_process() -> Self {
+    pub(super) fn for_current_process(max_workers: Option<usize>) -> Self {
         Self::for_runtime(
-            source_kernel::resource_budget::resolve_analysis_worker_count(None),
+            source_kernel::resource_budget::resolve_analysis_worker_count(max_workers),
             source_kernel::runtime_resources::current_rss_mb(),
             source_kernel::runtime_resources::default_memory_soft_limit_mb(),
         )
@@ -85,6 +85,7 @@ where
     let worker_count = policy.worker_count.max(1);
     let queue_bound = policy.max_in_flight_items.max(1);
     let stop = AtomicBool::new(false);
+    let run_budget = source_kernel::resource_budget::current_pool();
 
     std::thread::scope(|scope| {
         let (task_tx, task_rx) = bounded::<WorkerTask<T>>(queue_bound);
@@ -95,9 +96,11 @@ where
             let sender = result_tx.clone();
             let work_ref = &work;
             let stop_ref = &stop;
-            workers.push(
-                scope.spawn(move || worker_loop(worker_id, receiver, sender, stop_ref, work_ref)),
-            );
+            let worker_budget = run_budget.clone();
+            workers.push(scope.spawn(move || {
+                let _budget = worker_budget.enter();
+                worker_loop(worker_id, receiver, sender, stop_ref, work_ref)
+            }));
         }
         drop(task_rx);
         drop(result_tx);

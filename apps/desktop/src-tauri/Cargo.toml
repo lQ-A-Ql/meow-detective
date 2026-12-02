@@ -32,6 +32,7 @@ chrono.workspace = true
 transport.workspace = true
 containers-bolt = { workspace = true, features = ["worker"] }
 app-services.workspace = true
+structure-runtime.workspace = true
 evidence-block.workspace = true
 evidence-mount.workspace = true
 evidence-emulation.workspace = true

@@ -4,10 +4,12 @@ mod availability;
 mod execution;
 mod execution_activity;
 mod execution_range;
+mod execution_snapshot;
 mod execution_validation;
 mod heads;
 mod pages;
 mod projection_claims;
+mod projection_execution;
 mod projection_intents;
 mod projection_query;
 mod projection_records;
@@ -17,12 +19,15 @@ mod receipts;
 mod records;
 mod reference_validation;
 mod references;
+mod sealed_pages;
+mod snapshot_evidence;
 mod snapshots;
 mod storage;
 mod support;
 mod versions;
 
 pub use pages::{LineagePage, LineagePageCursor, LineagePageRequest};
+pub use projection_execution::{ProjectionExecutionAuthority, NATIVE_EXECUTION_PROJECTION};
 pub use projection_records::{
     ProjectionClaim, ProjectionIntent, ProjectionProgress, ProjectionRequest, ProjectionState,
 };
@@ -30,6 +35,11 @@ pub use records::{
     AdjacencyQuery, AssertionHeadChange, AssertionPublication, AssertionPublicationResult,
     AssertionVersionRecord, EvidenceSupportLink, HeadExpectation,
 };
+pub use sealed_pages::{
+    SealedLineageCursor, SealedLineageFact, SealedLineagePage, SnapshotProjectionEvidence,
+    SnapshotProjectionPage,
+};
+pub use snapshot_evidence::SnapshotExecutionEvidence;
 
 use domain::evidence_lineage::EvidenceLineageError;
 use rusqlite::Connection;

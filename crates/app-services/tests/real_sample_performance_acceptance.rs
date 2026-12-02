@@ -1,12 +1,10 @@
 use app_services::{
-    active_case,
     active_case::ActiveCase,
-    bitlocker_runtime, capability_service, case_service,
+    case_service,
     import_analysis::ImportAnalysisMode,
-    import_pipeline::{
-        execute_import_job_profiled, ImportEventSink, ImportJobOptions, ImportProfiler,
-    },
-    import_precheck, post_import_service, source_db, task_runtime,
+    import_pipeline::{ImportEventSink, ImportProfiler},
+    import_precheck, source_db,
+    structure_run_capabilities::{NativeProcessingProgress, StructureRunCapabilityPort},
 };
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
@@ -34,10 +32,10 @@ mod analysis_diagnostic;
 mod chromium_metadata;
 #[path = "support/real_sample_input_diagnostic.rs"]
 mod input_diagnostic;
-#[path = "support/managed_capabilities.rs"]
-mod managed_capabilities;
 #[path = "support/real_sample_query_checks.rs"]
 mod query_checks;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 #[path = "support/real_sample_warning_diagnostic.rs"]
 mod warning_diagnostic;
 
@@ -226,20 +224,15 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
     );
     let (source_id, summary) =
         imported.expect("real source import failed; case and import report retained");
-    let managed_started = Instant::now();
-    managed_capabilities::run(
-        &active,
-        Some(sink.clone()),
-        Duration::from_secs(900).saturating_sub(started.elapsed()),
-    );
     let sections = sink.analysis_report();
     let warning_candidates = sections
         .iter()
         .map(|section| section.warning_candidates)
         .sum::<u64>();
     let analysis = json!({
-        "mode":"managed-platform-analysis",
-        "elapsedMs":managed_started.elapsed().as_millis(),
+        "mode":"native-platform-analysis",
+        "elapsedMs":sink.analysis_elapsed_ms(),
+        "measurementScope":"native analysis callback window",
         "sections":sections,
         "warningCandidates":warning_candidates,
         "warningScope":"managed-artifact-candidate-warnings"
@@ -352,23 +345,27 @@ fn run_import(
     fixture: &Path,
     platform: DataSourcePlatform,
     profiler: &ImportProfiler,
-    sink: &ProgressSink,
+    sink: &Arc<ProgressSink>,
 ) -> persistence_sqlite::DbResult<(DataSourceId, Value)> {
     active.with_conn(|connection| {
         let job = JobRepo::new(connection).create(&active.meta.id.0, "real sample acceptance")?;
-        JobRepo::new(connection).start(&job)?;
         let config = import_precheck::prepare_import_source_config_from_path(fixture.to_str().unwrap(), platform)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         let cancel = Arc::new(AtomicBool::new(false));
-        let (message, counts) = execute_import_job_profiled(
+        let capabilities = StructureRunCapabilityPort::ordinary()
+            .with_import_events(sink.clone())
+            .with_processing_progress(sink.clone())
+            .with_import_profiler(profiler.clone());
+        let outcome = unified_import::execute_terminal(
             connection, &active.meta.id, &active.case_root, config, &job,
-            ImportJobOptions {
-                projection_policy: Default::default(), event_sink: Some(sink), cancel_token: &cancel,
+            unified_import::ImportSettings {
+                cancel: &cancel,
                 max_import_workers: Some(2), max_analysis_workers: Some(2),
                 analysis_mode: ImportAnalysisMode::MetadataOnly,
-            }, profiler,
-        ).map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        JobRepo::new(connection).complete_committed(&job, &message)?;
+                capabilities: &capabilities,
+            },
+        )?;
+        let counts = outcome.job;
         let sources = DataSourceRepo::new(connection).find_by_case(&active.meta.id)?;
         let source = sources.first().expect("import must register a source");
         let storage = DataSourceRepo::new(connection).find_storage(&source.id)?.unwrap();
@@ -391,6 +388,7 @@ struct ProgressSink {
     last: Mutex<Option<Instant>>,
     phases: Mutex<BTreeMap<String, Value>>,
     analysis: Mutex<BTreeMap<String, transport::dto::AnalysisExtractionProgressDto>>,
+    analysis_window: Mutex<Option<(Instant, Instant)>>,
     managed_tasks: Mutex<BTreeMap<String, transport::dto::TaskProgressDto>>,
     tasks: Mutex<TaskAudit>,
 }
@@ -424,10 +422,22 @@ impl ProgressSink {
     fn analysis_report(&self) -> Vec<transport::dto::AnalysisExtractionProgressDto> {
         self.analysis.lock().unwrap().values().cloned().collect()
     }
+
+    fn analysis_elapsed_ms(&self) -> Option<u128> {
+        self.analysis_window
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|(start, end)| end.duration_since(*start).as_millis())
+    }
 }
 
 impl ImportEventSink for ProgressSink {
     fn task_progress(&self, progress: &transport::dto::TaskProgressDto) {
+        self.managed_tasks
+            .lock()
+            .unwrap()
+            .insert(progress.job_id.clone(), progress.clone());
         let mut audit = self.tasks.lock().unwrap();
         audit.events += 1;
         audit.heartbeats += u64::from(progress.heartbeat);
@@ -480,29 +490,36 @@ impl ImportEventSink for ProgressSink {
     fn job_cancellation(&self, _: &JobCancellationDto) {}
 }
 
-impl app_services::post_import_service::ApplicationEventSink for ProgressSink {
-    fn emit(&self, event: &transport::events::EventEnvelope<Value>) -> std::io::Result<()> {
-        match event.topic {
-            transport::events::EventTopic::AnalysisExtractionProgress => {
-                let progress: transport::dto::AnalysisExtractionProgressDto =
-                    serde_json::from_value(event.payload.clone()).map_err(std::io::Error::other)?;
-                self.analysis
-                    .lock()
-                    .unwrap()
-                    .insert(progress.category.clone(), progress);
-            }
-            transport::events::EventTopic::JobProgress => {
-                let progress: transport::dto::TaskProgressDto =
-                    serde_json::from_value(event.payload.clone()).map_err(std::io::Error::other)?;
-                self.managed_tasks
-                    .lock()
-                    .unwrap()
-                    .insert(progress.job_id.clone(), progress);
-            }
-            _ => {}
-        }
-        self.emit(json!({"phase":"managed", "topic":event.topic, "payload":event.payload}));
-        Ok(())
+impl NativeProcessingProgress for ProgressSink {
+    fn run_changed(&self, signal: &transport::dto::StructureRunSignalDto) {
+        self.emit(json!({"phase":"structureRun", "signal":signal}));
+    }
+
+    fn analysis(&self, progress: transport::dto::AnalysisExtractionProgressDto) {
+        let now = Instant::now();
+        let mut window = self.analysis_window.lock().unwrap();
+        let (start, _) = window.get_or_insert((now, now));
+        *window = Some((*start, now));
+        drop(window);
+        self.emit(json!({"phase":"analysis", "progress":progress}));
+        self.analysis
+            .lock()
+            .unwrap()
+            .insert(progress.category.clone(), progress);
+    }
+
+    fn timeline(
+        &self,
+        case_id: &str,
+        source_id: &str,
+        work: transport::dto::TaskProgressWorkDto,
+        done: u64,
+        total: Option<u64>,
+    ) {
+        self.emit(json!({
+            "phase":"timeline", "caseId":case_id, "sourceId":source_id,
+            "work":work, "completed":done, "total":total,
+        }));
     }
 }
 

@@ -24,6 +24,7 @@ fn vector_admission_never_overcommits_and_drop_releases_every_dimension() {
         workers: 2,
         cpu: 2,
         catalogs: 1,
+        io_domains: 1,
     });
     let request = Resources {
         bytes: 60,
@@ -33,6 +34,7 @@ fn vector_admission_never_overcommits_and_drop_releases_every_dimension() {
         workers: 1,
         cpu: 1,
         catalogs: 1,
+        io_domains: 1,
     };
     let permit = pool.acquire(request, None).unwrap();
     assert!(matches!(

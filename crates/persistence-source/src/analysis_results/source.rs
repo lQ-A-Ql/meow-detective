@@ -12,7 +12,9 @@ use persistence_sqlite::repositories::{
 };
 use rusqlite::Connection;
 
-use super::{validate_receipt_id, AnalysisResultError, BUILD_PREFIX, DIRECTORY_NAME};
+use super::{
+    validate_receipt_id, AnalysisResultError, AnalysisResultScope, BUILD_PREFIX, DIRECTORY_NAME,
+};
 
 pub(super) struct AnalysisSource {
     case: Connection,
@@ -21,12 +23,14 @@ pub(super) struct AnalysisSource {
     directory: PathBuf,
     dependencies: Vec<SourceRevisionRef>,
     leases: Vec<RevisionReadLease>,
+    scope: AnalysisResultScope,
 }
 
 impl AnalysisSource {
     pub fn acquire(
         case_root: &Path,
         source: &SourceRevisionRef,
+        scope: AnalysisResultScope,
     ) -> Result<Self, AnalysisResultError> {
         let case_path = crate::control::path_safety::safe_existing_case_path(
             case_root,
@@ -39,10 +43,11 @@ impl AnalysisSource {
         let leases = dependencies
             .iter()
             .flat_map(|reference| {
-                [
-                    RevisionReadLease::acquire(&reference.case_id, &reference.source_id),
-                    RevisionReadLease::acquire_generation(&reference.case_id, &reference.source_id),
-                ]
+                let revision = RevisionReadLease::acquire(&reference.case_id, &reference.source_id);
+                let generation = (scope == AnalysisResultScope::PublishedGeneration).then(|| {
+                    RevisionReadLease::acquire_generation(&reference.case_id, &reference.source_id)
+                });
+                std::iter::once(revision).chain(generation)
             })
             .collect();
         let database =
@@ -62,6 +67,7 @@ impl AnalysisSource {
             directory,
             dependencies,
             leases,
+            scope,
         };
         context.validate()?;
         Ok(context)
@@ -75,11 +81,36 @@ impl AnalysisSource {
         &self,
         receipt: &SnapshotAnalysisReceipt,
     ) -> Result<(), AnalysisResultError> {
+        self.require_inputs(
+            &receipt.source_revision,
+            &receipt.dependency_revisions,
+            &receipt.generation_identity,
+        )
+    }
+
+    pub(super) fn require_inputs(
+        &self,
+        source: &SourceRevisionRef,
+        dependencies: &[SourceRevisionRef],
+        generation_identity: &str,
+    ) -> Result<(), AnalysisResultError> {
         self.validate()?;
-        if receipt.source_revision != self.source
-            || receipt.dependency_revisions != self.dependencies
-        {
+        if *source != self.source || dependencies != self.dependencies {
             return Err(AnalysisResultError::DependencyMismatch);
+        }
+        if self.scope == AnalysisResultScope::VerifiedPhysical {
+            let id = DataSourceId(self.source.source_id.clone());
+            let (_, content) = SourceRevisionRepo::new(&self.case)
+                .current(&self.source.case_id, &self.source.source_id)?;
+            if !matches!(
+                DataSourceRepo::new(&self.case).source_kind(&id)?,
+                domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+            ) || content.logical_sha256_status != domain::structure::DigestVerification::Verified
+                || self.dependencies.as_slice() != std::slice::from_ref(&self.source)
+            {
+                return Err(AnalysisResultError::DependencyMismatch);
+            }
+            return Ok(());
         }
         let generation = crate::control::bound_source_generation_root(
             &self.control,
@@ -96,7 +127,7 @@ impl AnalysisSource {
             "immutable": manifest.immutable_data_digest,
         })
         .to_string();
-        if identity != receipt.generation_identity {
+        if identity != generation_identity {
             return Err(AnalysisResultError::GenerationMismatch);
         }
         self.validate()?;
@@ -144,6 +175,25 @@ impl AnalysisSource {
             .join(format!(".analysis-result-lock-{receipt_id}")))
     }
 
+    pub(super) fn page_directory(
+        &self,
+        identity_sha256: &str,
+        create: bool,
+    ) -> Result<PathBuf, AnalysisResultError> {
+        if !super::valid_sha256(identity_sha256) {
+            return Err(AnalysisResultError::InvalidReceiptId);
+        }
+        self.validate()?;
+        let path = self
+            .analysis_parent(create)?
+            .join(format!("publication-pages-{identity_sha256}"));
+        if create {
+            create_directory_if_absent(&path)?;
+        }
+        require_local_directory(&path)?;
+        Ok(path)
+    }
+
     fn analysis_parent(&self, create: bool) -> Result<PathBuf, AnalysisResultError> {
         let parent = self.directory.join(DIRECTORY_NAME);
         if create {
@@ -153,7 +203,7 @@ impl AnalysisSource {
         Ok(parent)
     }
 
-    fn validate(&self) -> Result<(), AnalysisResultError> {
+    pub(super) fn validate(&self) -> Result<(), AnalysisResultError> {
         if self.leases.iter().any(|lease| !lease.is_current()) {
             return Err(AnalysisResultError::SourceChanged);
         }

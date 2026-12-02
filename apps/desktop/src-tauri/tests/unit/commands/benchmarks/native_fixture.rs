@@ -1,7 +1,5 @@
 use app_services::{
-    active_case::ActiveCase,
-    case_service,
-    import_pipeline::{execute_import_job, ImportJobOptions},
+    active_case::ActiveCase, case_service, structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{DataSourceId, FileEntry};
 use persistence_source::repositories::file_repo::FileRepo;
@@ -11,6 +9,9 @@ use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
 };
+
+#[path = "../../../../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
+mod unified_import;
 
 pub(super) struct NativeFixture {
     pub active: ActiveCase,
@@ -84,19 +85,19 @@ fn import_source(active: &ActiveCase, path: &Path) -> DataSourceId {
                 domain::DataSourcePlatform::Windows,
             )
             .unwrap();
-            execute_import_job(
+            let cancel = Arc::new(AtomicBool::new(false));
+            unified_import::execute(
                 connection,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &Arc::new(AtomicBool::new(false)),
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )
             .unwrap();

@@ -124,6 +124,10 @@ impl Seek for ContentVerifiedReader {
 }
 
 impl EvidenceReader for ContentVerifiedReader {
+    fn read_metrics(&self) -> evidence_core::reader::EvidenceReadMetrics {
+        self.source.read_metrics()
+    }
+
     fn validate_read_scope(&self) -> io::Result<()> {
         self.source.validate_read_scope()
     }

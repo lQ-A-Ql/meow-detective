@@ -1,0 +1,57 @@
+use domain::DataSourceId;
+use evidence_access::file_service::EnumerationStats;
+use evidence_core::{EvidenceReader, FileSystemDiagnostic, FileSystemDiagnosticKind};
+use persistence_source::repositories::staging_repo::StagingRepo;
+use rusqlite::Connection;
+use std::{path::Path, sync::atomic::AtomicBool};
+
+use super::BitLockerCatalogError;
+
+pub(super) fn enumerate(
+    connection: &Connection,
+    workspace: &Path,
+    id: &DataSourceId,
+    partition: u32,
+    name: &str,
+    reader: Box<dyn EvidenceReader>,
+    cancel: &AtomicBool,
+) -> Result<EnumerationStats, BitLockerCatalogError> {
+    let staging = crate::staging::open_partition_staging(workspace, &id.0, partition as usize)?;
+    crate::staging::reset_partition_staging(&staging)?;
+    crate::staging::set_staging_meta(&staging, "status", "running")?;
+    let stats = crate::parallel_enum::enumerate_ntfs_reader_to_staging(
+        &staging,
+        reader,
+        &id.0,
+        partition as usize,
+        0,
+        cancel,
+    )?;
+    drop(staging);
+    super::active(cancel)?;
+    let staging = crate::staging::open_partition_staging(workspace, &id.0, partition as usize)?;
+    StagingRepo::merge_enum_staging_to_main(connection, &staging, &id.0, partition as usize, name)?;
+    super::active(cancel)?;
+    crate::staging::set_staging_meta(&staging, "status", "done")?;
+    let diagnostics = if stats.directory_index_failures == 0 {
+        vec![]
+    } else {
+        vec![FileSystemDiagnostic::new(
+            FileSystemDiagnosticKind::DirectoryPartial,
+            format!(
+                "{} NTFS directory index(es) could not be read during MFT catalog backfill",
+                stats.directory_index_failures,
+            ),
+        )]
+    };
+    Ok(EnumerationStats {
+        file_count: stats.file_count,
+        dir_count: stats.dir_count,
+        total_size: stats.total_size,
+        warnings: diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.message.clone())
+            .collect(),
+        diagnostics,
+    })
+}

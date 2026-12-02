@@ -1,0 +1,218 @@
+use std::{
+    path::{Path, PathBuf},
+    sync::{atomic::AtomicBool, Arc},
+};
+
+use crate::{
+    import_analysis::ImportAnalysisMode,
+    import_precheck::prepare_import_source_config_with_kind,
+    native_catalog_service::{
+        build_native_catalog, CatalogBuildResult, CatalogInputPolicy, NativeCatalogRequest,
+    },
+    native_processing_service::{
+        execute_native_processing, NativeProcessingError, NativeProcessingKind,
+        NativeProcessingRequest, NativeProcessingResult,
+    },
+};
+use domain::{
+    structure::{AcquisitionId, SourceCaptureRef, SourceRevisionContent},
+    CaseId, DataSource, DataSourceKind, DataSourcePlatform, JobId,
+};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
+};
+
+pub(crate) fn workspace() -> tempfile::TempDir {
+    let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/private-native-analysis");
+    std::fs::create_dir_all(&parent).unwrap();
+    tempfile::tempdir_in(parent).unwrap()
+}
+
+pub(crate) struct Fixture {
+    _root: tempfile::TempDir,
+    pub case_root: PathBuf,
+    pub evidence: PathBuf,
+    pub connection: rusqlite::Connection,
+    pub case_id: CaseId,
+    pub source: DataSource,
+    pub job: JobId,
+    pub cancel: Arc<AtomicBool>,
+    platform: DataSourcePlatform,
+}
+
+impl Fixture {
+    pub fn directory(platform: DataSourcePlatform) -> Self {
+        let root = workspace();
+        let path = root.path().join("evidence");
+        std::fs::create_dir_all(&path).unwrap();
+        Self::registered(root, path, DataSourceKind::LogicalDirectory, platform)
+    }
+
+    pub fn raw(path: &Path, platform: DataSourcePlatform) -> Self {
+        Self::registered(workspace(), path.into(), DataSourceKind::Raw, platform)
+    }
+
+    fn registered(
+        root: tempfile::TempDir,
+        evidence: PathBuf,
+        kind: DataSourceKind,
+        platform: DataSourcePlatform,
+    ) -> Self {
+        let case_root = root.path().join("case");
+        std::fs::create_dir_all(case_root.join("artifacts/objects")).unwrap();
+        let connection = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
+        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let case_id = CaseId(uuid::Uuid::new_v4().to_string());
+        connection
+            .execute(
+                "INSERT INTO cases(id,name) VALUES(?1,'Private native analysis')",
+                [&case_id.0],
+            )
+            .unwrap();
+        let source = evidence_access::datasource_service::attach_data_source_with_storage(
+            &connection,
+            &case_id,
+            "Native evidence",
+            &evidence,
+            kind,
+            platform,
+            None,
+        )
+        .unwrap();
+        let job = JobRepo::new(&connection)
+            .create(&case_id.0, "Native catalog")
+            .unwrap();
+        Self {
+            _root: root,
+            case_root,
+            evidence,
+            connection,
+            case_id,
+            source,
+            job,
+            cancel: Arc::new(AtomicBool::new(false)),
+            platform,
+        }
+    }
+
+    pub fn write(&self, path: &str, bytes: &[u8]) {
+        let path = self.evidence.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    pub fn publish(&self) -> CatalogBuildResult {
+        let input_policy = if self.source.kind == DataSourceKind::Raw {
+            CatalogInputPolicy::Frozen(self.freeze())
+        } else {
+            CatalogInputPolicy::Observe(AcquisitionId(self.source.id.0.clone()))
+        };
+        let config = prepare_import_source_config_with_kind(
+            self.evidence.to_str().unwrap(),
+            self.platform,
+            None,
+            Some(self.source.kind.clone()),
+        )
+        .unwrap();
+        build_native_catalog(NativeCatalogRequest {
+            connection: &self.connection,
+            case_id: &self.case_id,
+            case_root: &self.case_root,
+            source: &self.source,
+            job_id: &self.job,
+            import_config: config,
+            input_policy,
+            cancel: &self.cancel,
+            max_workers: Some(1),
+            event_sink: None,
+            profiler: None,
+            validate_publication: None,
+        })
+        .unwrap()
+    }
+
+    fn freeze(&self) -> SourceCaptureRef {
+        let factory =
+            evidence_access::source_runtime::open_factory(&self.evidence, &self.source.kind)
+                .unwrap();
+        let content = evidence_access::source_runtime::content::capture_from_factory_with_workers(
+            &self.evidence,
+            &self.source.kind,
+            &factory,
+            &self.cancel,
+            1,
+        )
+        .unwrap();
+        let snapshot =
+            evidence_access::source_runtime::snapshot::SourceSnapshot::capture_images(&[
+                evidence_access::datasource_service::LvmDiscoverySource::new(
+                    &self.evidence,
+                    self.source.kind.clone(),
+                ),
+            ])
+            .unwrap();
+        let acquisition = AcquisitionId(self.source.id.0.clone());
+        let revision = SourceRevisionRepo::new(&self.connection)
+            .bind(
+                &self.case_id.0,
+                &self.source.id.0,
+                &SourceRevisionContent::captured(
+                    acquisition.clone(),
+                    content.logical_size,
+                    Some(snapshot.metadata_identity()),
+                    content.logical_sha256.clone(),
+                ),
+                false,
+            )
+            .unwrap();
+        let control =
+            source_kernel::source_db::open_source_db(&self.case_root, &self.source.id).unwrap();
+        DataSourceRepo::new(&control)
+            .upsert_source_local_metadata(&self.case_id, &self.source)
+            .unwrap();
+        evidence_access::source_runtime::content::persist_registered_content(
+            &control, &revision, &content,
+        )
+        .unwrap();
+        SourceCaptureRef::new(revision, acquisition).unwrap()
+    }
+
+    pub fn request(
+        &self,
+        kind: NativeProcessingKind,
+        analysis_mode: ImportAnalysisMode,
+    ) -> NativeProcessingRequest<'_> {
+        NativeProcessingRequest {
+            case_conn: &self.connection,
+            case_root: &self.case_root,
+            case_id: &self.case_id,
+            source_id: &self.source.id,
+            cancel: self.cancel.clone(),
+            run_budget: source_kernel::resource_budget::current_pool(),
+            kind,
+            analysis_mode,
+            projection_policy: Default::default(),
+            max_workers: Some(1),
+            run_id: "private-native-analysis",
+            progress: None,
+        }
+    }
+
+    pub fn run(
+        &self,
+        kind: NativeProcessingKind,
+        mode: ImportAnalysisMode,
+    ) -> Result<NativeProcessingResult, NativeProcessingError> {
+        execute_native_processing(self.request(kind, mode))
+    }
+
+    pub fn source_connection(&self) -> rusqlite::Connection {
+        source_kernel::source_db::open_registered_source_db_read_only(
+            &self.connection,
+            &self.case_root,
+            &self.source.id,
+        )
+        .unwrap()
+    }
+}

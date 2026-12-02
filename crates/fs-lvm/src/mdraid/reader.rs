@@ -464,6 +464,14 @@ impl Seek for MdRaidReader {
 }
 
 impl EvidenceReader for MdRaidReader {
+    fn read_metrics(&self) -> evidence_core::reader::EvidenceReadMetrics {
+        let mut metrics = evidence_core::reader::EvidenceReadMetrics::default();
+        for member in &self.members {
+            metrics.merge(member.reader.read_metrics());
+        }
+        metrics
+    }
+
     fn info(&self) -> &ReaderInfo {
         &self.info
     }

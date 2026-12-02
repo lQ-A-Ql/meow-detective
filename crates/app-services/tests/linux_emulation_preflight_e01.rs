@@ -12,11 +12,14 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use app_services::import_analysis::ImportAnalysisMode;
-use app_services::import_pipeline::{execute_import_job_with_counts, ImportJobOptions};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use transport::dto::{EmulationBootRouteDto, EmulationInstallPlatformDto};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 fn sample_path() -> PathBuf {
     std::env::var_os("FORENSICS_LINUX_E01_FIXTURE")
@@ -45,22 +48,20 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             let job_id = JobRepo::new(case_conn).create(&active.meta.id.0, "preflight import")?;
             let cancel = Arc::new(AtomicBool::new(false));
-            execute_import_job_with_counts(
+            unified_import::execute(
                 case_conn,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job_id,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+            )?;
             let sources = DataSourceRepo::new(case_conn).find_by_case(&active.meta.id)?;
             assert_eq!(sources.len(), 1, "exactly one source must be registered");
             Ok(sources[0].id.clone())

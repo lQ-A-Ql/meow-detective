@@ -22,24 +22,36 @@ struct ScopeEpoch {
 #[derive(Clone)]
 pub struct SourceReadLease {
     revision: domain::structure::RevisionReadLease,
-    generation: domain::structure::RevisionReadLease,
+    generation: Option<domain::structure::RevisionReadLease>,
 }
 
 impl SourceReadLease {
     pub fn acquire(case_id: &str, source_id: &str) -> Self {
         Self {
             revision: domain::structure::RevisionReadLease::acquire(case_id, source_id),
-            generation: domain::structure::RevisionReadLease::acquire_generation(
+            generation: Some(domain::structure::RevisionReadLease::acquire_generation(
                 case_id, source_id,
-            ),
+            )),
         }
     }
 
     pub fn validate(&self) -> io::Result<()> {
-        if !self.revision.is_current() || !self.generation.is_current() {
+        if !self.revision.is_current()
+            || self
+                .generation
+                .as_ref()
+                .is_some_and(|generation| !generation.is_current())
+        {
             return Err(io::Error::other(SourceInvalidated));
         }
         Ok(())
+    }
+
+    pub(super) fn acquire_physical(case_id: &str, source_id: &str) -> Self {
+        Self {
+            revision: domain::structure::RevisionReadLease::acquire(case_id, source_id),
+            generation: None,
+        }
     }
 }
 
@@ -74,15 +86,14 @@ impl SourcePublicationLease {
         Self::acquire_basis(case_id, source_id, Some(factory), None)
     }
 
+    /// Published-scope consumers share the current source owner and its revocation epoch.
     pub fn acquire_verified_scope(scope: super::read_scope::SourceReadScope) -> io::Result<Self> {
         scope.validate()?;
         let reference = scope.source().clone();
-        Ok(Self::acquire_basis(
-            &reference.case_id,
-            &reference.source_id,
-            None,
-            Some(scope),
-        ))
+        let lease =
+            Self::acquire_basis(&reference.case_id, &reference.source_id, None, Some(scope));
+        lease.validate()?;
+        Ok(lease)
     }
 
     fn acquire_basis(
@@ -95,7 +106,11 @@ impl SourcePublicationLease {
         epochs.retain(|_, value| value.strong_count() > 0);
         let key = (case_id.into(), source_id.into());
         let scope = epochs.get(&key).and_then(Weak::upgrade).unwrap_or_default();
-        let owner = scope.owner.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        let owner = if read_scope.is_some() {
+            scope.owner.load(Ordering::Acquire)
+        } else {
+            scope.owner.fetch_add(1, Ordering::AcqRel).wrapping_add(1)
+        };
         let revocation = scope.revocation.load(Ordering::Acquire);
         epochs.insert(key, Arc::downgrade(&scope));
         Self {
@@ -179,10 +194,15 @@ impl SourcePublicationLease {
         Ok(())
     }
 
-    /// A revoked last owner may record its failure; a superseded owner may not
-    /// overwrite a newer result, even after that newer runtime has been dropped.
+    /// Exclusive last owners retain failure ownership after revocation.
+    /// Shared scope consumers retain it only while their source scope is current.
     pub fn owns_failure_state(&self) -> bool {
         self.scope.owner.load(Ordering::Acquire) == self.owner
+            && self.read_scope.as_ref().is_none_or(|scope| {
+                self.revision.is_current()
+                    && self.scope.revocation.load(Ordering::Acquire) == self.revocation
+                    && scope.validate_epoch().is_ok()
+            })
     }
 
     pub fn failure_fence_connection<'a>(

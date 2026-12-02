@@ -9,6 +9,8 @@ use evidence_access::mdraid::MdRaidDiscoveryMember;
 use persistence_source::repositories::file_repo::FileRepo;
 use sha2::{Digest, Sha256};
 
+#[path = "support/native_source_processing.rs"]
+mod native_source_processing;
 #[path = "support/registered_block_verification.rs"]
 mod registered_block_verification;
 #[path = "support/registered_native_mapping.rs"]
@@ -79,8 +81,8 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
             &domain::DataSource {
                 id: domain::DataSourceId("unrelated-same-path".into()),
                 name: "Independent acquisition".into(),
-                kind: plans[0].source_content[0].source_kind.clone(),
-                source_path: PathBuf::from(&plans[0].source_content[0].source_path),
+                kind: plans[0].source_content[0].source_kind().clone(),
+                source_path: PathBuf::from(plans[0].source_content[0].source_path()),
                 imported_at: chrono::Utc::now(),
                 provenance: Default::default(),
             },
@@ -243,52 +245,62 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     let input_bytes = plans[0]
         .source_content
         .iter()
-        .map(|content| content.logical_size)
+        .map(|content| content.logical_size())
         .sum::<u64>();
     assert_eq!(deep_stats.verified_bytes, input_bytes + deep.bytes_verified);
     assert_eq!(deep.output_sha256, mapping_sha256);
-    let import = registered_collection(&connection, &case.meta.id, &plans[0], "physical", &inputs);
-    let from_collection = cluster_service::materialize_linux_evidence_set_mdraid(
+    let discovered =
+        evidence_access::mdraid::discover_mdraid_from_collection(&shared, &AtomicBool::new(false))
+            .unwrap();
+    assert_eq!(discovered.len(), 1);
+    let from_collection = cluster_service::materialize_mdraid_array(
         &connection,
         &case.case_root,
         &case.meta.id,
-        &import,
-        &shared,
+        &discovered[0],
+        &inputs,
     )
     .unwrap();
-    assert_eq!(from_collection.len(), 1);
-    assert_eq!(source.id, from_collection[0].id);
-    let mut reordered_import = import.clone();
-    reordered_import.members.reverse();
+    assert_eq!(source.id, from_collection.id);
+    let reordered = evidence_access::datasource_service::ImageCollectionPlan::prepare(
+        &paths
+            .iter()
+            .rev()
+            .map(|path| {
+                evidence_access::datasource_service::LvmDiscoverySource::new(path, kind.clone())
+            })
+            .collect::<Vec<_>>(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let reordered_plans = evidence_access::mdraid::discover_mdraid_from_collection(
+        &reordered,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(reordered_plans.len(), 1);
+    assert_eq!(reordered_plans[0], discovered[0]);
     assert_eq!(
-        cluster_service::materialize_linux_evidence_set_mdraid(
+        cluster_service::materialize_mdraid_array(
             &connection,
             &case.case_root,
             &case.meta.id,
-            &reordered_import,
-            &shared,
+            &reordered_plans[0],
+            &inputs,
         )
-        .unwrap()[0]
-            .id,
+        .unwrap()
+        .id,
         source.id,
     );
     let independent_inputs = register_inputs(&connection, &case.meta.id, &plans[0], "independent");
-    let independent_import = registered_collection(
-        &connection,
-        &case.meta.id,
-        &plans[0],
-        "independent",
-        &independent_inputs,
-    );
-    let independent = cluster_service::materialize_linux_evidence_set_mdraid(
+    let independent = cluster_service::materialize_mdraid_array(
         &connection,
         &case.case_root,
         &case.meta.id,
-        &independent_import,
-        &shared,
+        &discovered[0],
+        &independent_inputs,
     )
-    .unwrap()
-    .remove(0);
+    .unwrap();
     assert_ne!(source.id, independent.id);
     assert_eq!(source.source_path, independent.source_path);
     let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
@@ -316,25 +328,23 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         .id,
         independent.id,
     );
-    let mut invalid_import = import.clone();
-    invalid_import.import_set_id = "unregistered-collection".into();
+    let mut unregistered_inputs = inputs.clone();
+    unregistered_inputs[0].source_id = "unregistered-source".into();
+    assert!(cluster_service::materialize_mdraid_array(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+        &discovered[0],
+        &unregistered_inputs,
+    )
+    .is_err());
     assert!(matches!(
-        cluster_service::materialize_linux_evidence_set_mdraid(
-            &connection,
-            &case.case_root,
-            &case.meta.id,
-            &invalid_import,
-            &shared,
-        ),
-        Err(cluster_service::MdRaidPlanError::InvalidContentIdentity)
-    ));
-    assert!(matches!(
-        cluster_service::materialize_linux_evidence_set_mdraid(
+        cluster_service::materialize_mdraid_array(
             &connection,
             &case.case_root,
             &domain::CaseId("foreign-case".into()),
-            &import,
-            &shared,
+            &discovered[0],
+            &inputs,
         ),
         Err(cluster_service::MdRaidPlanError::InvalidContentIdentity)
     ));
@@ -432,17 +442,16 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         ),
         Err(cluster_service::MdRaidPlanError::Cancelled),
     ));
-    app_services::source_processing::finalize_source_processing_with_cancel(
+    native_source_processing::execute(
         &connection,
         &case.case_root,
         &case.meta.id,
         &source.id,
-        std::sync::Arc::new(AtomicBool::new(false)),
-    )
-    .unwrap();
+        &std::sync::Arc::new(AtomicBool::new(false)),
+    );
     let processing = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&connection)
         .list_for_data_source(&source.id).unwrap();
-    assert_eq!(processing.len(), 6);
+    assert_eq!(processing.len(), 1);
     assert!(processing.iter().all(|phase| phase.state
         == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready));
     cluster_service::materialize_mdraid_source_catalog(&connection, &case.case_root, &source.id)
@@ -499,8 +508,10 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
             .source_content
             .iter()
             .find(|content| {
-                std::path::Path::new(&content.source_path) == paths[0].canonicalize().unwrap()
+                std::path::Path::new(content.source_path()) == paths[0].canonicalize().unwrap()
             })
+            .unwrap()
+            .physical_manifest()
             .unwrap()
             .logical_sha256
             .clone(),
@@ -609,6 +620,7 @@ fn register_inputs(
 ) -> Vec<domain::structure::SourceRevisionRef> {
     let mut inputs = Vec::new();
     for (index, content) in plan.source_content.iter().enumerate() {
+        let content = content.physical_manifest().unwrap();
         let source = domain::DataSource {
             id: domain::DataSourceId(format!("{acquisition}-{index}")),
             name: format!("Physical {index}"),
@@ -646,45 +658,4 @@ fn register_inputs(
         inputs.push(reference);
     }
     inputs
-}
-
-fn registered_collection(
-    conn: &rusqlite::Connection,
-    case_id: &domain::CaseId,
-    plan: &evidence_access::mdraid::MdRaidArrayPlan,
-    acquisition: &str,
-    inputs: &[domain::structure::SourceRevisionRef],
-) -> cluster_service::LinuxEvidenceSetImportPlan {
-    let import = cluster_service::LinuxEvidenceSetImportPlan {
-        import_set_id: format!("registered-native-md-{acquisition}"),
-        import_set_name: "Native MD".into(),
-        root_path: PathBuf::new(),
-        manifest_rel_path: String::new(),
-        members: plan
-            .source_content
-            .iter()
-            .enumerate()
-            .map(
-                |(index, content)| cluster_service::LinuxEvidenceSetMemberPlan {
-                    member_index: index as u32,
-                    source_path: PathBuf::from(&content.source_path),
-                    source_name: format!("Physical {index}"),
-                    source_kind: content.source_kind.clone(),
-                },
-            )
-            .collect(),
-        skipped_entries: Vec::new(),
-    };
-    cluster_service::register_linux_evidence_set_import(conn, case_id, &import).unwrap();
-    let repo =
-        persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(conn);
-    for member in &import.members {
-        repo.bind_member_source(
-            &import.import_set_id,
-            member.member_index,
-            &inputs[member.member_index as usize].source_id,
-        )
-        .unwrap();
-    }
-    import
 }

@@ -10,34 +10,35 @@ impl StructureRunRepo<'_> {
         work_key: &str,
         checkpoint: &RunCheckpoint,
     ) -> RunRepoResult<bool> {
+        let transaction = self.write()?;
+        let inserted = self.save_checkpoint_in_transaction(owner, work_key, checkpoint)?;
+        transaction.commit()?;
+        Ok(inserted)
+    }
+
+    pub fn save_checkpoint_in_transaction(
+        &self,
+        owner: &RunOwner,
+        work_key: &str,
+        checkpoint: &RunCheckpoint,
+    ) -> RunRepoResult<bool> {
+        self.require_transaction()?;
         owner.validate()?;
         storage::label(work_key)?;
         storage::label(&checkpoint.checkpoint_id)?;
         let json = storage::object(&checkpoint.payload)?;
-        let transaction = self.write()?;
         self.require_owner(owner, RunState::Running)?;
         self.require_activity_link(owner, work_key)?;
-        let prior: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT checkpoint_json FROM structure_run_activity_checkpoints
-             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND work_key=?4 AND checkpoint_id=?5",
-                params![
-                    owner.key.case_id,
-                    owner.key.run_id,
-                    owner.attempt_id,
-                    work_key,
-                    checkpoint.checkpoint_id,
-                ],
-                |row| row.get(0),
-            )
-            .optional()?;
+        let prior = self.get_checkpoint(
+            &owner.key,
+            &owner.attempt_id,
+            work_key,
+            &checkpoint.checkpoint_id,
+        )?;
         if let Some(prior) = prior {
-            let prior: serde_json::Value = serde_json::from_str(&prior)?;
-            if prior != checkpoint.payload {
+            if prior.payload != checkpoint.payload {
                 return Err(RunRepoError::Conflict("checkpoint_id"));
             }
-            transaction.commit()?;
             return Ok(false);
         }
         let active: bool = self.conn.query_row(
@@ -52,6 +53,17 @@ impl StructureRunRepo<'_> {
                 "cannot append a checkpoint to a completed activity",
             ));
         }
+        self.insert_checkpoint(owner, work_key, checkpoint, &json)?;
+        Ok(true)
+    }
+
+    pub(super) fn insert_checkpoint(
+        &self,
+        owner: &RunOwner,
+        work_key: &str,
+        checkpoint: &RunCheckpoint,
+        json: &str,
+    ) -> RunRepoResult<()> {
         let sequence = self.append_event(
             owner,
             &RunEvent::CheckpointSaved {
@@ -73,8 +85,38 @@ impl StructureRunRepo<'_> {
                 sequence,
             ],
         )?;
-        transaction.commit()?;
-        Ok(true)
+        Ok(())
+    }
+
+    pub fn get_checkpoint(
+        &self,
+        key: &RunKey,
+        attempt_id: &str,
+        work_key: &str,
+        checkpoint_id: &str,
+    ) -> RunRepoResult<Option<RunCheckpoint>> {
+        key.validate()?;
+        storage::label(attempt_id)?;
+        storage::label(work_key)?;
+        storage::label(checkpoint_id)?;
+        let json: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT checkpoint_json FROM structure_run_activity_checkpoints
+             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND work_key=?4 AND checkpoint_id=?5",
+                params![key.case_id, key.run_id, attempt_id, work_key, checkpoint_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        json.map(|json| {
+            let payload: serde_json::Value = serde_json::from_str(&json)?;
+            storage::object(&payload)?;
+            Ok(RunCheckpoint {
+                checkpoint_id: checkpoint_id.into(),
+                payload,
+            })
+        })
+        .transpose()
     }
 
     pub fn latest_checkpoint(

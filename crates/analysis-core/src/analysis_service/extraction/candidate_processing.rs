@@ -127,6 +127,7 @@ pub(super) fn process_candidates<'context, 'work, 'callback, F>(
     file_reader: &'work mut F,
     state: &'work mut ExtractionState,
     progress: &'work mut ExtractionProgressReporter<'callback>,
+    max_workers: Option<usize>,
 ) -> Result<(), AnalysisServiceError>
 where
     F: FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
@@ -142,7 +143,7 @@ where
             })
         })
         .collect::<Vec<_>>();
-    let policy = ExtractionSchedulingPolicy::for_current_process();
+    let policy = ExtractionSchedulingPolicy::for_current_process(max_workers);
     tracing::info!(
         worker_budget = policy.worker_count,
         max_in_flight_items = policy.max_in_flight_items,

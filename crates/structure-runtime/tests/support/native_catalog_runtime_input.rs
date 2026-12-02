@@ -1,0 +1,96 @@
+use std::collections::BTreeSet;
+
+use domain::{
+    structure::{
+        AcquisitionId, StructureBootstrapResult, StructureBootstrapSourceKind, StructureGoal,
+        StructureInputRef, StructureIntakeRef, StructureSubmission, VersionSelection,
+    },
+    DataSourceId, DataSourceKind, DataSourcePlatform,
+};
+use import_core::import_precheck::prepare_import_source_config_with_kind;
+use structure_runtime::structure_intake_service::{
+    execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
+    StructureIntakeExecution,
+};
+use structure_runtime::structure_runtime::native_catalog::NativeCatalogInput;
+
+use super::catalog_fixture::{policy, repository, Fixture};
+
+impl Fixture {
+    pub fn input(&self, name: &str) -> NativeCatalogInput {
+        let path = self.root.path().join(format!("{name}.raw"));
+        std::fs::copy(
+            repository().join("testdata/fixtures/public-medium/iso/medium.iso"),
+            &path,
+        )
+        .unwrap();
+        let intake = StructureIntakeRef {
+            case_id: self.case_id.0.clone(),
+            ticket_id: uuid::Uuid::new_v4().to_string(),
+            source_id: uuid::Uuid::new_v4().to_string(),
+            acquisition_id: AcquisitionId(uuid::Uuid::new_v4().to_string()),
+        };
+        let submission = StructureSubmission {
+            case_id: self.case_id.0.clone(),
+            inputs: vec![StructureInputRef::Intake {
+                intake: intake.clone(),
+            }],
+            targets: vec![],
+            version_selection: VersionSelection::Current,
+            goals: BTreeSet::from([StructureGoal::Inventory]),
+            analysis_profiles: BTreeSet::new(),
+            resource_policy: policy(),
+            adapter_hints: BTreeSet::new(),
+            import_options: Some(domain::structure::StructureImportOptions {
+                sources: vec![domain::structure::StructureSourceImportOptions {
+                    source_id: intake.source_id.clone(),
+                    source_kind: DataSourceKind::Raw,
+                    platform: DataSourcePlatform::Linux,
+                    profile: None,
+                    import_set: None,
+                }],
+                analysis_mode: domain::structure::StructureImportAnalysisMode::MetadataOnly,
+                max_analysis_workers: None,
+                max_import_workers: None,
+            }),
+        };
+        let definition = prepare_structure_intake(PrepareStructureIntake {
+            connection: &self.connection,
+            active_case_id: &self.case_id,
+            submission: &submission,
+            input: &intake,
+            source_kind: StructureBootstrapSourceKind::RawFile,
+            source_path: &path,
+        })
+        .unwrap();
+        let capture = match execute_structure_intake(StructureIntakeExecution {
+            connection: &self.connection,
+            case_root: self.root.path(),
+            active_case_id: &self.case_id,
+            definition: &definition,
+            owner_id: "native-catalog-bootstrap",
+            cancel: &self.cancel,
+            content_workers: 1,
+        })
+        .unwrap()
+        {
+            StructureBootstrapResult::Frozen { receipt } => receipt.capture,
+            StructureBootstrapResult::Observed { .. } => panic!("RAW input must be frozen"),
+            StructureBootstrapResult::Failed { failure, .. } => panic!("{failure:?}"),
+        };
+        let mut import_config = prepare_import_source_config_with_kind(
+            path.to_str().unwrap(),
+            DataSourcePlatform::Linux,
+            None,
+            Some(DataSourceKind::Raw),
+        )
+        .unwrap();
+        import_config.existing_data_source_id = Some(DataSourceId(intake.source_id));
+        NativeCatalogInput {
+            capture,
+            import_config,
+            job_id: self.job_id.clone(),
+            max_import_workers: None,
+        }
+    }
+}

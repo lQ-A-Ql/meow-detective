@@ -50,6 +50,7 @@ impl RawImageReader {
             backend: clone_backend(&self.backend)?,
             info: self.info.clone(),
             cursor: self.cursor,
+            metrics: Default::default(),
             backing_paths: self.backing_paths.clone(),
         })
     }
@@ -71,6 +72,7 @@ fn open_vhd_source(
                 kind: "vhd-dynamic".into(),
             },
             cursor: 0,
+            metrics: Default::default(),
             backing_paths: vec![path.to_path_buf()],
         });
     }
@@ -90,6 +92,7 @@ fn open_vhd_source(
                 kind: "vhd-differencing".into(),
             },
             cursor: 0,
+            metrics: Default::default(),
             backing_paths: std::iter::once(path.to_path_buf())
                 .chain(parent_paths)
                 .collect(),
@@ -115,6 +118,7 @@ fn open_vhd_source(
             kind: "vhd-fixed".to_string(),
         },
         cursor: 0,
+        metrics: Default::default(),
         backing_paths: vec![path.to_path_buf()],
     })
 }
@@ -137,6 +141,7 @@ fn open_virtual_source(path: &Path, depth: usize) -> io::Result<Option<RawImageR
                 kind: "qcow2".into(),
             },
             cursor: 0,
+            metrics: Default::default(),
             backing_paths: std::iter::once(path.to_path_buf())
                 .chain(qcow_parent_paths)
                 .collect(),
@@ -159,6 +164,7 @@ fn open_virtual_source(path: &Path, depth: usize) -> io::Result<Option<RawImageR
                 kind: "vhdx".into(),
             },
             cursor: 0,
+            metrics: Default::default(),
             backing_paths: std::iter::once(path.to_path_buf())
                 .chain(vhdx_parent_paths)
                 .collect(),
@@ -222,6 +228,7 @@ fn open_raw_or_vmdk(path: &Path) -> io::Result<RawImageReader> {
             kind: kind.to_string(),
         },
         cursor: 0,
+        metrics: Default::default(),
         backing_paths,
     })
 }

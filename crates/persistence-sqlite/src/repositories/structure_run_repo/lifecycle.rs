@@ -69,6 +69,21 @@ impl StructureRunRepo<'_> {
         expected: RunState,
         next: &RunOwner,
     ) -> RunRepoResult<RunAttemptRecord> {
+        let transaction = self.write()?;
+        let attempt = self.retry_in_transaction(previous, expected, next)?;
+        transaction.commit()?;
+        Ok(attempt)
+    }
+
+    /// The caller commits the new attempt, its selection and Job admission together.
+    /// Any error must abort the caller's transaction.
+    pub fn retry_in_transaction(
+        &self,
+        previous: &RunOwner,
+        expected: RunState,
+        next: &RunOwner,
+    ) -> RunRepoResult<RunAttemptRecord> {
+        self.require_transaction()?;
         previous.validate()?;
         next.validate()?;
         if !expected.allows_retry()
@@ -79,7 +94,6 @@ impl StructureRunRepo<'_> {
                 "retry requires a new attempt in the same run",
             ));
         }
-        let transaction = self.write()?;
         let prior = self
             .get_attempt(&previous.key, &previous.attempt_id)?
             .filter(|attempt| attempt.owner == *previous && attempt.state == expected)
@@ -92,7 +106,6 @@ impl StructureRunRepo<'_> {
             {
                 return Err(RunRepoError::Conflict("attempt_id"));
             }
-            transaction.commit()?;
             return Ok(existing);
         }
         self.require_owner(previous, expected)?;
@@ -119,7 +132,6 @@ impl StructureRunRepo<'_> {
                 state: RunState::Queued,
             },
         )?;
-        transaction.commit()?;
         Ok(RunAttemptRecord {
             owner: next.clone(),
             number,

@@ -112,7 +112,10 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
     }
     case.with_conn(|conn| {
         StorageControlRepo::new(conn).insert_operation(&StorageOperationRecord {
-            operation_id: "source-import:recovery-attempt".into(),
+            operation_id: import_core::import_pipeline::source_import_operation_id(
+                &source,
+                &domain::JobId("recovery-attempt".into()),
+            ),
             case_id: case.meta.id.0.clone(),
             source_id: Some(source.0.clone()),
             attempt_id: "recovery-attempt".into(),
@@ -151,7 +154,10 @@ fn assert_published(fixture: &Fixture, readiness: &str) {
         .case
         .with_conn(|conn| {
             let operation = StorageControlRepo::new(conn)
-                .find_operation("source-import:recovery-attempt")?
+                .find_operation(&import_core::import_pipeline::source_import_operation_id(
+                    &fixture.source,
+                    &domain::JobId("recovery-attempt".into()),
+                ))?
                 .unwrap();
             assert_eq!(operation.state, StorageOperationState::Published);
             assert_eq!(
@@ -212,7 +218,10 @@ fn publication_failure_rolls_back_the_source_readiness_update() {
             );
             assert_eq!(
                 StorageControlRepo::new(conn)
-                    .find_operation("source-import:recovery-attempt")?
+                    .find_operation(&import_core::import_pipeline::source_import_operation_id(
+                        &fixture.source,
+                        &domain::JobId("recovery-attempt".into()),
+                    ))?
                     .unwrap()
                     .state,
                 StorageOperationState::Committed

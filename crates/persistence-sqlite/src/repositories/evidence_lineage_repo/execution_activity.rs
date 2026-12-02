@@ -1,5 +1,5 @@
 use domain::evidence_lineage::ExecutionEvidenceLink;
-use domain::structure::{SourceRevisionRef, TargetCoverage, TargetSelector};
+use domain::structure::{ActivitySubject, SourceRevisionRef, TargetCoverage, WorkIdentity};
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 
@@ -8,8 +8,9 @@ use super::{storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ExecutionActivity {
-    pub target: TargetSelector,
-    pub requested_coverage: TargetCoverage,
+    pub work: WorkIdentity,
+    pub subject: ActivitySubject,
+    pub requested_coverage: Option<TargetCoverage>,
     pub parameters: serde_json::Value,
 }
 
@@ -44,13 +45,17 @@ impl EvidenceLineageRepo<'_> {
         let (target_id, json) =
             row.ok_or(LineageRepoError::Binding("successful execution activity"))?;
         let activity: ExecutionActivity = storage::decode(&json)?;
+        activity
+            .subject
+            .validate_coverage(activity.requested_coverage.as_ref())
+            .map_err(|_| LineageRepoError::Invalid("activity subject coverage"))?;
         if activity
-            .target
+            .subject
             .identity()
-            .map_err(|_| LineageRepoError::Invalid("activity target"))?
+            .map_err(|_| LineageRepoError::Invalid("activity subject"))?
             != target_id
         {
-            return Err(LineageRepoError::Binding("activity selector identity"));
+            return Err(LineageRepoError::Binding("activity subject identity"));
         }
         Ok(activity)
     }
@@ -64,7 +69,9 @@ impl EvidenceLineageRepo<'_> {
             return Ok(serde_json::from_value(activity.parameters.clone())?);
         }
         let target_id = activity
-            .target
+            .subject
+            .target()
+            .ok_or(LineageRepoError::Binding("range activity selector"))?
             .identity()
             .map_err(|_| LineageRepoError::Invalid("activity target"))?;
         let json: Option<String> = self.conn.query_row(
@@ -86,7 +93,7 @@ impl EvidenceLineageRepo<'_> {
         ).optional()?;
         let producer: ExecutionActivity =
             storage::decode(&json.ok_or(LineageRepoError::Binding("range proof producer"))?)?;
-        if producer.target != activity.target
+        if producer.subject != activity.subject
             || producer.requested_coverage != activity.requested_coverage
         {
             return Err(LineageRepoError::Binding(

@@ -6,6 +6,7 @@ use super::StructureIntakeError;
 pub enum StructureIntakeState {
     Pending,
     Frozen,
+    Observed,
     Failed,
 }
 
@@ -83,7 +84,7 @@ impl StructureIntakeRecord {
         }
         let valid = match self.state {
             StructureIntakeState::Pending => self.capture.is_none() && self.failure.is_none(),
-            StructureIntakeState::Frozen => {
+            StructureIntakeState::Frozen | StructureIntakeState::Observed => {
                 self.owner_id.is_some() && self.capture.is_some() && self.failure.is_none()
             }
             StructureIntakeState::Failed => {

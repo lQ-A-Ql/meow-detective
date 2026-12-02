@@ -140,7 +140,7 @@ fn empty_normalized_uuid_and_invalid_native_label_offsets_are_rejected() {
         assert_reader_rejected(&changed);
         assert_plan_rejected(&changed);
     }
-    for offset in [u64::MAX, fixture.plan.sources[0].content.logical_size] {
+    for offset in [u64::MAX, fixture.plan.sources[0].content.logical_size()] {
         let mut changed = fixture.plan.clone();
         changed.sources[0].offset = offset;
         assert_reader_rejected(&changed);

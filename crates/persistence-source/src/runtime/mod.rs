@@ -1,6 +1,7 @@
 //! Source storage runtime: shared Fjall source stores, artifact store handles,
 //! and source-scoped projection helpers.
 
+mod artifact_pages;
 mod artifact_root;
 mod catalog_browse;
 mod catalog_identity;

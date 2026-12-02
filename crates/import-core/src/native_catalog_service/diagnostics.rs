@@ -3,20 +3,30 @@ use std::io::BufWriter;
 use artifact_storage::ObjectAddress;
 use evidence_access::file_service::EnumerationStats;
 use evidence_core::{FileSystemDiagnostic, FileSystemDiagnosticKind};
-use serde::{ser::SerializeSeq, Serialize, Serializer};
+use serde::{ser::SerializeSeq, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::import_pipeline::context::ImportJobContext;
 
 use super::NativeCatalogError;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CatalogDiagnosticLocator {
-    #[serde(serialize_with = "serialize_address")]
+    #[serde(
+        serialize_with = "serialize_address",
+        deserialize_with = "deserialize_address"
+    )]
     pub object: ObjectAddress,
     pub bytes: u64,
     pub warnings: u64,
     pub diagnostics: u64,
+}
+
+fn deserialize_address<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ObjectAddress, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    ObjectAddress::parse(&value).map_err(serde::de::Error::custom)
 }
 
 fn serialize_address<S: Serializer>(

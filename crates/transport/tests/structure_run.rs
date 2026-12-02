@@ -82,7 +82,20 @@ fn summary() -> Value {
 fn target() -> Value {
     json!({
         "targetId": "target", "status": "verified",
-        "coverageJson": COVERAGE, "resultJson": RESULT
+        "coverageJson": COVERAGE, "resultJson": RESULT,
+        "lineageSubjects": [],
+        "sourceLineageSubjects": [],
+        "coverageSummary": {
+            "complete": true, "hasProvenPortion": true,
+            "coverage": {
+                "space": "bytes", "targetSize": "18446744073709551615",
+                "requestedBytes": "4096", "verifiedBytes": "4096",
+                "nativeHoleBytes": "0", "unknownBytes": "0", "unreadableBytes": "0",
+                "requested": [{"start":"9007199254740993","length":"4096"}],
+                "verified": [{"start":"9007199254740993","length":"4096"}],
+                "nativeHoles": [], "unknown": [], "unreadable": []
+            }
+        }
     })
 }
 
@@ -472,6 +485,26 @@ fn target_outcomes_validate_identity_status_and_exact_coverage_during_deserializ
     round_trip::<StructureTargetDto>(serde_json::to_value(item).unwrap())
         .validate()
         .unwrap();
+}
+
+#[test]
+fn target_lineage_reference_text_retains_generation_and_rejects_subject_substitution() {
+    let mut wire = target();
+    let reference = r#"{"kind":"target","generation":{"sourceRevision":{"caseId":"case","sourceId":"source","revision":18446744073709551615},"generation":"fixed-generation"},"targetId":"target"}"#;
+    let source = r#"{"kind":"source_revision","sourceRevision":{"caseId":"case","sourceId":"source","revision":18446744073709551615}}"#;
+    wire["lineageSubjects"] = json!([reference]);
+    wire["sourceLineageSubjects"] = json!([source]);
+    let restored: StructureTargetDto = round_trip(wire.clone());
+    assert_eq!(restored.lineage_subjects, [reference]);
+    assert_eq!(restored.source_lineage_subjects, [source]);
+    wire["lineageSubjects"] = json!([source]);
+    assert!(serde_json::from_value::<StructureTargetDto>(wire.clone()).is_err());
+    wire["lineageSubjects"] =
+        json!([reference.replace("\"targetId\":\"target\"", "\"targetId\":\"another\"")]);
+    assert!(serde_json::from_value::<StructureTargetDto>(wire.clone()).is_err());
+    wire["lineageSubjects"] = json!([reference]);
+    wire["sourceLineageSubjects"] = json!([reference]);
+    assert!(serde_json::from_value::<StructureTargetDto>(wire).is_err());
 }
 
 #[test]

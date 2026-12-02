@@ -11,7 +11,9 @@ use super::{TargetSelector, VersionBoundary};
 pub use bytes::ByteCoverage;
 pub use events::{EventClock, EventClockBasis, EventCoverage, EventOrdering, NativeSequenceRange};
 pub use keys::{KeyBoundary, KeyCoverage, KeyOrdering, NativeKeyRange};
-pub use namespace::{NamespaceCoverage, NamespacePage, NamespacePageEnd};
+pub use namespace::{
+    NamespaceCoverage, NamespaceCoverageManifest, NamespacePage, NamespacePageEnd,
+};
 pub use runtime::{RuntimeComponent, RuntimeCoverage};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -60,7 +62,9 @@ impl TargetCoverage {
         Ok(match self {
             Self::Unresolved(_) => false,
             Self::Bytes(value) => !value.verified.is_empty() || !value.native_holes.is_empty(),
-            Self::Namespace(value) => value.pages.iter().any(|page| page.verified),
+            Self::Namespace(value) => {
+                value.manifest.is_some() || value.pages.iter().any(|page| page.verified)
+            }
             Self::Keys(value) => !value.verified.is_empty() || !value.tombstones.is_empty(),
             Self::Events(value) => !value.verified.is_empty() || !value.native_gaps.is_empty(),
             Self::Runtime(value) => !value.captured.is_empty(),

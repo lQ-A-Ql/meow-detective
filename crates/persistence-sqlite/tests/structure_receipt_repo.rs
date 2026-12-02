@@ -235,6 +235,7 @@ fn range(conn: &Connection, scope: &StructureReceiptScope, target: &str) -> Stor
         expected_sha256: None,
         verification: ReadVerification::ContentDigest,
         attempt,
+        native_trace: None,
     })
 }
 

@@ -16,7 +16,7 @@ use crate::import_pipeline::context::ImportJobContext;
 
 use super::{build::BuiltCatalog, CatalogDiagnosticLocator, NativeCatalogError};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CatalogContent {
     Filesystem,
@@ -24,8 +24,8 @@ pub enum CatalogContent {
     StorageMember,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CatalogCounts {
     pub files: u64,
     pub directories: u64,
@@ -36,8 +36,8 @@ pub struct CatalogCounts {
     pub incomplete_diagnostics: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CatalogPublication {
     pub operation_id: String,
     pub attempt_id: String,
@@ -46,8 +46,8 @@ pub struct CatalogPublication {
     pub batch_receipt: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CatalogNamespaceLocator {
     pub source: SourceRevisionRef,
     pub snapshot_id: String,
@@ -59,10 +59,12 @@ pub struct CatalogNamespaceLocator {
 }
 
 /// Native proof material; transport DTOs are owned by the command service.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CatalogBuildResult {
     pub capture: SourceCaptureRef,
+    #[serde(with = "super::platform")]
+    pub platform: domain::DataSourcePlatform,
     pub content: CatalogContent,
     pub counts: CatalogCounts,
     pub publication: CatalogPublication,
@@ -71,6 +73,10 @@ pub struct CatalogBuildResult {
 }
 
 impl CatalogNamespaceLocator {
+    pub fn query(&self) -> NamespaceQuery {
+        namespace_query(self.page_rows)
+    }
+
     pub fn open(
         &self,
         case_root: &std::path::Path,
@@ -116,7 +122,7 @@ pub(super) fn published_result(
     {
         return Err(persistence_sqlite::DbError::SourceRevisionChanged.into());
     }
-    let operation_id = format!("source-import:{}", ctx.job_id.0);
+    let operation_id = crate::import_pipeline::source_import_operation_id(&source.id, ctx.job_id);
     let operation = StorageControlRepo::new(ctx.conn)
         .find_operation(&operation_id)?
         .ok_or_else(|| transport::CommandError::internal("Catalog publication is missing"))?;
@@ -129,25 +135,22 @@ pub(super) fn published_result(
             transport::CommandError::internal("Catalog publication receipt differs").into(),
         );
     }
-    let namespace = if catalog.content == CatalogContent::Filesystem {
-        let snapshot = open_namespace(ctx.case_root, &reference, 512, 1024 * 1024)?;
-        Some(CatalogNamespaceLocator {
-            source: reference.clone(),
-            snapshot_id: snapshot.snapshot_id().into(),
-            query_sha256: snapshot.query_sha256().into(),
-            ordering_id: FILE_NAMESPACE_ORDERING_ID.into(),
-            projection: FILE_NAMESPACE_PROJECTION.into(),
-            page_rows: 512,
-            page_bytes: 1024 * 1024,
-        })
-    } else {
-        None
-    };
+    let namespace = (catalog.content == CatalogContent::Filesystem)
+        .then(|| published_namespace_locator(ctx.case_root, &reference, 512, 1024 * 1024))
+        .transpose()?;
     let capture = SourceCaptureRef::new(reference, content.acquisition_id)
         .map_err(|_| NativeCatalogError::SourceIdentity)?;
     SourceRevisionRepo::new(ctx.conn).require_current(&capture.source)?;
-    Ok(CatalogBuildResult {
+    let result = CatalogBuildResult {
         capture,
+        platform: {
+            let storage =
+                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(ctx.conn)
+                    .find_storage(&source.id)?
+                    .ok_or(NativeCatalogError::SourceIdentity)?;
+            domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))
+                .map_err(transport::CommandError::from_service_error)?
+        },
         content: catalog.content,
         counts: CatalogCounts {
             files: catalog.stats.file_count,
@@ -167,7 +170,9 @@ pub(super) fn published_result(
         },
         namespace,
         diagnostics,
-    })
+    };
+    super::published::save(ctx, &result)?;
+    Ok(result)
 }
 
 fn open_namespace(
@@ -179,16 +184,38 @@ fn open_namespace(
     Ok(FileNamespaceSnapshot::open(
         root,
         source.clone(),
-        NamespaceQuery {
-            filters: BTreeSet::new(),
-            fields: BTreeSet::from([FILE_NAMESPACE_PROJECTION.into()]),
-            ordering: NamespaceOrdering::Native {
-                ordering_id: FILE_NAMESPACE_ORDERING_ID.into(),
-            },
-            page_size: page_rows,
-            cursor: None,
-        },
+        namespace_query(page_rows),
         None,
         page_bytes,
     )?)
+}
+
+pub fn published_namespace_locator(
+    root: &std::path::Path,
+    source: &SourceRevisionRef,
+    page_rows: u32,
+    page_bytes: u64,
+) -> Result<CatalogNamespaceLocator, NativeCatalogError> {
+    let snapshot = open_namespace(root, source, page_rows, page_bytes)?;
+    Ok(CatalogNamespaceLocator {
+        source: source.clone(),
+        snapshot_id: snapshot.snapshot_id().into(),
+        query_sha256: snapshot.query_sha256().into(),
+        ordering_id: FILE_NAMESPACE_ORDERING_ID.into(),
+        projection: FILE_NAMESPACE_PROJECTION.into(),
+        page_rows,
+        page_bytes,
+    })
+}
+
+fn namespace_query(page_rows: u32) -> NamespaceQuery {
+    NamespaceQuery {
+        filters: BTreeSet::new(),
+        fields: BTreeSet::from([FILE_NAMESPACE_PROJECTION.into()]),
+        ordering: NamespaceOrdering::Native {
+            ordering_id: FILE_NAMESPACE_ORDERING_ID.into(),
+        },
+        page_size: page_rows,
+        cursor: None,
+    }
 }

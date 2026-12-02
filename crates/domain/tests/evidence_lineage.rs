@@ -321,9 +321,57 @@ fn native_recovery_keeps_joint_helpers_slots_algorithm_and_version_conditions() 
     let mut invalid = serde_json::to_value(&group).unwrap();
     invalid["members"][1]["slot"] = invalid["members"][0]["slot"].clone();
     assert!(serde_json::from_value::<SupportGroup>(invalid).is_err());
-    let mut invalid = serde_json::to_value(&group).unwrap();
-    invalid["semantics"]["versionConditions"] = json!([]);
+    let mut without_object_versions = serde_json::to_value(&group).unwrap();
+    without_object_versions["semantics"]["versionConditions"] = json!([]);
+    let native_only: SupportGroup = serde_json::from_value(without_object_versions).unwrap();
+    assert_eq!(native_only.members(), group.members());
+    assert!(matches!(
+        native_only.semantics(),
+        SupportSemantics::NativeRecovery { version_conditions, .. } if version_conditions.is_empty()
+    ));
+    round_trip(&native_only);
+    let mut invalid = serde_json::to_value(&native_only).unwrap();
+    invalid["members"] = json!([]);
     assert!(serde_json::from_value::<SupportGroup>(invalid).is_err());
+    let mut invalid = serde_json::to_value(&group).unwrap();
+    invalid["semantics"]["versionConditions"] =
+        json!(["object-version-existing", "object-version-existing"]);
+    assert!(serde_json::from_value::<SupportGroup>(invalid).is_err());
+}
+
+#[test]
+fn independent_observations_preserve_empty_inputs_and_supports_with_bounded_sets() {
+    let mut definition = fact().definition().clone();
+    definition.fixed_inputs.clear();
+    definition.support_groups.clear();
+    definition.confidence = Confidence::Candidate;
+    definition.assessment_rule = "native-source-observation-v1".into();
+    let observation = AssertionSemanticVersion::new(definition.clone()).unwrap();
+    observation.validate().unwrap();
+    round_trip(&observation);
+    definition.fixed_inputs = vec![source("source-a", 1); 1_025];
+    assert!(matches!(
+        AssertionSemanticVersion::new(definition),
+        Err(EvidenceLineageError::CollectionBound {
+            field: "fixed_inputs"
+        })
+    ));
+    let mut definition = observation.definition().clone();
+    definition.fixed_inputs = vec![source("source-a", 1), source("source-a", 1)];
+    assert!(matches!(
+        AssertionSemanticVersion::new(definition),
+        Err(EvidenceLineageError::Duplicate {
+            field: "fixed_inputs"
+        })
+    ));
+    let mut definition = fact().definition().clone();
+    definition.support_groups = vec![definition.support_groups[0].clone(); 257];
+    assert!(matches!(
+        AssertionSemanticVersion::new(definition),
+        Err(EvidenceLineageError::CollectionBound {
+            field: "support_groups"
+        })
+    ));
 }
 
 #[test]
@@ -547,6 +595,7 @@ fn partial_byte_coverage_preserves_unknown_intervals_without_upgrading_confidenc
 #[test]
 fn namespace_verification_binds_native_namespace_and_exact_query_selector() {
     let coverage = TargetCoverage::Namespace(NamespaceCoverage {
+        manifest: None,
         context: CoverageContext {
             view_id: "existing-namespace-view".into(),
             native_namespace: "cephfs-a".into(),
@@ -659,6 +708,7 @@ fn existing_snapshot_and_read_receipt_identifiers_are_preserved() {
         expected_sha256: None,
         verification: ReadVerification::ContentDigest,
         attempt: attempt("a"),
+        native_trace: None,
     };
     assert_eq!(ReceiptRef::from_verification(&read).unwrap().id(), read.id);
 }

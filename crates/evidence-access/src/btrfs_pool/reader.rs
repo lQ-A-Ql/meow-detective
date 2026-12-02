@@ -1,12 +1,5 @@
-use std::{
-    path::Path,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::source_runtime::content::ContentVerifiedReader;
 use evidence_core::EvidenceReader;
 
 use super::{BtrfsPoolMember, BtrfsPoolPlan, BtrfsSourceError};
@@ -32,17 +25,9 @@ pub(super) fn mount(
         if cancel.load(Ordering::Acquire) {
             return Err(BtrfsSourceError::Cancelled);
         }
-        let factory = crate::source_runtime::open_factory_with_cancel(
-            Path::new(&member.content.source_path),
-            &member.content.source_kind,
-            cancel,
-        )?;
-        let reader = ContentVerifiedReader::new(
-            factory.open_reader_with_cancel(cancel)?,
-            Arc::new(member.content.clone()),
-        )?;
+        let reader = member.content.open_verified(cancel, None)?;
         let window = evidence_core::reader::PartitionWindowReader::new(
-            Box::new(reader),
+            reader,
             member.offset,
             Some(member.length),
         )?;

@@ -3,7 +3,8 @@ use app_services::{
     analysis_service::{self, AnalysisExtractionProgressContext, AnalysisSourceReadRuntime},
     file_service,
     import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job_profiled, ImportJobOptions, ImportProfiler},
+    import_pipeline::ImportProfiler,
+    structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
@@ -18,6 +19,8 @@ use std::{
 
 #[path = "support/linux_service_docker_acceptance.rs"]
 mod acceptance;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 #[test]
 #[ignore = "requires FORENSICS_LINUX_SERVICE_E01 and FORENSICS_LINUX_SERVICE_OUTPUT real evidence paths"]
@@ -50,7 +53,10 @@ fn linux_e01_service_docker_acceptance_and_performance() {
     .unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let profiler = ImportProfiler::default();
-    let sink = acceptance::ProgressSink::default();
+    let sink = Arc::new(acceptance::ProgressSink::default());
+    let capabilities = StructureRunCapabilityPort::ordinary()
+        .with_import_events(sink.clone())
+        .with_import_profiler(profiler.clone());
     let import_started = Instant::now();
     let source_id = active
         .with_conn(|connection| {
@@ -66,34 +72,29 @@ fn linux_e01_service_docker_acceptance_and_performance() {
             }
             let job = JobRepo::new(connection)
                 .create(&active.meta.id.0, "Linux service sample acceptance")?;
-            JobRepo::new(connection).start(&job)?;
             eprintln!(
                 "ACCEPTANCE_PHASE import started sample={}",
                 fixture.file_name().unwrap().to_string_lossy()
             );
-            let outcome = execute_import_job_profiled(
+            let outcome = unified_import::execute_terminal(
                 connection,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: Some(&sink),
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &capabilities,
                 },
-                &profiler,
             );
             acceptance::write_json(
                 &output.join("import-profile.json"),
                 &serde_json::to_value(profiler.report()).unwrap(),
             );
-            let (message, _) =
-                outcome.map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            JobRepo::new(connection).complete_committed(&job, &message)?;
+            outcome?;
             let sources = DataSourceRepo::new(connection).find_by_case(&active.meta.id)?;
             assert_eq!(sources.len(), 1);
             Ok(sources[0].id.clone())

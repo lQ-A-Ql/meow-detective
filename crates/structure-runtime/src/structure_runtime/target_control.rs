@@ -1,0 +1,30 @@
+mod bootstrap;
+mod cancellation;
+mod coordination;
+mod demand;
+mod error;
+mod execution_consumers;
+mod history;
+mod persistence;
+mod preparation;
+mod preparation_inputs;
+mod publication;
+mod relations;
+mod results;
+mod retry;
+mod roots;
+mod runtime;
+mod selection;
+
+pub use bootstrap::bootstrap_failed_targets;
+pub use cancellation::{ActivityCancellation, CancellationChanges};
+pub use demand::{DemandPlan, PublicationDemand};
+pub use error::TargetControlError;
+pub use execution_consumers::ActivityConsumers;
+pub use persistence::PersistedTargetControl;
+pub use preparation::prepare_attempt_selection;
+pub use retry::{plan_retry, RetryPlan, RetryState};
+pub use roots::TargetConsumers;
+pub(in crate::structure_runtime) use runtime::RuntimeTargetControl;
+
+pub type TargetControlResult<T> = Result<T, TargetControlError>;

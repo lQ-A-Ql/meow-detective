@@ -29,6 +29,12 @@ pub enum StructureRunEventPayloadDto {
         #[serde(deserialize_with = "wire::text")]
         target_id: String,
     },
+    GoalResultRecorded {
+        result: super::StructureGoalMetadataDto,
+    },
+    GoalSupportRecorded {
+        support: super::StructureGoalSupportDto,
+    },
     CheckpointSaved {
         #[serde(deserialize_with = "wire::text")]
         work_key: String,
@@ -45,6 +51,8 @@ impl StructureRunEventPayloadDto {
                 validation::text(work_key, "workKey")
             }
             Self::TargetRecorded { target_id } => validation::text(target_id, "targetId"),
+            Self::GoalResultRecorded { result } => result.validate(),
+            Self::GoalSupportRecorded { support } => support.validate(),
             Self::CheckpointSaved {
                 work_key,
                 checkpoint_id,

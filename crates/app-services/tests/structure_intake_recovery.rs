@@ -1,21 +1,13 @@
-#[path = "support/structure_runtime_fixture.rs"]
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod structure_runtime_fixture;
 
-use std::sync::atomic::AtomicBool;
+use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution, STRUCTURE_ENGINE_VERSION,
-    STRUCTURE_RUN_POLICY,
-};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::structure::{
     AcquisitionId, ActivityState, BootstrapActivityDefinition, ConflictReason, RunOwner, RunState,
     StructureBootstrapResult, StructureBootstrapSourceKind, StructureInputRef, StructureIntakeRef,
     StructureSubmission, TargetFailure,
-};
-use evidence_access::structure_intake_service::{
-    execute_structure_intake, freeze_structure_intake, prepare_structure_intake,
-    scan_structure_intake, CapturedStructureIntake, PrepareStructureIntake,
-    StructureIntakeExecution, StructureIntakeScan, StructureIntakeServiceError,
 };
 use persistence_sqlite::repositories::{
     source_meta_repo::SourceMetaRepo,
@@ -24,6 +16,15 @@ use persistence_sqlite::repositories::{
     structure_run_repo::{RunActivityUpdate, StructureRunRepo},
 };
 use source_kernel::source_runtime::lease::SourcePublicationLease;
+use structure_runtime::structure_intake_service::{
+    execute_structure_intake, freeze_structure_intake, prepare_structure_intake,
+    scan_structure_intake, CapturedStructureIntake, PrepareStructureIntake,
+    StructureIntakeExecution, StructureIntakeScan, StructureIntakeServiceError,
+};
+use structure_runtime::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution, STRUCTURE_ENGINE_VERSION,
+    STRUCTURE_RUN_POLICY,
+};
 
 use structure_runtime_fixture::Fixture;
 
@@ -56,6 +57,7 @@ impl Recovery {
             analysis_profiles: options.analysis_profiles,
             resource_policy: options.resource_policy,
             adapter_hints: options.adapter_hints,
+            import_options: None,
         };
         let definitions = submission
             .inputs
@@ -187,7 +189,8 @@ fn interrupted_real_scan_retries_with_a_new_owner_and_independent_input_complete
         case_root: recovery.fixture.root.path(),
         active_case_id: &recovery.fixture.case_id,
         owner: &next,
-        cancel: &AtomicBool::new(false),
+        cancel: &Arc::new(AtomicBool::new(false)),
+        capabilities: &StructureRunCapabilityPort::ordinary(),
     })
     .unwrap();
     assert_eq!(result, RunState::Succeeded);

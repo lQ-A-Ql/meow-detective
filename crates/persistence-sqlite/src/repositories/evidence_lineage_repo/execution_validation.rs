@@ -1,8 +1,6 @@
 use std::collections::{BTreeSet, VecDeque};
 
-use domain::evidence_lineage::{
-    EvidenceKind, EvidenceRef, EvidenceScope, ExecutionEvidenceLink, VerificationKind,
-};
+use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ExecutionEvidenceLink};
 use domain::structure::{RunKey, RunOwner, SourceRevisionRef};
 use rusqlite::params;
 
@@ -11,10 +9,18 @@ use crate::repositories::storage_object_repo::StorageObjectRepo;
 use crate::repositories::structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo};
 
 use super::execution_activity::ExecutionActivity;
-use super::{EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
+use super::{
+    EvidenceLineageRepo, LineageRepoError, LineageRepoResult, ProjectionExecutionAuthority,
+    SnapshotExecutionEvidence,
+};
 
 impl EvidenceLineageRepo<'_> {
-    pub(super) fn require_execution(&self, link: &ExecutionEvidenceLink) -> LineageRepoResult<()> {
+    pub(super) fn require_execution(
+        &self,
+        link: &ExecutionEvidenceLink,
+        evidence: Option<&SnapshotExecutionEvidence>,
+        projection: Option<&ProjectionExecutionAuthority<'_, '_>>,
+    ) -> LineageRepoResult<()> {
         self.require_reference(link.subject())?;
         let newly_recorded = self.store_receipt(link.verification().receipt())?;
         let owner = RunOwner {
@@ -57,6 +63,19 @@ impl EvidenceLineageRepo<'_> {
                 return Err(LineageRepoError::Binding("assertion receipt generation"));
             }
         }
+        if projection.is_none() {
+            self.require_current_execution_owner(link)?;
+        }
+        let activity = self.execution_activity(link)?;
+        self.require_claim_receipt(link, &receipt, &activity, evidence)?;
+        self.require_receipt_inputs(link, receipt.dependency_revisions())?;
+        Ok(())
+    }
+
+    fn require_current_execution_owner(
+        &self,
+        link: &ExecutionEvidenceLink,
+    ) -> LineageRepoResult<()> {
         let active: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM structure_runs AS run
              JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
@@ -74,9 +93,6 @@ impl EvidenceLineageRepo<'_> {
         if !active {
             return Err(LineageRepoError::Binding("execution current run owner"));
         }
-        let activity = self.execution_activity(link)?;
-        self.require_claim_receipt(link, &receipt, &activity)?;
-        self.require_receipt_inputs(link, receipt.dependency_revisions())?;
         Ok(())
     }
 
@@ -85,6 +101,7 @@ impl EvidenceLineageRepo<'_> {
         link: &ExecutionEvidenceLink,
         receipt: &StoredStructureReceipt,
         activity: &ExecutionActivity,
+        evidence: Option<&SnapshotExecutionEvidence>,
     ) -> LineageRepoResult<()> {
         let claim = link.verification();
         match receipt {
@@ -92,22 +109,7 @@ impl EvidenceLineageRepo<'_> {
                 self.require_range_claim(link, receipt, activity)?;
             }
             StoredStructureReceipt::Snapshot(receipt) => {
-                if receipt.target_id
-                    != activity
-                        .target
-                        .identity()
-                        .map_err(|_| LineageRepoError::Invalid("activity target"))?
-                    || claim.kind() != VerificationKind::MetadataAnalysis
-                {
-                    return Err(LineageRepoError::Binding(
-                        "snapshot analysis target or claim",
-                    ));
-                }
-                if claim.scope() != &EvidenceScope::subject() {
-                    return Err(LineageRepoError::Binding(
-                        "snapshot receipt does not certify namespace coverage",
-                    ));
-                }
+                self.require_snapshot_claim(link, receipt, activity, evidence)?;
             }
         }
         if let Some(identity) = link.subject().assertion_identity() {
@@ -115,17 +117,20 @@ impl EvidenceLineageRepo<'_> {
                 .version(identity.case_id(), identity.version_id())?
                 .ok_or(LineageRepoError::NotFound("execution assertion"))?;
             let definition = record.version.definition();
-            if definition.subject.kind() == EvidenceKind::Target
-                && definition.subject.local_id()
+            if definition.subject.kind() == EvidenceKind::Target {
+                let target = activity.subject.target().ok_or(LineageRepoError::Binding(
+                    "target assertion requires a target activity",
+                ))?;
+                if definition.subject.local_id()
                     != Some(
-                        activity
-                            .target
+                        target
                             .identity()
                             .map_err(|_| LineageRepoError::Invalid("activity target"))?
                             .as_str(),
                     )
-            {
-                return Err(LineageRepoError::Binding("assertion target selector"));
+                {
+                    return Err(LineageRepoError::Binding("assertion target selector"));
+                }
             }
             let policy = match receipt {
                 StoredStructureReceipt::Range(receipt) => &receipt.policy_version,
@@ -143,16 +148,20 @@ impl EvidenceLineageRepo<'_> {
             {
                 return Err(LineageRepoError::Binding("assertion receipt source"));
             }
-        } else if link.subject().local_id()
-            != Some(
-                activity
-                    .target
-                    .identity()
-                    .map_err(|_| LineageRepoError::Invalid("activity target"))?
-                    .as_str(),
-            )
-        {
-            return Err(LineageRepoError::Binding("target receipt identity"));
+        } else {
+            let target = activity.subject.target().ok_or(LineageRepoError::Binding(
+                "target execution requires a target activity",
+            ))?;
+            if link.subject().local_id()
+                != Some(
+                    target
+                        .identity()
+                        .map_err(|_| LineageRepoError::Invalid("activity target"))?
+                        .as_str(),
+                )
+            {
+                return Err(LineageRepoError::Binding("target receipt identity"));
+            }
         }
         Ok(())
     }

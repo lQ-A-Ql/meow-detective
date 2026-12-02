@@ -1,10 +1,9 @@
-//! Import execution pipeline.
-//!
-//! Keeps the filesystem enumeration and post-import analysis workflow. Tauri
-//! command wrappers remain here to preserve the existing handler paths.
+//! Commands for unified import submission and cancellation.
 
 use tauri::{AppHandle, State};
-use transport::{commands::ImportDataSourceRequest, CommandError};
+use transport::{
+    commands::ImportDataSourceRequest, dto::StructureRunSubmissionResultDto, CommandError,
+};
 
 use crate::state::AppState;
 
@@ -14,7 +13,7 @@ pub async fn import_data_source(
     state: State<'_, AppState>,
     app: AppHandle,
     request: ImportDataSourceRequest,
-) -> Result<String, CommandError> {
+) -> Result<StructureRunSubmissionResultDto, CommandError> {
     super::schedule::import_data_source(state, app, request).await
 }
 
@@ -27,8 +26,6 @@ pub async fn cancel_import(
 ) -> Result<String, CommandError> {
     super::cancellation::cancel_import(state, app, job_id).await
 }
-
-// Re-export the import pipeline API used by sibling command modules.
 
 #[cfg(test)]
 #[path = "../../../tests/unit/commands/import/pipeline.rs"]

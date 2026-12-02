@@ -120,6 +120,7 @@ impl Fixture {
             &["Registry"],
             &AtomicBool::new(false),
             None,
+            None,
             &mut |_| {},
             |candidate, _| {
                 reads.push(candidate.path.clone());
@@ -394,6 +395,7 @@ fn second_system_read_failure_does_not_complete_sam_checkpoint() {
         DataSourcePlatform::Windows,
         &["Registry"],
         &AtomicBool::new(false),
+        None,
         None,
         &mut |_| {},
         |candidate, _| {

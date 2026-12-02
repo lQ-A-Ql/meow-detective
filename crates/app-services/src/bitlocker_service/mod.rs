@@ -1,6 +1,6 @@
 mod activation;
 mod audit;
-mod catalog;
+pub(crate) mod catalog;
 mod context;
 mod dictionary;
 mod dictionary_backend;
@@ -16,7 +16,10 @@ mod source;
 mod status;
 mod use_cases;
 
-pub use catalog::import_unlocked_bitlocker_catalog;
+pub use catalog::{
+    prepare_unlocked_bitlocker_catalog, register_unlocked_bitlocker_catalog,
+    unlocked_bitlocker_catalog_response, unlocked_bitlocker_catalog_seed, PreparedBitLockerCatalog,
+};
 pub use context::BitLockerRuntimeContext;
 pub use dictionary::{
     try_password_dictionary, validate_dictionary_path, DictionaryAttackOutcome,

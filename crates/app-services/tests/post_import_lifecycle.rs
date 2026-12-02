@@ -1,5 +1,4 @@
 use app_services::import_analysis::ImportAnalysisMode;
-use app_services::import_job_coordinator::{run_single_import, SingleImportRequest};
 use app_services::timeline_service::{
     get_timeline_projection_status, rebuild_timeline_projection, TimelineProjectionPolicy,
 };
@@ -15,6 +14,9 @@ use std::sync::{
 };
 use std::time::Duration;
 use transport::dto::{CapabilityKindDto, CapabilityStateDto, TimelineProjectionStateDto};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import_fixture;
 
 struct ImportedCase {
     _root: tempfile::TempDir,
@@ -63,17 +65,14 @@ fn import_directory_with_entries(
             )
             .unwrap();
             let job = JobRepo::new(conn).create(&case.meta.id.0, "directory import")?;
-            run_single_import(SingleImportRequest {
-                connection: conn,
-                case_id: &case.meta.id,
-                case_root: &case.case_root,
-                job_id: &job,
-                import_config: config,
+            unified_import_fixture::execute(
+                conn, &case.meta.id, &case.case_root, config, &job,
+                unified_import_fixture::ImportSettings {
                 max_import_workers: Some(1),
                 max_analysis_workers: Some(1),
                 analysis_mode: ImportAnalysisMode::MetadataOnly,
-                cancel_token: &Arc::new(AtomicBool::new(false)),
-                event_sink: None,
+                cancel: &Arc::new(AtomicBool::new(false)),
+                capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
             })
             .unwrap();
             Ok(DataSourceRepo::new(conn)
@@ -92,7 +91,9 @@ fn import_directory_with_entries(
 fn runtime() -> post_import_service::PostImportRuntime {
     post_import_service::PostImportRuntime {
         tasks: Arc::new(TaskManager::new()),
-        bitlocker: Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        capabilities: Arc::new(
+            app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+        ),
         events: None,
     }
 }

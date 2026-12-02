@@ -19,6 +19,7 @@ use evidence_access::datasource_service::{
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_metadata_audit::{audit_bluefs_inventory, CephMetadataAggregate};
 use super::context::ImportJobContext;
+use super::resource_error;
 
 const BLUEFS_RESERVED_BYTES: u64 = BLUEFS_SUPER_OFFSET + BLUEFS_SUPER_BLOCK_SIZE as u64;
 const BLUEFS_SINGLE_SHARED_BDEV: u32 = 1;
@@ -144,7 +145,7 @@ fn open_bluestore_reader(
         if let Some(identity) = &candidate.lvm_identity {
             return plan
                 .open_verified_lvm_reader(identity, scope, ctx.options.cancel_token)
-                .map_err(CommandError::from_typed_service_error);
+                .map_err(resource_error::command_error);
         }
         let runtime = ctx
             .runtime
@@ -152,7 +153,7 @@ fn open_bluestore_reader(
             .ok_or_else(|| CommandError::internal("Collection source runtime missing"))?;
         return runtime
             .open_reader_with_cancel(ctx.options.cancel_token)
-            .map_err(CommandError::from_typed_service_error);
+            .map_err(resource_error::command_error);
     }
     if let Some(runtime) = &ctx.runtime {
         if candidate.lvm_identity.is_some() {
@@ -162,14 +163,14 @@ fn open_bluestore_reader(
                     runtime.factory(),
                     &candidate,
                 )
-                .map_err(CommandError::from_typed_service_error)?,
+                .map_err(resource_error::command_error)?,
                 ctx.options.cancel_token,
             )
-            .map_err(CommandError::from_typed_service_error);
+            .map_err(resource_error::command_error);
         }
         return runtime
             .open_reader_with_cancel(ctx.options.cancel_token)
-            .map_err(CommandError::from_typed_service_error);
+            .map_err(resource_error::command_error);
     }
     crate::import_pipeline::partition::open_candidate_reader(
         &ctx.import_config.source_path,

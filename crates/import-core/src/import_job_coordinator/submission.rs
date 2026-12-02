@@ -27,6 +27,19 @@ pub fn submit<F>(
 where
     F: FnOnce() -> Result<(), String> + Send + 'static,
 {
+    submit_prepared(request, move |job, cancel| {
+        let id = job.0.clone();
+        Ok((id, build(job, cancel)))
+    })
+}
+
+pub fn submit_prepared<T, F>(
+    request: ImportSubmission<'_>,
+    build: impl FnOnce(JobId, Arc<AtomicBool>) -> Result<(T, F), CommandError>,
+) -> Result<T, CommandError>
+where
+    F: FnOnce() -> Result<(), String> + Send + 'static,
+{
     let repo = JobRepo::new(request.connection);
     let job = repo
         .create(&request.case_id.0, request.kind)
@@ -37,7 +50,14 @@ where
         events.created(&job, request.kind);
     }
     let cancel = Arc::new(AtomicBool::new(false));
-    let work = build(job.clone(), Arc::clone(&cancel));
+    let (result, work) = match build(job.clone(), Arc::clone(&cancel)) {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            repo.fail(&job, &error.message)
+                .map_err(command_error_from_db)?;
+            return Err(error);
+        }
+    };
     if let Err(error) = request.tasks.spawn_scoped(
         job.0.clone(),
         TaskScope::case(&request.case_id.0, &job.0),
@@ -48,5 +68,5 @@ where
         repo.fail(&job, &detail).map_err(command_error_from_db)?;
         return Err(CommandError::internal(detail));
     }
-    Ok(job.0)
+    Ok(result)
 }

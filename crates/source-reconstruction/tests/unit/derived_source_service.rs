@@ -44,14 +44,15 @@ fn pre_cancelled_materialization_stops_before_database_access() {
     cancel_token.store(true, Ordering::Relaxed);
     let connection = rusqlite::Connection::open_in_memory().expect("open empty database");
 
-    let error = materialize_rbd_sources_for_scope_with_cancel(
+    let error = authorized::load_rbd_inputs(
         &connection,
         std::path::Path::new("."),
         &CaseId("case-cancelled".to_string()),
-        &domain::CephScopeId("scope:ceph:cancelled".to_string()),
-        cancel_token,
+        &[],
+        &cancel_token,
     )
-    .expect_err("pre-cancelled materialization must stop before querying the database");
+    .err()
+    .expect("pre-cancelled materialization must stop before querying the database");
 
     assert!(matches!(error, DerivedSourceError::ProcessingCancelled));
 }
@@ -73,14 +74,16 @@ fn rbd_materialization_rejects_a_non_ceph_scope() {
          ) VALUES ('scope:pve:1', 'case-topology-kind', 'pve', 'PVE', 'candidate', 'ready', 'complete', '[]')",
         [],
     ).unwrap();
-    let error = materialize_rbd_sources_for_scope(
+    let error = crate::cluster_service::require_ceph_scope(
         &connection,
-        std::path::Path::new("."),
-        &CaseId("case-topology-kind".to_string()),
+        "case-topology-kind",
         &domain::CephScopeId("scope:pve:1".to_string()),
     )
     .unwrap_err();
-    assert!(matches!(error, DerivedSourceError::ScopeNotFound(ref id) if id == "scope:pve:1"));
+    assert!(matches!(
+        error,
+        crate::cluster_service::ClusterServiceError::Unsupported
+    ));
 }
 
 #[test]
@@ -100,36 +103,39 @@ fn rbd_materialization_rejects_a_kubernetes_scope() {
          ) VALUES ('scope:kubernetes:1', 'case-kubernetes-kind', 'kubernetes', 'Kubernetes', 'candidate', 'ready', 'complete', '[]')",
         [],
     ).unwrap();
-    let error = materialize_rbd_sources_for_scope(
+    let error = crate::cluster_service::require_ceph_scope(
         &connection,
-        std::path::Path::new("."),
-        &CaseId("case-kubernetes-kind".to_string()),
+        "case-kubernetes-kind",
         &domain::CephScopeId("scope:kubernetes:1".to_string()),
     )
     .unwrap_err();
-    assert!(
-        matches!(error, DerivedSourceError::ScopeNotFound(ref id) if id == "scope:kubernetes:1")
-    );
+    assert!(matches!(
+        error,
+        crate::cluster_service::ClusterServiceError::Unsupported
+    ));
 }
 
 #[test]
 fn rbd_materialization_rejects_a_missing_scope_before_creating_output() {
     let connection = persistence_sqlite::open_in_memory().unwrap();
     persistence_sqlite::runner::run_all(&connection).unwrap();
-    let directory = tempfile::tempdir().unwrap();
+    let scratch = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/rbd-scope");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let directory = tempfile::tempdir_in(scratch).unwrap();
     let output = directory.path().join("derived-must-not-exist");
 
-    let error = materialize_rbd_sources_for_scope(
+    let error = crate::cluster_service::require_ceph_scope(
         &connection,
-        &output,
-        &CaseId("case-missing-scope".into()),
+        "case-missing-scope",
         &domain::CephScopeId("scope:ceph:missing".into()),
     )
     .unwrap_err();
 
-    assert!(
-        matches!(error, DerivedSourceError::ScopeNotFound(ref id) if id == "scope:ceph:missing")
-    );
+    assert!(matches!(
+        error,
+        crate::cluster_service::ClusterServiceError::InvalidClusterId
+    ));
     assert!(!output.exists());
     let sources: i64 = connection
         .query_row("SELECT COUNT(*) FROM data_sources", [], |row| row.get(0))
@@ -157,20 +163,23 @@ fn rbd_materialization_rejects_a_foreign_case_scope_before_creating_output() {
             [],
         )
         .unwrap();
-    let directory = tempfile::tempdir().unwrap();
+    let scratch = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/rbd-scope");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let directory = tempfile::tempdir_in(scratch).unwrap();
     let output = directory.path().join("derived-must-not-exist");
 
-    let error = materialize_rbd_sources_for_scope(
+    let error = crate::cluster_service::require_ceph_scope(
         &connection,
-        &output,
-        &CaseId("case-other".into()),
+        "case-other",
         &domain::CephScopeId("scope:ceph:foreign".into()),
     )
     .unwrap_err();
 
-    assert!(
-        matches!(error, DerivedSourceError::ScopeNotFound(ref id) if id == "scope:ceph:foreign")
-    );
+    assert!(matches!(
+        error,
+        crate::cluster_service::ClusterServiceError::InvalidClusterId
+    ));
     assert!(!output.exists());
     let sources: i64 = connection
         .query_row("SELECT COUNT(*) FROM data_sources", [], |row| row.get(0))
@@ -181,15 +190,17 @@ fn rbd_materialization_rejects_a_foreign_case_scope_before_creating_output() {
 #[test]
 fn rbd_materialization_preserves_database_failure_in_scope_validation() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
-    let error = materialize_rbd_sources_for_scope(
+    let error = crate::cluster_service::require_ceph_scope(
         &connection,
-        std::path::Path::new("."),
-        &CaseId("case-database-failure".into()),
+        "case-database-failure",
         &domain::CephScopeId("scope:ceph:database-failure".into()),
     )
     .unwrap_err();
 
-    assert!(matches!(error, DerivedSourceError::Database(_)));
+    assert!(matches!(
+        error,
+        crate::cluster_service::ClusterServiceError::Db(_)
+    ));
 }
 
 #[test]

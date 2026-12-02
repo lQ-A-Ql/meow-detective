@@ -92,7 +92,10 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
     case.with_conn(|connection| {
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
-            operation_id: "source-import:attempt-1".to_owned(),
+            operation_id: import_core::import_pipeline::source_import_operation_id(
+                &source_id,
+                &domain::JobId("attempt-1".into()),
+            ),
             case_id: case.meta.id.0.clone(),
             source_id: Some(source_id.0.clone()),
             attempt_id: "attempt-1".to_owned(),
@@ -158,7 +161,11 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
         .unwrap();
     assert_eq!(report.disposition, RecoveryDisposition::Ready, "{report:?}");
     assert!(report.items.iter().any(|item| {
-        item.operation_id == "source-import:attempt-1"
+        item.operation_id
+            == import_core::import_pipeline::source_import_operation_id(
+                &source_id,
+                &domain::JobId("attempt-1".into()),
+            )
             && item.disposition == RecoveryDisposition::Ready
             && item.state == Some(persistence_source::fjall::RecoveryState::Published)
     }));
@@ -167,7 +174,10 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
 
     case.with_conn(|connection| {
         let operation = StorageControlRepo::new(connection)
-            .find_operation("source-import:attempt-1")?
+            .find_operation(&import_core::import_pipeline::source_import_operation_id(
+                &source_id,
+                &domain::JobId("attempt-1".into()),
+            ))?
             .unwrap();
         assert_eq!(operation.state, StorageOperationState::Published);
         assert_eq!(
@@ -204,7 +214,10 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
     case.with_conn(|connection| {
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
-            operation_id: "source-import:missing-seal-attempt".to_owned(),
+            operation_id: import_core::import_pipeline::source_import_operation_id(
+                &source_id,
+                &domain::JobId("missing-seal-attempt".into()),
+            ),
             case_id: case.meta.id.0.clone(),
             source_id: Some(source_id.0.clone()),
             attempt_id: "missing-seal-attempt".to_owned(),
@@ -267,7 +280,11 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
         .unwrap();
     assert_eq!(report.disposition, RecoveryDisposition::RecoveryRequired);
     assert!(report.items.iter().any(|item| {
-        item.operation_id == "source-import:missing-seal-attempt"
+        item.operation_id
+            == import_core::import_pipeline::source_import_operation_id(
+                &source_id,
+                &domain::JobId("missing-seal-attempt".into()),
+            )
             && item.disposition == RecoveryDisposition::RecoveryRequired
             && item.state == Some(persistence_source::fjall::RecoveryState::MissingSeal)
     }));

@@ -116,7 +116,10 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
                 &storage,
             )?;
             StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
-                operation_id: format!("source-import:{attempt_id}"),
+                operation_id: import_core::import_pipeline::source_import_operation_id(
+                    &source_id,
+                    &domain::JobId(attempt_id.into()),
+                ),
                 case_id: active.meta.id.0.clone(),
                 source_id: Some(source_id.0.clone()),
                 attempt_id: attempt_id.to_owned(),

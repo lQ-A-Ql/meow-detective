@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "baseline": {
     "commit": "766f282747fe29aebbb82d6e48f08b72b8263d29",
     "review_date": "2026-12-01",
@@ -9,6 +9,7 @@
     "process_plan_reference": "Workstation-local docs/storage-structure-production-integration-plan-2026-12-01.md section 3; this ignored reference is descriptive and is not required in a clean checkout.",
     "limits": [
       "P00 inventories source-confirmed behavior; every runtime, parser and production acceptance result remains not_run in this manifest.",
+      "Production entrance and migrated test references follow the current checkout; the original 164 capability identities, declared content and support levels remain frozen, and retained implementation pointers follow their actual owning files.",
       "planned_capabilities names the integration responsibility using existing domain CapabilityKind values; it does not assert a production RuntimeStart caller.",
       "producer_ids are explicit extractor/parser identifiers or native Rust producer symbols; they are not category names or a list of installed DLLs.",
       "A referenced test target is an existing executable acceptance route, not evidence that every feature in its associated record has passed.",
@@ -19,21 +20,485 @@
       "Ordinary imports remain source-local; only an explicit evidence set authorizes cross-image binding. No new storage format or recovery profile is admitted."
     ]
   },
+  "production_registry": {
+    "source_kinds": [
+      {"variant": "E01", "entrypoint_ids": ["entry.import-auto", "entry.evidence-set"], "capability_ids": ["source.e01"]},
+      {"variant": "Raw", "entrypoint_ids": ["entry.import-auto", "entry.raw-service", "entry.evidence-set"], "capability_ids": ["source.raw", "source.flat-vmdk", "source.iso9660", "source.vhd-fixed", "source.vhd-dynamic", "source.vhd-differencing", "source.qcow", "source.vhdx"]},
+      {"variant": "LocalDisk", "entrypoint_ids": ["entry.import-device"], "capability_ids": ["source.local-disk"]},
+      {"variant": "LogicalDirectory", "entrypoint_ids": ["entry.import-auto"], "capability_ids": ["source.directory"]},
+      {"variant": "LogicalArchive", "entrypoint_ids": ["entry.import-auto"], "capability_ids": ["source.tar", "source.gzip"]},
+      {"variant": "AndroidSparse", "entrypoint_ids": ["entry.import-auto"], "capability_ids": ["source.android-sparse"]},
+      {"variant": "CephRbd", "entrypoint_ids": ["entry.ceph-services"], "capability_ids": ["storage.rbd"]},
+      {"variant": "CephFs", "entrypoint_ids": ["entry.ceph-services"], "capability_ids": ["storage.cephfs-namespace", "storage.cephfs-content"]},
+      {"variant": "MdRaid", "entrypoint_ids": ["entry.storage-services"], "capability_ids": ["storage.md-metadata", "storage.md-recovery"]},
+      {"variant": "LvmLogicalVolume", "entrypoint_ids": ["entry.storage-services"], "capability_ids": ["storage.lvm-committed", "storage.lvm-linear", "storage.lvm-striped", "storage.lvm-thin"]},
+      {"variant": "BtrfsPool", "entrypoint_ids": ["entry.storage-services"], "capability_ids": ["storage.btrfs-pool", "storage.btrfs-single", "storage.btrfs-raid0", "storage.btrfs-raid1", "storage.btrfs-raid10"]},
+      {"variant": "NestedRange", "entrypoint_ids": ["entry.nested"], "capability_ids": ["source.nested-range"]}
+    ],
+    "input_kinds": [
+      {"variant": "Auto", "entrypoint_ids": ["entry.import-auto"]},
+      {"variant": "LinuxEvidenceSet", "entrypoint_ids": ["entry.evidence-set"]},
+      {"variant": "LocalDisk", "entrypoint_ids": ["entry.import-device"]}
+    ],
+    "submission_input_kinds": [
+      {"variant": "Registered", "entrypoint_ids": ["entry.structure-submission", "entry.unlocked-catalog", "entry.nested"]},
+      {"variant": "Intake", "entrypoint_ids": ["entry.structure-submission", "entry.import-auto", "entry.import-device", "entry.evidence-set"]}
+    ],
+    "bootstrap_kinds": [
+      {"variant": "RawFile", "entrypoint_ids": ["entry.import-auto", "entry.raw-service", "entry.evidence-set"], "capability_ids": ["source.raw"]},
+      {"variant": "E01File", "entrypoint_ids": ["entry.import-auto", "entry.evidence-set"], "capability_ids": ["source.e01"]},
+      {"variant": "FlatVmdk", "entrypoint_ids": ["entry.raw-service"], "capability_ids": ["source.flat-vmdk"]},
+      {"variant": "VirtualDiskFile", "entrypoint_ids": ["entry.import-auto", "entry.raw-service"], "capability_ids": ["source.vhd-fixed", "source.vhd-dynamic", "source.vhd-differencing", "source.qcow", "source.vhdx"]},
+      {"variant": "LocalDisk", "entrypoint_ids": ["entry.import-device"], "capability_ids": ["source.local-disk"]},
+      {"variant": "LogicalDirectory", "entrypoint_ids": ["entry.import-auto"], "capability_ids": ["source.directory"]},
+      {"variant": "LogicalArchive", "entrypoint_ids": ["entry.import-auto"], "capability_ids": ["source.tar", "source.gzip"]},
+      {"variant": "AndroidSparse", "entrypoint_ids": ["entry.import-auto"], "capability_ids": ["source.android-sparse"]},
+      {"variant": "NestedRange", "entrypoint_ids": ["entry.nested"], "capability_ids": ["source.nested-range"]}
+    ],
+    "parser_registrations": [
+      {
+        "id": "registry.windows-capabilities", "code": {"path": "crates/analysis-core/src/analysis_service/capability.rs", "anchor": "const WINDOWS_CAPABILITIES:"}, "symbol": "WINDOWS_CAPABILITIES",
+        "members": [
+          {"key": "Registry", "producer_ids": ["registry.hive.v1", "registry.v1", "registry.system.network.v1", "registry.system.hardware.v1", "registry.system.service.v1", "registry.system.usb.v1", "registry.system.mounted.v1", "registry.system.shutdown.v1", "registry.system.shimcache.v1", "registry.system.lsa.v1", "registry.software.networkprofile.v1", "registry.software.uninstall.v1", "registry.software.portable-device.v1", "registry.software.run.v1", "registry.software.winlogon.v1", "registry.ntuser.v1", "registry.ntuser.browser.v1", "registry.ntuser.opensave.v1", "registry.ntuser.lastvisited.v1", "registry.ntuser.runmru.v1", "registry.usrclass.shellbag.v1", "registry.usrclass.muicache.v1", "registry.amcache.application.v1", "registry.amcache.applicationfile.v1", "registry.appcompat.layer.v1", "registry.sam.v1", "registry.security.policy.v1", "registry.security.lsasecret.v1", "registry.security.cachedcredential.v1"]},
+          {"key": "BrowserHistory", "producer_ids": ["browser.history", "browser.extensions", "artifacts_windows::dpapi::ChromiumDecryptor"]},
+          {"key": "Email", "producer_ids": ["email.pst", "email.ost", "email.mbox", "email.eml_emlx", "email.foxmail_box", "email.foxmail_index", "email.foxmail_account"]},
+          {"key": "EventLogs", "producer_ids": ["evtx.structured"]},
+          {"key": "ImageMetadata", "producer_ids": ["image.metadata.container"]},
+          {"key": "PluginArtifacts", "producer_ids": ["analysis_plugins::PluginExtractor", "loaded_plugin_metadata.plugin_id"]},
+          {"key": "ProgramExecution", "producer_ids": ["windows.native.prefetch.prefetch"]},
+          {"key": "UserActivity", "producer_ids": ["windows.native.activity.lnk", "windows.native.activity.jumplist"]},
+          {"key": "RecycleBin", "producer_ids": ["windows.native.recycle_bin.recycle_bin"]},
+          {"key": "Thumbnails", "producer_ids": ["windows.native.thumbcache.thumbcache"]},
+          {"key": "ResourceUsage", "producer_ids": ["windows.native.sru.sru"]}
+        ]
+      },
+      {
+        "id": "registry.linux-capabilities", "code": {"path": "crates/analysis-core/src/analysis_service/capability.rs", "anchor": "const LINUX_CAPABILITIES:"}, "symbol": "LINUX_CAPABILITIES",
+        "members": [
+          {"key": "LinuxJournal", "producer_ids": ["linux.journal"]},
+          {"key": "LinuxLogin", "producer_ids": ["linux.wtmp", "linux.lastlog", "linux.faillog"]},
+          {"key": "LinuxCommands", "producer_ids": ["linux.bash_history", "linux.zsh_history", "linux.fish_history", "linux.shell_history"]},
+          {"key": "LinuxPackages", "producer_ids": ["linux.apt"]},
+          {"key": "LinuxCron", "producer_ids": ["linux.crontab"]},
+          {"key": "LinuxSudo", "producer_ids": ["linux.sudo", "linux.auth_log"]},
+          {"key": "LinuxSystemConfig", "producer_ids": ["linux.os_release", "linux.passwd", "linux.shadow", "linux.system_config", "linux.systemd_unit", "linux.sudoers", "linux.ssh_config", "linux.ssh_key", "linux.init_script", "linux.profile_script", "linux.pve_config", "linux.pve_log", "linux.docker_container", "linux.docker_image", "linux.git", "linux.text_log"]},
+          {"key": "LinuxWebServices", "producer_ids": ["linux.nginx_config", "linux.apache_config", "linux.web_access_log", "linux.web_error_log", "linux.web_root_script"]},
+          {"key": "LinuxMysqlServices", "producer_ids": ["linux.mysql_config", "linux.mysql_log"]},
+          {"key": "ImageMetadata", "producer_ids": ["image.metadata.container"]},
+          {"key": "PluginArtifacts", "producer_ids": ["analysis_plugins::PluginExtractor", "loaded_plugin_metadata.plugin_id"]}
+        ]
+      },
+      {
+        "id": "registry.android-capabilities", "code": {"path": "crates/analysis-core/src/analysis_service/capability.rs", "anchor": "const ANDROID_CAPABILITIES:"}, "symbol": "ANDROID_CAPABILITIES",
+        "members": [
+          {"key": "AndroidDevice", "producer_ids": ["android.system-packages.v1", "artifacts_android::parse_build_properties", "artifacts_android::find_setting_value", "analysis_service::android::collect_device_facts"]},
+          {"key": "AndroidPackages", "producer_ids": ["android.system-packages.v1", "artifacts_android::parse_packages_xml", "artifacts_android::parse_packages_list"]}
+        ]
+      },
+      {
+        "id": "registry.windows-native-extractors", "code": {"path": "crates/analysis-core/src/analysis_service/extraction/windows_native.rs", "anchor": "fn extractors_for("}, "symbol": "extractors_for",
+        "members": [
+          {"key": "ProgramExecution/PrefetchExtractor", "producer_ids": ["windows.native.prefetch.prefetch"]},
+          {"key": "UserActivity/LnkExtractor", "producer_ids": ["windows.native.activity.lnk"]},
+          {"key": "UserActivity/JumpListExtractor", "producer_ids": ["windows.native.activity.jumplist"]},
+          {"key": "RecycleBin/RecycleBinExtractor", "producer_ids": ["windows.native.recycle_bin.recycle_bin"]},
+          {"key": "Thumbnails/ThumbcacheExtractor", "producer_ids": ["windows.native.thumbcache.thumbcache"]},
+          {"key": "ResourceUsage/SruExtractor", "producer_ids": ["windows.native.sru.sru"]}
+        ]
+      },
+      {
+        "id": "registry.linux-routes", "code": {"path": "crates/analysis-core/src/analysis_service/extraction/linux_sections.rs", "anchor": "enum LinuxArtifactRouteKind"}, "symbol": "LinuxArtifactRouteKind",
+        "members": [
+          {"key": "Journal", "producer_ids": ["linux.journal"]},
+          {"key": "NginxConfig", "producer_ids": ["linux.nginx_config"]},
+          {"key": "ApacheConfig", "producer_ids": ["linux.apache_config"]},
+          {"key": "WebAccessLog", "producer_ids": ["linux.web_access_log"]},
+          {"key": "WebErrorLog", "producer_ids": ["linux.web_error_log"]},
+          {"key": "WebRootScript", "producer_ids": ["linux.web_root_script"]},
+          {"key": "MysqlConfig", "producer_ids": ["linux.mysql_config"]},
+          {"key": "MysqlLog", "producer_ids": ["linux.mysql_log"]},
+          {"key": "Login", "producer_ids": ["linux.wtmp"]},
+          {"key": "Lastlog", "producer_ids": ["linux.lastlog"]},
+          {"key": "Faillog", "producer_ids": ["linux.faillog"]},
+          {"key": "BashHistory", "producer_ids": ["linux.bash_history"]},
+          {"key": "ZshHistory", "producer_ids": ["linux.zsh_history"]},
+          {"key": "FishHistory", "producer_ids": ["linux.fish_history"]},
+          {"key": "PlainShellHistory", "producer_ids": ["linux.shell_history"]},
+          {"key": "SystemConfig", "producer_ids": ["linux.os_release", "linux.passwd", "linux.shadow", "linux.system_config", "linux.docker_container", "linux.docker_image"]},
+          {"key": "PveConfig", "producer_ids": ["linux.pve_config"]},
+          {"key": "Sudoers", "producer_ids": ["linux.sudoers"]},
+          {"key": "SshConfig", "producer_ids": ["linux.ssh_config", "linux.ssh_key"]},
+          {"key": "SshKey", "producer_ids": ["linux.ssh_key"]},
+          {"key": "SystemdUnit", "producer_ids": ["linux.systemd_unit"]},
+          {"key": "InitScript", "producer_ids": ["linux.init_script"]},
+          {"key": "ProfileScript", "producer_ids": ["linux.profile_script"]},
+          {"key": "AptHistory", "producer_ids": ["linux.apt"]},
+          {"key": "DpkgLog", "producer_ids": ["linux.apt"]},
+          {"key": "RpmLog", "producer_ids": ["linux.apt"]},
+          {"key": "Cron", "producer_ids": ["linux.crontab"]},
+          {"key": "AuthLog", "producer_ids": ["linux.sudo", "linux.auth_log"]},
+          {"key": "TextLog", "producer_ids": ["linux.text_log"]},
+          {"key": "PveLog", "producer_ids": ["linux.pve_log"]},
+          {"key": "Git", "producer_ids": ["linux.git"]},
+          {"key": "Unsupported", "producer_ids": [], "unavailable_reason": "Candidate classification reports a typed capability limit and does not fabricate a parser output"}
+        ]
+      },
+      {
+        "id": "registry.filesystem-kinds", "code": {"path": "crates/source-kernel/src/partition_probe/types.rs", "anchor": "pub enum ImageFilesystemKind"}, "symbol": "ImageFilesystemKind",
+        "members": [
+          {"key": "Ntfs", "producer_ids": ["fs_ntfs::NtfsReader", "import_core::parallel_enum::ntfs"]},
+          {"key": "Fat", "producer_ids": ["fs_fat::FatReader", "fs_exfat::ExfatReader"]},
+          {"key": "Iso9660", "producer_ids": ["evidence_core::Iso9660Reader"]},
+          {"key": "BitLocker", "producer_ids": ["volume_bitlocker::BitLockerReader"]},
+          {"key": "Ext4", "producer_ids": ["fs_ext4::Ext4Reader"]},
+          {"key": "F2fs", "producer_ids": ["fs_f2fs::F2fsReader"]},
+          {"key": "Erofs", "producer_ids": ["fs_erofs::ErofsReader"]},
+          {"key": "Xfs", "producer_ids": ["fs_xfs::XfsReader"]},
+          {"key": "Btrfs", "producer_ids": ["fs_btrfs::BtrfsReader", "btrfs_driver::Filesystem"]},
+          {"key": "LvmPool", "producer_ids": ["fs_lvm::LvmPool"]}
+        ]
+      },
+      {
+        "id": "registry.image-readers", "code": {"path": "crates/evidence-access/src/datasource_service/reader.rs", "anchor": "pub fn open_evidence_reader("}, "symbol": "open_evidence_reader",
+        "members": [
+          {"key": "image_e01::E01Reader", "producer_ids": ["image_e01::E01Reader"]},
+          {"key": "evidence_core::RawImageReader", "producer_ids": ["evidence_core::RawImageReader"]},
+          {"key": "evidence_core::LocalDiskReader", "producer_ids": ["evidence_core::LocalDiskReader"]},
+          {"key": "image_android::AndroidSparseReader", "producer_ids": ["image_android::AndroidSparseReader"]}
+        ]
+      },
+      {
+        "id": "registry.filesystem-readers", "code": {"path": "crates/evidence-access/src/file_service/block_filesystem.rs", "anchor": "pub fn open_block_filesystem("}, "symbol": "open_block_filesystem",
+        "members": [
+          {"key": "fs_ntfs::NtfsReader", "producer_ids": ["fs_ntfs::NtfsReader"]},
+          {"key": "fs_fat::FatReader", "producer_ids": ["fs_fat::FatReader"]},
+          {"key": "fs_exfat::ExfatReader", "producer_ids": ["fs_exfat::ExfatReader"]},
+          {"key": "fs_ext4::Ext4Reader", "producer_ids": ["fs_ext4::Ext4Reader"]},
+          {"key": "fs_f2fs::F2fsReader", "producer_ids": ["fs_f2fs::F2fsReader"]},
+          {"key": "fs_erofs::ErofsReader", "producer_ids": ["fs_erofs::ErofsReader"]},
+          {"key": "fs_xfs::XfsReader", "producer_ids": ["fs_xfs::XfsReader"]},
+          {"key": "fs_btrfs::BtrfsReader", "producer_ids": ["fs_btrfs::BtrfsReader"]},
+          {"key": "evidence_core::Iso9660Reader", "producer_ids": ["evidence_core::Iso9660Reader"]}
+        ]
+      },
+      {
+        "id": "registry.kubernetes-dispatch", "code": {"path": "crates/source-reconstruction/src/cluster_service/kubernetes_dispatch.rs", "anchor": "fn parse_with_bolt("}, "symbol": "parse_with_bolt",
+        "members": [
+          {"key": "Kubeconfig", "producer_ids": ["cluster_service::parse_kubeconfig"]},
+          {"key": "StaticPodManifest", "producer_ids": ["cluster_service::parse_static_pod_manifests"]},
+          {"key": "AuditLog", "producer_ids": ["cluster_service::parse_kubernetes_audit_log"]},
+          {"key": "EtcdBackend", "producer_ids": ["cluster_service::parse_etcd_bolt_metadata", "containers_bolt::read_bolt"]},
+          {"key": "EtcdWal", "producer_ids": ["cluster_service::parse_etcd_wal"]},
+          {"key": "CniConfig", "producer_ids": ["cluster_service::parse_cni_config"]}
+        ]
+      }
+    ],
+    "emitted_analysis_producers": [
+      "registry.hive.v1", "registry.v1", "registry.system.network.v1", "registry.system.hardware.v1",
+      "registry.system.service.v1", "registry.system.usb.v1", "registry.system.mounted.v1", "registry.system.shutdown.v1",
+      "registry.system.shimcache.v1", "registry.system.lsa.v1", "registry.software.networkprofile.v1", "registry.software.uninstall.v1",
+      "registry.software.portable-device.v1", "registry.software.run.v1", "registry.software.winlogon.v1", "registry.ntuser.v1",
+      "registry.ntuser.browser.v1", "registry.ntuser.opensave.v1", "registry.ntuser.lastvisited.v1", "registry.ntuser.runmru.v1",
+      "registry.usrclass.shellbag.v1", "registry.usrclass.muicache.v1", "registry.amcache.application.v1", "registry.amcache.applicationfile.v1",
+      "registry.appcompat.layer.v1", "registry.sam.v1", "registry.security.policy.v1", "registry.security.lsasecret.v1", "registry.security.cachedcredential.v1",
+      "evtx.structured", "browser.history", "browser.extensions", "image.metadata.container",
+      "linux.journal", "linux.wtmp", "linux.lastlog", "linux.faillog", "linux.bash_history", "linux.zsh_history", "linux.fish_history",
+      "linux.shell_history", "linux.apt", "linux.crontab", "linux.sudo", "linux.auth_log", "linux.text_log", "linux.os_release",
+      "linux.passwd", "linux.shadow", "linux.system_config", "linux.systemd_unit", "linux.sudoers", "linux.ssh_config", "linux.ssh_key",
+      "linux.init_script", "linux.profile_script", "linux.pve_config", "linux.pve_log", "linux.docker_container", "linux.docker_image",
+      "linux.git", "linux.nginx_config", "linux.apache_config", "linux.web_access_log", "linux.web_error_log", "linux.web_root_script", "linux.mysql_config", "linux.mysql_log",
+      "email.pst", "email.ost", "email.mbox", "email.eml_emlx", "email.foxmail_box", "email.foxmail_index", "email.foxmail_account",
+      "android.system-packages.v1"
+    ],
+    "production_factories": [
+      {
+        "code": {"path": "crates/structure-runtime/src/structure_run_service/production_registry.rs", "anchor": "pub(super) fn build("},
+        "symbols": ["registered_registry", "register_published_catalog", "register_analysis", "register_native_discovery", "register_native_catalog", "register_native_ceph", "register_requested_analysis"],
+        "limits": ["register_analysis is the local registered-source settings helper; register_requested_analysis dispatches validated native selections and declared layer profiles", "Registry construction is checked against actual function calls; end-to-end producer execution remains separate acceptance"]
+      }
+    ],
+    "runtime_registrations": [
+      {
+        "id": "runtime.registered", "code": {"path": "crates/source-reconstruction/src/structure_runtime/registered.rs", "anchor": "pub fn registered_registry("},
+        "activation": "Every structure production registry starts with registered_registry",
+        "descriptors": ["registered-source/verify-captured-range", "registered-source/verify-derived-range", "registered-source/complete-block-target"],
+        "producer_ids": ["evidence_access::structure_access::OperationReader", "evidence_access::structure_access::LeafContentReader"]
+      },
+      {
+        "id": "runtime.native-discovery", "code": {"path": "crates/source-reconstruction/src/structure_runtime/native_discovery.rs", "anchor": "pub fn register_native_discovery("},
+        "activation": "Imports with persisted import_options register native discovery; ordinary range requests do not",
+        "descriptors": ["native-probe-physical/probe-native-source", "native-probe-derived/probe-native-source", "native-collection/bind-native-members", "native-materialize/materialize-native-plan"],
+        "producer_ids": ["fs_lvm::mdraid::probe_superblock", "fs_lvm::metadata::select_committed_metadata", "fs_btrfs::BtrfsReader::open_pool"]
+      },
+      {
+        "id": "runtime.native-catalog", "code": {"path": "crates/source-reconstruction/src/structure_runtime/native_catalog.rs", "anchor": "pub fn register_native_catalog("},
+        "activation": "Import requests register native and published catalog activities; registered range/analysis requests register published catalog queries",
+        "descriptors": ["native-catalog/build-source-catalog", "native-catalog/build-block-source-catalog", "native-catalog/build-namespace-source-catalog", "native-catalog/build-bluestore-catalog", "native-catalog/build-block-bluestore-catalog", "native-catalog/query-published-catalog", "native-catalog/query-published-block-catalog", "native-catalog/query-published-namespace-catalog", "native-namespace/traverse-native-namespace"],
+        "producer_ids": ["import_core::native_catalog_service::build_native_catalog", "import_core::native_catalog_service::published_catalog_result"]
+      },
+      {
+        "id": "runtime.native-ceph", "code": {"path": "crates/source-reconstruction/src/structure_runtime/native_ceph.rs", "anchor": "pub fn register_native_ceph("},
+        "activation": "Persisted import requests register Ceph activities over explicitly authorized captures",
+        "descriptors": ["native-ceph-source/inspect-published-ceph-source", "native-ceph-collection/bind-authorized-ceph-evidence", "native-ceph-rbd/materialize-rbd-image", "native-cephfs/resolve-cephfs-namespace", "native-cephfs/verify-published-cephfs-namespace"],
+        "producer_ids": ["ceph_reconstruction::assess_cephfs_presence_for_scope", "source_reconstruction::derived_source_service", "ceph_reconstruction::cephfs_source"]
+      },
+      {
+        "id": "runtime.native-processing", "code": {"path": "crates/source-reconstruction/src/structure_runtime/native_processing.rs", "anchor": "pub fn register_native_processing("},
+        "activation": "native-import selects all six registered native kinds; native-artifacts and native-timeline select their declared subsets, platform applicability remains typed",
+        "descriptors": ["native-processing/process-graph", "native-processing/process-platform", "native-processing/process-artifacts", "native-processing/process-search", "native-processing/process-timeline", "native-processing/process-android"],
+        "producer_ids": ["import_core::native_processing_service::graph", "import_core::native_processing_service::platform", "import_core::native_processing_service::artifacts", "import_core::native_processing_service::search", "import_core::native_processing_service::timeline", "import_core::native_processing_service::android"]
+      },
+      {
+        "id": "runtime.layer-analysis", "code": {"path": "crates/source-reconstruction/src/structure_runtime/analysis.rs", "anchor": "pub fn register_layer_analysis("},
+        "activation": "Central production registry calls register_requested_analysis to register declared layer profiles. Factory registration does not establish real producer execution acceptance",
+        "descriptors": ["ceph-osd-metadata/analyze-published-native-state", "cephfs-namespace/analyze-published-native-state", "kubernetes-metadata/analyze-published-native-state", "guest-linux-artifacts/analyze-published-native-state"],
+        "producer_ids": ["ceph_reconstruction::ceph_rocksdb_latest_state", "ceph_reconstruction::cephfs_source", "cluster_service::parse_kubernetes_audit_log", "linux.journal", "linux.wtmp", "linux.bash_history"]
+      }
+    ],
+    "bitlocker_registration": {
+      "code": {"path": "crates/app-services/src/bitlocker_service/catalog/configuration.rs", "anchor": "pub(crate) fn register("},
+      "definition": {"path": "crates/app-services/src/bitlocker_service/catalog/definition.rs", "anchor": "fn operation_id("},
+      "descriptors": ["bitlocker-catalog/publish-unlocked-partition", "bitlocker-catalog/publish-unlocked-block-partition"],
+      "producer_ids": ["volume_bitlocker::BitLockerReader", "import_core::bitlocker_catalog_service::build_unlocked_catalog"],
+      "limits": ["The trusted active-case port registers only explicitly selected unlocked partitions with registered material", "No automatic key recovery or decryption is implied; original parser acceptance is separate from unified-entry acceptance"]
+    },
+    "dynamic_plugins": {
+      "identity": "plugin_id",
+      "uniqueness": "library::load_shared_plugins rejects duplicate plugin_id before PluginExtractor construction",
+      "registration": {"path": "crates/analysis-plugins/src/plugin_loader/library.rs", "anchor": "if !seen_ids.insert(meta.plugin_id.clone())"},
+      "production_query": {"path": "crates/analysis-core/src/analysis_service/extraction/summary/plugin.rs", "anchor": "pub fn list_plugin_modules("},
+      "producer_id": "loaded_plugin_metadata.plugin_id",
+      "inventory_status": "runtime_dependent_not_attested",
+      "limits": ["Each admitted DLL is identified by its actual plugin_id and plugin_version; extractor provenance is stamped by the host", "Static checkout cannot enumerate deployment-specific installed DLLs; no installed plugin inventory or independent plugin oracle is asserted"]
+    },
+    "producer_owners": [
+      {"producer_id": "image_e01::E01Reader", "capability_id": "source.e01"},
+      {"producer_id": "evidence_core::RawImageReader", "capability_id": "source.raw"},
+      {"producer_id": "evidence_core::LocalDiskReader", "capability_id": "source.local-disk"},
+      {"producer_id": "evidence_core::LogicalFsReader", "capability_id": "source.directory"},
+      {"producer_id": "evidence_core::ArchiveFsReader::open_tar", "capability_id": "source.tar"},
+      {"producer_id": "evidence_core::ArchiveFsReader::open_gzip", "capability_id": "source.gzip"},
+      {"producer_id": "evidence_core::RawImageReader::parse_vmdk_descriptor", "capability_id": "source.flat-vmdk"},
+      {"producer_id": "evidence_core::Iso9660Reader", "capability_id": "source.iso9660"},
+      {"producer_id": "evidence_core::RawImageReader::open_vhd_source", "capability_id": "source.vhd-fixed"},
+      {"producer_id": "evidence_core::image::raw_reader::formats::open_dynamic_vhd", "capability_id": "source.vhd-dynamic"},
+      {"producer_id": "evidence_core::image::raw_reader::formats::parent::read_vhd_parent_name", "capability_id": "source.vhd-differencing"},
+      {"producer_id": "evidence_core::image::raw_reader::formats::open_qcow2", "capability_id": "source.qcow"},
+      {"producer_id": "evidence_core::image::raw_reader::formats::open_vhdx", "capability_id": "source.vhdx"},
+      {"producer_id": "image_android::AndroidSparseReader", "capability_id": "source.android-sparse"},
+      {"producer_id": "nested_evidence_service::register_fixed_vhd_range", "capability_id": "source.nested-range"},
+      {"producer_id": "evidence_access::NestedRangeFactory", "capability_id": "source.nested-range"},
+      {"producer_id": "evidence_core::volume::gpt", "capability_id": "storage.partition"},
+      {"producer_id": "evidence_core::volume::mbr", "capability_id": "storage.partition"},
+      {"producer_id": "fs_ntfs::NtfsReader", "capability_id": "storage.ntfs"},
+      {"producer_id": "import_core::parallel_enum::ntfs", "capability_id": "storage.ntfs"},
+      {"producer_id": "fs_ntfs::ads", "capability_id": "storage.ntfs-ads"},
+      {"producer_id": "fs_ntfs::compression", "capability_id": "storage.ntfs-compression"},
+      {"producer_id": "fs_ntfs::wof", "capability_id": "storage.ntfs-compression"},
+      {"producer_id": "fs_fat::FatReader", "capability_id": "storage.fat"},
+      {"producer_id": "fs_exfat::ExfatReader", "capability_id": "storage.exfat"},
+      {"producer_id": "fs_ext4::Ext4Reader", "capability_id": "storage.ext4"},
+      {"producer_id": "fs_xfs::XfsReader", "capability_id": "storage.xfs"},
+      {"producer_id": "fs_btrfs::BtrfsReader", "capability_id": "storage.btrfs"},
+      {"producer_id": "btrfs_driver::Filesystem", "capability_id": "storage.btrfs"},
+      {"producer_id": "fs_f2fs::F2fsReader", "capability_id": "storage.f2fs"},
+      {"producer_id": "fs_erofs::ErofsReader", "capability_id": "storage.erofs"},
+      {"producer_id": "fs_lvm::mdraid::probe_superblock", "capability_id": "storage.md-metadata"},
+      {"producer_id": "fs_lvm::mdraid::MdRaidReader", "capability_id": "storage.md-metadata"},
+      {"producer_id": "fs_lvm::mdraid::recovery::recover_range", "capability_id": "storage.md-recovery"},
+      {"producer_id": "fs_lvm::metadata::select_committed_metadata", "capability_id": "storage.lvm-committed"},
+      {"producer_id": "fs_lvm::LvmPool", "capability_id": "storage.lvm-committed"},
+      {"producer_id": "fs_lvm::segment::linear", "capability_id": "storage.lvm-linear"},
+      {"producer_id": "fs_lvm::segment::striped", "capability_id": "storage.lvm-striped"},
+      {"producer_id": "fs_lvm::ThinMetadata", "capability_id": "storage.lvm-thin"},
+      {"producer_id": "fs_lvm::thin_reader", "capability_id": "storage.lvm-thin"},
+      {"producer_id": "fs_btrfs::BtrfsReader::open_pool", "capability_id": "storage.btrfs-pool"},
+      {"producer_id": "evidence_access::btrfs_pool", "capability_id": "storage.btrfs-pool"},
+      {"producer_id": "ceph_wire::decode_bdev_label_block", "capability_id": "storage.bluestore"},
+      {"producer_id": "ceph_wire::select_bdev_labels", "capability_id": "storage.bluestore"},
+      {"producer_id": "ceph_wire::BluefsSuper", "capability_id": "storage.bluefs"},
+      {"producer_id": "ceph_reconstruction::ceph_bluefs_replay", "capability_id": "storage.bluefs"},
+      {"producer_id": "ceph_reconstruction::ceph_bluefs_file_reader", "capability_id": "storage.bluefs"},
+      {"producer_id": "rocksdb_wire::VersionEdit", "capability_id": "storage.rocksdb-manifest"},
+      {"producer_id": "ceph_reconstruction::inventory_rocksdb_manifest", "capability_id": "storage.rocksdb-manifest"},
+      {"producer_id": "rocksdb_wire::sst", "capability_id": "storage.rocksdb-sst"},
+      {"producer_id": "ceph_reconstruction::ceph_rocksdb_sst_inventory", "capability_id": "storage.rocksdb-sst"},
+      {"producer_id": "rocksdb_wire::WriteBatch", "capability_id": "storage.rocksdb-wal"},
+      {"producer_id": "ceph_reconstruction::ceph_rocksdb_wal_inventory", "capability_id": "storage.rocksdb-wal"},
+      {"producer_id": "rocksdb_wire::LatestState", "capability_id": "storage.rocksdb-latest"},
+      {"producer_id": "ceph_reconstruction::ceph_rocksdb_latest_state", "capability_id": "storage.rocksdb-latest"},
+      {"producer_id": "ceph_reconstruction::ceph_bluestore_semantic", "capability_id": "storage.bluestore-semantic"},
+      {"producer_id": "ceph_wire::bluestore_semantic", "capability_id": "storage.bluestore-semantic"},
+      {"producer_id": "ceph_reconstruction::ceph_bluestore_omap", "capability_id": "storage.bluestore-omap"},
+      {"producer_id": "ceph_wire::BlueStoreOmapKeyFamily", "capability_id": "storage.bluestore-omap"},
+      {"producer_id": "ceph_reconstruction::RadosObjectReader", "capability_id": "storage.rados"},
+      {"producer_id": "ceph_reconstruction::rados_provider", "capability_id": "storage.rados"},
+      {"producer_id": "ceph_reconstruction::RbdEvidenceReader", "capability_id": "storage.rbd"},
+      {"producer_id": "ceph_reconstruction::rbd_service", "capability_id": "storage.rbd"},
+      {"producer_id": "source_reconstruction::derived_source_service", "capability_id": "storage.rbd", "code": {"path": "crates/source-reconstruction/src/derived_source_service/authorized.rs", "anchor": "fn materialize_rbd_source_from_inputs("}},
+      {"producer_id": "ceph_reconstruction::assess_cephfs_presence_for_scope", "capability_id": "storage.cephfs-presence"},
+      {"producer_id": "ceph_wire::CephFsNamespaceAssembly", "capability_id": "storage.cephfs-namespace"},
+      {"producer_id": "ceph_reconstruction::cephfs::inventory_cephfs_metadata_pool", "capability_id": "storage.cephfs-namespace"},
+      {"producer_id": "ceph_reconstruction::cephfs_source", "capability_id": "storage.cephfs-namespace"},
+      {"producer_id": "ceph_reconstruction::cephfs::journal_replay", "capability_id": "storage.cephfs-journal"},
+      {"producer_id": "ceph_reconstruction::cephfs::object_reader", "capability_id": "storage.cephfs-content"},
+      {"producer_id": "ceph_reconstruction::cephfs::layout_reader", "capability_id": "storage.cephfs-content"},
+      {"producer_id": "ceph_reconstruction::cephfs_source::range_reader", "capability_id": "storage.cephfs-content"},
+      {"producer_id": "registry.hive.v1", "capability_id": "analysis.registry-hive"},
+      {"producer_id": "registry.v1", "capability_id": "analysis.registry-values"},
+      {"producer_id": "artifacts_windows::RegistrySnapshot::prepare", "capability_id": "analysis.registry-txlog"},
+      {"producer_id": "artifacts_windows::registry::log_replay", "capability_id": "analysis.registry-txlog"},
+      {"producer_id": "registry.system.network.v1", "capability_id": "analysis.registry-system-network"},
+      {"producer_id": "registry.system.hardware.v1", "capability_id": "analysis.registry-system-hardware"},
+      {"producer_id": "registry.system.service.v1", "capability_id": "analysis.registry-system-service"},
+      {"producer_id": "registry.system.usb.v1", "capability_id": "analysis.registry-system-usb"},
+      {"producer_id": "registry.system.mounted.v1", "capability_id": "analysis.registry-system-mounted"},
+      {"producer_id": "registry.system.shutdown.v1", "capability_id": "analysis.registry-system-shutdown"},
+      {"producer_id": "registry.system.shimcache.v1", "capability_id": "analysis.registry-system-shimcache"},
+      {"producer_id": "registry.system.lsa.v1", "capability_id": "analysis.registry-system-lsa"},
+      {"producer_id": "registry.software.networkprofile.v1", "capability_id": "analysis.registry-software-networkprofile"},
+      {"producer_id": "registry.software.uninstall.v1", "capability_id": "analysis.registry-software-uninstall"},
+      {"producer_id": "registry.software.portable-device.v1", "capability_id": "analysis.registry-software-portable-device"},
+      {"producer_id": "registry.software.run.v1", "capability_id": "analysis.registry-software-run"},
+      {"producer_id": "registry.software.winlogon.v1", "capability_id": "analysis.registry-software-winlogon"},
+      {"producer_id": "registry.ntuser.v1", "capability_id": "analysis.registry-ntuser"},
+      {"producer_id": "registry.ntuser.browser.v1", "capability_id": "analysis.registry-ntuser-browser"},
+      {"producer_id": "registry.ntuser.opensave.v1", "capability_id": "analysis.registry-ntuser-opensave"},
+      {"producer_id": "registry.ntuser.lastvisited.v1", "capability_id": "analysis.registry-ntuser-lastvisited"},
+      {"producer_id": "registry.ntuser.runmru.v1", "capability_id": "analysis.registry-ntuser-runmru"},
+      {"producer_id": "registry.usrclass.shellbag.v1", "capability_id": "analysis.registry-usrclass-shellbag"},
+      {"producer_id": "registry.usrclass.muicache.v1", "capability_id": "analysis.registry-usrclass-muicache"},
+      {"producer_id": "registry.amcache.application.v1", "capability_id": "analysis.registry-amcache-application"},
+      {"producer_id": "registry.amcache.applicationfile.v1", "capability_id": "analysis.registry-amcache-file"},
+      {"producer_id": "registry.appcompat.layer.v1", "capability_id": "analysis.registry-appcompat"},
+      {"producer_id": "registry.sam.v1", "capability_id": "analysis.registry-sam"},
+      {"producer_id": "registry.security.policy.v1", "capability_id": "analysis.registry-security-policy"},
+      {"producer_id": "registry.security.lsasecret.v1", "capability_id": "analysis.registry-security-lsasecret"},
+      {"producer_id": "registry.security.cachedcredential.v1", "capability_id": "analysis.registry-security-cache"},
+      {"producer_id": "evtx.structured", "capability_id": "analysis.evtx"},
+      {"producer_id": "windows.native.prefetch.prefetch", "capability_id": "analysis.prefetch"},
+      {"producer_id": "windows.native.activity.lnk", "capability_id": "analysis.lnk"},
+      {"producer_id": "windows.native.activity.jumplist", "capability_id": "analysis.jumplist"},
+      {"producer_id": "windows.native.recycle_bin.recycle_bin", "capability_id": "analysis.recycle-bin"},
+      {"producer_id": "windows.native.thumbcache.thumbcache", "capability_id": "analysis.thumbcache"},
+      {"producer_id": "windows.native.sru.sru", "capability_id": "analysis.sru"},
+      {"producer_id": "browser.history", "capability_id": "analysis.browser-history"},
+      {"producer_id": "browser.extensions", "capability_id": "analysis.browser-extensions"},
+      {"producer_id": "artifacts_windows::dpapi::ChromiumDecryptor", "capability_id": "analysis.browser-dpapi"},
+      {"producer_id": "linux.journal", "capability_id": "analysis.journal"},
+      {"producer_id": "linux.wtmp", "capability_id": "analysis.wtmp"},
+      {"producer_id": "linux.lastlog", "capability_id": "analysis.lastlog"},
+      {"producer_id": "linux.faillog", "capability_id": "analysis.faillog"},
+      {"producer_id": "linux.bash_history", "capability_id": "analysis.bash"},
+      {"producer_id": "linux.zsh_history", "capability_id": "analysis.zsh"},
+      {"producer_id": "linux.fish_history", "capability_id": "analysis.fish"},
+      {"producer_id": "linux.shell_history", "capability_id": "analysis.shell-history"},
+      {"producer_id": "linux.apt", "capability_id": "analysis.apt"},
+      {"producer_id": "linux.crontab", "capability_id": "analysis.cron"},
+      {"producer_id": "linux.sudo", "capability_id": "analysis.sudo"},
+      {"producer_id": "linux.auth_log", "capability_id": "analysis.auth-log"},
+      {"producer_id": "linux.text_log", "capability_id": "analysis.text-log"},
+      {"producer_id": "linux.os_release", "capability_id": "analysis.os-release"},
+      {"producer_id": "linux.passwd", "capability_id": "analysis.passwd"},
+      {"producer_id": "linux.shadow", "capability_id": "analysis.shadow"},
+      {"producer_id": "linux.system_config", "capability_id": "analysis.system-config"},
+      {"producer_id": "linux.systemd_unit", "capability_id": "analysis.systemd-unit"},
+      {"producer_id": "linux.sudoers", "capability_id": "analysis.sudoers"},
+      {"producer_id": "linux.ssh_config", "capability_id": "analysis.ssh-config"},
+      {"producer_id": "linux.ssh_key", "capability_id": "analysis.ssh-key"},
+      {"producer_id": "linux.init_script", "capability_id": "analysis.init-script"},
+      {"producer_id": "linux.profile_script", "capability_id": "analysis.profile-script"},
+      {"producer_id": "linux.pve_config", "capability_id": "analysis.pve-config"},
+      {"producer_id": "linux.pve_log", "capability_id": "analysis.pve-log"},
+      {"producer_id": "linux.docker_container", "capability_id": "analysis.docker-container"},
+      {"producer_id": "linux.docker_image", "capability_id": "analysis.docker-image"},
+      {"producer_id": "linux.git", "capability_id": "analysis.git"},
+      {"producer_id": "linux.nginx_config", "capability_id": "analysis.nginx-config"},
+      {"producer_id": "linux.apache_config", "capability_id": "analysis.apache-config"},
+      {"producer_id": "linux.web_access_log", "capability_id": "analysis.web-access-log"},
+      {"producer_id": "linux.web_error_log", "capability_id": "analysis.web-error-log"},
+      {"producer_id": "linux.web_root_script", "capability_id": "analysis.web-root-script"},
+      {"producer_id": "linux.mysql_config", "capability_id": "analysis.mysql-config"},
+      {"producer_id": "linux.mysql_log", "capability_id": "analysis.mysql-log"},
+      {"producer_id": "cluster_service::parse_kubeconfig", "capability_id": "analysis.kubeconfig"},
+      {"producer_id": "cluster_service::parse_static_pod_manifests", "capability_id": "analysis.kubernetes-manifest"},
+      {"producer_id": "cluster_service::parse_kubernetes_audit_log", "capability_id": "analysis.kubernetes-audit"},
+      {"producer_id": "cluster_service::parse_cni_config", "capability_id": "analysis.kubernetes-network"},
+      {"producer_id": "cluster_service::parse_kubernetes_network_resources", "capability_id": "analysis.kubernetes-network"},
+      {"producer_id": "cluster_service::parse_etcd_bolt_metadata", "capability_id": "analysis.etcd-bolt"},
+      {"producer_id": "containers_bolt::read_bolt", "capability_id": "analysis.etcd-bolt"},
+      {"producer_id": "cluster_service::parse_etcd_wal", "capability_id": "analysis.etcd-wal"},
+      {"producer_id": "artifacts_android::parse_build_properties", "capability_id": "analysis.android-properties"},
+      {"producer_id": "analysis_service::android::collect_device_facts", "capability_id": "analysis.android-properties"},
+      {"producer_id": "android.system-packages.v1", "capability_id": "analysis.android-properties"},
+      {"producer_id": "artifacts_android::find_setting_value", "capability_id": "analysis.android-settings"},
+      {"producer_id": "artifacts_android::parse_packages_xml", "capability_id": "analysis.android-packages-xml"},
+      {"producer_id": "artifacts_android::parse_packages_list", "capability_id": "analysis.android-packages-list"},
+      {"producer_id": "artifacts_android::parse_package_restrictions", "capability_id": "analysis.android-package-restrictions"},
+      {"producer_id": "artifacts_android::inspect_apk", "capability_id": "analysis.android-apk"},
+      {"producer_id": "email.pst", "capability_id": "analysis.email-pst"},
+      {"producer_id": "email.ost", "capability_id": "analysis.email-ost"},
+      {"producer_id": "email.mbox", "capability_id": "analysis.email-mbox"},
+      {"producer_id": "email.eml_emlx", "capability_id": "analysis.email-eml"},
+      {"producer_id": "email.foxmail_box", "capability_id": "analysis.email-foxmail-box"},
+      {"producer_id": "email.foxmail_index", "capability_id": "analysis.email-foxmail-index"},
+      {"producer_id": "email.foxmail_account", "capability_id": "analysis.email-foxmail-account"},
+      {"producer_id": "analysis_plugins::PluginExtractor", "capability_id": "analysis.plugin-host"},
+      {"producer_id": "loaded_plugin_metadata.plugin_id", "capability_id": "analysis.plugin-host"},
+      {"producer_id": "analysis_plugins::plugin_action_service", "capability_id": "analysis.plugin-action"},
+      {"producer_id": "image.metadata.container", "capability_id": "analysis.image-metadata"},
+      {"producer_id": "import_core::native_processing_service::graph", "capability_id": "analysis.graph", "code": {"path": "crates/import-core/src/native_processing_service/graph.rs", "anchor": "fn project("}},
+      {"producer_id": "import_core::timeline_projection::graph", "capability_id": "analysis.graph"},
+      {"producer_id": "import_core::import_analysis", "capability_id": "analysis.search"},
+      {"producer_id": "app_services::content_index_service", "capability_id": "analysis.search"},
+      {"producer_id": "import_core::timeline_projection::materialize_file_activity_with_identity", "capability_id": "analysis.timeline"},
+      {"producer_id": "evidence_access::file_service::read_file_range_for_case", "capability_id": "downstream.preview"},
+      {"producer_id": "evidence_access::file_service::open_file_content_by_id", "capability_id": "downstream.preview"},
+      {"producer_id": "evidence_access::file_service::extraction", "capability_id": "downstream.extraction"},
+      {"producer_id": "evidence_access::file_service::media_preview_plan_for_file", "capability_id": "downstream.media"},
+      {"producer_id": "evidence_access::file_service::media_range_for_file", "capability_id": "downstream.media"},
+      {"producer_id": "source_reconstruction::mount_service::prepare_mount_session", "capability_id": "downstream.mount"},
+      {"producer_id": "source_reconstruction::mount_service::prepare_physical_mount_source", "capability_id": "downstream.physical-mount"},
+      {"producer_id": "evidence_block::ReadOnlyScsiDevice", "capability_id": "downstream.physical-mount"},
+      {"producer_id": "physical_mount", "capability_id": "downstream.physical-mount"},
+      {"producer_id": "source_reconstruction::deleted_recovery::ntfs", "capability_id": "downstream.deleted-recovery"},
+      {"producer_id": "source_reconstruction::deleted_recovery::ext4", "capability_id": "downstream.deleted-recovery"},
+      {"producer_id": "source_reconstruction::deleted_recovery::xfs", "capability_id": "downstream.deleted-recovery"},
+      {"producer_id": "source_reconstruction::mount_service::prepare_emulation_source", "capability_id": "downstream.emulation"},
+      {"producer_id": "source_reconstruction::mount_service::emulation_preflight", "capability_id": "downstream.emulation"},
+      {"producer_id": "evidence_access::structure_access::OperationReader", "capability_id": "downstream.registered-range"},
+      {"producer_id": "evidence_access::structure_access::LeafContentReader", "capability_id": "downstream.registered-range"},
+      {"producer_id": "import_core::native_catalog_service::build_native_catalog", "entrypoint_id": "entry.import-auto", "code": {"path": "crates/import-core/src/native_catalog_service/execution.rs", "anchor": "pub fn build_native_catalog("}},
+      {"producer_id": "import_core::native_catalog_service::published_catalog_result", "entrypoint_id": "entry.raw-service", "code": {"path": "crates/import-core/src/native_catalog_service/published.rs", "anchor": "pub fn published_catalog_result("}},
+      {"producer_id": "import_core::native_processing_service::platform", "entrypoint_id": "entry.auto-host", "code": {"path": "crates/import-core/src/native_processing_service/platform.rs", "anchor": "fn inspect("}},
+      {"producer_id": "import_core::native_processing_service::artifacts", "entrypoint_id": "entry.auto-host", "code": {"path": "crates/import-core/src/native_processing_service/artifacts.rs", "anchor": "fn execute("}},
+      {"producer_id": "import_core::native_processing_service::search", "capability_id": "analysis.search", "code": {"path": "crates/import-core/src/native_processing_service/search.rs", "anchor": "fn execute("}},
+      {"producer_id": "import_core::native_processing_service::timeline", "capability_id": "analysis.timeline", "code": {"path": "crates/import-core/src/native_processing_service/timeline.rs", "anchor": "fn project("}},
+      {"producer_id": "import_core::native_processing_service::android", "entrypoint_id": "entry.auto-android", "code": {"path": "crates/import-core/src/native_processing_service/android.rs", "anchor": "fn execute("}},
+      {"producer_id": "volume_bitlocker::BitLockerReader", "entrypoint_id": "entry.unlocked-catalog", "code": {"path": "crates/volume-bitlocker/src/reader.rs", "anchor": "pub struct BitLockerReader<R>"}},
+      {"producer_id": "import_core::bitlocker_catalog_service::build_unlocked_catalog", "entrypoint_id": "entry.unlocked-catalog", "code": {"path": "crates/import-core/src/bitlocker_catalog_service.rs", "anchor": "pub fn build_unlocked_catalog("}}
+    ]
+  },
   "entrypoints": [
     {
       "id": "entry.import-auto",
       "trigger": "import_data_source with sourceKind=auto",
       "code": [
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/request.rs", "anchor": "ImportSourceKindDto::Auto"},
+        {"path": "apps/desktop/src-tauri/src/commands/import/schedule/structure_queue.rs", "anchor": "submit_structure_import(StructureImportRequest {"},
+        {"path": "apps/desktop/src-tauri/src/commands/import/structure_background.rs", "anchor": "execute_structure_run(StructureRunExecution {"},
+        {"path": "crates/structure-runtime/src/structure_run_service/content.rs", "anchor": "RuntimeStart {"},
         {"path": "crates/import-core/src/import_precheck/prepare.rs", "anchor": "classify_data_source_path"}
       ],
-      "boundaries": ["Windows/Linux/Android platform admission; current classifier limits remain observable", "No StructureRequest or RuntimeStart is constructed by this branch"]
+      "boundaries": ["Windows/Linux/Android platform admission; current classifier limits remain observable", "Desktop submits a persisted StructureSubmission through structure_import_service and executes its owner through execute_structure_run; entrance wiring does not establish complete parser or real IPC acceptance"]
     },
     {
       "id": "entry.import-device",
       "trigger": "import_data_source with sourceKind=localDisk",
       "code": [
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/request.rs", "anchor": "ImportSourceKindDto::LocalDisk"},
+        {"path": "apps/desktop/src-tauri/src/commands/import/schedule/structure_queue.rs", "anchor": "submit_structure_import(StructureImportRequest {"},
+        {"path": "apps/desktop/src-tauri/src/commands/import/structure_background.rs", "anchor": "execute_structure_run(StructureRunExecution {"},
         {"path": "crates/transport/src/commands/import.rs", "anchor": "localDisk imports must use platform windows"}
       ],
       "boundaries": ["Explicit Windows physical-drive request and read-only OS handle", "Live device is serial and has no immutable snapshot guarantee"]
@@ -43,9 +508,12 @@
       "trigger": "import_data_source with sourceKind=linuxEvidenceSet",
       "code": [
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/request.rs", "anchor": "plan_linux_evidence_set_import"},
+        {"path": "crates/structure-runtime/src/structure_import_service/submission.rs", "anchor": "pub fn submit_structure_import("},
+        {"path": "crates/structure-runtime/src/structure_run_service/execution.rs", "anchor": "pub fn execute_structure_run("},
+        {"path": "crates/structure-runtime/src/structure_run_service/production_registry.rs", "anchor": "register_native_discovery(&mut registry)"},
         {"path": "crates/source-reconstruction/src/cluster_service/linux_import.rs", "anchor": "plan_linux_evidence_set_import"}
       ],
-      "boundaries": ["Explicit Linux collection membership and content identity", "Existing fixed materialization completion is a migration input; parser implementations remain retained"]
+      "boundaries": ["Explicit Linux collection membership and content identity", "Inputs, native discovery, catalog and processing execute through the unified run; former desktop single/cluster completion implementations are removed while native parser implementations remain retained", "Migrated public and private fixture routes preserve their original data assertions; this inventory does not mark unexecuted collection acceptance as passed"]
     },
     {
       "id": "entry.raw-service",
@@ -67,11 +535,12 @@
     },
     {
       "id": "entry.storage-services",
-      "trigger": "collection materialization and registered derived-source services",
+      "trigger": "unified native-discovery activities and single native MD/LVM/Btrfs publication use cases",
       "code": [
+        {"path": "crates/source-reconstruction/src/structure_runtime/native_discovery/materialization.rs", "anchor": "NativeStoragePlan::Md(native)"},
         {"path": "crates/source-reconstruction/src/cluster_service/mdraid_materialization/catalog.rs", "anchor": "PreparedMdRaidFilesystem"},
-        {"path": "crates/source-reconstruction/src/cluster_service/lvm_materialization.rs", "anchor": "materialize"},
-        {"path": "crates/source-reconstruction/src/cluster_service/btrfs_materialization.rs", "anchor": "materialize"}
+        {"path": "crates/source-reconstruction/src/cluster_service/lvm_materialization.rs", "anchor": "pub fn materialize_lvm_volume_with_guard("},
+        {"path": "crates/source-reconstruction/src/cluster_service/btrfs_materialization.rs", "anchor": "pub fn materialize_btrfs_pool_with_guard("}
       ],
       "boundaries": ["All physical parents retain independent source storage", "Native readers, mapping and validation survive removal of fixed ordering"]
     },
@@ -80,37 +549,41 @@
       "trigger": "BlueStore metadata import, RBD materialization and bounded CephFS services",
       "code": [
         {"path": "crates/import-core/src/import_pipeline/phases/probe.rs", "anchor": "persist_bluestore_probe"},
-        {"path": "crates/source-reconstruction/src/derived_source_service/materialization.rs", "anchor": "materialize"},
+        {"path": "crates/source-reconstruction/src/structure_runtime/native_ceph/rbd.rs", "anchor": "materialize_rbd_source_from_inputs"},
+        {"path": "crates/source-reconstruction/src/derived_source_service/authorized.rs", "anchor": "fn materialize_rbd_source_from_inputs("},
         {"path": "crates/ceph-reconstruction/src/ceph_reconstruction/cephfs_source/materialization.rs", "anchor": "materialize"}
       ],
-      "boundaries": ["BlueStore publishes metadata without ordinary filesystem rows", "CephFS service availability does not prove automatic discovery in desktop collection completion"]
+      "boundaries": ["BlueStore publishes metadata without ordinary filesystem rows", "Native Ceph activity registration does not establish fresh real-sample acceptance or support beyond the recorded native parser boundaries"]
     },
     {
       "id": "entry.auto-host",
-      "trigger": "post-import Windows/Linux source artifact work",
+      "trigger": "native-processing activities for published Windows/Linux source artifacts",
       "code": [
-        {"path": "crates/import-core/src/post_import_service/artifacts/host.rs", "anchor": "ImportSourceExtractionRequest"},
+        {"path": "crates/structure-runtime/src/structure_run_service/production_registry.rs", "anchor": "register_requested_analysis"},
+        {"path": "crates/source-reconstruction/src/structure_runtime/native_processing/execute.rs", "anchor": "execute_native_processing(NativeProcessingRequest {"},
+        {"path": "crates/import-core/src/native_processing_service/artifacts.rs", "anchor": "ImportSourceExtractionRequest"},
         {"path": "crates/analysis-core/src/analysis_service/use_cases/extraction.rs", "anchor": "run_import_source_extraction"}
       ],
       "boundaries": ["Ready source catalog, candidate ownership, selected capabilities and publication generation", "Companions, checkpoint identities, cancellation and prior successful candidate retention remain required"]
     },
     {
       "id": "entry.auto-android",
-      "trigger": "post-import Android standard metadata analysis",
+      "trigger": "native-processing activity for published Android standard metadata",
       "code": [
-        {"path": "crates/import-core/src/post_import_service/artifacts/android.rs", "anchor": "run_source_android_analysis_with_cancel"},
+        {"path": "crates/import-core/src/native_processing_service/android.rs", "anchor": "run_source_android_analysis_with_cancel"},
         {"path": "crates/analysis-core/src/analysis_service/android/extraction.rs", "anchor": "run_android_source_analysis"}
       ],
       "boundaries": ["Published source files and bounded standard device/package artifacts", "Library APK and restrictions parsers are not automatically invoked by this coordinator"]
     },
     {
       "id": "entry.control-services",
-      "trigger": "collection topology and internal Kubernetes content/query services",
+      "trigger": "source-revision-scoped topology fact projection and internal Kubernetes content/query services",
       "code": [
+        {"path": "crates/source-reconstruction/src/cluster_service/topology_projection.rs", "anchor": "pub fn project_source_topology("},
         {"path": "crates/source-reconstruction/src/cluster_service/topology_projection/pve.rs", "anchor": "register_pve_scope"},
         {"path": "crates/source-reconstruction/src/cluster_service/kubernetes_dispatch.rs", "anchor": "parse_kubernetes_artifact_in_workspace"}
       ],
-      "boundaries": ["Scope membership and observed/declared evidence are distinct", "etcd page inventory and WAL framing do not establish decoded Kubernetes state"]
+      "boundaries": ["Projection validates explicitly selected published source revisions and does not require all evidence-set members to succeed", "Scope membership and observed/declared evidence are distinct", "etcd page inventory and WAL framing do not establish decoded Kubernetes state"]
     },
     {
       "id": "entry.plugin",
@@ -130,6 +603,25 @@
         {"path": "crates/evidence-access/src/file_service/viewer/media.rs", "anchor": "media_range_for_file"}
       ],
       "boundaries": ["Use registered FileEntryId and partition metadata with current source identity", "Secrets and arbitrary host evidence paths are not media handles"]
+    },
+    {
+      "id": "entry.structure-submission",
+      "trigger": "active-case typed StructureSubmission through structure_run_control_service planning",
+      "code": [
+        {"path": "crates/structure-runtime/src/structure_run_control_service/planning.rs", "anchor": "fn plan("},
+        {"path": "crates/structure-runtime/src/structure_run_service/submission.rs", "anchor": "pub fn submit_structure_run("}
+      ],
+      "boundaries": ["Registered captures or separately authorized intakes retain actual case/run ownership", "No host locator or parser feature is admitted by submitting a target/profile name"]
+    },
+    {
+      "id": "entry.unlocked-catalog",
+      "trigger": "explicit active-case BitLocker unlocked partition catalog import",
+      "code": [
+        {"path": "apps/desktop/src-tauri/src/commands/file_commands/bitlocker.rs", "anchor": "schedule_unlocked_catalog("},
+        {"path": "crates/app-services/src/structure_unlocked_import_service.rs", "anchor": "pub fn schedule_unlocked_catalog("},
+        {"path": "crates/app-services/src/bitlocker_service/catalog/configuration.rs", "anchor": "pub(crate) fn register("}
+      ],
+      "boundaries": ["Only selected actual partitions and verified registry material reach the existing plaintext reader", "NTFS/FAT/exFAT parser availability does not establish complete unified import or device acceptance"]
     },
     {
       "id": "entry.manual-services",
@@ -186,8 +678,12 @@
     {"id": "test.omap", "package": "ceph-wire", "target": "bluestore_omap", "filter": "decodes_all_families_and_canonical_kinds", "code": {"path": "crates/ceph-wire/tests/bluestore_omap.rs", "anchor": "fn decodes_all_families_and_canonical_kinds("}, "ignored": false, "environment": [], "limits": ["Generated canonical OMAP families and binary keys"]},
     {"id": "test.rados", "package": "ceph-reconstruction", "target": "lib", "filter": "reads_allocated_extents_and_zero_fills_object_holes", "code": {"path": "crates/ceph-reconstruction/tests/unit/ceph_reconstruction/rados_reader.rs", "anchor": "fn reads_allocated_extents_and_zero_fills_object_holes("}, "ignored": false, "environment": [], "limits": ["File-backed authored device extents; no CRUSH/EC coverage"]},
     {"id": "test.rbd-boundary", "package": "ceph-reconstruction", "target": "lib", "filter": "rejects_parent_snapshot_and_encryption_contexts", "code": {"path": "crates/ceph-reconstruction/tests/unit/ceph_reconstruction/rbd_reader.rs", "anchor": "fn rejects_parent_snapshot_and_encryption_contexts("}, "ignored": false, "environment": [], "limits": ["Boundary test uses a fixture provider; independent physical RBD bytes require the private native oracle"]},
-    {"id": "test.pve-fresh", "package": "forensics-desktop", "target": "lib", "filter": "real_pve_cluster_import_attempts_every_member_and_isolates_source_databases", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/mod.rs", "anchor": "fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases("}, "ignored": true, "environment": ["FORENSICS_PVE_CLUSTER_ROOT", "FORENSICS_PVE_CASE_OUTPUT_ROOT"], "limits": ["Private six-member fresh acceptance; do not substitute retained-case results"]},
-    {"id": "test.rbd-oracle", "package": "forensics-desktop", "target": "lib", "filter": "real_pve_rbd_head_image_byte_oracle", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/mod.rs", "anchor": "fn real_pve_rbd_head_image_byte_oracle("}, "ignored": true, "environment": ["FORENSICS_PVE_CLUSTER_ROOT"], "limits": ["Private original RBD head byte oracle; existence of its test does not establish execution success"]},
+    {"id": "test.pve-fresh", "package": "forensics-desktop", "target": "lib", "filter": "real_pve_cluster_import_attempts_every_member_and_isolates_source_databases", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/mod.rs", "anchor": "fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases("}, "ignored": true, "environment": ["FORENSICS_PVE_CLUSTER_ROOT", "FORENSICS_PVE_CASE_OUTPUT_ROOT"], "limits": ["Private six-member fresh acceptance now calls submit_structure_import and execute_structure_run directly, retaining native inventory, full-file and content oracles; do not substitute retained-case results", "Processing checks read actual persisted Snapshot bodies; unexecuted migration is not production acceptance"]},
+    {"id": "test.rbd-oracle", "package": "forensics-desktop", "target": "lib", "filter": "real_pve_rbd_head_image_byte_oracle", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/mod.rs", "anchor": "fn real_pve_rbd_head_image_byte_oracle("}, "ignored": true, "environment": ["FORENSICS_PVE_CLUSTER_ROOT"], "limits": ["Fresh replica preparation uses submit_structure_import and execute_structure_run; original RBD range SHA-256 values and native reader assertions remain retained", "An explicitly supplied retained case remains a separate reader oracle; existence of the test does not establish execution success"]},
+    {"id": "test.desktop-lvm", "package": "forensics-desktop", "target": "lib", "filter": "native_lvm_collection_queues_and_finishes_its_independent_source", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/shared_plan.rs", "anchor": "fn native_lvm_collection_queues_and_finishes_its_independent_source("}, "ignored": false, "environment": [], "limits": ["Migrated shared-PV fixture enters submit_structure_import and execute_structure_run; verifies one registered LV, actual catalog publication and successful processing Snapshot receipts", "This route does not replace the separate complete LV byte oracle"]},
+    {"id": "test.desktop-collection-failure", "package": "forensics-desktop", "target": "lib", "filter": "shared_plan_failure_and_cancellation_close_collection_jobs", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/shared_plan.rs", "anchor": "fn shared_plan_failure_and_cancellation_close_collection_jobs("}, "ignored": false, "environment": [], "limits": ["Actual authorized input removal and pre-start cancellation through the unified entry; Job, member state and typed persisted input failure are checked", "Unrecognized zero-filled input does not supply a successful filesystem or parser oracle"]},
+    {"id": "test.desktop-frozen-input", "package": "forensics-desktop", "target": "lib", "filter": "collection_publication_rejects_unpublished_members_and_cancellation", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/shared_plan.rs", "anchor": "fn collection_publication_rejects_unpublished_members_and_cancellation("}, "ignored": false, "environment": [], "limits": ["First executes the actual tiny-E01-derived RAW import to bind content, then changes one real byte while restoring mtime and executes the registered captures through the unified entry", "Current activity failure, independent partial result and cancellation remain distinct; no fabricated receipt or stored outcome is used"]},
+    {"id": "test.raid-fresh", "package": "forensics-desktop", "target": "lib", "filter": "real_raid_collection_import_matches_native_md_oracles_and_finishes_processing", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/raid_private.rs", "anchor": "fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing("}, "ignored": true, "environment": ["FORENSICS_RAID_E01_ROOT", "FORENSICS_RAID_CASE_OUTPUT_ROOT"], "limits": ["Unified entry retains the four members, native RAID5 identity/geometry, 243-record inventory and all original complete-file SHA-256 assertions", "Private source availability and migrated fresh-run acceptance have not been established by this static inventory"]},
     {"id": "test.cephfs-presence", "package": "app-services", "target": "cephfs_presence", "filter": "complete_empty_maps_prove_cephfs_absent", "code": {"path": "crates/app-services/tests/cephfs_presence.rs", "anchor": "fn complete_empty_maps_prove_cephfs_absent("}, "ignored": false, "environment": [], "limits": ["Generated closed map sets; missing maps remain indeterminate"]},
     {"id": "test.cephfs-source", "package": "app-services", "target": "cephfs_source_materialization", "filter": "complete_cephfs_source_publishes_tree_and_bounded_preview", "code": {"path": "crates/app-services/tests/cephfs_source_materialization.rs", "anchor": "fn complete_cephfs_source_publishes_tree_and_bounded_preview("}, "ignored": false, "environment": [], "limits": ["Generated namespace with bounded inline content; not general native CephFS acceptance"]},
     {"id": "test.cephfs-journal", "package": "app-services", "target": "cephfs_journal_replay", "filter": "frames_striped_journal_and_freezes_namespace_before_opaque_mutation", "code": {"path": "crates/app-services/tests/cephfs_journal_replay.rs", "anchor": "fn frames_striped_journal_and_freezes_namespace_before_opaque_mutation("}, "ignored": false, "environment": [], "limits": ["Fixture object reader and encoded events; native multi-rank mutation oracle absent"]},
@@ -252,9 +748,19 @@
       "paths": ["testdata/fixtures/public-small/e01/tiny.E01"],
       "oracle_kind": "authored_bytes",
       "oracle_paths": ["crates/image-e01/tests/e01_regression_test.rs"],
-      "test_ids": ["test.e01"],
+      "test_ids": ["test.e01", "test.desktop-frozen-input"],
       "environment": [],
       "limits": ["Fixed FWB-TINY-E01 marker, 4096-byte logical size and boot signature; no full acquired image oracle"]
+    },
+    {
+      "id": "fixture.desktop-collection-failure",
+      "status": "generated",
+      "paths": ["apps/desktop/src-tauri/tests/unit/commands/import/background_job/shared_plan.rs"],
+      "oracle_kind": "expected_contract",
+      "oracle_paths": ["apps/desktop/src-tauri/tests/unit/commands/import/background_job/shared_plan.rs"],
+      "test_ids": ["test.desktop-collection-failure"],
+      "environment": [],
+      "limits": ["Generated regular files, actual input removal and cancellation; expected typed states are control-plane assertions and do not certify filesystem bytes"]
     },
     {
       "id": "fixture.byte-windows",
@@ -397,6 +903,16 @@
       "limits": ["Native LVM/mapped member and complete MD readback; admitted LV types need their individual mapping tests"]
     },
     {
+      "id": "fixture.lvm-shared",
+      "status": "committed",
+      "paths": ["testdata/fixtures/public-small/lvm-native/shared-ext4/pv-0.raw.gz", "testdata/fixtures/public-small/lvm-native/shared-ext4/pv-1.raw.gz"],
+      "oracle_kind": "external_tool",
+      "oracle_paths": ["testdata/fixtures/public-small/lvm-native/shared-ext4/lvs.json", "testdata/fixtures/public-small/lvm-native/shared-ext4/README.md", "testdata/fixtures/public-small/mdraid/oracle.bin"],
+      "test_ids": ["test.desktop-lvm"],
+      "environment": [],
+      "limits": ["Native LVM2/mkfs.ext4 cross-PV fixture; migrated desktop route checks publication and processing, while complete LV/file byte equality remains a separate oracle responsibility"]
+    },
+    {
       "id": "fixture.thin",
       "status": "committed",
       "paths": ["testdata/fixtures/public-small/lvm-native/thin/pv.raw.gz", "testdata/fixtures/public-small/lvm-native/thin/pv-transaction-conflict.raw.gz", "testdata/fixtures/public-small/lvm-native/thin/tree.raw.gz", "testdata/fixtures/public-small/lvm-native/thin/shared.raw.gz", "testdata/fixtures/public-small/lvm-native/thin/held.raw.gz"],
@@ -465,6 +981,16 @@
       "test_ids": ["test.semantic", "test.omap", "test.rados"],
       "environment": [],
       "limits": ["Authored onode/blob/omap records and file-backed extents; no external full OSD semantic replay oracle"]
+    },
+    {
+      "id": "fixture.raid-private",
+      "status": "private_env",
+      "paths": [],
+      "oracle_kind": "missing",
+      "oracle_paths": [],
+      "test_ids": ["test.raid-fresh"],
+      "environment": ["FORENSICS_RAID_E01_ROOT", "FORENSICS_RAID_CASE_OUTPUT_ROOT"],
+      "limits": ["Private four-member inputs and external native oracle availability were not inspected; the migrated test preserves its original array, catalog, full-file SHA-256 and downstream assertions"]
     },
     {
       "id": "fixture.pve-private",
@@ -2025,11 +2551,11 @@
     },
     {
       "id": "analysis.graph", "group": "analysis", "production_state": "automatic",
-      "producer_ids": ["import_core::source_processing::graph", "import_core::timeline_projection::graph"], "entrypoint_ids": ["entry.auto-host", "entry.storage-services"],
+      "producer_ids": ["import_core::native_processing_service::graph", "import_core::timeline_projection::graph"], "entrypoint_ids": ["entry.auto-host", "entry.storage-services"],
       "format": "Published source investigation graph", "features": ["Existing file/artifact/entity projections and cross-source exact identity"],
       "fields": ["node/edge type", "source identity", "entity references", "projection readiness"],
       "boundaries": ["Graph projection does not elevate evidence integrity", "Current postprocessing Guest dependency remains until capability-based integration"],
-      "retained_code": [{"path": "crates/import-core/src/source_processing/graph.rs", "anchor": "fn run_graph_phase("}, {"path": "crates/import-core/src/timeline_projection/graph.rs", "anchor": "fn project("}],
+      "retained_code": [{"path": "crates/import-core/src/native_processing_service/graph.rs", "anchor": "fn project("}, {"path": "crates/import-core/src/timeline_projection/graph.rs", "anchor": "fn project("}],
       "planned_capabilities": ["resource_records"], "test_ids": ["test.graph"], "fixture_ids": ["fixture.downstream"], "gaps": ["Independent metadata-target graph subscription and failure isolation pending"]
     },
     {
@@ -2038,7 +2564,7 @@
       "format": "Catalog/artifact metadata and admitted file-content index", "features": ["MetadataOnly/BudgetedContent/FullContent, actual bounded content reads and coverage"],
       "fields": ["indexed field/text", "source/file identity", "skip reason", "generation", "coverage"],
       "boundaries": ["Unavailable/encrypted/unsupported content stays excluded with reason", "Current unknown Guest may defer derived-source Search"],
-      "retained_code": [{"path": "crates/import-core/src/source_processing/projections.rs", "anchor": "run_search_phase"}, {"path": "crates/app-services/src/content_index_service.rs", "anchor": "pub fn build("}],
+      "retained_code": [{"path": "crates/import-core/src/native_processing_service/search.rs", "anchor": "fn project("}, {"path": "crates/app-services/src/content_index_service.rs", "anchor": "pub fn build("}],
       "planned_capabilities": ["resource_records"], "test_ids": ["test.search"], "fixture_ids": ["fixture.downstream"], "gaps": ["Capability-driven metadata/namespace search scheduling and unified lifecycle pending"]
     },
     {
@@ -2047,7 +2573,7 @@
       "format": "Artifact and filesystem timeline projection", "features": ["Existing event types, source_object_id correlation, input identity and generation readiness"],
       "fields": ["event type/time", "source object", "parser ID/version", "description", "attribution", "cursor snapshot"],
       "boundaries": ["Absent/unverified time does not generate invented events", "Current Artifacts/Guest readiness dependency retained as migration gap"],
-      "retained_code": [{"path": "crates/import-core/src/source_processing/projections.rs", "anchor": "materialize_file_activity_with_identity"}, {"path": "crates/import-core/src/timeline_projection/fjall.rs", "anchor": "fn materialize("}],
+      "retained_code": [{"path": "crates/import-core/src/native_processing_service/timeline.rs", "anchor": "materialize_file_activity_with_progress"}, {"path": "crates/import-core/src/timeline_projection/fjall.rs", "anchor": "fn materialize("}],
       "planned_capabilities": ["event_range"], "test_ids": ["test.timeline", "test.windows-native", "test.linux-extraction"], "fixture_ids": ["fixture.downstream"], "gaps": ["Independent control-plane/event-capability scheduling pending"]
     },
     {

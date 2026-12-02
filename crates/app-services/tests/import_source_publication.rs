@@ -1,9 +1,7 @@
 #[path = "support/import_ntfs_fixture.rs"]
 #[allow(dead_code)]
 mod fixture;
-use app_services::import_pipeline::{
-    execute_import_job_with_counts, ImportEventSink, ImportJobOptions,
-};
+use app_services::import_pipeline::ImportEventSink;
 use app_services::{
     case_service, import_analysis::ImportAnalysisMode, import_precheck, source_db, source_runtime,
 };
@@ -11,6 +9,12 @@ use persistence_sqlite::repositories::job_repo::JobRepo;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
+};
+use structure_runtime::{
+    structure_import_service::{
+        publish_import_outcome, submit_structure_import, StructureImportRequest,
+    },
+    structure_run_service::{execute_structure_run, StructureRunExecution},
 };
 use transport::dto::{
     DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
@@ -65,17 +69,20 @@ impl ImportEventSink for RetireAt {
 }
 
 fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatform) {
-    let temp = tempfile::tempdir().unwrap();
+    let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/source-publication");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let temp = tempfile::tempdir_in(scratch).unwrap();
     let image = temp.path().join("source.raw");
     std::fs::write(&image, fixture::image(96)).unwrap();
     let active =
         case_service::create_case(&temp.path().join("cases"), "source fence", None).unwrap();
-    let sink = RetireAt {
+    let sink = Arc::new(RetireAt {
         case_id: active.meta.id.0.clone(),
         point,
         retired: AtomicBool::new(false),
         ready: AtomicBool::new(false),
-    };
+    });
     active
         .with_conn(|conn| {
             let config = import_precheck::prepare_import_source_config_from_path(
@@ -85,29 +92,52 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
             .unwrap();
             let job = JobRepo::new(conn).create(&active.meta.id.0, "source fence")?;
             let cancel = Arc::new(AtomicBool::new(false));
-            let result = execute_import_job_with_counts(
-                conn,
-                &active.meta.id,
-                &active.case_root,
-                config,
-                &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: Some(&sink),
-                    cancel_token: &cancel,
-                    max_import_workers: Some(2),
-                    max_analysis_workers: Some(1),
-                    analysis_mode: ImportAnalysisMode::MetadataOnly,
-                },
-            );
+            let created = submit_structure_import(StructureImportRequest {
+                connection: conn,
+                case_root: &active.case_root,
+                case_id: &active.meta.id,
+                job_id: &job,
+                sources: vec![config],
+                evidence_set: None,
+                max_import_workers: Some(2),
+                max_analysis_workers: Some(1),
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
+            })
+            .unwrap();
+            let capabilities =
+                app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
+                    .with_import_events(sink.clone());
+            let result = execute_structure_run(StructureRunExecution {
+                connection: conn,
+                case_root: &active.case_root,
+                active_case_id: &active.meta.id,
+                owner: &created.run.registration.owner,
+                cancel: &cancel,
+                capabilities: &capabilities,
+            });
             assert!(
                 sink.retired.load(Ordering::Acquire),
                 "{point:?} was not reached"
             );
+            let record =
+                persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(conn)
+                    .get(&created.run.registration.owner.key)
+                    .unwrap()
+                    .unwrap();
             assert!(
-                result.is_err(),
-                "stale source reached successful import at {point:?}"
+                matches!(
+                    record.state,
+                    domain::structure::RunState::Failed | domain::structure::RunState::Interrupted
+                ),
+                "stale source reached successful import at {point:?}: {result:?}"
             );
+            publish_import_outcome(
+                conn,
+                &active.case_root,
+                &created.run.registration.owner,
+                record.state,
+            )
+            .unwrap();
             let (id, state): (String, String) =
                 conn.query_row("SELECT id,import_state FROM data_sources", [], |r| {
                     Ok((r.get(0)?, r.get(1)?))
@@ -115,7 +145,9 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
             assert_eq!(state, "failed");
             let operation_state: String = conn.query_row(
                 "SELECT state FROM storage_operations WHERE operation_id = ?1",
-                [format!("source-import:{}", job.0)],
+                [import_core::import_pipeline::source_import_operation_id(
+                    &domain::DataSourceId(id.clone()), &job,
+                )],
                 |r| r.get(0),
             )?;
             assert_eq!(operation_state, "failed");

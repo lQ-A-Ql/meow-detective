@@ -1,6 +1,6 @@
 use super::scheduler::{emit, CaseProjectionRuntime, CaseProjectionScheduleError, Requests};
 use super::{CaseProjectionBuildReport, CaseProjectionError, CaseProjectionJobOutcome};
-use import_core::post_import_service::CAPABILITY_TASK_GROUP_PREFIX;
+use crate::post_import_service::CAPABILITY_TASK_GROUP_PREFIX;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use std::{
     path::Path,

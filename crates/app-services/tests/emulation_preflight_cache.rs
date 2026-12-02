@@ -1,13 +1,13 @@
 use app_services::{
-    case_service,
-    import_analysis::ImportAnalysisMode,
-    import_job_coordinator::{run_single_import, SingleImportRequest},
-    import_precheck, mount_service,
+    case_service, import_analysis::ImportAnalysisMode, import_precheck, mount_service,
 };
 use domain::DataSourcePlatform;
 use persistence_source::fjall::instrumentation::ProcessMeasurement;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::sync::{atomic::AtomicBool, Arc};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import_fixture;
 
 #[test]
 fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
@@ -25,18 +25,21 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
         DataSourcePlatform::Linux,
     )
     .unwrap();
-    run_single_import(SingleImportRequest {
-        connection: &conn,
-        case_id: &active.meta.id,
-        case_root: &active.case_root,
-        job_id: &job,
-        import_config: config,
-        max_import_workers: Some(1),
-        max_analysis_workers: Some(1),
-        analysis_mode: ImportAnalysisMode::MetadataOnly,
-        cancel_token: &Arc::new(AtomicBool::new(false)),
-        event_sink: None,
-    })
+    unified_import_fixture::execute(
+        &conn,
+        &active.meta.id,
+        &active.case_root,
+        config,
+        &job,
+        unified_import_fixture::ImportSettings {
+            max_import_workers: Some(1),
+            max_analysis_workers: Some(1),
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities:
+                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+        },
+    )
     .unwrap();
     let source = DataSourceRepo::new(&conn)
         .find_by_case(&active.meta.id)

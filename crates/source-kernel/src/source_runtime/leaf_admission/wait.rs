@@ -41,7 +41,7 @@ impl LeafAdmission {
         domain: HostIoDomainId,
         cancel: &'cancel AtomicBool,
         deadline_unix_ms: Option<u64>,
-        resources: Resources,
+        mut resources: Resources,
     ) -> Result<LeafIoPermit<'cancel>, LeafAdmissionError> {
         let deadline = consumer
             .deadline_unix_ms
@@ -49,10 +49,16 @@ impl LeafAdmission {
             .chain(deadline_unix_ms)
             .min();
         check_active(cancel, deadline, unix_ms()?)?;
-        if !self.inner.pool.active() {
+        let pool = self
+            .inner
+            .pool
+            .routed()
+            .unwrap_or_else(|| self.inner.pool.clone());
+        if !pool.active() {
             return Err(LeafAdmissionError::Retired);
         }
-        validate_resources(resources, self.inner.pool.limits())?;
+        resources.io_domains = domain.device_keys().len().max(1) as u64;
+        validate_resources(resources, pool.limits())?;
         consumer.deadline_unix_ms = deadline;
         let id = self
             .inner
@@ -79,7 +85,7 @@ impl LeafAdmission {
         loop {
             let ticket = self.await_selection(id, cancel, deadline)?;
             // No admission state lock is held while acquiring the real pool.
-            match self.inner.pool.acquire(ticket.resources, None) {
+            match pool.acquire(ticket.resources, None) {
                 Ok(resource) => {
                     let permit = self.activate(id, ticket, resource, cancel, deadline)?;
                     registration.armed = false;
@@ -92,7 +98,7 @@ impl LeafAdmission {
                         .expect("leaf admission state poisoned")
                         .refund(id);
                     self.inner.changed.notify_all();
-                    if !self.inner.pool.active() {
+                    if !pool.active() {
                         return Err(LeafAdmissionError::Retired);
                     }
                     self.pause();
@@ -212,23 +218,8 @@ pub(super) fn check_active(
 }
 
 fn validate_resources(request: Resources, limits: Resources) -> Result<(), LeafAdmissionError> {
-    let values = |resources: Resources| {
-        [
-            resources.bytes,
-            resources.readers,
-            resources.handles,
-            resources.workers,
-            resources.cpu,
-            resources.metadata,
-            resources.catalogs,
-        ]
-    };
-    if values(request)
-        .into_iter()
-        .zip(values(limits))
-        .any(|(need, cap)| need > cap)
-    {
-        return Err(ResourceError::Limit.into());
+    if let Some(error) = request.limit_violation(limits) {
+        return Err(error.into());
     }
     Ok(())
 }

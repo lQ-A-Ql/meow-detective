@@ -7,19 +7,17 @@ use std::{
 use domain::DataSourceKind;
 
 use super::{MdRaidArrayPlan, MdRaidMemberOrigin, MdRaidPlanError};
-use crate::source_runtime::content::{ContentError, ContentVerifiedReader, CONTENT_CHUNK_BYTES};
+use crate::source_runtime::content::{ContentError, CONTENT_CHUNK_BYTES};
 
 pub fn mdraid_reader_content_bytes(plan: &MdRaidArrayPlan) -> u64 {
     let manifest = plan
         .source_content
         .iter()
         .map(|content| {
-            (content.chunk_sha256.len() * std::mem::size_of::<String>()) as u64
-                + content
-                    .chunk_sha256
-                    .iter()
-                    .map(|digest| digest.len() as u64)
-                    .sum::<u64>()
+            serde_json::to_vec(content)
+                .expect("serializable native input")
+                .len() as u64
+                * 2
         })
         .sum::<u64>();
     plan.members
@@ -81,7 +79,7 @@ pub fn verify_mdraid_source_content(
     validate_content_bindings(plan)?;
     plan.source_snapshot.validate()?;
     for expected in &plan.source_content {
-        expected.verify(cancel).map_err(map_content_error)?;
+        expected.verify(cancel)?;
     }
     plan.source_snapshot.validate()?;
     Ok(())
@@ -93,10 +91,10 @@ pub(super) fn validate_content_bindings(plan: &MdRaidArrayPlan) -> Result<(), Md
         return Err(MdRaidPlanError::InvalidContentIdentity);
     }
     for ((path, kind), content) in inputs.iter().zip(&plan.source_content) {
-        if path != &content.source_path || kind != &content.source_kind {
+        if path != content.source_path() || kind != content.source_kind() {
             return Err(MdRaidPlanError::InvalidContentIdentity);
         }
-        content.validate().map_err(map_content_error)?;
+        content.validate()?;
     }
     Ok(())
 }
@@ -106,29 +104,28 @@ pub(super) fn open_verified_source(
     path: &Path,
     kind: &DataSourceKind,
     cancel: &AtomicBool,
+    scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
 ) -> Result<Box<dyn evidence_core::EvidenceReader>, MdRaidPlanError> {
     super::check_cancel(cancel)?;
     let canonical = path.canonicalize()?.to_string_lossy().into_owned();
     let identity = plan
         .source_content
         .iter()
-        .find(|content| content.source_path == canonical && content.source_kind == *kind)
+        .find(|content| content.source_path() == canonical && content.source_kind() == kind)
         .ok_or(MdRaidPlanError::InvalidContentIdentity)?;
-    let factory = crate::source_runtime::open_factory_with_cancel(path, kind, cancel)?;
-    let source = factory.open_reader_with_cancel(cancel)?;
+    let source = identity.open_verified(cancel, scope)?;
     super::check_cancel(cancel)?;
-    Ok(Box::new(ContentVerifiedReader::new(
-        source,
-        Arc::new(identity.clone()),
-    )?))
+    Ok(source)
 }
 
-fn map_content_error(error: ContentError) -> MdRaidPlanError {
-    match error {
-        ContentError::Cancelled => MdRaidPlanError::Cancelled,
-        ContentError::Changed => MdRaidPlanError::SourceContentChanged,
-        ContentError::InvalidIdentity => MdRaidPlanError::InvalidContentIdentity,
-        ContentError::Io(error) => error.into(),
-        error => MdRaidPlanError::Io(std::io::Error::other(error)),
+impl From<ContentError> for MdRaidPlanError {
+    fn from(error: ContentError) -> Self {
+        match error {
+            ContentError::Cancelled => Self::Cancelled,
+            ContentError::Changed => Self::SourceContentChanged,
+            ContentError::InvalidIdentity => Self::InvalidContentIdentity,
+            ContentError::Io(error) => error.into(),
+            error => Self::Io(std::io::Error::other(error)),
+        }
     }
 }

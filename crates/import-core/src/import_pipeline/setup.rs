@@ -17,31 +17,9 @@ pub(crate) fn open_source(
         source_kernel::source_db::open_source_db(ctx.case_root, &source.id)
             .map_err(CommandError::from_service_error)
     })?;
-    let operation_id = format!("source-import:{}", ctx.job_id.0);
-    let control = StorageControlRepo::new(ctx.conn);
-    if control
-        .find_operation(&operation_id)
-        .map_err(command_error_from_db)?
-        .is_none()
-    {
-        let now = Utc::now().to_rfc3339();
-        control
-            .insert_operation(&StorageOperationRecord {
-                operation_id: operation_id.clone(),
-                case_id: ctx.case_id.0.clone(),
-                source_id: Some(source.id.0.clone()),
-                attempt_id: ctx.job_id.0.clone(),
-                operation_kind: "source_import".to_owned(),
-                state: StorageOperationState::Planned,
-                input_digest: None,
-                expected_batch_digest: None,
-                created_at: now.clone(),
-                updated_at: now,
-                last_error_code: None,
-            })
-            .map_err(command_error_from_db)?;
-    }
-    control
+    let operation_id =
+        register_source_import_operation(ctx.conn, ctx.case_id, &source.id, ctx.job_id)?;
+    StorageControlRepo::new(ctx.conn)
         .update_operation_state(
             &operation_id,
             StorageOperationState::Running,
@@ -80,16 +58,46 @@ pub(crate) fn open_source(
     Ok((conn, initialize))
 }
 
-pub(super) fn prepare_resources(
-    ctx: &mut ImportJobContext<'_>,
-    source: &domain::DataSource,
-    initialize: bool,
-) -> Result<Option<source_kernel::resource_budget::Workspace>, CommandError> {
-    let profiler = ctx.profiler.clone();
-    measure_command(profiler.as_ref(), Phase::RuntimePrepare, || {
-        super::runtime::prepare_runtime(ctx, source, initialize)
-    })?;
-    admit_workspace(ctx)
+pub(crate) fn register_source_import_operation(
+    connection: &rusqlite::Connection,
+    case_id: &domain::CaseId,
+    source_id: &domain::DataSourceId,
+    job_id: &domain::JobId,
+) -> Result<String, CommandError> {
+    let operation_id = super::source_import_operation_id(source_id, job_id);
+    let control = StorageControlRepo::new(connection);
+    if let Some(operation) = control
+        .find_operation(&operation_id)
+        .map_err(command_error_from_db)?
+    {
+        if operation.case_id != case_id.0
+            || operation.source_id.as_deref() != Some(source_id.0.as_str())
+            || operation.attempt_id != job_id.0
+            || operation.operation_kind != "source_import"
+        {
+            return Err(CommandError::conflict(
+                "Source import operation identity differs",
+            ));
+        }
+        return Ok(operation_id);
+    }
+    let now = Utc::now().to_rfc3339();
+    control
+        .insert_operation(&StorageOperationRecord {
+            operation_id: operation_id.clone(),
+            case_id: case_id.0.clone(),
+            source_id: Some(source_id.0.clone()),
+            attempt_id: job_id.0.clone(),
+            operation_kind: "source_import".into(),
+            state: StorageOperationState::Planned,
+            input_digest: None,
+            expected_batch_digest: None,
+            created_at: now.clone(),
+            updated_at: now,
+            last_error_code: None,
+        })
+        .map_err(command_error_from_db)?;
+    Ok(operation_id)
 }
 
 pub(crate) fn admit_workspace(

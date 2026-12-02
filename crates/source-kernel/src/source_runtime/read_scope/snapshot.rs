@@ -23,6 +23,41 @@ pub(super) fn capture(
     source: &SourceRevisionRef,
     dependencies: &[SourceRevisionRef],
 ) -> io::Result<ScopeSnapshot> {
+    capture_with_policy(conn, source, dependencies, false)
+}
+
+pub(super) fn capture_physical(
+    conn: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    dependencies: &[SourceRevisionRef],
+) -> io::Result<ScopeSnapshot> {
+    let id = DataSourceId(source.source_id.clone());
+    let (_, content) = SourceRevisionRepo::new(conn)
+        .current(&source.case_id, &source.source_id)
+        .map_err(io::Error::other)?;
+    if dependencies != std::slice::from_ref(source)
+        || !matches!(
+            DataSourceRepo::new(conn)
+                .source_kind(&id)
+                .map_err(io::Error::other)?,
+            domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+        )
+        || content.logical_sha256_status != domain::structure::DigestVerification::Verified
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "physical content scope requires one verified RAW/E01 revision",
+        ));
+    }
+    capture_with_policy(conn, source, dependencies, true)
+}
+
+fn capture_with_policy(
+    conn: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    dependencies: &[SourceRevisionRef],
+    physical_content: bool,
+) -> io::Result<ScopeSnapshot> {
     let revisions = SourceRevisionRepo::new(conn);
     let sources = DataSourceRepo::new(conn);
     let source_id = DataSourceId(source.source_id.clone());
@@ -39,6 +74,7 @@ pub(super) fn capture(
             let physical = matches!(sources.source_kind(&id).map_err(io::Error::other)?,
                 domain::DataSourceKind::Raw | domain::DataSourceKind::E01)
                 && revision.logical_sha256_status == domain::structure::DigestVerification::Verified;
+            let physical_dependency = physical && (physical_content || reference != source);
             if !physical && !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
                 return Err(io::Error::other("source dependency has neither published data nor verified physical content"));
             }
@@ -52,9 +88,10 @@ pub(super) fn capture(
                 serde_json::json!({
                     "sourceDb": storage.source_db_rel_path,
                     "model": storage.storage_model,
-                    "schema": storage.schema_version,
-                    "state": if physical && reference != source { "verified_physical_content" } else { storage.import_state.as_str() },
-                    "platform": storage.platform,
+                    "schema": if physical_dependency { None } else { storage.schema_version },
+                    "state": if physical { "verified_physical_content" } else { storage.import_state.as_str() },
+                    "platform": if physical_dependency { None } else { Some(storage.platform) },
+                    "content": if physical_dependency { Some(revision) } else { None },
                 })
                 .to_string(),
             ))
@@ -67,9 +104,13 @@ pub(super) fn capture(
     {
         return Err(io::Error::other(super::super::SourceInvalidated));
     }
-    let versions = StorageObjectRepo::new(conn)
-        .versions_for_source(&source.case_id, &source.source_id)
-        .map_err(io::Error::other)?;
+    let versions = if physical_content {
+        Vec::new()
+    } else {
+        StorageObjectRepo::new(conn)
+            .versions_for_source(&source.case_id, &source.source_id)
+            .map_err(io::Error::other)?
+    };
     if matches!(
         sources.source_kind(&source_id).map_err(io::Error::other)?,
         domain::DataSourceKind::MdRaid
@@ -95,7 +136,11 @@ pub(super) fn capture(
         version_states
             .push(serde_json::json!({"version": version, "identityState": object.identity_state}));
     }
-    let publication = capture_publication(conn, source, &source_id)?;
+    let publication = if physical_content {
+        "verified_physical_content".into()
+    } else {
+        capture_publication(conn, source, &source_id)?
+    };
     Ok(ScopeSnapshot {
         dependencies: bindings,
         versions: serde_json::to_string(&version_states).map_err(io::Error::other)?,

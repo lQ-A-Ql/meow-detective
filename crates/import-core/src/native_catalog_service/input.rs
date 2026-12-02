@@ -1,4 +1,4 @@
-use std::sync::{atomic::AtomicBool, Arc};
+use std::sync::Arc;
 
 use domain::{
     structure::{AcquisitionId, SourceCaptureRef, SourceRevisionContent},
@@ -91,7 +91,11 @@ fn validate_registration(
 ) -> Result<(), NativeCatalogError> {
     validate_registered_source(ctx.conn, ctx.case_id, source)?;
     if ctx.import_config.kind != source.kind
-        || ctx.import_config.source_path != source.source_path
+        || !same_input_path(
+            &source.kind,
+            &ctx.import_config.source_path,
+            &source.source_path,
+        )?
         || ctx
             .import_config
             .existing_data_source_id
@@ -124,6 +128,20 @@ fn validate_registration(
         }
         _ => Ok(()),
     }
+}
+
+fn same_input_path(
+    kind: &DataSourceKind,
+    configured: &std::path::Path,
+    registered: &std::path::Path,
+) -> Result<bool, std::io::Error> {
+    if matches!(
+        kind,
+        DataSourceKind::LocalDisk | DataSourceKind::NestedRange
+    ) {
+        return Ok(configured == registered);
+    }
+    Ok(configured.canonicalize()? == registered.canonicalize()?)
 }
 
 pub(super) fn validate_registered_source(
@@ -199,7 +217,7 @@ fn frozen(
             factory,
             Arc::new(content),
             Arc::new(permit),
-            Arc::new(AtomicBool::new(false)),
+            Arc::clone(ctx.options.cancel_token),
         )
     } else {
         factory
@@ -260,18 +278,9 @@ fn block_observation(
     acquisition: &AcquisitionId,
     factory: &SharedReaderFactory,
 ) -> Result<SourceRevisionContent, NativeCatalogError> {
-    match &ctx.import_config.collection_plan {
-        Some(plan) => {
-            let content = plan
-                .source_content(&source.source_path, &source.kind)
-                .map_err(transport::CommandError::from_typed_service_error)?;
-            Ok(SourceRevisionContent::captured(
-                acquisition.clone(),
-                factory.logical_size(),
-                factory.metadata_identity().map(str::to_owned),
-                content.logical_sha256.clone(),
-            ))
-        }
+    match source_revision::collection_revision_content(ctx, source, factory.as_ref(), acquisition)?
+    {
+        Some(content) => Ok(content),
         None => Ok(SourceRevisionContent::observed(
             acquisition.clone(),
             factory.logical_size(),

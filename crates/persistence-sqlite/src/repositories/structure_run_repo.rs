@@ -1,11 +1,14 @@
 mod activities;
 mod activity_query;
+mod availability;
 mod bootstrap;
 mod checkpoints;
 mod completion;
 mod definitions;
 mod dependencies;
 mod events;
+mod goal_results;
+mod job_query;
 mod lifecycle;
 mod pagination;
 mod records;
@@ -36,6 +39,8 @@ pub enum RunRepoError {
     Database(#[from] DbError),
     #[error(transparent)]
     Model(#[from] StructureRunError),
+    #[error(transparent)]
+    Receipt(#[from] super::structure_receipt_repo::StructureReceiptError),
     #[error("structure run content conflicts with its immutable identity: {0}")]
     Conflict(&'static str),
     #[error("structure run or attempt is missing")]

@@ -106,6 +106,16 @@ impl EvidenceReaderFactory for LeasedFactory {
         self.lease.validate_epoch()?;
         source_kernel::source_runtime::leased_reader::LeasedReader::wrap(reader, self.lease.clone())
     }
+    fn try_open_reader_with_cancel(
+        &self,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> io::Result<Box<dyn EvidenceReader>> {
+        evidence_core::reader::check_read_control(cancel, None)?;
+        self.lease.validate_epoch()?;
+        let reader = self.inner.try_open_reader_with_cancel(cancel)?;
+        self.lease.validate_epoch()?;
+        source_kernel::source_runtime::leased_reader::LeasedReader::wrap(reader, self.lease.clone())
+    }
     fn logical_size(&self) -> u64 {
         self.inner.logical_size()
     }

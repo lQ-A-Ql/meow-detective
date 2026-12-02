@@ -1,17 +1,22 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity_digest, ActivityState, ByteCoverage, ByteRange, CapabilityKind,
-    OrderingRequirement, RunKey, RunOwner, RunRequestEnvelope, RunState, TargetCoverage,
-    TargetFailure, TargetResult, TargetSelector, TargetStatus, WorkIdentity,
+    canonical_identity_digest, AcquisitionId, ActivityState, ActivitySubject, ByteCoverage,
+    ByteRange, CapabilityKind, OrderingRequirement, RunKey, RunOwner, RunRequestEnvelope, RunState,
+    SnapshotAnalysisReceipt, SourceCaptureRef, SourceRevisionContent, StructureAttemptRef,
+    TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus, WorkIdentity,
 };
 use persistence_sqlite::{
     open_in_memory,
     repositories::{
+        source_revision_repo::SourceRevisionRepo,
         structure_activity_repo::ActivityRecord,
+        structure_receipt_repo::{
+            StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope,
+        },
         structure_run_repo::{
-            RunActivityRegistration, RunActivityUpdate, RunRegistration, RunRepoError,
-            StructureRunRepo,
+            RunActivityRegistration, RunActivityUpdate, RunCheckpoint, RunRegistration,
+            RunRepoError, StructureRunRepo,
         },
     },
     runner,
@@ -108,7 +113,7 @@ fn failed_activity(connection: &Connection, owner: &RunOwner, selector: &TargetS
     };
     let definition = json!({
         "work": work,
-        "target": selector,
+        "subject": {"kind": "target", "selector": selector},
         "dependencies": [],
         "stage": "source_freeze",
         "scopeId": "scope",
@@ -153,6 +158,671 @@ fn failed_activity(connection: &Connection, owner: &RunOwner, selector: &TargetS
             },
         )
         .unwrap();
+}
+
+fn failed_source_activity(connection: &Connection, owner: &RunOwner) {
+    let subject = domain::structure::ActivitySubject::Source {
+        capture: domain::structure::SourceCaptureRef::new(
+            domain::structure::SourceRevisionRef {
+                case_id: owner.key.case_id.clone(),
+                source_id: "registered-source".into(),
+                revision: 1,
+            },
+            domain::structure::AcquisitionId::new("source-acquisition").unwrap(),
+        )
+        .unwrap(),
+    };
+    let work = WorkIdentity {
+        operation_id: "probe-native-source".into(),
+        adapter_id: "native-discovery".into(),
+        adapter_version: "1".into(),
+        goal_id: "inventory".into(),
+        input_capability_versions: BTreeSet::from(["registered-input".into()]),
+        selector_sha256: subject.selector_digest().unwrap(),
+        version_witness_sha256: "a".repeat(64),
+        scope_witness_sha256: "b".repeat(64),
+        ordering: OrderingRequirement::Unordered,
+        policy_version: "1".into(),
+    };
+    let definition = json!({
+        "work":work, "subject":subject, "requestedCoverage":null,
+        "dependencies":[], "stage":"bounded_discovery", "scopeId":"scope",
+        "requiredCapabilities":["acquired_bytes"], "parameters":{},
+    });
+    let registration = RunActivityRegistration {
+        activity: ActivityRecord {
+            case_id: owner.key.case_id.clone(),
+            run_id: owner.activity_run_id().unwrap(),
+            work_key: work.key().unwrap(),
+            attempt_id: owner.attempt_id.clone(),
+            owner_id: owner.owner_id.clone(),
+            definition_sha256: canonical_identity_digest(
+                "structure-activity-definition-v1",
+                &definition,
+            )
+            .unwrap(),
+            input_capability_ids: work.input_capability_versions,
+            target_id: subject.identity().unwrap(),
+            state: ActivityState::Pending,
+            output_receipt: None,
+            failure: None,
+        },
+        definition,
+        dependencies: BTreeSet::new(),
+    };
+    let repository = StructureRunRepo::new(connection);
+    repository
+        .register_activities(owner, std::slice::from_ref(&registration))
+        .unwrap();
+    repository
+        .transition_activity(
+            owner,
+            RunActivityUpdate {
+                work_key: &registration.activity.work_key,
+                expected: ActivityState::Pending,
+                next: ActivityState::Failed,
+                receipt: None,
+                failure: Some(&TargetFailure::IoUnavailable),
+            },
+        )
+        .unwrap();
+}
+
+fn succeeded_source_activity(
+    connection: &Connection,
+    owner: &RunOwner,
+    operation: &str,
+    source_complete: Option<bool>,
+) -> (String, String) {
+    succeeded_source_output(connection, owner, operation, source_complete, None)
+}
+
+fn succeeded_source_output(
+    connection: &Connection,
+    owner: &RunOwner,
+    operation: &str,
+    source_complete: Option<bool>,
+    processing_complete: Option<bool>,
+) -> (String, String) {
+    let source_id = format!("catalog-source-{}", uuid::Uuid::new_v4());
+    connection
+        .execute(
+            "INSERT INTO data_sources(id,case_id,name,kind,source_path)
+             VALUES(?1,?2,'catalog source','raw','catalog-source.raw')",
+            params![source_id, owner.key.case_id],
+        )
+        .unwrap();
+    let acquisition = AcquisitionId::new("catalog-acquisition").unwrap();
+    let source = SourceRevisionRepo::new(connection)
+        .bind(
+            &owner.key.case_id,
+            &source_id,
+            &SourceRevisionContent::captured(
+                acquisition.clone(),
+                4,
+                None,
+                canonical_identity_digest("catalog-completion-input", &"data").unwrap(),
+            ),
+            false,
+        )
+        .unwrap();
+    let subject = ActivitySubject::Source {
+        capture: SourceCaptureRef::new(source.clone(), acquisition).unwrap(),
+    };
+    let work = WorkIdentity {
+        operation_id: operation.into(),
+        adapter_id: if operation.starts_with("process-") {
+            "native-processing".into()
+        } else {
+            "native-catalog".into()
+        },
+        adapter_version: "1".into(),
+        goal_id: "inventory".into(),
+        input_capability_versions: BTreeSet::from(["registered-catalog-input".into()]),
+        selector_sha256: subject.selector_digest().unwrap(),
+        version_witness_sha256: "a".repeat(64),
+        scope_witness_sha256: "b".repeat(64),
+        ordering: OrderingRequirement::Unordered,
+        policy_version: "1".into(),
+    };
+    let definition = json!({
+        "work":work, "subject":subject, "requestedCoverage":null,
+        "dependencies":[], "stage":if operation.starts_with("process-") {
+            "investigation_analysis"
+        } else { "target_planning" }, "scopeId":"scope",
+        "requiredCapabilities":["acquired_bytes"], "parameters":{},
+    });
+    let work_key = work.key().unwrap();
+    let registration = RunActivityRegistration {
+        activity: ActivityRecord {
+            case_id: owner.key.case_id.clone(),
+            run_id: owner.activity_run_id().unwrap(),
+            work_key: work_key.clone(),
+            attempt_id: owner.attempt_id.clone(),
+            owner_id: owner.owner_id.clone(),
+            definition_sha256: canonical_identity_digest(
+                "structure-activity-definition-v1",
+                &definition,
+            )
+            .unwrap(),
+            input_capability_ids: work.input_capability_versions.clone(),
+            target_id: subject.identity().unwrap(),
+            state: ActivityState::Pending,
+            output_receipt: None,
+            failure: None,
+        },
+        definition,
+        dependencies: BTreeSet::new(),
+    };
+    let repository = StructureRunRepo::new(connection);
+    repository
+        .register_activities(owner, &[registration])
+        .unwrap();
+    for (expected, next) in [
+        (ActivityState::Pending, ActivityState::Ready),
+        (ActivityState::Ready, ActivityState::Admitted),
+        (ActivityState::Admitted, ActivityState::Running),
+    ] {
+        repository
+            .transition_activity(
+                owner,
+                RunActivityUpdate {
+                    work_key: &work_key,
+                    expected,
+                    next,
+                    receipt: None,
+                    failure: None,
+                },
+            )
+            .unwrap();
+    }
+    let payload = json!({
+        "sourceComplete":source_complete,
+        "processingComplete":processing_complete,
+    });
+    let receipt = SnapshotAnalysisReceipt::new(
+        source.clone(),
+        vec![source.clone()],
+        subject.identity().unwrap(),
+        work.input_capability_versions,
+        "catalog-generation".into(),
+        canonical_identity_digest("source-read-scope-v1", &source).unwrap(),
+        canonical_identity_digest("catalog-completion-checkpoint", &payload).unwrap(),
+        StructureAttemptRef {
+            attempt_id: owner.attempt_id.clone(),
+            owner: owner.owner_id.clone(),
+        },
+        work.adapter_id,
+        "1".into(),
+    )
+    .unwrap();
+    let transaction =
+        Transaction::new_unchecked(connection, TransactionBehavior::Immediate).unwrap();
+    StructureReceiptRepo::new(&transaction)
+        .insert_in_transaction(
+            &StructureReceiptScope {
+                owner: owner.clone(),
+                source_revision: source,
+            },
+            &StoredStructureReceipt::Snapshot(receipt.clone()),
+        )
+        .unwrap();
+    let pending = StructureRunRepo::new(&transaction);
+    pending
+        .save_checkpoint_in_transaction(
+            owner,
+            &work_key,
+            &RunCheckpoint {
+                checkpoint_id: receipt.id.clone(),
+                payload,
+            },
+        )
+        .unwrap();
+    pending
+        .transition_activity_in_transaction(
+            owner,
+            RunActivityUpdate {
+                work_key: &work_key,
+                expected: ActivityState::Running,
+                next: ActivityState::Succeeded,
+                receipt: Some(&receipt.id),
+                failure: None,
+            },
+        )
+        .unwrap();
+    transaction.commit().unwrap();
+    (work_key, receipt.id)
+}
+
+#[test]
+fn complete_source_catalog_checkpoint_finishes_inventory_without_target_results() {
+    let (connection, owner) = setup(&[]);
+    succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(true));
+    let repository = StructureRunRepo::new(&connection);
+    repository
+        .transition(&owner, RunState::Running, RunState::Succeeded)
+        .unwrap();
+    assert!(repository
+        .list_targets(&owner.key, &owner.attempt_id, Default::default())
+        .unwrap()
+        .entries
+        .is_empty());
+}
+
+#[test]
+fn partial_source_catalog_remains_partial_with_other_verified_targets() {
+    for verified_target in [false, true] {
+        let (connection, owner) = setup(&[]);
+        succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(false));
+        let repository = StructureRunRepo::new(&connection);
+        if verified_target {
+            repository
+                .record_target(&owner, &result(&target("independent-target"), true))
+                .unwrap();
+        }
+        assert!(repository
+            .transition(&owner, RunState::Running, RunState::Succeeded)
+            .is_err());
+        assert!(repository
+            .transition(&owner, RunState::Running, RunState::Failed)
+            .is_err());
+        repository
+            .transition(&owner, RunState::Running, RunState::Partial)
+            .unwrap();
+    }
+}
+
+#[test]
+fn successful_probe_does_not_supply_a_completed_inventory_source() {
+    let (connection, owner) = setup(&[]);
+    succeeded_source_activity(&connection, &owner, "probe-native-source", None);
+    let repository = StructureRunRepo::new(&connection);
+    assert!(repository
+        .transition(&owner, RunState::Running, RunState::Succeeded)
+        .is_err());
+    repository
+        .transition(&owner, RunState::Running, RunState::Failed)
+        .unwrap();
+}
+
+#[test]
+fn successful_source_catalog_requires_its_receipt_bound_completeness_checkpoint() {
+    let (connection, owner) = setup(&[]);
+    succeeded_source_activity(&connection, &owner, "build-source-catalog", None);
+    let repository = StructureRunRepo::new(&connection);
+    for next in [RunState::Succeeded, RunState::Partial, RunState::Failed] {
+        assert!(matches!(
+            repository.transition(&owner, RunState::Running, next),
+            Err(RunRepoError::Invalid(
+                "successful source publication has no completeness checkpoint"
+            ))
+        ));
+    }
+}
+
+#[test]
+fn explicit_target_completion_does_not_count_source_catalog_as_an_additional_target() {
+    let selected = target("explicit");
+    let (connection, owner) = setup(std::slice::from_ref(&selected));
+    succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(false));
+    let repository = StructureRunRepo::new(&connection);
+    repository
+        .record_target(&owner, &result(&selected, true))
+        .unwrap();
+    repository
+        .transition(&owner, RunState::Running, RunState::Succeeded)
+        .unwrap();
+}
+
+#[test]
+fn incomplete_processing_keeps_its_receipt_and_prevents_complete_inventory_or_explicit_success() {
+    for explicit in [false, true] {
+        let selected = if explicit {
+            vec![target("selected")]
+        } else {
+            vec![]
+        };
+        let (connection, owner) = setup(&selected);
+        let repository = StructureRunRepo::new(&connection);
+        if explicit {
+            repository
+                .record_target(&owner, &result(&selected[0], true))
+                .unwrap();
+        } else {
+            succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(true));
+        }
+        let (work_key, receipt_id) =
+            succeeded_source_output(&connection, &owner, "process-artifacts", None, Some(false));
+        let original = StructureReceiptRepo::new(&connection)
+            .get_for_run(&owner, &receipt_id)
+            .unwrap();
+        assert!(repository
+            .transition(&owner, RunState::Running, RunState::Succeeded)
+            .is_err());
+        repository
+            .transition(&owner, RunState::Running, RunState::Partial)
+            .unwrap();
+        let checkpoint = repository
+            .get_checkpoint(&owner.key, &owner.attempt_id, &work_key, &receipt_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(checkpoint.payload["processingComplete"], false);
+        assert!(checkpoint.payload["sourceComplete"].is_null());
+        assert_eq!(
+            StructureReceiptRepo::new(&connection)
+                .get_for_run(&owner, &receipt_id)
+                .unwrap(),
+            original
+        );
+        assert_eq!(
+            repository
+                .list_targets(&owner.key, &owner.attempt_id, Default::default())
+                .unwrap()
+                .entries
+                .len(),
+            usize::from(explicit)
+        );
+    }
+}
+
+#[test]
+fn complete_processing_is_not_an_extra_import_target_and_allows_explicit_success() {
+    for explicit in [false, true] {
+        let selected = if explicit {
+            vec![target("selected")]
+        } else {
+            vec![]
+        };
+        let (connection, owner) = setup(&selected);
+        succeeded_source_output(&connection, &owner, "process-search", None, Some(true));
+        let repository = StructureRunRepo::new(&connection);
+        if explicit {
+            repository
+                .record_target(&owner, &result(&selected[0], true))
+                .unwrap();
+            repository
+                .transition(&owner, RunState::Running, RunState::Succeeded)
+                .unwrap();
+        } else {
+            assert!(repository
+                .transition(&owner, RunState::Running, RunState::Succeeded)
+                .is_err());
+            repository
+                .transition(&owner, RunState::Running, RunState::Failed)
+                .unwrap();
+        }
+    }
+}
+
+#[test]
+fn succeeded_native_processing_requires_its_own_completeness_checkpoint() {
+    let selected = target("selected");
+    let (connection, owner) = setup(std::slice::from_ref(&selected));
+    succeeded_source_output(&connection, &owner, "process-artifacts", None, None);
+    let repository = StructureRunRepo::new(&connection);
+    repository
+        .record_target(&owner, &result(&selected, true))
+        .unwrap();
+    assert!(matches!(
+        repository.transition(&owner, RunState::Running, RunState::Succeeded),
+        Err(RunRepoError::Invalid(
+            "successful native processing has no completeness checkpoint"
+        ))
+    ));
+}
+
+#[test]
+fn unavailable_source_and_independent_publication_finish_partial_with_historical_success_intact() {
+    let (connection, owner) = setup(&[]);
+    let (unavailable, receipt_id) =
+        succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(true));
+    let (independent, _) =
+        succeeded_source_activity(&connection, &owner, "materialize-ceph-rbd", Some(true));
+    let repository = StructureRunRepo::new(&connection);
+    let original = repository
+        .get_checkpoint(&owner.key, &owner.attempt_id, &unavailable, &receipt_id)
+        .unwrap()
+        .unwrap();
+    let receipt = StructureReceiptRepo::new(&connection)
+        .get_for_run(&owner, &receipt_id)
+        .unwrap()
+        .unwrap();
+    let failure = TargetFailure::IoUnavailable;
+    let transaction =
+        Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
+    let pending = StructureRunRepo::new(&transaction);
+    assert!(pending
+        .record_activity_unavailability_in_transaction(&owner, &unavailable, &failure)
+        .unwrap());
+    assert!(!pending
+        .record_activity_unavailability_in_transaction(&owner, &unavailable, &failure)
+        .unwrap());
+    assert!(matches!(
+        pending.transition_in_transaction(&owner, RunState::Running, RunState::Succeeded),
+        Err(RunRepoError::Invalid(
+            "run outcome disagrees with persisted content and input results"
+        ))
+    ));
+    pending
+        .transition_in_transaction(&owner, RunState::Running, RunState::Partial)
+        .unwrap();
+    transaction.commit().unwrap();
+    assert_eq!(
+        repository
+            .activity_unavailability(&owner.key, &owner.attempt_id, &unavailable)
+            .unwrap(),
+        Some(failure)
+    );
+    assert_eq!(
+        repository
+            .activity_unavailability(&owner.key, &owner.attempt_id, &independent)
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        repository
+            .get_checkpoint(&owner.key, &owner.attempt_id, &unavailable, &receipt_id)
+            .unwrap(),
+        Some(original)
+    );
+    assert_eq!(
+        StructureReceiptRepo::new(&connection)
+            .get_for_run(&owner, &receipt_id)
+            .unwrap(),
+        Some(receipt)
+    );
+    let activities = repository
+        .list_activities(&owner.key, &owner.attempt_id, Default::default())
+        .unwrap();
+    assert_eq!(activities.entries.len(), 2);
+    assert!(activities.entries.iter().all(|activity| {
+        activity.registration.activity.state == ActivityState::Succeeded
+            && activity.registration.activity.failure.is_none()
+    }));
+    assert!(repository
+        .list_targets(&owner.key, &owner.attempt_id, Default::default())
+        .unwrap()
+        .entries
+        .is_empty());
+}
+
+#[test]
+fn unavailable_complete_or_partial_source_can_finish_failed_without_rewriting_its_output() {
+    for complete in [true, false] {
+        let (connection, owner) = setup(&[]);
+        let (work_key, receipt_id) =
+            succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(complete));
+        let repository = StructureRunRepo::new(&connection);
+        let transaction =
+            Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
+        let pending = StructureRunRepo::new(&transaction);
+        pending
+            .record_activity_unavailability_in_transaction(
+                &owner,
+                &work_key,
+                &TargetFailure::IoUnavailable,
+            )
+            .unwrap();
+        assert!(pending
+            .transition_in_transaction(&owner, RunState::Running, RunState::Partial)
+            .is_err());
+        pending
+            .transition_in_transaction(&owner, RunState::Running, RunState::Failed)
+            .unwrap();
+        transaction.commit().unwrap();
+        let saved = repository
+            .get_checkpoint(&owner.key, &owner.attempt_id, &work_key, &receipt_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.payload["sourceComplete"], complete);
+        let historical = repository
+            .latest_checkpoint(&owner.key, &owner.attempt_id, &work_key)
+            .unwrap()
+            .unwrap();
+        assert_ne!(historical.checkpoint_id, receipt_id);
+        assert_eq!(historical.payload["outputReceipt"], receipt_id);
+    }
+}
+
+#[test]
+fn activity_unavailability_requires_its_owner_transaction_and_preserves_immutable_content() {
+    let (connection, owner) = setup(&[]);
+    let (work_key, _) =
+        succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(true));
+    let repository = StructureRunRepo::new(&connection);
+    assert!(matches!(
+        repository.record_activity_unavailability_in_transaction(
+            &owner,
+            &work_key,
+            &TargetFailure::IoUnavailable,
+        ),
+        Err(RunRepoError::Invalid(
+            "write requires an existing transaction"
+        ))
+    ));
+    let before = repository.get(&owner.key).unwrap().unwrap().event_sequence;
+    let transaction =
+        Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
+    let pending = StructureRunRepo::new(&transaction);
+    let foreign = RunOwner {
+        owner_id: "foreign-owner".into(),
+        ..owner.clone()
+    };
+    assert!(matches!(
+        pending.record_activity_unavailability_in_transaction(
+            &foreign,
+            &work_key,
+            &TargetFailure::IoUnavailable,
+        ),
+        Err(RunRepoError::LostOwner)
+    ));
+    pending
+        .record_activity_unavailability_in_transaction(
+            &owner,
+            &work_key,
+            &TargetFailure::IoUnavailable,
+        )
+        .unwrap();
+    assert!(matches!(
+        pending.record_activity_unavailability_in_transaction(
+            &owner,
+            &work_key,
+            &TargetFailure::RequiredDependencyFailed,
+        ),
+        Err(RunRepoError::Conflict("activity availability"))
+    ));
+    assert_eq!(
+        pending.get(&owner.key).unwrap().unwrap().event_sequence,
+        before + 1
+    );
+    drop(transaction);
+    assert_eq!(
+        repository.get(&owner.key).unwrap().unwrap().event_sequence,
+        before
+    );
+    assert_eq!(
+        repository
+            .activity_unavailability(&owner.key, &owner.attempt_id, &work_key)
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn rejected_final_state_rolls_back_availability_targets_and_events_together() {
+    let selected = target("independent-target");
+    let (connection, owner) = setup(std::slice::from_ref(&selected));
+    let (work_key, _) =
+        succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(true));
+    let repository = StructureRunRepo::new(&connection);
+    let before = repository.get(&owner.key).unwrap().unwrap();
+    {
+        let transaction =
+            Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
+        let pending = StructureRunRepo::new(&transaction);
+        pending
+            .record_activity_unavailability_in_transaction(
+                &owner,
+                &work_key,
+                &TargetFailure::IoUnavailable,
+            )
+            .unwrap();
+        pending
+            .record_target_in_transaction(&owner, &result(&selected, true))
+            .unwrap();
+        assert!(pending
+            .transition_in_transaction(&owner, RunState::Running, RunState::Succeeded)
+            .is_err());
+    }
+    assert_eq!(repository.get(&owner.key).unwrap().unwrap(), before);
+    assert_eq!(
+        repository
+            .activity_unavailability(&owner.key, &owner.attempt_id, &work_key)
+            .unwrap(),
+        None
+    );
+    assert!(repository
+        .list_targets(&owner.key, &owner.attempt_id, Default::default())
+        .unwrap()
+        .entries
+        .is_empty());
+}
+
+#[test]
+fn source_failure_is_counted_without_creating_a_target_result() {
+    let selector = target("independent");
+    let (connection, owner) = setup(std::slice::from_ref(&selector));
+    failed_source_activity(&connection, &owner);
+    let repository = StructureRunRepo::new(&connection);
+    repository
+        .record_target(&owner, &result(&selector, true))
+        .unwrap();
+    assert!(repository
+        .transition(&owner, RunState::Running, RunState::Succeeded)
+        .is_err());
+    repository
+        .transition(&owner, RunState::Running, RunState::Partial)
+        .unwrap();
+    let targets = repository
+        .list_targets(&owner.key, &owner.attempt_id, Default::default())
+        .unwrap();
+    assert_eq!(targets.entries.len(), 1);
+    assert_eq!(targets.entries[0].target_id, selector.identity().unwrap());
+}
+
+#[test]
+fn a_run_with_only_a_failed_source_finishes_failed_without_target_coverage() {
+    let (connection, owner) = setup(&[]);
+    failed_source_activity(&connection, &owner);
+    let repository = StructureRunRepo::new(&connection);
+    repository
+        .transition(&owner, RunState::Running, RunState::Failed)
+        .unwrap();
+    assert!(repository
+        .list_targets(&owner.key, &owner.attempt_id, Default::default())
+        .unwrap()
+        .entries
+        .is_empty());
 }
 
 #[test]

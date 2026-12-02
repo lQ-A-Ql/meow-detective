@@ -25,13 +25,13 @@ CREATE TABLE structure_run_inputs (
         AND COALESCE(json_extract(definition_json,'$.bootstrap.input.ticketId') = ticket_id, 0)
     ),
     activity_event_sequence INTEGER NOT NULL CHECK (activity_event_sequence > 0),
-    result_kind TEXT NOT NULL CHECK (result_kind IN ('frozen','failed')),
+    result_kind TEXT NOT NULL CHECK (result_kind IN ('frozen','observed','failed')),
     result_json TEXT NOT NULL CHECK (
         length(CAST(result_json AS BLOB)) BETWEEN 2 AND 262144
         AND json_valid(result_json) AND json_type(result_json) = 'object'
         AND COALESCE(json_extract(result_json,'$.state') = result_kind, 0)
         AND (
-            (result_kind = 'frozen'
+            (result_kind IN ('frozen','observed')
                 AND json_type(result_json,'$.receipt') IS 'object'
                 AND json_type(result_json,'$.failure') IS NULL
                 AND json_type(result_json,'$.definition') IS NULL
@@ -54,7 +54,11 @@ CREATE TABLE structure_run_inputs (
     ),
     CHECK (length(CAST(definition_json AS BLOB)) + length(CAST(result_json AS BLOB)) <= 262144),
     UNIQUE(case_id,run_id,attempt_id,ticket_id),
-    UNIQUE(case_id,run_id,attempt_id,work_key)
+    UNIQUE(case_id,run_id,attempt_id,work_key),
+    FOREIGN KEY (case_id,run_id)
+        REFERENCES structure_runs(case_id,run_id) ON DELETE CASCADE,
+    FOREIGN KEY (case_id,run_id,attempt_id,owner_id)
+        REFERENCES structure_run_attempts(case_id,run_id,attempt_id,owner_id) ON DELETE CASCADE
 );
 
 CREATE INDEX idx_structure_run_inputs_page
@@ -95,7 +99,7 @@ WHEN NOT EXISTS (
                 AND json_extract(event.event_json,'$.state') = activity.state
         )
         AND (
-            (NEW.result_kind = 'frozen' AND activity.state = 'succeeded'
+            (NEW.result_kind IN ('frozen','observed') AND activity.state = 'succeeded'
                 AND activity.output_receipt = json_extract(NEW.result_json,'$.receipt.id'))
             OR (NEW.result_kind = 'failed'
                 AND ((json_extract(NEW.result_json,'$.failure.kind') = 'cancelled'
@@ -116,7 +120,7 @@ WHEN NOT EXISTS (
     WHERE intake.case_id = NEW.case_id AND intake.ticket_id = NEW.ticket_id
         AND intake.owner_id = NEW.intake_owner_id AND intake.state = NEW.result_kind
         AND (
-            (NEW.result_kind = 'frozen'
+            (NEW.result_kind IN ('frozen','observed')
                 AND json(intake.capture_json) = json(json_extract(NEW.result_json,'$.receipt.capture'))
                 AND intake.source_id = json_extract(NEW.result_json,'$.receipt.definition.input.sourceId')
                 AND intake.acquisition_id = json_extract(NEW.result_json,'$.receipt.definition.input.acquisitionId')
@@ -134,7 +138,7 @@ END;
 
 CREATE TRIGGER structure_run_input_insert_capture
 BEFORE INSERT ON structure_run_inputs
-WHEN NEW.result_kind = 'frozen' AND NOT EXISTS (
+WHEN NEW.result_kind IN ('frozen','observed') AND NOT EXISTS (
     SELECT 1 FROM data_sources AS source
     JOIN source_revisions AS revision ON revision.source_id = source.id
     WHERE source.case_id = NEW.case_id
@@ -142,13 +146,23 @@ WHEN NEW.result_kind = 'frozen' AND NOT EXISTS (
         AND revision.revision = json_extract(NEW.result_json,'$.receipt.capture.source.revision')
         AND json_extract(revision.content_json,'$.acquisitionId')
             = json_extract(NEW.result_json,'$.receipt.capture.acquisitionId')
-        AND json_extract(revision.content_json,'$.logicalSize')
-            = json_extract(NEW.result_json,'$.receipt.logical.logicalSize')
-        AND json_extract(revision.content_json,'$.logicalSha256')
-            = json_extract(NEW.result_json,'$.receipt.logical.logicalSha256')
-        AND json_extract(revision.content_json,'$.logicalSha256Status') = 'verified'
-        AND json_extract(revision.content_json,'$.metadataIdentity')
-            = json_extract(NEW.result_json,'$.receipt.physical.metadataIdentity')
+        AND (
+            (NEW.result_kind = 'frozen'
+                AND json_extract(revision.content_json,'$.logicalSize')
+                    = json_extract(NEW.result_json,'$.receipt.logical.logicalSize')
+                AND json_extract(revision.content_json,'$.logicalSha256')
+                    = json_extract(NEW.result_json,'$.receipt.logical.logicalSha256')
+                AND json_extract(revision.content_json,'$.logicalSha256Status') = 'verified'
+                AND json_extract(revision.content_json,'$.metadataIdentity')
+                    = json_extract(NEW.result_json,'$.receipt.physical.metadataIdentity'))
+            OR (NEW.result_kind = 'observed'
+                AND json(revision.content_json) = json(json_extract(NEW.result_json,'$.receipt.content'))
+                AND json_type(NEW.result_json,'$.receipt.logical') IS NULL
+                AND json_type(NEW.result_json,'$.receipt.physical') IS NULL
+                AND json_extract(revision.content_json,'$.logicalSha256Status') = 'missing'
+                AND json_extract(revision.content_json,'$.containerSha256Status') = 'missing'
+                AND json_type(revision.content_json,'$.logicalSha256') IS 'null'
+                AND json_type(revision.content_json,'$.containerSha256') IS 'null'))
 )
 BEGIN
     SELECT RAISE(ABORT, 'structure run input differs from its historical capture');
@@ -174,6 +188,7 @@ END;
 
 CREATE TRIGGER structure_run_input_no_delete
 BEFORE DELETE ON structure_run_inputs
+WHEN EXISTS (SELECT 1 FROM cases WHERE id=OLD.case_id)
 BEGIN
     SELECT RAISE(ABORT, 'structure run input results cannot be deleted');
 END;

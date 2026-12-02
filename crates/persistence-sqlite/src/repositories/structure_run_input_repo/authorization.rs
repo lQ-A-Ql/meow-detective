@@ -49,9 +49,13 @@ impl StructureRunInputRepo<'_> {
             return Err(StructureRunInputError::Authorization);
         }
         let event_sequence = self.require_activity(owner, definition, result)?;
-        let producer = self.require_intake(definition, result)?;
-        if let StructureBootstrapResult::Frozen { receipt } = result {
-            self.require_capture(receipt)?;
+        let producer = self.require_intake(definition, result, &submission)?;
+        match result {
+            StructureBootstrapResult::Frozen { receipt } => self.require_capture(receipt)?,
+            StructureBootstrapResult::Observed { receipt } => {
+                self.require_observation_capture(receipt)?
+            }
+            StructureBootstrapResult::Failed { .. } => {}
         }
         Ok((producer, event_sequence))
     }
@@ -145,6 +149,7 @@ impl StructureRunInputRepo<'_> {
         &self,
         definition: &BootstrapActivityDefinition,
         result: &StructureBootstrapResult,
+        submission: &StructureSubmission,
     ) -> StructureRunInputResult<String> {
         let input = &definition.bootstrap.input;
         let intake = StructureIntakeRepo::new(self.connection)
@@ -163,12 +168,33 @@ impl StructureRunInputRepo<'_> {
         if authorized != definition.bootstrap {
             return Err(StructureRunInputError::Authorization);
         }
+        let source_options: Option<domain::structure::StructureSourceImportOptions> =
+            match locator.get("sourceOptions") {
+                Some(options) => serde_json::from_value(options.clone())?,
+                None => None,
+            };
+        let expected_options = submission.import_options.as_ref().and_then(|options| {
+            options
+                .sources
+                .iter()
+                .find(|options| options.source_id == input.source_id)
+        });
+        if source_options.as_ref() != expected_options
+            || submission.import_options.is_some() && expected_options.is_none()
+        {
+            return Err(StructureRunInputError::Authorization);
+        }
         let producer = intake
             .owner_id
             .ok_or(StructureRunInputError::IntakeOutcome)?;
         let matches = match result {
             StructureBootstrapResult::Frozen { receipt } => {
                 intake.state == StructureIntakeState::Frozen
+                    && intake.capture.as_ref() == Some(&receipt.capture)
+                    && producer == receipt.owner_id
+            }
+            StructureBootstrapResult::Observed { receipt } => {
+                intake.state == StructureIntakeState::Observed
                     && intake.capture.as_ref() == Some(&receipt.capture)
                     && producer == receipt.owner_id
             }
@@ -190,6 +216,11 @@ fn require_outcome(
 ) -> StructureRunInputResult<()> {
     let matches = match result {
         StructureBootstrapResult::Frozen { receipt } => {
+            activity.state == ActivityState::Succeeded
+                && activity.output_receipt.as_deref() == Some(receipt.id.as_str())
+                && activity.failure.is_none()
+        }
+        StructureBootstrapResult::Observed { receipt } => {
             activity.state == ActivityState::Succeeded
                 && activity.output_receipt.as_deref() == Some(receipt.id.as_str())
                 && activity.failure.is_none()

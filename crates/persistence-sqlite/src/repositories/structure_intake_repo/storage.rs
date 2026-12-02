@@ -111,6 +111,7 @@ impl StructureIntakeRepo<'_> {
                     state: match state.as_str() {
                         "pending" => StructureIntakeState::Pending,
                         "frozen" => StructureIntakeState::Frozen,
+                        "observed" => StructureIntakeState::Observed,
                         "failed" => StructureIntakeState::Failed,
                         _ => return Err(StructureIntakeError::InvalidAuthorization),
                     },

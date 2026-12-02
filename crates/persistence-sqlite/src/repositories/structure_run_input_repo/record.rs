@@ -23,6 +23,7 @@ pub struct RunInputStatistics {
     pub owner: RunOwner,
     pub registered: u64,
     pub frozen: u64,
+    pub observed: u64,
     /// Every Failed bootstrap result, including cancellation.
     pub failed: u64,
     pub cancelled: u64,

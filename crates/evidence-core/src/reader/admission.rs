@@ -11,6 +11,7 @@ pub trait ReaderAdmission: Send + Sync {
 pub trait ReaderAllocationScope: Send + Sync {
     fn active(&self) -> bool;
     fn available_work_bytes(&self) -> u64;
+    fn require_reader_capacity(&self, readers: u64, handles: u64) -> io::Result<()>;
     fn acquire(&self, bytes: u64, handles: u64) -> io::Result<Arc<dyn ReaderResourceHold>>;
     fn acquire_work(&self, bytes: u64, workers: u64) -> io::Result<Arc<dyn ReaderResourceHold>>;
 }

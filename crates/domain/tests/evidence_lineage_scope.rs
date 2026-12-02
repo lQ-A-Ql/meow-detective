@@ -56,6 +56,7 @@ fn rejects_substitution(
 #[test]
 fn namespace_root_order_view_and_native_version_are_part_of_the_scope() {
     let original = NamespaceCoverage {
+        manifest: None,
         context: context(),
         root_id: "root-a".into(),
         query_sha256: "b".repeat(64),

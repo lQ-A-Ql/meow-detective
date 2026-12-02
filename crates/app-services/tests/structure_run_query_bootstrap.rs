@@ -1,12 +1,19 @@
-#[path = "support/structure_runtime_fixture.rs"]
+#[path = "structure_run_query_bootstrap/failures.rs"]
+mod failures;
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod runtime_fixture;
+#[path = "structure_run_query_bootstrap/schema.rs"]
+mod schema;
+#[path = "structure_run_query_bootstrap/snapshot.rs"]
+mod snapshot;
 
-use std::{collections::BTreeSet, path::PathBuf, sync::atomic::AtomicBool};
-
-use app_services::{
-    structure_run_query_service::{StructureRunQueryError, StructureRunQueryService},
-    structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
+use std::{
+    collections::BTreeSet,
+    path::PathBuf,
+    sync::{atomic::AtomicBool, Arc},
 };
+
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{
     structure::{
         AcquisitionId, BootstrapActivityDefinition, ConflictReason, RunOwner, RunState,
@@ -15,7 +22,6 @@ use domain::{
     },
     DataSourceId,
 };
-use evidence_access::structure_intake_service::{prepare_structure_intake, PrepareStructureIntake};
 use persistence_sqlite::{
     open_existing_case_read_only,
     repositories::{
@@ -24,6 +30,13 @@ use persistence_sqlite::{
     },
 };
 use source_kernel::active_case::ActiveCase;
+use structure_runtime::structure_intake_service::{
+    prepare_structure_intake, PrepareStructureIntake,
+};
+use structure_runtime::{
+    structure_run_query_service::{StructureRunQueryError, StructureRunQueryService},
+    structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
+};
 use transport::dto::{
     StructureActivityStateDto, StructureRunInputDto, StructureRunInputRequestDto,
     StructureRunPageRequestDto,
@@ -56,6 +69,7 @@ fn submission(fixture: &Fixture, labels: &[&str]) -> StructureSubmission {
         analysis_profiles: BTreeSet::new(),
         resource_policy: options.resource_policy,
         adapter_hints: BTreeSet::new(),
+        import_options: None,
     }
 }
 
@@ -101,7 +115,8 @@ fn run(fixture: &Fixture, submission: &StructureSubmission, client: &str) -> (Ru
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner: &owner,
-        cancel: &AtomicBool::new(false),
+        cancel: &Arc::new(AtomicBool::new(false)),
+        capabilities: &StructureRunCapabilityPort::ordinary(),
     })
     .unwrap();
     (owner, state)

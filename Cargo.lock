@@ -329,6 +329,7 @@ dependencies = [
  "sootmark-shell",
  "source-kernel",
  "source-reconstruction",
+ "structure-runtime",
  "subtle",
  "tempfile",
  "testing",
@@ -2202,6 +2203,7 @@ version = "0.1.1"
 dependencies = [
  "chrono",
  "crc32fast",
+ "domain",
  "flate2",
  "sha2 0.10.9",
  "tar",
@@ -2485,6 +2487,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "structure-runtime",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -3592,6 +3595,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "source-kernel",
+ "structure-runtime",
  "tempfile",
  "testing",
  "thiserror 2.0.21",
@@ -6978,6 +6982,45 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "structure-runtime"
+version = "0.1.1"
+dependencies = [
+ "analysis-core",
+ "ceph-reconstruction",
+ "ceph-wire",
+ "chrono",
+ "crossbeam-channel",
+ "domain",
+ "evidence-access",
+ "evidence-core",
+ "fs-btrfs",
+ "fs-lvm",
+ "hex",
+ "image-android",
+ "image-e01",
+ "import-core",
+ "infrastructure",
+ "lru 0.19.0",
+ "persistence-source",
+ "persistence-sqlite",
+ "petgraph",
+ "rand 0.8.7",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "source-kernel",
+ "source-reconstruction",
+ "syn 2.0.118",
+ "tempfile",
+ "testing",
+ "thiserror 2.0.21",
+ "tracing",
+ "transport",
+ "uuid",
+]
 
 [[package]]
 name = "subtle"

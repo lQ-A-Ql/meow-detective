@@ -8,7 +8,7 @@ use persistence_sqlite::repositories::{
 };
 use std::path::PathBuf;
 
-use super::{get_data_source_processing_summary, retryable_derived_sources};
+use super::get_data_source_processing_summary;
 
 fn insert_derived_source(connection: &rusqlite::Connection) -> DataSourceId {
     persistence_sqlite::runner::run_all(connection).expect("run case migrations");
@@ -131,36 +131,46 @@ fn summary_aggregates_backend_phase_state_without_frontend_inference() {
 }
 
 #[test]
-fn retryable_derived_sources_tracks_observed_phase_states_without_fixed_completion() {
+fn summary_tracks_observed_phase_states_without_fixed_completion() {
     let connection = persistence_sqlite::open_in_memory().expect("open database");
     let source_id = insert_derived_source(&connection);
-    let case_id = CaseId("processing-phase-case".to_string());
     finish_ready(&connection, &source_id, ProcessingPhase::Catalog);
     DataSourceProcessingPhaseRepo::new(&connection)
         .upsert(&source_id, ProcessingPhase::Graph, 1, &"b".repeat(64))
         .expect("insert pending graph phase");
 
-    assert_eq!(
-        retryable_derived_sources(&connection, &case_id).expect("find retryable source"),
-        vec![source_id.clone()]
-    );
+    let pending = get_data_source_processing_summary(&connection, &source_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(pending.state, "pending");
+    assert_eq!(pending.total_count, 2);
+    assert_eq!(pending.ready_count, 1);
+    assert_eq!(pending.pending_count, 1);
 
     finish_ready(&connection, &source_id, ProcessingPhase::Graph);
-    assert!(retryable_derived_sources(&connection, &case_id)
-        .expect("find completed sources")
-        .is_empty());
+    let ready = get_data_source_processing_summary(&connection, &source_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(ready.state, "ready");
+    assert_eq!(ready.total_count, 2);
+    assert_eq!(ready.ready_count, 2);
+    assert_eq!(ready.pending_count, 0);
 }
 
 #[test]
-fn catalog_without_any_started_post_catalog_phase_remains_retryable() {
+fn catalog_without_post_catalog_rows_reports_only_its_actual_completion() {
     let connection = persistence_sqlite::open_in_memory().expect("open database");
     let source_id = insert_derived_source(&connection);
-    let case_id = CaseId("processing-phase-case".to_string());
     finish_ready(&connection, &source_id, ProcessingPhase::Catalog);
-    assert_eq!(
-        retryable_derived_sources(&connection, &case_id).expect("find unstarted processing"),
-        vec![source_id]
-    );
+    let summary = get_data_source_processing_summary(&connection, &source_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.state, "ready");
+    assert_eq!(summary.total_count, 1);
+    assert_eq!(summary.ready_count, 1);
+    assert_eq!(summary.pending_count, 0);
+    assert_eq!(summary.phases.len(), 1);
+    assert_eq!(summary.phases[0].phase, "catalog");
 }
 
 #[test]

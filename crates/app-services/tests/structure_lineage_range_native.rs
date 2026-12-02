@@ -1,15 +1,16 @@
-#[path = "support/structure_runtime_fixture.rs"]
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod structure_runtime_fixture;
 
-use std::{collections::BTreeSet, sync::atomic::AtomicBool};
-
-use app_services::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution,
+use std::{
+    collections::BTreeSet,
+    sync::{atomic::AtomicBool, Arc},
 };
+
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::evidence_lineage::{
-    AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
-    ExecutionEvidenceLink, LineageRelationKind, ReceiptRef, SupportGroup, SupportMember,
-    SupportSemantics, VerificationClaim, VerificationKind,
+    AssertionSemanticVersion, EvidenceRef, EvidenceScope, ExecutionEvidenceLink, LineageDirection,
+    LineageRelationKind, ReceiptRef, SupportGroup, SupportMember, SupportSemantics,
+    VerificationClaim, VerificationKind,
 };
 use domain::structure::{
     ActivityState, ByteCoverage, ByteRange, ByteRangeSet, RunOwner, RunState, SourceCaptureRef,
@@ -17,13 +18,16 @@ use domain::structure::{
 };
 use persistence_sqlite::repositories::{
     evidence_lineage_repo::{
-        AssertionPublication, EvidenceLineageRepo, HeadExpectation, LineagePageRequest,
-        LineageRepoError,
+        AdjacencyQuery, AssertionPublication, EvidenceLineageRepo, HeadExpectation,
+        LineagePageRequest, LineageRepoError,
     },
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
-use source_reconstruction::structure_runtime::{
+use structure_runtime::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution,
+};
+use structure_runtime::structure_runtime::{
     registered_source_seed, source_scope_id, ActivityDefinition,
 };
 
@@ -70,7 +74,8 @@ fn execute(fixture: &Fixture, capture: &SourceCaptureRef) -> (RunOwner, Vec<Comp
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Succeeded
@@ -102,53 +107,40 @@ fn execute(fixture: &Fixture, capture: &SourceCaptureRef) -> (RunOwner, Vec<Comp
     (owner, completed)
 }
 
-fn publish(
+fn published(
     fixture: &Fixture,
     capture: &SourceCaptureRef,
     activity: &CompletedActivity,
 ) -> AssertionSemanticVersion {
     let reference = ReceiptRef::from_verification(&activity.receipt).unwrap();
     let repository = EvidenceLineageRepo::new(&fixture.connection);
-    repository.record_receipt(&reference).unwrap();
     let subject = EvidenceRef::target(
         reference.generation().clone(),
-        activity.definition.target.identity().unwrap(),
+        activity.definition.subject.identity().unwrap(),
     )
     .unwrap();
-    let source = EvidenceRef::source_revision(capture.source.clone()).unwrap();
-    let scope = EvidenceScope::bytes(activity.receipt.ranges.clone()).unwrap();
-    let group = SupportGroup::new(
-        scope.clone(),
-        SupportSemantics::AllRequired,
-        vec![SupportMember::new(source.clone(), "read-source", scope.clone(), None).unwrap()],
-    )
-    .unwrap();
-    let assertion = AssertionSemanticVersion::new(AssertionDefinition {
-        case_id: fixture.case_id.0.clone(),
-        logical_key: format!("read:{}", activity.definition.target.identity().unwrap()),
-        subject,
-        predicate: "verified-range".into(),
-        scope,
-        native_versions: vec![],
-        fixed_inputs: vec![source],
-        support_groups: vec![group],
-        confidence: Confidence::Candidate,
-        assessment_rule: "registered-range-read".into(),
-        parser_id: "registered-source".into(),
-        parser_version: activity.receipt.adapter_version.clone(),
-        policy_version: activity.receipt.policy_version.clone(),
-        payload: serde_json::json!({"outputSha256": activity.receipt.output_sha256}),
-    })
-    .unwrap();
-    repository
-        .publish(&AssertionPublication {
-            version: &assertion,
-            relation: LineageRelationKind::RequiredInput,
-            head: HeadExpectation::Absent,
-            actor_id: "system",
-            projections: &[],
+    let snapshot = repository.snapshot(&fixture.case_id.0).unwrap();
+    let links = repository
+        .adjacent(&AdjacencyQuery {
+            subject: &subject,
+            direction: LineageDirection::Reverse,
+            relations: &[],
+            snapshot: &snapshot,
+            page: LineagePageRequest::default(),
         })
         .unwrap();
+    let link = links
+        .items
+        .iter()
+        .find(|link| link.input.source() == Some(&capture.source))
+        .expect("the successful activity must publish its source support automatically");
+    let assertion = repository
+        .version(&fixture.case_id.0, link.assertion.version_id())
+        .unwrap()
+        .unwrap()
+        .version;
+    assert_eq!(assertion.definition().subject, subject);
+    assert_eq!(assertion.definition().predicate, "verified-range");
     assertion
 }
 
@@ -174,14 +166,14 @@ fn link(
 }
 
 #[test]
-fn actual_raw_range_producers_and_completed_targets_register_lineage_after_run_completion() {
+fn actual_raw_range_producers_and_completed_targets_automatically_publish_lineage() {
     let fixture = Fixture::new();
     let bytes = bytes();
     let capture = fixture.source("lineage-native-raw", &bytes);
     let (owner, activities) = execute(&fixture, &capture);
     let repository = EvidenceLineageRepo::new(&fixture.connection);
     for activity in &activities {
-        let selector_id = activity.definition.target.identity().unwrap();
+        let selector_id = activity.definition.subject.identity().unwrap();
         assert_eq!(
             activity.receipt.target_fingerprint,
             format!(
@@ -197,10 +189,8 @@ fn actual_raw_range_producers_and_completed_targets_register_lineage_after_run_c
                 &bytes[range.start() as usize..range.end() as usize],
             )
         );
-        let assertion = publish(&fixture, &capture, activity);
+        let assertion = published(&fixture, &capture, activity);
         let link = link(&owner, activity, &assertion);
-        assert!(repository.record_execution(&link, "system").unwrap());
-        assert!(!repository.record_execution(&link, "system").unwrap());
         let stored = repository
             .executions(
                 link.subject(),
@@ -209,6 +199,7 @@ fn actual_raw_range_producers_and_completed_targets_register_lineage_after_run_c
             )
             .unwrap();
         assert!(stored.items.contains(&link));
+        assert!(!repository.record_execution(&link, "system").unwrap());
         assert_eq!(
             repository
                 .native_receipt(link.verification().receipt())
@@ -243,9 +234,9 @@ fn actual_range_receipt_cannot_be_attached_to_a_different_successful_selector() 
     let first = &activities[0];
     let different = activities
         .iter()
-        .find(|activity| activity.definition.target != first.definition.target)
+        .find(|activity| activity.definition.subject != first.definition.subject)
         .unwrap();
-    let assertion = publish(&fixture, &capture, first);
+    let assertion = published(&fixture, &capture, first);
     let valid = link(&owner, first, &assertion);
     let wrong = ExecutionEvidenceLink::new(
         valid.subject().clone(),
@@ -260,7 +251,7 @@ fn actual_range_receipt_cannot_be_attached_to_a_different_successful_selector() 
         repository.record_execution(&wrong, "system"),
         Err(LineageRepoError::Binding(_))
     ));
-    assert!(repository.record_execution(&valid, "system").unwrap());
+    assert!(!repository.record_execution(&valid, "system").unwrap());
 }
 
 #[test]
@@ -269,7 +260,7 @@ fn actual_range_proof_rejects_unsupported_claim_scope_and_coverage() {
     let capture = fixture.source("lineage-range-check", &bytes());
     let (owner, activities) = execute(&fixture, &capture);
     let activity = &activities[0];
-    let assertion = publish(&fixture, &capture, activity);
+    let assertion = published(&fixture, &capture, activity);
     let valid = link(&owner, activity, &assertion);
     let range = activity.receipt.ranges.ranges()[0];
     let half = range.length() / 2;
@@ -314,7 +305,7 @@ fn actual_range_proof_rejects_unsupported_claim_scope_and_coverage() {
             Err(LineageRepoError::Binding(_))
         ));
     }
-    assert!(repository.record_execution(&valid, "system").unwrap());
+    assert!(!repository.record_execution(&valid, "system").unwrap());
 }
 
 #[test]
@@ -324,7 +315,7 @@ fn actual_range_execution_cannot_claim_an_independently_registered_source() {
     let other_capture = fixture.source("lineage-source-b", b"independent original evidence");
     let (owner, activities) = execute(&fixture, &first_capture);
     let activity = &activities[0];
-    let assertion = publish(&fixture, &first_capture, activity);
+    let assertion = published(&fixture, &first_capture, activity);
     let mut definition = assertion.definition().clone();
     definition.logical_key = "unrelated-source-claim".into();
     let source = EvidenceRef::source_revision(other_capture.source.clone()).unwrap();
@@ -352,7 +343,7 @@ fn actual_range_execution_cannot_claim_an_independently_registered_source() {
         repository.record_execution(&link(&owner, activity, &unrelated), "system"),
         Err(LineageRepoError::Binding(_)),
     ));
-    assert!(repository
+    assert!(!repository
         .record_execution(&link(&owner, activity, &assertion), "system")
         .unwrap());
 }

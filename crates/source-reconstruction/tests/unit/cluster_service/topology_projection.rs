@@ -1,6 +1,6 @@
 crate::native_source_test_support!();
 use crate::cluster_service::{
-    get_linux_evidence_set_summary, list_linux_evidence_sets, project_import_set_topology,
+    get_linux_evidence_set_summary, list_linux_evidence_sets, project_source_topology,
 };
 use chrono::Utc;
 use domain::{
@@ -107,8 +107,9 @@ fn projection_separates_pve_ceph_os_and_kubernetes_scopes() {
         )
         .unwrap();
 
+    let inputs = topology_inputs(&conn, &case_id, &["pve-node", "ceph-node"]);
     let projection =
-        project_import_set_topology(&conn, root.path(), &case_id, import_set_id).unwrap();
+        project_source_topology(&conn, root.path(), &case_id, import_set_id, &inputs).unwrap();
     assert_eq!(projection.os_scope_ids.len(), 2);
     assert_eq!(
         projection.pve_scope_id.as_deref(),
@@ -280,7 +281,7 @@ fn projection_refuses_an_incomplete_evidence_set_before_creating_scopes() {
     .unwrap();
 
     assert!(matches!(
-        project_import_set_topology(&conn, root.path(), &case_id, "incomplete-set"),
+        project_source_topology(&conn, root.path(), &case_id, "incomplete-set", &[]),
         Err(crate::cluster_service::ClusterServiceError::IncompleteImportSet)
     ));
     let scope_count: i64 = conn
@@ -342,11 +343,13 @@ fn projection_does_not_create_kubernetes_scope_without_kubernetes_evidence() {
         &["/var/log/messages"],
     );
 
-    assert!(project_import_set_topology(
+    let inputs = topology_inputs(&conn, &case_id, &["plain-a", "plain-b"]);
+    assert!(project_source_topology(
         &conn,
         root.path(),
         &CaseId("other-case".into()),
         "plain-linux-set",
+        &inputs,
     )
     .is_err());
     assert_eq!(
@@ -363,7 +366,7 @@ fn projection_does_not_create_kubernetes_scope_without_kubernetes_evidence() {
         .update_import_state(&plain_source, "failed", Some("injected failure"))
         .unwrap();
     assert!(matches!(
-        project_import_set_topology(&conn, root.path(), &case_id, "plain-linux-set"),
+        project_source_topology(&conn, root.path(), &case_id, "plain-linux-set", &inputs),
         Err(crate::cluster_service::ClusterServiceError::IncompleteImportSet),
     ));
     source_repo
@@ -371,7 +374,7 @@ fn projection_does_not_create_kubernetes_scope_without_kubernetes_evidence() {
         .unwrap();
     populate_projected_analysis(root.path(), "plain-a");
     let projection =
-        project_import_set_topology(&conn, root.path(), &case_id, "plain-linux-set").unwrap();
+        project_source_topology(&conn, root.path(), &case_id, "plain-linux-set", &inputs).unwrap();
     assert_eq!(projection.kubernetes_scope_id, None);
     let k8_scope_count: i64 = conn
         .query_row(
@@ -392,6 +395,28 @@ fn projection_does_not_create_kubernetes_scope_without_kubernetes_evidence() {
             .unwrap();
         assert_eq!(linked, 1100);
     }
+}
+
+fn topology_inputs(
+    connection: &rusqlite::Connection,
+    case: &CaseId,
+    sources: &[&str],
+) -> Vec<(u32, domain::structure::SourceRevisionRef)> {
+    sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| {
+            (
+                u32::try_from(index).unwrap(),
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    connection,
+                )
+                .current(&case.0, source)
+                .unwrap()
+                .0,
+            )
+        })
+        .collect()
 }
 
 fn populate_projected_analysis(root: &std::path::Path, source_id: &str) {

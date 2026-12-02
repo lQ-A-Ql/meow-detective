@@ -25,6 +25,8 @@ mod mdraid_materialization;
 mod member_binding;
 mod network_parser;
 mod phase_ledger;
+mod publication_guard;
+pub use publication_guard::PublicationGuard;
 mod resource_projection;
 mod summary;
 mod topology_projection;
@@ -36,7 +38,7 @@ pub use ::analysis_core::linux_evidence_facts::{
 };
 pub use kind::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
 pub use kubernetes_paths::KubernetesArtifactKind;
-pub use topology_projection::{project_import_set_topology, ImportSetTopologyProjection};
+pub use topology_projection::{project_source_topology, SourceTopologyProjection};
 
 pub use ::ceph_reconstruction::cluster_scope::ceph_scope_report::{
     read_ceph_scope_coverage_report, write_ceph_scope_coverage_report, CephScopeReportError,
@@ -50,7 +52,7 @@ pub use audit_parser::{
     parse_kubernetes_audit_log, KubernetesAuditEvent, KubernetesAuditIndicator,
     KubernetesAuditParseResult,
 };
-pub use btrfs_materialization::{materialize_btrfs_pool, materialize_linux_evidence_set_btrfs};
+pub use btrfs_materialization::{materialize_btrfs_pool, materialize_btrfs_pool_with_guard};
 pub use capability::{require_ceph_scope, require_kubernetes_scope, require_os_scope};
 pub use etcd_bolt::{parse_etcd_bolt_metadata, EtcdBoltEntry, EtcdBoltSummary};
 pub use etcd_wal::{parse_etcd_wal, EtcdWalRecord, EtcdWalSummary};
@@ -69,7 +71,7 @@ pub use kubernetes_inventory::{
     KubernetesMemberArtifactInventory,
 };
 pub use kubernetes_parser_error::KubernetesParserError;
-pub(crate) use kubernetes_read::read_and_parse;
+pub use kubernetes_read::read_and_parse;
 pub use linux_import::{
     plan_linux_evidence_set_import, register_linux_evidence_set_import,
     update_linux_evidence_set_import_state, update_linux_evidence_set_manifest_hash,
@@ -77,16 +79,15 @@ pub use linux_import::{
     LinuxEvidenceSetImportPlan, LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
 };
 pub use lvm_materialization::{
-    materialize_linux_evidence_set_lvm, materialize_linux_evidence_set_lvm_with_cancel,
     materialize_lvm_source_catalog, materialize_lvm_source_catalog_with_cancel,
-    materialize_lvm_volume, materialize_lvm_volume_with_cancel,
+    materialize_lvm_volume, materialize_lvm_volume_with_cancel, materialize_lvm_volume_with_guard,
 };
 pub use manifest_parser::{
     parse_static_pod_manifests, ManifestContainer, StaticPodManifestSummary,
 };
 pub use mdraid_materialization::{
-    materialize_linux_evidence_set_mdraid, materialize_linux_evidence_set_mdraid_with_cancel,
-    materialize_mdraid_array, materialize_mdraid_source_catalog,
+    materialize_mdraid_array, materialize_mdraid_array_with_cancel,
+    materialize_mdraid_array_with_guard, materialize_mdraid_source_catalog,
     materialize_mdraid_source_catalog_with_cancel,
 };
 pub use member_binding::get_linux_import_member_source_id;

@@ -3,51 +3,13 @@ use domain::structure::{
     AcquisitionId, ByteRange, ReadIntent, ReadPriority, ReadVerification, SourceRevisionContent,
     SourceRevisionRef, StructureAttemptRef,
 };
+use evidence_access::source_runtime::collection_input::CollectionInput;
 use evidence_access::structure_access::{
     open_verified_view, plan_target_access, AccessTarget, TargetAccessRequest,
 };
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use source_kernel::connection::command_error_from_db;
 use transport::CommandError;
-
-pub(super) fn bind(
-    ctx: &ImportJobContext<'_>,
-    source: &domain::DataSource,
-    factory: &dyn evidence_core::EvidenceReaderFactory,
-    initialize: bool,
-) -> Result<u64, CommandError> {
-    let plan = ctx.import_config.collection_plan.as_ref();
-    let content = plan
-        .map(|plan| plan.source_content(&source.source_path, &source.kind))
-        .transpose()
-        .map_err(CommandError::from_typed_service_error)?;
-    let metadata_identity = factory.metadata_identity().map(str::to_owned);
-    let acquisition_id = AcquisitionId(
-        ctx.import_config
-            .import_set
-            .as_ref()
-            .map(|import_set| import_set.import_set_id.clone())
-            .unwrap_or_else(|| source.id.0.clone()),
-    );
-    let content = match content {
-        Some(content) => SourceRevisionContent::captured(
-            acquisition_id.clone(),
-            factory.logical_size(),
-            metadata_identity,
-            content.logical_sha256.clone(),
-        ),
-        None => SourceRevisionContent::observed(
-            acquisition_id,
-            factory.logical_size(),
-            metadata_identity,
-        ),
-    };
-    let revision = SourceRevisionRepo::new(ctx.conn)
-        .bind(&ctx.case_id.0, &source.id.0, &content, initialize)
-        .map_err(command_error_from_db)?;
-    persist_collection_content(ctx, source, factory, &revision)?;
-    Ok(revision.revision)
-}
 
 pub(crate) fn persist_collection_content(
     ctx: &ImportJobContext<'_>,
@@ -56,16 +18,68 @@ pub(crate) fn persist_collection_content(
     revision: &SourceRevisionRef,
 ) -> Result<(), CommandError> {
     if let Some(plan) = &ctx.import_config.collection_plan {
-        evidence_access::source_runtime::content::persist_registered_content(
-            ctx.source_connection()?,
-            revision,
-            plan.source_content(&source.source_path, &source.kind)
-                .map_err(CommandError::from_typed_service_error)?,
-        )
-        .map_err(command_error_from_db)?;
+        match plan
+            .source_input(&source.source_path, &source.kind)
+            .map_err(super::resource_error::command_error)?
+        {
+            CollectionInput::PhysicalManifest(content) => {
+                evidence_access::source_runtime::content::persist_registered_content(
+                    ctx.source_connection()?,
+                    revision,
+                    content,
+                )
+                .map_err(command_error_from_db)?;
+            }
+            input @ CollectionInput::MappedVersion(_) => {
+                input
+                    .validate_revision(ctx.conn, revision)
+                    .map_err(evidence_access::datasource_service::CollectionPlanError::from)
+                    .map_err(super::resource_error::command_error)?;
+            }
+        }
         verify_collection_access(ctx, factory, revision)?;
     }
     Ok(())
+}
+
+pub(crate) fn collection_revision_content(
+    ctx: &ImportJobContext<'_>,
+    source: &domain::DataSource,
+    factory: &dyn evidence_core::EvidenceReaderFactory,
+    acquisition: &AcquisitionId,
+) -> Result<Option<SourceRevisionContent>, CommandError> {
+    let Some(plan) = &ctx.import_config.collection_plan else {
+        return Ok(None);
+    };
+    match plan
+        .source_input(&source.source_path, &source.kind)
+        .map_err(super::resource_error::command_error)?
+    {
+        CollectionInput::PhysicalManifest(content) => Ok(Some(SourceRevisionContent::captured(
+            acquisition.clone(),
+            factory.logical_size(),
+            factory.metadata_identity().map(str::to_owned),
+            content.logical_sha256.clone(),
+        ))),
+        CollectionInput::MappedVersion(mapped) => {
+            mapped
+                .validate_stored(ctx.conn, ctx.case_root)
+                .map_err(evidence_access::datasource_service::CollectionPlanError::from)
+                .map_err(super::resource_error::command_error)?;
+            let (reference, content) = SourceRevisionRepo::new(ctx.conn)
+                .current(&ctx.case_id.0, &source.id.0)
+                .map_err(command_error_from_db)?;
+            if reference != mapped.capture.source
+                || content.acquisition_id != *acquisition
+                || content.logical_size != factory.logical_size()
+            {
+                return Err(command_error_from_db(
+                    persistence_sqlite::DbError::SourceRevisionChanged,
+                ));
+            }
+            Ok(Some(content))
+        }
+    }
 }
 
 fn verify_collection_access(
@@ -105,12 +119,12 @@ fn verify_collection_access(
         },
         ctx.options.cancel_token,
     )
-    .map_err(|error| CommandError::from_service_error(error.to_string()))?;
+    .map_err(super::resource_error::unclassified_command_error)?;
     let mut view = open_verified_view(access, ctx.options.cancel_token)
-        .map_err(|error| CommandError::from_service_error(error.to_string()))?;
+        .map_err(super::resource_error::unclassified_command_error)?;
     let mut buffer = vec![0u8; usize::try_from(length).unwrap_or(4096)];
     std::io::Read::read_exact(&mut view, &mut buffer)
-        .map_err(|error| CommandError::from_service_error(error.to_string()))?;
+        .map_err(super::resource_error::command_error)?;
     Ok(())
 }
 

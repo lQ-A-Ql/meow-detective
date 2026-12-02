@@ -30,6 +30,16 @@ pub trait EvidenceReaderFactory: Send + Sync {
         None
     }
     fn open_reader(&self) -> io::Result<Box<dyn EvidenceReader>>;
+    /// One cancellable admission attempt; a busy budget is returned to the caller.
+    fn try_open_reader_with_cancel(
+        &self,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> io::Result<Box<dyn EvidenceReader>> {
+        super::check_read_control(cancel, None)?;
+        let reader = self.open_reader()?;
+        super::check_read_control(cancel, None)?;
+        Ok(reader)
+    }
     fn open_reader_with_cancel(
         &self,
         cancel: &std::sync::atomic::AtomicBool,
@@ -41,7 +51,7 @@ pub trait EvidenceReaderFactory: Send + Sync {
                     "Reader admission cancelled",
                 ));
             }
-            match self.open_reader() {
+            match self.try_open_reader_with_cancel(cancel) {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     std::thread::sleep(std::time::Duration::from_millis(10))
                 }

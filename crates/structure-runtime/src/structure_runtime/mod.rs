@@ -1,0 +1,66 @@
+mod activity;
+mod activity_registration;
+mod analysis;
+pub mod analysis_inputs;
+mod analysis_result;
+mod capability_port;
+mod completion_fence;
+mod coordinator;
+mod coordinator_drive;
+mod coordinator_work;
+mod dag;
+mod execution;
+pub mod frontier;
+pub mod goal_requirements;
+mod lineage_completion;
+pub mod namespace_file_verifier;
+mod namespace_processing;
+mod namespace_run;
+pub mod native_catalog;
+pub mod native_ceph;
+pub mod native_discovery;
+pub mod native_processing;
+pub mod native_read_trace;
+mod native_result;
+pub mod native_unlocked_catalog;
+mod persistence;
+mod proof;
+mod proof_state;
+mod read_plan_proof;
+mod readiness;
+mod receipt_storage;
+mod registered;
+mod registry;
+mod report;
+mod report_availability;
+mod report_targets;
+pub mod run_resources;
+mod stored_output;
+pub mod target_control;
+pub mod workers;
+
+pub use activity::{source_scope_id, ActivityDefinition, RuntimeError};
+pub use analysis::{
+    analysis_source_seeds, register_layer_analysis, LayerAnalysisProfile, LayerAnalysisResult,
+};
+pub use analysis_inputs::{
+    match_inputs, AnalysisInputError, AnalysisInputMatch, AnalysisInputRequirement,
+    MinimumIntegrity,
+};
+pub use capability_port::RuntimeCapabilityPort;
+pub use coordinator::{run, RuntimeReport, RuntimeStart};
+pub use dag::ActivityDag;
+pub use domain::structure::ActivitySubject;
+pub use execution::{ActivityOutput, ExecutionContext};
+pub use namespace_processing::{validate_namespace_for_processing, NamespaceProcessingError};
+pub use namespace_run::{
+    NamespaceRun, NamespaceRunError, NamespaceRunMode, NamespaceRunReport, NamespaceRunRequest,
+};
+pub use native_result::NativeActivityResult;
+pub use proof::ActivityProof;
+pub use proof_state::proof_failure as classify_input_error;
+pub use readiness::Readiness;
+pub use registered::{registered_registry, registered_source_seed};
+pub use registry::{
+    BindingContext, BindingDecision, ExecutableDescriptor, ExecutableRegistry, StructureOperation,
+};

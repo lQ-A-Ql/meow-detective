@@ -301,21 +301,3 @@ fn post_import_counts_from_profile(detail: &str) -> PostImportResultCounts {
         indexed_count: profile_u64(detail, "indexed").unwrap_or(0),
     }
 }
-
-pub(crate) fn post_import_counts_from_message(message: &str) -> PostImportResultCounts {
-    let normalized = message.replace([':', '.', ','], " ");
-    let parts: Vec<&str> = normalized.split_whitespace().collect();
-    PostImportResultCounts {
-        timeline_events: value_after_label(&parts, "Timeline").unwrap_or(0),
-        artifact_count: value_after_label(&parts, "Artifacts").unwrap_or(0),
-        indexed_count: value_after_label(&parts, "Index").unwrap_or(0),
-    }
-}
-
-fn value_after_label(parts: &[&str], label: &str) -> Option<u64> {
-    parts.windows(2).find_map(|window| {
-        (window[0] == label)
-            .then(|| window[1].parse::<u64>().ok())
-            .flatten()
-    })
-}

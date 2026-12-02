@@ -6,11 +6,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::{
-    case_service, cluster_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job_with_counts, ImportJobOptions},
-};
+use app_services::{case_service, cluster_service};
 use domain::structure::{
     NamespaceFilter, NamespaceOrdering, NamespaceQuery, ReadPriority, StructureAttemptRef,
     StructureResourcePolicy,
@@ -22,10 +18,15 @@ use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::namespace_snapshot::{
     FileNamespaceSnapshot, FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
 };
-use source_reconstruction::structure_runtime::{
+use structure_runtime::structure_runtime::{
     namespace_file_verifier::NamespaceFileVerifier, validate_namespace_for_processing,
     NamespaceRun, NamespaceRunMode, NamespaceRunRequest,
 };
+
+#[path = "support/native_member_catalog.rs"]
+mod native_member_catalog;
+#[path = "support/native_source_processing.rs"]
+mod native_source_processing;
 
 fn query(rows: u32) -> NamespaceQuery {
     NamespaceQuery {
@@ -97,47 +98,49 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
         let job = JobRepo::new(&connection)
             .create(&case.meta.id.0, "Native Btrfs member")
             .unwrap();
-        let (_, counts) = execute_import_job_with_counts(
+        let (_, catalog) = native_member_catalog::build(
             &connection,
             &case.meta.id,
             &case.case_root,
             config,
             &job,
-            ImportJobOptions {
-                projection_policy: Default::default(),
-                event_sink: None,
-                cancel_token: &cancel,
-                max_import_workers: Some(1),
-                max_analysis_workers: Some(1),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
-            },
-        )
-        .unwrap();
-        assert_eq!(counts.failed_count, 0);
+            &cancel,
+        );
+        assert_eq!(catalog.counts.failed, 0);
     }
-    let sources = cluster_service::materialize_linux_evidence_set_btrfs(
+    let inputs =
+        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
+            .find_by_case(&case.meta.id)
+            .unwrap()
+            .iter()
+            .map(|source| {
+                SourceRevisionRepo::new(&connection)
+                    .current(&case.meta.id.0, &source.id.0)
+                    .unwrap()
+                    .0
+            })
+            .collect::<Vec<_>>();
+    let source = cluster_service::materialize_btrfs_pool(
         &connection,
         &case.case_root,
         &case.meta.id,
-        &import,
-        &collection,
+        &collection.btrfs_pools()[0],
+        &inputs,
         &cancel,
     )
     .unwrap();
-    assert_eq!(sources.len(), 1);
-    let source = &sources[0];
+    let source = &source;
     let reference = SourceRevisionRepo::new(&connection)
         .current(&case.meta.id.0, &source.id.0)
         .unwrap()
         .0;
-    app_services::source_processing::finalize_source_processing_with_cancel(
+    native_source_processing::execute(
         &connection,
         &case.case_root,
         &case.meta.id,
         &source.id,
-        cancel.clone(),
-    )
-    .unwrap();
+        &cancel,
+    );
     let proof = validate_namespace_for_processing(&case.case_root, &reference, &cancel).unwrap();
     proof.validate().unwrap();
     drop(proof);

@@ -145,6 +145,26 @@ impl<'a> LinuxImportSetRepo<'a> {
         Ok(())
     }
 
+    pub fn update_member_state(
+        &self,
+        import_set_id: &str,
+        member_index: u32,
+        import_state: &str,
+        last_error: Option<&str>,
+    ) -> DbResult<()> {
+        let changed = self.conn.execute(
+            "UPDATE linux_import_set_members SET import_state=?3,last_error=?4
+             WHERE import_set_id=?1 AND member_index=?2",
+            params![import_set_id, member_index, import_state, last_error],
+        )?;
+        if changed != 1 {
+            return Err(crate::DbError::System(
+                "authorized import-set member is missing".into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn has_member_source(&self, data_source_id: &str) -> DbResult<bool> {
         Ok(self.conn.query_row(
             "SELECT EXISTS(

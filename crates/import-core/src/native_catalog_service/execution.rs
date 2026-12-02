@@ -6,15 +6,44 @@ use transport::CommandError;
 use crate::import_pipeline::{
     context::{ImportContentKind, ImportJobContext},
     options::JobOutcomeCounts,
-    setup, source_publication, source_revision, ImportJobOptions,
+    progress::ObservedImportSink,
+    runtime, setup, ImportJobOptions,
 };
 
-use super::{input, result, CatalogBuildResult, NativeCatalogError, NativeCatalogRequest};
+use super::{
+    input, CatalogBuildResult, CatalogPublicationGuard, NativeCatalogError, NativeCatalogRequest,
+};
 
 pub fn build_native_catalog(
     request: NativeCatalogRequest<'_>,
 ) -> Result<CatalogBuildResult, NativeCatalogError> {
+    let profiler = request.profiler;
+    let process =
+        profiler.map(|_| source_kernel::runtime_resources::ProcessCounterSnapshot::capture());
+    let started = std::time::Instant::now();
+    let outcome = execute(request);
+    if let (Some(profiler), Some(process)) = (profiler, process) {
+        profiler.record_process_usage(process.usage_until(
+            source_kernel::runtime_resources::ProcessCounterSnapshot::capture(),
+            started.elapsed(),
+        ));
+        if outcome.is_ok() {
+            profiler
+                .check_output()
+                .map_err(CommandError::from_typed_service_error)?;
+        }
+    }
+    outcome
+}
+
+fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, NativeCatalogError> {
     ensure_active(request.connection, request.case_root, request.cancel)?;
+    let progress = ObservedImportSink::new(
+        request.event_sink,
+        &request.job_id.0,
+        &request.case_id.0,
+        request.source.kind == domain::DataSourceKind::NestedRange,
+    );
     let mut counts = JobOutcomeCounts::default();
     let source_path = request.import_config.source_path_display.clone();
     let mut ctx = ImportJobContext {
@@ -26,7 +55,7 @@ pub fn build_native_catalog(
         job_id: request.job_id,
         options: ImportJobOptions {
             projection_policy: timeline::TimelineProjectionPolicy::default(),
-            event_sink: request.event_sink,
+            event_sink: Some(&progress),
             cancel_token: request.cancel,
             max_import_workers: request.max_workers,
             max_analysis_workers: None,
@@ -37,14 +66,45 @@ pub fn build_native_catalog(
         job_repo: JobRepo::new(request.connection),
         counts: &mut counts,
         content_kind: ImportContentKind::Filesystem,
-        profiler: None,
+        profiler: request.profiler.cloned(),
         runtime: None,
     };
+    ctx.report_job_progress(0, "Attaching data source")?;
+    crate::import_pipeline::profile::emit_timed_phase_profile(
+        &ctx,
+        transport::dto::ImportPhaseDto::Attach,
+        transport::dto::ImportPhaseStateDto::Running,
+        0,
+        std::time::Duration::ZERO,
+        "Attaching data source".into(),
+    )?;
     let mut input = input::prepare(&ctx, request.source, &request.input_policy)?;
-    let (source_connection, initialize) = setup::open_source(&ctx, request.source)?;
+    let (source_connection, initialize) = match setup::open_source(&ctx, request.source) {
+        Ok(opened) => opened,
+        Err(error) => return finish(&ctx, request.source, Err(error.into())),
+    };
     ctx.source_conn = Some(&source_connection);
-    input.bind(&mut ctx, request.source, initialize)?;
-    let _workspace = setup::admit_workspace(&ctx)?;
+    let outcome = execute_catalog(
+        &mut ctx,
+        request.source,
+        &source_connection,
+        initialize,
+        &mut input,
+        request.validate_publication,
+    );
+    finish(&ctx, request.source, outcome)
+}
+
+fn execute_catalog(
+    ctx: &mut ImportJobContext<'_>,
+    source: &domain::DataSource,
+    source_connection: &rusqlite::Connection,
+    initialize: bool,
+    input: &mut input::PreparedInput,
+    validate_publication: Option<&CatalogPublicationGuard<'_>>,
+) -> Result<CatalogBuildResult, NativeCatalogError> {
+    input.bind(ctx, source, initialize)?;
+    let _workspace = setup::admit_workspace(ctx)?;
     let catalog = {
         let lease = ctx
             .runtime
@@ -52,33 +112,28 @@ pub fn build_native_catalog(
             .map(|runtime| runtime.publication_lease());
         let _fence = lease
             .as_ref()
-            .map(|lease| lease.fence_connection(&source_connection));
-        super::build_catalog(&mut ctx, request.source)?
+            .map(|lease| lease.fence_connection(source_connection));
+        super::build_catalog(ctx, source)?
     };
-    input.validate(&ctx)?;
-    source_revision::record_collection_verification(&ctx)?;
-    let diagnostics = super::diagnostics::persist(&ctx, request.source, &catalog.stats)?;
-    source_publication::publish_catalog_projection(
-        &ctx,
-        request.source,
-        catalog.stats.total_size,
-        &catalog.projection_digest,
-        &input.acquisition,
-        input.expected.as_ref().map(|capture| &capture.source),
-        &|connection| {
-            input::validate_registered_source(connection, ctx.case_id, request.source)
-                .map_err(CommandError::from_service_error)?;
-            input.validate_observation()
-        },
-    )?;
-    result::published_result(
-        &ctx,
-        request.source,
-        catalog,
-        diagnostics,
-        input.expected.as_ref(),
-        &input.acquisition,
-    )
+    let result = super::completion::publish(ctx, source, catalog, input, validate_publication)?;
+    ctx.task_stage(transport::dto::TaskStageKeyDto::Publish, true);
+    crate::import_pipeline::phases::emit_data_source_ready(ctx, source)?;
+    Ok(result)
+}
+
+fn finish(
+    ctx: &ImportJobContext<'_>,
+    source: &domain::DataSource,
+    outcome: Result<CatalogBuildResult, NativeCatalogError>,
+) -> Result<CatalogBuildResult, NativeCatalogError> {
+    if let Err(error) = &outcome {
+        let command = match error {
+            NativeCatalogError::Operation(command) => command.clone(),
+            error => CommandError::from_service_error(error),
+        };
+        runtime::record_failure(ctx, source, &command)?;
+    }
+    outcome
 }
 
 fn ensure_active(

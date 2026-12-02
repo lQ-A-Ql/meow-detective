@@ -21,7 +21,10 @@ mod verified_clone;
 pub use catalog_reference::source_generation_catalog_path;
 use digest::immutable_data_digest;
 pub use immutable::pin_verified_immutable_catalog;
-pub use verified_clone::{clone_verified_generation_with_control, VerifiedGenerationClone};
+pub use verified_clone::{
+    clone_catalog_generation_with_control, clone_verified_generation_with_control,
+    VerifiedGenerationClone,
+};
 
 pub const SOURCE_GENERATION_MANIFEST_FILE: &str = "source-generation.manifest.json";
 pub const SOURCE_GENERATION_SEAL_FILE: &str = "source-generation.seal";

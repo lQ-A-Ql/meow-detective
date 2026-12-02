@@ -1,7 +1,7 @@
 use crate::import_pipeline::{
-    cache_statuses_from_profile, execute_import_job, format_partition_record_root_name,
-    format_partition_root_name, import_phase_progress_from_profile, job_cancellation_dto,
-    partial_results_from_profile, ImportEventSink, ImportJobOptions,
+    cache_statuses_from_profile, format_partition_record_root_name, format_partition_root_name,
+    import_phase_progress_from_profile, job_cancellation_dto, partial_results_from_profile,
+    ImportEventSink,
 };
 crate::native_source_test_support!();
 use crate::{case_service, import_analysis, import_precheck, search_service, staging};
@@ -11,14 +11,17 @@ use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_rep
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
+use structure_runtime::{
+    structure_import_service::{
+        publish_import_outcome, submit_structure_import, StructureImportRequest,
+    },
+    structure_run_service::{execute_structure_run, StructureRunExecution},
+};
 use tempfile::TempDir;
 use transport::dto::{
     DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
     PartialResultDto,
 };
-
-#[path = "../../support/managed_capabilities.rs"]
-mod managed_capabilities;
 
 fn import_config_for_path(path: &std::path::Path) -> import_precheck::ImportSourceConfig {
     import_precheck::prepare_import_source_config_from_path(
@@ -26,6 +29,13 @@ fn import_config_for_path(path: &std::path::Path) -> import_precheck::ImportSour
         domain::DataSourcePlatform::Windows,
     )
     .expect("test import source should be valid")
+}
+
+fn import_workspace() -> TempDir {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/import-pipeline");
+    std::fs::create_dir_all(&root).unwrap();
+    tempfile::tempdir_in(root).unwrap()
 }
 
 fn single_imported_data_source_id(
@@ -104,6 +114,19 @@ fn assert_cache_status(
 #[derive(Default)]
 struct RecordingImportEventSink {
     events: Mutex<Vec<String>>,
+    tasks: Mutex<Vec<transport::dto::TaskProgressDto>>,
+    analysis: Mutex<Vec<transport::dto::AnalysisExtractionProgressDto>>,
+    timeline: Mutex<Vec<TimelineUpdate>>,
+    signals: Mutex<Vec<transport::dto::StructureRunSignalDto>>,
+    cancel_on_attach: Option<Arc<AtomicBool>>,
+}
+
+struct TimelineUpdate {
+    case_id: String,
+    source_id: String,
+    work: transport::dto::TaskProgressWorkDto,
+    done: u64,
+    total: Option<u64>,
 }
 
 impl RecordingImportEventSink {
@@ -117,6 +140,10 @@ impl RecordingImportEventSink {
 }
 
 impl ImportEventSink for RecordingImportEventSink {
+    fn task_progress(&self, progress: &transport::dto::TaskProgressDto) {
+        self.tasks.lock().unwrap().push(progress.clone());
+    }
+
     fn job_progress(&self, _job_id: &str, progress: u32, detail: &str) {
         if detail.starts_with("analysis-audit:") {
             eprintln!("[import-profile] {progress}% {detail}");
@@ -145,6 +172,13 @@ impl ImportEventSink for RecordingImportEventSink {
     }
 
     fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {
+        if progress.phase == transport::dto::ImportPhaseDto::Attach
+            && progress.state == transport::dto::ImportPhaseStateDto::Running
+        {
+            if let Some(cancel) = &self.cancel_on_attach {
+                cancel.store(true, std::sync::atomic::Ordering::Release);
+            }
+        }
         eprintln!("[import-profile] {}% {}", progress.percent, progress.detail);
         self.record(format!(
             "phase:{:?}:{:?}:{}:{}",
@@ -162,6 +196,33 @@ impl ImportEventSink for RecordingImportEventSink {
 
     fn job_cancellation(&self, cancellation: &JobCancellationDto) {
         self.record(format!("cancel:{}", cancellation.job_id));
+    }
+}
+
+impl crate::structure_run_capabilities::NativeProcessingProgress for RecordingImportEventSink {
+    fn run_changed(&self, signal: &transport::dto::StructureRunSignalDto) {
+        self.signals.lock().unwrap().push(signal.clone());
+    }
+
+    fn analysis(&self, progress: transport::dto::AnalysisExtractionProgressDto) {
+        self.analysis.lock().unwrap().push(progress);
+    }
+
+    fn timeline(
+        &self,
+        case_id: &str,
+        source_id: &str,
+        work: transport::dto::TaskProgressWorkDto,
+        done: u64,
+        total: Option<u64>,
+    ) {
+        self.timeline.lock().unwrap().push(TimelineUpdate {
+            case_id: case_id.into(),
+            source_id: source_id.into(),
+            work,
+            done,
+            total,
+        });
     }
 }
 
@@ -660,7 +721,7 @@ fn job_cancellation_dto_maps_requested_and_draining_states() {
 
 #[test]
 fn cancellation_after_attach_marks_job_cancelling_without_failure() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = import_workspace();
     let evidence_dir = tmp.path().join("evidence-cancel");
     std::fs::create_dir_all(&evidence_dir).unwrap();
     std::fs::write(evidence_dir.join("notes.txt"), "cancel seam").unwrap();
@@ -671,38 +732,62 @@ fn cancellation_after_attach_marks_job_cancelling_without_failure() {
         Some("tester"),
     )
     .unwrap();
-    let cancel = Arc::new(AtomicBool::new(true));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let events = Arc::new(RecordingImportEventSink {
+        cancel_on_attach: Some(cancel.clone()),
+        ..Default::default()
+    });
 
     active
         .with_conn(|conn| {
             let job_id = JobRepo::new(conn)
                 .create(&active.meta.id.0, "Import cancel")
                 .unwrap();
-            let result = execute_import_job(
+            let created = submit_structure_import(StructureImportRequest {
+                connection: conn,
+                case_root: &active.case_root,
+                case_id: &active.meta.id,
+                job_id: &job_id,
+                sources: vec![import_config_for_path(&evidence_dir)],
+                evidence_set: None,
+                max_import_workers: None,
+                max_analysis_workers: None,
+                analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
+            })
+            .unwrap();
+            let capabilities =
+                crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
+                    .with_import_events(events.clone());
+            let state = execute_structure_run(StructureRunExecution {
+                connection: conn,
+                case_root: &active.case_root,
+                active_case_id: &active.meta.id,
+                owner: &created.run.registration.owner,
+                cancel: &cancel,
+                capabilities: &capabilities,
+            })
+            .unwrap();
+            assert!(cancel.load(std::sync::atomic::Ordering::Acquire));
+            assert_eq!(state, domain::structure::RunState::Cancelled);
+            publish_import_outcome(
                 conn,
-                &active.meta.id,
                 &active.case_root,
-                import_config_for_path(&evidence_dir),
-                &job_id,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
-                    max_import_workers: None,
-                    max_analysis_workers: None,
-                    analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
-                },
-            );
-
-            assert!(matches!(result, Err(ref error) if error.message.contains("cancelled")));
+                &created.run.registration.owner,
+                state,
+            )
+            .unwrap();
             let job = JobRepo::new(conn)
                 .list_recent(10)
                 .unwrap()
                 .into_iter()
                 .find(|job| job.id.0 == job_id.0)
                 .unwrap();
-            assert_eq!(job.status, "cancelling");
-            assert_eq!(job.detail, "Cancellation acknowledged after attach");
+            assert_eq!(job.status, "cancelled");
+            assert_eq!(job.detail, "Import cancelled");
+            assert!(!events
+                .events()
+                .iter()
+                .any(|event| event.starts_with("data-source:")));
 
             Ok(())
         })
@@ -711,7 +796,7 @@ fn cancellation_after_attach_marks_job_cancelling_without_failure() {
 
 #[test]
 fn image_import_without_supported_filesystem_fails_closed() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = import_workspace();
     let image_path = tmp.path().join("unsupported.img");
     std::fs::write(&image_path, vec![0u8; 1024 * 1024]).unwrap();
     let active = case_service::create_case(
@@ -727,29 +812,40 @@ fn image_import_without_supported_filesystem_fails_closed() {
             let job_id = JobRepo::new(conn)
                 .create(&active.meta.id.0, "Unsupported image import")
                 .unwrap();
-            let result = execute_import_job(
+            let created = submit_structure_import(StructureImportRequest {
+                connection: conn,
+                case_root: &active.case_root,
+                case_id: &active.meta.id,
+                job_id: &job_id,
+                sources: vec![import_config_for_path(&image_path)],
+                evidence_set: None,
+                max_import_workers: Some(1),
+                max_analysis_workers: Some(1),
+                analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
+            })
+            .unwrap();
+            let state = execute_structure_run(StructureRunExecution {
+                connection: conn,
+                case_root: &active.case_root,
+                active_case_id: &active.meta.id,
+                owner: &created.run.registration.owner,
+                cancel: &cancel,
+                capabilities:
+                    &crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            })
+            .unwrap();
+            assert_eq!(state, domain::structure::RunState::Failed);
+            publish_import_outcome(
                 conn,
-                &active.meta.id,
                 &active.case_root,
-                import_config_for_path(&image_path),
-                &job_id,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
-                    max_import_workers: Some(1),
-                    max_analysis_workers: Some(1),
-                    analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
-                },
+                &created.run.registration.owner,
+                state,
+            )
+            .unwrap();
+            assert_eq!(
+                JobRepo::new(conn).find_by_id(&job_id)?.unwrap().status,
+                "failed"
             );
-
-            assert!(matches!(
-                result,
-                Err(ref error)
-                    if error
-                        .message
-                        .contains("No supported filesystem partitions were detected")
-            ));
             let data_source_id = single_imported_data_source_id(conn, &active.meta.id)?;
             let storage =
                 persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
@@ -764,7 +860,7 @@ fn image_import_without_supported_filesystem_fails_closed() {
 
 #[test]
 fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = import_workspace();
     let evidence_dir = tmp.path().join("evidence");
     std::fs::create_dir_all(&evidence_dir).unwrap();
 
@@ -788,24 +884,28 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
     active
         .with_conn(|conn| {
             let job_id = JobRepo::new(conn).create(&active.meta.id.0, "Import test")?;
-            let message = execute_import_job(
-                conn,
-                &active.meta.id,
-                &active.case_root,
-                import_config_for_path(&evidence_dir),
-                &job_id,
-                ImportJobOptions { projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
-                    max_import_workers: None,
-                    max_analysis_workers: None,
-                    analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
-                },
-            )
-            .map_err(|err| persistence_sqlite::DbError::System(err.message))?;
-
-            assert!(message.contains("Index:"));
-            managed_capabilities::run(&active, None, std::time::Duration::from_secs(30));
+            let created = submit_structure_import(StructureImportRequest {
+                connection: conn,
+                case_root: &active.case_root,
+                case_id: &active.meta.id,
+                job_id: &job_id,
+                sources: vec![import_config_for_path(&evidence_dir)],
+                evidence_set: None,
+                max_import_workers: None,
+                max_analysis_workers: None,
+                analysis_mode: import_analysis::ImportAnalysisMode::FullContent,
+            })
+            .unwrap();
+            let state = execute_structure_run(StructureRunExecution {
+                connection: conn,
+                case_root: &active.case_root,
+                active_case_id: &active.meta.id,
+                owner: &created.run.registration.owner,
+                cancel: &cancel,
+                capabilities: &crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            })
+            .unwrap();
+            assert_eq!(state, domain::structure::RunState::Succeeded);
 
             let data_sources: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM data_sources WHERE case_id = ?1 AND kind = 'logical_directory'",
@@ -940,36 +1040,112 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
 fn logical_import_reports_progress_through_tauri_free_sink() {
     let subscriber = tracing_subscriber::fmt().with_test_writer().finish();
     let _subscriber = tracing::subscriber::set_default(subscriber);
-    let tmp = TempDir::new().unwrap();
+    let tmp = import_workspace();
     let evidence_dir = tmp.path().join("evidence-sink");
     std::fs::create_dir_all(&evidence_dir).unwrap();
     std::fs::write(evidence_dir.join("notes.txt"), "sink marker").unwrap();
+    std::fs::write(
+        evidence_dir.join("CMD.EXE-DEADBEEF.pf"),
+        prefetch_fixture("CMD.EXE", 3, Utc::now()),
+    )
+    .unwrap();
 
     let active =
         case_service::create_case(&tmp.path().join("cases"), "sink-import", Some("tester"))
             .unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
-    let event_sink = RecordingImportEventSink::default();
+    let event_sink = Arc::new(RecordingImportEventSink::default());
 
     active
         .with_conn(|conn| {
             let job_id = JobRepo::new(conn).create(&active.meta.id.0, "Import sink")?;
-            execute_import_job(
-                conn,
-                &active.meta.id,
-                &active.case_root,
-                import_config_for_path(&evidence_dir),
-                &job_id,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: Some(&event_sink),
-                    cancel_token: &cancel,
+            let created = structure_runtime::structure_import_service::submit_structure_import(
+                structure_runtime::structure_import_service::StructureImportRequest {
+                    connection: conn,
+                    case_root: &active.case_root,
+                    case_id: &active.meta.id,
+                    job_id: &job_id,
+                    sources: vec![import_config_for_path(&evidence_dir)],
+                    evidence_set: None,
                     max_import_workers: None,
                     max_analysis_workers: Some(1),
                     analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
                 },
             )
-            .map_err(|err| persistence_sqlite::DbError::System(err.message))?;
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let capabilities =
+                crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
+                    .with_import_events(event_sink.clone())
+                    .with_processing_progress(event_sink.clone());
+            let state = structure_runtime::structure_run_service::execute_structure_run(
+                structure_runtime::structure_run_service::StructureRunExecution {
+                    connection: conn,
+                    case_root: &active.case_root,
+                    active_case_id: &active.meta.id,
+                    owner: &created.run.registration.owner,
+                    cancel: &cancel,
+                    capabilities: &capabilities,
+                },
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            assert_eq!(state, domain::structure::RunState::Succeeded);
+            let source = single_imported_data_source_id(conn, &active.meta.id)?;
+            let analysis = event_sink.analysis.lock().unwrap();
+            assert!(analysis.iter().all(|progress| {
+                progress.case_id == active.meta.id.0
+                    && progress.data_source_id == source.0
+                    && progress.run_id == created.run.registration.owner.key.run_id
+            }));
+            let prefetch = analysis
+                .iter()
+                .find(|progress| {
+                    progress.category == "ProgramExecution"
+                        && progress.phase == transport::dto::AnalysisExtractionPhaseDto::Completed
+                })
+                .expect("actual Prefetch extraction completion");
+            assert_eq!(prefetch.processed_candidates, 1);
+            assert_eq!(prefetch.total_candidates, 1);
+            assert_eq!(prefetch.artifact_count, 1);
+            let timeline = event_sink.timeline.lock().unwrap();
+            assert!(!timeline.is_empty());
+            assert!(timeline.iter().all(|progress| {
+                progress.case_id == active.meta.id.0 && progress.source_id == source.0
+            }));
+            for work in [
+                transport::dto::TaskProgressWorkDto::TimelineIdentity,
+                transport::dto::TaskProgressWorkDto::TimelineWorkspace,
+                transport::dto::TaskProgressWorkDto::TimelineEvents,
+                transport::dto::TaskProgressWorkDto::TimelineGraphPrepare,
+                transport::dto::TaskProgressWorkDto::TimelineGraph,
+            ] {
+                assert!(
+                    timeline.iter().any(|progress| progress.work == work),
+                    "{work:?}"
+                );
+            }
+            let source_connection =
+                source_kernel::source_db::open_source_db(&active.case_root, &source)?;
+            let actual_catalog =
+                persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
+                    .count_by_data_source(&source)?;
+            assert!(TimelineRepo::new(&source_connection).count()? > 0);
+            assert!(timeline.iter().any(|progress| {
+                progress.work == transport::dto::TaskProgressWorkDto::TimelineEvents
+                    && progress.done == actual_catalog
+                    && progress.total == Some(actual_catalog)
+            }));
+            let tasks = event_sink.tasks.lock().unwrap();
+            assert!(!tasks.is_empty());
+            assert!(tasks.iter().all(|progress| progress.progress < 100));
+            assert!(tasks
+                .iter()
+                .any(|progress| progress.stage == transport::dto::TaskStageKeyDto::Enumerate));
+            assert!(tasks.iter().any(|progress| {
+                progress.stages.iter().any(|stage| {
+                    stage.key == transport::dto::TaskStageKeyDto::Publish
+                        && stage.state == transport::dto::TaskProgressStateDto::Completed
+                })
+            }));
             Ok(())
         })
         .unwrap();
@@ -993,6 +1169,11 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
         .iter()
         .position(|event| event.starts_with("data-source:"))
         .expect("sink should receive source readiness");
+    let finalized_index = events
+        .iter()
+        .position(|event| event.starts_with("phase:Finalize:Completed:"))
+        .expect("sink should receive actual catalog finalization");
+    assert!(checkpoint_index < finalized_index && finalized_index < ready_index);
     assert!(
         checkpoint_index < ready_index,
         "source readiness must follow a successful source checkpoint: {events:?}"
@@ -1078,34 +1259,21 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             )?;
 
             let index_dir = active.case_root.join("indexes").join("tantivy");
-            let (message, counts) = import_analysis::run_post_import_pipeline_with_counts(
-                import_analysis::PostImportPipelineOptions {
-                    bound_readers: None,
+            let counts =
+                import_analysis::run_search_index_phase(import_analysis::SearchIndexPhaseOptions {
                     publication_lease: None,
                     case_root: active.case_root.clone(),
                     db_path: source_db_path.clone(),
-                    case_id: active.meta.id.0.clone(),
                     data_source_id: data_source_id.clone(),
                     platform: domain::DataSourcePlatform::Windows,
                     index_dir: index_dir.clone(),
-                    max_analysis_workers: Some(1),
                     cancel_token: Arc::clone(&cancel),
-                    enable_content_extraction: false,
-                    enable_text_indexing: false,
-                    analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
-                    tier_state: Arc::new(std::sync::Mutex::new(
-                        import_analysis::tier::TierStateMachine::new(),
-                    )),
-                },
-                None,
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+                })
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
-            assert_eq!(
-                message,
-                "Timeline: scheduled for import finalization. Artifacts: 0. Index: 1 indexed"
-            );
-            assert!(!counts.is_partial());
+            assert_eq!(counts.indexed_count, 1);
+            assert_eq!(counts.failed_count, 0);
+            assert_eq!(counts.skipped_count, 0);
             let source_conn = persistence_source::control::opening::open_existing_source_database(
                 &source_db_path,
             )?;
@@ -1196,7 +1364,7 @@ fn e01_full_import() {
         "FORENSICS_E01_FIXTURE does not exist: {}",
         e01_path.display()
     );
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = import_workspace();
     let active =
         case_service::create_case(&tmp.path().join("cases"), "regression", Some("tester")).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -1213,27 +1381,43 @@ fn e01_full_import() {
 
             eprintln!("\n[1/7] Starting import...");
             let t_import = std::time::Instant::now();
-            let profile_sink = RecordingImportEventSink::default();
-            let result = execute_import_job(
-                conn,
-                &active.meta.id,
-                &active.case_root,
-                import_config_for_path(&e01_path),
-                &job_id,
-                ImportJobOptions { projection_policy: Default::default(),
-                    event_sink: Some(&profile_sink),
-                    cancel_token: &cancel,
-                    max_import_workers: Some(4),
-                    max_analysis_workers: Some(4),
-                    analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
-                },
-            );
+            let profile_sink = Arc::new(RecordingImportEventSink::default());
+            let created = submit_structure_import(StructureImportRequest {
+                connection: conn,
+                case_root: &active.case_root,
+                case_id: &active.meta.id,
+                job_id: &job_id,
+                sources: vec![import_config_for_path(&e01_path)],
+                evidence_set: None,
+                max_import_workers: Some(4),
+                max_analysis_workers: Some(4),
+                analysis_mode: import_analysis::ImportAnalysisMode::MetadataOnly,
+            })
+            .unwrap();
+            let capabilities =
+                crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
+                    .with_import_events(profile_sink.clone())
+                    .with_processing_progress(profile_sink.clone());
+            let result = execute_structure_run(StructureRunExecution {
+                connection: conn,
+                case_root: &active.case_root,
+                active_case_id: &active.meta.id,
+                owner: &created.run.registration.owner,
+                cancel: &cancel,
+                capabilities: &capabilities,
+            });
             match &result {
-                Ok(msg) => eprintln!(
-                    "  Import completed in {:.1}s: {}",
+                Ok(state) => {
+                    assert!(matches!(
+                        state,
+                        domain::structure::RunState::Succeeded | domain::structure::RunState::Partial
+                    ));
+                    eprintln!(
+                    "  Import completed in {:.1}s: {:?}",
                     t_import.elapsed().as_secs_f64(),
-                    msg
-                ),
+                    state
+                );
+                }
                 Err(e) => {
                     eprintln!("  Import FAILED: {:?}", e);
                     return Err(persistence_sqlite::DbError::System(format!(
@@ -1243,7 +1427,6 @@ fn e01_full_import() {
                 }
             }
 
-            managed_capabilities::run(&active, None, std::time::Duration::from_secs(900));
             let data_source_id = single_imported_data_source_id(conn, &active.meta.id)?;
             let source_conn =
                 source_kernel::source_db::open_source_db(&active.case_root, &data_source_id)

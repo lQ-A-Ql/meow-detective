@@ -80,11 +80,16 @@ impl From<TargetAccessError> for MdRaidPlanError {
 pub struct TargetAccessPlan {
     pub(super) demand: ReadDemand,
     pub(super) reader: Box<dyn EvidenceReader>,
+    pub(super) selected_plan: Option<std::sync::Arc<domain::structure::ReadOperationPlan>>,
 }
 
 impl TargetAccessPlan {
     pub fn demand(&self) -> &ReadDemand {
         &self.demand
+    }
+
+    pub fn operation_plan(&self) -> Option<&domain::structure::ReadOperationPlan> {
+        self.selected_plan.as_deref()
     }
 }
 
@@ -115,7 +120,11 @@ pub fn plan_target_access(
         Some(attempt) => demand.with_attempt(attempt)?,
         None => demand,
     };
-    Ok(TargetAccessPlan { demand, reader })
+    Ok(TargetAccessPlan {
+        demand,
+        reader,
+        selected_plan: None,
+    })
 }
 
 pub fn open_verified_view(
@@ -141,22 +150,44 @@ fn open_target(
             path,
             kind,
         } => {
-            let content = collection.source_content(path, kind)?;
+            let content = collection.source_input(path, kind)?;
             #[derive(Serialize)]
             struct CollectionSourceIdentity<'a> {
                 collection_fingerprint: &'a str,
-                logical_sha256: &'a str,
+                input_identity: &'a crate::source_runtime::collection_input::CollectionInput,
                 source_path: &'a str,
             }
             let collection_fingerprint = collection.content_fingerprint();
-            let fingerprint = canonical_identity(
-                "collection-source-v3",
-                &CollectionSourceIdentity {
-                    collection_fingerprint: &collection_fingerprint,
-                    logical_sha256: &content.logical_sha256,
-                    source_path: &content.source_path,
-                },
-            )
+            let fingerprint = match content {
+                crate::source_runtime::collection_input::CollectionInput::PhysicalManifest(
+                    content,
+                ) => {
+                    #[derive(Serialize)]
+                    struct PhysicalIdentity<'a> {
+                        collection_fingerprint: &'a str,
+                        logical_sha256: &'a str,
+                        source_path: &'a str,
+                    }
+                    canonical_identity(
+                        "collection-source-v3",
+                        &PhysicalIdentity {
+                            collection_fingerprint: &collection_fingerprint,
+                            logical_sha256: &content.logical_sha256,
+                            source_path: &content.source_path,
+                        },
+                    )
+                }
+                crate::source_runtime::collection_input::CollectionInput::MappedVersion(_) => {
+                    canonical_identity(
+                        "collection-source-v4",
+                        &CollectionSourceIdentity {
+                            collection_fingerprint: &collection_fingerprint,
+                            input_identity: content,
+                            source_path: content.source_path(),
+                        },
+                    )
+                }
+            }
             .map_err(std::io::Error::other)?;
             let factory = collection.verified_factory(path, kind, cancel)?;
             Ok((fingerprint, factory.open_reader_with_cancel(cancel)?))

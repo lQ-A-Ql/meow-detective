@@ -94,8 +94,9 @@ impl Fixture {
                 page_bytes: 1024 * 1024,
             },
             adapter_hints: BTreeSet::new(),
+            import_options: None,
         };
-        app_services::structure_run_service::submit_structure_run(
+        structure_runtime::structure_run_service::submit_structure_run(
             &connection,
             &active.meta.id,
             &submission,

@@ -14,6 +14,11 @@ use super::{
 
 mod lvm;
 mod md;
+pub(in crate::structure_access) mod selected;
+
+pub use selected::{expand_registered_read_operations, RegisteredReadPlanPage};
+
+pub use domain::structure::NATIVE_READ_PAGE_BYTES as NATIVE_OPERATION_PAGE_BYTES;
 
 pub fn plan_registered_read_operations(
     connection: &rusqlite::Connection,
@@ -23,11 +28,10 @@ pub fn plan_registered_read_operations(
     cancel: &AtomicBool,
 ) -> Result<ReadOperationPlan, RegisteredMappingError> {
     let scope = super::acquire_registered_scope(connection, case_root, source)?;
-    let mapping = plan_registered_block_mapping(connection, source, range, cancel)?;
-    let plan = project_mapping(connection, case_root, &mapping, cancel)?;
+    let selected = selected::prepare(connection, case_root, source, range, cancel)?;
     scope.validate()?;
     source_kernel::source_runtime::range_view::check_active(cancel, None)?;
-    Ok(plan)
+    Ok(selected.plan.as_ref().clone())
 }
 
 pub(super) fn project_mapping(

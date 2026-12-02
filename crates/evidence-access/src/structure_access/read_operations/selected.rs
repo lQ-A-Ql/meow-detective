@@ -1,0 +1,265 @@
+use std::{
+    path::Path,
+    sync::{atomic::AtomicBool, Arc},
+};
+
+use domain::structure::{
+    ByteRange, NativeReadContinuation, NativeReadPlanExpansion, NativeReadPlanRef, ReadOperation,
+    ReadOperationPlan, SourceRevisionRef,
+};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
+};
+
+use super::{
+    plan_registered_block_mapping, project_mapping, RegisteredBlockMapping, RegisteredMappingError,
+    NATIVE_OPERATION_PAGE_BYTES,
+};
+use crate::source_runtime::collection_input::MappedCollectionInput;
+
+mod native;
+
+pub struct RegisteredReadPlanPage {
+    pub plan: ReadOperationPlan,
+    pub continuation: Option<NativeReadContinuation>,
+}
+
+pub(in crate::structure_access) struct PreparedReadPlan {
+    pub plan: Arc<ReadOperationPlan>,
+    pub source: SourceRevisionRef,
+    body: PreparedBody,
+    _metadata: source_kernel::resource_budget::ResourcePermit,
+}
+
+enum PreparedBody {
+    Detailed(Arc<RegisteredBlockMapping>),
+    Deferred,
+}
+
+pub(in crate::structure_access) struct PreparedReadPage {
+    pub plan: Arc<ReadOperationPlan>,
+    pub mapping: Arc<RegisteredBlockMapping>,
+    pub expansion: Option<NativeReadPlanExpansion>,
+}
+
+pub(in crate::structure_access) fn reference(
+    plan: &ReadOperationPlan,
+) -> Result<NativeReadPlanRef, RegisteredMappingError> {
+    NativeReadPlanRef::from_plan(plan)
+        .map_err(|error| RegisteredMappingError::Io(std::io::Error::other(error)))
+}
+
+pub(in crate::structure_access) fn prepare(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    source: &SourceRevisionRef,
+    range: ByteRange,
+    cancel: &AtomicBool,
+) -> Result<PreparedReadPlan, RegisteredMappingError> {
+    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    let revisions = SourceRevisionRepo::new(connection);
+    revisions.require_current(source)?;
+    let (_, revision) = revisions.current(&source.case_id, &source.source_id)?;
+    range.validate(revision.logical_size)?;
+    let kind = DataSourceRepo::new(connection)
+        .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
+    if matches!(
+        kind,
+        domain::DataSourceKind::MdRaid | domain::DataSourceKind::LvmLogicalVolume
+    ) && range.length() > NATIVE_OPERATION_PAGE_BYTES
+    {
+        let capture =
+            domain::structure::SourceCaptureRef::new(source.clone(), revision.acquisition_id)
+                .map_err(|_| RegisteredMappingError::Changed)?;
+        let input = MappedCollectionInput::registered(connection, root, &capture)
+            .map_err(|error| RegisteredMappingError::Io(std::io::Error::other(error)))?;
+        return retained(
+            source,
+            Arc::new(native::entry(&input, range)?),
+            PreparedBody::Deferred,
+        );
+    }
+    let mapping = Arc::new(plan_registered_block_mapping(
+        connection, source, range, cancel,
+    )?);
+    let plan = Arc::new(project_mapping(connection, root, &mapping, cancel)?);
+    retained(source, plan, PreparedBody::Detailed(mapping))
+}
+
+fn retained(
+    source: &SourceRevisionRef,
+    plan: Arc<ReadOperationPlan>,
+    body: PreparedBody,
+) -> Result<PreparedReadPlan, RegisteredMappingError> {
+    let serialized = serde_json::to_vec(plan.as_ref())
+        .map_err(std::io::Error::other)?
+        .len();
+    let native = match &body {
+        PreparedBody::Detailed(mapping) => serde_json::to_vec(mapping.as_ref())
+            .map_err(std::io::Error::other)?
+            .len(),
+        PreparedBody::Deferred => 0,
+    };
+    let bytes = serialized
+        .checked_add(native)
+        .and_then(|bytes| bytes.checked_mul(2))
+        .and_then(|bytes| bytes.checked_add(4096))
+        .ok_or(RegisteredMappingError::Limit)? as u64;
+    let metadata = source_kernel::resource_budget::current_pool()
+        .acquire(
+            source_kernel::resource_budget::Resources {
+                bytes,
+                metadata: bytes,
+                ..Default::default()
+            },
+            None,
+        )
+        .map_err(|error| RegisteredMappingError::Io(error.into_io()))?;
+    Ok(PreparedReadPlan {
+        source: source.clone(),
+        plan,
+        body,
+        _metadata: metadata,
+    })
+}
+
+pub(in crate::structure_access) fn accept(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    source: &SourceRevisionRef,
+    selected: &ReadOperationPlan,
+    cancel: &AtomicBool,
+) -> Result<PreparedReadPlan, RegisteredMappingError> {
+    selected.validate()?;
+    let node = selected
+        .operations
+        .iter()
+        .find(|node| node.id == selected.root_operation_id)
+        .ok_or(RegisteredMappingError::MissingInput)?;
+    let actual = prepare(connection, root, source, node.output_range, cancel)?;
+    if actual.plan.as_ref() != selected {
+        return Err(RegisteredMappingError::Changed);
+    }
+    Ok(actual)
+}
+
+impl PreparedReadPlan {
+    pub(in crate::structure_access) fn page(
+        &self,
+        connection: &rusqlite::Connection,
+        root: &Path,
+        range: ByteRange,
+        cancel: &AtomicBool,
+    ) -> Result<PreparedReadPage, RegisteredMappingError> {
+        let selected_root = self
+            .plan
+            .operations
+            .iter()
+            .find(|node| node.id == self.plan.root_operation_id)
+            .ok_or(RegisteredMappingError::MissingInput)?;
+        if range.length() > NATIVE_OPERATION_PAGE_BYTES {
+            return Err(RegisteredMappingError::Limit);
+        }
+        if range.start() < selected_root.output_range.start()
+            || range.end() > selected_root.output_range.end()
+        {
+            return Err(RegisteredMappingError::Changed);
+        }
+        match &self.body {
+            PreparedBody::Detailed(mapping) => Ok(PreparedReadPage {
+                plan: self.plan.clone(),
+                mapping: mapping.clone(),
+                expansion: None,
+            }),
+            PreparedBody::Deferred => {
+                self.validate_entry(connection, root)?;
+                let mapping = Arc::new(plan_registered_block_mapping(
+                    connection,
+                    &self.source,
+                    range,
+                    cancel,
+                )?);
+                let page = Arc::new(project_mapping(connection, root, &mapping, cancel)?);
+                self.validate_entry(connection, root)?;
+                let selected = reference(&self.plan)?;
+                Ok(PreparedReadPage {
+                    plan: page,
+                    mapping,
+                    expansion: Some(NativeReadPlanExpansion {
+                        selected: selected.clone(),
+                        entry_operation_id: selected_root.id.clone(),
+                        output_range: range,
+                        continuation: (range.end() < selected_root.output_range.end()).then(|| {
+                            NativeReadContinuation {
+                                selected,
+                                entry_operation_id: selected_root.id.clone(),
+                                next_start: range.end(),
+                            }
+                        }),
+                    }),
+                })
+            }
+        }
+    }
+
+    fn validate_entry(
+        &self,
+        connection: &rusqlite::Connection,
+        root: &Path,
+    ) -> Result<(), RegisteredMappingError> {
+        let node = self
+            .plan
+            .operations
+            .iter()
+            .find(|node| node.id == self.plan.root_operation_id)
+            .ok_or(RegisteredMappingError::MissingInput)?;
+        let ReadOperation::NativeRange { capture, range, .. } = &node.operation else {
+            return Err(RegisteredMappingError::Changed);
+        };
+        let input = MappedCollectionInput::registered(connection, root, capture)
+            .map_err(|error| RegisteredMappingError::Io(std::io::Error::other(error)))?;
+        if native::entry(&input, *range)? != *self.plan {
+            return Err(RegisteredMappingError::Changed);
+        }
+        Ok(())
+    }
+}
+
+pub fn expand_registered_read_operations(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    selected: &ReadOperationPlan,
+    continuation: &NativeReadContinuation,
+    length: u64,
+    cancel: &AtomicBool,
+) -> Result<RegisteredReadPlanPage, RegisteredMappingError> {
+    selected.validate()?;
+    let node = selected
+        .operations
+        .iter()
+        .find(|node| node.id == selected.root_operation_id)
+        .ok_or(RegisteredMappingError::MissingInput)?;
+    let ReadOperation::NativeRange { capture, .. } = &node.operation else {
+        return Err(RegisteredMappingError::Unsupported);
+    };
+    if continuation.selected != reference(selected)?
+        || continuation.entry_operation_id != node.id
+        || length == 0
+    {
+        return Err(RegisteredMappingError::Changed);
+    }
+    if length > NATIVE_OPERATION_PAGE_BYTES {
+        return Err(RegisteredMappingError::Limit);
+    }
+    let prepared = accept(connection, root, &capture.source, selected, cancel)?;
+    let scope =
+        crate::structure_access::acquire_registered_scope(connection, root, &capture.source)?;
+    let range = ByteRange::new(continuation.next_start, length)?;
+    let page = prepared.page(connection, root, range, cancel)?;
+    scope.validate()?;
+    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    Ok(RegisteredReadPlanPage {
+        plan: page.plan.as_ref().clone(),
+        continuation: page.expansion.and_then(|expansion| expansion.continuation),
+    })
+}

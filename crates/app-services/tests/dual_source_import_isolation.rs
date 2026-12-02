@@ -3,10 +3,13 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use app_services::import_analysis::ImportAnalysisMode;
-use app_services::import_pipeline::{execute_import_job_with_counts, ImportJobOptions};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 #[test]
 fn windows_and_linux_logical_imports_are_isolated_in_both_orders() {
@@ -16,7 +19,10 @@ fn windows_and_linux_logical_imports_are_isolated_in_both_orders() {
 }
 
 fn run_order_isolation_case(linux_first: bool) {
-    let temp = tempfile::TempDir::new().expect("create dual-source fixture root");
+    let workspace =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/dual-source-isolation");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let temp = tempfile::tempdir_in(workspace).expect("create dual-source fixture root");
     let windows_path = temp.path().join("windows-source");
     let linux_path = temp.path().join("linux-source");
     write_fixture(
@@ -116,22 +122,20 @@ fn import_source(
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let job_id = JobRepo::new(case_conn).create(&active.meta.id.0, "dual-source import")?;
     let cancel = Arc::new(AtomicBool::new(false));
-    execute_import_job_with_counts(
+    unified_import::execute(
         case_conn,
         &active.meta.id,
         &active.case_root,
         config,
         &job_id,
-        ImportJobOptions {
-            projection_policy: Default::default(),
-            event_sink: None,
-            cancel_token: &cancel,
+        unified_import::ImportSettings {
+            cancel: &cancel,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
             analysis_mode: ImportAnalysisMode::MetadataOnly,
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         },
-    )
-    .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+    )?;
 
     let created = DataSourceRepo::new(case_conn)
         .find_by_case(&active.meta.id)?

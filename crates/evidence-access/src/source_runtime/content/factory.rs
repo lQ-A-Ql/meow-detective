@@ -57,21 +57,17 @@ impl EvidenceReaderFactory for VerifiedFactory {
         self.inner.validate_snapshot()?;
         self.wrap_reader(self.inner.open_reader()?)
     }
-    fn open_reader_with_cancel(&self, cancel: &AtomicBool) -> io::Result<Box<dyn EvidenceReader>> {
-        loop {
-            check_cancel(cancel)?;
-            self.inner.validate_snapshot()?;
-            let source = self.inner.open_reader_with_cancel(cancel)?;
-            check_cancel(cancel)?;
-            let result = self.wrap_reader(source);
-            check_cancel(cancel)?;
-            match result {
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                result => return result,
-            }
-        }
+    fn try_open_reader_with_cancel(
+        &self,
+        cancel: &AtomicBool,
+    ) -> io::Result<Box<dyn EvidenceReader>> {
+        check_cancel(cancel)?;
+        self.inner.validate_snapshot()?;
+        let source = self.inner.try_open_reader_with_cancel(cancel)?;
+        check_cancel(cancel)?;
+        let reader = self.wrap_reader(source)?;
+        check_cancel(cancel)?;
+        Ok(reader)
     }
     fn logical_size(&self) -> u64 {
         self.inner.logical_size()
@@ -128,6 +124,10 @@ impl io::Seek for HeldReader {
     }
 }
 impl EvidenceReader for HeldReader {
+    fn read_metrics(&self) -> evidence_core::reader::EvidenceReadMetrics {
+        self.reader.read_metrics()
+    }
+
     fn validate_read_scope(&self) -> io::Result<()> {
         self.reader.validate_read_scope()
     }

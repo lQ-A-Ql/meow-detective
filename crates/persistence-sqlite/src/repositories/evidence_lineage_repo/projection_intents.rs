@@ -5,6 +5,38 @@ use rusqlite::{params, Transaction};
 use super::{storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult, ProjectionRequest};
 
 impl EvidenceLineageRepo<'_> {
+    pub fn recover_expired_native_projection_for_run_in_transaction(
+        &self,
+        tx: &Transaction<'_>,
+        key: &domain::structure::RunKey,
+        intent_id: &str,
+        now_ms: u64,
+    ) -> LineageRepoResult<bool> {
+        self.require_transaction(tx)?;
+        key.validate()
+            .map_err(|_| LineageRepoError::Invalid("projection run"))?;
+        storage::text(intent_id)?;
+        storage::number(now_ms)?;
+        Ok(self.conn.execute(
+            "UPDATE lineage_projection_intents SET state='pending',owner_id=NULL,
+                lease_until_ms=NULL,failure_code=NULL
+             WHERE case_id=?1 AND intent_id=?3 AND projection=?4
+                AND state='running' AND lease_until_ms<=?5
+                AND EXISTS(
+                    SELECT 1 FROM structure_run_activity_checkpoints AS checkpoint
+                    JOIN provenance_assertion_versions AS assertion
+                        ON assertion.case_id=checkpoint.case_id
+                        AND assertion.version_id=lineage_projection_intents.assertion_version_id
+                    WHERE checkpoint.case_id=?1 AND checkpoint.run_id=?2
+                        AND checkpoint.checkpoint_id='lineage:'||?3
+                        AND json_extract(checkpoint.checkpoint_json,'$.intentId')=?3
+                        AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.key.runId')=?2
+                        AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.attemptId')=checkpoint.attempt_id
+                        AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.workKey')=checkpoint.work_key)",
+            params![key.case_id, key.run_id, intent_id, super::NATIVE_EXECUTION_PROJECTION, now_ms],
+        )? == 1)
+    }
+
     pub(super) fn create_projection_intents(
         &self,
         identity: &AssertionIdentity,

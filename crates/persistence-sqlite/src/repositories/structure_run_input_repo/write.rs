@@ -41,6 +41,7 @@ impl StructureRunInputRepo<'_> {
             self.require_authorization(owner, definition, result)?;
         let result_kind = match result {
             StructureBootstrapResult::Frozen { .. } => "frozen",
+            StructureBootstrapResult::Observed { .. } => "observed",
             StructureBootstrapResult::Failed { .. } => "failed",
         };
         self.connection.execute(

@@ -1,8 +1,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
-    canonical_identity_digest, ByteRangeSet, CanonicalIdentityError, ReadVerification,
-    SourceRevisionRef, StructureAttemptRef,
+    canonical_identity_digest, ByteRangeSet, CanonicalIdentityError, NativeReadTraceRef,
+    ReadVerification, SourceRevisionRef, StructureAttemptRef,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -22,6 +22,8 @@ pub struct VerificationReceipt {
     pub expected_sha256: Option<String>,
     pub verification: ReadVerification,
     pub attempt: StructureAttemptRef,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_trace: Option<NativeReadTraceRef>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -88,12 +90,17 @@ impl VerificationReceipt {
         if self.id != self.canonical_id()? {
             return Err(VerificationReceiptError::IdentityMismatch);
         }
+        if let Some(trace) = &self.native_trace {
+            trace
+                .validate()
+                .map_err(|_| VerificationReceiptError::Field("native_trace"))?;
+        }
         Ok(())
     }
 
-    /// Matches the identity used by VerificationBatch; output digest is deliberately outside it.
+    /// Historical receipts retain their original identity; traced receipts bind their sealed output.
     pub fn canonical_id(&self) -> Result<String, CanonicalIdentityError> {
-        VerificationReceiptIdentity {
+        let identity = VerificationReceiptIdentity {
             scope: &self.scope_fingerprint,
             generation: &self.generation_identity,
             target: &self.target_fingerprint,
@@ -103,8 +110,14 @@ impl VerificationReceipt {
             verification: self.verification,
             expected: self.expected_sha256.as_deref(),
             attempt: &self.attempt,
+        };
+        match &self.native_trace {
+            Some(trace) => canonical_identity_digest(
+                "registered-verification-receipt-v2",
+                &(identity, &self.output_sha256, trace),
+            ),
+            None => identity.id(),
         }
-        .id()
     }
 }
 
@@ -132,6 +145,7 @@ impl<'de> Deserialize<'de> for VerificationReceipt {
             verification: ReadVerification,
             #[serde(deserialize_with = "deserialize_attempt")]
             attempt: StructureAttemptRef,
+            native_trace: Option<NativeReadTraceRef>,
         }
         let receipt = Record::deserialize(deserializer)?;
         receipt.validate().map_err(serde::de::Error::custom)?;

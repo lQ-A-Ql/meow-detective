@@ -1,25 +1,29 @@
-#[path = "support/structure_runtime_fixture.rs"]
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod structure_runtime_fixture;
 
-use std::{path::PathBuf, sync::atomic::AtomicBool};
-
-use app_services::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution, STRUCTURE_ENGINE_VERSION,
-    STRUCTURE_RUN_POLICY,
+use std::{
+    path::PathBuf,
+    sync::{atomic::AtomicBool, Arc},
 };
+
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::structure::{
     AcquisitionId, ActivityState, BootstrapActivityDefinition, ConflictReason, RunOwner, RunState,
     SourceRevisionContent, StructureBootstrapResult, StructureBootstrapSourceKind,
     StructureInputRef, StructureIntakeRef, StructureSubmission, TargetFailure, TargetStatus,
 };
-use evidence_access::structure_intake_service::{
-    execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
-    StructureIntakeExecution,
-};
 use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
     structure_run_input_repo::StructureRunInputRepo,
     structure_run_repo::{RunActivityUpdate, RunPageRequest, StructureRunRepo},
+};
+use structure_runtime::structure_intake_service::{
+    execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
+    StructureIntakeExecution,
+};
+use structure_runtime::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution, STRUCTURE_ENGINE_VERSION,
+    STRUCTURE_RUN_POLICY,
 };
 
 use structure_runtime_fixture::Fixture;
@@ -54,6 +58,7 @@ impl IntakeRun {
             analysis_profiles: options.analysis_profiles,
             resource_policy: options.resource_policy,
             adapter_hints: options.adapter_hints,
+            import_options: None,
         };
         submission.resource_policy.cpu = 1;
         submission.resource_policy.readers = 1;
@@ -158,7 +163,8 @@ impl IntakeRun {
             case_root: self.fixture.root.path(),
             active_case_id: &self.fixture.case_id,
             owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap()
     }

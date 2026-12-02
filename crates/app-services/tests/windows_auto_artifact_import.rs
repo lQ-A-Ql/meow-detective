@@ -1,9 +1,6 @@
 use app_services::{
-    active_case, bitlocker_runtime, capability_service, case_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job, ImportJobOptions},
-    import_precheck::prepare_import_source_config_from_path,
-    post_import_service, source_db, task_runtime,
+    case_service, import_analysis::ImportAnalysisMode,
+    import_precheck::prepare_import_source_config_from_path, source_db, structure_run_capabilities,
 };
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
@@ -11,9 +8,12 @@ use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo
 use std::fs;
 use std::path::Path;
 use std::sync::{atomic::AtomicBool, Arc};
+use structure_run_capabilities::StructureRunCapabilityPort;
 
 #[path = "support/managed_capabilities.rs"]
 mod managed_capabilities;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 #[test]
 fn windows_import_automatically_extracts_native_artifacts() {
@@ -58,24 +58,27 @@ fn windows_import_automatically_extracts_native_artifacts() {
                 DataSourcePlatform::Windows,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let message = execute_import_job(
+            let outcome = unified_import::execute_terminal(
                 conn,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
-            assert!(message.contains("Timeline:"));
-            managed_capabilities::run(&active, None, std::time::Duration::from_secs(30));
+            )?;
+            assert_eq!(outcome.state, domain::structure::RunState::Partial);
+            assert_eq!(outcome.job.status, "completed");
+            assert!(outcome.job.partial);
+            managed_capabilities::assert_states(
+                &active,
+                transport::dto::CapabilityStateDto::Partial,
+            );
             let sources = DataSourceRepo::new(conn).find_by_case(&active.meta.id)?;
             assert_eq!(sources.len(), 1);
             let source = source_db::open_ready_source_by_id(

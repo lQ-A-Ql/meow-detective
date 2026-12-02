@@ -54,7 +54,7 @@ pub(super) enum TextCandidate {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TextSkipReason {
+pub(crate) enum TextSkipReason {
     Binary,
     Oversized,
     UnsupportedEncoding,
@@ -74,11 +74,11 @@ pub(super) fn text_candidate(file: &FileEntry, platform: DataSourcePlatform) -> 
     }
 }
 
-pub(super) fn should_read_text_index(file: &FileEntry, platform: DataSourcePlatform) -> bool {
+pub(crate) fn should_read_text_index(file: &FileEntry, platform: DataSourcePlatform) -> bool {
     !matches!(text_candidate(file, platform), TextCandidate::Unknown)
 }
 
-pub(super) fn classify_text_content(
+pub(crate) fn classify_text_content(
     bytes: &[u8],
     file: &FileEntry,
     platform: DataSourcePlatform,
@@ -97,7 +97,7 @@ pub(super) fn classify_text_content(
     }
 }
 
-pub(super) fn search_budget_allows_file(
+pub(crate) fn search_budget_allows_file(
     budget: &ContentBudget,
     file: &FileEntry,
     platform: DataSourcePlatform,
@@ -111,7 +111,7 @@ pub(super) fn search_budget_allows_file(
         || matches!(text_candidate(file, platform), TextCandidate::Sniff)
 }
 
-pub(super) fn mime_hint_for_entry(
+pub(crate) fn mime_hint_for_entry(
     file: &FileEntry,
     platform: DataSourcePlatform,
 ) -> Option<&'static str> {

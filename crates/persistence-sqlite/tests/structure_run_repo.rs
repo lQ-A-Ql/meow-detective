@@ -92,7 +92,7 @@ fn activity(
     let definition = json!({
         "work": work,
         "stage": "read_verification",
-        "target": target,
+        "subject": {"kind": "target", "selector": target},
         "scopeId": "approved-scope-a",
         "requiredCapabilities": ["block_range"],
         "requestedCoverage": requested_coverage(),

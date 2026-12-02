@@ -316,7 +316,8 @@ impl Fixture {
             policy_version: "registered-range-v1".into(),
         };
         let definition = serde_json::json!({
-            "work": work, "stage": "read_verification", "target": target,
+            "work": work, "stage": "read_verification",
+            "subject": {"kind":"target","selector":target},
             "scopeId": canonical_identity("structure-source-scope-v1", &self.content_receipt.capture).unwrap(),
             "requiredCapabilities": ["block_range"],
             "requestedCoverage": coverage(self.content_receipt.logical.logical_size, range, false),
@@ -425,6 +426,7 @@ fn submission(
             page_bytes: 4096,
         },
         adapter_hints: BTreeSet::new(),
+        import_options: None,
     }
 }
 

@@ -85,27 +85,44 @@ impl StructureRunInputRepo<'_> {
         if run.registration.owner != *owner {
             return Err(StructureRunInputError::LostOwner);
         }
+        let required =
+            crate::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+                self.connection,
+            )
+            .required_input_source_ids(owner)
+            .map_err(|error| StructureRunInputError::RunStorage(error.into_run_error()))?;
+        let inputs_json = serde_json::to_string(&required)?;
         let registered: u64 = self.connection.query_row(
             "SELECT COUNT(*) FROM structure_run_activity_links AS link
              JOIN structure_run_activity_definitions AS definition
                 ON definition.case_id=link.case_id AND definition.run_id=link.run_id
                     AND definition.work_key=link.work_key
              WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3
-                AND json_extract(definition.definition_json,'$.kind')='source_bootstrap'",
-            params![owner.key.case_id, owner.key.run_id, owner.attempt_id],
+                AND json_extract(definition.definition_json,'$.kind')='source_bootstrap'
+                AND json_extract(definition.definition_json,'$.bootstrap.input.sourceId')
+                    IN (SELECT value FROM json_each(?4))",
+            params![
+                owner.key.case_id,
+                owner.key.run_id,
+                owner.attempt_id,
+                inputs_json
+            ],
             |row| row.get(0),
         )?;
-        let (frozen, failed, cancelled): (u64, u64, u64) = self.connection.query_row(
+        let (frozen, observed, failed, cancelled): (u64, u64, u64, u64) = self.connection.query_row(
             "SELECT COALESCE(SUM(result_kind='frozen'),0),
+                    COALESCE(SUM(result_kind='observed'),0),
                     COALESCE(SUM(result_kind='failed'),0),
                     COALESCE(SUM(result_kind='failed'
                         AND json_extract(result_json,'$.failure.kind')='cancelled'),0)
-             FROM structure_run_inputs WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND owner_id=?4",
-            params![owner.key.case_id, owner.key.run_id, owner.attempt_id, owner.owner_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+             FROM structure_run_inputs WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND owner_id=?4
+                AND json_extract(definition_json,'$.bootstrap.input.sourceId')
+                    IN (SELECT value FROM json_each(?5))",
+            params![owner.key.case_id, owner.key.run_id, owner.attempt_id, owner.owner_id, inputs_json],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;
         let unrecorded = registered
-            .checked_sub(frozen + failed)
+            .checked_sub(frozen + observed + failed)
             .ok_or(StructureRunInputError::InvalidRecord)?;
         if let Some(transaction) = transaction {
             transaction.commit()?;
@@ -114,6 +131,7 @@ impl StructureRunInputRepo<'_> {
             owner: owner.clone(),
             registered,
             frozen,
+            observed,
             failed,
             cancelled,
             unrecorded,
@@ -180,6 +198,12 @@ pub(super) fn decode_record(raw: RawInputRecord) -> StructureRunInputResult<RunI
                 return Err(StructureRunInputError::InvalidRecord);
             }
             "frozen"
+        }
+        StructureBootstrapResult::Observed { receipt } => {
+            if receipt.owner_id != raw.intake_owner_id {
+                return Err(StructureRunInputError::InvalidRecord);
+            }
+            "observed"
         }
         StructureBootstrapResult::Failed { .. } => "failed",
     };

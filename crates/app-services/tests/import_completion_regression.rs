@@ -1,12 +1,14 @@
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
+
 use app_services::{
     case_service,
     import_analysis::ImportAnalysisMode,
-    import_pipeline::{
-        execute_import_job_profiled, ImportEventSink, ImportJobOptions, ImportProfiler,
-    },
+    import_pipeline::{ImportEventSink, ImportProfiler},
     import_precheck,
+    structure_run_capabilities::StructureRunCapabilityPort,
 };
-use domain::DataSourcePlatform;
+use domain::{structure::RunState, DataSourcePlatform};
 use persistence_sqlite::repositories::{
     job_repo::JobRepo,
     notebook_repo::{NotebookRepo, StepFilters},
@@ -17,6 +19,10 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
+};
+use structure_runtime::{
+    structure_import_service::{submit_structure_import, StructureImportRequest},
+    structure_run_service::{execute_structure_run, StructureRunExecution},
 };
 use transport::dto::{
     DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
@@ -85,11 +91,14 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
     let active =
         case_service::create_case(&root.path().join("cases"), "cancel-post-ready", None).unwrap();
     let token = Arc::new(AtomicBool::new(false));
-    let sink = CancelAtFinalization {
+    let sink = Arc::new(CancelAtFinalization {
         token: token.clone(),
         ready: AtomicUsize::new(0),
-    };
+    });
     let profiler = ImportProfiler::with_output_directory(root.path().join("profile")).unwrap();
+    let capabilities = StructureRunCapabilityPort::ordinary()
+        .with_import_events(sink.clone())
+        .with_import_profiler(profiler.clone());
     active
         .with_conn(|connection| {
             let job = JobRepo::new(connection)
@@ -102,24 +111,22 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
                 None,
             )
             .unwrap();
-            let result = execute_import_job_profiled(
+            let result = unified_import::execute_terminal(
                 connection,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: Some(&sink),
-                    cancel_token: &token,
+                unified_import::ImportSettings {
+                    cancel: &token,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &capabilities,
                 },
-                &profiler,
-            );
-            let failure = result.expect_err("finalization must cancel");
-            assert_eq!(failure.category, "cancelled", "{failure:?}");
+            )
+            .unwrap();
+            assert_eq!(result.state, RunState::Cancelled);
             let steps = NotebookRepo::new(connection)
                 .list_steps(&active.meta.id.0, &StepFilters::default())
                 .unwrap();
@@ -181,7 +188,7 @@ fn finalization_journal_failure_prevents_ready_and_successful_outcome() {
     let token = Arc::new(AtomicBool::new(false));
     let output = root.path().join("profile");
     let profiler = ImportProfiler::with_output_directory(&output).unwrap();
-    let sink = FailJournalAtFinalization {
+    let sink = Arc::new(FailJournalAtFinalization {
         journal: fs::read_dir(&output)
             .unwrap()
             .next()
@@ -190,7 +197,10 @@ fn finalization_journal_failure_prevents_ready_and_successful_outcome() {
             .path(),
         failed: AtomicBool::new(false),
         ready: AtomicUsize::new(0),
-    };
+    });
+    let capabilities = StructureRunCapabilityPort::ordinary()
+        .with_import_events(sink.clone())
+        .with_import_profiler(profiler.clone());
     active
         .with_conn(|connection| {
             let job = JobRepo::new(connection)
@@ -203,23 +213,28 @@ fn finalization_journal_failure_prevents_ready_and_successful_outcome() {
                 None,
             )
             .unwrap();
-            let failure = execute_import_job_profiled(
+            let run = submit_structure_import(StructureImportRequest {
                 connection,
-                &active.meta.id,
-                &active.case_root,
-                config,
-                &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: Some(&sink),
-                    cancel_token: &token,
-                    max_import_workers: Some(1),
-                    max_analysis_workers: Some(1),
-                    analysis_mode: ImportAnalysisMode::MetadataOnly,
-                },
-                &profiler,
-            )
+                case_id: &active.meta.id,
+                case_root: &active.case_root,
+                sources: vec![config],
+                job_id: &job,
+                evidence_set: None,
+                max_import_workers: Some(1),
+                max_analysis_workers: Some(1),
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
+            })
+            .unwrap();
+            let failure = execute_structure_run(StructureRunExecution {
+                connection,
+                case_root: &active.case_root,
+                active_case_id: &active.meta.id,
+                owner: &run.run.registration.owner,
+                cancel: &token,
+                capabilities: &capabilities,
+            })
             .expect_err("journal I/O error must fail the import");
+            let failure = transport::CommandError::from_typed_service_error(failure);
             assert_eq!(failure.category, "io");
             assert_eq!(failure.code, "IMPORT_PROFILE_OUTPUT");
             let steps = NotebookRepo::new(connection)

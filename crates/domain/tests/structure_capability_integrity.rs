@@ -110,6 +110,7 @@ fn metadata_native_verification_requires_no_whole_image_content_manifest() {
 #[test]
 fn native_verified_empty_namespace_needs_eof_proof_and_no_content_manifest() {
     let coverage = TargetCoverage::Namespace(NamespaceCoverage {
+        manifest: None,
         context: CoverageContext {
             view_id: "member-view-7".into(),
             native_namespace: "committed-tree-root-7".into(),

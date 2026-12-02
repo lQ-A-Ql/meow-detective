@@ -95,6 +95,16 @@ impl ImportProfiler {
         self.output_error().map_or(Ok(()), Err)
     }
 
+    pub fn record_workflow(&self, elapsed: Duration, state: State) {
+        self.record(
+            None,
+            Phase::Workflow,
+            Some(elapsed),
+            state,
+            Counters::default(),
+        );
+    }
+
     pub(super) fn persist_partition_progress(
         &self,
         partition: Option<usize>,

@@ -1,6 +1,6 @@
-use app_services::{
-    active_case::ActiveCase,
-    structure_run_query_service::{StructureRunQueryError, StructureRunQueryService},
+use app_services::active_case::ActiveCase;
+use structure_runtime::structure_run_query_service::{
+    StructureRunQueryError, StructureRunQueryService,
 };
 use transport::CommandError;
 

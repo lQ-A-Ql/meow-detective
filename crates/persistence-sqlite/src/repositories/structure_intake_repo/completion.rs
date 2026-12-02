@@ -1,7 +1,12 @@
-use domain::structure::{SourceCaptureRef, TargetFailure};
+use domain::{
+    structure::{SourceCaptureRef, SourceRevisionContent, TargetFailure},
+    DataSourceId, DataSourceKind,
+};
 use rusqlite::params;
 
-use crate::repositories::source_revision_repo::SourceRevisionRepo;
+use crate::repositories::{
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
+};
 
 use super::{validate_owner, StructureIntakeError, StructureIntakeRepo, StructureIntakeState};
 
@@ -31,6 +36,27 @@ impl StructureIntakeRepo<'_> {
         ticket_id: &str,
         owner_id: &str,
         capture: &SourceCaptureRef,
+    ) -> Result<(), StructureIntakeError> {
+        self.complete_capture(case_id, ticket_id, owner_id, capture, false)
+    }
+
+    pub fn observe(
+        &self,
+        case_id: &str,
+        ticket_id: &str,
+        owner_id: &str,
+        capture: &SourceCaptureRef,
+    ) -> Result<(), StructureIntakeError> {
+        self.complete_capture(case_id, ticket_id, owner_id, capture, true)
+    }
+
+    fn complete_capture(
+        &self,
+        case_id: &str,
+        ticket_id: &str,
+        owner_id: &str,
+        capture: &SourceCaptureRef,
+        observed: bool,
     ) -> Result<(), StructureIntakeError> {
         validate_owner(owner_id)?;
         let transaction = self
@@ -65,10 +91,16 @@ impl StructureIntakeRepo<'_> {
         if content.acquisition_id != capture.acquisition_id {
             return Err(StructureIntakeError::SourceMismatch);
         }
+        if observed {
+            self.require_observed_content(capture, &content)?;
+        }
+        let (state, state_name) = if observed {
+            (StructureIntakeState::Observed, "observed")
+        } else {
+            (StructureIntakeState::Frozen, "frozen")
+        };
         if record.state != StructureIntakeState::Pending {
-            if record.state == StructureIntakeState::Frozen
-                && record.capture.as_ref() == Some(capture)
-            {
+            if record.state == state && record.capture.as_ref() == Some(capture) {
                 if let Some(transaction) = transaction {
                     transaction.commit().map_err(crate::DbError::from)?;
                 }
@@ -77,15 +109,15 @@ impl StructureIntakeRepo<'_> {
             return Err(StructureIntakeError::SourceMismatch);
         }
         record.capture = Some(capture.clone());
-        record.state = StructureIntakeState::Frozen;
+        record.state = state;
         record.validate()?;
         let capture_json = serde_json::to_string(capture)?;
         let updated = self
             .connection
             .execute(
-                "UPDATE structure_intakes SET state='frozen', capture_json=?4
+                "UPDATE structure_intakes SET state=?5, capture_json=?4
                  WHERE case_id=?1 AND ticket_id=?2 AND owner_id=?3 AND state='pending'",
-                params![case_id, ticket_id, owner_id, capture_json],
+                params![case_id, ticket_id, owner_id, capture_json, state_name],
             )
             .map_err(crate::DbError::from)?;
         if updated != 1 {
@@ -93,6 +125,32 @@ impl StructureIntakeRepo<'_> {
         }
         if let Some(transaction) = transaction {
             transaction.commit().map_err(crate::DbError::from)?;
+        }
+        Ok(())
+    }
+
+    fn require_observed_content(
+        &self,
+        capture: &SourceCaptureRef,
+        content: &SourceRevisionContent,
+    ) -> Result<(), StructureIntakeError> {
+        let kind = DataSourceRepo::new(self.connection)
+            .source_kind(&DataSourceId(capture.source.source_id.clone()))?;
+        if !matches!(
+            kind,
+            DataSourceKind::LocalDisk
+                | DataSourceKind::LogicalDirectory
+                | DataSourceKind::LogicalArchive
+                | DataSourceKind::AndroidSparse
+                | DataSourceKind::NestedRange
+        ) || *content
+            != SourceRevisionContent::observed(
+                capture.acquisition_id.clone(),
+                content.logical_size,
+                content.metadata_identity.clone(),
+            )
+        {
+            return Err(StructureIntakeError::SourceMismatch);
         }
         Ok(())
     }

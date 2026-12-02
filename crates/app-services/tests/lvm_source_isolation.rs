@@ -7,9 +7,18 @@ use std::{
 use app_services::datasource_service::{
     self, ImageCollectionPlan, ImageFilesystemSource, LvmDiscoverySource,
 };
-use app_services::import_pipeline::{execute_import_job, ImportJobOptions};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{DataSourceKind, DataSourcePlatform};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
+
+fn workspace() -> tempfile::TempDir {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/lvm-source-isolation");
+    std::fs::create_dir_all(&root).unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
 
 fn native_pvs(primary: &Path, supplementary: &Path) {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -27,7 +36,7 @@ fn native_pvs(primary: &Path, supplementary: &Path) {
 
 #[test]
 fn source_local_expansion_does_not_scan_a_neighboring_pv_image() {
-    let root = tempfile::tempdir().unwrap();
+    let root = workspace();
     let primary = root.path().join("primary.raw");
     let neighbor = root.path().join("neighbor.raw");
     native_pvs(&primary, &neighbor);
@@ -50,7 +59,7 @@ fn source_local_expansion_does_not_scan_a_neighboring_pv_image() {
 
 #[test]
 fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
-    let root = tempfile::tempdir().unwrap();
+    let root = workspace();
     let primary = root.path().join("primary.raw");
     let supplementary = root.path().join("other-source.raw");
     native_pvs(&primary, &supplementary);
@@ -83,19 +92,18 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
     )
     .unwrap();
     assert!(config.collection_plan.is_none());
-    assert!(execute_import_job(
+    assert!(unified_import::execute(
         &connection,
         &case.meta.id,
         &case.case_root,
         config,
         &job,
-        ImportJobOptions {
-            projection_policy: Default::default(),
-            event_sink: None,
-            cancel_token: &cancel,
+        unified_import::ImportSettings {
+            cancel: &cancel,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
             analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         },
     )
     .is_err());

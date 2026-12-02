@@ -1,5 +1,4 @@
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use persistence_sqlite::repositories::job_repo::JobRepo;
 
@@ -7,6 +6,12 @@ use crate::import_pipeline::options::JobOutcomeCounts;
 use crate::import_pipeline::{emit, ImportJobOptions};
 use crate::import_precheck;
 
+pub fn source_import_operation_id(
+    source_id: &domain::DataSourceId,
+    job_id: &domain::JobId,
+) -> String {
+    format!("source-import:{}:{}", source_id.0, job_id.0)
+}
 pub(crate) struct ImportJobContext<'a> {
     pub conn: &'a rusqlite::Connection,
     pub source_conn: Option<&'a rusqlite::Connection>,
@@ -69,32 +74,5 @@ impl<'a> ImportJobContext<'a> {
         }
         emit::emit_job_progress(self.event_sink(), &self.job_id.0, progress, detail);
         Ok(())
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct PhaseTelemetry {
-    started: Instant,
-}
-
-impl PhaseTelemetry {
-    pub fn new() -> Self {
-        Self {
-            started: Instant::now(),
-        }
-    }
-
-    pub fn elapsed(&self) -> Duration {
-        self.started.elapsed()
-    }
-
-    pub fn elapsed_ms(&self) -> u128 {
-        self.elapsed().as_millis()
-    }
-}
-
-impl Default for PhaseTelemetry {
-    fn default() -> Self {
-        Self::new()
     }
 }

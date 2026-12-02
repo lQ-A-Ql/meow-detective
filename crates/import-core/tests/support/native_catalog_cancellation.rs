@@ -36,10 +36,7 @@ impl<'a> CatalogCancellation<'a> {
 }
 
 impl ImportEventSink for CatalogCancellation<'_> {
-    fn job_progress(&self, _job: &str, progress: u32, detail: &str) {
-        if progress != 96 {
-            return;
-        }
+    fn job_progress(&self, _job: &str, _progress: u32, detail: &str) {
         let at_stage = match self.stage {
             CancelAt::Projection => detail == "Projecting queryable records...",
             CancelAt::Verification => {
@@ -81,10 +78,14 @@ fn cancel_catalog(fixture: &Fixture, stage: CancelAt) -> u64 {
     assert!(fixture.cancel.load(Ordering::Acquire));
     assert!(fixture.connection.is_autocommit());
     let operation = StorageControlRepo::new(&fixture.connection)
-        .find_operation(&format!("source-import:{}", fixture.job.0))
+        .find_operation(&import_core::import_pipeline::source_import_operation_id(
+            &fixture.source.id,
+            &fixture.job,
+        ))
         .unwrap()
         .unwrap();
-    assert_eq!(operation.state, StorageOperationState::Running);
+    assert_eq!(operation.state, StorageOperationState::Cancelled);
+    assert_eq!(operation.last_error_code.as_deref(), Some("CANCELLED"));
     assert!(operation.expected_batch_digest.is_none());
     assert_eq!(
         DataSourceRepo::new(&fixture.connection)
@@ -92,7 +93,7 @@ fn cancel_catalog(fixture: &Fixture, stage: CancelAt) -> u64 {
             .unwrap()
             .unwrap()
             .import_state,
-        "importing"
+        "failed"
     );
     sink.verified_records.load(Ordering::Acquire)
 }
@@ -215,7 +216,10 @@ fn published_catalog_rebuild_is_rejected_without_mutating_generation() {
         "ready"
     );
     assert!(StorageControlRepo::new(&fixture.connection)
-        .find_operation(&format!("source-import:{}", fixture.job.0))
+        .find_operation(&import_core::import_pipeline::source_import_operation_id(
+            &fixture.source.id,
+            &fixture.job,
+        ))
         .unwrap()
         .is_none());
     assert_eq!(

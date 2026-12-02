@@ -1,0 +1,57 @@
+use domain::structure::{
+    canonical_identity, canonical_identity_digest, AddressSpace, ByteRange, NativeMappingRef,
+    ReadOperation, ReadOperationNode, ReadOperationPlan, TargetSelector,
+};
+
+use crate::{
+    source_runtime::collection_input::MappedCollectionInput,
+    structure_access::{version_block_view_id, RegisteredMappingError},
+};
+
+pub(super) fn entry(
+    input: &MappedCollectionInput,
+    range: ByteRange,
+) -> Result<ReadOperationPlan, RegisteredMappingError> {
+    let view_id = version_block_view_id(&input.capture.source, &input.version, &input.source_kind)?;
+    let (adapter_id, adapter_version) = match input.source_kind {
+        domain::DataSourceKind::MdRaid => ("fs-lvm/mdraid", "native-md-range/1"),
+        domain::DataSourceKind::LvmLogicalVolume => ("fs-lvm", "native-lv-range/1"),
+        _ => return Err(RegisteredMappingError::Unsupported),
+    };
+    let operation = ReadOperation::NativeRange {
+        capture: input.capture.clone(),
+        mapping: NativeMappingRef {
+            view_id: view_id.clone(),
+            adapter_id: adapter_id.into(),
+            adapter_version: adapter_version.into(),
+            mapping_sha256: input.version.mapping_sha256.clone(),
+            version_witness_sha256: canonical_identity_digest(
+                "registered-native-plan-version-v1",
+                &(&input.capture, &input.version),
+            )?,
+        },
+        range,
+        page_bytes: super::NATIVE_OPERATION_PAGE_BYTES,
+    };
+    let root_operation_id =
+        canonical_identity("native-read-operation-v1", &(&view_id, range, &operation))?;
+    let plan = ReadOperationPlan {
+        target_id: TargetSelector::Block {
+            view_id: view_id.clone(),
+            range,
+        }
+        .identity()
+        .map_err(|_| RegisteredMappingError::Changed)?,
+        root_operation_id: root_operation_id.clone(),
+        operations: vec![ReadOperationNode {
+            id: root_operation_id,
+            view_id: view_id.clone(),
+            output_space: AddressSpace::LogicalBlock,
+            output_range: range,
+            operation,
+        }],
+        view_id,
+    };
+    plan.validate()?;
+    Ok(plan)
+}

@@ -1,6 +1,6 @@
 use domain::structure::{
-    canonical_identity_digest, ActivityState, BootstrapActivityDefinition, RunOwner,
-    TargetSelector, WorkIdentity,
+    canonical_identity_digest, ActivityState, ActivitySubject, BootstrapActivityDefinition,
+    RunOwner, TargetCoverage, WorkIdentity,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -9,9 +9,11 @@ use serde_json::Value;
 use super::{storage, RunActivityRegistration, RunRepoError, RunRepoResult, StructureRunRepo};
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DefinitionBinding {
     work: WorkIdentity,
-    target: TargetSelector,
+    subject: ActivitySubject,
+    requested_coverage: Option<TargetCoverage>,
     dependencies: std::collections::BTreeSet<String>,
 }
 
@@ -47,7 +49,7 @@ pub(super) fn validate(
         canonical_identity_digest("structure-activity-definition-v1", &registration.definition)
             .map_err(|_| RunRepoError::Invalid("activity definition digest"))?;
     match registration.definition.get("kind") {
-        None => validate_standard_binding(registration)?,
+        None => validate_standard_binding(owner, registration)?,
         Some(Value::String(kind)) if kind == "source_bootstrap" => {
             validate_bootstrap_binding(owner, registration)?
         }
@@ -59,11 +61,27 @@ pub(super) fn validate(
     Ok(json)
 }
 
-fn validate_standard_binding(registration: &RunActivityRegistration) -> RunRepoResult<()> {
+fn validate_standard_binding(
+    owner: &RunOwner,
+    registration: &RunActivityRegistration,
+) -> RunRepoResult<()> {
     let activity = &registration.activity;
     let binding: DefinitionBinding = serde_json::from_value(registration.definition.clone())?;
-    let selector_digest = canonical_identity_digest("target-selector-v1", &binding.target)
-        .map_err(|_| RunRepoError::Invalid("target selector digest"))?;
+    binding
+        .subject
+        .validate_coverage(binding.requested_coverage.as_ref())
+        .map_err(|_| RunRepoError::Invalid("activity subject coverage"))?;
+    let selector_digest = binding
+        .subject
+        .selector_digest()
+        .map_err(|_| RunRepoError::Invalid("activity subject digest"))?;
+    if binding
+        .subject
+        .source()
+        .is_some_and(|capture| capture.source.case_id != owner.key.case_id)
+    {
+        return Err(RunRepoError::Invalid("activity subject case"));
+    }
     if binding
         .work
         .key()
@@ -72,9 +90,9 @@ fn validate_standard_binding(registration: &RunActivityRegistration) -> RunRepoR
         || binding.work.input_capability_versions != activity.input_capability_ids
         || binding.work.selector_sha256 != selector_digest
         || binding
-            .target
+            .subject
             .identity()
-            .map_err(|_| RunRepoError::Invalid("target identity"))?
+            .map_err(|_| RunRepoError::Invalid("activity subject identity"))?
             != activity.target_id
         || binding.dependencies != registration.dependencies
     {

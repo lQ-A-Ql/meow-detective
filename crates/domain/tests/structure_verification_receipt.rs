@@ -54,6 +54,7 @@ fn receipt() -> VerificationReceipt {
         expected_sha256: None,
         verification: ReadVerification::ContentDigest,
         attempt,
+        native_trace: None,
     }
 }
 
@@ -149,4 +150,65 @@ fn receipt_and_attempt_unknown_fields_are_rejected() {
             .insert("unexpected".into(), Value::Bool(true));
         assert!(serde_json::from_value::<VerificationReceipt>(wire).is_err());
     }
+}
+
+#[test]
+fn trace_absence_keeps_the_existing_serialized_body_and_identity() {
+    let original = receipt();
+    let wire = serde_json::to_value(&original).unwrap();
+    assert!(wire.get("nativeTrace").is_none());
+    assert_eq!(
+        serde_json::from_value::<VerificationReceipt>(wire).unwrap(),
+        original
+    );
+    let mut changed = original.clone();
+    changed.output_sha256 = "a".repeat(64);
+    assert_eq!(changed.canonical_id().unwrap(), original.id);
+}
+
+#[test]
+fn traced_receipt_identity_binds_the_manifest_selected_plan_and_actual_output() {
+    use domain::structure::{NativeReadPlanRef, NativeReadTraceRef};
+
+    let original = receipt();
+    let mut traced = original.clone();
+    traced.native_trace = Some(NativeReadTraceRef {
+        storage_identity_sha256: "a".repeat(64),
+        trace_id: "trace-execution-a".into(),
+        manifest_sha256: "b".repeat(64),
+        manifest_bytes: 1024,
+        selected_plan: NativeReadPlanRef {
+            sha256: "c".repeat(64),
+            root_operation_id: "native-read-operation-a".into(),
+        },
+        event_count: 3,
+        plan_count: 1,
+        page_count: 1,
+    });
+    traced.id = traced.canonical_id().unwrap();
+    traced.validate().unwrap();
+    assert_ne!(traced.id, original.id);
+    assert_eq!(
+        serde_json::from_slice::<VerificationReceipt>(&serde_json::to_vec(&traced).unwrap())
+            .unwrap(),
+        traced
+    );
+    let mut variants = vec![traced.clone(); 4];
+    variants[0].output_sha256 = "d".repeat(64);
+    variants[1].native_trace.as_mut().unwrap().manifest_sha256 = "e".repeat(64);
+    variants[2]
+        .native_trace
+        .as_mut()
+        .unwrap()
+        .selected_plan
+        .sha256 = "f".repeat(64);
+    variants[3].native_trace.as_mut().unwrap().trace_id = "trace-execution-b".into();
+    for variant in variants {
+        assert!(variant.validate().is_err());
+        assert_ne!(variant.canonical_id().unwrap(), traced.id);
+    }
+    let mut invalid = traced;
+    invalid.native_trace.as_mut().unwrap().page_count = 4;
+    invalid.id = invalid.canonical_id().unwrap();
+    assert!(invalid.validate().is_err());
 }

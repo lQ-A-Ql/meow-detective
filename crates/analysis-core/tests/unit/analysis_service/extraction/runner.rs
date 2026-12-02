@@ -676,6 +676,7 @@ fn plugin_only_preparation_uses_partition_timezones_without_systemd_parsing() {
         &AtomicBool::new(false),
         None,
         &mut reader,
+        None,
     )
     .unwrap();
     assert!(preloads.systemd.identities.is_empty());

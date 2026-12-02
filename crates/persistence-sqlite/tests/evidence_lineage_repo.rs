@@ -7,11 +7,11 @@ use domain::evidence_lineage::{
     VerificationClaim, VerificationKind,
 };
 use domain::structure::{
-    canonical_identity_digest, AcquisitionId, ActivityState, ByteRange, ByteRangeSet,
-    NativeObjectId, NativeVersion, OrderingRequirement, RevisionConsistency, RunKey, RunOwner,
-    RunRequestEnvelope, RunState, SnapshotAnalysisReceipt, SourceRevisionContent,
-    SourceRevisionRef, StorageObjectVersion, StorageObjectVersionKind, StructureAttemptRef,
-    TargetSelector, WorkIdentity,
+    canonical_identity_digest, AcquisitionId, ActivityState, ActivitySubject, ByteRange,
+    ByteRangeSet, NativeObjectId, NativeVersion, OrderingRequirement, RevisionConsistency, RunKey,
+    RunOwner, RunRequestEnvelope, RunState, SnapshotAnalysisReceipt, SourceCaptureRef,
+    SourceRevisionContent, SourceRevisionRef, StorageObjectVersion, StorageObjectVersionKind,
+    StructureAttemptRef, TargetSelector, WorkIdentity,
 };
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::{
@@ -222,7 +222,11 @@ fn running(conn: &Connection, run_id: &str) -> RunOwner {
     owner
 }
 
-fn metadata_receipt(fixture: &Fixture, owner: &RunOwner) -> (SnapshotAnalysisReceipt, String) {
+fn metadata_receipt(
+    fixture: &Fixture,
+    owner: &RunOwner,
+    subject: ActivitySubject,
+) -> (SnapshotAnalysisReceipt, String) {
     let metadata: String = fixture
         .connection
         .query_row(
@@ -231,17 +235,13 @@ fn metadata_receipt(fixture: &Fixture, owner: &RunOwner) -> (SnapshotAnalysisRec
             |row| row.get(0),
         )
         .unwrap();
-    let target = TargetSelector::Block {
-        view_id: "registered-source-a".into(),
-        range: ByteRange::new(0, metadata.len() as u64).unwrap(),
-    };
     let work = WorkIdentity {
         operation_id: "inspect-registered-metadata".into(),
         adapter_id: "source-revision-metadata".into(),
         adapter_version: "1".into(),
         goal_id: "metadata-analysis".into(),
         input_capability_versions: BTreeSet::from(["source-a-metadata@1".into()]),
-        selector_sha256: canonical_identity_digest("target-selector-v1", &target).unwrap(),
+        selector_sha256: subject.selector_digest().unwrap(),
         version_witness_sha256: canonical_identity_digest("metadata-version", &fixture.source)
             .unwrap(),
         scope_witness_sha256: canonical_identity_digest("metadata-scope", &fixture.parent).unwrap(),
@@ -249,16 +249,21 @@ fn metadata_receipt(fixture: &Fixture, owner: &RunOwner) -> (SnapshotAnalysisRec
         policy_version: "metadata-analysis/1".into(),
     };
     let work_key = work.key().unwrap();
-    let requested = domain::structure::TargetCoverage::Bytes(domain::structure::ByteCoverage {
-        target_size: metadata.len() as u64,
-        requested: vec![ByteRange::new(0, metadata.len() as u64).unwrap()],
-        verified: vec![],
-        native_holes: vec![],
-        unknown: vec![ByteRange::new(0, metadata.len() as u64).unwrap()],
-        unreadable: vec![],
+    let requested = subject.target().map(|target| {
+        let TargetSelector::Block { range, .. } = target else {
+            panic!("metadata target fixture requires a block selector")
+        };
+        domain::structure::TargetCoverage::Bytes(domain::structure::ByteCoverage {
+            target_size: metadata.len() as u64,
+            requested: vec![*range],
+            verified: vec![],
+            native_holes: vec![],
+            unknown: vec![*range],
+            unreadable: vec![],
+        })
     });
     let definition = json!({
-        "work":work,"target":target,"dependencies":[],
+        "work":work,"subject":subject,"dependencies":[],
         "requestedCoverage":requested,"parameters":null,
     });
     let activity = RunActivityRegistration {
@@ -274,7 +279,7 @@ fn metadata_receipt(fixture: &Fixture, owner: &RunOwner) -> (SnapshotAnalysisRec
             )
             .unwrap(),
             input_capability_ids: work.input_capability_versions.clone(),
-            target_id: target.identity().unwrap(),
+            target_id: subject.identity().unwrap(),
             state: ActivityState::Pending,
             output_receipt: None,
             failure: None,
@@ -308,7 +313,7 @@ fn metadata_receipt(fixture: &Fixture, owner: &RunOwner) -> (SnapshotAnalysisRec
     let receipt = SnapshotAnalysisReceipt::new(
         fixture.source.clone(),
         dependencies.clone(),
-        target.identity().unwrap(),
+        subject.identity().unwrap(),
         work.input_capability_versions,
         format!("source-metadata-generation-{}", owner.attempt_id),
         canonical_identity_digest("source-read-scope-v1", &dependencies).unwrap(),
@@ -351,7 +356,17 @@ fn execution(
     run_id: &str,
 ) -> (ExecutionEvidenceLink, SnapshotAnalysisReceipt) {
     let owner = running(&fixture.connection, run_id);
-    let (receipt, work_key) = metadata_receipt(fixture, &owner);
+    let source = SourceRevisionRepo::new(&fixture.connection)
+        .find_revision(&fixture.source)
+        .unwrap()
+        .unwrap();
+    let (receipt, work_key) = metadata_receipt(
+        fixture,
+        &owner,
+        ActivitySubject::Source {
+            capture: SourceCaptureRef::new(fixture.source.clone(), source.acquisition_id).unwrap(),
+        },
+    );
     let claim = VerificationClaim::new(
         ReceiptRef::from_snapshot(&receipt).unwrap(),
         VerificationKind::MetadataAnalysis,
@@ -1249,6 +1264,102 @@ fn execution_rejects_wrong_generation_owner_target_policy_and_scope() {
 }
 
 #[test]
+fn source_metadata_activity_cannot_certify_a_target_with_its_source_identity() {
+    let fixture = Fixture::new();
+    let version = metadata_fact(&fixture, "source-subject-binding");
+    fixture.publish(&version);
+    let (valid, receipt) = execution(&fixture, &version, "source-subject-execution");
+    let repo = fixture.repo();
+    repo.record_receipt(valid.verification().receipt()).unwrap();
+    let target = EvidenceRef::target(
+        valid.verification().receipt().generation().clone(),
+        receipt.target_id.clone(),
+    )
+    .unwrap();
+    let target_link = ExecutionEvidenceLink::new(
+        target.clone(),
+        valid.run_id(),
+        valid.work_key(),
+        valid.attempt().clone(),
+        valid.verification().clone(),
+    )
+    .unwrap();
+    assert!(matches!(
+        repo.record_execution(&target_link, "system"),
+        Err(LineageRepoError::Binding(
+            "target execution requires a target activity"
+        ))
+    ));
+    let target_fact = fact(
+        "target-subject-binding",
+        target,
+        vec![EvidenceRef::source_revision(fixture.parent.clone()).unwrap()],
+        Confidence::Candidate,
+    );
+    fixture.publish(&target_fact);
+    let target_assertion = ExecutionEvidenceLink::new(
+        EvidenceRef::assertion(target_fact.identity().clone()).unwrap(),
+        valid.run_id(),
+        valid.work_key(),
+        valid.attempt().clone(),
+        valid.verification().clone(),
+    )
+    .unwrap();
+    assert!(matches!(
+        repo.record_execution(&target_assertion, "system"),
+        Err(LineageRepoError::Binding(
+            "target assertion requires a target activity"
+        ))
+    ));
+    assert_eq!(count(&fixture.connection, "execution_evidence_links"), 0);
+    repo.record_execution(&valid, "system").unwrap();
+    assert_eq!(count(&fixture.connection, "execution_evidence_links"), 1);
+}
+
+#[test]
+fn target_metadata_activity_keeps_its_explicit_selector_execution_binding() {
+    let fixture = Fixture::new();
+    let owner = running(&fixture.connection, "target-metadata");
+    let target = TargetSelector::Block {
+        view_id: "registered-source-a".into(),
+        range: ByteRange::new(0, 1).unwrap(),
+    };
+    let (receipt, work_key) = metadata_receipt(
+        &fixture,
+        &owner,
+        ActivitySubject::Target {
+            selector: target.clone(),
+        },
+    );
+    let reference = ReceiptRef::from_snapshot(&receipt).unwrap();
+    let repo = fixture.repo();
+    repo.record_receipt(&reference).unwrap();
+    let version = fact(
+        "target-metadata",
+        EvidenceRef::target(reference.generation().clone(), target.identity().unwrap()).unwrap(),
+        vec![EvidenceRef::source_revision(fixture.parent.clone()).unwrap()],
+        Confidence::Candidate,
+    );
+    fixture.publish(&version);
+    let link = ExecutionEvidenceLink::new(
+        EvidenceRef::assertion(version.identity().clone()).unwrap(),
+        owner.key.run_id,
+        work_key,
+        receipt.attempt,
+        VerificationClaim::new(
+            reference,
+            VerificationKind::MetadataAnalysis,
+            EvidenceScope::subject(),
+            None,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    repo.record_execution(&link, "system").unwrap();
+    assert_eq!(count(&fixture.connection, "execution_evidence_links"), 1);
+}
+
+#[test]
 fn new_generation_references_require_an_existing_exact_native_receipt() {
     let fixture = Fixture::new();
     let generation = GenerationRef::new(fixture.source.clone(), "unapproved").unwrap();
@@ -1694,7 +1805,16 @@ fn published_semantic_confidence_and_ledger_consistency_are_independent() {
 fn unchanged_scope_cannot_hide_a_different_generation_receipt_binding() {
     let fixture = Fixture::new();
     let owner = running(&fixture.connection, "generation-check");
-    let (receipt, _) = metadata_receipt(&fixture, &owner);
+    let (receipt, _) = metadata_receipt(
+        &fixture,
+        &owner,
+        ActivitySubject::Target {
+            selector: TargetSelector::Block {
+                view_id: "registered-source-a".into(),
+                range: ByteRange::new(0, 1).unwrap(),
+            },
+        },
+    );
     let native_ref = ReceiptRef::from_snapshot(&receipt).unwrap();
     fixture.repo().record_receipt(&native_ref).unwrap();
     let target =

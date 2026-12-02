@@ -102,6 +102,8 @@ impl Fixture {
             cancel: &self.cancel,
             max_workers: Some(1),
             event_sink: None,
+            profiler: None,
+            validate_publication: None,
         }
     }
 
@@ -172,10 +174,11 @@ fn fixture_path(relative: &str) -> PathBuf {
 fn bootstrap_fixture(path: &Path, kind: DataSourceKind) -> (Fixture, SourceCaptureRef) {
     use domain::structure::{
         ReadPriority, StructureBootstrapResult, StructureBootstrapSourceKind, StructureGoal,
-        StructureInputRef, StructureIntakeRef, StructureResourcePolicy, StructureSubmission,
+        StructureImportAnalysisMode, StructureImportOptions, StructureInputRef, StructureIntakeRef,
+        StructureResourcePolicy, StructureSourceImportOptions, StructureSubmission,
         VersionSelection,
     };
-    use evidence_access::structure_intake_service::{
+    use structure_runtime::structure_intake_service::{
         execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
         StructureIntakeExecution,
     };
@@ -220,6 +223,18 @@ fn bootstrap_fixture(path: &Path, kind: DataSourceKind) -> (Fixture, SourceCaptu
             page_bytes: 4096,
         },
         adapter_hints: BTreeSet::new(),
+        import_options: Some(StructureImportOptions {
+            sources: vec![StructureSourceImportOptions {
+                source_id: input.source_id.clone(),
+                source_kind: kind.clone(),
+                platform: DataSourcePlatform::Linux,
+                profile: None,
+                import_set: None,
+            }],
+            analysis_mode: StructureImportAnalysisMode::MetadataOnly,
+            max_import_workers: Some(1),
+            max_analysis_workers: Some(1),
+        }),
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let definition = prepare_structure_intake(PrepareStructureIntake {
@@ -247,6 +262,7 @@ fn bootstrap_fixture(path: &Path, kind: DataSourceKind) -> (Fixture, SourceCaptu
     .unwrap();
     let capture = match result {
         StructureBootstrapResult::Frozen { receipt } => receipt.capture.clone(),
+        StructureBootstrapResult::Observed { .. } => panic!("RAW/E01 input must be frozen"),
         StructureBootstrapResult::Failed { failure, .. } => panic!("{failure:?}"),
     };
     let source = DataSourceRepo::new(&connection)
@@ -669,5 +685,213 @@ fn production_bootstrap_e01_capture_passes_identity_then_rejects_absent_filesyst
             .unwrap()
             .0,
         capture.source
+    );
+}
+
+#[test]
+fn published_catalog_query_returns_the_original_manifest_receipt_and_namespace() {
+    let (fixture, capture) = bootstrap_fixture(
+        &fixture_path("public-medium/iso/medium.iso"),
+        DataSourceKind::Raw,
+    );
+    let original =
+        build_native_catalog(fixture.request(CatalogInputPolicy::Frozen(capture.clone()))).unwrap();
+    let stored = import_core::native_catalog_service::published_catalog_result(
+        &fixture.connection,
+        fixture.root.path(),
+        &capture,
+        &fixture.cancel,
+    )
+    .unwrap();
+    assert_eq!(stored, original);
+    assert_eq!(
+        serde_json::from_slice::<CatalogBuildResult>(&serde_json::to_vec(&stored).unwrap(),)
+            .unwrap(),
+        original
+    );
+    assert_eq!(
+        namespace_paths(&fixture, &stored),
+        namespace_paths(&fixture, &original)
+    );
+}
+
+#[test]
+fn published_catalog_query_validates_platform_and_all_payload_fields() {
+    let fixture = Fixture::new(
+        &fixture_path("public-small/logical"),
+        DataSourceKind::LogicalDirectory,
+    );
+    let result = build_native_catalog(fixture.request(fixture.observe())).unwrap();
+    assert_eq!(result.platform, DataSourcePlatform::Linux);
+    let mut changed = result.clone();
+    changed.counts.files += 1;
+    assert!(
+        import_core::native_catalog_service::validate_published_catalog_result(
+            &changed,
+            &fixture.connection,
+            fixture.root.path(),
+            &fixture.cancel,
+        )
+        .is_err()
+    );
+    fixture
+        .connection
+        .execute(
+            "UPDATE data_sources SET platform='windows' WHERE id=?1",
+            [&fixture.source.id.0],
+        )
+        .unwrap();
+    assert!(
+        import_core::native_catalog_service::validate_published_catalog_result(
+            &result,
+            &fixture.connection,
+            fixture.root.path(),
+            &fixture.cancel,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn bootstrap_frozen_catalog_accepts_the_same_native_file_path_representation() {
+    let path = fixture_path("public-medium/iso/medium.iso");
+    let (mut fixture, capture) = bootstrap_fixture(&path, DataSourceKind::Raw);
+    let before = SourceRevisionRepo::new(&fixture.connection)
+        .current(&fixture.case_id.0, &fixture.source.id.0)
+        .unwrap();
+    fixture.config.source_path = path.clone();
+    fixture.config.source_path_display = path.display().to_string();
+    assert_eq!(
+        fixture.config.source_path.canonicalize().unwrap(),
+        fixture.source.source_path.canonicalize().unwrap()
+    );
+    let result =
+        build_native_catalog(fixture.request(CatalogInputPolicy::Frozen(capture.clone()))).unwrap();
+    assert_eq!(result.capture, capture);
+    assert_catalog_only(&fixture, &result);
+    assert_eq!(
+        before,
+        SourceRevisionRepo::new(&fixture.connection)
+            .current(&fixture.case_id.0, &fixture.source.id.0)
+            .unwrap()
+    );
+}
+
+#[test]
+fn frozen_catalog_rejects_a_different_native_file_with_identical_content() {
+    let path = fixture_path("public-medium/iso/medium.iso");
+    let (mut fixture, capture) = bootstrap_fixture(&path, DataSourceKind::Raw);
+    let replacement = fixture.root.path().join("different-source.raw");
+    std::fs::copy(&path, &replacement).unwrap();
+    let before = SourceRevisionRepo::new(&fixture.connection)
+        .current(&fixture.case_id.0, &fixture.source.id.0)
+        .unwrap();
+    fixture.config.source_path = replacement.clone();
+    fixture.config.source_path_display = replacement.display().to_string();
+    let error =
+        build_native_catalog(fixture.request(CatalogInputPolicy::Frozen(capture))).unwrap_err();
+    assert!(matches!(error, NativeCatalogError::SourceIdentity));
+    assert_eq!(
+        before,
+        SourceRevisionRepo::new(&fixture.connection)
+            .current(&fixture.case_id.0, &fixture.source.id.0)
+            .unwrap()
+    );
+    assert_eq!(
+        DataSourceRepo::new(&fixture.connection)
+            .find_storage(&fixture.source.id)
+            .unwrap()
+            .unwrap()
+            .import_state,
+        "frozen"
+    );
+    assert!(
+        persistence_sqlite::repositories::storage_control_repo::StorageControlRepo::new(
+            &fixture.connection,
+        )
+        .find_operation(&import_core::import_pipeline::source_import_operation_id(
+            &fixture.source.id,
+            &fixture.job,
+        ))
+        .unwrap()
+        .is_none()
+    );
+}
+
+#[test]
+fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
+    use import_core::{
+        import_analysis::ImportAnalysisMode,
+        native_processing_service::{
+            execute_native_processing, NativeProcessingKind, NativeProcessingRequest,
+        },
+    };
+    let fixture = Fixture::new(
+        &fixture_path("public-medium/iso/medium.iso"),
+        DataSourceKind::Raw,
+    );
+    let capture = fixture.freeze();
+    let original =
+        build_native_catalog(fixture.request(CatalogInputPolicy::Frozen(capture.clone()))).unwrap();
+    let before_revision = SourceRevisionRepo::new(&fixture.connection)
+        .current(&fixture.case_id.0, &fixture.source.id.0)
+        .unwrap();
+    let expected_paths = namespace_paths(&fixture, &original);
+    let generation = fixture
+        .root
+        .path()
+        .join("sources")
+        .join(&fixture.source.id.0)
+        .join(&original.publication.generation);
+    let manifest_path = generation.join("source-generation.manifest.json");
+    let manifest_bytes = std::fs::read(&manifest_path).unwrap();
+    for kind in [
+        NativeProcessingKind::Graph,
+        NativeProcessingKind::Platform,
+        NativeProcessingKind::Artifacts,
+        NativeProcessingKind::Search,
+        NativeProcessingKind::Timeline,
+    ] {
+        execute_native_processing(NativeProcessingRequest {
+            case_conn: &fixture.connection,
+            case_root: fixture.root.path(),
+            case_id: &fixture.case_id,
+            source_id: &fixture.source.id,
+            cancel: Arc::clone(&fixture.cancel),
+            run_budget: source_kernel::resource_budget::current_pool(),
+            kind,
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            projection_policy: Default::default(),
+            max_workers: Some(1),
+            run_id: "published-catalog-postprocessing",
+            progress: None,
+        })
+        .unwrap();
+        let result = import_core::native_catalog_service::published_catalog_result(
+            &fixture.connection,
+            fixture.root.path(),
+            &capture,
+            &fixture.cancel,
+        )
+        .unwrap();
+        assert_eq!(result, original);
+        assert_eq!(namespace_paths(&fixture, &result), expected_paths);
+        assert_eq!(std::fs::read(&manifest_path).unwrap(), manifest_bytes);
+    }
+    let source = source_kernel::source_db::open_registered_source_db_read_only(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.source.id,
+    )
+    .unwrap();
+    assert_ne!(
+        persistence_source::detail::generation_name(&source).unwrap(),
+        original.publication.generation
+    );
+    assert_eq!(
+        before_revision,
+        SourceRevisionRepo::new(&fixture.connection)
+            .current(&fixture.case_id.0, &fixture.source.id.0)
+            .unwrap()
     );
 }

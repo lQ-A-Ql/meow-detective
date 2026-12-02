@@ -13,7 +13,7 @@ const QUERY_EXPANSION_FACTOR: u64 = 64;
 pub(super) fn index_workspace(key: &IndexKey) -> Result<u64, SearchError> {
     INDEX_BASE_BYTES
         .checked_add(key_bytes(key)?)
-        .ok_or_else(limit)
+        .ok_or_else(overflow)
 }
 
 pub(super) fn query_workspace(
@@ -24,18 +24,23 @@ pub(super) fn query_workspace(
         .extensions
         .iter()
         .try_fold(options.query.len() as u64, |size, item| {
-            size.checked_add(item.len() as u64).ok_or_else(limit)
+            size.checked_add(item.len() as u64).ok_or_else(overflow)
         })?;
     let expanded = input
         .checked_mul(QUERY_EXPANSION_FACTOR)
-        .ok_or_else(limit)?;
+        .ok_or_else(overflow)?;
     let key_bytes = key_bytes(key)?;
     let estimate = SESSION_BASE_BYTES
         .checked_add(expanded)
         .and_then(|bytes| bytes.checked_add(key_bytes))
-        .ok_or_else(limit)?;
+        .ok_or_else(overflow)?;
     if estimate > WORKSPACE_BYTES {
-        return Err(limit());
+        return Err(ResourceError::Limit {
+            resource: domain::structure::ResourceKind::Bytes,
+            required: estimate,
+            limit: WORKSPACE_BYTES,
+        }
+        .into());
     }
     Ok(estimate)
 }
@@ -51,12 +56,12 @@ fn key_bytes(key: &IndexKey) -> Result<u64, SearchError> {
     sizes
         .into_iter()
         .try_fold(0u64, |total, size| {
-            total.checked_add(size as u64).ok_or_else(limit)
+            total.checked_add(size as u64).ok_or_else(overflow)
         })?
         .checked_mul(2)
-        .ok_or_else(limit)
+        .ok_or_else(overflow)
 }
 
-fn limit() -> SearchError {
-    ResourceError::Limit.into()
+fn overflow() -> SearchError {
+    SearchError::InvalidInput("Search workspace estimate exceeds u64".into())
 }

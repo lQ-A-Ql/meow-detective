@@ -26,7 +26,7 @@ fn complete_standard(
     record_target: bool,
 ) {
     let target: domain::structure::TargetSelector =
-        serde_json::from_value(registration.definition["target"].clone()).unwrap();
+        serde_json::from_value(registration.definition["subject"]["selector"].clone()).unwrap();
     let range = match target {
         domain::structure::TargetSelector::Block { range, .. } => range,
         _ => unreachable!(),

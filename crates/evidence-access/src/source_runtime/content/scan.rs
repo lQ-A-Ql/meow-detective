@@ -85,9 +85,8 @@ pub(crate) fn scan(
         .ok_or(ContentError::InvalidIdentity)?;
     let _memory = reserve(factory, bytes, cancel)?;
     let admission_started = std::time::Instant::now();
-    let readers = (0..workers)
-        .map(|_| factory.open_reader_with_cancel(cancel))
-        .collect::<Result<Vec<_>, _>>()?;
+    let readers = admit_readers(factory, workers, cancel)?;
+    workers = readers.len();
     let telemetry = ScanTelemetry {
         admission_nanos: admission_started.elapsed().as_nanos() as u64,
         ..Default::default()
@@ -120,6 +119,26 @@ pub(crate) fn scan(
     Ok(result)
 }
 
+fn admit_readers(
+    factory: &SharedReaderFactory,
+    workers: usize,
+    cancel: &AtomicBool,
+) -> Result<Vec<Box<dyn EvidenceReader>>, ContentError> {
+    let mut readers = Vec::with_capacity(workers);
+    if workers != 0 {
+        readers.push(factory.open_reader_with_cancel(cancel)?);
+    }
+    for _ in 1..workers {
+        check_cancel(cancel)?;
+        match factory.try_open_reader_with_cancel(cancel) {
+            Ok(reader) => readers.push(reader),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(readers)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn execute(
     readers: Vec<Box<dyn EvidenceReader>>,
@@ -140,9 +159,11 @@ fn execute(
             let abort_ref = abort;
             let active_ref = active;
             let peak_ref = peak;
+            let pool = source_kernel::resource_budget::current_pool();
             match std::thread::Builder::new()
                 .name(format!("content-scan-{lane}"))
                 .spawn_scoped(scope, move || {
+                    let _scope = pool.enter();
                     produce(
                         reader,
                         lane as u64,

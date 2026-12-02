@@ -27,6 +27,26 @@ impl SnapshotAnalysisSession {
         verifier_id: String,
         policy_version: String,
     ) -> io::Result<Self> {
+        let scope = SourceReadScope::acquire(case_root, source)?;
+        require_published_generation(case_root, source)?;
+        Self::acquire_for_scope(
+            scope,
+            target_id,
+            input_capability_ids,
+            attempt,
+            verifier_id,
+            policy_version,
+        )
+    }
+
+    pub fn acquire_for_scope(
+        scope: SourceReadScope,
+        target_id: String,
+        input_capability_ids: BTreeSet<String>,
+        attempt: StructureAttemptRef,
+        verifier_id: String,
+        policy_version: String,
+    ) -> io::Result<Self> {
         for value in [
             target_id.as_str(),
             attempt.attempt_id.as_str(),
@@ -49,8 +69,6 @@ impl SnapshotAnalysisSession {
                 "snapshot analysis input capability references are empty",
             ));
         }
-        let scope = SourceReadScope::acquire(case_root, source)?;
-        require_published_generation(case_root, source)?;
         let generation_identity = scope.generation_identity().to_owned();
         if generation_identity.trim().is_empty() {
             return Err(io::Error::new(
@@ -112,6 +130,10 @@ impl std::fmt::Debug for SnapshotAnalysisProof {
 }
 
 impl SnapshotAnalysisProof {
+    pub fn revocation_witnesses(&self) -> Vec<super::lease::SourceReadLease> {
+        self.scope.revocation_witnesses()
+    }
+
     pub fn fence_connection<'a>(
         &self,
         connection: &'a rusqlite::Connection,

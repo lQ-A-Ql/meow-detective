@@ -1,21 +1,58 @@
 use std::{io, sync::Arc};
 
-use domain::structure::{ByteRange, OperationInput, ReadOperation, ReadOperationNode};
+use domain::structure::{
+    ByteRange, NativeReadTraceKind, OperationInput, ReadOperation, ReadOperationNode,
+};
 
-use super::{invalid, Executor};
+use super::{
+    invalid,
+    trace::{native_branch, NativeBranch, NativeBranchKind},
+    Executor,
+};
 
+mod branches;
 mod leaf;
 mod recovery;
+mod selection;
 
 impl Executor<'_> {
     pub(super) fn evaluate(&mut self, id: &str, selected: ByteRange) -> io::Result<Arc<Vec<u8>>> {
+        self.evaluate_edge(id, selected, "output", None)
+    }
+
+    fn evaluate_edge(
+        &mut self,
+        id: &str,
+        selected: ByteRange,
+        role: &str,
+        branch: Option<NativeBranch>,
+    ) -> io::Result<Arc<Vec<u8>>> {
         evidence_core::reader::check_read_control(self.cancel, self.deadline)?;
         if self.depth >= 512 {
             return Err(limit("native operation depth limit exceeded"));
         }
         let key = (id.to_owned(), selected);
-        if let Some(bytes) = self.buffers.get(&key) {
-            return Ok(bytes.clone());
+        if let Some(bytes) = self.buffers.get(&key).cloned() {
+            let attempt = self.trace.begin(
+                id,
+                selected,
+                role,
+                branch,
+                NativeReadTraceKind::CacheReuse,
+                None,
+            )?;
+            let result = Ok(bytes);
+            self.trace.finish(
+                attempt,
+                &result,
+                0,
+                self.buffer_sequences.get(&key).copied(),
+                super::trace::TraceControl {
+                    cancel: self.cancel,
+                    deadline: self.deadline,
+                },
+            )?;
+            return result;
         }
         let node = self
             .nodes
@@ -26,12 +63,37 @@ impl Executor<'_> {
         {
             return Err(invalid("native operation selection exceeds its output"));
         }
+        let attempt = self.trace.begin(
+            id,
+            selected,
+            role,
+            branch,
+            NativeReadTraceKind::Operation,
+            None,
+        )?;
         self.depth += 1;
         let result = self.evaluate_node(node, selected);
         self.depth -= 1;
+        let result = result.and_then(|bytes| {
+            if bytes.len() as u64 != selected.length() {
+                Err(invalid("native operation output length changed"))
+            } else {
+                Ok(bytes)
+            }
+        });
+        let sequence = self.trace.finish(
+            attempt,
+            &result,
+            0,
+            None,
+            super::trace::TraceControl {
+                cancel: self.cancel,
+                deadline: self.deadline,
+            },
+        )?;
         let bytes = result?;
-        if bytes.len() as u64 != selected.length() {
-            return Err(invalid("native operation output length changed"));
+        if let Some(sequence) = sequence {
+            self.buffer_sequences.insert(key.clone(), sequence);
         }
         self.buffers.insert(key, bytes.clone());
         Ok(bytes)
@@ -43,17 +105,30 @@ impl Executor<'_> {
         selected: ByteRange,
     ) -> io::Result<Arc<Vec<u8>>> {
         match &node.operation {
-            ReadOperation::ReadBackingRange { backing, .. } => self.read_leaf(backing, selected),
+            ReadOperation::ReadBackingRange { backing, .. } => {
+                self.read_leaf(node, backing, selected)
+            }
             ReadOperation::Window { input, .. } => {
                 let start = input
                     .range
                     .start()
                     .checked_add(selected.start() - node.output_range.start())
                     .ok_or_else(|| invalid("native window position overflows"))?;
-                self.input(
+                let branch =
+                    self.branch(node, selected, NativeBranchKind::Direct, "direct", None)?;
+                let tracked = branch.is_some();
+                let (bytes, input) = self.selected_input(
                     input,
                     ByteRange::new(start, selected.length()).map_err(io::Error::other)?,
-                )
+                    branch,
+                )?;
+                if tracked {
+                    self.trace.select(
+                        domain::structure::NativeReadSelectionBranch::Direct,
+                        input.into_iter().collect(),
+                    )?;
+                }
+                Ok(bytes)
             }
             ReadOperation::MapExtents { inputs, .. } | ReadOperation::Interleave { inputs, .. } => {
                 self.assemble(selected, inputs)
@@ -62,38 +137,15 @@ impl Executor<'_> {
                 self.charge(selected.length())?;
                 Ok(Arc::new(vec![0; selected.length() as usize]))
             }
-            ReadOperation::NativeReplicaComparison { copies, .. } => {
-                let mut value = None;
-                let mut last = None;
-                for input in copies {
-                    match self.input(input, selected) {
-                        Ok(bytes) if value.as_ref().is_some_and(|prior| prior != &bytes) => {
-                            return Err(invalid("native readable replicas disagree"))
-                        }
-                        Ok(bytes) => value = Some(bytes),
-                        Err(error) if recoverable(&error) => last = Some(error),
-                        Err(error) => return Err(error),
-                    }
-                }
-                value.ok_or_else(|| {
-                    last.unwrap_or_else(|| invalid("native view has no readable copy"))
-                })
-            }
+            ReadOperation::NativeReplicaComparison {
+                copies, algorithm, ..
+            } => self.compare_replicas(node, selected, copies, algorithm),
             ReadOperation::NativeRecovery {
                 direct,
                 helpers,
                 algorithm,
                 ..
-            } => {
-                if let Some(input) = direct {
-                    match self.input(input, selected) {
-                        Ok(bytes) => return Ok(bytes),
-                        Err(error) if recoverable(&error) => {}
-                        Err(error) => return Err(error),
-                    }
-                }
-                self.recover(node, selected, helpers, algorithm)
-            }
+            } => self.recover_or_direct(node, selected, direct.as_ref(), helpers, algorithm),
             _ => Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "native operation has no admitted executor",
@@ -102,10 +154,38 @@ impl Executor<'_> {
     }
 
     fn input(&mut self, input: &OperationInput, selected: ByteRange) -> io::Result<Arc<Vec<u8>>> {
+        self.input_with_branch(input, selected, None)
+    }
+
+    fn input_with_branch(
+        &mut self,
+        input: &OperationInput,
+        selected: ByteRange,
+        branch: Option<NativeBranch>,
+    ) -> io::Result<Arc<Vec<u8>>> {
         if selected.start() < input.range.start() || selected.end() > input.range.end() {
             return Err(invalid("native selected input exceeds its declared range"));
         }
-        self.evaluate(&input.operation_id, selected)
+        self.evaluate_edge(&input.operation_id, selected, &input.role, branch)
+    }
+
+    fn branch(
+        &self,
+        node: &ReadOperationNode,
+        selected: ByteRange,
+        kind: NativeBranchKind,
+        role: &str,
+        algorithm: Option<&domain::structure::NativeAlgorithmRef>,
+    ) -> io::Result<Option<NativeBranch>> {
+        if !self.trace.enabled()
+            || node
+                .operation
+                .mapping()
+                .is_some_and(|mapping| self.trace.has_native_branch(&mapping.view_id))
+        {
+            return Ok(None);
+        }
+        native_branch(self.mapping, node, selected, kind, role, algorithm)
     }
 
     fn assemble(

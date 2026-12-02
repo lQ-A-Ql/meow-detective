@@ -1,7 +1,17 @@
+mod display;
 mod validation;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+pub use display::{
+    EvidenceLineageAvailabilityDto, EvidenceLineageConfidenceDto,
+    EvidenceLineageExecutionSummaryDto, EvidenceLineageFactSummaryDto, EvidenceLineageGapDto,
+    EvidenceLineageKindDto, EvidenceLineageNodeSummaryDto, EvidenceLineageRangeDto,
+    EvidenceLineageReferenceDto, EvidenceLineageScopeDto, EvidenceLineageScopeKindDto,
+    EvidenceLineageSupportGroupDto, EvidenceLineageSupportMemberDto,
+    EvidenceLineageSupportSemanticsDto, EvidenceLineageSupportSummaryDto,
+    EvidenceLineageUnavailableReasonDto, EvidenceLineageVerificationKindDto,
+};
 pub use validation::{EvidenceLineageDtoError, MAX_LINEAGE_JSON_BYTES, MAX_LINEAGE_PAGE_BYTES};
 type Result<T = ()> = std::result::Result<T, EvidenceLineageDtoError>;
 
@@ -113,6 +123,7 @@ pub enum EvidenceLineageEntryDto {
         /// Current case metadata; this field never rereads evidence bytes.
         availability_json: String,
         linked: bool,
+        summary: EvidenceLineageNodeSummaryDto,
     },
     Fact {
         identity_json: String,
@@ -121,12 +132,15 @@ pub enum EvidenceLineageEntryDto {
         definition_json: String,
         relation: EvidenceLineageRelationDto,
         ledger_sequence: String,
+        summary: EvidenceLineageFactSummaryDto,
     },
     Support {
         link_json: String,
+        summary: EvidenceLineageSupportSummaryDto,
     },
     Execution {
         link_json: String,
+        summary: EvidenceLineageExecutionSummaryDto,
     },
 }
 
@@ -137,10 +151,12 @@ impl EvidenceLineageEntryDto {
                 reference_json,
                 depth,
                 availability_json,
+                summary,
                 ..
             } => {
                 validation::object(reference_json)?;
                 validation::object(availability_json)?;
+                summary.validate()?;
                 if *depth > 64 {
                     return Err(EvidenceLineageDtoError::Budget);
                 }
@@ -150,17 +166,24 @@ impl EvidenceLineageEntryDto {
                 content_sha256,
                 definition_json,
                 ledger_sequence,
+                summary,
                 ..
             } => {
                 validation::object(identity_json)?;
                 validation::digest(content_sha256)?;
                 validation::object(definition_json)?;
+                summary.validate()?;
                 if validation::decimal(ledger_sequence)? == 0 {
                     return Err(EvidenceLineageDtoError::Decimal);
                 }
             }
-            Self::Support { link_json } | Self::Execution { link_json } => {
+            Self::Support { link_json, summary } => {
                 validation::object(link_json)?;
+                summary.validate()?;
+            }
+            Self::Execution { link_json, summary } => {
+                validation::object(link_json)?;
+                summary.validate()?;
             }
         }
         Ok(())

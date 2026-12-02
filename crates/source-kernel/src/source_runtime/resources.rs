@@ -1,5 +1,7 @@
 //! Allocation ownership shared by import factories and preview E01 plans.
-use crate::resource_budget::{global_pool, ResourceError, ResourcePermit, Resources, MIB};
+use crate::resource_budget::{
+    global_pool, ResourceError, ResourceKind, ResourcePermit, Resources, MIB,
+};
 use evidence_core::reader::{ReaderAdmission, ReaderAllocationScope, ReaderResourceHold};
 use evidence_core::{EvidenceReader, ReaderInfo};
 use std::{
@@ -13,7 +15,6 @@ use std::{
 
 pub struct SharedPlan {
     pub plan: image_e01::E01OpenPlan,
-    pub route: ResourceRoute,
 }
 
 #[derive(Clone, Default)]
@@ -23,14 +24,27 @@ impl ResourceRoute {
         *self.0.lock().unwrap_or_else(|p| p.into_inner()) = Some(scope);
     }
     pub fn scope(&self) -> Option<Arc<dyn ReaderAllocationScope>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
-            .filter(|s| s.active())
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 }
 pub struct WorkspaceAdmission(pub crate::resource_budget::ResourcePool);
+impl WorkspaceAdmission {
+    fn acquire_resources(&self, resources: Resources) -> io::Result<Arc<dyn ReaderResourceHold>> {
+        if !self.active() {
+            return Err(ResourceError::Cancelled.into_io());
+        }
+        self.0
+            .acquire(resources, None)
+            .map(|permit| Arc::new(permit) as Arc<dyn ReaderResourceHold>)
+            .map_err(|error| {
+                if matches!(error, ResourceError::Busy) && !self.active() {
+                    ResourceError::Cancelled.into_io()
+                } else {
+                    error.into_io()
+                }
+            })
+    }
+}
 impl ReaderAllocationScope for WorkspaceAdmission {
     fn active(&self) -> bool {
         self.0.active()
@@ -38,41 +52,35 @@ impl ReaderAllocationScope for WorkspaceAdmission {
     fn available_work_bytes(&self) -> u64 {
         self.0.available().bytes
     }
+    fn require_reader_capacity(&self, readers: u64, handles: u64) -> io::Result<()> {
+        if !self.active() {
+            return Err(ResourceError::Cancelled.into_io());
+        }
+        match (Resources {
+            readers,
+            handles,
+            ..Default::default()
+        })
+        .limit_violation(self.0.limits())
+        {
+            Some(error) => Err(error.into_io()),
+            None => Ok(()),
+        }
+    }
     fn acquire(&self, bytes: u64, handles: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
-        let reader = global_pool()
-            .acquire(
-                Resources {
-                    readers: 1,
-                    handles,
-                    ..Default::default()
-                },
-                None,
-            )
-            .map_err(ResourceError::into_io)?;
-        let memory = self
-            .0
-            .acquire(
-                Resources {
-                    bytes,
-                    ..Default::default()
-                },
-                None,
-            )
-            .map_err(ResourceError::into_io)?;
-        Ok(Arc::new((reader, memory)))
+        self.acquire_resources(Resources {
+            bytes,
+            readers: 1,
+            handles,
+            ..Default::default()
+        })
     }
     fn acquire_work(&self, bytes: u64, workers: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
-        self.0
-            .acquire(
-                Resources {
-                    bytes,
-                    workers,
-                    ..Default::default()
-                },
-                None,
-            )
-            .map(|p| Arc::new(p) as Arc<dyn ReaderResourceHold>)
-            .map_err(ResourceError::into_io)
+        self.acquire_resources(Resources {
+            bytes,
+            workers,
+            ..Default::default()
+        })
     }
 }
 #[derive(Clone)]
@@ -84,6 +92,9 @@ pub struct ReaderBudget {
 impl ReaderAdmission for ReaderBudget {
     fn reserve_work(&self, bytes: u64) -> io::Result<Option<Arc<dyn ReaderResourceHold>>> {
         if let Some(scope) = self.route.scope() {
+            if !scope.active() {
+                return Err(ResourceError::Cancelled.into_io());
+            }
             return scope.acquire_work(bytes, 0).map(Some);
         }
         global_pool()
@@ -99,9 +110,17 @@ impl ReaderAdmission for ReaderBudget {
     }
     fn acquire(&self) -> io::Result<Arc<dyn ReaderResourceHold>> {
         if self.bytes > 192 * MIB {
-            return Err(ResourceError::Limit.into_io());
+            return Err(ResourceError::Limit {
+                resource: ResourceKind::Bytes,
+                required: self.bytes,
+                limit: 192 * MIB,
+            }
+            .into_io());
         }
         if let Some(scope) = self.route.scope() {
+            if !scope.active() {
+                return Err(ResourceError::Cancelled.into_io());
+            }
             return scope.acquire(self.bytes, self.handles);
         }
         // Preview has no import cancellation token; its cache supplies a
@@ -126,6 +145,9 @@ pub struct CaseReaderAdmission {
 }
 impl ReaderAdmission for CaseReaderAdmission {
     fn reserve_work(&self, bytes: u64) -> io::Result<Option<Arc<dyn ReaderResourceHold>>> {
+        if self.cancel.load(Ordering::Acquire) {
+            return Err(ResourceError::Cancelled.into_io());
+        }
         self.budget.reserve_work(bytes)
     }
     fn acquire(&self) -> io::Result<Arc<dyn ReaderResourceHold>> {
@@ -181,7 +203,12 @@ pub fn open_e01_plan(
         route,
     };
     if budget.bytes > 192 * MIB {
-        return Err(ResourceError::Limit.into_io());
+        return Err(ResourceError::Limit {
+            resource: ResourceKind::Bytes,
+            required: budget.bytes,
+            limit: 192 * MIB,
+        }
+        .into_io());
     }
     let metadata = parse
         .shrink(Resources {
@@ -223,11 +250,16 @@ impl EvidenceReader for BudgetedReader {
     fn preferred_read_granularity(&self) -> usize {
         self.reader.preferred_read_granularity()
     }
+    fn read_metrics(&self) -> evidence_core::reader::EvidenceReadMetrics {
+        self.reader.read_metrics()
+    }
 }
 pub fn raw_parse(cancel: Option<&AtomicBool>) -> io::Result<ResourcePermit> {
-    global_pool()
-        .acquire(raw_parse_request(), cancel)
-        .map_err(ResourceError::into_io)
+    let admitted = match cancel {
+        Some(cancel) => global_pool().wait_for(raw_parse_request(), cancel),
+        None => global_pool().acquire(raw_parse_request(), None),
+    };
+    admitted.map_err(ResourceError::into_io)
 }
 
 pub fn raw_parse_request() -> Resources {

@@ -113,6 +113,20 @@ pub enum RunEvent {
     TargetRecorded {
         target_id: String,
     },
+    GoalResultRecorded {
+        consumer_id: String,
+        goal: domain::structure::StructureGoal,
+        profile_id: Option<String>,
+        status: domain::structure::TargetStatus,
+        error: Option<domain::structure::StructureGoalFailure>,
+    },
+    GoalSupportRecorded {
+        consumer_id: String,
+        goal: domain::structure::StructureGoal,
+        profile_id: Option<String>,
+        work_key: String,
+        evidence_id: Option<String>,
+    },
     CheckpointSaved {
         work_key: String,
         checkpoint_id: String,
@@ -131,8 +145,11 @@ impl RunEvent {
         match self {
             Self::ActivityRegistered { work_key }
             | Self::ActivityStateChanged { work_key, .. }
-            | Self::CheckpointSaved { work_key, .. } => Some(work_key),
-            Self::StateChanged { .. } | Self::TargetRecorded { .. } => None,
+            | Self::CheckpointSaved { work_key, .. }
+            | Self::GoalSupportRecorded { work_key, .. } => Some(work_key),
+            Self::StateChanged { .. }
+            | Self::TargetRecorded { .. }
+            | Self::GoalResultRecorded { .. } => None,
         }
     }
 }

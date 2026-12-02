@@ -12,12 +12,15 @@ use crate::{
     source_runtime::snapshot::SourceSnapshot,
 };
 
+mod catalog_snapshot;
+pub use catalog_snapshot::ImageCollectionCatalogSnapshot;
+
 #[derive(Debug, thiserror::Error)]
 pub enum CollectionPlanError {
     #[error("collection discovery cancelled")]
     Cancelled,
     #[error("collection image access failed: {0}")]
-    Io(std::io::Error),
+    Io(#[source] std::io::Error),
     #[error("collection image discovery failed: {0}")]
     Probe(#[from] datasource_service::DataSourceError),
     #[error("collection LVM metadata failed: {0}")]
@@ -113,6 +116,24 @@ impl ImageCollectionPlan {
             .collect::<Result<Vec<_>, _>>()?;
         let snapshot = SourceSnapshot::merged(&source_snapshots);
         let content = super::collection_content::CollectionContent::capture(&canonical, cancel)?;
+        Self::inspect_prepared(
+            canonical,
+            source_snapshots,
+            snapshot,
+            content,
+            preparation,
+            cancel,
+        )
+    }
+
+    pub(super) fn inspect_prepared(
+        canonical: Vec<LvmDiscoverySource>,
+        source_snapshots: Vec<SourceSnapshot>,
+        snapshot: SourceSnapshot,
+        content: super::collection_content::CollectionContent,
+        preparation: source_kernel::resource_budget::ResourcePermit,
+        cancel: &AtomicBool,
+    ) -> Result<Self, CollectionPlanError> {
         let (mut probes, pv_infos, mut md_members) = inspect_sources(&canonical, &content, cancel)?;
         let btrfs_pools = crate::btrfs_pool::discover(
             &canonical,
@@ -229,6 +250,17 @@ impl ImageCollectionPlan {
     ) -> Result<&crate::source_runtime::content::SourceContent, CollectionPlanError> {
         self.content
             .get(path, kind)
+            .and_then(|identity| Ok(identity.physical_manifest()?))
+    }
+
+    pub fn source_input(
+        &self,
+        path: &Path,
+        kind: &domain::DataSourceKind,
+    ) -> Result<&crate::source_runtime::collection_input::CollectionInput, CollectionPlanError>
+    {
+        self.content
+            .get(path, kind)
             .map(|identity| identity.as_ref())
     }
 
@@ -321,7 +353,7 @@ type SourceDiscovery = (
     Vec<crate::mdraid::MdRaidMemberPlan>,
 );
 
-fn inspect_sources(
+pub(super) fn inspect_sources(
     canonical: &[LvmDiscoverySource],
     content: &super::collection_content::CollectionContent,
     cancel: &AtomicBool,
@@ -335,9 +367,6 @@ fn inspect_sources(
         let factory = content.factory(&source.source_path, &source.source_kind, cancel)?;
         let mut reader = factory.open_reader_with_cancel(cancel)?;
         let probe = datasource_service::detect_image_filesystem(&mut reader)?;
-        md_members.extend(crate::mdraid::discovery::direct_members(
-            source, &probe, &factory,
-        )?);
         for (_, candidate) in expansion::collect_lvm_candidates(&probe) {
             let info = discovery::inspect_lvm_pv_reader(
                 &candidate,
@@ -353,6 +382,10 @@ fn inspect_sources(
             }
             pv_infos.push(info);
         }
+        drop(reader);
+        md_members.extend(crate::mdraid::discovery::direct_members(
+            source, &probe, &factory, cancel,
+        )?);
         factory.validate_snapshot()?;
         probes.push(probe);
     }

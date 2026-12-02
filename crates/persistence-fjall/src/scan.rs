@@ -20,6 +20,11 @@ pub struct SnapshotEntry {
     pub value: Vec<u8>,
 }
 
+pub struct BoundedScanPage {
+    pub entries: Vec<SnapshotEntry>,
+    pub next_cursor: Option<Vec<u8>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanBounds {
     pub start: Bound<Vec<u8>>,
@@ -183,6 +188,25 @@ impl SourceReadSnapshot {
         direction: ScanDirection,
         limit: usize,
     ) -> Result<Vec<SnapshotEntry>> {
+        Ok(self
+            .keyset_bounded(keyspace, prefix, cursor, direction, limit, usize::MAX)?
+            .entries)
+    }
+
+    pub fn keyset_bounded(
+        &self,
+        keyspace: KeyspaceName,
+        prefix: &[u8],
+        cursor: Option<&[u8]>,
+        direction: ScanDirection,
+        limit: usize,
+        max_bytes: usize,
+    ) -> Result<BoundedScanPage> {
+        if limit == 0 || max_bytes == 0 {
+            return Err(FjallStorageError::InvalidEnvelope(
+                "empty scan budget".into(),
+            ));
+        }
         if limit > MAX_SCAN_PAGE_ENTRIES {
             return Err(FjallStorageError::InvalidEnvelope(format!(
                 "scan page limit exceeds {} entries",
@@ -226,19 +250,37 @@ impl SourceReadSnapshot {
             ScanDirection::Reverse => Box::new(iter.rev()),
         };
         let mut bytes = 0usize;
+        let mut next_cursor = None;
         for guard in iter {
             let (key, value) = guard.into_inner()?;
-            bytes += key.len() + value.len();
+            let required = key.len().saturating_add(value.len());
+            if required > max_bytes {
+                return Err(FjallStorageError::ReadPageLimit {
+                    bytes: required,
+                    limit: max_bytes,
+                });
+            }
+            if required > max_bytes - bytes {
+                next_cursor = entries
+                    .last()
+                    .map(|entry: &SnapshotEntry| entry.key.clone());
+                break;
+            }
+            bytes += required;
             entries.push(SnapshotEntry {
                 key: key.to_vec(),
                 value: value.to_vec(),
             });
             if entries.len() >= limit {
+                next_cursor = entries.last().map(|entry| entry.key.clone());
                 break;
             }
         }
         record_scan(entries.len(), bytes);
-        Ok(entries)
+        Ok(BoundedScanPage {
+            entries,
+            next_cursor,
+        })
     }
 
     fn keyspace(&self, keyspace: KeyspaceName) -> &fjall::Keyspace {

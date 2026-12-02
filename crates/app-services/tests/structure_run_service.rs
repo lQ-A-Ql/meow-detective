@@ -1,11 +1,9 @@
-#[path = "support/structure_runtime_fixture.rs"]
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod structure_runtime_fixture;
 
-use std::sync::atomic::AtomicBool;
+use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution, StructureRunServiceError,
-};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{
     structure::{RunState, StructureSubmission, TargetSelector, TargetStatus},
     CaseId,
@@ -14,7 +12,10 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
-use source_reconstruction::structure_runtime::{registered_source_seed, source_scope_id};
+use structure_runtime::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution, StructureRunServiceError,
+};
+use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 
 use structure_runtime_fixture::Fixture;
 
@@ -40,7 +41,8 @@ fn actual_registered_bytes_produce_persisted_activity_definitions_events_and_tar
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner,
-        cancel: &AtomicBool::new(false),
+        cancel: &Arc::new(AtomicBool::new(false)),
+        capabilities: &StructureRunCapabilityPort::ordinary(),
     })
     .unwrap();
     assert_eq!(state, RunState::Succeeded);
@@ -156,7 +158,8 @@ fn an_unmatched_explicit_target_cannot_be_reported_as_a_successful_run() {
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &creation.run.registration.owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         }),
         Err(StructureRunServiceError::InvalidRequest)
     ));
@@ -189,7 +192,8 @@ fn cancellation_before_execution_has_no_read_activities_and_is_persisted() {
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
-            cancel: &AtomicBool::new(true),
+            cancel: &Arc::new(AtomicBool::new(true)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Cancelled
@@ -234,7 +238,8 @@ fn active_case_cannot_submit_or_execute_a_foreign_case_run() {
             case_root: fixture.root.path(),
             active_case_id: &CaseId("foreign".into()),
             owner: &creation.run.registration.owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         }),
         Err(StructureRunServiceError::CaseMismatch)
     ));

@@ -35,7 +35,10 @@ impl StructureSelection<'_> {
         if self.goals.contains(&StructureGoal::Analyze) && self.analysis_profiles.is_empty() {
             return Err(StructureRequestError::MissingAnalysisProfile);
         }
-        if self.targets.is_empty() && !self.goals.contains(&StructureGoal::Inventory) {
+        if self.targets.is_empty()
+            && !self.goals.contains(&StructureGoal::Inventory)
+            && !self.goals.contains(&StructureGoal::Analyze)
+        {
             return Err(StructureRequestError::Target);
         }
         self.resource_policy.validate()

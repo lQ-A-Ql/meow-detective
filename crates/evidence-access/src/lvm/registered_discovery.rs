@@ -42,7 +42,8 @@ pub fn discover_volumes_from_registered_sources(
         let scope =
             crate::structure_access::acquire_registered_scope(connection, case_root, &input.source)
                 .map_err(std::io::Error::other)?;
-        let (source, snapshot) = capture_input(connection, input, &mut contents, cancel)?;
+        let (source, snapshot) =
+            capture_input(connection, case_root, input, &mut contents, cancel)?;
         physical.push(source);
         snapshots.push(snapshot);
         scopes.push(scope);
@@ -72,7 +73,7 @@ pub fn discover_volumes_from_registered_sources(
                 .ok_or(LvmPlanError::InvalidContentIdentity)?;
             Ok(LvmVolumeSourcePlan {
                 source_path: source.source_path.clone(),
-                source_kind: content.source_kind.clone(),
+                source_kind: content.source_kind().clone(),
                 pv_uuid: source.pv_uuid.clone(),
                 offset: source.offset,
                 content: content.clone(),
@@ -113,8 +114,9 @@ pub fn discover_volumes_from_registered_sources(
 
 fn capture_input(
     connection: &rusqlite::Connection,
+    root: &Path,
     input: &RegisteredPvInput,
-    contents: &mut BTreeMap<String, crate::source_runtime::content::SourceContent>,
+    contents: &mut BTreeMap<String, crate::source_runtime::collection_input::CollectionInput>,
     cancel: &AtomicBool,
 ) -> Result<
     (
@@ -141,28 +143,33 @@ fn capture_input(
         crate::datasource_service::LvmDiscoverySource::new(&path, kind.clone()),
     ])?;
     if !contents.contains_key(&key) {
-        let content = crate::source_runtime::content::capture(&path, &kind, cancel)?;
         let (_, known) = SourceRevisionRepo::new(connection)
             .current(&input.source.case_id, &input.source.source_id)?;
-        if known.logical_size != content.logical_size
-            || known
-                .logical_sha256
-                .as_deref()
-                .is_some_and(|digest| digest != content.logical_sha256)
-        {
-            return Err(LvmPlanError::SourceContentChanged);
-        }
-        contents.insert(key.clone(), content);
+        let capture =
+            domain::structure::SourceCaptureRef::new(input.source.clone(), known.acquisition_id)
+                .map_err(|_| LvmPlanError::InvalidContentIdentity)?;
+        let frozen = if matches!(kind, DataSourceKind::Raw | DataSourceKind::E01) {
+            crate::datasource_service::FrozenCollectionSource::registered(
+                connection, root, &capture, cancel,
+            )?
+        } else {
+            crate::datasource_service::FrozenCollectionSource::derived(
+                connection, root, &capture, cancel,
+            )?
+        };
+        contents.insert(key.clone(), frozen.identity().clone());
     }
-    let factory = crate::source_runtime::open_factory_with_cancel(&path, &kind, cancel)?;
+    let identity = contents
+        .get(&key)
+        .ok_or(LvmPlanError::InvalidContentIdentity)?;
     if input
         .offset
         .checked_add(2048)
-        .is_none_or(|end| end > factory.logical_size())
+        .is_none_or(|end| end > identity.logical_size())
     {
         return Err(LvmPlanError::InvalidContentIdentity);
     }
-    let mut reader = factory.open_reader_with_cancel(cancel)?;
+    let mut reader = identity.open_verified(cancel, None)?;
     let label = fs_lvm::label::parse_pv_label(&mut *reader, input.offset)?;
     Ok((
         crate::datasource_service::LvmPhysicalVolumeSource {

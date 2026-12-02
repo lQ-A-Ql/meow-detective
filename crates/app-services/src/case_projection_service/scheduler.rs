@@ -1,4 +1,4 @@
-use import_core::post_import_service::{publish_application_event, ApplicationEventSink};
+use import_core::application_events::{publish_application_event, ApplicationEventSink};
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use source_kernel::task_runtime::{TaskManager, TaskRegistrationError, TaskScope};
 use std::{

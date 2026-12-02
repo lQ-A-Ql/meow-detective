@@ -53,6 +53,7 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
     let started = Instant::now();
     let mut inputs = Vec::new();
     for (index, content) in array.source_content.iter().enumerate() {
+        let content = content.physical_manifest().unwrap();
         let source = domain::DataSource {
             id: domain::DataSourceId(format!("physical-{index}")),
             name: format!("Physical {index}"),

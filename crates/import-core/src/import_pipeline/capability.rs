@@ -7,8 +7,6 @@ use rusqlite::Connection;
 use transport::CommandError;
 
 /// Wire state values shared with `crates/transport/src/dto/capability.rs`.
-pub(crate) const QUEUED: &str = "queued";
-pub(crate) const NOT_APPLICABLE: &str = "notApplicable";
 pub(crate) const READY: &str = "ready";
 
 /// Write (or upsert) a task-confirmed capability row for one source.

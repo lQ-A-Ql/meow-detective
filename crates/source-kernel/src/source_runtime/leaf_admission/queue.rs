@@ -111,6 +111,12 @@ impl State {
             .completed_bytes
             .checked_add(u128::from(actual))
             .expect("completed service counter exhausted");
+        if caller.request.domain.as_known().is_some() {
+            self.completed_known_bytes = self
+                .completed_known_bytes
+                .checked_add(u128::from(actual))
+                .expect("known-domain service counter exhausted");
+        }
         self.resubmit_waiters(caller.ticket);
     }
 

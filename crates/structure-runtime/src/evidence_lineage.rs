@@ -1,0 +1,38 @@
+//! Publishes native execution facts through the existing lineage repository.
+
+mod analysis;
+mod definition;
+mod error;
+mod manifest;
+mod namespace;
+mod native;
+mod native_mapping;
+mod native_observations;
+mod origin;
+mod page_storage;
+mod page_writer;
+mod pages;
+mod pending;
+mod preparation;
+mod projection;
+mod publication;
+mod range;
+mod range_trace;
+mod recovery;
+mod recovery_manifest;
+mod source_metadata;
+
+pub use error::LineagePublicationError;
+pub use manifest::LineageCheckpoint;
+pub use pages::{
+    LineageBinding, LineageManifest, LineageOrigin, LineagePageCursor, LineageVerification,
+};
+pub use pending::{recover_pending_for_run, RunLineageRecoveryReport};
+pub use preparation::{prepare, PreparedLineage};
+pub use projection::{drain, LineageDrainReport};
+pub use publication::stage_in_transaction;
+pub use recovery::{recover, RecoveredLineage};
+pub use recovery_manifest::checkpoint_for_intent;
+pub const NATIVE_LINEAGE_PROJECTION: &str = manifest::PROJECTION;
+
+pub type LineagePublicationResult<T> = Result<T, LineagePublicationError>;

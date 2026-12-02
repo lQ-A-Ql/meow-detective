@@ -3,11 +3,11 @@ mod fixture;
 
 use std::collections::BTreeSet;
 
-use app_services::structure_run_query_service as service;
 use domain::structure::{
     canonical_identity_digest, ActivityState, ResourceKind, RunState, TargetFailure, TargetStatus,
 };
 use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+use structure_runtime::structure_run_query_service as service;
 use transport::{
     dto::{
         StructureActivityStateDto, StructureRunEventPayloadDto, StructureRunRequestDto,

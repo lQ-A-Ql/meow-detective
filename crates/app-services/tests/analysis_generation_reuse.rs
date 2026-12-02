@@ -1,8 +1,6 @@
 use app_services::{
-    active_case, analysis_service, bitlocker_runtime, capability_service, case_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job_with_counts, ImportJobOptions},
-    import_precheck, post_import_service, source_db, task_runtime,
+    analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
+    source_db, structure_run_capabilities,
 };
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_source::fjall::instrumentation;
@@ -11,12 +9,29 @@ use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
 };
+use structure_run_capabilities::StructureRunCapabilityPort;
 
 #[path = "support/managed_capabilities.rs"]
 mod managed_capabilities;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
+
+fn init_test_tracing() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_thread_ids(true)
+            .with_thread_names(true)
+            .with_ansi(false)
+            .with_test_writer()
+            .init();
+    });
+}
 
 #[test]
 fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
+    init_test_tracing();
     let scratch =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../output/repair-2026-11-13/analysis/tests");
     std::fs::create_dir_all(&scratch).unwrap();
@@ -37,19 +52,18 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
             )
             .unwrap();
             let cancel = Arc::new(AtomicBool::new(false));
-            let (message, counts) = execute_import_job_with_counts(
+            let counts = unified_import::execute(
                 connection,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(2),
                     max_analysis_workers: Some(2),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )
             .unwrap();
@@ -57,8 +71,8 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
                 counts.failed_count, 0,
                 "initial analysis must create reusable output"
             );
-            JobRepo::new(connection).complete_committed(&job, &message)?;
-            managed_capabilities::run(&active, None, std::time::Duration::from_secs(30));
+            assert_eq!(counts.status, "completed");
+            managed_capabilities::assert_states(&active, transport::dto::CapabilityStateDto::Ready);
             let source_id = DataSourceRepo::new(connection)
                 .find_by_case(&active.meta.id)?
                 .remove(0)
@@ -179,6 +193,7 @@ fn unanalyzed_source() -> (
     app_services::active_case::ActiveCase,
     DataSourceId,
 ) {
+    init_test_tracing();
     let scratch =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../output/repair-2026-11-13/analysis/tests");
     std::fs::create_dir_all(&scratch).unwrap();
@@ -199,28 +214,36 @@ fn unanalyzed_source() -> (
             )
             .unwrap();
             let cancel = Arc::new(AtomicBool::new(false));
-            let (message, counts) = execute_import_job_with_counts(
+            let source = app_services::datasource_service::attach_data_source_with_storage(
                 connection,
                 &active.meta.id,
-                &active.case_root,
-                config,
-                &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
+                &config.source_name,
+                &config.source_path,
+                config.kind.clone(),
+                DataSourcePlatform::Linux,
+                None,
+            )
+            .unwrap();
+            import_core::native_catalog_service::build_native_catalog(
+                import_core::native_catalog_service::NativeCatalogRequest {
+                    connection,
+                    case_id: &active.meta.id,
+                    case_root: &active.case_root,
+                    source: &source,
+                    job_id: &job,
+                    import_config: config,
+                    input_policy: import_core::native_catalog_service::CatalogInputPolicy::Observe(
+                        domain::structure::AcquisitionId(source.id.0.clone()),
+                    ),
+                    cancel: &cancel,
+                    max_workers: Some(2),
                     event_sink: None,
-                    cancel_token: &cancel,
-                    max_import_workers: Some(2),
-                    max_analysis_workers: Some(2),
-                    analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    profiler: None,
+                    validate_publication: None,
                 },
             )
             .unwrap();
-            assert_eq!(counts.failed_count, 0);
-            JobRepo::new(connection).complete_committed(&job, &message)?;
-            Ok(DataSourceRepo::new(connection)
-                .find_by_case(&active.meta.id)?
-                .remove(0)
-                .id)
+            Ok(source.id)
         })
         .unwrap();
     (directory, active, source)

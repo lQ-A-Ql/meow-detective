@@ -16,6 +16,10 @@ pub(crate) fn build_catalog(
     ctx: &mut ImportJobContext<'_>,
     source: &domain::DataSource,
 ) -> Result<BuiltCatalog, CommandError> {
+    let _resource_scope = ctx
+        .runtime
+        .as_ref()
+        .map(|runtime| runtime.publication_lease().resource_pool().enter());
     let profiler = ctx.profiler.clone();
     let stats = profile::measure_command(profiler.as_ref(), Phase::Catalog, || {
         phases::enumerate::run_enumeration_phase(ctx, source)
@@ -50,7 +54,7 @@ fn catalog_content(ctx: &ImportJobContext<'_>) -> Result<CatalogContent, Command
                 &ctx.import_config.source_path,
                 &ctx.import_config.kind,
             )
-            .map_err(CommandError::from_typed_service_error)?;
+            .map_err(crate::import_pipeline::resource_error::command_error)?;
         if probe.candidates.is_empty() && probe.unsupported_volumes.is_empty() {
             return Ok(CatalogContent::StorageMember);
         }

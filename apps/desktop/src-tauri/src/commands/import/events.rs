@@ -1,6 +1,10 @@
 //! Desktop adapter for import pipeline events.
 
 use app_services::import_pipeline::ImportEventSink;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 use tauri::AppHandle;
 use transport::dto::{
     DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
@@ -9,28 +13,37 @@ use transport::dto::{
 
 use crate::events::event_bridge;
 
-pub(crate) struct TauriImportEventSink<'a> {
-    app: &'a AppHandle,
+mod processing;
+
+#[derive(Clone)]
+pub(crate) struct TauriImportEventSink {
+    app: AppHandle,
+    sequence: Arc<AtomicU64>,
 }
 
-impl<'a> TauriImportEventSink<'a> {
-    pub(crate) fn new(app: &'a AppHandle) -> Self {
-        Self { app }
+impl TauriImportEventSink {
+    pub(crate) fn new(app: &AppHandle) -> Self {
+        Self {
+            app: app.clone(),
+            sequence: Arc::new(AtomicU64::new(0)),
+        }
     }
 }
 
-impl app_services::import_job_coordinator::ImportSubmissionEvents for TauriImportEventSink<'_> {
+impl app_services::import_job_coordinator::ImportSubmissionEvents for TauriImportEventSink {
     fn created(&self, job: &domain::JobId, kind: &str) {
-        event_bridge::emit_job_created(self.app, &job.0, kind);
+        event_bridge::emit_job_created(&self.app, &job.0, kind);
     }
 }
 
-impl ImportEventSink for TauriImportEventSink<'_> {
+impl ImportEventSink for TauriImportEventSink {
     fn task_progress(&self, progress: &transport::dto::TaskProgressDto) {
-        event_bridge::emit_task_progress(self.app, progress);
+        let mut progress = progress.clone();
+        progress.seq = self.sequence.fetch_add(1, Ordering::Relaxed) + 1;
+        event_bridge::emit_task_progress(&self.app, &progress);
     }
     fn job_progress(&self, job_id: &str, progress: u32, detail: &str) {
-        event_bridge::emit_job_progress(self.app, job_id, progress, detail);
+        event_bridge::emit_job_progress(&self.app, job_id, progress, detail);
     }
 
     fn partition_progress(
@@ -42,7 +55,7 @@ impl ImportEventSink for TauriImportEventSink<'_> {
         partition_pct: u32,
     ) {
         event_bridge::emit_partition_progress(
-            self.app,
+            &self.app,
             job_id,
             current_partition,
             completed,
@@ -57,22 +70,22 @@ impl ImportEventSink for TauriImportEventSink<'_> {
         data_source: &DataSourceSummaryDto,
         job_id: &str,
     ) {
-        event_bridge::emit_data_source_imported(self.app, case_id, data_source, job_id);
+        event_bridge::emit_data_source_imported(&self.app, case_id, data_source, job_id);
     }
 
     fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {
-        event_bridge::emit_import_phase_progress(self.app, progress);
+        event_bridge::emit_import_phase_progress(&self.app, progress);
     }
 
     fn import_partial_result(&self, result: &PartialResultDto) {
-        event_bridge::emit_import_partial_result(self.app, result);
+        event_bridge::emit_import_partial_result(&self.app, result);
     }
 
     fn cache_index_status(&self, status: &IndexCacheStatusDto) {
-        event_bridge::emit_cache_index_status(self.app, status);
+        event_bridge::emit_cache_index_status(&self.app, status);
     }
 
     fn job_cancellation(&self, cancellation: &JobCancellationDto) {
-        event_bridge::emit_job_cancellation(self.app, cancellation);
+        event_bridge::emit_job_cancellation(&self.app, cancellation);
     }
 }

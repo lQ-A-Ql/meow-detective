@@ -2,14 +2,13 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use domain::{DataSourcePlatform, EntryType};
-use tempfile::TempDir;
 
-use super::{insert_file_with_options, seal_source_fixture, setup_source_db};
+use super::{insert_file_with_options, seal_source_fixture, setup_source_db, workspace};
 use crate::import_analysis::{run_search_index_phase, SearchIndexPhaseOptions};
 
 #[test]
 fn dedicated_search_phase_never_creates_a_missing_source_database() {
-    let tmp = TempDir::new().expect("create missing source fixture");
+    let tmp = workspace();
     let db_path = tmp.path().join("missing-source.db");
     let index_dir = tmp.path().join("search-index");
     let error = run_search_index_phase(SearchIndexPhaseOptions {
@@ -31,7 +30,7 @@ fn dedicated_search_phase_never_creates_a_missing_source_database() {
 
 #[test]
 fn dedicated_search_phase_indexes_every_metadata_row_without_evidence_reads() {
-    let tmp = TempDir::new().expect("create search phase fixture");
+    let tmp = workspace();
     let (db_path, data_source_id) = setup_source_db(&tmp);
     let connection =
         persistence_sqlite::open_existing_source(&db_path).expect("open source database");

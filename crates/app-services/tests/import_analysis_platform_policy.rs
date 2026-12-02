@@ -2,26 +2,29 @@
 mod fixture_builder;
 
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use app_services::import_analysis::{
-    content_budget_for_mode, default_memory_hard_limit_mb, default_memory_soft_limit_mb,
-    run_import_analysis_staging, ImportAnalysisError, ImportAnalysisMode, ImportAnalysisOptions,
-};
-use app_services::import_pipeline::{execute_import_job, ImportJobOptions};
-use app_services::{
-    active_case, bitlocker_runtime, capability_service, post_import_service, task_runtime,
-};
+use app_services::analysis_service::{validate_analysis_categories, AnalysisServiceError};
+use app_services::import_analysis::ImportAnalysisMode;
+use app_services::structure_run_capabilities;
 use app_services::{case_service, import_precheck, search_service, source_db};
 use domain::{DataSourceId, DataSourcePlatform};
 use fixture_builder::build_prefetch_v30;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
 use persistence_sqlite::repositories::job_repo::JobRepo;
+use structure_run_capabilities::StructureRunCapabilityPort;
 use tempfile::TempDir;
 use transport::{ErrorCategory, ServiceErrorCategory};
 
-#[path = "support/managed_capabilities.rs"]
-mod managed_capabilities;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
+
+fn workspace() -> TempDir {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/import-analysis-platform-policy");
+    std::fs::create_dir_all(&root).unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct PipelineOutcome {
@@ -45,40 +48,13 @@ fn post_import_registry_is_platform_specific_and_shared_analysis_remains_enabled
 
 #[test]
 fn unknown_platform_fails_before_database_or_staging_access() {
-    let tmp = TempDir::new().expect("temp directory");
+    let tmp = workspace();
     let case_root = tmp.path().join("case-root-must-not-be-created");
     let db_path = tmp.path().join("source-must-not-be-created.db");
-    let mode = ImportAnalysisMode::BudgetedContent;
-    let error = run_import_analysis_staging(
-        ImportAnalysisOptions {
-            bound_readers: None,
-            publication_lease: None,
-            case_root: case_root.clone(),
-            db_path: db_path.clone(),
-            case_id: "case-unknown".to_string(),
-            data_source_id: DataSourceId("ds-unknown".to_string()),
-            platform: DataSourcePlatform::Unknown,
-            index_dir: tmp.path().join("index-must-not-be-created"),
-            max_analysis_workers: Some(1),
-            cancel_token: Arc::new(AtomicBool::new(false)),
-            enable_content_extraction: true,
-            enable_text_indexing: true,
-            analysis_mode: mode,
-            content_budget: content_budget_for_mode(mode),
-            memory_soft_limit_mb: default_memory_soft_limit_mb(),
-            memory_hard_limit_mb: default_memory_hard_limit_mb(),
-            tier_state: Arc::new(Mutex::new(
-                app_services::import_analysis::tier::TierStateMachine::new(),
-            )),
-        },
-        None,
-    )
-    .expect_err("unknown platform must fail closed");
+    let error = validate_analysis_categories(DataSourcePlatform::Unknown, &[])
+        .expect_err("unknown platform must fail closed");
 
-    assert!(matches!(
-        error,
-        ImportAnalysisError::UnsupportedPlatform(ref value) if value == "unknown"
-    ));
+    assert!(matches!(error, AnalysisServiceError::Unsupported(_)));
     assert!(matches!(error.category(), ErrorCategory::Unsupported));
     assert!(!db_path.exists());
     assert!(!case_root.exists());
@@ -109,7 +85,7 @@ fn write_chrome_history(evidence_dir: &std::path::Path) {
 }
 
 fn run_logical_import(platform: DataSourcePlatform, case_name: &str) -> PipelineOutcome {
-    let tmp = TempDir::new().expect("temp directory");
+    let tmp = workspace();
     let evidence_dir = tmp.path().join("evidence");
     std::fs::create_dir_all(&evidence_dir).expect("create evidence directory");
     let marker = format!("platform-policy-marker-{case_name}");
@@ -132,24 +108,20 @@ fn run_logical_import(platform: DataSourcePlatform, case_name: &str) -> Pipeline
                 platform,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            execute_import_job(
+            unified_import::execute(
                 conn,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job_id,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::BudgetedContent,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
-            managed_capabilities::run(&active, None, std::time::Duration::from_secs(30));
-
+            )?;
             let data_source_id = conn.query_row(
                 "SELECT id FROM data_sources WHERE case_id = ?1 ORDER BY imported_at DESC LIMIT 1",
                 [&active.meta.id.0],

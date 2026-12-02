@@ -8,6 +8,38 @@ use super::{
 };
 
 impl StructureRunRepo<'_> {
+    pub fn get_activity(
+        &self,
+        key: &RunKey,
+        attempt_id: &str,
+        work_key: &str,
+    ) -> RunRepoResult<Option<RunActivity>> {
+        let run = self.get(key)?.ok_or(RunRepoError::NotFound)?;
+        self.get_attempt(key, attempt_id)?
+            .ok_or(RunRepoError::NotFound)?;
+        let binding: Option<(String, String)> = self.conn.query_row(
+            "SELECT link.activity_run_id,definition.definition_json
+             FROM structure_run_activity_links AS link
+             JOIN structure_run_activity_definitions AS definition ON definition.case_id=link.case_id
+                AND definition.run_id=link.run_id AND definition.work_key=link.work_key
+             WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3 AND link.work_key=?4",
+            params![key.case_id, key.run_id, attempt_id, work_key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?;
+        binding
+            .map(|(activity_run_id, json)| {
+                self.activity_at(
+                    key,
+                    attempt_id,
+                    &activity_run_id,
+                    work_key,
+                    &json,
+                    run.event_sequence,
+                )
+            })
+            .transpose()
+    }
+
     pub fn list_activities(
         &self,
         key: &RunKey,

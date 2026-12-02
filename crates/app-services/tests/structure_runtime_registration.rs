@@ -1,16 +1,20 @@
-#[path = "support/structure_runtime_fixture.rs"]
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod fixture;
 
-use std::{collections::BTreeSet, sync::atomic::AtomicBool};
-
-use app_services::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution,
+use std::{
+    collections::BTreeSet,
+    sync::{atomic::AtomicBool, Arc},
 };
+
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::structure::{
     ActivityState, ByteRange, RunState, StructureSubmission, TargetSelector, TargetStatus,
 };
 use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
-use source_reconstruction::structure_runtime::{registered_source_seed, source_scope_id};
+use structure_runtime::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution,
+};
+use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 
 use fixture::Fixture;
 
@@ -52,7 +56,8 @@ fn one_actual_raw_source_completes_129_ranges_and_persists_all_runtime_activitie
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Succeeded

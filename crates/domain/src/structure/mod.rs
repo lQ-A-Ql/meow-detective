@@ -5,9 +5,11 @@ mod canonical_digest;
 mod canonical_identity;
 mod capability;
 mod coverage;
+mod goal_result;
 mod identity;
 mod identity_validation;
 mod import_options;
+mod native_read_trace;
 mod native_version;
 mod object_version;
 mod observation;
@@ -47,9 +49,13 @@ pub use canonical_identity::{canonical_identity, CanonicalIdentityError};
 pub use capability::{CapabilityError, CapabilityIntegrity, CapabilityKind, CapabilityRef};
 pub use coverage::{
     ByteCoverage, CoverageContext, CoverageError, EventClock, EventClockBasis, EventCoverage,
-    EventOrdering, KeyBoundary, KeyCoverage, KeyOrdering, NamespaceCoverage, NamespacePage,
-    NamespacePageEnd, NativeKeyRange, NativeSequenceRange, RuntimeComponent, RuntimeCoverage,
-    TargetCoverage,
+    EventOrdering, KeyBoundary, KeyCoverage, KeyOrdering, NamespaceCoverage,
+    NamespaceCoverageManifest, NamespacePage, NamespacePageEnd, NativeKeyRange,
+    NativeSequenceRange, RuntimeComponent, RuntimeCoverage, TargetCoverage,
+};
+pub use goal_result::{
+    StructureGoalFailure, StructureGoalReport, StructureGoalResult, StructureGoalResultError,
+    STRUCTURE_GOAL_REPORT_SCHEMA,
 };
 pub use import_options::{
     StructureImportAnalysisMode, StructureImportOptions, StructureImportOptionsError,
@@ -91,6 +97,12 @@ pub use view::{
 pub use identity::{
     AcquisitionId, CollectionMemberVerification, DigestVerification, NativeObjectId,
     RevisionConsistency, SourceRevisionContent, SourceRevisionRef, StructureIdentityError,
+};
+pub use native_read_trace::{
+    NativeReadContinuation, NativeReadPlanExpansion, NativeReadPlanRef, NativeReadSelectedInput,
+    NativeReadSelection, NativeReadSelectionBranch, NativeReadService, NativeReadServiceKind,
+    NativeReadTraceAttempt, NativeReadTraceBinding, NativeReadTraceError, NativeReadTraceKind,
+    NativeReadTraceRef, NativeReadTraceSuccess, NATIVE_READ_PAGE_BYTES,
 };
 pub use native_version::{MdMetadataVersion, NativeVersion};
 pub use object_version::{

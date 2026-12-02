@@ -2,36 +2,50 @@ use std::{
     collections::BTreeMap,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{atomic::AtomicBool, Arc},
 };
 
-use domain::structure::{ByteRange, ReadOperationNode, ReadOperationPlan, SourceRevisionRef};
+use domain::structure::{ByteRange, ReadDemand, ReadOperationNode, ReadOperationPlan};
 use evidence_core::{EvidenceReader, ReaderInfo};
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
-use super::{RegisteredBlockMapping, RegisteredMappingError};
+use super::{
+    read_operations::selected::{PreparedReadPage, PreparedReadPlan},
+    RegisteredBlockMapping, RegisteredMappingError,
+};
 
 mod execute;
+pub(in crate::structure_access) mod trace;
+
+type PageOutput = (Arc<Vec<u8>>, Option<(String, u64)>);
 
 pub(super) struct OperationReader {
     connection: rusqlite::Connection,
     root: PathBuf,
-    source: SourceRevisionRef,
+    selected: PreparedReadPlan,
+    demand: ReadDemand,
     info: ReaderInfo,
     position: u64,
     page_start: u64,
     page: Vec<u8>,
     scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     page_permit: Option<source_kernel::resource_budget::ResourcePermit>,
+    page_trace: Option<(String, u64)>,
     fresh: bool,
+    trace: trace::Trace,
 }
 
 impl OperationReader {
     pub(super) fn open(
         connection: &rusqlite::Connection,
         root: &Path,
-        source: &SourceRevisionRef,
+        demand: &ReadDemand,
+        selected: PreparedReadPlan,
     ) -> Result<Self, RegisteredMappingError> {
+        let source = &demand.source_revision;
+        if selected.source != *source {
+            return Err(RegisteredMappingError::Changed);
+        }
         let (_, content) =
             SourceRevisionRepo::new(connection).current(&source.case_id, &source.source_id)?;
         let scope = super::acquire_registered_scope(connection, root, source)?;
@@ -39,7 +53,8 @@ impl OperationReader {
         Ok(Self {
             connection: control,
             root: root.into(),
-            source: source.clone(),
+            selected,
+            demand: demand.clone(),
             info: ReaderInfo {
                 path: PathBuf::from(format!("native-view://{}", source.source_id)),
                 size: content.logical_size,
@@ -50,7 +65,9 @@ impl OperationReader {
             page: vec![],
             scope,
             page_permit: None,
+            page_trace: None,
             fresh: false,
+            trace: trace::Trace::new(demand.priority),
         })
     }
 
@@ -64,6 +81,7 @@ impl OperationReader {
         self.scope.validate()?;
         self.page = Vec::new();
         self.page_permit = None;
+        self.page_trace = None;
         let permit = source_kernel::resource_budget::global_pool()
             .acquire(
                 source_kernel::resource_budget::Resources {
@@ -76,39 +94,18 @@ impl OperationReader {
         let range = ByteRange::new(
             self.position,
             (self.info.size - self.position)
-                .min(256 * 1024)
+                .min(super::read_operations::NATIVE_OPERATION_PAGE_BYTES)
                 .min(requested as u64),
         )
         .map_err(io::Error::other)?;
-        let mapping =
-            super::plan_registered_block_mapping(&self.connection, &self.source, range, cancel)
-                .map_err(mapping_io)?;
-        let plan =
-            super::read_operations::project_mapping(&self.connection, &self.root, &mapping, cancel)
-                .map_err(mapping_io)?;
-        let mut executor = Executor {
-            connection: &self.connection,
-            root: &self.root,
-            plan: &plan,
-            mapping: &mapping,
-            nodes: plan
-                .operations
-                .iter()
-                .map(|node| (node.id.as_str(), node))
-                .collect(),
-            buffers: BTreeMap::new(),
-            readers: BTreeMap::new(),
-            used_bytes: 0,
-            max_bytes: 32 * 1024 * 1024,
-            depth: 0,
-            cancel,
-            deadline,
-            fresh: self.fresh,
-        };
-        self.page = executor
-            .evaluate(&plan.root_operation_id, range)?
-            .as_ref()
-            .clone();
+        let page = self
+            .selected
+            .page(&self.connection, &self.root, range, cancel)
+            .map_err(mapping_io)?;
+        self.trace.plan(&self.selected.plan, range)?;
+        let (bytes, producer) = self.execute_page(&page, range, cancel, deadline)?;
+        self.page = bytes.as_ref().clone();
+        self.page_trace = producer;
         if self.page.len() as u64 != range.length() {
             return Err(invalid("native operation output is incomplete"));
         }
@@ -116,6 +113,70 @@ impl OperationReader {
         self.page_start = range.start();
         self.page_permit = Some(permit);
         Ok(())
+    }
+
+    fn execute_page(
+        &mut self,
+        page: &PreparedReadPage,
+        range: ByteRange,
+        cancel: &AtomicBool,
+        deadline: Option<u64>,
+    ) -> io::Result<PageOutput> {
+        let entry = if let Some(expansion) = &page.expansion {
+            let entry = self.trace.begin(
+                &self.selected.plan.root_operation_id,
+                range,
+                "native-page",
+                None,
+                domain::structure::NativeReadTraceKind::Operation,
+                None,
+            )?;
+            self.trace.expansion(expansion, &page.plan)?;
+            entry
+        } else {
+            None
+        };
+        let mut executor = Executor {
+            connection: &self.connection,
+            root: &self.root,
+            plan: &page.plan,
+            mapping: &page.mapping,
+            nodes: page
+                .plan
+                .operations
+                .iter()
+                .map(|node| (node.id.as_str(), node))
+                .collect(),
+            buffers: BTreeMap::new(),
+            buffer_sequences: BTreeMap::new(),
+            readers: BTreeMap::new(),
+            used_bytes: 0,
+            max_bytes: 32 * 1024 * 1024,
+            depth: 0,
+            cancel,
+            deadline,
+            fresh: self.fresh,
+            trace: &mut self.trace,
+        };
+        let result = executor.evaluate(&page.plan.root_operation_id, range);
+        let mut producer = executor
+            .buffer_sequences
+            .get(&(page.plan.root_operation_id.clone(), range))
+            .map(|sequence| (page.plan.root_operation_id.clone(), *sequence));
+        drop(executor);
+        if page.expansion.is_some() {
+            producer = self
+                .trace
+                .finish(
+                    entry,
+                    &result,
+                    0,
+                    None,
+                    trace::TraceControl { cancel, deadline },
+                )?
+                .map(|sequence| (self.selected.plan.root_operation_id.clone(), sequence));
+        }
+        Ok((result?, producer))
     }
 }
 
@@ -137,15 +198,33 @@ impl OperationReader {
         if output.is_empty() || self.position >= self.info.size {
             return Ok(0);
         }
-        if self.page.is_empty()
-            || self.position < self.page_start
-            || self.position >= self.page_start + self.page.len() as u64
-        {
+        let cached = !self.page.is_empty()
+            && self.position >= self.page_start
+            && self.position < self.page_start + self.page.len() as u64;
+        if !cached {
             self.load_page(output.len(), cancel, deadline)?;
         }
         let start = (self.position - self.page_start) as usize;
         let length = output.len().min(self.page.len() - start);
         output[..length].copy_from_slice(&self.page[start..start + length]);
+        if cached {
+            if let Some((operation, sequence)) = &self.page_trace {
+                self.trace.plan(
+                    &self.selected.plan,
+                    ByteRange::new(self.position, length as u64).map_err(io::Error::other)?,
+                )?;
+                if let Err(error) = self.trace.reuse_page(
+                    operation,
+                    *sequence,
+                    self.position,
+                    &output[..length],
+                    trace::TraceControl { cancel, deadline },
+                ) {
+                    output[..length].fill(0);
+                    return Err(error);
+                }
+            }
+        }
         self.position += length as u64;
         if let Err(error) = self
             .scope
@@ -174,6 +253,27 @@ impl Seek for OperationReader {
 }
 
 impl EvidenceReader for OperationReader {
+    fn bind_operation_trace(
+        &mut self,
+        sink: Arc<dyn evidence_core::reader::NativeReadTraceSink>,
+    ) -> io::Result<bool> {
+        let binding = sink.binding();
+        if !self.page.is_empty()
+            || binding.target_fingerprint != self.demand.target_fingerprint
+            || self
+                .demand
+                .attempt
+                .as_ref()
+                .is_some_and(|attempt| attempt != &binding.attempt)
+        {
+            return Err(invalid(
+                "native read trace differs from its demand or existing page",
+            ));
+        }
+        self.trace
+            .bind(sink, &self.scope, self.info.size, &self.selected.plan)
+    }
+
     fn read_with_control(
         &mut self,
         output: &mut [u8],
@@ -192,6 +292,7 @@ impl EvidenceReader for OperationReader {
         self.fresh = true;
         self.page.clear();
         self.page_permit = None;
+        self.page_trace = None;
     }
 }
 
@@ -202,6 +303,7 @@ struct Executor<'a> {
     mapping: &'a RegisteredBlockMapping,
     nodes: BTreeMap<&'a str, &'a ReadOperationNode>,
     buffers: BTreeMap<(String, ByteRange), std::sync::Arc<Vec<u8>>>,
+    buffer_sequences: BTreeMap<(String, ByteRange), u64>,
     readers: BTreeMap<
         String,
         (
@@ -215,6 +317,7 @@ struct Executor<'a> {
     cancel: &'a AtomicBool,
     deadline: Option<u64>,
     fresh: bool,
+    trace: &'a mut trace::Trace,
 }
 
 fn invalid(message: &'static str) -> io::Error {

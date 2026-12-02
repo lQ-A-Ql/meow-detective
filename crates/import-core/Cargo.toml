@@ -45,6 +45,7 @@ image-e01.workspace = true
 image-android.workspace = true
 
 [dev-dependencies]
+structure-runtime.workspace = true
 volume-bitlocker.workspace = true
 rusqlite = { workspace = true, features = ["functions"] }
 flate2.workspace = true

@@ -1,19 +1,22 @@
-#[path = "support/structure_runtime_fixture.rs"]
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod structure_runtime_fixture;
 
-use std::sync::atomic::AtomicBool;
+use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution,
-};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::structure::{
     AcquisitionId, ActivityState, RunState, StructureBootstrapSourceKind, StructureInputRef,
     StructureIntakeRef, StructureSubmission, TargetStatus,
 };
-use evidence_access::structure_intake_service::{prepare_structure_intake, PrepareStructureIntake};
 use persistence_sqlite::repositories::{
     structure_run_input_repo::StructureRunInputRepo,
     structure_run_repo::{RunPageRequest, StructureRunRepo},
+};
+use structure_runtime::structure_intake_service::{
+    prepare_structure_intake, PrepareStructureIntake,
+};
+use structure_runtime::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution,
 };
 
 use structure_runtime_fixture::Fixture;
@@ -38,6 +41,7 @@ fn submission(fixture: &Fixture, count: usize) -> StructureSubmission {
         analysis_profiles: options.analysis_profiles,
         resource_policy: options.resource_policy,
         adapter_hints: options.adapter_hints,
+        import_options: None,
     }
 }
 
@@ -92,7 +96,8 @@ fn a_new_raw_input_freezes_and_reads_through_one_persistent_run() {
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Succeeded
@@ -157,7 +162,8 @@ fn an_unavailable_new_input_preserves_the_independent_frozen_source_and_content_
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Partial
@@ -205,7 +211,8 @@ fn all_input_failures_finish_the_run_without_creating_content_receipts() {
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
-            cancel: &AtomicBool::new(false),
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Failed

@@ -12,6 +12,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 mod artifact_batch;
+mod bounded;
 mod indexing;
 mod staging;
 mod type_counts;

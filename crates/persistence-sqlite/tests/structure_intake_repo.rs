@@ -303,3 +303,29 @@ fn concurrent_connections_cannot_both_claim_a_ticket() {
     });
     assert_eq!(outcomes.into_iter().filter(|claimed| *claimed).count(), 1);
 }
+
+#[test]
+fn raw_source_cannot_use_the_native_observation_terminal_transition() {
+    let fixture = Fixture::new();
+    let repository = StructureIntakeRepo::new(&fixture.connection);
+    repository.insert_pending(&fixture.ticket()).unwrap();
+    repository
+        .claim(&fixture.input.case_id, &fixture.input.ticket_id, "owner")
+        .unwrap();
+    let capture = fixture.register_source();
+    assert!(matches!(
+        repository.observe(
+            &fixture.input.case_id,
+            &fixture.input.ticket_id,
+            "owner",
+            &capture,
+        ),
+        Err(StructureIntakeError::SourceMismatch)
+    ));
+    let stored = repository
+        .find(&fixture.input.case_id, &fixture.input.ticket_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.state, StructureIntakeState::Pending);
+    assert!(stored.capture.is_none());
+}

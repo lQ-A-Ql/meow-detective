@@ -1,0 +1,744 @@
+use std::{
+    collections::BTreeSet,
+    fs::File,
+    io::Read,
+    path::PathBuf,
+    sync::{atomic::AtomicBool, Arc},
+};
+
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::{
+    structure::{
+        ActivityState, RunOwner, RunState, SnapshotAnalysisReceipt, SourceCaptureRef,
+        SourceRevisionRef, StructureSubmission,
+    },
+    CaseId, DataSourceId, DataSourceKind, FileEntry,
+};
+use import_core::{
+    import_analysis::ImportAnalysisMode, native_catalog_service::CatalogNamespaceLocator,
+};
+use persistence_source::analysis_results::{
+    read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
+};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo,
+    job_repo::JobRepo,
+    linux_import_set_repo::LinuxImportSetRepo,
+    source_revision_repo::SourceRevisionRepo,
+    storage_object_repo::StorageObjectRepo,
+    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
+    structure_run_repo::{RunActivity, RunPageRequest, StructureRunRepo},
+};
+use source_reconstruction::cluster_service::{
+    plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
+};
+use structure_runtime::{
+    structure_import_service::{
+        publish_import_outcome, submit_structure_import, StructureImportRequest,
+    },
+    structure_run_service::{execute_structure_run, StructureRunExecution},
+    structure_runtime::{
+        frontier::CapabilityEntry,
+        native_discovery::{
+            DerivedPublicationResult, NativeObservationKind, NativeObservationResult,
+        },
+        ActivityDefinition, NativeActivityResult,
+    },
+};
+
+fn init_tracing() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(std::io::stderr)
+            .with_env_filter("off,structure_runtime=error")
+            .try_init()
+            .expect("evidence-set import tracing");
+    });
+}
+
+pub struct Fixture {
+    pub connection: rusqlite::Connection,
+    pub root: PathBuf,
+    pub case_id: CaseId,
+    _workspace: tempfile::TempDir,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-structure-evidence-set");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let workspace = tempfile::tempdir_in(scratch).unwrap();
+        let active = app_services::case_service::create_case(
+            workspace.path(),
+            "Native evidence set import",
+            None,
+        )
+        .unwrap();
+        let connection = persistence_sqlite::open_existing(&active.db_path()).unwrap();
+        Self {
+            connection,
+            root: active.case_root.clone(),
+            case_id: active.meta.id.clone(),
+            _workspace: workspace,
+        }
+    }
+}
+
+pub struct NativeRecord {
+    pub definition: ActivityDefinition,
+    pub result: NativeActivityResult,
+    pub receipt: SnapshotAnalysisReceipt,
+    pub capabilities: Vec<CapabilityEntry>,
+}
+
+pub struct ImportedSet {
+    pub case: Fixture,
+    pub fixture: PathBuf,
+    pub plan: LinuxEvidenceSetImportPlan,
+    pub cancel: Arc<AtomicBool>,
+    pub physical: Vec<SourceRevisionRef>,
+    records: Vec<NativeRecord>,
+}
+
+impl ImportedSet {
+    pub fn public_fixtures() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/fixtures/public-small")
+    }
+
+    pub fn execute(profile: &str, prefix: &str) -> Self {
+        init_tracing();
+        let case = Fixture::new();
+        let fixture = Self::public_fixtures().join(profile);
+        let input = case.root.join("images");
+        std::fs::create_dir(&input).unwrap();
+        for index in 0..2 {
+            std::io::copy(
+                &mut flate2::read::GzDecoder::new(
+                    File::open(fixture.join(format!("{prefix}-{index}.raw.gz"))).unwrap(),
+                ),
+                &mut File::create_new(input.join(format!("{prefix}-{index}.raw"))).unwrap(),
+            )
+            .unwrap();
+        }
+        let plan = plan_linux_evidence_set_import(&input, Some(profile.into())).unwrap();
+        assert_eq!(plan.members.len(), 2);
+        assert!(plan.skipped_entries.is_empty());
+        let sources = plan.member_import_configs().unwrap();
+        assert_eq!(sources.len(), 2);
+        let jobs = JobRepo::new(&case.connection);
+        let job = jobs
+            .create(&case.case_id.0, "Import native evidence set")
+            .unwrap();
+        jobs.start(&job).unwrap();
+        let created = submit_structure_import(StructureImportRequest {
+            connection: &case.connection,
+            case_root: &case.root,
+            case_id: &case.case_id,
+            job_id: &job,
+            sources,
+            evidence_set: Some(&plan),
+            max_import_workers: None,
+            max_analysis_workers: None,
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+        })
+        .unwrap();
+        assert!(created.created);
+        let submission: StructureSubmission =
+            serde_json::from_value(created.run.registration.request.payload.clone()).unwrap();
+        assert_eq!(submission.inputs.len(), 2);
+        assert_eq!(
+            submission.resource_policy.bytes,
+            1536 * source_kernel::resource_budget::MIB
+        );
+        assert_eq!(
+            submission.resource_policy.cpu as usize,
+            source_kernel::resource_budget::default_cpu_budget()
+        );
+        assert_eq!(submission.resource_policy.readers, u32::MAX);
+        assert_eq!(submission.resource_policy.handles, u32::MAX);
+        assert_eq!(submission.resource_policy.io_domains, u32::MAX);
+        assert_eq!(submission.resource_policy.active_work_items, 128);
+        assert_eq!(submission.resource_policy.page_rows, 512);
+        assert_eq!(submission.resource_policy.page_bytes, 4 * 1024 * 1024);
+        let options = submission.import_options.as_ref().unwrap();
+        assert_eq!(options.sources.len(), 2);
+        assert_eq!(options.max_import_workers, None);
+        assert_eq!(options.max_analysis_workers, None);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let owner = &created.run.registration.owner;
+        let state = execute_structure_run(StructureRunExecution {
+            connection: &case.connection,
+            case_root: &case.root,
+            active_case_id: &case.case_id,
+            owner,
+            cancel: &cancel,
+            capabilities: &StructureRunCapabilityPort::ordinary(),
+        })
+        .unwrap_or_else(|error| {
+            panic!(
+                "{profile}: {error:?}; activities: {:#?}",
+                diagnostics(&case, owner)
+            );
+        });
+        publish_import_outcome(&case.connection, &case.root, owner, state).unwrap_or_else(
+            |error| {
+                panic!(
+                    "{profile}: {error:?}; activities: {:#?}",
+                    diagnostics(&case, owner)
+                )
+            },
+        );
+        assert_eq!(
+            state,
+            RunState::Succeeded,
+            "{profile}: goals: {:?}; activities: {:#?}",
+            StructureRunRepo::new(&case.connection)
+                .goal_results(&owner.key, &owner.attempt_id)
+                .unwrap(),
+            diagnostics(&case, owner)
+        );
+        let stored_run = StructureRunRepo::new(&case.connection)
+            .get(&owner.key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(&stored_run.registration.owner, owner);
+        assert_eq!(stored_run.state, RunState::Succeeded);
+        let outcome = jobs.find_by_id(&job).unwrap().unwrap();
+        assert_eq!(outcome.status, "completed");
+        assert_eq!(outcome.failed_count, 0);
+        assert!(!outcome.partial);
+        let activities = activities(&case, owner);
+        assert!(!activities.is_empty());
+        for row in &activities {
+            assert_eq!(row.registration.activity.state, ActivityState::Succeeded);
+            assert!(row.registration.activity.failure.is_none());
+            assert!(StructureRunRepo::new(&case.connection)
+                .activity_unavailability(
+                    &owner.key,
+                    &owner.attempt_id,
+                    &row.registration.activity.work_key,
+                )
+                .unwrap()
+                .is_none());
+        }
+        source_reconstruction::cluster_service::validate_linux_evidence_set_manifest(
+            &case.root,
+            &plan.import_set_id,
+        )
+        .unwrap();
+        let physical = physical_members(&case, &plan);
+        let records = native_records(&case, owner, activities);
+        Self {
+            case,
+            fixture,
+            plan,
+            cancel,
+            physical,
+            records,
+        }
+    }
+
+    pub fn derived(&self, kind: DataSourceKind) -> &DerivedPublicationResult {
+        let sources = DataSourceRepo::new(&self.case.connection);
+        let matching = self
+            .records
+            .iter()
+            .filter_map(|record| match &record.result {
+                NativeActivityResult::Derived(result)
+                    if sources
+                        .source_kind(&DataSourceId(result.capture.source.source_id.clone()))
+                        .unwrap()
+                        == kind =>
+                {
+                    Some(result)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let [result] = matching.as_slice() else {
+            panic!(
+                "expected one production {kind:?} publication, found {}",
+                matching.len()
+            );
+        };
+        result
+    }
+
+    pub fn derived_record(&self, derived: &DerivedPublicationResult) -> &NativeRecord {
+        self.records
+            .iter()
+            .find(|record| {
+                matches!(&record.result, NativeActivityResult::Derived(result)
+                    if result.capture == derived.capture)
+            })
+            .unwrap()
+    }
+
+    pub fn collection_for(
+        &self,
+        derived: &DerivedPublicationResult,
+    ) -> (&NativeRecord, &NativeObservationResult) {
+        let producer = self.derived_record(derived);
+        self.records
+            .iter()
+            .find_map(|record| match &record.result {
+                NativeActivityResult::Observation(result)
+                    if result.kind == NativeObservationKind::Collection
+                        && result.plans.contains(&derived.plan)
+                        && producer
+                            .definition
+                            .dependencies
+                            .contains(&record.definition.key().unwrap()) =>
+                {
+                    Some((record, result))
+                }
+                _ => None,
+            })
+            .expect("the materialization must depend on its production collection activity")
+    }
+
+    pub fn probe_for(
+        &self,
+        capture: &SourceCaptureRef,
+    ) -> (&NativeRecord, &NativeObservationResult) {
+        let matching = self
+            .records
+            .iter()
+            .filter_map(|record| match &record.result {
+                NativeActivityResult::Observation(result)
+                    if result.kind == NativeObservationKind::Probe
+                        && result.capture == *capture =>
+                {
+                    Some((record, result))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let [result] = matching.as_slice() else {
+            panic!(
+                "expected one native probe for the published source, found {}",
+                matching.len()
+            );
+        };
+        *result
+    }
+
+    pub fn assert_same_revisions(actual: &[SourceRevisionRef], expected: &[SourceRevisionRef]) {
+        let keys = |references: &[SourceRevisionRef]| {
+            references
+                .iter()
+                .map(|reference| {
+                    (
+                        reference.case_id.clone(),
+                        reference.source_id.clone(),
+                        reference.revision,
+                    )
+                })
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(actual.len(), expected.len());
+        assert_eq!(keys(actual), keys(expected));
+        assert_eq!(keys(actual).len(), actual.len());
+    }
+
+    pub fn assert_parents(
+        &self,
+        derived: &DerivedPublicationResult,
+        expected: &[SourceRevisionRef],
+    ) {
+        let revisions = SourceRevisionRepo::new(&self.case.connection);
+        derived
+            .validate_stored(&self.case.connection, &self.case.root, &self.cancel)
+            .unwrap();
+        let reference = &derived.capture.source;
+        revisions.require_current(reference).unwrap();
+        let (current, content) = revisions
+            .current(&reference.case_id, &reference.source_id)
+            .unwrap();
+        assert_eq!(&current, reference);
+        assert_eq!(content.acquisition_id, derived.capture.acquisition_id);
+        assert_eq!(
+            content.metadata_identity.as_deref(),
+            Some(derived.version.id.0.as_str())
+        );
+        assert_eq!(
+            StorageObjectRepo::new(&self.case.connection)
+                .version_for_source(&reference.case_id, &reference.source_id)
+                .unwrap()
+                .as_ref(),
+            Some(&derived.version)
+        );
+        Self::assert_same_revisions(&derived.version.parent_source_revisions, expected);
+        Self::assert_same_revisions(
+            &revisions
+                .inputs(&reference.case_id, &reference.source_id)
+                .unwrap(),
+            expected,
+        );
+        Self::assert_same_revisions(
+            &derived
+                .parents
+                .iter()
+                .map(|input| input.capture.source.clone())
+                .collect::<Vec<_>>(),
+            expected,
+        );
+        assert_eq!(
+            derived.version.acquisition_ids,
+            revisions.acquisition_ids(expected).unwrap()
+        );
+        for parent in &derived.parents {
+            revisions.require_current(&parent.capture.source).unwrap();
+            assert_eq!(
+                revisions
+                    .find_revision(&parent.capture.source)
+                    .unwrap()
+                    .unwrap()
+                    .acquisition_id,
+                parent.capture.acquisition_id
+            );
+            assert!(self
+                .derived_record(derived)
+                .receipt
+                .dependency_revisions
+                .contains(&parent.capture.source));
+        }
+    }
+
+    pub fn assert_digest_oracle(&self, filename: &str, native_name: &str, digest: &str) {
+        assert_eq!(
+            std::fs::read_to_string(self.fixture.join(filename))
+                .unwrap()
+                .trim_end(),
+            format!("{digest}  {native_name}"),
+            "{filename}"
+        );
+    }
+
+    pub fn assert_physical_image_oracle(&self) {
+        let revisions = SourceRevisionRepo::new(&self.case.connection);
+        let mut actual = Vec::new();
+        for (member, reference) in self.plan.members.iter().zip(&self.physical) {
+            let content = revisions.find_revision(reference).unwrap().unwrap();
+            actual.push(format!(
+                "{}  {}",
+                content.logical_sha256.unwrap(),
+                member.source_path.file_name().unwrap().to_str().unwrap()
+            ));
+        }
+        assert_eq!(
+            std::fs::read_to_string(self.fixture.join("images.sha256"))
+                .unwrap()
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>(),
+            actual
+        );
+    }
+
+    pub fn evidence_file(&self, capture: &SourceCaptureRef) -> FileEntry {
+        let matching = self
+            .records
+            .iter()
+            .filter_map(|record| match &record.result {
+                NativeActivityResult::PublishedCatalog(result) if result.capture == *capture => {
+                    Some(result)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let [catalog] = matching.as_slice() else {
+            panic!("the derived source must publish one runtime catalog namespace");
+        };
+        catalog
+            .validate_stored(&self.case.connection, &self.case.root, &self.cancel)
+            .unwrap();
+        let entries = self.namespace_entries(&catalog.namespace);
+        let files = entries
+            .into_iter()
+            .filter(FileEntry::is_file)
+            .collect::<Vec<_>>();
+        let [file] = files.as_slice() else {
+            panic!("the native EXT4 namespace must contain exactly one evidence file");
+        };
+        assert_eq!(file.name, "evidence.bin");
+        assert!(!file.deleted);
+        let id = DataSourceId(capture.source.source_id.clone());
+        assert_eq!(file.data_source_id, id);
+        let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(
+            &self.case.connection,
+        )
+        .find_by_data_source(&id.0)
+        .unwrap();
+        let [partition] = partitions.as_slice() else {
+            panic!("the native derived source must retain its complete EXT4 partition");
+        };
+        assert_eq!(partition.filesystem.as_deref(), Some("Ext4"));
+        let control = source_kernel::source_db::open_registered_source_db_read_only(
+            &self.case.connection,
+            &self.case.root,
+            &id,
+        )
+        .unwrap();
+        let indexed = persistence_source::repositories::file_repo::FileRepo::new(&control)
+            .find_by_partition_and_path(&id, partition.partition_index as usize, "evidence.bin")
+            .unwrap()
+            .unwrap();
+        assert_eq!(file.id, indexed.id);
+        file.clone()
+    }
+
+    fn namespace_entries(&self, locator: &CatalogNamespaceLocator) -> Vec<FileEntry> {
+        let mut namespace = locator.open(&self.case.root).unwrap();
+        let mut cursor = None;
+        let mut entries = Vec::new();
+        let mut ids = BTreeSet::new();
+        loop {
+            let page = namespace.page(cursor.as_deref()).unwrap();
+            assert_eq!(page.snapshot_id, locator.snapshot_id);
+            assert_eq!(page.query_sha256, locator.query_sha256);
+            assert_eq!(page.first_ordinal, entries.len() as u64);
+            for entry in &page.entries {
+                assert_eq!(entry.data_source_id.0, locator.source.source_id);
+                assert!(ids.insert(entry.id.0.clone()));
+            }
+            entries.extend(page.entries);
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                assert!(page.eof_witness.is_some());
+                break;
+            }
+        }
+        namespace.validate_current().unwrap();
+        let completed = self
+            .records
+            .iter()
+            .filter_map(|record| match &record.result {
+                NativeActivityResult::Namespace(result)
+                    if result.capture.source == locator.source =>
+                {
+                    Some(result)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            !completed.is_empty(),
+            "the run must publish namespace completion"
+        );
+        for result in completed {
+            result
+                .validate_stored(&self.case.connection, &self.case.root, &self.cancel)
+                .unwrap();
+            assert!(result.checkpoint.eof);
+            assert_eq!(
+                result.coverage.verified_objects().unwrap(),
+                entries.len() as u64
+            );
+        }
+        entries
+    }
+
+    pub fn read_complete_file(&self, file: &FileEntry) -> Vec<u8> {
+        let mut session = evidence_access::file_service::SourceReadSession::open(
+            &self.case.root,
+            &self.case.case_id,
+            &file.data_source_id,
+        )
+        .unwrap();
+        let reader = session
+            .with_context(|context| context.open_file_range_by_id(&file.id))
+            .unwrap();
+        let evidence_access::file_service::RangeContentReader::Seekable(mut reader) = reader else {
+            panic!("the native EXT4 FileEntryId must open a seekable reader");
+        };
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).unwrap();
+        assert_eq!(file.size, Some(bytes.len() as u64));
+        assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+        drop(reader);
+        assert!(session
+            .with_context(|context| {
+                context.read_extraction_chunk_by_id(&file.id, bytes.len() as u64, 1)
+            })
+            .unwrap()
+            .is_empty());
+        bytes
+    }
+
+    pub fn assert_file_range(&self, file: &FileEntry, start: u64, expected: &[u8]) {
+        let mut session = evidence_access::file_service::SourceReadSession::open(
+            &self.case.root,
+            &self.case.case_id,
+            &file.data_source_id,
+        )
+        .unwrap();
+        let actual = session
+            .with_context(|context| {
+                context.read_extraction_chunk_by_id(
+                    &file.id,
+                    start,
+                    expected.len().try_into().unwrap(),
+                )
+            })
+            .unwrap();
+        assert_eq!(actual, expected);
+    }
+}
+
+fn physical_members(case: &Fixture, plan: &LinuxEvidenceSetImportPlan) -> Vec<SourceRevisionRef> {
+    let published: (String, u32, u32, Option<String>) = case
+        .connection
+        .query_row(
+            "SELECT import_state,ready_count,failed_count,last_error FROM linux_import_sets
+             WHERE id=?1 AND case_id=?2",
+            rusqlite::params![plan.import_set_id, case.case_id.0],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(published, ("ready".into(), 2, 0, None));
+    let members = LinuxImportSetRepo::new(&case.connection)
+        .find_members(&plan.import_set_id)
+        .unwrap();
+    assert_eq!(members.len(), 2);
+    let revisions = SourceRevisionRepo::new(&case.connection);
+    plan.members
+        .iter()
+        .zip(members)
+        .map(|(planned, stored)| {
+            assert_eq!(stored.member_index, planned.member_index);
+            assert_eq!(PathBuf::from(&stored.source_path), planned.source_path);
+            assert_eq!(stored.source_kind, DataSourceKind::Raw.to_string());
+            assert_eq!(stored.import_state, "ready_metadata", "{stored:?}");
+            assert!(stored.last_error.is_none());
+            let source = stored.data_source_id.unwrap();
+            let (reference, content) = revisions.current(&case.case_id.0, &source).unwrap();
+            revisions.require_current(&reference).unwrap();
+            assert_eq!(reference.revision, 1);
+            assert!(revisions
+                .inputs(&case.case_id.0, &source)
+                .unwrap()
+                .is_empty());
+            assert_eq!(
+                content.logical_size,
+                std::fs::metadata(&planned.source_path).unwrap().len()
+            );
+            assert_eq!(
+                content.logical_sha256_status,
+                domain::structure::DigestVerification::Verified
+            );
+            let (registered, _permit) =
+                evidence_access::source_runtime::content::load_registered_content(
+                    &case.connection,
+                    &case.root,
+                    &reference,
+                )
+                .unwrap();
+            assert_eq!(
+                content.logical_sha256.as_deref(),
+                Some(registered.logical_sha256.as_str())
+            );
+            reference
+        })
+        .collect()
+}
+
+fn activities(case: &Fixture, owner: &RunOwner) -> Vec<RunActivity> {
+    let mut cursor = None;
+    let mut activities = Vec::new();
+    loop {
+        let page = StructureRunRepo::new(&case.connection)
+            .list_activities(
+                &owner.key,
+                &owner.attempt_id,
+                RunPageRequest {
+                    cursor,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        activities.extend(page.entries);
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            return activities;
+        }
+    }
+}
+
+fn diagnostics(case: &Fixture, owner: &RunOwner) -> Vec<serde_json::Value> {
+    activities(case, owner).iter().map(|row| serde_json::json!({
+        "work": row.registration.definition.get("work"),
+        "subject": row.registration.definition.get("subject"),
+        "state": row.registration.activity.state,
+        "failure": row.registration.activity.failure,
+        "unavailability": if row.registration.activity.state == ActivityState::Succeeded {
+            StructureRunRepo::new(&case.connection)
+                .activity_unavailability(&owner.key, &owner.attempt_id, &row.registration.activity.work_key)
+                .unwrap()
+        } else {
+            None
+        },
+    })).collect()
+}
+
+fn native_records(case: &Fixture, owner: &RunOwner, rows: Vec<RunActivity>) -> Vec<NativeRecord> {
+    rows.into_iter()
+        .filter_map(|row| {
+            let receipt_id = row.registration.activity.output_receipt.as_ref()?;
+            let checkpoint = StructureRunRepo::new(&case.connection)
+                .get_checkpoint(
+                    &owner.key,
+                    &owner.attempt_id,
+                    &row.registration.activity.work_key,
+                    receipt_id,
+                )
+                .unwrap()?;
+            let kind = checkpoint.payload["nativeKind"].as_str()?;
+            assert_eq!(receipt_id, &checkpoint.checkpoint_id);
+            let StoredStructureReceipt::Snapshot(receipt) =
+                StructureReceiptRepo::new(&case.connection)
+                    .get_for_run(owner, receipt_id)
+                    .unwrap()
+                    .unwrap()
+            else {
+                panic!("a native activity must retain its original snapshot receipt");
+            };
+            receipt.validate().unwrap();
+            assert_eq!(receipt.attempt.attempt_id, owner.attempt_id);
+            assert_eq!(receipt.attempt.owner, owner.owner_id);
+            let scope: AnalysisResultScope =
+                serde_json::from_value(checkpoint.payload["scope"].clone()).unwrap();
+            let stored = read_analysis_result_with_scope(
+                &case.root,
+                &receipt.source_revision,
+                receipt_id,
+                scope,
+            )
+            .unwrap();
+            assert_eq!(stored.receipt, receipt);
+            let reference: AnalysisResultRef =
+                serde_json::from_value(checkpoint.payload["reference"].clone()).unwrap();
+            assert_eq!(stored.reference, reference);
+            let result: NativeActivityResult =
+                serde_json::from_value(serde_json::json!({"kind": kind, "result": stored.output}))
+                    .unwrap();
+            assert_eq!(result.source_capture().source, receipt.source_revision);
+            let definition: ActivityDefinition =
+                serde_json::from_value(row.registration.definition).unwrap();
+            assert_eq!(
+                definition.key().unwrap(),
+                row.registration.activity.work_key
+            );
+            Some(NativeRecord {
+                definition,
+                result,
+                receipt,
+                capabilities: serde_json::from_value(checkpoint.payload["capabilities"].clone())
+                    .unwrap(),
+            })
+        })
+        .collect()
+}

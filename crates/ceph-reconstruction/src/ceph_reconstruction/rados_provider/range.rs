@@ -89,7 +89,9 @@ fn read_replica_pages_in_parallel(
         let handles = replicas
             .into_iter()
             .map(|(inventory_id, device, plan)| {
+                let pool = source_kernel::resource_budget::current_pool();
                 scope.spawn(move || {
+                    let _resources = pool.enter();
                     let started = Instant::now();
                     let bytes = read_plan_page(device, plan, offset, length).map_err(|error| {
                         RadosProviderError::ObjectRead {

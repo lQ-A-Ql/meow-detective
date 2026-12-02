@@ -9,6 +9,7 @@ pub mod case_commands;
 pub(crate) mod command_support;
 pub mod digest_commands;
 pub mod emulation_commands;
+pub mod evidence_lineage_query;
 pub mod evidence_task_commands;
 pub mod file_commands;
 pub mod graph_commands;
@@ -26,6 +27,7 @@ pub mod rule_pack_commands;
 pub mod search_commands;
 pub mod settings_commands;
 pub mod storage_recovery_commands;
+pub mod structure_run_control;
 pub mod structure_run_queries;
 pub mod timeline_commands;
 

@@ -1,0 +1,171 @@
+use std::{collections::BTreeSet, sync::atomic::Ordering};
+
+use domain::structure::{ActivityState, CancellationScope, TargetFailure};
+
+use super::super::{
+    coordinator::Coordinator, frontier::CapabilityEntry, BindingContext, RuntimeError,
+};
+use super::PersistedTargetControl;
+
+impl Coordinator<'_> {
+    pub(in crate::structure_runtime) fn index_control_bindings(
+        &mut self,
+        keys: &BTreeSet<String>,
+    ) -> Result<(), RuntimeError> {
+        self.target_control.consumers.bind_definitions(
+            self.start.request,
+            &self.dag,
+            keys,
+            &self.capabilities,
+            &self.authorized_captures,
+            &self.target_control.resolved.input_source_ids,
+        )?;
+        for (input, source) in &self.target_control.input_aliases {
+            if self.target_control.consumers.targets().contains(source)
+                && !self.target_control.consumers.explicit
+            {
+                self.target_control.consumers.bind_input(input, source)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::structure_runtime) fn refresh_target_control(
+        &mut self,
+    ) -> Result<(), RuntimeError> {
+        let owner = super::super::persistence::owner(&self.start)?;
+        let control = PersistedTargetControl::load(self.start.connection, &owner)?;
+        let plan = self
+            .target_control
+            .demand(&control, self.start.request, &self.dag)?;
+        if control.is_run_cancelled() || self.start.cancel.load(Ordering::Acquire) {
+            self.target_control.plan = plan;
+            self.start.cancel.store(true, Ordering::Release);
+            self.target_control.cancel_run();
+            return Ok(());
+        }
+        self.target_control.activities.synchronize(&plan)?;
+        self.target_control.plan = plan;
+        let abandoned = self
+            .states
+            .iter()
+            .filter(|(key, state)| {
+                !state.is_terminal()
+                    && **state != ActivityState::Running
+                    && !self.target_control.plan.needs(key)
+            })
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        for key in abandoned {
+            self.fail(
+                &key,
+                ActivityState::Cancelled,
+                TargetFailure::Cancelled {
+                    scope: CancellationScope::Target,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::structure_runtime) fn register_demanded(&mut self) -> Result<(), RuntimeError> {
+        let keys = self
+            .target_control
+            .plan
+            .work_consumers
+            .keys()
+            .filter(|key| !self.states.contains_key(*key))
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let owner = super::super::persistence::owner(&self.start)?;
+        self.target_control.record_selection(
+            self.start.connection,
+            &owner,
+            keys.iter().cloned(),
+        )?;
+        let states = super::super::activity_registration::register(&self.start, &self.dag, &keys)?;
+        self.states.extend(states);
+        self.readiness.register(&keys, &self.dag, &self.states)?;
+        if self.start.cancel.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        self.restore_outputs(&keys)?;
+        for key in &keys {
+            let Some(proof) = self.proofs.get(key).cloned() else {
+                continue;
+            };
+            let capabilities = self
+                .capabilities
+                .entries()
+                .filter(|entry| {
+                    self.proofs
+                        .get(&entry.capability.id)
+                        .is_some_and(|output| output.id() == proof.id())
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            self.record_control_capabilities(key, &capabilities)?;
+        }
+        self.block_unavailable_inputs(&keys)?;
+        Ok(())
+    }
+
+    pub(in crate::structure_runtime) fn record_control_capabilities(
+        &mut self,
+        key: &str,
+        capabilities: &[CapabilityEntry],
+    ) -> Result<(), RuntimeError> {
+        self.target_control
+            .consumers
+            .record_capabilities(&self.dag, key, capabilities)?;
+        Ok(())
+    }
+
+    fn block_unavailable_inputs(&mut self, keys: &BTreeSet<String>) -> Result<(), RuntimeError> {
+        for key in keys {
+            if self.states[key].is_terminal() {
+                continue;
+            }
+            if let Some(failure) = self.target_control.unavailable_dependency(&self.dag, key)? {
+                self.fail(key, ActivityState::Blocked, failure)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::structure_runtime) fn accept_control_result(
+        &mut self,
+        target_id: &str,
+        anchor: &str,
+    ) -> Result<bool, RuntimeError> {
+        self.target_control.consumers.admit_result(target_id)?;
+        if self.start.request.targets.is_empty() {
+            let entry = self
+                .capabilities
+                .get(anchor)?
+                .ok_or(RuntimeError::InvalidDefinition)?;
+            if let Some(capture) = (BindingContext {
+                request: self.start.request,
+                changed: entry,
+                capabilities: &self.capabilities,
+                admitted_captures: &self.authorized_captures,
+            })
+            .source_capture_for_view(&entry.capability.view_id)?
+            {
+                let source = domain::structure::ActivitySubject::Source {
+                    capture: capture.clone(),
+                }
+                .identity()
+                .map_err(|_| RuntimeError::InvalidDefinition)?;
+                self.target_control
+                    .consumers
+                    .aliases
+                    .entry(source)
+                    .or_default()
+                    .insert(target_id.into());
+            }
+        }
+        self.refresh_target_control()?;
+        Ok(self.target_control.plan.active_targets.contains(target_id))
+    }
+}
