@@ -1,4 +1,9 @@
-use super::{submit, ImportSubmission};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+
+use super::{submit_prepared, ImportSubmission, PreparedImport};
 use persistence_sqlite::repositories::job_repo::JobRepo;
 
 crate::native_source_test_support!();
@@ -9,7 +14,7 @@ fn submission_registers_the_created_job_in_the_case_scope() {
     let (case, _, connection) = test_support::create_case(root.path(), "submitted-import");
     let tasks = source_kernel::task_runtime::TaskManager::new();
     let (sender, receiver) = std::sync::mpsc::channel();
-    let job = submit(
+    let job = submit_prepared(
         ImportSubmission {
             connection: &connection,
             case_id: &case.id,
@@ -19,10 +24,15 @@ fn submission_registers_the_created_job_in_the_case_scope() {
             events: None,
         },
         move |job, _| {
-            move || {
-                sender.send(job.0).unwrap();
-                Ok(())
-            }
+            let id = job.0.clone();
+            Ok(PreparedImport {
+                result: id.clone(),
+                work: move || {
+                    sender.send(id).unwrap();
+                    Ok(())
+                },
+                registration_failed: || Ok(()),
+            })
         },
     )
     .unwrap();
@@ -45,12 +55,15 @@ fn submission_registers_the_created_job_in_the_case_scope() {
 }
 
 #[test]
-fn retired_case_rejects_submission_and_records_a_terminal_job() {
+fn retired_case_runs_registration_cleanup_and_records_a_terminal_job() {
     let root = tempfile::tempdir().unwrap();
     let (case, _, connection) = test_support::create_case(root.path(), "retired-import");
     let tasks = source_kernel::task_runtime::TaskManager::new();
     tasks.retire_case_and_drain(&case.id.0, std::time::Duration::from_secs(1));
-    let error = submit(
+    let cleanup_called = Arc::new(AtomicBool::new(false));
+    let registration_cleanup = Arc::clone(&cleanup_called);
+    let failure_connection = &connection;
+    let error = submit_prepared(
         ImportSubmission {
             connection: &connection,
             case_id: &case.id,
@@ -59,10 +72,24 @@ fn retired_case_rejects_submission_and_records_a_terminal_job() {
             detail: "Queued source",
             events: None,
         },
-        |_, _| || panic!("a retired case must not execute a source import"),
+        move |job, _| {
+            let id = job.0.clone();
+            Ok(PreparedImport {
+                result: id.clone(),
+                work: || panic!("a retired case must not execute a source import"),
+                registration_failed: move || {
+                    JobRepo::new(failure_connection)
+                        .fail(&domain::JobId(id), "Import task registration failed")
+                        .map_err(source_kernel::connection::command_error_from_db)?;
+                    registration_cleanup.store(true, Ordering::Release);
+                    Ok(())
+                },
+            })
+        },
     )
     .unwrap_err();
     assert_eq!(error.category, "internal");
+    assert!(cleanup_called.load(Ordering::Acquire));
     let status: String = connection
         .query_row("SELECT status FROM jobs", [], |row| row.get(0))
         .unwrap();

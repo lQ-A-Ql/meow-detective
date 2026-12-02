@@ -6995,6 +6995,7 @@ dependencies = [
  "domain",
  "evidence-access",
  "evidence-core",
+ "flate2",
  "fs-btrfs",
  "fs-lvm",
  "hex",

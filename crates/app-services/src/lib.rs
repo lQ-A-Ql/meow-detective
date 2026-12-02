@@ -77,6 +77,7 @@ pub mod staging;
 pub mod step_recorder;
 pub mod storage_range_service;
 pub mod storage_recovery_service;
+pub mod structure_import_execution;
 pub mod structure_run_capabilities;
 pub mod structure_unlocked_import_service;
 pub mod text_service;

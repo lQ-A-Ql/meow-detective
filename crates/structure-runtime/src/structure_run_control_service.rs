@@ -17,8 +17,8 @@ use transport::dto::{
 use crate::structure_runtime::RuntimeCapabilityPort;
 
 pub use error::StructureRunControlError;
-pub use start::schedule_owned_run;
-pub use worker::publish as publish_job_outcome;
+pub use start::{registration_failed, schedule_owned_run};
+pub use worker::{execute_and_publish, publish as publish_job_outcome};
 
 type Result<T> = std::result::Result<T, StructureRunControlError>;
 

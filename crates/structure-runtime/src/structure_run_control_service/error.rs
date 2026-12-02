@@ -75,10 +75,16 @@ impl ServiceErrorCategory for StructureRunControlError {
     }
 
     fn code(&self) -> Option<&'static str> {
-        Some("STRUCTURE_RUN_CONTROL")
+        match self {
+            Self::Execution(error) => error.code(),
+            _ => Some("STRUCTURE_RUN_CONTROL"),
+        }
     }
 
     fn user_message(&self) -> Option<&'static str> {
+        if let Self::Execution(error) = self {
+            return error.user_message();
+        }
         Some(match self {
             Self::InvalidRequest => "The structure run control parameters are invalid",
             Self::Unavailable => "The structure run is unavailable in the active case",

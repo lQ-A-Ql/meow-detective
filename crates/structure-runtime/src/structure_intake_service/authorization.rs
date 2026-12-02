@@ -34,7 +34,7 @@ pub fn prepare_structure_intake(
         return Err(StructureIntakeServiceError::InvalidAuthorization);
     }
     let path = admission::source_path(request.source_kind, request.source_path)?;
-    let actual_kind = admission::image_kind(request.source_kind, &path)?;
+    let (actual_kind, snapshot) = admission::inspect(request.source_kind, &path)?;
     let source_options = match &submission.import_options {
         Some(options) => Some(
             options
@@ -69,7 +69,6 @@ pub fn prepare_structure_intake(
         None
     };
     let repo = StructureIntakeRepo::new(request.connection);
-    let snapshot = admission::snapshot(actual_kind, &path)?;
     let locator = IntakeLocator {
         definition: definition.clone(),
         source_path: path,

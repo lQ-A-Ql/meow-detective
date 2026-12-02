@@ -38,6 +38,7 @@ transport.workspace = true
 
 [dev-dependencies]
 ceph-wire.workspace = true
+flate2.workspace = true
 image-e01.workspace = true
 rusqlite = { workspace = true, features = ["functions"] }
 syn.workspace = true

@@ -2,13 +2,13 @@
   "schema_version": 2,
   "baseline": {
     "commit": "766f282747fe29aebbb82d6e48f08b72b8263d29",
-    "review_date": "2026-12-01",
+    "review_date": "2026-12-02",
     "method": "static_source_review",
     "execution_status": "not_run",
     "documents": ["docs/parser-support-matrix.md"],
     "process_plan_reference": "Workstation-local docs/storage-structure-production-integration-plan-2026-12-01.md section 3; this ignored reference is descriptive and is not required in a clean checkout.",
     "limits": [
-      "P00 inventories source-confirmed behavior; every runtime, parser and production acceptance result remains not_run in this manifest.",
+      "P00 records static source-confirmed behavior and test references; actual production acceptance results are recorded separately in the task checklist and execution logs.",
       "Production entrance and migrated test references follow the current checkout; the original 164 capability identities, declared content and support levels remain frozen, and retained implementation pointers follow their actual owning files.",
       "planned_capabilities names the integration responsibility using existing domain CapabilityKind values; it does not assert a production RuntimeStart caller.",
       "producer_ids are explicit extractor/parser identifiers or native Rust producer symbols; they are not category names or a list of installed DLLs.",
@@ -16,7 +16,7 @@
       "For a test record run cargo test -p <package> --test <target> <filter>; target=lib means --lib. Add -- --ignored for ignored records after explicitly supplying every required environment input. No command in this manifest is a workspace-wide test.",
       "Generated inputs and expected contracts are distinguished from independently captured native-tool byte oracles.",
       "Private fixtures use environment variable names only; their availability and external byte oracles were not checked.",
-      "The existing classifier does not admit conventional .vmdk or .iso paths through desktop Auto. Backend Raw reader composition exists and must be retained with this entrance gap explicit.",
+      "Desktop Auto admits conventional .iso and .vmdk names through the existing Raw composition. App-services production-entry tests now exercise that admission; Tauri IPC, desktop process integration and complete Auto acceptance remain not_run.",
       "Ordinary imports remain source-local; only an explicit evidence set authorizes cross-image binding. No new storage format or recovery profile is admitted."
     ]
   },
@@ -47,7 +47,7 @@
     "bootstrap_kinds": [
       {"variant": "RawFile", "entrypoint_ids": ["entry.import-auto", "entry.raw-service", "entry.evidence-set"], "capability_ids": ["source.raw"]},
       {"variant": "E01File", "entrypoint_ids": ["entry.import-auto", "entry.evidence-set"], "capability_ids": ["source.e01"]},
-      {"variant": "FlatVmdk", "entrypoint_ids": ["entry.raw-service"], "capability_ids": ["source.flat-vmdk"]},
+      {"variant": "FlatVmdk", "entrypoint_ids": ["entry.import-auto", "entry.raw-service"], "capability_ids": ["source.flat-vmdk"]},
       {"variant": "VirtualDiskFile", "entrypoint_ids": ["entry.import-auto", "entry.raw-service"], "capability_ids": ["source.vhd-fixed", "source.vhd-dynamic", "source.vhd-differencing", "source.qcow", "source.vhdx"]},
       {"variant": "LocalDisk", "entrypoint_ids": ["entry.import-device"], "capability_ids": ["source.local-disk"]},
       {"variant": "LogicalDirectory", "entrypoint_ids": ["entry.import-auto"], "capability_ids": ["source.directory"]},
@@ -219,37 +219,37 @@
     ],
     "runtime_registrations": [
       {
-        "id": "runtime.registered", "code": {"path": "crates/source-reconstruction/src/structure_runtime/registered.rs", "anchor": "pub fn registered_registry("},
+        "id": "runtime.registered", "code": {"path": "crates/structure-runtime/src/structure_runtime/registered.rs", "anchor": "pub fn registered_registry("},
         "activation": "Every structure production registry starts with registered_registry",
         "descriptors": ["registered-source/verify-captured-range", "registered-source/verify-derived-range", "registered-source/complete-block-target"],
         "producer_ids": ["evidence_access::structure_access::OperationReader", "evidence_access::structure_access::LeafContentReader"]
       },
       {
-        "id": "runtime.native-discovery", "code": {"path": "crates/source-reconstruction/src/structure_runtime/native_discovery.rs", "anchor": "pub fn register_native_discovery("},
+        "id": "runtime.native-discovery", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_discovery.rs", "anchor": "pub fn register_native_discovery("},
         "activation": "Imports with persisted import_options register native discovery; ordinary range requests do not",
         "descriptors": ["native-probe-physical/probe-native-source", "native-probe-derived/probe-native-source", "native-collection/bind-native-members", "native-materialize/materialize-native-plan"],
         "producer_ids": ["fs_lvm::mdraid::probe_superblock", "fs_lvm::metadata::select_committed_metadata", "fs_btrfs::BtrfsReader::open_pool"]
       },
       {
-        "id": "runtime.native-catalog", "code": {"path": "crates/source-reconstruction/src/structure_runtime/native_catalog.rs", "anchor": "pub fn register_native_catalog("},
+        "id": "runtime.native-catalog", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_catalog.rs", "anchor": "pub fn register_native_catalog("},
         "activation": "Import requests register native and published catalog activities; registered range/analysis requests register published catalog queries",
         "descriptors": ["native-catalog/build-source-catalog", "native-catalog/build-block-source-catalog", "native-catalog/build-namespace-source-catalog", "native-catalog/build-bluestore-catalog", "native-catalog/build-block-bluestore-catalog", "native-catalog/query-published-catalog", "native-catalog/query-published-block-catalog", "native-catalog/query-published-namespace-catalog", "native-namespace/traverse-native-namespace"],
         "producer_ids": ["import_core::native_catalog_service::build_native_catalog", "import_core::native_catalog_service::published_catalog_result"]
       },
       {
-        "id": "runtime.native-ceph", "code": {"path": "crates/source-reconstruction/src/structure_runtime/native_ceph.rs", "anchor": "pub fn register_native_ceph("},
+        "id": "runtime.native-ceph", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_ceph.rs", "anchor": "pub fn register_native_ceph("},
         "activation": "Persisted import requests register Ceph activities over explicitly authorized captures",
         "descriptors": ["native-ceph-source/inspect-published-ceph-source", "native-ceph-collection/bind-authorized-ceph-evidence", "native-ceph-rbd/materialize-rbd-image", "native-cephfs/resolve-cephfs-namespace", "native-cephfs/verify-published-cephfs-namespace"],
         "producer_ids": ["ceph_reconstruction::assess_cephfs_presence_for_scope", "source_reconstruction::derived_source_service", "ceph_reconstruction::cephfs_source"]
       },
       {
-        "id": "runtime.native-processing", "code": {"path": "crates/source-reconstruction/src/structure_runtime/native_processing.rs", "anchor": "pub fn register_native_processing("},
+        "id": "runtime.native-processing", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_processing.rs", "anchor": "pub fn register_native_processing("},
         "activation": "native-import selects all six registered native kinds; native-artifacts and native-timeline select their declared subsets, platform applicability remains typed",
         "descriptors": ["native-processing/process-graph", "native-processing/process-platform", "native-processing/process-artifacts", "native-processing/process-search", "native-processing/process-timeline", "native-processing/process-android"],
         "producer_ids": ["import_core::native_processing_service::graph", "import_core::native_processing_service::platform", "import_core::native_processing_service::artifacts", "import_core::native_processing_service::search", "import_core::native_processing_service::timeline", "import_core::native_processing_service::android"]
       },
       {
-        "id": "runtime.layer-analysis", "code": {"path": "crates/source-reconstruction/src/structure_runtime/analysis.rs", "anchor": "pub fn register_layer_analysis("},
+        "id": "runtime.layer-analysis", "code": {"path": "crates/structure-runtime/src/structure_runtime/analysis.rs", "anchor": "pub fn register_layer_analysis("},
         "activation": "Central production registry calls register_requested_analysis to register declared layer profiles. Factory registration does not establish real producer execution acceptance",
         "descriptors": ["ceph-osd-metadata/analyze-published-native-state", "cephfs-namespace/analyze-published-native-state", "kubernetes-metadata/analyze-published-native-state", "guest-linux-artifacts/analyze-published-native-state"],
         "producer_ids": ["ceph_reconstruction::ceph_rocksdb_latest_state", "ceph_reconstruction::cephfs_source", "cluster_service::parse_kubernetes_audit_log", "linux.journal", "linux.wtmp", "linux.bash_history"]
@@ -486,11 +486,11 @@
       "code": [
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/request.rs", "anchor": "ImportSourceKindDto::Auto"},
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/structure_queue.rs", "anchor": "submit_structure_import(StructureImportRequest {"},
-        {"path": "apps/desktop/src-tauri/src/commands/import/structure_background.rs", "anchor": "execute_structure_run(StructureRunExecution {"},
+        {"path": "crates/app-services/src/structure_import_execution.rs", "anchor": "execute_and_publish(StructureRunExecution {"},
         {"path": "crates/structure-runtime/src/structure_run_service/content.rs", "anchor": "RuntimeStart {"},
         {"path": "crates/import-core/src/import_precheck/prepare.rs", "anchor": "classify_data_source_path"}
       ],
-      "boundaries": ["Windows/Linux/Android platform admission; current classifier limits remain observable", "Desktop submits a persisted StructureSubmission through structure_import_service and executes its owner through execute_structure_run; entrance wiring does not establish complete parser or real IPC acceptance"]
+      "boundaries": ["Windows/Linux/Android platform admission; Auto recognizes the retained Raw, E01, directory, archive, Android sparse, ISO and flat VMDK entries", "App-services production tests exercise ISO and flat VMDK Auto admission through submit_structure_import and the application execution service; Tauri IPC, desktop process integration and complete parser acceptance remain unexecuted"]
     },
     {
       "id": "entry.import-device",
@@ -498,7 +498,7 @@
       "code": [
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/request.rs", "anchor": "ImportSourceKindDto::LocalDisk"},
         {"path": "apps/desktop/src-tauri/src/commands/import/schedule/structure_queue.rs", "anchor": "submit_structure_import(StructureImportRequest {"},
-        {"path": "apps/desktop/src-tauri/src/commands/import/structure_background.rs", "anchor": "execute_structure_run(StructureRunExecution {"},
+        {"path": "crates/app-services/src/structure_import_execution.rs", "anchor": "execute_and_publish(StructureRunExecution {"},
         {"path": "crates/transport/src/commands/import.rs", "anchor": "localDisk imports must use platform windows"}
       ],
       "boundaries": ["Explicit Windows physical-drive request and read-only OS handle", "Live device is serial and has no immutable snapshot guarantee"]
@@ -537,7 +537,7 @@
       "id": "entry.storage-services",
       "trigger": "unified native-discovery activities and single native MD/LVM/Btrfs publication use cases",
       "code": [
-        {"path": "crates/source-reconstruction/src/structure_runtime/native_discovery/materialization.rs", "anchor": "NativeStoragePlan::Md(native)"},
+        {"path": "crates/structure-runtime/src/structure_runtime/native_discovery/materialization.rs", "anchor": "NativeStoragePlan::Md(native)"},
         {"path": "crates/source-reconstruction/src/cluster_service/mdraid_materialization/catalog.rs", "anchor": "PreparedMdRaidFilesystem"},
         {"path": "crates/source-reconstruction/src/cluster_service/lvm_materialization.rs", "anchor": "pub fn materialize_lvm_volume_with_guard("},
         {"path": "crates/source-reconstruction/src/cluster_service/btrfs_materialization.rs", "anchor": "pub fn materialize_btrfs_pool_with_guard("}
@@ -549,7 +549,7 @@
       "trigger": "BlueStore metadata import, RBD materialization and bounded CephFS services",
       "code": [
         {"path": "crates/import-core/src/import_pipeline/phases/probe.rs", "anchor": "persist_bluestore_probe"},
-        {"path": "crates/source-reconstruction/src/structure_runtime/native_ceph/rbd.rs", "anchor": "materialize_rbd_source_from_inputs"},
+        {"path": "crates/structure-runtime/src/structure_runtime/native_ceph/rbd.rs", "anchor": "materialize_rbd_source_from_inputs"},
         {"path": "crates/source-reconstruction/src/derived_source_service/authorized.rs", "anchor": "fn materialize_rbd_source_from_inputs("},
         {"path": "crates/ceph-reconstruction/src/ceph_reconstruction/cephfs_source/materialization.rs", "anchor": "materialize"}
       ],
@@ -560,7 +560,7 @@
       "trigger": "native-processing activities for published Windows/Linux source artifacts",
       "code": [
         {"path": "crates/structure-runtime/src/structure_run_service/production_registry.rs", "anchor": "register_requested_analysis"},
-        {"path": "crates/source-reconstruction/src/structure_runtime/native_processing/execute.rs", "anchor": "execute_native_processing(NativeProcessingRequest {"},
+        {"path": "crates/structure-runtime/src/structure_runtime/native_processing/execute.rs", "anchor": "execute_native_processing(NativeProcessingRequest {"},
         {"path": "crates/import-core/src/native_processing_service/artifacts.rs", "anchor": "ImportSourceExtractionRequest"},
         {"path": "crates/analysis-core/src/analysis_service/use_cases/extraction.rs", "anchor": "run_import_source_extraction"}
       ],
@@ -643,8 +643,11 @@
     {"id": "test.logical", "package": "evidence-core", "target": "logical_fs_test", "filter": "open_file_reads_content", "code": {"path": "crates/evidence-core/tests/logical_fs_test.rs", "anchor": "fn open_file_reads_content("}, "ignored": false, "environment": [], "limits": ["Published logical fixture and native file access"]},
     {"id": "test.tar", "package": "evidence-core", "target": "archive_test", "filter": "tar_reader_indexes_implicit_directories_and_reads_ranges", "code": {"path": "crates/evidence-core/tests/archive_test.rs", "anchor": "fn tar_reader_indexes_implicit_directories_and_reads_ranges("}, "ignored": false, "environment": [], "limits": ["Generated tar using the tar dependency and authored payload"]},
     {"id": "test.gzip", "package": "evidence-core", "target": "archive_test", "filter": "gzip_single_file_reads_all_members", "code": {"path": "crates/evidence-core/tests/archive_test.rs", "anchor": "fn gzip_single_file_reads_all_members("}, "ignored": false, "environment": [], "limits": ["Concatenated members; gzip/tar seek coverage is in the same target"]},
-    {"id": "test.iso", "package": "evidence-core", "target": "public_medium_images", "filter": "committed_medium_iso_exposes_joliet_tree_and_nested_reads", "code": {"path": "crates/evidence-core/tests/public_medium_images.rs", "anchor": "fn committed_medium_iso_exposes_joliet_tree_and_nested_reads("}, "ignored": false, "environment": [], "limits": ["Committed authored ISO; no UDF or Rock Ridge claim"]},
-    {"id": "test.flat-vmdk", "package": "evidence-core", "target": "public_medium_images", "filter": "committed_flat_vmdk_preserves_iso_bytes_and_backing_manifest", "code": {"path": "crates/evidence-core/tests/public_medium_images.rs", "anchor": "fn committed_flat_vmdk_preserves_iso_bytes_and_backing_manifest("}, "ignored": false, "environment": [], "limits": ["Reader-level support; desktop Auto classifier entrance remains unaccepted"]},
+    {"id": "test.iso", "package": "evidence-core", "target": "public_medium_images", "filter": "committed_medium_iso_exposes_joliet_tree_and_nested_reads", "code": {"path": "crates/evidence-core/tests/public_medium_images.rs", "anchor": "fn committed_medium_iso_exposes_joliet_tree_and_nested_reads("}, "ignored": false, "environment": [], "limits": ["Reader-level committed ISO test; no UDF or Rock Ridge claim. Auto production entry is recorded by separate app-services tests"]},
+    {"id": "test.import-auto-iso", "package": "app-services", "target": "structure_import_service", "filter": "unified_import_executes_native_catalog_and_preserves_all_iso_file_bytes", "code": {"path": "crates/app-services/tests/structure_import_service.rs", "anchor": "fn unified_import_executes_native_catalog_and_preserves_all_iso_file_bytes("}, "ignored": false, "environment": [], "limits": ["App-services Auto production request and execution service with complete file-byte checks; no Tauri IPC or desktop process claim"]},
+    {"id": "test.import-auto-iso-workers", "package": "app-services", "target": "structure_import_service", "filter": "two_workers_share_the_source_scope_and_preserve_all_iso_file_bytes", "code": {"path": "crates/app-services/tests/structure_import_service.rs", "anchor": "fn two_workers_share_the_source_scope_and_preserve_all_iso_file_bytes("}, "ignored": false, "environment": [], "limits": ["App-services Auto production request with two workers and complete file-byte checks; no Tauri IPC or desktop process claim"]},
+    {"id": "test.flat-vmdk", "package": "evidence-core", "target": "public_medium_images", "filter": "committed_flat_vmdk_preserves_iso_bytes_and_backing_manifest", "code": {"path": "crates/evidence-core/tests/public_medium_images.rs", "anchor": "fn committed_flat_vmdk_preserves_iso_bytes_and_backing_manifest("}, "ignored": false, "environment": [], "limits": ["Reader-level committed flat VMDK test; Auto production entry is recorded by a separate app-services test"]},
+    {"id": "test.import-auto-flat-vmdk", "package": "app-services", "target": "structure_import_service", "filter": "unified_import_auto_admits_flat_vmdk_and_preserves_all_iso_file_bytes", "code": {"path": "crates/app-services/tests/structure_import_service.rs", "anchor": "fn unified_import_auto_admits_flat_vmdk_and_preserves_all_iso_file_bytes("}, "ignored": false, "environment": [], "limits": ["App-services Auto production request with descriptor and extent byte checks; no Tauri IPC or desktop process claim"]},
     {"id": "test.vhd-fixed", "package": "evidence-core", "target": "vhd_reader", "filter": "opens_fixed_vhd_with_virtual_size", "code": {"path": "crates/evidence-core/tests/vhd_reader.rs", "anchor": "fn opens_fixed_vhd_with_virtual_size("}, "ignored": false, "environment": [], "limits": ["Authored fixed-VHD bytes"]},
     {"id": "test.vhd-dynamic", "package": "evidence-core", "target": "vhd_reader", "filter": "opens_dynamic_vhd_zero_fills_unallocated_blocks", "code": {"path": "crates/evidence-core/tests/vhd_reader.rs", "anchor": "fn opens_dynamic_vhd_zero_fills_unallocated_blocks("}, "ignored": false, "environment": [], "limits": ["Synthetic BAT and empty-region semantics; no native-tool full-image oracle"]},
     {"id": "test.vhd-parent", "package": "evidence-core", "target": "vhd_reader", "filter": "opens_differencing_vhd_from_verified_relative_parent", "code": {"path": "crates/evidence-core/tests/vhd_reader.rs", "anchor": "fn opens_differencing_vhd_from_verified_relative_parent("}, "ignored": false, "environment": [], "limits": ["Synthetic relative parent chain"]},
@@ -721,7 +724,7 @@
     {"id": "test.emulation", "package": "app-services", "target": "emulation_preflight_cache", "filter": "fresh_ext4_image_cache_rejects_changed_or_missing_sources", "code": {"path": "crates/app-services/tests/emulation_preflight_cache.rs", "anchor": "fn fresh_ext4_image_cache_rejects_changed_or_missing_sources("}, "ignored": false, "environment": [], "limits": ["Source validation/preflight; full VMware guest boot remains unaccepted"]},
     {"id": "test.registered", "package": "evidence-access", "target": "registered_verification", "filter": "registered_ranges_match_source_bytes_and_receipt_covers_every_declared_byte", "code": {"path": "crates/evidence-access/tests/registered_verification.rs", "anchor": "fn registered_ranges_match_source_bytes_and_receipt_covers_every_declared_byte("}, "ignored": false, "environment": [], "limits": ["Actual registered RAW range proof; namespace/native checksum proof types remain distinct"]},
     {"id": "test.shared-leaf", "package": "evidence-access", "target": "registered_leaf_content", "filter": "overlapping_registered_raw_receipts_share_one_complete_verified_unit", "code": {"path": "crates/evidence-access/tests/registered_leaf_content.rs", "anchor": "fn overlapping_registered_raw_receipts_share_one_complete_verified_unit("}, "ignored": false, "environment": [], "limits": ["Actual shared RAW validation; unknown HostIoDomain remains bounded"]},
-    {"id": "test.layer-analysis", "package": "source-reconstruction", "target": "structure_layer_analysis", "filter": "control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_backend", "code": {"path": "crates/source-reconstruction/tests/structure_layer_analysis.rs", "anchor": "fn control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_backend("}, "ignored": false, "environment": [], "limits": ["Library runtime proof and native service reuse; no desktop production run entry"]},
+    {"id": "test.layer-analysis", "package": "structure-runtime", "target": "structure_layer_analysis", "filter": "control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_backend", "code": {"path": "crates/structure-runtime/tests/structure_layer_analysis.rs", "anchor": "fn control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_backend("}, "ignored": false, "environment": [], "limits": ["Library runtime proof and native service reuse; no desktop production run entry"]},
     {"id": "test.fat-range", "package": "evidence-access", "target": "lib", "filter": "raw_fat_mid_file_range_uses_fat_range_reader_without_materialize", "code": {"path": "crates/evidence-access/tests/unit/file_service/viewer.rs", "anchor": "fn raw_fat_mid_file_range_uses_fat_range_reader_without_materialize("}, "ignored": false, "environment": [], "limits": ["Generated real FAT image and independent authored content range"]},
     {"id": "test.exfat-range", "package": "evidence-access", "target": "lib", "filter": "raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize", "code": {"path": "crates/evidence-access/tests/unit/file_service/viewer.rs", "anchor": "fn raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize("}, "ignored": false, "environment": [], "limits": ["Generated real exFAT image and independent authored content range"]},
     {"id": "test.ntfs-ads", "package": "fs-ntfs", "target": "initialized_data", "filter": "named_nonresident_stream_obeys_its_own_valid_data_length", "code": {"path": "crates/fs-ntfs/tests/initialized_data.rs", "anchor": "fn named_nonresident_stream_obeys_its_own_valid_data_length("}, "ignored": false, "environment": [], "limits": ["Authored named-stream initialized-data contract"]},
@@ -818,9 +821,9 @@
       "paths": ["testdata/fixtures/public-medium/iso/medium.iso", "testdata/fixtures/public-medium/vmdk/medium-flat.vmdk", "testdata/fixtures/public-medium/vmdk/medium-flat.bin"],
       "oracle_kind": "expected_contract",
       "oracle_paths": ["testdata/fixtures/public-medium/iso/expected.json", "testdata/fixtures/public-medium/vmdk/expected.json"],
-      "test_ids": ["test.iso", "test.flat-vmdk"],
+      "test_ids": ["test.iso", "test.import-auto-iso", "test.import-auto-iso-workers", "test.flat-vmdk", "test.import-auto-flat-vmdk"],
       "environment": [],
-      "limits": ["Committed authored medium fixtures; expected files do not prove desktop Auto admission or other virtual formats"]
+      "limits": ["Committed authored medium fixtures; app-services tests cover Auto ISO and flat VMDK admission, while Tauri IPC, desktop process integration and other virtual formats remain unproven"]
     },
     {
       "id": "fixture.virtual-generated",
@@ -1231,22 +1234,22 @@
       "planned_capabilities": ["container_metadata", "namespace", "file_range"], "test_ids": ["test.gzip"], "fixture_ids": ["fixture.archives"], "gaps": ["Independent native gzip acquisition and production runtime acceptance absent"]
     },
     {
-      "id": "source.flat-vmdk", "group": "source", "production_state": "service",
-      "producer_ids": ["evidence_core::RawImageReader::parse_vmdk_descriptor"], "entrypoint_ids": ["entry.raw-service"],
-      "format": "UTF-8 monolithicFlat VMDK", "features": ["One zero-offset FLAT extent", "Descriptor and extent backing identity; sector_count * 512 logical size"],
+      "id": "source.flat-vmdk", "group": "source", "production_state": "automatic",
+      "producer_ids": ["evidence_core::RawImageReader::parse_vmdk_descriptor"], "entrypoint_ids": ["entry.import-auto", "entry.raw-service"],
+      "format": "UTF-8 monolithicFlat VMDK", "features": ["Auto extension admission through the existing Raw composition", "One zero-offset FLAT extent", "Descriptor and extent backing identity; sector_count * 512 logical size"],
       "fields": ["descriptor backing path", "extent backing path", "logical size", "read bytes"],
-      "boundaries": ["Reject sparse, streamOptimized, multi-extent, snapshot/parent, nonzero extent offset and path escape", "Desktop Auto classifier currently rejects conventional .vmdk filename"],
+      "boundaries": ["Reject sparse, streamOptimized, multi-extent, snapshot/parent, nonzero extent offset and path escape", "Desktop Auto admission covers the retained monolithicFlat boundary only"],
       "retained_code": [{"path": "crates/evidence-core/src/image/raw_reader/open.rs", "anchor": "fn parse_vmdk_descriptor("}],
-      "planned_capabilities": ["container_metadata", "block_range"], "test_ids": ["test.flat-vmdk", "test.block"], "fixture_ids": ["fixture.iso-vmdk"], "gaps": ["Auto filename admission and fresh desktop import are unaccepted"]
+      "planned_capabilities": ["container_metadata", "block_range"], "test_ids": ["test.flat-vmdk", "test.import-auto-flat-vmdk", "test.block"], "fixture_ids": ["fixture.iso-vmdk"], "gaps": ["Tauri IPC and the complete desktop-process import remain unexecuted"]
     },
     {
-      "id": "source.iso9660", "group": "source", "production_state": "service",
-      "producer_ids": ["evidence_core::Iso9660Reader"], "entrypoint_ids": ["entry.raw-service", "entry.file-read"],
-      "format": "ISO9660/Joliet", "features": ["PVD probe, valid Joliet preference, namespace, file and seekable range", "Composition through RAW/E01/flat-VMDK and partition window"],
+      "id": "source.iso9660", "group": "source", "production_state": "automatic",
+      "producer_ids": ["evidence_core::Iso9660Reader"], "entrypoint_ids": ["entry.import-auto", "entry.raw-service", "entry.file-read"],
+      "format": "ISO9660/Joliet", "features": ["Auto extension admission through the existing Raw composition", "PVD probe, valid Joliet preference, namespace, file and seekable range", "Composition through RAW/E01/flat-VMDK and partition window"],
       "fields": ["volume size", "directory path", "Joliet filename", "extent", "size", "hidden", "bytes"],
-      "boundaries": ["Reject UDF/Rock Ridge, multi/interleaved extents, extended attributes, both-endian disagreement and out-of-volume extents", "Desktop Auto does not classify conventional .iso filename"],
+      "boundaries": ["Reject UDF/Rock Ridge, multi/interleaved extents, extended attributes, both-endian disagreement and out-of-volume extents", "Desktop Auto admission does not expand the retained ISO9660/Joliet parser boundary"],
       "retained_code": [{"path": "crates/evidence-core/src/image/iso9660.rs", "anchor": "pub struct Iso9660Reader"}, {"path": "crates/evidence-access/src/file_service/block_filesystem.rs", "anchor": "ImageFilesystemKind::Iso9660"}],
-      "planned_capabilities": ["container_metadata", "namespace", "file_range"], "test_ids": ["test.iso"], "fixture_ids": ["fixture.iso-vmdk"], "gaps": ["Desktop Auto admission and complete new production run unaccepted"]
+      "planned_capabilities": ["container_metadata", "namespace", "file_range"], "test_ids": ["test.iso", "test.import-auto-iso", "test.import-auto-iso-workers"], "fixture_ids": ["fixture.iso-vmdk"], "gaps": ["Tauri IPC, the desktop process and a complete public Auto input matrix remain unexecuted"]
     },
     {
       "id": "source.vhd-fixed", "group": "source", "production_state": "automatic",
@@ -2645,7 +2648,7 @@
       "format": "Registered physical/MD/LV/RBD/block/file range plan and receipt", "features": ["Fixed revision/view, canonical read operation graph, native recovery and shared verified leaves"],
       "fields": ["plan identity", "owner/attempt", "parent revision", "read unit/range", "digest", "receipt"],
       "boundaries": ["Content/native-checksum/namespace proof types remain distinct", "Current registered range services do not constitute desktop unified import execution", "Unknown HostIoDomain stays single-active-read bounded"],
-      "retained_code": [{"path": "crates/evidence-access/src/structure_access/operation_reader.rs", "anchor": "OperationReader"}, {"path": "crates/evidence-access/src/structure_access/leaf_content.rs", "anchor": "LeafContentReader"}, {"path": "crates/source-reconstruction/src/structure_runtime/registered.rs", "anchor": "registered_registry"}],
+      "retained_code": [{"path": "crates/evidence-access/src/structure_access/operation_reader.rs", "anchor": "OperationReader"}, {"path": "crates/evidence-access/src/structure_access/leaf_content.rs", "anchor": "LeafContentReader"}, {"path": "crates/structure-runtime/src/structure_runtime/registered.rs", "anchor": "registered_registry"}],
       "planned_capabilities": ["block_range", "file_range"], "test_ids": ["test.registered", "test.shared-leaf", "test.layer-analysis"], "fixture_ids": ["fixture.downstream"], "gaps": ["Cross-target physical read coordination and actual host domain production acceptance pending"]
     }
   ]

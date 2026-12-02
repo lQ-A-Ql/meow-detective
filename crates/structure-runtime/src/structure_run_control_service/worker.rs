@@ -34,12 +34,7 @@ pub(super) struct ScheduledRun {
 
 pub(super) fn execute(job: ScheduledRun, cancel: Arc<AtomicBool>) -> Result<()> {
     let connection = source_kernel::connection::open_existing_case_db(&job.database)?;
-    let outcome = execute_owned(&connection, &job, &cancel);
-    if let Err(error) = outcome {
-        interrupt(&connection, &job)?;
-        return Err(error);
-    }
-    Ok(())
+    execute_owned(&connection, &job, &cancel)
 }
 
 fn execute_owned(
@@ -70,7 +65,7 @@ fn execute_owned(
             return Err(StructureRunControlError::JobBinding);
         }
     }
-    let state = execute_structure_run(StructureRunExecution {
+    execute_and_publish(StructureRunExecution {
         connection,
         case_root: &job.case_root,
         active_case_id: &job.case_id,
@@ -78,7 +73,28 @@ fn execute_owned(
         cancel,
         capabilities: job.capabilities.as_ref(),
     })?;
-    publish(connection, &job.case_root, &job.owner, &job.job, state)
+    Ok(())
+}
+
+pub fn execute_and_publish(execution: StructureRunExecution<'_>) -> Result<RunState> {
+    let connection = execution.connection;
+    let owner = execution.owner;
+    let root = execution.case_root;
+    let record = metadata::run(connection, execution.active_case_id, &owner.key.run_id)?;
+    if record.registration.owner != *owner || record.state != RunState::Queued {
+        return Err(StructureRunControlError::Unavailable);
+    }
+    let job = metadata::job(connection, &record)?;
+    match execute_structure_run(execution) {
+        Ok(state) => {
+            publish(connection, root, owner, &job, state)?;
+            Ok(state)
+        }
+        Err(error) => {
+            interrupt_job_outcome(connection, root, owner, &job)?;
+            Err(error.into())
+        }
+    }
 }
 
 pub fn publish(
@@ -161,25 +177,39 @@ fn require_outcome(
     Ok(record)
 }
 
-fn interrupt(connection: &rusqlite::Connection, job: &ScheduledRun) -> Result<()> {
+fn interrupt_job_outcome(
+    connection: &rusqlite::Connection,
+    case_root: &Path,
+    owner: &RunOwner,
+    job: &JobId,
+) -> Result<RunState> {
     let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
         .map_err(persistence_sqlite::DbError::from)?;
-    let record = metadata::run(&transaction, &job.case_id, &job.owner.key.run_id)?;
-    if record.registration.owner != job.owner || metadata::job(&transaction, &record)? != job.job {
+    let record = metadata::run(
+        &transaction,
+        &CaseId(owner.key.case_id.clone()),
+        &owner.key.run_id,
+    )?;
+    if record.registration.owner != *owner || metadata::job(&transaction, &record)? != *job {
         return Err(StructureRunControlError::Unavailable);
     }
-    if matches!(record.state, RunState::Queued | RunState::Running) {
+    let state = if matches!(record.state, RunState::Queued | RunState::Running) {
         StructureRunRepo::new(&transaction).transition_in_transaction(
-            &job.owner,
+            owner,
             record.state,
             RunState::Interrupted,
         )?;
-    }
-    JobRepo::new(&transaction).fail_interrupted(&job.job, "Structure run execution interrupted")?;
+        RunState::Interrupted
+    } else if record.state.is_terminal() || record.state == RunState::Interrupted {
+        record.state
+    } else {
+        return Err(StructureRunControlError::Unavailable);
+    };
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
-    Ok(())
+    publish(connection, case_root, owner, job, state)?;
+    Ok(state)
 }
 
 fn job_state(state: RunState) -> &'static str {

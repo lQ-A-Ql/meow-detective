@@ -24,13 +24,8 @@ pub(super) fn complete(
     captured: CapturedIntake,
 ) -> Result<StructureBootstrapReceipt, StructureIntakeServiceError> {
     check_cancel(execution.cancel)?;
-    locator.validate_snapshot()?;
-    let capture = bind_revision(execution, locator, &captured)?;
-    let lease = SourcePublicationLease::acquire(
-        &capture.source.case_id,
-        &capture.source.source_id,
-        captured.factory.clone(),
-    );
+    locator.validate_metadata_snapshot()?;
+    let (capture, lease) = bind_revision(execution, locator, &captured)?;
     evidence_access::source_runtime::content::persist_registered_content(
         control,
         &capture.source,
@@ -40,12 +35,15 @@ pub(super) fn complete(
         persistence_source::detail::read_physical_content(control, &capture.source)?;
     if serde_json::from_slice::<evidence_access::source_runtime::content::SourceContent>(&manifest)?
         != captured.content
-        || binding.backing_paths
+        || binding
+            .backing_paths
+            .iter()
+            .map(std::path::PathBuf::as_path)
+            .collect::<std::collections::BTreeSet<_>>()
             != locator
                 .snapshot
                 .paths()
-                .map(std::path::Path::to_path_buf)
-                .collect::<Vec<_>>()
+                .collect::<std::collections::BTreeSet<_>>()
     {
         return Err(super::capture::input_changed());
     }
@@ -66,7 +64,7 @@ pub(super) fn complete(
         },
     )?;
     lease.validate().map_err(super::capture::snapshot_io)?;
-    locator.validate_snapshot()?;
+    locator.validate_metadata_snapshot()?;
     {
         let _fence = lease.fence_connection(control);
         persistence::save_receipt(control, &receipt)?;
@@ -79,7 +77,7 @@ fn bind_revision(
     execution: &StructureIntakeExecution<'_>,
     locator: &IntakeLocator,
     captured: &CapturedIntake,
-) -> Result<SourceCaptureRef, StructureIntakeServiceError> {
+) -> Result<(SourceCaptureRef, SourcePublicationLease), StructureIntakeServiceError> {
     let input = &locator.definition.input;
     let mut content = SourceRevisionContent::captured(
         input.acquisition_id.clone(),
@@ -94,6 +92,8 @@ fn bind_revision(
         content.container_sha256 = None;
         content.container_sha256_status = DigestVerification::Missing;
     }
+    locator.validate_metadata_snapshot()?;
+    locator.validate_factory_snapshot(&captured.factory)?;
     let transaction = rusqlite::Transaction::new_unchecked(
         execution.connection,
         rusqlite::TransactionBehavior::Immediate,
@@ -109,7 +109,6 @@ fn bind_revision(
     {
         return Err(super::capture::input_changed());
     }
-    locator.validate_snapshot()?;
     let source = SourceRevisionRepo::new(execution.connection).bind(
         &input.case_id,
         &input.source_id,
@@ -125,16 +124,15 @@ fn bind_revision(
             DataSourceHashStatus::Unavailable
         },
     )?;
-    captured
-        .factory
-        .validate_snapshot()
-        .map_err(super::capture::snapshot_io)?;
-    locator.validate_snapshot()?;
+    let capture = SourceCaptureRef::new(source, input.acquisition_id.clone())
+        .map_err(|_| StructureIntakeServiceError::IncompleteResult)?;
+    let lease =
+        SourcePublicationLease::acquire(&input.case_id, &input.source_id, captured.factory.clone());
+    let _fence = lease.fence_connection(execution.connection);
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
-    SourceCaptureRef::new(source, input.acquisition_id.clone())
-        .map_err(|_| StructureIntakeServiceError::IncompleteResult)
+    Ok((capture, lease))
 }
 
 fn publish(
@@ -143,6 +141,8 @@ fn publish(
     receipt: &StructureBootstrapReceipt,
     lease: &SourcePublicationLease,
 ) -> Result<(), StructureIntakeServiceError> {
+    locator.validate_metadata_snapshot()?;
+    lease.validate().map_err(super::capture::snapshot_io)?;
     let _fence = lease.fence_connection(execution.connection);
     let transaction = rusqlite::Transaction::new_unchecked(
         execution.connection,
@@ -152,8 +152,6 @@ fn publish(
     check_cancel(execution.cancel)?;
     super::execution::require_owner(execution)?;
     registration::validate_source(execution.connection, locator)?;
-    locator.validate_snapshot()?;
-    lease.validate().map_err(super::capture::snapshot_io)?;
     let source = &receipt.capture.source;
     let (current, content) = SourceRevisionRepo::new(execution.connection)
         .current(&source.case_id, &source.source_id)?;
@@ -176,8 +174,6 @@ fn publish(
         "frozen",
         None,
     )?;
-    locator.validate_snapshot()?;
-    lease.validate().map_err(super::capture::snapshot_io)?;
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;

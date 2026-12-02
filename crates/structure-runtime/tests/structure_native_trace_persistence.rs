@@ -1,6 +1,8 @@
 #[path = "support/core_runtime_fixture.rs"]
+#[allow(dead_code)]
 mod fixture;
 #[path = "support/structure_runtime_derived_fixture.rs"]
+#[allow(dead_code)]
 mod native;
 #[allow(dead_code)]
 #[path = "../../evidence-access/tests/support/registered_verification.rs"]

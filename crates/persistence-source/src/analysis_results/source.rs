@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -24,6 +25,7 @@ pub(super) struct AnalysisSource {
     dependencies: Vec<SourceRevisionRef>,
     leases: Vec<RevisionReadLease>,
     scope: AnalysisResultScope,
+    validated_versions: Cell<Option<(u64, u64)>>,
 }
 
 impl AnalysisSource {
@@ -68,6 +70,7 @@ impl AnalysisSource {
             dependencies,
             leases,
             scope,
+            validated_versions: Cell::new(None),
         };
         context.validate()?;
         Ok(context)
@@ -207,6 +210,17 @@ impl AnalysisSource {
         if self.leases.iter().any(|lease| !lease.is_current()) {
             return Err(AnalysisResultError::SourceChanged);
         }
+        let versions = (
+            self.case
+                .query_row("PRAGMA data_version", [], |row| row.get(0))
+                .map_err(persistence_sqlite::DbError::from)?,
+            self.control
+                .query_row("PRAGMA data_version", [], |row| row.get(0))
+                .map_err(persistence_sqlite::DbError::from)?,
+        );
+        if self.validated_versions.get() == Some(versions) {
+            return Ok(());
+        }
         require_case(&self.case, &self.source)?;
         if crate::detail::source_id(&self.control)?.as_deref()
             != Some(self.source.source_id.as_str())
@@ -222,6 +236,7 @@ impl AnalysisSource {
         {
             return Err(AnalysisResultError::DependencyMismatch);
         }
+        self.validated_versions.set(Some(versions));
         Ok(())
     }
 }

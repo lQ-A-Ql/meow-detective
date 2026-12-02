@@ -7,10 +7,7 @@ use domain::{
     structure::{RunOwner, RunState},
     CaseId, JobId,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_run_repo::{RunRecord, StructureRunRepo},
-};
+use persistence_sqlite::repositories::{job_repo::JobRepo, structure_run_repo::StructureRunRepo};
 use source_kernel::{
     active_case::ActiveCase,
     task_runtime::{TaskManager, TaskRegistrationError, TaskScope},
@@ -91,22 +88,22 @@ pub fn schedule_owned_run(
     ) {
         Ok(()) | Err(TaskRegistrationError::DuplicateTaskId(_)) => Ok(response),
         Err(error) => {
-            registration_failed(connection, &record, job)?;
+            registration_failed(connection, &record.registration.owner, job)?;
             Err(error.into())
         }
     }
 }
 
-fn registration_failed(
+pub fn registration_failed(
     connection: &rusqlite::Connection,
-    record: &RunRecord,
+    owner: &RunOwner,
     job: &domain::JobId,
 ) -> Result<()> {
     let transaction =
         rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(persistence_sqlite::DbError::from)?;
     StructureRunRepo::new(&transaction).transition_in_transaction(
-        &record.registration.owner,
+        owner,
         RunState::Queued,
         RunState::Interrupted,
     )?;

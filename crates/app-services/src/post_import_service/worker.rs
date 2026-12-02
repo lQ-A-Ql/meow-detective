@@ -13,7 +13,10 @@ use persistence_sqlite::repositories::{
     source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
     structure_run_repo::StructureRunRepo,
 };
-use structure_runtime::structure_run_service::{execute_structure_run, StructureRunExecution};
+use structure_runtime::{
+    structure_run_control_service::{execute_and_publish, publish_job_outcome},
+    structure_run_service::StructureRunExecution,
+};
 
 pub(super) struct Work {
     pub runtime: PostImportRuntime,
@@ -31,10 +34,11 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
             RunState::Queued,
             RunState::Cancelled,
         )?;
-        structure_runtime::structure_import_service::publish_import_outcome(
+        publish_job_outcome(
             &conn,
             &work.root,
             &work.owner,
+            &work.job,
             RunState::Cancelled,
         )?;
         return Ok(());
@@ -48,7 +52,7 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
         .runtime
         .capabilities
         .with_processing_progress(progress.clone());
-    let outcome = execute_structure_run(StructureRunExecution {
+    let outcome = execute_and_publish(StructureRunExecution {
         connection: &conn,
         case_root: &work.root,
         active_case_id: &CaseId(work.row.case_id.clone()),
@@ -59,18 +63,21 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
     let state = match outcome {
         Ok(state) => state,
         Err(error) => {
-            return failed(&conn, &work, &progress, error);
+            let state = StructureRunRepo::new(&conn)
+                .get(&work.owner.key)?
+                .ok_or(PostImportError::Interrupted)?
+                .state;
+            super::result::publish(&conn, &work, state)?;
+            progress.finish(state);
+            if let Some(progress_error) = progress.take_error() {
+                return Err(progress_error.into());
+            }
+            return Err(error.into());
         }
     };
     if matches!(state, RunState::Succeeded | RunState::Partial) {
         progress.publish();
     }
-    structure_runtime::structure_import_service::publish_import_outcome(
-        &conn,
-        &work.root,
-        &work.owner,
-        state,
-    )?;
     super::result::publish(&conn, &work, state)?;
     progress.finish(state);
     if let Some(error) = progress.take_error() {
@@ -85,41 +92,6 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
         &work.root,
     )?;
     Ok(())
-}
-
-fn failed(
-    connection: &rusqlite::Connection,
-    work: &Work,
-    progress: &super::progress::CapabilityProgress,
-    error: structure_runtime::structure_run_service::StructureRunServiceError,
-) -> Result<(), PostImportError> {
-    let run = StructureRunRepo::new(connection)
-        .get(&work.owner.key)?
-        .ok_or(PostImportError::Interrupted)?;
-    let state = if run.state == RunState::Queued {
-        StructureRunRepo::new(connection).transition(
-            &work.owner,
-            RunState::Queued,
-            RunState::Failed,
-        )?;
-        RunState::Failed
-    } else {
-        run.state
-    };
-    if state.is_terminal() || state == RunState::Interrupted {
-        structure_runtime::structure_import_service::publish_import_outcome(
-            connection,
-            &work.root,
-            &work.owner,
-            state,
-        )?;
-        super::result::publish(connection, work, state)?;
-    }
-    progress.finish(state);
-    if let Some(error) = progress.take_error() {
-        return Err(error.into());
-    }
-    Err(error.into())
 }
 
 fn begin(connection: &rusqlite::Connection, work: &Work) -> Result<bool, PostImportError> {

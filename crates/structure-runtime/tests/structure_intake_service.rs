@@ -33,6 +33,48 @@ use structure_runtime::structure_intake_service::{
 
 static CAPTURE_GATE: Mutex<()> = Mutex::new(());
 
+#[test]
+fn authorization_reports_busy_without_registering_or_reading_the_input() {
+    let fixture = Fixture::new();
+    let path = fixture.raw("busy-admission", b"authorized source bytes");
+    let input = fixture.input();
+    let submission = fixture.submission(std::slice::from_ref(&input));
+    let pool = source_kernel::resource_budget::global_pool();
+    let held = pool
+        .acquire(
+            source_kernel::resource_budget::Resources {
+                bytes: pool.available().bytes,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let error = prepare_structure_intake(PrepareStructureIntake {
+        connection: &fixture.connection,
+        active_case_id: &fixture.case_id,
+        submission: &submission,
+        input: &input,
+        source_kind: StructureBootstrapSourceKind::RawFile,
+        source_path: &path,
+    })
+    .unwrap_err();
+    assert!(matches!(
+        &error,
+        StructureIntakeServiceError::Resource(source_kernel::resource_budget::ResourceError::Busy)
+    ));
+    let response = transport::CommandError::from_typed_service_error(
+        structure_runtime::structure_import_service::StructureImportError::from(error),
+    );
+    assert_eq!(response.code, "RESOURCE_BUSY");
+    assert_eq!(response.category, "io");
+    assert_eq!(response.recoverable, Some(true));
+    assert!(StructureIntakeRepo::new(&fixture.connection)
+        .find(&input.case_id, &input.ticket_id)
+        .unwrap()
+        .is_none());
+    drop(held);
+}
+
 #[path = "structure_intake_service/observations.rs"]
 mod observations;
 #[path = "structure_intake_service/virtual_images.rs"]

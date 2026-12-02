@@ -75,14 +75,6 @@ $approvedRepositoryReferences = @{
   'apps/desktop/src-tauri/src/commands/command_support.rs' = @('audit_repo')
   'apps/desktop/src-tauri/src/commands/file_commands/support.rs' = @('audit_repo')
   'apps/desktop/src-tauri/src/commands/import/cancellation.rs' = @('job_repo')
-  'apps/desktop/src-tauri/src/commands/import/background_job/cluster.rs' = @('job_repo')
-  'apps/desktop/src-tauri/src/commands/import/background_job/cluster_members.rs' = @('job_repo')
-  'apps/desktop/src-tauri/src/commands/import/background_job/cluster_status.rs' = @('job_repo')
-  'apps/desktop/src-tauri/src/commands/import/background_job/gate.rs' = @('job_repo')
-  'apps/desktop/src-tauri/src/commands/import/background_job/single.rs' = @('job_repo')
-  'apps/desktop/src-tauri/src/commands/import/background_job/status.rs' = @('job_repo')
-  'apps/desktop/src-tauri/src/commands/import/schedule/cluster_queue.rs' = @('job_repo')
-  'apps/desktop/src-tauri/src/commands/import/schedule/queue.rs' = @('job_repo')
 }
 
 function Find-UnapprovedRepositoryReference(

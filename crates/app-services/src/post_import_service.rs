@@ -73,11 +73,11 @@ pub enum PostImportError {
     #[error(transparent)]
     Submission(#[from] structure_runtime::structure_import_service::StructureImportError),
     #[error(transparent)]
-    Run(Box<structure_runtime::structure_run_service::StructureRunServiceError>),
-    #[error(transparent)]
     RunStorage(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
     #[error(transparent)]
     Control(#[from] persistence_sqlite::repositories::structure_run_control_repo::RunControlError),
+    #[error(transparent)]
+    RunControl(#[from] structure_runtime::structure_run_control_service::StructureRunControlError),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
@@ -100,15 +100,10 @@ pub enum PostImportError {
     Interrupted,
 }
 
-impl From<structure_runtime::structure_run_service::StructureRunServiceError> for PostImportError {
-    fn from(error: structure_runtime::structure_run_service::StructureRunServiceError) -> Self {
-        Self::Run(Box::new(error))
-    }
-}
-
 impl transport::ServiceErrorCategory for PostImportError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::RunControl(error) => error.category(),
             Self::Cancelled => transport::ErrorCategory::Cancelled,
             Self::AlreadyActive | Self::QueueFull => transport::ErrorCategory::Validation,
             Self::Database(_) | Self::Storage(_) | Self::Event(_) => transport::ErrorCategory::Io,

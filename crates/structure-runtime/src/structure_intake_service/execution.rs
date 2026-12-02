@@ -151,7 +151,7 @@ fn scan(
     locator: &IntakeLocator,
 ) -> Result<(rusqlite::Connection, capture::CapturedIntake), StructureIntakeServiceError> {
     capture::check_cancel(execution.cancel)?;
-    locator.validate_snapshot()?;
+    locator.validate_metadata_snapshot()?;
     let control = registration::open(execution, locator)?;
     let baseline = registration::revision_baseline(execution.connection, locator)?;
     let captured = capture::capture(

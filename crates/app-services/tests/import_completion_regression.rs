@@ -139,7 +139,7 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
-            assert_eq!(source_state, "failed");
+            assert_eq!(source_state, "cancelled");
             assert_eq!(operation_state, "cancelled");
             let capabilities = persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(connection)
                 .list_for_case(&active.meta.id.0)?;

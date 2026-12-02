@@ -7,6 +7,7 @@ use domain::{
     DataSourceKind,
 };
 use evidence_access::source_runtime::snapshot::SourceSnapshot;
+use evidence_core::SharedReaderFactory;
 use persistence_sqlite::repositories::structure_intake_repo::StructureIntakeRecord;
 use serde::{Deserialize, Serialize};
 
@@ -73,15 +74,21 @@ impl IntakeLocator {
         self.definition.source_kind.data_source_kind()
     }
 
-    pub fn current_snapshot(&self) -> Result<SourceSnapshot, StructureIntakeServiceError> {
-        super::admission::snapshot(self.definition.source_kind, &self.source_path)
-    }
-
-    pub fn validate_snapshot(&self) -> Result<(), StructureIntakeServiceError> {
+    pub fn validate_metadata_snapshot(&self) -> Result<(), StructureIntakeServiceError> {
         self.snapshot
             .validate()
+            .map_err(super::capture::snapshot_io)
+    }
+
+    pub fn validate_factory_snapshot(
+        &self,
+        factory: &SharedReaderFactory,
+    ) -> Result<(), StructureIntakeServiceError> {
+        factory
+            .validate_snapshot()
             .map_err(super::capture::snapshot_io)?;
-        if self.current_snapshot()? != self.snapshot {
+        let expected = self.snapshot.metadata_identity();
+        if factory.metadata_identity() != Some(expected.as_str()) {
             return Err(super::capture::input_changed());
         }
         Ok(())

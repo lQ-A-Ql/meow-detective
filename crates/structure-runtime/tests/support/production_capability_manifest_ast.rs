@@ -311,9 +311,14 @@ pub(super) fn emitted_producers(root: &Path) -> BTreeSet<String> {
     struct Producers<'a> {
         constants: &'a BTreeMap<String, String>,
         ids: BTreeSet<String>,
+        locals: BTreeMap<String, Expr>,
     }
     impl Producers<'_> {
         fn observe(&mut self, expression: &Expr) {
+            self.observe_inner(expression, &mut BTreeSet::new());
+        }
+
+        fn observe_inner(&mut self, expression: &Expr, visited: &mut BTreeSet<String>) {
             if let Some(value) = literal(expression, self.constants) {
                 if value.starts_with("registry.") && value.ends_with(".v1")
                     || ["linux.", "browser.", "email.", "evtx.", "image.metadata."]
@@ -323,10 +328,88 @@ pub(super) fn emitted_producers(root: &Path) -> BTreeSet<String> {
                 {
                     self.ids.insert(value);
                 }
+                return;
             }
+            match expression {
+                Expr::Path(path) if path.path.segments.len() == 1 => {
+                    let name = path.path.segments[0].ident.to_string();
+                    if visited.insert(name.clone()) {
+                        if let Some(local) = self.locals.get(&name).cloned() {
+                            self.observe_inner(&local, visited);
+                        }
+                    }
+                }
+                Expr::If(value) => {
+                    if let Some(syn::Stmt::Expr(result, _)) = value.then_branch.stmts.last() {
+                        self.observe_inner(result, visited);
+                    }
+                    if let Some((_, else_branch)) = &value.else_branch {
+                        self.observe_inner(else_branch, visited);
+                    }
+                }
+                Expr::Match(value) => {
+                    for arm in &value.arms {
+                        self.observe_inner(&arm.body, visited);
+                    }
+                }
+                Expr::Block(value) => {
+                    if let Some(syn::Stmt::Expr(result, _)) = value.block.stmts.last() {
+                        self.observe_inner(result, visited);
+                    }
+                }
+                Expr::Reference(value) => self.observe_inner(&value.expr, visited),
+                Expr::Paren(value) => self.observe_inner(&value.expr, visited),
+                Expr::Group(value) => self.observe_inner(&value.expr, visited),
+                _ => {}
+            }
+        }
+
+        fn visit_function(&mut self, block: &syn::Block) {
+            let locals = block
+                .stmts
+                .iter()
+                .filter_map(|statement| {
+                    let syn::Stmt::Local(local) = statement else {
+                        return None;
+                    };
+                    let syn::Pat::Ident(pattern) = &local.pat else {
+                        return None;
+                    };
+                    local
+                        .init
+                        .as_ref()
+                        .map(|init| (pattern.ident.to_string(), (*init.expr).clone()))
+                })
+                .collect();
+            let previous = std::mem::replace(&mut self.locals, locals);
+            syn::visit::visit_block(self, block);
+            self.locals = previous;
         }
     }
     impl<'ast> Visit<'ast> for Producers<'_> {
+        fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
+            self.visit_function(&function.block);
+        }
+
+        fn visit_impl_item_fn(&mut self, function: &'ast syn::ImplItemFn) {
+            self.visit_function(&function.block);
+        }
+
+        fn visit_expr_macro(&mut self, expression: &'ast syn::ExprMacro) {
+            use syn::parse::Parser;
+            if expression.mac.path.is_ident("vec") {
+                let elements =
+                    syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated
+                        .parse2(expression.mac.tokens.clone())
+                        .expect("Rust vec! expressions");
+                for element in &elements {
+                    self.visit_expr(element);
+                }
+            } else {
+                syn::visit::visit_expr_macro(self, expression);
+            }
+        }
+
         fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
             let function = match call.func.as_ref() {
                 Expr::Path(path) => path.path.segments.last().unwrap().ident.to_string(),
@@ -343,10 +426,6 @@ pub(super) fn emitted_producers(root: &Path) -> BTreeSet<String> {
             }
             syn::visit::visit_expr_call(self, call);
         }
-        fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
-            self.observe(&call.receiver);
-            syn::visit::visit_expr_method_call(self, call);
-        }
     }
     let mut files = Vec::new();
     rust_files(
@@ -361,6 +440,7 @@ pub(super) fn emitted_producers(root: &Path) -> BTreeSet<String> {
         let mut producers = Producers {
             constants: &constants,
             ids: BTreeSet::new(),
+            locals: BTreeMap::new(),
         };
         producers.visit_file(&file);
         ids.extend(producers.ids);

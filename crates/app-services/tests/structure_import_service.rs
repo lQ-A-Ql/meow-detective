@@ -2,12 +2,16 @@
 mod fixture;
 
 use std::{
+    cell::Cell,
     collections::BTreeSet,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::{
+    structure_import_execution::{execute, StructureImportJob},
+    structure_run_capabilities::StructureRunCapabilityPort,
+};
 use domain::{
     structure::{RunState, StructureSubmission},
     DataSourceKind, DataSourcePlatform,
@@ -18,9 +22,8 @@ use import_core::{
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo, structure_run_repo::StructureRunRepo,
 };
-use structure_runtime::{
-    structure_import_service::{submit_structure_import, StructureImportRequest},
-    structure_run_service::{execute_structure_run, StructureRunExecution},
+use structure_runtime::structure_import_service::{
+    submit_structure_import, StructureImportRequest,
 };
 
 use fixture::Fixture;
@@ -30,26 +33,40 @@ fn iso_path() -> PathBuf {
         .join("../../testdata/fixtures/public-medium/iso/medium.iso")
 }
 
+fn flat_vmdk_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-medium/vmdk/medium-flat.vmdk")
+}
+
 #[test]
 fn unified_import_executes_native_catalog_and_preserves_all_iso_file_bytes() {
-    verify_iso_import(1);
+    let path = iso_path();
+    verify_public_image_import(&path, &path, 1);
 }
 
 #[test]
 fn two_workers_share_the_source_scope_and_preserve_all_iso_file_bytes() {
-    verify_iso_import(2);
+    let path = iso_path();
+    verify_public_image_import(&path, &path, 2);
 }
 
-fn verify_iso_import(workers: usize) {
+#[test]
+fn unified_import_auto_admits_flat_vmdk_and_preserves_all_iso_file_bytes() {
+    let path = flat_vmdk_path();
+    let logical_path = path.with_file_name("medium-flat.bin");
+    verify_public_image_import(&path, &logical_path, 1);
+}
+
+fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
     let fixture = Fixture::new();
     let job = JobRepo::new(&fixture.connection)
         .create(&fixture.case_id.0, "Import data source")
         .unwrap();
     let config = prepare_import_source_config_with_kind(
-        iso_path().to_str().unwrap(),
+        image.to_str().unwrap(),
         DataSourcePlatform::Linux,
         None,
-        Some(DataSourceKind::Raw),
+        None,
     )
     .unwrap();
     let run = submit_structure_import(StructureImportRequest {
@@ -81,15 +98,20 @@ fn verify_iso_import(workers: usize) {
         Some(workers as u32)
     );
     let cancel = Arc::new(AtomicBool::new(false));
+    let started = Cell::new(false);
     assert_eq!(
-        execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
-            case_root: fixture.root.path(),
-            active_case_id: &fixture.case_id,
-            owner: &owner,
-            cancel: &cancel,
-            capabilities: &StructureRunCapabilityPort::ordinary(),
-        })
+        execute(
+            &StructureImportJob {
+                database: fixture.root.path().join("app.db"),
+                case_root: fixture.root.path().into(),
+                case_id: fixture.case_id.clone(),
+                job_id: job.clone(),
+                owner: owner.clone(),
+                capabilities: Arc::new(StructureRunCapabilityPort::ordinary()),
+            },
+            cancel.clone(),
+            || started.set(true),
+        )
         .unwrap_or_else(|error| {
             let activities = StructureRunRepo::new(&fixture.connection)
                 .list_activities(
@@ -109,8 +131,24 @@ fn verify_iso_import(workers: usize) {
                 .collect::<Vec<_>>();
             panic!("{error:?}; persisted activities: {activities:?}");
         }),
-        RunState::Succeeded
+        RunState::Succeeded,
+        "activity outcomes: {:?}",
+        StructureRunRepo::new(&fixture.connection)
+            .list_activities(
+                &owner.key,
+                &owner.attempt_id,
+                persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
+            )
+            .unwrap()
+            .entries
+            .iter()
+            .map(|entry| (
+                &entry.registration.activity.state,
+                &entry.registration.activity.failure
+            ))
+            .collect::<Vec<_>>()
     );
+    assert!(started.get());
     let sources = DataSourceRepo::new(&fixture.connection)
         .find_by_case(&fixture.case_id)
         .unwrap();
@@ -176,6 +214,7 @@ fn verify_iso_import(workers: usize) {
         value.registration.activity.state == domain::structure::ActivityState::Succeeded
     }));
     let visible = app_services::job_service::get_job_from_db(&fixture.connection, &job).unwrap();
+    assert_eq!(visible.status, "completed");
     let associated = visible.structure_run.unwrap();
     assert_eq!(associated.run_id, owner.key.run_id);
     assert_eq!(associated.attempt_id, owner.attempt_id);
@@ -183,15 +222,16 @@ fn verify_iso_import(workers: usize) {
         associated.state,
         transport::dto::StructureRunStateDto::Succeeded
     );
-    verify_all_iso_file_bytes(&fixture, &source.id, &entries);
+    verify_all_iso_file_bytes(&fixture, &source.id, &entries, logical);
 }
 
 fn verify_all_iso_file_bytes(
     fixture: &Fixture,
     source: &domain::DataSourceId,
     entries: &[domain::FileEntry],
+    logical_path: &Path,
 ) {
-    let logical = std::fs::read(iso_path()).unwrap();
+    let logical = std::fs::read(logical_path).unwrap();
     let mut reader = evidence_access::file_service::SourceReadSession::open(
         fixture.root.path(),
         &fixture.case_id,

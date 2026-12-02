@@ -6,8 +6,22 @@ use app_services::{
     capability_service, case_service, post_import_service, source_db,
     task_runtime::{TaskManager, TaskPriority, TaskScope},
 };
-use domain::{DataSourceId, DataSourcePlatform};
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use domain::{
+    structure::{ActivityState, RunState},
+    DataSourceId, DataSourcePlatform,
+};
+use import_core::native_processing_service::{NativeProcessingKind, NativeProcessingResult};
+use persistence_source::analysis_results::{
+    read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
+};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo,
+    job_repo::JobRepo,
+    source_capability_repo::SourceCapabilityRepo,
+    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
+    structure_run_repo::{RunPageRequest, StructureRunRepo},
+};
+use std::collections::BTreeSet;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc, Mutex,
@@ -22,6 +36,7 @@ struct ImportedCase {
     _root: tempfile::TempDir,
     case: app_services::active_case::ActiveCase,
     source: DataSourceId,
+    outcome: unified_import_fixture::ImportOutcome,
 }
 
 #[derive(Default)]
@@ -57,7 +72,7 @@ fn import_directory_with_entries(
         std::fs::write(path, contents).unwrap();
     }
     let case = case_service::create_case(root.path(), "capability lifecycle", None).unwrap();
-    let source = case
+    let (source, outcome) = case
         .with_conn(|conn| {
             let config = app_services::import_precheck::prepare_import_source_config_from_path(
                 &evidence.to_string_lossy(),
@@ -65,7 +80,7 @@ fn import_directory_with_entries(
             )
             .unwrap();
             let job = JobRepo::new(conn).create(&case.meta.id.0, "directory import")?;
-            unified_import_fixture::execute(
+            let outcome = unified_import_fixture::execute_terminal(
                 conn, &case.meta.id, &case.case_root, config, &job,
                 unified_import_fixture::ImportSettings {
                 max_import_workers: Some(1),
@@ -75,16 +90,19 @@ fn import_directory_with_entries(
                 capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
             })
             .unwrap();
-            Ok(DataSourceRepo::new(conn)
+            assert_eq!(outcome.state, RunState::Succeeded);
+            let source = DataSourceRepo::new(conn)
                 .find_by_case(&case.meta.id)?
                 .remove(0)
-                .id)
+                .id;
+            Ok((source, outcome))
         })
         .unwrap();
     ImportedCase {
         _root: root,
         case,
         source,
+        outcome,
     }
 }
 
@@ -113,48 +131,186 @@ fn state(fixture: &ImportedCase, kind: CapabilityKindDto) -> CapabilityStateDto 
     .state
 }
 
+fn capability_revision(fixture: &ImportedCase, capability: &str) -> i64 {
+    let conn = fixture.case.connection().unwrap();
+    SourceCapabilityRepo::new(&conn)
+        .get(&fixture.case.meta.id.0, &fixture.source.0, capability)
+        .unwrap()
+        .unwrap()
+        .revision
+}
+
+fn persisted_timeline_result(
+    fixture: &ImportedCase,
+    client_request_key: &str,
+) -> NativeProcessingResult {
+    let conn = fixture.case.connection().unwrap();
+    let run = StructureRunRepo::new(&conn)
+        .find_by_client_key(&fixture.case.meta.id.0, client_request_key)
+        .unwrap()
+        .unwrap();
+    let owner = &run.registration.owner;
+    let activities = StructureRunRepo::new(&conn)
+        .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
+        .unwrap();
+    for row in activities.entries {
+        if row
+            .registration
+            .definition
+            .pointer("/work/adapterId")
+            .and_then(serde_json::Value::as_str)
+            != Some("native-processing")
+        {
+            continue;
+        }
+        let Some(receipt_id) = row.registration.activity.output_receipt.as_deref() else {
+            continue;
+        };
+        let checkpoint = StructureRunRepo::new(&conn)
+            .get_checkpoint(
+                &owner.key,
+                &owner.attempt_id,
+                &row.registration.activity.work_key,
+                receipt_id,
+            )
+            .unwrap()
+            .unwrap();
+        let StoredStructureReceipt::Snapshot(receipt) = StructureReceiptRepo::new(&conn)
+            .get_for_run(owner, receipt_id)
+            .unwrap()
+            .unwrap()
+        else {
+            panic!("native processing must retain its snapshot receipt");
+        };
+        let scope: AnalysisResultScope =
+            serde_json::from_value(checkpoint.payload["scope"].clone()).unwrap();
+        let reference: AnalysisResultRef =
+            serde_json::from_value(checkpoint.payload["reference"].clone()).unwrap();
+        let stored = read_analysis_result_with_scope(
+            &fixture.case.case_root,
+            &receipt.source_revision,
+            receipt_id,
+            scope,
+        )
+        .unwrap();
+        assert_eq!(stored.receipt, receipt);
+        assert_eq!(stored.reference, reference);
+        let result: NativeProcessingResult = serde_json::from_value(stored.output).unwrap();
+        assert_eq!(result.source_revision, receipt.source_revision);
+        if result.kind == NativeProcessingKind::Timeline {
+            return result;
+        }
+    }
+    panic!("timeline retry did not persist a native-processing result");
+}
+
 #[test]
-fn detached_catalog_is_ready_while_timeline_and_artifacts_are_queued() {
+fn unified_import_completes_catalog_and_all_requested_processing() {
     let fixture = import_directory();
-    assert_eq!(
-        state(&fixture, CapabilityKindDto::Catalog),
-        CapabilityStateDto::Ready
-    );
-    assert_eq!(
-        state(&fixture, CapabilityKindDto::Timeline),
-        CapabilityStateDto::Queued
-    );
-    assert_eq!(
-        state(&fixture, CapabilityKindDto::Graph),
-        CapabilityStateDto::Queued
-    );
-    assert_eq!(
-        state(&fixture, CapabilityKindDto::Artifacts),
-        CapabilityStateDto::Queued
-    );
+    assert_eq!(fixture.outcome.job.status, "completed");
+    assert!(!fixture.outcome.job.partial);
+    assert_eq!(fixture.outcome.job.failed_count, 0);
+    for kind in [
+        CapabilityKindDto::Catalog,
+        CapabilityKindDto::Search,
+        CapabilityKindDto::Timeline,
+        CapabilityKindDto::Graph,
+        CapabilityKindDto::PlatformFacts,
+        CapabilityKindDto::Artifacts,
+    ] {
+        assert_eq!(state(&fixture, kind), CapabilityStateDto::Ready);
+    }
     let conn = fixture.case.connection().unwrap();
     let status =
         get_timeline_projection_status(&conn, &fixture.case.case_root, &fixture.case.meta.id)
             .unwrap();
-    assert_eq!(status.state, TimelineProjectionStateDto::Deferred);
+    assert_eq!(status.state, TimelineProjectionStateDto::Complete);
+    let activities =
+        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&conn)
+            .list_activities(
+                &fixture.outcome.owner.key,
+                &fixture.outcome.owner.attempt_id,
+                persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
+            )
+            .unwrap();
+    let completed_processing = activities
+        .entries
+        .into_iter()
+        .filter_map(|row| {
+            if row.registration.activity.state != ActivityState::Succeeded
+                || row
+                    .registration
+                    .definition
+                    .pointer("/work/adapterId")
+                    .and_then(serde_json::Value::as_str)
+                    != Some("native-processing")
+            {
+                return None;
+            }
+            row.registration
+                .definition
+                .pointer("/work/operationId")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .collect::<BTreeSet<_>>();
+    for operation in [
+        "process-graph",
+        "process-platform",
+        "process-artifacts",
+        "process-search",
+        "process-timeline",
+    ] {
+        assert!(
+            completed_processing.contains(operation),
+            "unified import did not complete {operation}: {completed_processing:?}"
+        );
+    }
 }
 
 #[test]
-fn scoped_executor_completes_both_capabilities_after_real_directory_import() {
+fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     let fixture = import_directory();
     let mut runtime = runtime();
     let events = Arc::new(ProgressEvents::default());
     runtime.events = Some(events.clone());
-    assert_eq!(
-        post_import_service::enqueue_case_pending(
-            &runtime,
-            &fixture.case.meta.id,
-            &fixture.case.case_root
-        )
-        .unwrap(),
-        2
-    );
-    for (_, result) in runtime.tasks.wait_all(Duration::from_secs(20)) {
+    let timeline_events_before = app_services::timeline_service::count_timeline_events_for_case(
+        &fixture.case.connection().unwrap(),
+        &fixture.case.case_root,
+        &fixture.case.meta.id,
+    )
+    .unwrap();
+    assert!(timeline_events_before > 0);
+    let mut timeline_request_key = None;
+    for kind in [
+        post_import_service::ExecutableCapability::Artifacts,
+        post_import_service::ExecutableCapability::Timeline,
+    ] {
+        let revision = capability_revision(&fixture, kind.wire());
+        let request_key = format!(
+            "source-processing:{}:{}:{}",
+            fixture.source.0,
+            kind.wire(),
+            revision + 1
+        );
+        assert!(matches!(
+            post_import_service::retry_capability(
+                &runtime,
+                &fixture.case.meta.id,
+                &fixture.case.case_root,
+                &fixture.source.0,
+                kind,
+            )
+            .unwrap(),
+            post_import_service::RetryOutcome::Accepted
+        ));
+        if kind == post_import_service::ExecutableCapability::Timeline {
+            timeline_request_key = Some(request_key);
+        }
+    }
+    let completed_tasks = runtime.tasks.wait_all(Duration::from_secs(20));
+    assert!(completed_tasks.len() >= 2);
+    for (_, result) in completed_tasks {
         result.unwrap();
     }
     assert_eq!(
@@ -173,7 +329,6 @@ fn scoped_executor_completes_both_capabilities_after_real_directory_import() {
         state(&fixture, CapabilityKindDto::Artifacts),
         CapabilityStateDto::Ready
     );
-    let conn = fixture.case.connection().unwrap();
     let analysis_progress = events
         .0
         .lock()
@@ -196,12 +351,12 @@ fn scoped_executor_completes_both_capabilities_after_real_directory_import() {
         .any(|event| event.phase == transport::dto::AnalysisExtractionPhaseDto::Completed));
     assert!(
         app_services::timeline_service::count_timeline_events_for_case(
-            &conn,
+            &fixture.case.connection().unwrap(),
             &fixture.case.case_root,
             &fixture.case.meta.id
         )
         .unwrap()
-            > 0
+            == timeline_events_before
     );
     let progress = events
         .0
@@ -229,22 +384,21 @@ fn scoped_executor_completes_both_capabilities_after_real_directory_import() {
         );
         assert_eq!(completed.progress, 100);
         if kind == transport::dto::TaskProgressKindDto::Timeline {
-            assert!(progress
+            let identity = progress
                 .iter()
-                .any(|event| event.kind == kind && event.work.is_some()));
-            let graph = progress
-                .iter()
+                .rev()
                 .find(|event| {
                     event.kind == kind
-                        && event.work == Some(transport::dto::TaskProgressWorkDto::TimelineGraph)
+                        && event.work == Some(transport::dto::TaskProgressWorkDto::TimelineIdentity)
                 })
-                .expect("real timeline graph work event");
-            assert_eq!(graph.stage, transport::dto::TaskStageKeyDto::Index);
+                .expect("real timeline identity work event");
+            assert_eq!(identity.stage, transport::dto::TaskStageKeyDto::Prepare);
+            assert_eq!(identity.total_units, Some(identity.completed_units));
+            assert!(identity.completed_units > 0);
             assert_eq!(
-                graph.mode,
-                transport::dto::TaskProgressModeDto::Indeterminate
+                identity.data_source_id.as_deref(),
+                Some(fixture.source.0.as_str())
             );
-            assert!(graph.progress < 90);
         }
         assert_eq!(
             completed.data_source_id.as_deref(),
@@ -268,6 +422,15 @@ fn scoped_executor_completes_both_capabilities_after_real_directory_import() {
         event["capability"] == "artifacts"
             && event["dataSourceId"].as_str() == Some(fixture.source.0.as_str())
     }));
+    let timeline_result =
+        persisted_timeline_result(&fixture, timeline_request_key.as_deref().unwrap());
+    assert_eq!(timeline_result.kind, NativeProcessingKind::Timeline);
+    assert_eq!(timeline_result.details["alreadyProjected"], true);
+    assert_eq!(timeline_result.details["fileActivityInsertedCount"], 0);
+    assert_eq!(
+        timeline_result.counts.timeline_records,
+        timeline_events_before
+    );
 }
 
 #[test]

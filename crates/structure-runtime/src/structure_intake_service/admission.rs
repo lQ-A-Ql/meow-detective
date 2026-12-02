@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use domain::structure::StructureBootstrapSourceKind;
 use evidence_core::EvidenceReader;
+use source_kernel::resource_budget::ResourceError;
 
 use evidence_access::source_runtime::snapshot::SourceSnapshot;
 
@@ -34,19 +35,24 @@ pub(super) fn source_path(
     }
 }
 
-pub(super) fn image_kind(
+pub(super) fn inspect(
     requested: StructureBootstrapSourceKind,
     path: &Path,
-) -> Result<StructureBootstrapSourceKind, StructureIntakeServiceError> {
+) -> Result<(StructureBootstrapSourceKind, SourceSnapshot), StructureIntakeServiceError> {
     use StructureBootstrapSourceKind as Kind;
     if !matches!(
         requested,
         Kind::RawFile | Kind::FlatVmdk | Kind::VirtualDiskFile
     ) {
-        return Ok(requested);
+        return Ok((requested, snapshot(requested, path)?));
     }
     let _admission =
-        evidence_access::source_runtime::resources::raw_parse(None).map_err(input_io)?;
+        evidence_access::source_runtime::resources::raw_parse(None).map_err(|error| {
+            match ResourceError::find(&error) {
+                Some(error) => StructureIntakeServiceError::Resource(*error),
+                None => input_io(error),
+            }
+        })?;
     let reader = evidence_core::RawImageReader::open(path).map_err(input_io)?;
     let actual = match reader.info().kind.as_str() {
         "raw" => Kind::RawFile,
@@ -56,7 +62,10 @@ pub(super) fn image_kind(
     if requested != Kind::RawFile && requested != actual {
         return Err(StructureIntakeServiceError::InvalidAuthorization);
     }
-    Ok(actual)
+    Ok((
+        actual,
+        SourceSnapshot::capture(reader.backing_paths()).map_err(input_io)?,
+    ))
 }
 
 pub(super) fn snapshot(
@@ -67,7 +76,8 @@ pub(super) fn snapshot(
         StructureBootstrapSourceKind::LocalDisk | StructureBootstrapSourceKind::NestedRange => {
             Ok(SourceSnapshot::default())
         }
-        StructureBootstrapSourceKind::LogicalDirectory
+        StructureBootstrapSourceKind::RawFile
+        | StructureBootstrapSourceKind::LogicalDirectory
         | StructureBootstrapSourceKind::LogicalArchive
         | StructureBootstrapSourceKind::AndroidSparse => {
             SourceSnapshot::capture(&[path.to_path_buf()]).map_err(input_io)

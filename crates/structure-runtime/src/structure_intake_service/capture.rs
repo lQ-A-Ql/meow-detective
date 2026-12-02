@@ -35,10 +35,11 @@ pub(super) fn capture(
     workers: usize,
 ) -> Result<CapturedIntake, StructureIntakeServiceError> {
     check_cancel(cancel)?;
-    locator.validate_snapshot()?;
+    locator.validate_metadata_snapshot()?;
     let kind = locator.kind();
     let factory =
         open_factory_with_cancel(&locator.source_path, &kind, cancel).map_err(input_io)?;
+    locator.validate_factory_snapshot(&factory)?;
     let reader = factory.open_reader_with_cancel(cancel).map_err(input_io)?;
     let actual = match reader.info().kind.as_str() {
         "raw" => StructureBootstrapSourceKind::RawFile,
@@ -75,7 +76,6 @@ pub(super) fn capture(
         ));
     }
     let members = physical_members(locator, &content, cancel)?;
-    locator.validate_snapshot()?;
     factory.validate_snapshot().map_err(snapshot_io)?;
     check_cancel(cancel)?;
     Ok(CapturedIntake {

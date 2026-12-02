@@ -4,7 +4,7 @@ use std::time::Duration;
 pub use crate::import_group_gate::{ImportGroupGateError, ImportGroupLease};
 
 mod submission;
-pub use submission::{submit, submit_prepared, ImportSubmission, ImportSubmissionEvents};
+pub use submission::{submit_prepared, ImportSubmission, ImportSubmissionEvents, PreparedImport};
 
 const IMPORT_GROUP_WAIT_TIMEOUT: Duration = Duration::from_secs(300);
 

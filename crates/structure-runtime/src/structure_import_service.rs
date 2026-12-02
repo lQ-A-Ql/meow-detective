@@ -9,7 +9,10 @@ use std::path::Path;
 use domain::{CaseId, JobId};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
 use persistence_sqlite::repositories::structure_run_repo::RunCreation;
+use source_kernel::resource_budget::ResourceError;
 use source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan;
+
+use crate::structure_intake_service::StructureIntakeServiceError;
 
 pub use crate::structure_runtime::native_processing::NativeProcessingSelection;
 pub use outcome::publish_import_outcome;
@@ -65,6 +68,7 @@ impl From<crate::structure_run_service::StructureRunServiceError> for StructureI
 impl transport::ServiceErrorCategory for StructureImportError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::Intake(StructureIntakeServiceError::Resource(error)) => error.category(),
             Self::EmptySources | Self::InputSettings | Self::Model(_) => {
                 transport::ErrorCategory::Validation
             }
@@ -79,10 +83,37 @@ impl transport::ServiceErrorCategory for StructureImportError {
     }
 
     fn code(&self) -> Option<&'static str> {
-        Some("STRUCTURE_IMPORT")
+        match self {
+            Self::Intake(StructureIntakeServiceError::Resource(ResourceError::Busy)) => {
+                Some("RESOURCE_BUSY")
+            }
+            Self::Intake(StructureIntakeServiceError::Resource(error)) => error.code(),
+            _ => Some("STRUCTURE_IMPORT"),
+        }
     }
 
     fn user_message(&self) -> Option<&'static str> {
-        Some("The import request could not be prepared")
+        match self {
+            Self::Intake(StructureIntakeServiceError::Resource(ResourceError::Busy)) => {
+                Some("Evidence preparation resources are busy")
+            }
+            Self::Intake(StructureIntakeServiceError::Resource(error)) => error.user_message(),
+            _ => Some("The import request could not be prepared"),
+        }
+    }
+
+    fn recoverable(&self) -> Option<bool> {
+        match self {
+            Self::Intake(StructureIntakeServiceError::Resource(ResourceError::Busy)) => Some(true),
+            Self::Intake(StructureIntakeServiceError::Resource(error)) => error.recoverable(),
+            _ => None,
+        }
+    }
+
+    fn safe_details(&self) -> Option<serde_json::Value> {
+        match self {
+            Self::Intake(StructureIntakeServiceError::Resource(error)) => error.safe_details(),
+            _ => None,
+        }
     }
 }

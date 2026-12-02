@@ -69,7 +69,7 @@ impl StructureIntakeObservation {
         {
             return Err(StructureIntakeServiceError::InvalidAuthorization);
         }
-        self.locator.validate_snapshot()?;
+        self.locator.validate_metadata_snapshot()?;
         if let Some(nested) = &self.locator.nested {
             nested
                 .factory(execution.connection, execution.case_root, &self.locator)?
@@ -122,7 +122,7 @@ pub fn begin_structure_intake_observation(
         return Err(StructureIntakeServiceError::LostOwner);
     }
     check_cancel(execution.cancel)?;
-    locator.validate_snapshot()?;
+    locator.validate_metadata_snapshot()?;
     let factory = observation_factory(&execution, &locator)?;
     let (logical_size, metadata_identity) =
         observe_input(&locator, factory.as_ref(), execution.cancel)?;

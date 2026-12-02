@@ -4,7 +4,9 @@ use app_services::{
     active_case::ActiveCase,
     cluster_service::LinuxEvidenceSetImportPlan,
     import_analysis::ImportAnalysisMode,
-    import_job_coordinator::{submit_prepared, ImportSubmission, ImportSubmissionEvents},
+    import_job_coordinator::{
+        submit_prepared, ImportSubmission, ImportSubmissionEvents, PreparedImport,
+    },
     import_precheck::ImportSourceConfig,
 };
 use structure_runtime::structure_import_service::{
@@ -85,13 +87,27 @@ pub(super) fn schedule(
                 case_root,
                 case_id: case_id.clone(),
                 job_id: job,
-                owner,
+                owner: owner.clone(),
                 capabilities,
             };
-            Ok((response, move || {
-                super::super::structure_background::execute(background, cancel, app)
-                    .map_err(|error| error.message)
-            }))
+            let failure_connection = &connection;
+            let failure_owner = owner;
+            let failure_job = background.job_id.clone();
+            Ok(PreparedImport {
+                result: response,
+                work: move || {
+                    super::super::structure_background::execute(background, cancel, app)
+                        .map_err(|error| error.message)
+                },
+                registration_failed: move || {
+                    structure_runtime::structure_run_control_service::registration_failed(
+                        failure_connection,
+                        &failure_owner,
+                        &failure_job,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                },
+            })
         },
     )
 }

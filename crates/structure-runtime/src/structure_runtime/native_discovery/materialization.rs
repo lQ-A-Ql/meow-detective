@@ -94,56 +94,7 @@ impl StructureOperation for MaterializeOperation {
         let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
         context.require_running_activity(&writer, activity)?;
         super::inputs::validate_plan_parents(&writer, &plan)?;
-        let inputs = plan
-            .parents
-            .iter()
-            .map(|parent| parent.capture.source.clone())
-            .collect::<Vec<_>>();
-        let case = domain::CaseId(context.request.case_id.clone());
-        let guard = |connection: &rusqlite::Connection| {
-            context
-                .require_running_activity(connection, activity)
-                .map(|_| ())
-                .map_err(|error| persistence_source::publication::catalog_publication::StructurePublicationError::Validation(error.to_string()))
-        };
-        let source = match &plan.plan {
-            NativeStoragePlan::Md(native) => {
-                source_reconstruction::cluster_service::materialize_mdraid_array_with_guard(
-                    &writer,
-                    context.case_root,
-                    &case,
-                    native,
-                    &inputs,
-                    context.cancel,
-                    Some(&guard),
-                )
-                .map_err(super::validation::md_error)?
-            }
-            NativeStoragePlan::Lvm(native) => {
-                source_reconstruction::cluster_service::materialize_lvm_volume_with_guard(
-                    &writer,
-                    context.case_root,
-                    &case,
-                    native,
-                    &inputs,
-                    context.cancel,
-                    Some(&guard),
-                )
-                .map_err(super::validation::lvm_error)?
-            }
-            NativeStoragePlan::Btrfs(native) => {
-                source_reconstruction::cluster_service::materialize_btrfs_pool_with_guard(
-                    &writer,
-                    context.case_root,
-                    &case,
-                    native,
-                    &inputs,
-                    context.cancel,
-                    Some(&guard),
-                )
-                .map_err(super::validation::btrfs_error)?
-            }
-        };
+        let source = materialize(&writer, &plan, activity, context)?;
         context.require_running_activity(&writer, activity)?;
         let result = published_result(&writer, context, &source, plan)?;
         let capture = &result.capture;
@@ -213,6 +164,64 @@ impl StructureOperation for MaterializeOperation {
                 (result.plan.clone(), producer.clone()),
             );
         Ok(())
+    }
+}
+
+fn materialize(
+    writer: &rusqlite::Connection,
+    plan: &NativePlanReference,
+    activity: &ActivityDefinition,
+    context: &ExecutionContext<'_>,
+) -> Result<domain::DataSource, RuntimeError> {
+    let inputs = plan
+        .parents
+        .iter()
+        .map(|parent| parent.capture.source.clone())
+        .collect::<Vec<_>>();
+    let case = domain::CaseId(context.request.case_id.clone());
+    let guard = |connection: &rusqlite::Connection| {
+        context
+            .require_running_activity(connection, activity)
+            .map(|_| ())
+            .map_err(|error| persistence_source::publication::catalog_publication::StructurePublicationError::Validation(error.to_string()))
+    };
+    match &plan.plan {
+        NativeStoragePlan::Md(native) => {
+            source_reconstruction::cluster_service::materialize_mdraid_array_with_guard(
+                writer,
+                context.case_root,
+                &case,
+                native,
+                &inputs,
+                context.cancel,
+                Some(&guard),
+            )
+            .map_err(super::validation::md_error)
+        }
+        NativeStoragePlan::Lvm(native) => {
+            source_reconstruction::cluster_service::materialize_lvm_volume_with_guard(
+                writer,
+                context.case_root,
+                &case,
+                native,
+                &inputs,
+                context.cancel,
+                Some(&guard),
+            )
+            .map_err(super::validation::lvm_error)
+        }
+        NativeStoragePlan::Btrfs(native) => {
+            source_reconstruction::cluster_service::materialize_btrfs_pool_with_guard(
+                writer,
+                context.case_root,
+                &case,
+                native,
+                &inputs,
+                context.cancel,
+                Some(&guard),
+            )
+            .map_err(super::validation::btrfs_error)
+        }
     }
 }
 

@@ -96,6 +96,8 @@ pub enum StructureIntakeServiceError {
     InvalidObservation,
     #[error("structure intake content worker terminated unexpectedly")]
     WorkerTerminated,
+    #[error(transparent)]
+    Resource(#[from] source_kernel::resource_budget::ResourceError),
     #[error("structure intake source I/O failed ({kind:?})")]
     SourceIo {
         kind: std::io::ErrorKind,
