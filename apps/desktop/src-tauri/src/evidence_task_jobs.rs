@@ -57,6 +57,7 @@ pub(crate) fn start(
     };
     crate::events::event_bridge::emit_job_created(&app, &task.task_id, &task.kind);
     let context = worker::TaskContext {
+        capabilities: Arc::clone(&state.structure_run_capabilities),
         root: active.case_root,
         case,
         db_path,

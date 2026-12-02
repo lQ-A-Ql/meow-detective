@@ -1,0 +1,101 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use domain::structure::{ActivityState, RunOwner, StructureAttemptRef, StructureRequest};
+use persistence_sqlite::repositories::{
+    structure_activity_repo::ActivityRecord,
+    structure_run_repo::{RunActivityRegistration, RunActivityUpdate, StructureRunRepo},
+};
+use structure_runtime::structure_runtime::{
+    run_resources::RunResources, target_control::ActivityConsumers, ActivityDefinition,
+    ActivityOutput, ExecutableRegistry, ExecutionContext, RuntimeError,
+};
+
+use super::catalog_fixture::Fixture;
+
+impl Fixture {
+    pub fn admit(&self, owner: &RunOwner, activity: &ActivityDefinition) {
+        let key = activity.key().unwrap();
+        let repository = StructureRunRepo::new(&self.connection);
+        repository
+            .register_activities(
+                owner,
+                &[RunActivityRegistration {
+                    activity: ActivityRecord {
+                        case_id: self.case_id.0.clone(),
+                        run_id: owner.activity_run_id().unwrap(),
+                        work_key: key.clone(),
+                        attempt_id: owner.attempt_id.clone(),
+                        owner_id: owner.owner_id.clone(),
+                        definition_sha256: activity.definition_digest().unwrap(),
+                        input_capability_ids: activity.work.input_capability_versions.clone(),
+                        target_id: activity.subject.identity().unwrap(),
+                        state: ActivityState::Pending,
+                        output_receipt: None,
+                        failure: None,
+                    },
+                    definition: serde_json::to_value(activity).unwrap(),
+                    dependencies: BTreeSet::new(),
+                }],
+            )
+            .unwrap();
+        for (expected, next) in [
+            (ActivityState::Pending, ActivityState::Ready),
+            (ActivityState::Ready, ActivityState::Admitted),
+            (ActivityState::Admitted, ActivityState::Running),
+        ] {
+            repository
+                .transition_activity(
+                    owner,
+                    RunActivityUpdate {
+                        work_key: &key,
+                        expected,
+                        next,
+                        receipt: None,
+                        failure: None,
+                    },
+                )
+                .unwrap();
+        }
+    }
+
+    pub fn execute(
+        &self,
+        registry: &ExecutableRegistry,
+        request: &StructureRequest,
+        owner: &RunOwner,
+        activity: &ActivityDefinition,
+    ) -> Result<ActivityOutput, RuntimeError> {
+        let connection =
+            persistence_sqlite::open_existing_case_read_only(&self.root.path().join("app.db"))
+                .unwrap();
+        let batch = source_kernel::source_runtime::verification::VerificationBatch::new(Some(
+            StructureAttemptRef {
+                attempt_id: owner.attempt_id.clone(),
+                owner: owner.owner_id.clone(),
+            },
+        ))
+        .unwrap();
+        let input_proofs = BTreeMap::new();
+        let resources = RunResources::new(&request.resource_policy)?;
+        let _resource_scope = resources.enter();
+        let consumers = ActivityConsumers::direct(activity)?;
+        registry
+            .get(&activity.work.adapter_id, &activity.work.operation_id)
+            .unwrap()
+            .execute(
+                activity,
+                &ExecutionContext {
+                    connection: &connection,
+                    case_root: self.root.path(),
+                    request,
+                    attempt_id: &owner.attempt_id,
+                    owner_id: &owner.owner_id,
+                    batch: &batch,
+                    input_proofs: &input_proofs,
+                    cancel: &self.cancel,
+                    resources: &resources,
+                    consumers: &consumers,
+                },
+            )
+    }
+}

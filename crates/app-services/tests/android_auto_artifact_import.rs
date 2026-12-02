@@ -1,14 +1,12 @@
 use app_services::{
-    active_case,
     analysis_service::{
         get_source_android_device_info, get_source_android_package_summary,
         AnalysisSourceReadRuntime,
     },
-    bitlocker_runtime, capability_service, case_service,
+    case_service,
     import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job, ImportJobOptions},
     import_precheck::{prepare_import_source_config_from_path, ImportSourceMode},
-    post_import_service, source_db, task_runtime,
+    source_db, structure_run_capabilities,
 };
 use domain::{DataSourceKind, DataSourcePlatform, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
@@ -18,6 +16,7 @@ use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
 };
+use structure_run_capabilities::StructureRunCapabilityPort;
 use transport::dto::AnalysisParseStatusDto;
 
 const INPUTS: &[(&str, &str)] = &[
@@ -49,6 +48,8 @@ const INPUTS: &[(&str, &str)] = &[
 
 #[path = "support/managed_capabilities.rs"]
 mod managed_capabilities;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 #[test]
 fn android_logical_import_automatically_populates_device_and_package_queries() {
@@ -81,24 +82,22 @@ fn android_logical_import_automatically_populates_device_and_package_queries() {
     active
         .with_conn(|conn| {
             let job = JobRepo::new(conn).create(&active.meta.id.0, "Automatic Android import")?;
-            let message = execute_import_job(
+            let outcome = unified_import::execute(
                 conn,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
-            assert!(message.contains("Timeline:"), "{message}");
-            managed_capabilities::run(&active, None, std::time::Duration::from_secs(30));
+            )?;
+            assert_eq!(outcome.status, "completed");
+            managed_capabilities::assert_states(&active, transport::dto::CapabilityStateDto::Ready);
             let sources = DataSourceRepo::new(conn).find_by_case(&active.meta.id)?;
             assert_eq!(sources.len(), 1);
             let source_id = &sources[0].id;

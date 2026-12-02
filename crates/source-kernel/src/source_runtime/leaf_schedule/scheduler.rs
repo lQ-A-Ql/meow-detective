@@ -159,7 +159,7 @@ pub(super) fn work_index(request: &LeafWorkRequest) -> WorkIndex {
     )
 }
 
-fn resource_tuple(resources: Resources) -> (u64, u64, u64, u64, u64, u64, u64) {
+fn resource_tuple(resources: Resources) -> (u64, u64, u64, u64, u64, u64, u64, u64) {
     (
         resources.bytes,
         resources.readers,
@@ -168,5 +168,6 @@ fn resource_tuple(resources: Resources) -> (u64, u64, u64, u64, u64, u64, u64) {
         resources.cpu,
         resources.metadata,
         resources.catalogs,
+        resources.io_domains,
     )
 }

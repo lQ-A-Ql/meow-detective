@@ -159,10 +159,13 @@ pub fn registered_source_db_path(
     }
     let db_path = safe_case_relative_path(case_root, &rel_path)?;
     if !db_path.exists() {
-        return Err(DbError::System(format!(
-            "Data source '{}' source DB is missing at {}; re-import is required",
-            data_source_id.0,
-            db_path.display()
+        return Err(DbError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!(
+                "Data source '{}' source DB is missing at {}; re-import is required",
+                data_source_id.0,
+                db_path.display()
+            ),
         )));
     }
     safe_existing_case_path(case_root, &db_path)

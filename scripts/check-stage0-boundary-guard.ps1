@@ -126,7 +126,8 @@ $backendSrcRoots = @(
   (Join-Path $repoRoot "crates/analysis-plugins/src"),
   (Join-Path $repoRoot "crates/emulation-services/src"),
   (Join-Path $repoRoot "crates/import-core/src"),
-  (Join-Path $repoRoot "crates/source-reconstruction/src")
+  (Join-Path $repoRoot "crates/source-reconstruction/src"),
+  (Join-Path $repoRoot "crates/structure-runtime/src")
 )
 foreach ($backendSrcRoot in $backendSrcRoots) {
   if (-not (Test-Path -LiteralPath $backendSrcRoot)) {

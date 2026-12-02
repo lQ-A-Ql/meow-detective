@@ -129,6 +129,9 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
     if (target) {
       void inspect();
     }
+    return () => {
+      inspectEpochRef.current += 1;
+    };
   }, [inspect, target]);
 
   // Polling only depends on the attack phase: every status poll replaces the
@@ -237,23 +240,29 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
     if (!target) {
       return false;
     }
+    const epoch = inspectEpochRef.current;
+    const isCurrent = () => inspectEpochRef.current === epoch;
     const startedAt = Date.now();
     setImporting(true);
     setCatalogImport({ phase: 'catalog', startedAt });
     setError(undefined);
     try {
       const result = await importUnlockedBitLockerCatalog(target.dataSourceId, target.partitionIndex);
+      if (!isCurrent()) return false;
       setCatalogImport({ phase: 'refreshing', startedAt });
       await refreshFileCatalogQueries(queryClient);
+      if (!isCurrent()) return false;
       setCatalog(result);
       setStatus(result.volume);
       return true;
     } catch (reason) {
-      setError(safeErrorMessage(reason));
+      if (isCurrent()) setError(safeErrorMessage(reason));
       return false;
     } finally {
-      setCatalogImport(undefined);
-      setImporting(false);
+      if (isCurrent()) {
+        setCatalogImport(undefined);
+        setImporting(false);
+      }
     }
   }, [queryClient, target]);
 

@@ -373,7 +373,7 @@ fn load_parent_object_sources(
         .collect()
 }
 
-fn descriptor_from_lineage(
+pub(super) fn descriptor_from_lineage(
     aggregate: &CephFsDerivedLineageAggregate,
 ) -> CephFsSourceResult<CephFsDescriptor> {
     let lineage = &aggregate.lineage;

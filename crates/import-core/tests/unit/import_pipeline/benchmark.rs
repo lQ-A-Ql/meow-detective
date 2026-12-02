@@ -2,8 +2,7 @@ use super::*;
 use crate::import_pipeline::profile::PhaseRecorder;
 
 #[test]
-fn cleanup_observer_runs_after_later_locals_without_recording_an_unfinished_body() {
-    use crate::import_pipeline::profile::CleanupRecorder;
+fn native_phase_recorder_publishes_after_later_locals_without_recording_unfinished_work() {
     struct LaterLocal(ImportProfiler);
     impl Drop for LaterLocal {
         fn drop(&mut self) {
@@ -12,23 +11,34 @@ fn cleanup_observer_runs_after_later_locals_without_recording_an_unfinished_body
                 .report()
                 .samples
                 .iter()
-                .any(|s| s.phase == Phase::Cleanup));
+                .any(|s| s.phase == Phase::MftRead));
         }
     }
     let profiler = ImportProfiler::default();
     {
-        let mut cleanup = CleanupRecorder::new(Some(profiler.clone()));
+        let mut phase = PhaseRecorder::new(Some(profiler.clone()), None);
         let _local = LaterLocal(profiler.clone());
-        cleanup.start();
+        let parent = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-workspaces/native-phase-recorder");
+        std::fs::create_dir_all(&parent).unwrap();
+        let root = tempfile::tempdir_in(parent).unwrap();
+        let path = root.path().join("records.bin");
+        phase
+            .measure(Phase::MftRead, || -> std::io::Result<()> {
+                std::fs::write(&path, b"actual native phase record")?;
+                assert_eq!(std::fs::read(&path)?, b"actual native phase record");
+                Ok(())
+            })
+            .unwrap();
     }
     let samples = profiler.report().samples;
     assert_eq!(samples.len(), 1);
-    assert_eq!(samples[0].phase, Phase::Cleanup);
+    assert_eq!(samples[0].phase, Phase::MftRead);
     assert_eq!(samples[0].state, State::Completed);
     assert!(samples[0].elapsed_ns.is_some());
     assert!(!samples[0].inclusive);
     let empty = ImportProfiler::default();
-    drop(CleanupRecorder::new(Some(empty.clone())));
+    drop(PhaseRecorder::new(Some(empty.clone()), None));
     assert!(empty.report().samples.is_empty());
 }
 
@@ -65,7 +75,7 @@ fn wal_observation_distinguishes_unavailable_from_existing_wal_file_size() {
     use crate::import_pipeline::profile::sample_wal_size;
     let memory = rusqlite::Connection::open_in_memory().unwrap();
     assert_eq!(sample_wal_size(&memory), None);
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary = crate::tests::support::native_processing::workspace();
     let path = temporary.path().join("observed.db");
     let conn = rusqlite::Connection::open(&path).unwrap();
     assert_eq!(sample_wal_size(&conn), None);
@@ -190,8 +200,15 @@ fn missing_and_zero_duration_are_not_successful_zero_throughput() {
 #[test]
 fn disabled_profiling_preserves_operation_and_error() {
     let mut recorder = PhaseRecorder::new(None, Some(1));
-    let result = recorder.measure(Phase::MftRead, || Err::<(), _>("same-error"));
-    assert_eq!(result, Err("same-error"));
+    let root = crate::tests::support::native_processing::workspace();
+    let missing = root.path().join("missing-unprofiled-evidence.bin");
+    let expected = std::fs::File::open(&missing).unwrap_err();
+    let error = recorder
+        .measure(Phase::MftRead, || std::fs::File::open(&missing))
+        .unwrap_err();
+    assert_eq!(error.kind(), expected.kind());
+    assert_eq!(error.raw_os_error(), expected.raw_os_error());
+    assert_eq!(error.to_string(), expected.to_string());
     let profiler = ImportProfiler::default();
     assert!(profiler.report().samples.is_empty());
 }
@@ -200,10 +217,19 @@ fn disabled_profiling_preserves_operation_and_error() {
 fn failures_and_cancellation_are_retained_in_partition_aggregates() {
     let profiler = ImportProfiler::default();
     let mut recorder = PhaseRecorder::new(Some(profiler.clone()), Some(7));
-    let error = recorder.measure(Phase::MftRead, || Err::<(), _>("synthetic-read-error"));
-    assert!(error.is_err());
-    let cancelled = recorder.measure(Phase::Enumeration, || Err::<(), _>("Cancelled"));
-    assert!(cancelled.is_err());
+    let root = crate::tests::support::native_processing::workspace();
+    let missing = root.path().join("missing-evidence.bin");
+    let error = recorder
+        .measure(Phase::MftRead, || std::fs::File::open(&missing))
+        .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    let token = std::sync::atomic::AtomicBool::new(true);
+    let cancelled = recorder
+        .measure(Phase::Enumeration, || {
+            evidence_core::reader::check_read_control(&token, None)
+        })
+        .unwrap_err();
+    assert_eq!(cancelled.kind(), std::io::ErrorKind::Interrupted);
     recorder.cancel(Phase::Enumeration);
     drop(recorder);
     let report = profiler.report();
@@ -224,5 +250,5 @@ fn failures_and_cancellation_are_retained_in_partition_aggregates() {
     assert_eq!(enumeration.failures, 0);
     assert!(!serde_json::to_string(&report)
         .unwrap()
-        .contains("synthetic-read-error"));
+        .contains(&missing.to_string_lossy().into_owned()));
 }

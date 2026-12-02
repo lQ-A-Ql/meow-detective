@@ -1,23 +1,26 @@
 //! Verifies that Linux artifact extraction is automatic after source import.
 
 use app_services::{
-    active_case, bitlocker_runtime, capability_service, case_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job, ImportJobOptions},
-    import_precheck::prepare_import_source_config_from_path,
-    post_import_service, source_db, task_runtime,
+    case_service, import_analysis::ImportAnalysisMode,
+    import_precheck::prepare_import_source_config_from_path, source_db, structure_run_capabilities,
 };
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use structure_run_capabilities::StructureRunCapabilityPort;
 
 #[path = "support/managed_capabilities.rs"]
 mod managed_capabilities;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 #[test]
 fn linux_logical_import_auto_extracts_identity_and_service_artifacts() {
-    let tmp = tempfile::TempDir::new().unwrap();
+    let workspace =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/linux-auto-import");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let tmp = tempfile::tempdir_in(workspace).unwrap();
     let evidence = tmp.path().join("linux-root");
     std::fs::create_dir_all(evidence.join("etc/systemd/system")).unwrap();
     std::fs::create_dir_all(evidence.join("var/lib/docker/containers/abc")).unwrap();
@@ -51,24 +54,27 @@ fn linux_logical_import_auto_extracts_identity_and_service_artifacts() {
                 domain::DataSourcePlatform::Linux,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let message = execute_import_job(
+            let outcome = unified_import::execute_terminal(
                 conn,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job_id,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
-            assert!(message.contains("Timeline:"));
-            managed_capabilities::run(&active, None, std::time::Duration::from_secs(30));
+            )?;
+            assert_eq!(outcome.state, domain::structure::RunState::Partial);
+            assert_eq!(outcome.job.status, "completed");
+            assert!(outcome.job.partial);
+            managed_capabilities::assert_states(
+                &active,
+                transport::dto::CapabilityStateDto::Partial,
+            );
             let source_id = conn.query_row(
                 "SELECT id FROM data_sources WHERE case_id = ?1",
                 [&active.meta.id.0],

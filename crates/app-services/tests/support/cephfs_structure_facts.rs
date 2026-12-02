@@ -6,6 +6,9 @@ use serde_json::{json, Value};
 
 use super::*;
 
+#[path = "unified_import_fixture.rs"]
+mod unified_import;
+
 #[test]
 fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
     let fixture = fixture();
@@ -232,19 +235,19 @@ fn import_workload_observations(fixture: &Fixture, cluster_id: &str) -> DataSour
         .create(&fixture.case_id.0, "S04 workload evidence")
         .unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
-    let (_, counts) = app_services::import_pipeline::execute_import_job_with_counts(
+    let counts = unified_import::execute(
         &fixture.case_conn,
         &fixture.case_id,
         fixture.root.path(),
         config,
         &job,
-        app_services::import_pipeline::ImportJobOptions {
-            projection_policy: Default::default(),
-            event_sink: None,
-            cancel_token: &cancel,
+        unified_import::ImportSettings {
+            cancel: &cancel,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
             analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+            capabilities:
+                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
         },
     )
     .unwrap();

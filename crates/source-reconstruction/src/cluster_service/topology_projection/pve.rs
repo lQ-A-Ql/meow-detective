@@ -9,7 +9,7 @@ use persistence_sqlite::repositories::{
 
 use super::{
     edge_record, insert_memberships, membership_record, replace_scope, scope_record,
-    ImportSetTopologyProjection,
+    SourceTopologyProjection,
 };
 use crate::cluster_service::{Result, TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
 
@@ -20,7 +20,7 @@ pub(super) fn register_pve_scope(
     scope_repo: &LinuxTopologyScopeRepo<'_>,
     membership_repo: &LinuxTopologyMembershipRepo<'_>,
     edge_repo: &LinuxTopologyEdgeRepo<'_>,
-    projection: &mut ImportSetTopologyProjection,
+    projection: &mut SourceTopologyProjection,
     pve_sources: Vec<(u32, String)>,
     virtual_machines: BTreeMap<String, Vec<(u32, String, String)>>,
 ) -> Result<()> {
@@ -76,7 +76,7 @@ fn register_virtual_machine(
     scope_repo: &LinuxTopologyScopeRepo<'_>,
     membership_repo: &LinuxTopologyMembershipRepo<'_>,
     edge_repo: &LinuxTopologyEdgeRepo<'_>,
-    projection: &mut ImportSetTopologyProjection,
+    projection: &mut SourceTopologyProjection,
     pve_scope_id: &str,
     vm_id: String,
     evidence: (u32, String, String),

@@ -1,5 +1,8 @@
 #[path = "support/evidence_case.rs"]
 mod fixture;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use app_services::{
     bitlocker_runtime::BitLockerUnlockRegistry,
     bitlocker_service::{
@@ -7,7 +10,6 @@ use app_services::{
         BitLockerRuntimeContext, BitLockerServiceError,
     },
     file_service::PreviewRuntimeRegistry,
-    import_pipeline::{execute_import_job, ImportJobOptions},
     import_precheck::ImportSourceConfig,
     nested_evidence_service,
 };
@@ -56,7 +58,17 @@ fn vhd_bytes() -> Vec<u8> {
     bytes
 }
 fn setup() -> fixture::EvidenceCase {
-    let case = fixture::EvidenceCase::new();
+    let workspace =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/nested-evidence");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let temp = tempfile::tempdir_in(workspace).unwrap();
+    let active = app_services::case_service::create_case(
+        &temp.path().join("cases"),
+        "nested-evidence",
+        None,
+    )
+    .unwrap();
+    let case = fixture::EvidenceCase { temp, active };
     let evidence = case.temp.path().join("nested-parent");
     std::fs::create_dir(&evidence).unwrap();
     let bytes = vhd_bytes();
@@ -131,19 +143,19 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
             let mut config =
                 ImportSourceConfig::for_nested_range(&source, domain::DataSourcePlatform::Linux);
             config.prepared_probe = prepared_probe;
-            execute_import_job(
+            let cancel = Arc::new(AtomicBool::new(false));
+            unified_import::execute(
                 conn,
                 &case.active.meta.id,
                 &case.active.case_root,
                 config,
                 &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &std::sync::Arc::new(AtomicBool::new(false)),
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )
             .unwrap();

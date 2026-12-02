@@ -10,8 +10,8 @@ pub(crate) fn append_observations(
     for (source, facts) in sources.iter().zip(observations) {
         for pool in pools {
             for member in &pool.members {
-                if member.content.source_kind != source.source_kind
-                    || std::path::Path::new(&member.content.source_path) != source.source_path
+                if member.content.source_kind() != &source.source_kind
+                    || std::path::Path::new(member.content.source_path()) != source.source_path
                 {
                     continue;
                 }

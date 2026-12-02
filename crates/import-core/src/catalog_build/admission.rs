@@ -20,9 +20,14 @@ pub(crate) fn prepare_readers(
     scope: Option<&dyn ReaderAllocationScope>,
     cancel: &AtomicBool,
 ) -> DbResult<CatalogReaders> {
-    let per_worker = reader_bytes
-        .checked_add(16 * MIB)
-        .ok_or_else(|| ResourceError::Limit.into_io())?;
+    let per_worker = reader_bytes.checked_add(16 * MIB).ok_or_else(|| {
+        ResourceError::Limit {
+            resource: domain::structure::ResourceKind::Bytes,
+            required: reader_bytes,
+            limit: u64::MAX - 16 * MIB,
+        }
+        .into_io()
+    })?;
     let available = scope.map_or_else(
         || global_pool().available().bytes,
         ReaderAllocationScope::available_work_bytes,
@@ -78,15 +83,17 @@ fn reserve_buffers(
     if let Some(scope) = scope {
         return scope.acquire_work(bytes, workers);
     }
-    global_pool()
-        .acquire(
-            Resources {
-                bytes,
-                workers,
-                ..Default::default()
-            },
-            (workers == 0).then_some(cancel),
-        )
+    let resources = Resources {
+        bytes,
+        workers,
+        ..Default::default()
+    };
+    let admitted = if workers == 0 {
+        global_pool().wait_for(resources, cancel)
+    } else {
+        global_pool().acquire(resources, None)
+    };
+    admitted
         .map(|permit| Arc::new(permit) as Arc<dyn ReaderResourceHold>)
         .map_err(ResourceError::into_io)
 }

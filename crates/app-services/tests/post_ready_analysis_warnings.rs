@@ -1,8 +1,7 @@
 use app_services::{
-    active_case, analysis_service, bitlocker_runtime, capability_service, case_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job_with_counts, ImportJobOptions},
-    import_precheck, post_import_service, task_runtime,
+    active_case, analysis_service, capability_service, case_service,
+    import_analysis::ImportAnalysisMode, import_precheck, post_import_service,
+    structure_run_capabilities, task_runtime,
 };
 use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::{
@@ -12,8 +11,8 @@ use persistence_sqlite::repositories::{
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use std::time::Duration;
 
-#[path = "support/managed_capabilities.rs"]
-mod managed_capabilities;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 #[derive(Default)]
 struct ProgressEvents(Mutex<Vec<transport::events::EventEnvelope<serde_json::Value>>>);
@@ -28,9 +27,35 @@ impl post_import_service::ApplicationEventSink for ProgressEvents {
     }
 }
 
+impl import_core::native_processing_service::NativeProcessingProgress for ProgressEvents {
+    fn run_changed(&self, _: &transport::dto::StructureRunSignalDto) {}
+
+    fn analysis(&self, progress: transport::dto::AnalysisExtractionProgressDto) {
+        import_core::application_events::publish_application_event(
+            Some(self),
+            transport::events::EventTopic::AnalysisExtractionProgress,
+            serde_json::to_value(progress).unwrap(),
+        )
+        .unwrap();
+    }
+
+    fn timeline(
+        &self,
+        _: &str,
+        _: &str,
+        _: transport::dto::TaskProgressWorkDto,
+        _: u64,
+        _: Option<u64>,
+    ) {
+    }
+}
+
 #[test]
 fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_checkpoints() {
-    let directory = tempfile::tempdir().unwrap();
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/post-ready-analysis-warnings");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let directory = tempfile::tempdir_in(workspace).unwrap();
     let evidence = directory.path().join("evidence");
     let config = evidence.join("Windows/System32/config");
     std::fs::create_dir_all(&config).unwrap();
@@ -43,6 +68,7 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
         None,
     )
     .unwrap();
+    let events = Arc::new(ProgressEvents::default());
     let source = active
         .with_conn(|connection| {
             let job = JobRepo::new(connection).create(&active.meta.id.0, "warning regression")?;
@@ -53,29 +79,49 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
             )
             .unwrap();
             let cancel = Arc::new(AtomicBool::new(false));
-            let (message, counts) = execute_import_job_with_counts(
+            let capabilities = structure_run_capabilities::StructureRunCapabilityPort::ordinary()
+                .with_processing_progress(events.clone());
+            let outcome = unified_import::execute_terminal(
                 connection,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &capabilities,
                 },
             )
             .unwrap();
-            assert_eq!(counts.warning_count, 0);
-            assert_eq!(counts.failed_count, 0);
-            JobRepo::new(connection).complete_committed(&job, &message)?;
+            assert_eq!(outcome.state, domain::structure::RunState::Partial);
+            assert_eq!(outcome.job.status, "completed");
+            assert!(outcome.job.partial);
+            assert!(outcome.job.failed_count > 0);
             let source = DataSourceRepo::new(connection)
                 .find_by_case(&active.meta.id)?
                 .remove(0)
                 .id;
+            let (reference, content) =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    connection,
+                )
+                .current(&active.meta.id.0, &source.0)?;
+            let capture =
+                domain::structure::SourceCaptureRef::new(reference, content.acquisition_id)
+                    .unwrap();
+            let catalog = import_core::native_catalog_service::published_catalog_result(
+                connection,
+                &active.case_root,
+                &capture,
+                &cancel,
+            )
+            .unwrap();
+            assert_eq!(catalog.counts.warnings, 0);
+            assert_eq!(catalog.counts.failed, 0);
+            assert!(outcome.job.warning_count > 0);
             let row = SourceCapabilityRepo::new(connection)
                 .get(&active.meta.id.0, &source.0, "artifacts")?
                 .unwrap();
@@ -84,8 +130,20 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
         })
         .unwrap();
 
-    let events = Arc::new(ProgressEvents::default());
-    managed_capabilities::run(&active, Some(events.clone()), Duration::from_secs(30));
+    let runtime = post_import_service::PostImportRuntime {
+        tasks: Arc::new(task_runtime::TaskManager::new()),
+        capabilities: Arc::new(structure_run_capabilities::StructureRunCapabilityPort::ordinary()),
+        events: Some(events.clone()),
+    };
+    assert_eq!(
+        post_import_service::enqueue_case_pending(&runtime, &active.meta.id, &active.case_root)
+            .unwrap(),
+        2
+    );
+    for (_, result) in runtime.tasks.wait_all(Duration::from_secs(30)) {
+        result.unwrap();
+    }
+    assert_eq!(runtime.tasks.task_count(), 0);
     let progress = events.0.lock().unwrap();
     assert!(progress.iter().any(|event| {
         event.topic == transport::events::EventTopic::AnalysisExtractionProgress
@@ -112,7 +170,7 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
             let row = SourceCapabilityRepo::new(connection)
                 .get(&active.meta.id.0, &source.0, "artifacts")?
                 .unwrap();
-            assert_eq!(row.state, "ready");
+            assert_eq!(row.state, "partial");
             assert!(row.error_code.is_none());
             Ok(())
         })

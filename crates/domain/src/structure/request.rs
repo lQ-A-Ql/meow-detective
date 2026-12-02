@@ -73,12 +73,7 @@ pub struct StructureRequest {
 
 impl StructureRequest {
     pub fn validate(&self) -> Result<(), StructureRequestError> {
-        if self.case_id.is_empty()
-            || self.source_scope.is_empty()
-            || self.source_scope.len() > 1024
-            || self.targets.len() > 4096
-            || self.goals.is_empty()
-        {
+        if self.source_scope.is_empty() || self.source_scope.len() > 1024 {
             return Err(StructureRequestError::Scope);
         }
         for source in &self.source_scope {
@@ -89,26 +84,16 @@ impl StructureRequest {
                 return Err(StructureRequestError::Scope);
             }
         }
-        for target in &self.targets {
-            target
-                .validate()
-                .map_err(|_| StructureRequestError::Target)?;
+        super::selection::StructureSelection {
+            case_id: &self.case_id,
+            targets: &self.targets,
+            version_selection: &self.version_selection,
+            goals: &self.goals,
+            analysis_profiles: &self.analysis_profiles,
+            resource_policy: &self.resource_policy,
+            adapter_hints: &self.adapter_hints,
         }
-        self.version_selection
-            .validate()
-            .map_err(|_| StructureRequestError::Version)?;
-        for value in self.analysis_profiles.iter().chain(&self.adapter_hints) {
-            if value.is_empty() {
-                return Err(StructureRequestError::EmptyLabel);
-            }
-        }
-        if self.goals.contains(&StructureGoal::Analyze) && self.analysis_profiles.is_empty() {
-            return Err(StructureRequestError::MissingAnalysisProfile);
-        }
-        if self.targets.is_empty() && !self.goals.contains(&StructureGoal::Inventory) {
-            return Err(StructureRequestError::Target);
-        }
-        self.resource_policy.validate()
+        .validate()
     }
 
     pub fn identity(&self) -> Result<String, StructureRequestError> {

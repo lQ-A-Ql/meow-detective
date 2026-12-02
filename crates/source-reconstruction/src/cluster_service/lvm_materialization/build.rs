@@ -2,7 +2,7 @@ use super::{map_publication_error, phase::LvmAttempt};
 use domain::{CaseId, DataSource};
 use evidence_access::lvm::{open_lvm_volume_reader, LvmPlanError, LvmVolumePlan};
 use persistence_source::publication::catalog_publication::{
-    CatalogProjection, StructureBuildRequest,
+    CatalogProjection, StructureBuildRequest, StructurePublicationValidator,
 };
 use std::{path::Path, sync::atomic::AtomicBool};
 
@@ -14,7 +14,7 @@ pub(super) struct CatalogBuild<'a> {
     pub plan: &'a LvmVolumePlan,
     pub fingerprint: &'a str,
     pub attempt: &'a LvmAttempt,
-    pub validator: &'a super::validator::LvmValidator<'a>,
+    pub validator: &'a dyn StructurePublicationValidator,
     pub cancel: &'a AtomicBool,
 }
 

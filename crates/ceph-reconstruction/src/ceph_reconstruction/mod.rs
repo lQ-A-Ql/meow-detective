@@ -46,8 +46,10 @@ pub use cephfs_presence::{
     CephFsPresenceEvidence, CephFsPresenceMapKind, CephFsPresenceState, FSMAP_PRESENCE_KEY,
     MDSMAP_PRESENCE_KEY,
 };
+pub use cephfs_presence_storage::read_presence_evidence as read_cephfs_presence_evidence;
 pub use cephfs_source::{
-    materialize_cephfs_source, verify_cephfs_published_source, CephFsEvidenceReader,
+    materialize_cephfs_source, verify_cephfs_published_source,
+    verify_cephfs_published_source_for_presence, CephFsEvidenceReader,
     CephFsSourceCapability, CephFsSourceError, CephFsSourceMaterializationRequest,
     CephFsSourceResult, MaterializedCephFsSource,
 };

@@ -135,6 +135,12 @@ export function useDeleteDataSource() {
       qc.invalidateQueries({ queryKey: ['artifacts'] });
       qc.invalidateQueries({ queryKey: ['search'] });
       qc.invalidateQueries({ queryKey: ['analysis'] });
+      qc.invalidateQueries({ queryKey: ['structure-run'] });
+      qc.invalidateQueries({ queryKey: ['structure-targets'] });
+      qc.invalidateQueries({ queryKey: ['structure-activities'] });
+      qc.invalidateQueries({ queryKey: ['structure-goals'] });
+      qc.invalidateQueries({ queryKey: ['structure-goal-support'] });
+      qc.invalidateQueries({ queryKey: ['structure-target-lineage'] });
     },
     onError: (error: Error) => {
       toast.error(i18n.t('caseActions.deleteDataSourceFailed', { message: error.message }));

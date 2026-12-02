@@ -75,7 +75,9 @@ impl SourceSnapshot {
     }
     pub fn metadata_identity(&self) -> String {
         let mut digest = Sha256::new();
-        for (path, length, modified, created) in &self.0 {
+        let mut members = self.0.iter().collect::<Vec<_>>();
+        members.sort_by(|left, right| left.0.cmp(&right.0));
+        for (path, length, modified, created) in members {
             let path = path.as_os_str().as_encoded_bytes();
             digest.update((path.len() as u64).to_le_bytes());
             digest.update(path);

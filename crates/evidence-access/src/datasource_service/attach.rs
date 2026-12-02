@@ -164,7 +164,7 @@ pub fn classify_data_source_path(source_path: &Path) -> Result<DataSourceKind> {
             .unwrap_or_default();
         if matches!(
             extension.to_ascii_lowercase().as_str(),
-            "dd" | "raw" | "img" | "bin" | "001"
+            "dd" | "raw" | "img" | "bin" | "001" | "iso" | "vmdk"
         ) {
             Ok(DataSourceKind::Raw)
         } else {

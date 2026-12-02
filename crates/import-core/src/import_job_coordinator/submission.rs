@@ -20,12 +20,19 @@ pub struct ImportSubmission<'a> {
     pub events: Option<&'a dyn ImportSubmissionEvents>,
 }
 
-pub fn submit<F>(
+pub struct PreparedImport<T, F, G> {
+    pub result: T,
+    pub work: F,
+    pub registration_failed: G,
+}
+
+pub fn submit_prepared<T, F, G>(
     request: ImportSubmission<'_>,
-    build: impl FnOnce(JobId, Arc<AtomicBool>) -> F,
-) -> Result<String, CommandError>
+    build: impl FnOnce(JobId, Arc<AtomicBool>) -> Result<PreparedImport<T, F, G>, CommandError>,
+) -> Result<T, CommandError>
 where
     F: FnOnce() -> Result<(), String> + Send + 'static,
+    G: FnOnce() -> Result<(), CommandError>,
 {
     let repo = JobRepo::new(request.connection);
     let job = repo
@@ -37,16 +44,23 @@ where
         events.created(&job, request.kind);
     }
     let cancel = Arc::new(AtomicBool::new(false));
-    let work = build(job.clone(), Arc::clone(&cancel));
+    let prepared = match build(job.clone(), Arc::clone(&cancel)) {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            repo.fail(&job, &error.message)
+                .map_err(command_error_from_db)?;
+            return Err(error);
+        }
+    };
     if let Err(error) = request.tasks.spawn_scoped(
         job.0.clone(),
         TaskScope::case(&request.case_id.0, &job.0),
         cancel,
-        work,
+        prepared.work,
     ) {
         let detail = format!("Import task registration failed: {error}");
-        repo.fail(&job, &detail).map_err(command_error_from_db)?;
+        (prepared.registration_failed)()?;
         return Err(CommandError::internal(detail));
     }
-    Ok(job.0)
+    Ok(prepared.result)
 }

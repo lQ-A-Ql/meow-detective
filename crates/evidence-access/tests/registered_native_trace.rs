@@ -1,0 +1,300 @@
+#[path = "support/isolated_process.rs"]
+mod isolated_process;
+#[allow(dead_code)]
+#[path = "support/registered_verification.rs"]
+mod support;
+#[path = "support/native_trace_observer.rs"]
+mod trace;
+
+use std::{
+    io::{self, Read, Seek, SeekFrom, Write},
+    sync::{atomic::AtomicBool, Arc},
+};
+
+use domain::structure::{ByteRange, NativeReadServiceKind, NativeReadTraceKind, ReadOperation};
+use evidence_access::structure_access::{open_verified_view, plan_registered_read_operations};
+use evidence_core::EvidenceReader;
+use sha2::{Digest, Sha256};
+use support::{bytes, demand, Fixture};
+use trace::Observer;
+
+#[test]
+fn registered_raw_and_public_e01_execute_the_exact_queried_plan_and_original_bytes() {
+    for e01 in [false, true] {
+        let fixture = Fixture::new();
+        let (source, bytes) = if e01 {
+            let (source, bytes, _) = fixture.e01_source("trace-e01");
+            (source, bytes)
+        } else {
+            let bytes = bytes();
+            (fixture.source("trace-raw", &bytes, &[]), bytes)
+        };
+        let range = ByteRange::new(3, (bytes.len() as u64 - 3).min(8193)).unwrap();
+        let cancel = AtomicBool::new(false);
+        let selected = plan_registered_read_operations(
+            &fixture.conn,
+            fixture.root.path(),
+            &source,
+            range,
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(selected.operations.len(), 1);
+        assert!(matches!(
+            selected.operations[0].operation,
+            ReadOperation::ReadBackingRange { .. }
+        ));
+        let access = trace::access(
+            &fixture,
+            demand(
+                &source,
+                bytes.len() as u64,
+                &[(range.start(), range.length())],
+                "physical-trace",
+            ),
+            &selected,
+            &cancel,
+        );
+        let observer = Arc::new(Observer::new(&fixture, &access));
+        let mut view = open_verified_view(access, &cancel).unwrap();
+        view.configure_fresh_read();
+        assert!(view.bind_operation_trace(observer.clone()).unwrap());
+        let before = view.read_metrics().stored_bytes;
+        let mut actual = vec![0; range.length() as usize];
+        view.read_exact(&mut actual).unwrap();
+        assert_eq!(actual, bytes[range.start() as usize..range.end() as usize]);
+        let events = observer.events();
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.attempt.operation_id, selected.root_operation_id);
+        assert_eq!(
+            event.attempt.plan_sha256,
+            observer.binding.selected_plan.sha256
+        );
+        assert_eq!(event.attempt.range, range);
+        assert_eq!(
+            event.attempt.backing.as_ref().unwrap().capture.source,
+            source
+        );
+        let success = event.result.as_ref().unwrap();
+        assert_eq!(success.bytes_read, range.length());
+        assert_eq!(success.output_sha256, hex::encode(Sha256::digest(&actual)));
+        let service = success.service.as_ref().unwrap();
+        assert_eq!(service.kind, NativeReadServiceKind::Loaded);
+        assert_eq!(service.decoded_bytes, service.unit_range.length());
+        assert_eq!(
+            service.stored_bytes,
+            view.read_metrics().stored_bytes - before
+        );
+        assert_eq!(
+            service.unit_sha256.as_deref(),
+            Some(
+                hex::encode(Sha256::digest(
+                    &bytes[service.unit_range.start() as usize..service.unit_range.end() as usize]
+                ))
+                .as_str()
+            )
+        );
+        assert_eq!(observer.plans.lock().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn independent_raw_consumers_record_the_real_shared_unit_witness_and_no_invented_sequence() {
+    if isolated_process::run_in_child(
+        "independent_raw_consumers_record_the_real_shared_unit_witness_and_no_invented_sequence",
+        &[],
+    ) {
+        return;
+    }
+    let fixture = Fixture::new();
+    let bytes = bytes();
+    let source = fixture.source("trace-shared", &bytes, &[]);
+    let cancel = AtomicBool::new(false);
+    let range = ByteRange::new(17, 4096).unwrap();
+    let selected = plan_registered_read_operations(
+        &fixture.conn,
+        fixture.root.path(),
+        &source,
+        range,
+        &cancel,
+    )
+    .unwrap();
+    let before = source_kernel::source_runtime::leaf_cache::global_leaf_cache()
+        .snapshot()
+        .unwrap();
+    let mut services = vec![];
+    for index in 0..2 {
+        let access = trace::access(
+            &fixture,
+            demand(
+                &source,
+                bytes.len() as u64,
+                &[(17, 4096)],
+                &format!("trace-{index}"),
+            ),
+            &selected,
+            &cancel,
+        );
+        let observer = Arc::new(Observer::new(&fixture, &access));
+        let mut view = open_verified_view(access, &cancel).unwrap();
+        assert!(view.bind_operation_trace(observer.clone()).unwrap());
+        let mut actual = [0; 4096];
+        view.read_exact(&mut actual).unwrap();
+        assert_eq!(actual, bytes[17..17 + 4096]);
+        let events = observer.events();
+        assert_eq!(events.len(), 1);
+        let success = events[0].result.as_ref().unwrap();
+        assert_eq!(success.cached_from, None);
+        services.push(success.service.clone().unwrap());
+    }
+    let after = source_kernel::source_runtime::leaf_cache::global_leaf_cache()
+        .snapshot()
+        .unwrap();
+    assert_eq!(after.loader_calls - before.loader_calls, 1);
+    assert_eq!(services[0].kind, NativeReadServiceKind::Loaded);
+    assert_eq!(services[1].kind, NativeReadServiceKind::VerifiedCache);
+    assert_eq!(services[1].decoded_bytes, 0);
+    assert_eq!(services[1].stored_bytes, 0);
+    assert_eq!(services[0].unit_key, services[1].unit_key);
+    assert_eq!(services[0].unit_range, services[1].unit_range);
+    assert_eq!(services[0].unit_sha256, services[1].unit_sha256);
+}
+
+#[test]
+fn raw_repeated_slice_references_its_actual_local_producer_and_preserves_selected_plan() {
+    let fixture = Fixture::new();
+    let bytes = bytes();
+    let source = fixture.source("trace-local-cache", &bytes, &[]);
+    let cancel = AtomicBool::new(false);
+    let range = ByteRange::new(0, bytes.len() as u64).unwrap();
+    let selected = plan_registered_read_operations(
+        &fixture.conn,
+        fixture.root.path(),
+        &source,
+        range,
+        &cancel,
+    )
+    .unwrap();
+    let access = trace::access(
+        &fixture,
+        demand(
+            &source,
+            bytes.len() as u64,
+            &[(0, range.length())],
+            "local-cache",
+        ),
+        &selected,
+        &cancel,
+    );
+    let observer = Arc::new(Observer::new(&fixture, &access));
+    let mut view = open_verified_view(access, &cancel).unwrap();
+    assert!(view.bind_operation_trace(observer.clone()).unwrap());
+    let mut first = [0; 4096];
+    view.read_exact(&mut first).unwrap();
+    assert_eq!(first, bytes[..4096]);
+    view.seek(SeekFrom::Start(17)).unwrap();
+    let mut second = [0; 257];
+    view.read_exact(&mut second).unwrap();
+    assert_eq!(second, bytes[17..17 + 257]);
+    let events = observer.events();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].attempt.kind, NativeReadTraceKind::CacheReuse);
+    assert_eq!(events[1].attempt.plan_sha256, events[0].attempt.plan_sha256);
+    let success = events[1].result.as_ref().unwrap();
+    assert_eq!(success.cached_from, Some(events[0].attempt.sequence));
+    assert_eq!(success.bytes_read, 0);
+    let service = success.service.as_ref().unwrap();
+    assert_eq!(service.kind, NativeReadServiceKind::VerifiedCache);
+    assert_eq!(service.decoded_bytes, 0);
+    assert_eq!(service.stored_bytes, 0);
+}
+
+#[test]
+fn edited_physical_plan_is_rejected_before_the_reader_can_publish_a_trace() {
+    let fixture = Fixture::new();
+    let bytes = bytes();
+    let source = fixture.source("trace-edited", &bytes, &[]);
+    let cancel = AtomicBool::new(false);
+    let range = ByteRange::new(0, 4096).unwrap();
+    let mut selected = plan_registered_read_operations(
+        &fixture.conn,
+        fixture.root.path(),
+        &source,
+        range,
+        &cancel,
+    )
+    .unwrap();
+    selected.target_id.push_str("-changed");
+    selected.validate().unwrap();
+    let error = evidence_access::structure_access::plan_registered_access_with_plan(
+        &fixture.conn,
+        fixture.root.path(),
+        evidence_access::structure_access::RegisteredAccessRequest {
+            demand: demand(&source, bytes.len() as u64, &[(0, 4096)], "edited-plan"),
+            file_id: None,
+        },
+        &selected,
+        &cancel,
+    )
+    .err()
+    .unwrap();
+    let evidence_access::structure_access::TargetAccessError::Io(error) = error else {
+        panic!("edited selected plan must return the typed mapping failure")
+    };
+    assert!(matches!(
+        error
+            .get_ref()
+            .and_then(|cause| cause
+                .downcast_ref::<evidence_access::structure_access::RegisteredMappingError>()),
+        Some(evidence_access::structure_access::RegisteredMappingError::Changed)
+    ));
+}
+
+#[test]
+fn corrupt_real_raw_unit_records_actual_service_failure_without_a_success_digest() {
+    let fixture = Fixture::new();
+    let bytes = bytes();
+    let source = fixture.source("trace-corrupt", &bytes, &[]);
+    let mut changed = std::fs::OpenOptions::new()
+        .write(true)
+        .open(fixture.path("trace-corrupt"))
+        .unwrap();
+    changed.write_all(&[0x7f; 4096]).unwrap();
+    changed.sync_all().unwrap();
+    drop(changed);
+    let cancel = AtomicBool::new(false);
+    let range = ByteRange::new(0, 4096).unwrap();
+    let selected = plan_registered_read_operations(
+        &fixture.conn,
+        fixture.root.path(),
+        &source,
+        range,
+        &cancel,
+    )
+    .unwrap();
+    let access = trace::access(
+        &fixture,
+        demand(&source, bytes.len() as u64, &[(0, 4096)], "corrupt-trace"),
+        &selected,
+        &cancel,
+    );
+    let observer = Arc::new(Observer::new(&fixture, &access));
+    let mut view = open_verified_view(access, &cancel).unwrap();
+    assert!(view.bind_operation_trace(observer.clone()).unwrap());
+    let mut output = [0; 4096];
+    assert_eq!(
+        view.read_exact(&mut output).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(output, [0; 4096]);
+    let events = observer.events();
+    assert_eq!(events.len(), 1);
+    let failure = events[0].result.as_ref().unwrap_err();
+    assert_eq!(failure.kind, io::ErrorKind::InvalidData);
+    assert_eq!(failure.bytes_read, 0);
+    let service = failure.service.as_ref().unwrap();
+    assert_eq!(service.kind, NativeReadServiceKind::Loaded);
+    assert_eq!(service.decoded_bytes, bytes.len() as u64);
+    assert_eq!(service.unit_sha256, None);
+}

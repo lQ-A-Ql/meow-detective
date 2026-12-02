@@ -1,10 +1,4 @@
-use std::{
-    path::Path,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-};
+use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::{CaseId, DataSource, DataSourceId};
 use persistence_sqlite::repositories::{
@@ -13,25 +7,24 @@ use persistence_sqlite::repositories::{
 
 use super::{
     catalog_build::{build_and_enumerate_source, CatalogBuildRequest},
-    catalog_manifest::load_current_source_summary,
     derived_data_source_id, DerivedSourceError, DerivedSourceResult, MaterializedRbdSource,
 };
 use crate::derived_source_service::finalizer::{
-    begin_catalog_phase, catalog_phase_is_current, defer_catalog_phase, fail_catalog_phase,
-    finalize_derived_source, start_catalog_heartbeat, PhaseClaim, ProcessingPhaseAttempt,
+    begin_catalog_phase, defer_catalog_phase, fail_catalog_phase, start_catalog_heartbeat,
+    PhaseClaim, ProcessingPhaseAttempt,
 };
 use ceph_reconstruction::ceph_reconstruction::{
-    load_lineage_fingerprint, RadosReplicaSource, RbdImageDescriptor, RbdReplicaPolicy,
+    RadosReplicaSource, RbdImageDescriptor, RbdReplicaPolicy,
 };
 
+mod current;
 mod guards;
-mod logging;
 mod publication;
 mod recovery;
-mod registration;
-
+pub(super) mod registration;
+pub(super) use current::ready_source_summary_if_current;
+pub use current::verify_derived_source_catalog;
 use guards::ensure_not_cancelled;
-use logging::log_finalization_report;
 use publication::{publication_request, RbdPublicationAttempt, RbdPublicationValidator};
 use recovery::reuse_existing_catalog;
 use registration::{build_data_source, register_derived_source, validate_existing_registration};
@@ -45,6 +38,7 @@ pub(super) struct RbdMaterializationContext<'a> {
     pub(super) replica_records: &'a [CephRbdReplicaRecord],
     pub(super) policy: &'a RbdReplicaPolicy,
     pub(super) cancel_token: &'a AtomicBool,
+    pub(super) publication_guard: Option<&'a crate::cluster_service::PublicationGuard<'a>>,
 }
 
 enum PreparedDerivedSource {
@@ -60,6 +54,9 @@ pub(super) fn materialize_one_rbd_source(
     descriptor: RbdImageDescriptor,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
     ensure_not_cancelled(context.cancel_token)?;
+    if let Some(guard) = context.publication_guard {
+        guard(context.case_conn)?;
+    }
     let data_source_id = derived_data_source_id(context.ceph_scope_id, &descriptor.metadata.id)?;
     match prepare_derived_source(&context, &data_source_id, &descriptor)? {
         PreparedDerivedSource::Ready(ready) => Ok(ready),
@@ -102,6 +99,8 @@ fn prepare_derived_source(
                 context.case_root,
                 context.case_id,
                 data_source_id,
+                context.publication_guard,
+                context.cancel_token,
             )? {
                 ensure_not_cancelled(context.cancel_token)?;
                 return Ok(PreparedDerivedSource::Ready(ready));
@@ -110,15 +109,7 @@ fn prepare_derived_source(
         }
         None => {
             ensure_not_cancelled(context.cancel_token)?;
-            let fingerprint = register_derived_source(
-                context.case_conn,
-                context.case_id,
-                context.ceph_scope_id,
-                &desired_source,
-                descriptor,
-                context.replica_records,
-                context.policy,
-            )?;
+            let fingerprint = register_derived_source(context, &desired_source, descriptor)?;
             (desired_source, fingerprint)
         }
     };
@@ -189,6 +180,7 @@ fn run_catalog_materialization(
         &fingerprint,
         &catalog_attempt,
         context.cancel_token,
+        context.publication_guard,
         catalog_result,
     )
 }
@@ -203,6 +195,7 @@ fn handle_catalog_result(
     fingerprint: &str,
     catalog_attempt: &ProcessingPhaseAttempt,
     cancel_token: &AtomicBool,
+    publication_guard: Option<&crate::cluster_service::PublicationGuard<'_>>,
     catalog_result: DerivedSourceResult<(MaterializedRbdSource, String)>,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
     match catalog_result {
@@ -216,6 +209,7 @@ fn handle_catalog_result(
             fingerprint,
             catalog_attempt,
             cancel_token,
+            publication_guard,
         ) {
             Ok(materialized) => Ok(materialized),
             Err(DerivedSourceError::ProcessingCancelled) => {
@@ -276,9 +270,13 @@ fn finish_materialization(
     fingerprint: &str,
     catalog_attempt: &ProcessingPhaseAttempt,
     cancel_token: &AtomicBool,
+    publication_guard: Option<&crate::cluster_service::PublicationGuard<'_>>,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
     ensure_not_cancelled(cancel_token)?;
-    let validator = RbdPublicationValidator { case_root };
+    let validator = RbdPublicationValidator {
+        case_root,
+        publication_guard,
+    };
     let attempt = RbdPublicationAttempt {
         attempt: catalog_attempt,
         summary: &summary,
@@ -392,94 +390,6 @@ fn persist_catalog_failure(
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
     Ok(())
-}
-
-pub(super) fn finalize_ready_source(
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    cancel_token: Arc<AtomicBool>,
-) -> DerivedSourceResult<super::DerivedFinalizationReport> {
-    if cancel_token.load(Ordering::Relaxed) {
-        return Err(DerivedSourceError::ProcessingCancelled);
-    }
-    let fingerprint = load_lineage_fingerprint(case_conn, data_source_id)
-        .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
-    if !catalog_phase_is_current(case_conn, data_source_id, &fingerprint)? {
-        return Err(DerivedSourceError::InconsistentState(
-            "ready derived source has a stale Catalog phase".to_string(),
-        ));
-    }
-    let report = finalize_derived_source(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        &fingerprint,
-        &cancel_token,
-    );
-    log_finalization_report(data_source_id, &report);
-    if cancel_token.load(Ordering::Relaxed) {
-        return Err(DerivedSourceError::ProcessingCancelled);
-    }
-    Ok(report)
-}
-
-pub(super) fn ready_source_summary_if_current(
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
-    data_source: DataSource,
-) -> DerivedSourceResult<Option<MaterializedRbdSource>> {
-    let data_source_id = data_source.id.clone();
-    let lineage_fingerprint = match load_lineage_fingerprint(case_conn, &data_source_id) {
-        Ok(fingerprint) => fingerprint,
-        Err(error) => {
-            tracing::warn!(
-                data_source_id = %data_source_id.0,
-                error = %error,
-                "Ready RBD derived source has no valid lineage fingerprint"
-            );
-            return Ok(None);
-        }
-    };
-    if !catalog_phase_is_current(case_conn, &data_source_id, &lineage_fingerprint)? {
-        return Ok(None);
-    }
-    let source_connection = source_kernel::source_db::open_registered_source_db_read_only(
-        case_conn,
-        case_root,
-        &data_source_id,
-    )?;
-    let Some(summary) = load_current_source_summary(
-        &source_connection,
-        &lineage_fingerprint,
-        data_source.clone(),
-    )?
-    else {
-        return Ok(None);
-    };
-    let case_id = DataSourceRepo::new(case_conn).case_id(&data_source_id)?;
-    let validator = RbdPublicationValidator { case_root };
-    if let Err(error) = persistence_source::publication::catalog_publication::verify_publication(
-        case_conn,
-        case_root,
-        &data_source,
-        &crate::derived_source_service::catalog_manifest::catalog_fingerprint_for_source(
-            &lineage_fingerprint,
-        ),
-        &case_id,
-        persistence_source::publication::catalog_publication::CatalogProjection::Partition,
-        &validator,
-    ) {
-        tracing::warn!(
-            data_source_id = %data_source_id.0,
-            error = %error,
-            "Published RBD Catalog has no matching publication receipt"
-        );
-        return Ok(None);
-    }
-    Ok(Some(summary))
 }
 
 #[cfg(test)]

@@ -9,16 +9,13 @@ use evidence_core::{
 
 use super::{SnapshotReader, SourceContent};
 
-pub(crate) struct SnapshotFactory {
+pub struct SnapshotFactory {
     inner: SharedReaderFactory,
     identity: Arc<SourceContent>,
 }
 
 impl SnapshotFactory {
-    pub(crate) fn wrap(
-        inner: SharedReaderFactory,
-        identity: Arc<SourceContent>,
-    ) -> SharedReaderFactory {
+    pub fn wrap(inner: SharedReaderFactory, identity: Arc<SourceContent>) -> SharedReaderFactory {
         Arc::new(Self { inner, identity })
     }
 

@@ -1,0 +1,220 @@
+use std::collections::{BTreeSet, VecDeque};
+
+use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ExecutionEvidenceLink};
+use domain::structure::{RunKey, RunOwner, SourceRevisionRef};
+use rusqlite::params;
+
+use crate::repositories::source_revision_repo::SourceRevisionRepo;
+use crate::repositories::storage_object_repo::StorageObjectRepo;
+use crate::repositories::structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo};
+
+use super::execution_activity::ExecutionActivity;
+use super::{
+    EvidenceLineageRepo, LineageRepoError, LineageRepoResult, ProjectionExecutionAuthority,
+    SnapshotExecutionEvidence,
+};
+
+impl EvidenceLineageRepo<'_> {
+    pub(super) fn require_execution(
+        &self,
+        link: &ExecutionEvidenceLink,
+        evidence: Option<&SnapshotExecutionEvidence>,
+        projection: Option<&ProjectionExecutionAuthority<'_, '_>>,
+    ) -> LineageRepoResult<()> {
+        self.require_reference(link.subject())?;
+        let newly_recorded = self.store_receipt(link.verification().receipt())?;
+        let owner = RunOwner {
+            key: RunKey {
+                case_id: link.subject().case_id().into(),
+                run_id: link.run_id().into(),
+            },
+            attempt_id: link.attempt().attempt_id.clone(),
+            owner_id: link.attempt().owner.clone(),
+        };
+        let receipt = StructureReceiptRepo::new(self.conn)
+            .get_for_run(&owner, link.verification().receipt().id())?
+            .ok_or(LineageRepoError::Binding(
+                "execution native receipt association",
+            ))?;
+        super::receipt_validation::require_structure_reference(
+            link.verification().receipt(),
+            &receipt,
+        )?;
+        if !newly_recorded
+            && SourceRevisionRepo::new(self.conn).dependency_revisions(receipt.source_revision())?
+                != receipt.dependency_revisions()
+        {
+            return Err(LineageRepoError::Binding("receipt dependency closure"));
+        }
+        if receipt.attempt() != link.attempt() {
+            return Err(LineageRepoError::Binding("execution receipt attempt"));
+        }
+        if let Some(identity) = link.subject().assertion_identity() {
+            let record = self
+                .version(identity.case_id(), identity.version_id())?
+                .ok_or(LineageRepoError::NotFound("execution assertion"))?;
+            if record
+                .version
+                .definition()
+                .subject
+                .generation()
+                .is_some_and(|generation| generation != link.verification().receipt().generation())
+            {
+                return Err(LineageRepoError::Binding("assertion receipt generation"));
+            }
+        }
+        if projection.is_none() {
+            self.require_current_execution_owner(link)?;
+        }
+        let activity = self.execution_activity(link)?;
+        self.require_claim_receipt(link, &receipt, &activity, evidence)?;
+        self.require_receipt_inputs(link, receipt.dependency_revisions())?;
+        Ok(())
+    }
+
+    fn require_current_execution_owner(
+        &self,
+        link: &ExecutionEvidenceLink,
+    ) -> LineageRepoResult<()> {
+        let active: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM structure_runs AS run
+             JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
+                AND attempt.run_id=run.run_id AND attempt.attempt_id=run.current_attempt_id
+             WHERE run.case_id=?1 AND run.run_id=?2 AND run.current_attempt_id=?3
+                AND run.owner_id=?4 AND attempt.owner_id=?4)",
+            params![
+                link.subject().case_id(),
+                link.run_id(),
+                link.attempt().attempt_id,
+                link.attempt().owner
+            ],
+            |row| row.get(0),
+        )?;
+        if !active {
+            return Err(LineageRepoError::Binding("execution current run owner"));
+        }
+        Ok(())
+    }
+
+    fn require_claim_receipt(
+        &self,
+        link: &ExecutionEvidenceLink,
+        receipt: &StoredStructureReceipt,
+        activity: &ExecutionActivity,
+        evidence: Option<&SnapshotExecutionEvidence>,
+    ) -> LineageRepoResult<()> {
+        let claim = link.verification();
+        match receipt {
+            StoredStructureReceipt::Range(receipt) => {
+                self.require_range_claim(link, receipt, activity)?;
+            }
+            StoredStructureReceipt::Snapshot(receipt) => {
+                self.require_snapshot_claim(link, receipt, activity, evidence)?;
+            }
+        }
+        if let Some(identity) = link.subject().assertion_identity() {
+            let record = self
+                .version(identity.case_id(), identity.version_id())?
+                .ok_or(LineageRepoError::NotFound("execution assertion"))?;
+            let definition = record.version.definition();
+            if definition.subject.kind() == EvidenceKind::Target {
+                let target = activity.subject.target().ok_or(LineageRepoError::Binding(
+                    "target assertion requires a target activity",
+                ))?;
+                if definition.subject.local_id()
+                    != Some(
+                        target
+                            .identity()
+                            .map_err(|_| LineageRepoError::Invalid("activity target"))?
+                            .as_str(),
+                    )
+                {
+                    return Err(LineageRepoError::Binding("assertion target selector"));
+                }
+            }
+            let policy = match receipt {
+                StoredStructureReceipt::Range(receipt) => &receipt.policy_version,
+                StoredStructureReceipt::Snapshot(receipt) => &receipt.policy_version,
+            };
+            if claim.scope() != &definition.scope || policy != &definition.policy_version {
+                return Err(LineageRepoError::Binding(
+                    "assertion verification scope or policy",
+                ));
+            }
+            if definition
+                .subject
+                .source()
+                .is_some_and(|source| source != receipt.source_revision())
+            {
+                return Err(LineageRepoError::Binding("assertion receipt source"));
+            }
+        } else {
+            let target = activity.subject.target().ok_or(LineageRepoError::Binding(
+                "target execution requires a target activity",
+            ))?;
+            if link.subject().local_id()
+                != Some(
+                    target
+                        .identity()
+                        .map_err(|_| LineageRepoError::Invalid("activity target"))?
+                        .as_str(),
+                )
+            {
+                return Err(LineageRepoError::Binding("target receipt identity"));
+            }
+        }
+        Ok(())
+    }
+
+    fn require_receipt_inputs(
+        &self,
+        link: &ExecutionEvidenceLink,
+        dependencies: &[SourceRevisionRef],
+    ) -> LineageRepoResult<()> {
+        let mut pending = VecDeque::from([link.subject().clone()]);
+        let mut visited = BTreeSet::new();
+        while let Some(reference) = pending.pop_front() {
+            if !visited.insert(reference.canonical_id()?) {
+                continue;
+            }
+            if visited.len() > 4096 {
+                return Err(LineageRepoError::Limit("execution input references"));
+            }
+            self.require_input_source(&reference, dependencies)?;
+            if let Some(identity) = reference.assertion_identity() {
+                let record = self
+                    .version(identity.case_id(), identity.version_id())?
+                    .ok_or(LineageRepoError::NotFound("execution input assertion"))?;
+                pending.push_back(record.version.definition().subject.clone());
+                pending.extend(record.version.definition().fixed_inputs.clone());
+            }
+        }
+        Ok(())
+    }
+
+    fn require_input_source(
+        &self,
+        reference: &EvidenceRef,
+        dependencies: &[SourceRevisionRef],
+    ) -> LineageRepoResult<()> {
+        if reference
+            .source()
+            .is_some_and(|source| !dependencies.contains(source))
+        {
+            return Err(LineageRepoError::Binding("execution fixed source inputs"));
+        }
+        if let Some(id) = reference.object_version_id() {
+            let version = StorageObjectRepo::new(self.conn)
+                .version_by_id(reference.case_id(), &id.0)?
+                .ok_or(LineageRepoError::NotFound("execution object version"))?;
+            if version
+                .parent_source_revisions
+                .iter()
+                .any(|parent| !dependencies.contains(parent))
+            {
+                return Err(LineageRepoError::Binding("execution object parent inputs"));
+            }
+        }
+        Ok(())
+    }
+}

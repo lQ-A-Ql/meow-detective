@@ -1,6 +1,9 @@
 #[path = "support/namespace_snapshot.rs"]
 mod fixture;
 
+#[path = "namespace_snapshot/analysis_generation.rs"]
+mod analysis_generation;
+
 use std::{collections::BTreeSet, time::Duration};
 
 use domain::structure::{NamespaceFilter, NamespaceOrdering};

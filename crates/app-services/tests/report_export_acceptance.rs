@@ -1,8 +1,6 @@
 use app_services::{
-    analysis_service, case_service,
-    import_analysis::ImportAnalysisMode,
-    import_job_coordinator::{run_single_import, SingleImportRequest},
-    import_precheck, report, timeline_service,
+    analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck, report,
+    timeline_service,
 };
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
@@ -14,6 +12,9 @@ use transport::{
     commands::{ExportReportRequest, ReportScopeDto, SaveReportRequest},
     dto::{ReportFormatDto, ReportStatusDto},
 };
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import_fixture;
 
 fn output_root() -> PathBuf {
     let root = PathBuf::from(
@@ -38,18 +39,21 @@ fn import_source(
         DataSourcePlatform::Windows,
     )
     .unwrap();
-    run_single_import(SingleImportRequest {
-        connection: &connection,
-        case_id: &active.meta.id,
-        case_root: &active.case_root,
-        job_id: &job,
-        import_config: config,
-        max_import_workers: Some(1),
-        max_analysis_workers: Some(1),
-        analysis_mode: ImportAnalysisMode::MetadataOnly,
-        cancel_token: &Arc::new(AtomicBool::new(false)),
-        event_sink: None,
-    })
+    unified_import_fixture::execute(
+        &connection,
+        &active.meta.id,
+        &active.case_root,
+        config,
+        &job,
+        unified_import_fixture::ImportSettings {
+            max_import_workers: Some(1),
+            max_analysis_workers: Some(1),
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities:
+                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+        },
+    )
     .unwrap();
     let source = DataSourceRepo::new(&connection)
         .find_by_case(&active.meta.id)

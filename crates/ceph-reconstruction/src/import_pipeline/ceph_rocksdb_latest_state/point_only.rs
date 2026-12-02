@@ -25,11 +25,13 @@ pub(super) fn recover_point_only_state(
         }
     }
     let spool_path = spool.path().to_path_buf();
+    let pool = source_kernel::resource_budget::current_pool();
     let mut parts = summaries
         .into_values()
         .collect::<Vec<_>>()
         .into_par_iter()
         .map(|mut summary| {
+            let _resources = pool.enter();
             let column_family_id = summary.column_family_id;
             let mut semantic = BlueStoreSemanticFragment::default();
             let mut recovery = PointOnlyRecovery::new(&mut summary, &mut semantic, sharding);

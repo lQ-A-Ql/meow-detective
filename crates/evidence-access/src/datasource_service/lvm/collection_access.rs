@@ -94,20 +94,29 @@ fn open_volume(
     cancel: &AtomicBool,
 ) -> io::Result<Box<dyn EvidenceReader>> {
     let verified_opener =
-        |content: &crate::source_runtime::content::SourceContent,
+        |content: &crate::source_runtime::collection_input::CollectionInput,
          scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>| {
             let factory = plan
                 .source_factory(
-                    Path::new(&content.source_path),
-                    &content.source_kind,
+                    Path::new(content.source_path()),
+                    content.source_kind(),
                     cancel,
                 )
                 .map_err(io::Error::other)?;
             if let Some(scope) = scope {
                 factory.bind_reader_scope(scope);
             }
-            factory.open_reader_with_cancel(cancel)
+            factory.try_open_reader_with_cancel(cancel)
         };
+    let verified_handles = |content: &crate::source_runtime::collection_input::CollectionInput| {
+        let snapshot = plan
+            .source_snapshot(&[crate::datasource_service::LvmDiscoverySource::new(
+                content.source_path(),
+                content.source_kind().clone(),
+            )])
+            .map_err(io::Error::other)?;
+        u64::try_from(snapshot.paths().count()).map_err(io::Error::other)
+    };
     let pool = crate::lvm::mapping_cache::open(
         &identity.pv_sources,
         |source| {
@@ -115,7 +124,7 @@ fn open_volume(
                 .source_kind
                 .as_ref()
                 .ok_or_else(|| io::Error::other("PV source kind missing"))?;
-            plan.source_content(Path::new(&source.source_path), kind)
+            plan.source_input(Path::new(&source.source_path), kind)
                 .cloned()
                 .map_err(io::Error::other)
         },
@@ -123,6 +132,7 @@ fn open_volume(
         route.scope(),
         Some(crate::lvm::mapping_cache::VerifiedInputs {
             open: &verified_opener,
+            handles: &verified_handles,
             snapshot: plan
                 .source_snapshot(
                     &identity

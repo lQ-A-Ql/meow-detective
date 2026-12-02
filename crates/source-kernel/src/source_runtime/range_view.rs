@@ -165,6 +165,13 @@ impl Seek for VerifiedView<'_> {
 }
 
 impl EvidenceReader for VerifiedView<'_> {
+    fn bind_operation_trace(
+        &mut self,
+        sink: Arc<dyn evidence_core::reader::NativeReadTraceSink>,
+    ) -> io::Result<bool> {
+        self.check_active()?;
+        self.reader.bind_operation_trace(sink)
+    }
     fn validate_read_scope(&self) -> io::Result<()> {
         self.check_active()
     }

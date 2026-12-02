@@ -9,8 +9,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use app_services::import_analysis::ImportAnalysisMode;
-use app_services::import_pipeline::{execute_import_job_with_counts, ImportJobOptions};
 use app_services::source_db::{self, GlobalFileId};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{CaseId, CaseMeta, DataSourceId, DataSourcePlatform, FileEntryId};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
@@ -20,6 +20,9 @@ use persistence_sqlite::repositories::{
 };
 use tempfile::TempDir;
 use transport::dto::{ReleaseGateStatusDto, ViewerRangeRequestDto};
+
+#[path = "../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
+mod unified_import;
 
 const WINDOWS_E01_ENV: &str = "FORENSICS_STAGE2_WINDOWS_E01";
 const LINUX_E01_ENV: &str = "FORENSICS_STAGE2_LINUX_E01";
@@ -155,16 +158,15 @@ fn import_fixture_serially(
         .create(&case_id.0, "import")
         .expect("create import job");
     let cancel_token = Arc::new(AtomicBool::new(false));
-    let options = ImportJobOptions {
-        projection_policy: Default::default(),
-        event_sink: None,
-        cancel_token: &cancel_token,
+    let options = unified_import::ImportSettings {
+        cancel: &cancel_token,
         max_import_workers: Some(1),
         max_analysis_workers: Some(1),
         analysis_mode: ImportAnalysisMode::BudgetedContent,
+        capabilities: &StructureRunCapabilityPort::ordinary(),
     };
 
-    execute_import_job_with_counts(case_conn, case_id, case_root, config, &job_id, options)
+    unified_import::execute(case_conn, case_id, case_root, config, &job_id, options)
         .expect("serial import should complete");
 
     let after = DataSourceRepo::new(case_conn)

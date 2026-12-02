@@ -25,10 +25,8 @@ use app_services::{
         ImageFilesystemKind, ImageFilesystemSource, PartitionRecord,
     },
     file_service,
-    import_pipeline::{
-        execute_import_job_with_counts, format_partition_record_root_name,
-        format_partition_root_name, ImportJobOptions,
-    },
+    import_pipeline::{format_partition_record_root_name, format_partition_root_name},
+    structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, FileEntryId};
 use evidence_core::{EvidenceReader, FileSystemReader};
@@ -43,6 +41,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use transport::dto::{AnalysisExtractionRunDto, AnalysisParseStatusDto, ViewerRangeRequestDto};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 const LIUYANG_LVM_POOL_OFFSET: u64 = 1_074_790_400;
 const LIUYANG_ROOT_LV_NAME: &str = "root";
@@ -3790,23 +3791,22 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                 .create(&active.meta.id.0, "PVE host import")
         })
         .unwrap();
-    let (_message, counts) = active
+    let counts = active
         .with_conn(|conn| {
-            execute_import_job_with_counts(
+            unified_import::execute(
                 conn,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job_id,
-                ImportJobOptions { projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
         .unwrap_or_else(|error| {
             panic!(

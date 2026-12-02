@@ -23,7 +23,13 @@ pub(super) fn reuse_existing_catalog(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    publication_guard: Option<&crate::cluster_service::PublicationGuard<'_>>,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> DerivedSourceResult<Option<MaterializedRbdSource>> {
+    super::ensure_not_cancelled(cancel)?;
+    if let Some(guard) = publication_guard {
+        guard(case_conn)?;
+    }
     let Some(existing) = DataSourceRepo::new(case_conn)
         .find_by_case(case_id)?
         .into_iter()
@@ -61,11 +67,26 @@ pub(super) fn reuse_existing_catalog(
                 data_source_id,
                 &claim,
             )?;
-            return recover_catalog(case_conn, case_root, case_id, existing, Some(&attempt));
+            return recover_catalog(
+                case_conn,
+                case_root,
+                case_id,
+                existing,
+                Some(&attempt),
+                publication_guard,
+                cancel,
+            );
         }
         return Ok(None);
     }
-    if let Some(summary) = recover_persisted_catalog(case_conn, case_root, case_id, existing)? {
+    if let Some(summary) = recover_persisted_catalog(
+        case_conn,
+        case_root,
+        case_id,
+        existing,
+        publication_guard,
+        cancel,
+    )? {
         return Ok(Some(summary));
     }
     Err(DerivedSourceError::InconsistentState(format!(
@@ -79,8 +100,18 @@ pub(super) fn recover_persisted_catalog(
     case_root: &Path,
     case_id: &CaseId,
     data_source: DataSource,
+    publication_guard: Option<&crate::cluster_service::PublicationGuard<'_>>,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> DerivedSourceResult<Option<MaterializedRbdSource>> {
-    recover_catalog(case_conn, case_root, case_id, data_source, None)
+    recover_catalog(
+        case_conn,
+        case_root,
+        case_id,
+        data_source,
+        None,
+        publication_guard,
+        cancel,
+    )
 }
 
 fn recover_catalog(
@@ -89,6 +120,8 @@ fn recover_catalog(
     case_id: &CaseId,
     data_source: DataSource,
     existing_attempt: Option<&ProcessingPhaseAttempt>,
+    publication_guard: Option<&crate::cluster_service::PublicationGuard<'_>>,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> DerivedSourceResult<Option<MaterializedRbdSource>> {
     let data_source_id = data_source.id.clone();
     let lineage_fingerprint = load_lineage_fingerprint(case_conn, &data_source_id)
@@ -116,7 +149,10 @@ fn recover_catalog(
             &lineage_fingerprint,
         );
     if catalog_phase_is_current(case_conn, &data_source_id, &lineage_fingerprint)? {
-        let validator = RbdPublicationValidator { case_root };
+        let validator = RbdPublicationValidator {
+            case_root,
+            publication_guard,
+        };
         persistence_source::publication::catalog_publication::verify_publication(
             case_conn,
             case_root,
@@ -137,13 +173,15 @@ fn recover_catalog(
             &acquired
         }
     };
-    let validator = RbdPublicationValidator { case_root };
+    let validator = RbdPublicationValidator {
+        case_root,
+        publication_guard,
+    };
     let publication_attempt = RbdPublicationAttempt {
         attempt,
         summary: &summary,
         lineage_fingerprint: &lineage_fingerprint,
     };
-    let cancel = std::sync::atomic::AtomicBool::new(false);
     let request = publication_request(
         case_conn,
         case_root,
@@ -152,35 +190,44 @@ fn recover_catalog(
         &fingerprint,
         &publication_attempt,
         &validator,
-        &cancel,
+        cancel,
     );
+    recover_publication(&request, attempt, &lineage_fingerprint)?;
+    tracing::info!(
+        data_source_id = %data_source_id.0,
+        "Recovered a verified RBD Catalog without re-enumerating the filesystem"
+    );
+    Ok(Some(summary))
+}
+
+fn recover_publication(
+    request: &persistence_source::publication::catalog_publication::StructureBuildRequest<'_>,
+    attempt: &ProcessingPhaseAttempt,
+    lineage_fingerprint: &str,
+) -> DerivedSourceResult<()> {
     match persistence_source::publication::catalog_publication::recover_prepared_publication(
-        &request,
+        request,
     ) {
         Ok(true) => {}
         Ok(false) => {
             return Err(DerivedSourceError::InconsistentState(format!(
                 "persisted Catalog for {} disappeared during recovery",
-                data_source_id.0
+                request.source.id.0
             )))
         }
         Err(error) => {
             let error: DerivedSourceError = error.into();
             record_catalog_failure(
-                case_conn,
-                &data_source_id,
-                &lineage_fingerprint,
+                request.case_conn,
+                &request.source.id,
+                lineage_fingerprint,
                 attempt,
                 &error,
             );
             return Err(error);
         }
     }
-    tracing::info!(
-        data_source_id = %data_source_id.0,
-        "Recovered a verified RBD Catalog without re-enumerating the filesystem"
-    );
-    Ok(Some(summary))
+    Ok(())
 }
 
 fn validate_recovery_catalog(

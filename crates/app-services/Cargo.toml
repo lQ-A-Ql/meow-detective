@@ -30,6 +30,7 @@ analysis-plugins.workspace = true
 emulation-services.workspace = true
 import-core.workspace = true
 source-reconstruction.workspace = true
+structure-runtime.workspace = true
 evidence-core.workspace = true
 volume-bitlocker.workspace = true
 memory-windows.workspace = true

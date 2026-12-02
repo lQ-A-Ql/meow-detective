@@ -77,6 +77,7 @@ pub(super) fn collect_batches_with_budget(
         .map(|scan| (scan, profile.fork()))
         .collect();
     let window = OrderedMftWindow::new(workers);
+    let pool = source_kernel::resource_budget::current_pool();
     let mut start = 0;
     while start < total {
         if cancel.load(Ordering::Relaxed) {
@@ -89,6 +90,7 @@ pub(super) fn collect_batches_with_budget(
             .par_iter_mut()
             .enumerate()
             .filter_map(|(slot, (scan, recorder))| {
+                let _resource_scope = pool.enter();
                 let offset = start + slot as u64 * chunk_records;
                 (offset < total).then(|| read_batch(scan, offset, cancel, recorder))
             })

@@ -191,6 +191,14 @@ foreach ($relativePath in $facades) {
 }
 
 $moduleManifest = @(
+  @('crates/structure-runtime/src/lib.rs', 'structure_runtime', 'crates/structure-runtime/src/structure_runtime/mod.rs'),
+  @('crates/structure-runtime/src/lib.rs', 'evidence_lineage', 'crates/structure-runtime/src/evidence_lineage.rs'),
+  @('crates/structure-runtime/src/lib.rs', 'structure_import_service', 'crates/structure-runtime/src/structure_import_service.rs'),
+  @('crates/structure-runtime/src/lib.rs', 'structure_run_service', 'crates/structure-runtime/src/structure_run_service.rs'),
+  @('crates/structure-runtime/src/lib.rs', 'structure_run_control_service', 'crates/structure-runtime/src/structure_run_control_service.rs'),
+  @('crates/structure-runtime/src/lib.rs', 'structure_run_query_service', 'crates/structure-runtime/src/structure_run_query_service.rs'),
+  @('crates/structure-runtime/src/lib.rs', 'structure_run_event_service', 'crates/structure-runtime/src/structure_run_event_service.rs'),
+  @('crates/structure-runtime/src/lib.rs', 'evidence_lineage_service', 'crates/structure-runtime/src/evidence_lineage_service.rs'),
   @('crates/app-services/src/timeline_service.rs', 'pagination', 'crates/app-services/src/timeline_service/pagination.rs'),
   @('crates/import-core/src/staging/mod.rs', 'merge', 'crates/import-core/src/staging/merge.rs'),
   @('crates/import-core/src/staging/mod.rs', 'partition_root', 'crates/import-core/src/staging/partition_root.rs'),
@@ -242,9 +250,9 @@ $moduleManifest = @(
   @('crates/app-services/src/governance/scoring.rs', 'release_gates', 'crates/app-services/src/governance/scoring/release_gates.rs'),
   @('crates/app-services/src/governance/scoring.rs', 'scorecard', 'crates/app-services/src/governance/scoring/scorecard.rs'),
   @('crates/app-services/src/governance/scoring.rs', 'security_gate', 'crates/app-services/src/governance/scoring/security_gate.rs'),
-  @('crates/import-core/src/import_analysis/mod.rs', 'worker_coordinator', 'crates/import-core/src/import_analysis/worker_coordinator.rs'),
-  @('crates/import-core/src/import_analysis/mod.rs', 'worker_model', 'crates/import-core/src/import_analysis/worker_model.rs'),
-  @('crates/import-core/src/import_analysis/mod.rs', 'worker_staging', 'crates/import-core/src/import_analysis/worker_staging.rs'),
+  @('crates/import-core/src/native_processing_service.rs', 'execution', 'crates/import-core/src/native_processing_service/execution.rs'),
+  @('crates/structure-runtime/src/structure_runtime/mod.rs', 'coordinator_work', 'crates/structure-runtime/src/structure_runtime/coordinator_work.rs'),
+  @('crates/structure-runtime/src/structure_runtime/mod.rs', 'workers', 'crates/structure-runtime/src/structure_runtime/workers.rs'),
   @('crates/app-services/src/notebook_service/mod.rs', 'citation_operations', 'crates/app-services/src/notebook_service/citation_operations.rs'),
   @('crates/app-services/src/notebook_service/mod.rs', 'dto_conversion', 'crates/app-services/src/notebook_service/dto_conversion.rs'),
   @('crates/app-services/src/notebook_service/mod.rs', 'entry_operations', 'crates/app-services/src/notebook_service/entry_operations.rs'),
@@ -280,7 +288,7 @@ foreach ($entry in $moduleManifest) {
 }
 
 $metadata = Invoke-RustGuardCargoMetadata -RepoRoot $repoRoot
-foreach ($packageName in @('app-services', 'analysis-core', 'analysis-plugins', 'emulation-services')) {
+foreach ($packageName in @('app-services', 'analysis-core', 'analysis-plugins', 'emulation-services', 'structure-runtime')) {
   $packages = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
   if ($packages.Count -ne 1) {
     $errors.Add("cargo metadata must contain exactly one $packageName package; found $($packages.Count)")
@@ -304,7 +312,8 @@ $serviceRoots = @(
   (Join-Path $repoRoot 'crates/analysis-plugins/src'),
   (Join-Path $repoRoot 'crates/emulation-services/src'),
   (Join-Path $repoRoot 'crates/import-core/src'),
-  (Join-Path $repoRoot 'crates/source-reconstruction/src')
+  (Join-Path $repoRoot 'crates/source-reconstruction/src'),
+  (Join-Path $repoRoot 'crates/structure-runtime/src')
 )
 $serviceFiles = foreach ($serviceRoot in $serviceRoots) {
   Get-ChildItem -LiteralPath $serviceRoot -Recurse -File -Filter '*.rs'
@@ -317,6 +326,23 @@ $serviceMaskedSources = (
 
 if ($serviceMaskedSources -cmatch '\btauri(?:::|_)|\bAppHandle\b|\bEmitter\b') {
   $errors.Add('app-services, analysis-core, and analysis-plugins must remain independent from the Tauri runtime')
+}
+
+if ($serviceMaskedSources -match '\bsource_reconstruction\s*::\s*(structure_runtime|evidence_lineage)\b') {
+  $errors.Add('structure execution and lineage callers must reference the structure-runtime owner')
+}
+foreach ($relativePath in @(
+  'crates/source-reconstruction/src/structure_runtime/mod.rs',
+  'crates/source-reconstruction/src/evidence_lineage.rs',
+  'crates/app-services/src/structure_run_service.rs',
+  'crates/app-services/src/structure_run_control_service.rs',
+  'crates/app-services/src/structure_run_query_service.rs',
+  'crates/app-services/src/structure_import_service.rs',
+  'crates/app-services/src/evidence_lineage_service.rs'
+)) {
+  if (Test-Path -LiteralPath (Join-Path $repoRoot $relativePath)) {
+    $errors.Add("structure-runtime implementation has an additional owner: $relativePath")
+  }
 }
 
 Assert-NoModuleReferencesUnder `
@@ -333,17 +359,17 @@ Assert-NoModuleReferencesUnder `
   'File services must not depend on derived-source orchestration'
 
 Assert-MaskedPattern `
-  'crates/source-reconstruction/src/derived_source_service/orchestration.rs' `
+  'crates/source-reconstruction/src/derived_source_service/materialization.rs' `
   '\bceph_reconstruction\b' `
-  'derived_source_service must remain the owner of Ceph-derived source orchestration'
+  'derived_source_service must retain the native Ceph materialization use case'
 Assert-MaskedPattern `
-  'crates/import-core/src/source_processing/artifacts.rs' `
+  'crates/import-core/src/source_processing/artifact_execution.rs' `
   '\banalysis_service\b' `
-  'derived-source artifact finalization must delegate through analysis_service'
+  'native artifact execution must delegate through analysis_service'
 Assert-MaskedPattern `
-  'crates/import-core/src/source_processing/graph.rs' `
-  '\bfile_service\b' `
-  'derived-source graph finalization must delegate through file_service'
+  'crates/import-core/src/native_processing_service/graph.rs' `
+  '\bGraphRepo\b' `
+  'native graph projection must retain the existing graph repository'
 
 $moduleBaseline = Read-StrictUtf8 (
   Join-Path $repoRoot 'scripts/baselines/rust-module-size-baseline.csv'

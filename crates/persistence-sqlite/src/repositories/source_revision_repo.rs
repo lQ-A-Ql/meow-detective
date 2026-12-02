@@ -50,9 +50,7 @@ impl<'a> SourceRevisionRepo<'a> {
             .optional()?;
         let revision = match prior {
             Some((revision, known_content)) if known_content == content => revision,
-            Some(_) if !allow_new_revision => {
-                return Err(DbError::System("source revision changed".into()))
-            }
+            Some(_) if !allow_new_revision => return Err(DbError::SourceRevisionChanged),
             prior => {
                 let revision = prior
                     .map_or(0, |entry| entry.0)
@@ -141,9 +139,7 @@ impl<'a> SourceRevisionRepo<'a> {
             |row| row.get(0),
         )?;
         if current != Some(reference.revision) {
-            return Err(DbError::System(
-                "source revision is no longer current".into(),
-            ));
+            return Err(DbError::SourceRevisionChanged);
         }
         Ok(())
     }
@@ -166,6 +162,29 @@ impl<'a> SourceRevisionRepo<'a> {
             },
             serde_json::from_str(&json).map_err(json_error)?,
         ))
+    }
+
+    pub fn find_revision(
+        &self,
+        reference: &SourceRevisionRef,
+    ) -> DbResult<Option<SourceRevisionContent>> {
+        require_case(self.conn, &reference.case_id, &reference.source_id)?;
+        let json: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT content_json FROM source_revisions WHERE source_id=?1 AND revision=?2",
+                params![reference.source_id, reference.revision],
+                |row| row.get(0),
+            )
+            .optional()?;
+        json.map(|json| {
+            let content: SourceRevisionContent = serde_json::from_str(&json).map_err(json_error)?;
+            content
+                .validate()
+                .map_err(|error| DbError::System(error.to_string()))?;
+            Ok(content)
+        })
+        .transpose()
     }
 
     pub fn bind_inputs(

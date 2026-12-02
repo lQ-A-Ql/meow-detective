@@ -1,10 +1,14 @@
 use app_services::active_case::ActiveCase;
 use app_services::bitlocker_runtime::BitLockerUnlockRegistry;
 use app_services::bitlocker_service::BitLockerKeyStore;
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use runtime_cache::RuntimeCache;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use structure_runtime::evidence_lineage_service::EvidenceLineageService;
+use structure_runtime::structure_run_control_service::StructureRunControlService;
+use structure_runtime::structure_run_query_service::StructureRunQueryService;
 use tauri::AppHandle;
 use tokio::sync::RwLock;
 
@@ -42,6 +46,11 @@ pub struct AppState {
     /// Source-scoped evidence runtimes and opaque preview sessions.
     pub preview_runtime: Arc<PreviewRuntimeRegistry>,
     pub registry_browser: Arc<app_services::registry_browser_service::RegistryBrowserRegistry>,
+    /// Session-scoped structure run queries and opaque pagination cursors.
+    pub structure_run_queries: Arc<StructureRunQueryService>,
+    pub structure_run_controls: Arc<StructureRunControlService>,
+    pub structure_run_capabilities: Arc<StructureRunCapabilityPort>,
+    pub evidence_lineage: Arc<EvidenceLineageService>,
     /// Verified BitLocker cipher state. Credentials are never stored here.
     pub bitlocker_runtime: Arc<BitLockerUnlockRegistry>,
     /// OS-protected persistence for verified FVEK/tweak packages.
@@ -66,6 +75,13 @@ impl Default for AppState {
         let mcp_host_settings_path = config_dir.join("mcp-host.json");
         let app_settings_path = config_dir.join("app-settings.json");
         let runtime_cache = RuntimeCache::open_in_memory().expect("runtime cache must initialize");
+        let task_manager = Arc::new(TaskManager::new());
+        let preview_runtime = Arc::new(PreviewRuntimeRegistry::default());
+        let bitlocker_runtime = Arc::new(BitLockerUnlockRegistry::default());
+        let structure_run_capabilities = Arc::new(StructureRunCapabilityPort::with_bitlocker(
+            Arc::clone(&preview_runtime),
+            Arc::clone(&bitlocker_runtime),
+        ));
 
         Self {
             app_handle: Arc::new(OnceLock::new()),
@@ -73,16 +89,23 @@ impl Default for AppState {
             active_case: Arc::new(Mutex::new(None)),
             read_pool: Arc::new(Mutex::new(None)),
             case_lifecycle: Arc::new(RwLock::new(())),
-            task_manager: Arc::new(TaskManager::new()),
+            task_manager: Arc::clone(&task_manager),
             mcp_host_settings_path,
             mcp_host: Arc::new(crate::mcp_host::McpHostRuntime::default()),
             app_settings_path,
             runtime_cache: Arc::new(Mutex::new(runtime_cache)),
-            preview_runtime: Arc::new(PreviewRuntimeRegistry::default()),
+            preview_runtime,
             registry_browser: Arc::new(
                 app_services::registry_browser_service::RegistryBrowserRegistry::default(),
             ),
-            bitlocker_runtime: Arc::new(BitLockerUnlockRegistry::default()),
+            structure_run_queries: Arc::new(StructureRunQueryService::new()),
+            structure_run_controls: Arc::new(StructureRunControlService::new(
+                task_manager,
+                structure_run_capabilities.clone(),
+            )),
+            structure_run_capabilities,
+            evidence_lineage: Arc::new(EvidenceLineageService::new()),
+            bitlocker_runtime,
             bitlocker_key_store: crate::bitlocker_key_store::platform_bitlocker_key_store(),
             bitlocker_dictionary_attacks: Arc::new(BitLockerDictionaryAttackRegistry::default()),
             hex_search_jobs: Arc::new(HexSearchJobRegistry::default()),

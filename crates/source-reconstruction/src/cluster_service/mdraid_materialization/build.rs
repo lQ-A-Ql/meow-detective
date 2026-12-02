@@ -1,12 +1,8 @@
-use super::{
-    catalog,
-    phase::CatalogAttempt,
-    publication::{map_publication_error, MdRaidValidator},
-};
+use super::{catalog, phase::CatalogAttempt, publication::map_publication_error};
 use domain::{CaseId, DataSource};
 use evidence_access::mdraid::{open_mdraid_reader, MdRaidArrayPlan, MdRaidPlanError};
 use persistence_source::publication::catalog_publication::{
-    CatalogProjection, StructureBuildRequest,
+    CatalogProjection, StructureBuildRequest, StructurePublicationValidator,
 };
 use std::{path::Path, sync::atomic::AtomicBool};
 
@@ -19,10 +15,10 @@ pub(super) struct CatalogBuild<'a> {
     pub fingerprint: &'a str,
     pub attempt: &'a CatalogAttempt,
     pub cancel: &'a AtomicBool,
+    pub validator: &'a dyn StructurePublicationValidator,
 }
 
 pub(super) fn build_and_publish(request: CatalogBuild<'_>) -> Result<(), MdRaidPlanError> {
-    let validator = MdRaidValidator;
     let publication = StructureBuildRequest {
         case_conn: request.case_conn,
         case_root: request.case_root,
@@ -30,7 +26,7 @@ pub(super) fn build_and_publish(request: CatalogBuild<'_>) -> Result<(), MdRaidP
         source: request.source,
         fingerprint: request.fingerprint,
         attempt: request.attempt,
-        validator: &validator,
+        validator: request.validator,
         projection: CatalogProjection::Partition,
         cancel: request.cancel,
     };

@@ -1,0 +1,76 @@
+//! Individual source-processing use cases consumed by structure activities.
+
+mod admission;
+mod android;
+mod artifact_metrics;
+mod artifacts;
+mod error;
+mod execution;
+pub(crate) mod graph;
+pub(crate) mod platform;
+mod progress;
+mod publication;
+mod record_sets;
+mod result;
+pub(crate) mod search;
+mod search_content;
+mod search_content_budget;
+mod search_content_workspace;
+pub(crate) mod timeline;
+
+use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
+
+use domain::{CaseId, DataSourceId};
+
+use crate::import_analysis::ImportAnalysisMode;
+
+pub use ::timeline::TimelineProjectionPolicy;
+pub use error::NativeProcessingError;
+pub use execution::execute_native_processing;
+pub use progress::NativeProcessingProgress;
+pub use publication::publish_processing_capability;
+pub use result::{
+    NativeProcessingCounts, NativeProcessingManifest, NativeProcessingRecordSet,
+    NativeProcessingResult,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NativeProcessingKind {
+    Graph,
+    Platform,
+    Artifacts,
+    Search,
+    Timeline,
+    Email,
+    Android,
+}
+
+impl NativeProcessingKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Graph => "graph",
+            Self::Platform => "platform",
+            Self::Artifacts => "artifacts",
+            Self::Search => "search",
+            Self::Timeline => "timeline",
+            Self::Email => "email",
+            Self::Android => "android",
+        }
+    }
+}
+
+pub struct NativeProcessingRequest<'a> {
+    pub case_conn: &'a rusqlite::Connection,
+    pub case_root: &'a Path,
+    pub case_id: &'a CaseId,
+    pub source_id: &'a DataSourceId,
+    pub cancel: Arc<AtomicBool>,
+    pub run_budget: source_kernel::resource_budget::ResourcePool,
+    pub kind: NativeProcessingKind,
+    pub analysis_mode: ImportAnalysisMode,
+    pub projection_policy: TimelineProjectionPolicy,
+    pub max_workers: Option<usize>,
+    pub run_id: &'a str,
+    pub progress: Option<&'a dyn NativeProcessingProgress>,
+}

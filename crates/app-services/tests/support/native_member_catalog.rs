@@ -1,0 +1,54 @@
+use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
+
+use domain::{structure::AcquisitionId, CaseId, DataSource, JobId};
+use import_core::{
+    import_precheck::ImportSourceConfig,
+    native_catalog_service::{
+        build_native_catalog, CatalogBuildResult, CatalogInputPolicy, NativeCatalogRequest,
+    },
+};
+use persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo;
+
+pub fn build(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    case: &CaseId,
+    config: ImportSourceConfig,
+    job: &JobId,
+    cancel: &Arc<AtomicBool>,
+) -> (DataSource, CatalogBuildResult) {
+    let source = evidence_access::datasource_service::attach_data_source_with_storage(
+        connection,
+        case,
+        &config.source_name,
+        &config.source_path,
+        config.kind.clone(),
+        config.platform,
+        config.profile.clone(),
+    )
+    .unwrap();
+    let member = config.import_set.as_ref().unwrap().clone();
+    let members = LinuxImportSetRepo::new(connection);
+    members
+        .bind_member_source(&member.import_set_id, member.member_index, &source.id.0)
+        .unwrap();
+    let result = build_native_catalog(NativeCatalogRequest {
+        connection,
+        case_id: case,
+        case_root: root,
+        source: &source,
+        job_id: job,
+        import_config: config,
+        input_policy: CatalogInputPolicy::Observe(AcquisitionId(member.import_set_id.clone())),
+        cancel,
+        max_workers: Some(1),
+        event_sink: None,
+        profiler: None,
+        validate_publication: None,
+    })
+    .unwrap();
+    members
+        .update_member_state(&member.import_set_id, member.member_index, "ready", None)
+        .unwrap();
+    (source, result)
+}

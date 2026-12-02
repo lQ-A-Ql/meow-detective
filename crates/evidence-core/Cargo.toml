@@ -12,6 +12,7 @@ flate2.workspace = true
 tar.workspace = true
 crc32fast.workspace = true
 sha2.workspace = true
+domain.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

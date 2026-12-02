@@ -122,23 +122,34 @@ pub async fn import_unlocked_bitlocker_catalog(
     let preview_runtime = app_state.preview_runtime.clone();
     let bitlocker_runtime = app_state.bitlocker_runtime.clone();
     let key_store = app_state.bitlocker_key_store.clone();
-    run_active_case_command(app_state, move |connection, active| {
+    let capabilities = app_state.structure_run_capabilities.clone();
+    let tasks = app_state.task_manager.clone();
+    let scheduling_tasks = tasks.clone();
+    let scheduled = run_active_case_command(app_state, move |connection, active| {
         let runtimes = bitlocker_service::BitLockerRuntimeContext::new(
             &preview_runtime,
             &bitlocker_runtime,
             key_store.as_ref(),
         );
-        bitlocker_service::import_unlocked_bitlocker_catalog(
-            connection,
-            &active.case_root,
-            &CaseId(active.case_id.clone()),
-            &DataSourceId(data_source_id),
-            partition_index,
-            runtimes,
+        app_services::structure_unlocked_import_service::schedule_unlocked_catalog(
+            app_services::structure_unlocked_import_service::UnlockedCatalogImport {
+                connection,
+                root: &active.case_root,
+                case_id: &CaseId(active.case_id.clone()),
+                source_id: &DataSourceId(data_source_id),
+                partition_index,
+                readers: runtimes,
+                capabilities,
+                tasks: &scheduling_tasks,
+            },
         )
-        .map_err(CommandError::from_typed_service_error)
+    })
+    .await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        app_services::structure_unlocked_import_service::finish_unlocked_catalog(scheduled, &tasks)
     })
     .await
+    .map_err(CommandError::from_join_error)?
 }
 
 #[tauri::command]

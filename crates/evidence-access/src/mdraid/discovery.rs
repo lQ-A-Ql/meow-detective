@@ -72,7 +72,7 @@ pub fn discover_mdraid_from_collection(
             .into_iter()
             .map(|(path, kind)| {
                 collection
-                    .source_content(Path::new(&path), &kind)
+                    .source_input(Path::new(&path), &kind)
                     .map(|identity| (*identity).clone())
             })
             .collect::<Result<_, _>>()?;
@@ -85,6 +85,7 @@ pub(crate) fn direct_members(
     source: &LvmDiscoverySource,
     probe: &ImageFilesystemProbe,
     factory: &evidence_core::SharedReaderFactory,
+    cancel: &AtomicBool,
 ) -> Result<Vec<MdRaidMemberPlan>, crate::datasource_service::CollectionPlanError> {
     let mut ranges = probe
         .partitions
@@ -97,8 +98,12 @@ pub(crate) fn direct_members(
     ranges.dedup();
     let mut members = Vec::new();
     for (offset, length) in ranges {
-        let mut reader =
-            evidence_core::PartitionWindowReader::new(factory.open_reader()?, offset, length)?;
+        evidence_core::reader::check_read_control(cancel, None)?;
+        let mut reader = evidence_core::PartitionWindowReader::new(
+            factory.open_reader_with_cancel(cancel)?,
+            offset,
+            length,
+        )?;
         let size = evidence_core::EvidenceReader::info(&reader).size;
         if let Some(probe) = fs_lvm::mdraid::probe_superblock(&mut reader, size) {
             members.push(MdRaidMemberPlan {
@@ -111,6 +116,7 @@ pub(crate) fn direct_members(
                 },
             });
         }
+        evidence_core::reader::check_read_control(cancel, None)?;
     }
     Ok(members)
 }

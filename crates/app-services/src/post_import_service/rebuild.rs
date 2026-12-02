@@ -26,11 +26,7 @@ pub fn rebuild_timeline(
         task_id.clone(),
         source_kernel::task_runtime::TaskScope::case(
             &case.0,
-            format!(
-                "{}{}|manual",
-                import_core::post_import_service::CAPABILITY_TASK_GROUP_PREFIX,
-                case.0
-            ),
+            format!("{}{}|manual", super::CAPABILITY_TASK_GROUP_PREFIX, case.0),
         ),
         Arc::clone(&cancel),
         move || {
@@ -85,12 +81,13 @@ fn rebuild_sources(
         if cancel.load(Ordering::Acquire) {
             return Err(PostImportError::Cancelled);
         }
-        import_core::post_import_service::request_and_wait(
-            &runtime.core(),
+        super::queue::request_and_wait(
+            runtime,
             case,
             root,
             &source,
             ExecutableCapability::Timeline,
+            cancel,
         )?;
     }
     projection_status(&conn, root, case)

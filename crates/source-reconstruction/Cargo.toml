@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 base64.workspace = true
 chrono.workspace = true
+crossbeam-channel.workspace = true
 flate2.workspace = true
 hex.workspace = true
 lz4_flex.workspace = true

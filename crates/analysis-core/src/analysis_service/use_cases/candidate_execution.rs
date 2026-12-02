@@ -18,6 +18,7 @@ pub(super) struct CandidateExecutionRequest<'a> {
     pub categories: &'a [&'a str],
     pub cancel: &'a AtomicBool,
     pub password: Option<&'a str>,
+    pub max_workers: Option<usize>,
     pub parallel: Option<&'a ParallelArtifactReads>,
 }
 
@@ -55,6 +56,7 @@ pub(super) fn run(
             request.categories,
             request.cancel,
             request.password,
+            request.max_workers,
             &mut forward,
             |candidate, limit| -> Result<CandidateSource, FileServiceError> {
                 if let Some(warning) = encrypted_candidate_warning(candidate) {

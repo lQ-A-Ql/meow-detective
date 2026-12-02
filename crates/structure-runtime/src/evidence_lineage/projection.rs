@@ -1,0 +1,239 @@
+use std::{
+    sync::atomic::AtomicBool,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use domain::structure::StructureResourcePolicy;
+use persistence_source::analysis_results::ReadOnlySourcePageStorage;
+use persistence_sqlite::repositories::evidence_lineage_repo::{
+    EvidenceLineageRepo, ProjectionClaim, ProjectionProgress, ProjectionState,
+};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+use super::{
+    manifest::LineageCheckpoint, page_storage, publication::publish_fact,
+    recovery::RecoveredLineage, LineagePublicationError, LineagePublicationResult, PreparedLineage,
+};
+
+const LEASE_MS: u32 = 300_000;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineageDrainReport {
+    pub checkpoint: LineageCheckpoint,
+    pub completed_pages: u64,
+    pub page_count: u64,
+    pub fact_count: u64,
+    pub complete: bool,
+}
+
+impl PreparedLineage {
+    pub fn into_projection(
+        self,
+        root: &std::path::Path,
+    ) -> LineagePublicationResult<RecoveredLineage> {
+        let next = self.pages.manifest.last_page.clone();
+        let binding = page_storage::binding_digest(&self.pages.manifest.binding)?;
+        self.pages.native.validate()?;
+        let native = ReadOnlySourcePageStorage::open(
+            root,
+            self.pages
+                .manifest
+                .binding
+                .receipt
+                .generation()
+                .source_revision(),
+            &binding,
+            self.pages.manifest.origin.scope(),
+        )?;
+        self.pages.native.validate()?;
+        let snapshot = self
+            .snapshot
+            .map(|evidence| evidence.seal_lineage_projection(binding, next.clone()))
+            .transpose()?;
+        Ok(RecoveredLineage {
+            pages: super::page_writer::SealedPages {
+                native,
+                manifest: self.pages.manifest,
+                _permit: self.pages._permit,
+            },
+            snapshot,
+            next,
+            completed_pages: 0,
+            claim: None,
+        })
+    }
+}
+
+pub fn drain(
+    connection: &Connection,
+    recovered: &mut RecoveredLineage,
+    projection_owner: &str,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+    page_budget: Option<u32>,
+) -> LineagePublicationResult<LineageDrainReport> {
+    if !connection.is_autocommit() || page_budget == Some(0) {
+        return Err(LineagePublicationError::Binding);
+    }
+    recovered.pages.manifest.require_policy(policy)?;
+    let checkpoint = super::manifest::checkpoint(&recovered.pages.manifest)?;
+    if recovered.claim.is_none() && !claim(connection, recovered, &checkpoint, projection_owner)? {
+        return Ok(report(recovered, checkpoint));
+    }
+    let mut published = 0u32;
+    while let Some(cursor) = recovered.next.clone() {
+        if page_budget.is_some_and(|limit| published >= limit) {
+            break;
+        }
+        evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+        let page = page_storage::read_page(
+            recovered.pages.native.store()?,
+            &recovered.pages.manifest,
+            &cursor,
+        )?;
+        let snapshot_page = recovered
+            .snapshot
+            .as_mut()
+            .map(|snapshot| snapshot.page(&page))
+            .transpose()?;
+        let evidence = snapshot_page.as_ref().map(|page| page.evidence());
+        let next = page.previous.clone();
+        let completed = recovered
+            .completed_pages
+            .checked_add(1)
+            .ok_or(LineagePublicationError::Binding)?;
+        let progress = ProjectionProgress {
+            completed_items: completed,
+            cursor: next.as_ref().map(serde_json::to_string).transpose()?,
+        };
+        let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
+            .map_err(persistence_sqlite::DbError::from)?;
+        recovered.pages.native.store()?;
+        {
+            let authority = EvidenceLineageRepo::new(&tx).projection_execution_authority(
+                &tx,
+                recovered
+                    .claim
+                    .as_ref()
+                    .ok_or(LineagePublicationError::Binding)?,
+                now_ms()?,
+            )?;
+            for fact in page.facts.iter().rev() {
+                publish_fact(
+                    &tx,
+                    &recovered.pages.manifest.binding,
+                    fact,
+                    evidence,
+                    &authority,
+                )?;
+            }
+        }
+        checkpoint_page(
+            &tx,
+            recovered
+                .claim
+                .as_ref()
+                .ok_or(LineagePublicationError::Binding)?,
+            &progress,
+            recovered.pages.manifest.page_count,
+        )?;
+        evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+        recovered.pages.native.store()?;
+        tx.commit().map_err(persistence_sqlite::DbError::from)?;
+        if let Some(page) = snapshot_page {
+            page.committed();
+        }
+        recovered.next = next;
+        recovered.completed_pages = completed;
+        published += 1;
+    }
+    Ok(report(recovered, checkpoint))
+}
+
+fn checkpoint_page(
+    tx: &Transaction<'_>,
+    claim: &ProjectionClaim,
+    progress: &ProjectionProgress,
+    page_count: u64,
+) -> LineagePublicationResult<()> {
+    let repository = EvidenceLineageRepo::new(tx);
+    if progress.completed_items == page_count && progress.cursor.is_none() {
+        repository.finish_projection_in_transaction(tx, claim, progress, now_ms()?, None)?;
+    } else {
+        if progress.completed_items >= page_count || progress.cursor.is_none() {
+            return Err(LineagePublicationError::Binding);
+        }
+        repository.checkpoint_projection_in_transaction(
+            tx,
+            claim,
+            progress,
+            now_ms()?,
+            LEASE_MS,
+        )?;
+    }
+    Ok(())
+}
+
+fn claim(
+    connection: &Connection,
+    recovered: &mut RecoveredLineage,
+    checkpoint: &LineageCheckpoint,
+    owner: &str,
+) -> LineagePublicationResult<bool> {
+    let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
+        .map_err(persistence_sqlite::DbError::from)?;
+    let repository = EvidenceLineageRepo::new(&tx);
+    let intent = repository
+        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
+        .ok_or(LineagePublicationError::Binding)?;
+    let cursor = recovered
+        .next
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
+    if intent.progress.completed_items != recovered.completed_pages
+        || (recovered.completed_pages != 0 && intent.progress.cursor != cursor)
+    {
+        return Err(LineagePublicationError::Binding);
+    }
+    if intent.state == ProjectionState::Completed {
+        if recovered.next.is_some()
+            || recovered.completed_pages != recovered.pages.manifest.page_count
+        {
+            return Err(LineagePublicationError::Binding);
+        }
+        tx.commit().map_err(persistence_sqlite::DbError::from)?;
+        return Ok(false);
+    }
+    recovered.claim = Some(repository.claim_projection_in_transaction(
+        &tx,
+        &checkpoint.case_id,
+        &checkpoint.intent_id,
+        owner,
+        now_ms()?,
+        LEASE_MS,
+    )?);
+    tx.commit().map_err(persistence_sqlite::DbError::from)?;
+    Ok(true)
+}
+
+fn report(recovered: &RecoveredLineage, checkpoint: LineageCheckpoint) -> LineageDrainReport {
+    LineageDrainReport {
+        checkpoint,
+        completed_pages: recovered.completed_pages,
+        page_count: recovered.pages.manifest.page_count,
+        fact_count: recovered.pages.manifest.fact_count,
+        complete: recovered.next.is_none()
+            && recovered.completed_pages == recovered.pages.manifest.page_count,
+    }
+}
+
+pub(super) fn now_ms() -> LineagePublicationResult<u64> {
+    u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(std::io::Error::other)?
+            .as_millis(),
+    )
+    .map_err(|_| LineagePublicationError::Binding)
+}

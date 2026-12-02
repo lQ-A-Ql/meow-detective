@@ -29,8 +29,8 @@ $expectedMembers = [string[]]@(
     "server03/server03-disk01.E01",
     "server03/server03-disk02.E01"
 )
-$fullImportTestName = "commands::import::background_job::tests::real_pve_cluster_import_attempts_every_member_and_isolates_source_databases"
-$retainedRbdTestName = "commands::import::background_job::tests::real_pve_rbd_materializes_vm_tree_from_retained_cluster"
+$fullImportTestName = "commands::import::tests::real_pve_cluster_import_attempts_every_member_and_isolates_source_databases"
+$retainedRbdTestName = "commands::import::tests::real_pve_rbd_materializes_vm_tree_from_retained_cluster"
 
 function Test-PrimaryClusterImage {
     param([Parameter(Mandatory = $true)][System.IO.FileInfo]$File)

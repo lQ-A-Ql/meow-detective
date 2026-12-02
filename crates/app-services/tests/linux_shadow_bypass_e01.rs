@@ -12,6 +12,9 @@ use std::sync::Arc;
 
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
+
 fn sample_path() -> PathBuf {
     std::env::var_os("FORENSICS_LINUX_E01_FIXTURE")
         .map(PathBuf::from)
@@ -31,8 +34,6 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
     )
     .unwrap();
 
-    // Register the source as imported-ready only if the full import has
-    // already produced a source database; otherwise import metadata-only.
     let data_source_id = active
         .with_conn(|case_conn| {
             let config = app_services::import_precheck::prepare_import_source_config_from_path(
@@ -43,22 +44,20 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
             let job_id = persistence_sqlite::repositories::job_repo::JobRepo::new(case_conn)
                 .create(&active.meta.id.0, "linux bypass import")?;
             let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            app_services::import_pipeline::execute_import_job_with_counts(
+            unified_import::execute(
                 case_conn,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job_id,
-                app_services::import_pipeline::ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+                    capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
                 },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+            )?;
             let sources = DataSourceRepo::new(case_conn).find_by_case(&active.meta.id)?;
             Ok(sources[0].id.clone())
         })

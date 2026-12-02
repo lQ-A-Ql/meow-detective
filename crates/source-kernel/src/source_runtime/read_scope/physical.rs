@@ -20,6 +20,10 @@ pub(super) struct PhysicalScope {
 }
 
 impl PhysicalScope {
+    pub(super) fn host_io_domain(&self) -> io::Result<super::super::leaf_schedule::HostIoDomainId> {
+        super::super::host_io_domain::identify(self.files.iter().map(|(file, _)| file.as_file()))
+    }
+
     pub(super) fn acquire(paths: &[PathBuf]) -> io::Result<Self> {
         let permit = crate::resource_budget::global_pool()
             .acquire(
@@ -82,6 +86,10 @@ impl PhysicalScope {
 
 #[cfg(unix)]
 impl PhysicalFile {
+    fn as_file(&self) -> &std::fs::File {
+        &self.0
+    }
+
     fn open(path: &std::path::Path) -> io::Result<Self> {
         std::fs::File::open(path).map(Self)
     }

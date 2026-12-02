@@ -1,0 +1,165 @@
+use std::{path::Path, sync::atomic::AtomicBool};
+
+use domain::evidence_lineage::{
+    Confidence, EvidenceRef, EvidenceScope, LineageRelationKind, VerificationKind,
+};
+use domain::{ArtifactId, FileEntryId};
+use persistence_source::{
+    fjall::{ArtifactRecord, FjallStorageError, SourceReadSnapshot},
+    runtime::{open_source_read_only, ReadOnlySourceStorageHandle, StorageRuntimeError},
+};
+use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
+
+use super::{
+    definition::{append, Fact},
+    preparation::LineagePreparation,
+    LineagePublicationError, LineagePublicationResult,
+};
+use crate::structure_runtime::LayerAnalysisResult;
+
+pub(super) fn prepare(
+    root: &Path,
+    result: &LayerAnalysisResult,
+    cancel: &AtomicBool,
+    prepared: &mut LineagePreparation,
+) -> LineagePublicationResult<()> {
+    let mut evidence =
+        SnapshotExecutionEvidence::analysis(&result.receipt, &result.profile_id, &result.details)?;
+    append(
+        prepared,
+        Fact {
+            subject: EvidenceRef::source_revision(result.source_revision.clone())?,
+            predicate: "native-analysis-output",
+            native_identity: None,
+            scope: EvidenceScope::subject(),
+            inputs: vec![],
+            support_groups: vec![],
+            native_versions: vec![],
+            confidence: Confidence::Candidate,
+            rule: "explicit-analysis-output-v1",
+            relation: LineageRelationKind::Observation,
+            verification: VerificationKind::MetadataAnalysis,
+            coverage: None,
+            payload: serde_json::json!({"profile":result.profile_id,
+                "sourceRevision":result.source_revision}),
+            record: Some(serde_json::json!({"outputSha256":result.receipt.output_sha256})),
+        },
+    )?;
+    if evidence.requires_artifacts() {
+        artifacts(root, result, cancel, prepared, &mut evidence)?;
+    }
+    evidence.finish()?;
+    prepared.snapshot = Some(evidence);
+    Ok(())
+}
+
+fn artifacts(
+    root: &Path,
+    result: &LayerAnalysisResult,
+    cancel: &AtomicBool,
+    prepared: &mut LineagePreparation,
+    evidence: &mut SnapshotExecutionEvidence,
+) -> LineagePublicationResult<()> {
+    let native = open_source_read_only(root, &result.source_revision.source_id)?;
+    let snapshot = native.snapshot();
+    let catalog = native.catalog_handle(&result.source_revision.source_id)?;
+    let catalog_snapshot = catalog.snapshot();
+    let mut cursor = None;
+    loop {
+        evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
+        let _page_memory = source_kernel::resource_budget::current_pool().acquire(
+            source_kernel::resource_budget::Resources {
+                bytes: prepared
+                    .page_bytes()
+                    .checked_mul(3)
+                    .ok_or(LineagePublicationError::Binding)?,
+                ..Default::default()
+            },
+            Some(cancel),
+        )?;
+        let page = native
+            .artifact_list_by_source_bounded(
+                &snapshot,
+                &result.source_revision.source_id,
+                cursor.as_deref(),
+                prepared.page_rows() as u32,
+                prepared.page_bytes(),
+            )
+            .map_err(|error| match error {
+                StorageRuntimeError::Source(FjallStorageError::ReadPageLimit { bytes, limit }) => {
+                    LineagePublicationError::Resource(
+                        source_kernel::resource_budget::ResourceError::Limit {
+                            resource: domain::structure::ResourceKind::Bytes,
+                            required: bytes as u64,
+                            limit: limit as u64,
+                        },
+                    )
+                }
+                error => LineagePublicationError::Storage(error),
+            })?;
+        for record in page.records {
+            append_artifact(
+                prepared,
+                evidence,
+                &record,
+                &catalog,
+                &catalog_snapshot,
+                &result.source_revision,
+            )?;
+        }
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn append_artifact(
+    prepared: &mut LineagePreparation,
+    evidence: &mut SnapshotExecutionEvidence,
+    record: &ArtifactRecord,
+    catalog: &ReadOnlySourceStorageHandle,
+    snapshot: &SourceReadSnapshot,
+    source: &domain::structure::SourceRevisionRef,
+) -> LineagePublicationResult<()> {
+    let raw_record = serde_json::to_value(record)?;
+    let record_sha256 = infrastructure::hashing::sha256_bytes(&serde_json::to_vec(record)?);
+    evidence.begin_membership_page();
+    evidence.artifact_record(&raw_record)?;
+    let generation = prepared.receipt.generation().clone();
+    let mut inputs = vec![EvidenceRef::source_revision(source.clone())?];
+    if let Some(id) = &record.source_object_id {
+        if catalog
+            .catalog_get(snapshot, &source.source_id, id)?
+            .is_none()
+        {
+            return Err(LineagePublicationError::Binding);
+        }
+        inputs.push(EvidenceRef::file(
+            generation.clone(),
+            FileEntryId(id.clone()),
+        )?);
+    }
+    append(
+        prepared,
+        Fact {
+            subject: EvidenceRef::artifact(generation, ArtifactId(record.id.clone()))?,
+            predicate: "native-parser-record",
+            native_identity: None,
+            scope: EvidenceScope::subject(),
+            inputs,
+            support_groups: vec![],
+            native_versions: vec![],
+            confidence: Confidence::Candidate,
+            rule: "native-artifact-record-set-v1",
+            relation: LineageRelationKind::Observation,
+            verification: VerificationKind::MetadataAnalysis,
+            coverage: None,
+            payload: serde_json::json!({"recordType":record.artifact_type,
+            "contentSha256":record.content_sha256,"sourceObjectId":record.source_object_id,
+            "recordSha256":record_sha256}),
+            record: Some(raw_record),
+        },
+    )
+}

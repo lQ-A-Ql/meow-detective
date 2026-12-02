@@ -21,6 +21,7 @@ pub(super) fn prepare(
     rows: &BTreeMap<String, SystemdCatalogRow>,
     cancel: &AtomicBool,
     read: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
+    max_workers: Option<usize>,
 ) -> Result<UnitInputs, AnalysisServiceError> {
     let mut inputs = UnitInputs {
         bytes: BTreeMap::new(),
@@ -30,7 +31,7 @@ pub(super) fn prepare(
     let mut coordinator = (&mut inputs, read);
     run_bounded_ordered(
         rows.iter(),
-        ExtractionSchedulingPolicy::for_current_process(),
+        ExtractionSchedulingPolicy::for_current_process(max_workers),
         &mut coordinator,
         |(_, row)| row.size.min(1024 * 1024) as usize,
         |(_, read), (path, row)| {

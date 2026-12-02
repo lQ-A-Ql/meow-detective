@@ -3,7 +3,6 @@ use app_services::{
     bitlocker_runtime::BitLockerUnlockRegistry,
     file_service::{self, PreviewRuntimeRegistry},
     import_analysis::ImportAnalysisMode,
-    import_job_coordinator::{run_single_import, ImportOutcome, SingleImportRequest},
     import_precheck,
     registry_browser_service::{self, RegistryBrowserContext, RegistryBrowserRegistry},
     source_db,
@@ -19,6 +18,9 @@ use std::{
     time::{Instant, UNIX_EPOCH},
 };
 use transport::{commands::GetFileRowsRequest, dto::RegistryHiveListRequestDto};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import_fixture;
 
 #[test]
 #[ignore = "requires FORENSICS_FRESH_WINDOWS_E01 and FORENSICS_FRESH_WINDOWS_OUTPUT"]
@@ -78,20 +80,17 @@ fn run_fresh(build_timeline: bool) {
             )
             .unwrap();
             eprintln!("FRESH_WINDOWS_STAGE catalog-import");
-            let outcome = run_single_import(SingleImportRequest {
-                connection,
-                case_root: &active.case_root,
-                case_id: &active.meta.id,
-                job_id: &job,
-                import_config: config,
+            let outcome = unified_import_fixture::execute(
+                connection, &active.meta.id, &active.case_root, config, &job,
+                unified_import_fixture::ImportSettings {
                 max_import_workers: Some(2),
                 max_analysis_workers: Some(2),
                 analysis_mode: ImportAnalysisMode::MetadataOnly,
-                cancel_token: &Arc::new(AtomicBool::new(false)),
-                event_sink: None,
+                cancel: &Arc::new(AtomicBool::new(false)),
+                capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
             })
             .unwrap();
-            assert!(matches!(outcome, ImportOutcome::Completed(_)));
+            assert_eq!(outcome.status, "completed");
             let source_id = DataSourceRepo::new(connection)
                 .find_by_case(&active.meta.id)?
                 .first()
@@ -126,7 +125,9 @@ fn run_fresh(build_timeline: bool) {
         eprintln!("FRESH_WINDOWS_STAGE managed-timeline");
         let runtime = app_services::post_import_service::PostImportRuntime {
             tasks: Arc::new(app_services::task_runtime::TaskManager::new()),
-            bitlocker: Arc::new(BitLockerUnlockRegistry::default()),
+            capabilities: Arc::new(
+                app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            ),
             events: None,
         };
         let timeline_started = Instant::now();

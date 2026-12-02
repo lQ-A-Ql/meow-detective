@@ -7,8 +7,11 @@ use std::sync::{
 
 use domain::DataSourceKind;
 use evidence_core::{
-    EvidenceReader, EvidenceReaderFactory, ReaderCapabilities, SharedReaderFactory,
+    reader::ReaderAllocationScope, EvidenceReader, EvidenceReaderFactory, ReaderCapabilities,
+    SharedReaderFactory,
 };
+
+type AllocationScope = Option<Arc<dyn ReaderAllocationScope>>;
 
 struct OpenFactory<F> {
     opener: F,
@@ -27,7 +30,7 @@ struct OpenFactory<F> {
 
 impl<F, R> OpenFactory<F>
 where
-    F: Fn(&AtomicBool) -> io::Result<R> + Send + Sync + 'static,
+    F: Fn(&AtomicBool, AllocationScope) -> io::Result<R> + Send + Sync + 'static,
     R: EvidenceReader + 'static,
 {
     fn try_open_reader(&self, cancel: &AtomicBool) -> io::Result<Box<dyn EvidenceReader>> {
@@ -37,7 +40,8 @@ where
             .as_ref()
             .map(|(budget, _)| evidence_core::reader::ReaderAdmission::acquire(budget))
             .transpose()?;
-        let reader = Box::new((self.opener)(cancel)?) as Box<dyn EvidenceReader>;
+        let reader =
+            Box::new((self.opener)(cancel, self.route.scope())?) as Box<dyn EvidenceReader>;
         check_cancel(cancel)?;
         if let (Some(hold), Some((budget, metadata))) = (hold, &self.resources) {
             Ok(Box::new(super::resources::BudgetedReader {
@@ -54,7 +58,7 @@ where
 
 impl<F, R> EvidenceReaderFactory for OpenFactory<F>
 where
-    F: Fn(&AtomicBool) -> io::Result<R> + Send + Sync + 'static,
+    F: Fn(&AtomicBool, AllocationScope) -> io::Result<R> + Send + Sync + 'static,
     R: EvidenceReader + 'static,
 {
     fn bind_reader_scope(&self, scope: Arc<dyn evidence_core::reader::ReaderAllocationScope>) {
@@ -69,15 +73,11 @@ where
     fn open_reader(&self) -> io::Result<Box<dyn EvidenceReader>> {
         self.try_open_reader(&AtomicBool::new(false))
     }
-    fn open_reader_with_cancel(&self, cancel: &AtomicBool) -> io::Result<Box<dyn EvidenceReader>> {
-        loop {
-            match self.try_open_reader(cancel) {
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                result => return result,
-            }
-        }
+    fn try_open_reader_with_cancel(
+        &self,
+        cancel: &AtomicBool,
+    ) -> io::Result<Box<dyn EvidenceReader>> {
+        self.try_open_reader(cancel)
     }
     fn logical_size(&self) -> u64 {
         self.size
@@ -133,8 +133,8 @@ fn mdraid_factory(path: &Path, cancel: &AtomicBool) -> io::Result<SharedReaderFa
     let plan = Arc::new(plan);
     let validation_plan = plan.clone();
     Ok(Arc::new(OpenFactory {
-        opener: move |cancel: &AtomicBool| {
-            crate::mdraid::open_mdraid_reader(&plan, cancel)
+        opener: move |cancel: &AtomicBool, scope| {
+            crate::mdraid::open_mdraid_reader_scoped(&plan, cancel, scope)
                 .map_err(crate::mdraid::MdRaidPlanError::into_io)
         },
         validator: Box::new(move || {
@@ -167,8 +167,8 @@ fn lvm_factory(path: &Path) -> io::Result<SharedReaderFactory> {
     let plan = Arc::new(plan);
     let validation_plan = plan.clone();
     Ok(Arc::new(OpenFactory {
-        opener: move |cancel: &AtomicBool| {
-            crate::lvm::open_lvm_reader(&plan, cancel).map_err(|error| match error {
+        opener: move |cancel: &AtomicBool, scope| {
+            crate::lvm::open_lvm_reader_scoped(&plan, cancel, scope).map_err(|error| match error {
                 crate::lvm::LvmPlanError::Cancelled => {
                     io::Error::new(io::ErrorKind::Interrupted, error)
                 }
@@ -219,16 +219,13 @@ fn e01_factory(
     let snapshot = super::snapshot::SourceSnapshot::capture(&plan.segment_paths())?;
     let metadata_identity = Some(snapshot.metadata_identity());
     let size = plan.logical_size();
-    let plan = Arc::new(super::resources::SharedPlan {
-        plan,
-        route: route.clone(),
-    });
+    let plan = Arc::new(super::resources::SharedPlan { plan });
     if let Some(case) = case {
         crate::e01_reader_cache::register_factory_plan(case, &path, &plan);
     }
     let opener_plan = Arc::clone(&plan);
     Ok(Arc::new(OpenFactory {
-        opener: move |_: &AtomicBool| image_e01::E01Reader::from_open_plan(&opener_plan.plan),
+        opener: move |_: &AtomicBool, _| image_e01::E01Reader::from_open_plan(&opener_plan.plan),
         validator: Box::new(move || {
             snapshot.validate()?;
             plan.plan.validate_snapshot()
@@ -262,7 +259,12 @@ fn raw_factory(
         .saturating_mul(2)
         .saturating_add(1024 * 1024);
     if reader_bytes > 192 * crate::resource_budget::MIB {
-        return Err(crate::resource_budget::ResourceError::Limit.into_io());
+        return Err(crate::resource_budget::ResourceError::Limit {
+            resource: domain::structure::ResourceKind::Bytes,
+            required: reader_bytes,
+            limit: 192 * crate::resource_budget::MIB,
+        }
+        .into_io());
     }
     let metadata_bytes = snapshot.metadata_bytes().max(65536);
     let readers = if template.info().kind == "raw" {
@@ -284,7 +286,7 @@ fn raw_factory(
     let route = super::resources::ResourceRoute::default();
     let opener_snapshot = snapshot.clone();
     Ok(Arc::new(OpenFactory {
-        opener: move |_: &AtomicBool| {
+        opener: move |_: &AtomicBool, _| {
             opener_snapshot.validate()?;
             let reader = evidence_core::RawImageReader::open(&path)?;
             if reader.info().size != size {
@@ -336,7 +338,7 @@ fn device_factory(
     );
     let route = super::resources::ResourceRoute::default();
     Ok(Arc::new(OpenFactory {
-        opener: move |_: &AtomicBool| evidence_core::LocalDiskReader::open(&path),
+        opener: move |_: &AtomicBool, _| evidence_core::LocalDiskReader::open(&path),
         // A live device has no immutable metadata snapshot guarantee.
         validator: Box::new(|| Ok(())),
         metadata_identity: None,

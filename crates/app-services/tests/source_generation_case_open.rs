@@ -1,9 +1,5 @@
-use app_services::{
-    case_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job_with_counts, ImportJobOptions},
-    import_precheck, source_db,
-};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::{case_service, import_analysis::ImportAnalysisMode, import_precheck, source_db};
 use domain::DataSourcePlatform;
 use persistence_source::fjall::{clone_verified_generation_with_control, DatabaseConfig};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
@@ -12,6 +8,9 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
     time::Duration,
 };
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 #[test]
 fn reopening_a_real_case_discovers_retired_generations_without_a_prior_gc_request() {
@@ -35,23 +34,22 @@ fn reopening_a_real_case_discovers_retired_generations_without_a_prior_gc_reques
             )
             .unwrap();
             let cancel = Arc::new(AtomicBool::new(false));
-            let (message, _) = execute_import_job_with_counts(
+            let outcome = unified_import::execute(
                 connection,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(2),
                     max_analysis_workers: Some(2),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )
             .unwrap();
-            JobRepo::new(connection).complete_committed(&job, &message)?;
+            assert_eq!(outcome.status, "completed");
             let source = DataSourceRepo::new(connection)
                 .find_by_case(&active.meta.id)?
                 .remove(0);

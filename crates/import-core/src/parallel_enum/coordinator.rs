@@ -178,9 +178,11 @@ fn spawn_worker(
     progress_tx: Sender<ProgressMessage>,
     execution: WorkerExecution,
 ) -> Result<JoinHandle<()>, String> {
+    let pool = source_kernel::resource_budget::current_pool();
     std::thread::Builder::new()
         .name(format!("enum-worker-{worker_index}"))
         .spawn(move || {
+            let _resource_scope = pool.enter();
             let cancel_token = execution.cancel_token;
             while let Ok(partition) = work_rx.recv() {
                 let index = partition.index;

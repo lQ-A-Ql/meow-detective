@@ -6,17 +6,20 @@ mod runtime;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::VersionBoundary;
+use super::{TargetSelector, VersionBoundary};
 
 pub use bytes::ByteCoverage;
 pub use events::{EventClock, EventClockBasis, EventCoverage, EventOrdering, NativeSequenceRange};
 pub use keys::{KeyBoundary, KeyCoverage, KeyOrdering, NativeKeyRange};
-pub use namespace::{NamespaceCoverage, NamespacePage, NamespacePageEnd};
+pub use namespace::{
+    NamespaceCoverage, NamespaceCoverageManifest, NamespacePage, NamespacePageEnd,
+};
 pub use runtime::{RuntimeComponent, RuntimeCoverage};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "space", content = "coverage", rename_all = "snake_case")]
 pub enum TargetCoverage {
+    Unresolved(TargetSelector),
     Bytes(ByteCoverage),
     Namespace(NamespaceCoverage),
     Keys(KeyCoverage),
@@ -27,6 +30,9 @@ pub enum TargetCoverage {
 impl TargetCoverage {
     pub fn validate(&self) -> Result<(), CoverageError> {
         match self {
+            Self::Unresolved(target) => target
+                .validate()
+                .map_err(|_| CoverageError::InvalidTargetSelector),
             Self::Bytes(value) => value.validate(),
             Self::Namespace(value) => value.validate(),
             Self::Keys(value) => value.validate(),
@@ -38,6 +44,7 @@ impl TargetCoverage {
     pub fn is_complete(&self) -> Result<bool, CoverageError> {
         self.validate()?;
         Ok(match self {
+            Self::Unresolved(_) => false,
             Self::Bytes(value) => value.unknown.is_empty() && value.unreadable.is_empty(),
             Self::Namespace(value) => value.has_verified_eof(),
             Self::Keys(value) => value.unknown.is_empty() && value.unreadable.is_empty(),
@@ -53,8 +60,11 @@ impl TargetCoverage {
     pub fn has_proven_portion(&self) -> Result<bool, CoverageError> {
         self.validate()?;
         Ok(match self {
+            Self::Unresolved(_) => false,
             Self::Bytes(value) => !value.verified.is_empty() || !value.native_holes.is_empty(),
-            Self::Namespace(value) => value.pages.iter().any(|page| page.verified),
+            Self::Namespace(value) => {
+                value.manifest.is_some() || value.pages.iter().any(|page| page.verified)
+            }
             Self::Keys(value) => !value.verified.is_empty() || !value.tombstones.is_empty(),
             Self::Events(value) => !value.verified.is_empty() || !value.native_gaps.is_empty(),
             Self::Runtime(value) => !value.captured.is_empty(),
@@ -63,6 +73,7 @@ impl TargetCoverage {
 
     pub fn view_id(&self) -> Option<&str> {
         match self {
+            Self::Unresolved(target) => Some(target.view_id()),
             Self::Bytes(_) => None,
             Self::Namespace(value) => Some(&value.context.view_id),
             Self::Keys(value) => Some(&value.context.view_id),
@@ -82,6 +93,7 @@ impl<'de> Deserialize<'de> for TargetCoverage {
             deny_unknown_fields
         )]
         enum Record {
+            Unresolved(TargetSelector),
             Bytes(ByteCoverage),
             Namespace(NamespaceCoverage),
             Keys(KeyCoverage),
@@ -89,6 +101,7 @@ impl<'de> Deserialize<'de> for TargetCoverage {
             Runtime(RuntimeCoverage),
         }
         Ok(match Record::deserialize(deserializer)? {
+            Record::Unresolved(value) => Self::Unresolved(value),
             Record::Bytes(value) => Self::Bytes(value),
             Record::Namespace(value) => Self::Namespace(value),
             Record::Keys(value) => Self::Keys(value),
@@ -124,6 +137,8 @@ pub enum CoverageError {
     InvalidDigest { field: &'static str },
     #[error("coverage native version boundary is invalid")]
     InvalidVersionBoundary,
+    #[error("unresolved coverage target selector is invalid")]
+    InvalidTargetSelector,
     #[error("coverage contains an invalid or overflowing interval")]
     InvalidRange,
     #[error("coverage interval exceeds the target")]

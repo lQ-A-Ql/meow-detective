@@ -79,6 +79,8 @@ fn reader_open_returns_busy_when_bound_memory_is_occupied() {
     let factory = open_factory(&path, &domain::DataSourceKind::E01).unwrap();
     let pool = ResourcePool::new(Resources {
         bytes: factory.reader_memory_bound(),
+        readers: 1,
+        handles: 1,
         ..Default::default()
     });
     factory.bind_reader_scope(std::sync::Arc::new(
@@ -96,9 +98,18 @@ fn reader_open_returns_busy_when_bound_memory_is_occupied() {
     let result = factory.open_reader();
     assert_eq!(result.err().unwrap().kind(), std::io::ErrorKind::WouldBlock);
     drop(occupied);
-    let reader = factory.open_reader().unwrap();
-    drop(reader);
+    let mut reader = factory.open_reader().unwrap();
+    assert_eq!(pool.snapshot().0.bytes, factory.reader_memory_bound());
+    assert_eq!(pool.snapshot().0.readers, 1);
+    assert_eq!(pool.snapshot().0.handles, 1);
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes.len(), 8 * 512);
+    assert_eq!(&bytes[..12], b"FWB-TINY-E01");
     drop(factory);
+    assert_eq!(pool.snapshot().0.readers, 1);
+    assert_eq!(pool.snapshot().0.handles, 1);
+    drop(reader);
     assert_eq!(pool.snapshot().0, Resources::default());
     assert_eq!(global_pool().snapshot().0, before);
 }

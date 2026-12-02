@@ -29,7 +29,9 @@ pub(super) struct State {
     pub domain_inflight: BTreeMap<HostIoDomainId, usize>,
     pub next_subscription: Subscription,
     pub busy_requeues: u64,
+    pub domain_busy_polls: u64,
     pub completed_bytes: u128,
+    pub completed_known_bytes: u128,
 }
 
 impl State {
@@ -42,7 +44,9 @@ impl State {
             domain_inflight: BTreeMap::new(),
             next_subscription: 0,
             busy_requeues: 0,
+            domain_busy_polls: 0,
             completed_bytes: 0,
+            completed_known_bytes: 0,
         }
     }
 
@@ -56,7 +60,10 @@ impl State {
                 .count(),
             active: self.flights.values().filter(|flight| flight.active).count(),
             resource_busy_requeues: self.busy_requeues,
+            domain_busy_polls: self.domain_busy_polls,
             completed_service_bytes: self.completed_bytes,
+            completed_known_service_bytes: self.completed_known_bytes,
+            completed_unknown_service_bytes: self.completed_bytes - self.completed_known_bytes,
         }
     }
 
@@ -78,7 +85,11 @@ impl State {
         } else {
             1
         };
-        if self.domain_inflight.get(domain).copied().unwrap_or(0) >= limit {
+        if self.domain_full(domain, limit) {
+            self.domain_busy_polls = self
+                .domain_busy_polls
+                .checked_add(1)
+                .expect("host-domain wait counter exhausted");
             return;
         }
         let poll = self.scheduler.poll_ready(domain, now);
@@ -112,6 +123,20 @@ impl State {
             active: false,
         };
         assert!(self.flights.insert(flight.ticket.id, flight).is_none());
+    }
+
+    fn domain_full(&self, domain: &HostIoDomainId, limit: usize) -> bool {
+        if domain.as_known().is_none() {
+            return self.domain_inflight.get(domain).copied().unwrap_or(0) >= limit;
+        }
+        domain.device_keys().iter().any(|device| {
+            self.domain_inflight
+                .iter()
+                .filter(|(active, _)| active.device_keys().contains(device))
+                .map(|(_, count)| *count)
+                .sum::<usize>()
+                >= limit
+        })
     }
 
     pub fn selected_for(&self, id: Subscription) -> Option<ReadyTicket> {

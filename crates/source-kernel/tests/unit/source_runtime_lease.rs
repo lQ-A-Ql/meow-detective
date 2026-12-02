@@ -9,6 +9,7 @@ use evidence_core::{
 };
 
 use crate::resource_budget::{ResourcePool, Resources, MIB};
+use crate::source_runtime::read_scope::SourceReadScope;
 use crate::source_runtime::resources::{BudgetedReader, ReaderBudget, ResourceRoute};
 
 use super::{invalidate_case, invalidate_source, SourcePublicationLease};
@@ -96,6 +97,8 @@ fn reader_verification_uses_its_workspace_and_releases_the_memory() {
     let path = source_file(&temp);
     let root = ResourcePool::new(Resources {
         bytes: 1536 * MIB,
+        readers: 1,
+        handles: 1,
         workers: 12,
         ..Default::default()
     });
@@ -228,21 +231,200 @@ fn superseded_failure_cannot_overwrite_newer_ready_after_new_lease_drops() {
 
 #[test]
 fn bound_workspace_pool_carries_reader_allocation_until_reader_drops() {
-    let temp = tempfile::tempdir().unwrap();
+    use std::io::Read;
+    let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/kernel-reader-resources");
+    std::fs::create_dir_all(&parent).unwrap();
+    let temp = tempfile::tempdir_in(parent).unwrap();
     let path = source_file(&temp);
+    let expected = std::fs::read(&path).unwrap();
     let factory = build_factory(&path, 128 * MIB, true);
     let lease = SourcePublicationLease::acquire("case", "source", factory.clone());
     let root = ResourcePool::new(Resources {
         bytes: 1536 * MIB,
-        workers: u64::MAX,
+        readers: 1,
+        handles: 1,
+        workers: 1,
         ..Default::default()
     });
-    let workspace = root.workspace(&AtomicBool::new(false)).unwrap();
-    lease.bind_pool(workspace.pool());
-    let reader = factory.open_reader().unwrap();
-    assert_eq!(workspace.pool().snapshot().0.bytes, 128 * MIB);
+    let cancel = AtomicBool::new(false);
+    let workspace = root.workspace(&cancel).unwrap();
+    let pool = workspace.pool();
+    lease.bind_pool(pool.clone());
+    let mut reader = factory.open_reader().unwrap();
+    assert_eq!(pool.snapshot().0.bytes, 128 * MIB);
+    assert_eq!(pool.snapshot().0.readers, 1);
+    assert_eq!(pool.snapshot().0.handles, 1);
     drop(workspace);
+    assert!(!pool.active());
+    assert!(
+        matches!(factory.open_reader_with_cancel(&cancel), Err(error) if error.kind() == io::ErrorKind::Interrupted)
+    );
+    assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
     assert_eq!(root.snapshot().0.bytes, 128 * MIB);
+    drop(lease);
+    drop(factory);
+    assert_eq!(root.snapshot().0.bytes, 128 * MIB);
+    let mut actual = Vec::new();
+    reader.read_to_end(&mut actual).unwrap();
+    assert_eq!(actual, expected);
     drop(reader);
+    assert_eq!(pool.snapshot().0, Resources::default());
     assert_eq!(root.snapshot().0, Resources::default());
+}
+
+fn verified_scope_fixture() -> (tempfile::TempDir, domain::structure::SourceRevisionRef) {
+    use domain::structure::{AcquisitionId, SourceRevisionContent};
+    use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+    use sha2::{Digest, Sha256};
+
+    let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/source-publication-scope");
+    std::fs::create_dir_all(&parent).unwrap();
+    let root = tempfile::tempdir_in(parent).unwrap();
+    let path = root.path().join("source.raw");
+    let bytes = b"actual RAW bytes for concurrent verified scope publication";
+    std::fs::write(&path, bytes).unwrap();
+    let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
+    persistence_sqlite::runner::run_all(&connection).unwrap();
+    let case_id = format!(
+        "scope:{}",
+        root.path().file_name().unwrap().to_str().unwrap()
+    );
+    connection
+        .execute(
+            "INSERT INTO cases(id,name) VALUES(?1,'Scope publication')",
+            [&case_id],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO data_sources(id,case_id,name,kind,source_path)
+             VALUES('source',?1,'scope input','raw',?2)",
+            rusqlite::params![case_id, path.to_str().unwrap()],
+        )
+        .unwrap();
+    connection
+        .execute_batch("CREATE TABLE scope_outputs(activity TEXT PRIMARY KEY)")
+        .unwrap();
+    let source = SourceRevisionRepo::new(&connection)
+        .bind(
+            &case_id,
+            "source",
+            &SourceRevisionContent::captured(
+                AcquisitionId::new("scope-acquisition").unwrap(),
+                bytes.len() as u64,
+                None,
+                hex::encode(Sha256::digest(bytes)),
+            ),
+            true,
+        )
+        .unwrap();
+    (root, source)
+}
+
+#[test]
+fn concurrent_verified_scope_consumers_share_the_owner_and_commit_independent_outputs() {
+    let (root, source) = verified_scope_fixture();
+    let scopes = (0..3)
+        .map(|_| {
+            SourceReadScope::acquire_physical(root.path(), &source)
+                .unwrap()
+                .with_backing_files(&[root.path().join("source.raw")])
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    let barrier = Arc::new(std::sync::Barrier::new(scopes.len()));
+    let leases = std::thread::scope(|threads| {
+        let workers = ["graph", "search", "artifacts"]
+            .into_iter()
+            .zip(scopes)
+            .map(|(activity, scope)| {
+                let barrier = Arc::clone(&barrier);
+                let path = root.path().join("app.db");
+                threads.spawn(move || {
+                    barrier.wait();
+                    let lease = SourcePublicationLease::acquire_verified_scope(scope);
+                    barrier.wait();
+                    let lease = lease.unwrap();
+                    lease.validate().unwrap();
+                    let writer = persistence_sqlite::open_existing(&path).unwrap();
+                    let fence = lease.fence_connection(&writer);
+                    let transaction = writer.unchecked_transaction().unwrap();
+                    transaction
+                        .execute("INSERT INTO scope_outputs(activity) VALUES(?1)", [activity])
+                        .unwrap();
+                    transaction.commit().unwrap();
+                    lease.validate().unwrap();
+                    drop(fence);
+                    lease
+                })
+            })
+            .collect::<Vec<_>>();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let connection = persistence_sqlite::open_existing(&root.path().join("app.db")).unwrap();
+    let rows: u64 = connection
+        .query_row("SELECT COUNT(*) FROM scope_outputs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 3);
+    for lease in &leases {
+        lease.validate().unwrap();
+        assert!(lease.owns_failure_state());
+    }
+    invalidate_source(&source.case_id, &source.source_id);
+    assert!(leases.iter().all(|lease| lease.validate().is_err()));
+    assert!(leases.iter().all(|lease| !lease.owns_failure_state()));
+}
+
+#[test]
+fn shared_verified_scope_leases_reject_a_replaced_revision_and_an_exclusive_new_owner() {
+    use domain::structure::{AcquisitionId, SourceRevisionContent};
+    use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+    use sha2::{Digest, Sha256};
+
+    let (root, source) = verified_scope_fixture();
+    let scope = SourceReadScope::acquire_physical(root.path(), &source).unwrap();
+    let first = SourcePublicationLease::acquire_verified_scope(scope.clone()).unwrap();
+    let second = SourcePublicationLease::acquire_verified_scope(scope.clone()).unwrap();
+    first.validate().unwrap();
+    second.validate().unwrap();
+    let path = root.path().join("source.raw");
+    let bytes = b"actual replacement RAW content";
+    std::fs::write(&path, bytes).unwrap();
+    let connection = persistence_sqlite::open_existing(&root.path().join("app.db")).unwrap();
+    let current = SourceRevisionRepo::new(&connection)
+        .bind(
+            &source.case_id,
+            &source.source_id,
+            &SourceRevisionContent::captured(
+                AcquisitionId::new("replacement-acquisition").unwrap(),
+                bytes.len() as u64,
+                None,
+                hex::encode(Sha256::digest(bytes)),
+            ),
+            true,
+        )
+        .unwrap();
+    assert!(first.validate().is_err());
+    assert!(second.validate().is_err());
+    assert!(!first.owns_failure_state());
+    assert!(!second.owns_failure_state());
+    assert!(SourcePublicationLease::acquire_verified_scope(scope).is_err());
+    let scope = SourceReadScope::acquire_physical(root.path(), &current).unwrap();
+    let shared = SourcePublicationLease::acquire_verified_scope(scope).unwrap();
+    shared.validate().unwrap();
+    let exclusive = SourcePublicationLease::acquire(
+        &source.case_id,
+        &source.source_id,
+        build_factory(&path, 0, false),
+    );
+    assert!(!shared.owns_failure_state());
+    assert!(shared.validate().is_err());
+    exclusive.validate().unwrap();
+    drop(exclusive);
+    assert!(shared.validate().is_err());
 }

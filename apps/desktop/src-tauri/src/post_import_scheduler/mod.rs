@@ -22,7 +22,7 @@ impl ApplicationEventSink for DesktopCapabilityEvents {
 pub(crate) fn runtime(state: &AppState, app: Option<&AppHandle>) -> PostImportRuntime {
     PostImportRuntime {
         tasks: Arc::clone(&state.task_manager),
-        bitlocker: Arc::clone(&state.bitlocker_runtime),
+        capabilities: Arc::clone(&state.structure_run_capabilities),
         events: app.map(event_sink),
     }
 }

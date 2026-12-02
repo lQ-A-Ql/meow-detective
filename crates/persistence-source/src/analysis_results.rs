@@ -1,5 +1,8 @@
+mod pages;
 mod source;
 mod storage;
+
+pub use pages::{ReadOnlySourcePageStorage, SourcePageStorage};
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -17,6 +20,13 @@ const RECEIPT_PREFIX: &str = "snapshot-analysis-receipt-v1-";
 const DIRECTORY_NAME: &str = "analysis-results";
 const RECORD_KIND: &str = "snapshot_analysis_result";
 pub(super) const BUILD_PREFIX: &str = ".analysis-result-build-";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnalysisResultScope {
+    PublishedGeneration,
+    VerifiedPhysical,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -74,10 +84,24 @@ pub fn write_analysis_result(
     receipt: &SnapshotAnalysisReceipt,
     output: &Value,
 ) -> Result<AnalysisResultRef, AnalysisResultError> {
+    write_analysis_result_with_scope(
+        case_root,
+        receipt,
+        output,
+        AnalysisResultScope::PublishedGeneration,
+    )
+}
+
+pub fn write_analysis_result_with_scope(
+    case_root: &Path,
+    receipt: &SnapshotAnalysisReceipt,
+    output: &Value,
+    scope: AnalysisResultScope,
+) -> Result<AnalysisResultRef, AnalysisResultError> {
     receipt.validate()?;
     validate_receipt_id(&receipt.id)?;
     verify_output(receipt, output)?;
-    let source = AnalysisSource::acquire(case_root, &receipt.source_revision)?;
+    let source = AnalysisSource::acquire(case_root, &receipt.source_revision, scope)?;
     source.require_receipt_inputs(receipt)?;
     let final_path = source.result_path(&receipt.id, true)?;
     let _lock = acquire_build_lock(&source.lock_path(&receipt.id)?)?;
@@ -102,11 +126,24 @@ pub fn read_analysis_result(
     source: &SourceRevisionRef,
     receipt_id: &str,
 ) -> Result<AnalysisResult, AnalysisResultError> {
+    read_analysis_result_with_scope(
+        case_root,
+        source,
+        receipt_id,
+        AnalysisResultScope::PublishedGeneration,
+    )
+}
+
+pub fn read_analysis_result_with_scope(
+    case_root: &Path,
+    source: &SourceRevisionRef,
+    receipt_id: &str,
+    scope: AnalysisResultScope,
+) -> Result<AnalysisResult, AnalysisResultError> {
     validate_receipt_id(receipt_id)?;
-    let source = AnalysisSource::acquire(case_root, source)?;
+    let source = AnalysisSource::acquire(case_root, source, scope)?;
     let (directory, _) = source.result_directory(receipt_id, false)?;
     let result = storage::read(&directory, source.revision(), receipt_id)?;
-    close_result_store(&directory)?;
     source.require_receipt_inputs(&result.receipt)?;
     Ok(result)
 }
@@ -265,7 +302,6 @@ fn reuse_final_result(
     if result.receipt != *receipt || result.output != *output {
         return Err(AnalysisResultError::ContentConflict);
     }
-    close_result_store(directory)?;
     Ok(result.reference)
 }
 

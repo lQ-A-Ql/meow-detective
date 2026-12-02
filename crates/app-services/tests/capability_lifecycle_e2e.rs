@@ -14,13 +14,16 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use app_services::import_analysis::ImportAnalysisMode;
-use app_services::import_job_coordinator::{run_single_import, ImportOutcome, SingleImportRequest};
 use app_services::post_import_service::{self, PostImportRuntime};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use app_services::task_runtime::TaskManager;
 use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use persistence_sqlite::DbError;
 use transport::dto::{CapabilityKindDto, CapabilityStateDto};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 fn matrix_state(
     sources: &[transport::dto::SourceCapabilityDto],
@@ -61,19 +64,20 @@ fn detached_import_lifecycle_capability_matrix() {
             let job_id =
                 JobRepo::new(case_conn).create(&active.meta.id.0, "e2e detached import")?;
             let cancel = Arc::new(AtomicBool::new(false));
-            let outcome = run_single_import(SingleImportRequest {
-                connection: case_conn,
-                case_id: &active.meta.id,
-                case_root: &active.case_root,
-                job_id: &job_id,
-                import_config: config,
-                max_import_workers: Some(1),
-                max_analysis_workers: Some(1),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
-                cancel_token: &cancel,
-                event_sink: None,
-            })
-            .map_err(|error| DbError::System(error.to_string()))?;
+            let outcome = unified_import::execute(
+                case_conn,
+                &active.meta.id,
+                &active.case_root,
+                config,
+                &job_id,
+                unified_import::ImportSettings {
+                    max_import_workers: Some(1),
+                    max_analysis_workers: Some(1),
+                    analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    cancel: &cancel,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
+                },
+            )?;
 
             let source_id: String = case_conn
                 .query_row("SELECT id FROM data_sources LIMIT 1", [], |row| row.get(0))
@@ -108,8 +112,9 @@ fn detached_import_lifecycle_capability_matrix() {
 
             let runtime = PostImportRuntime {
                 tasks: Arc::new(TaskManager::new()),
-                bitlocker: Arc::new(
-                    app_services::bitlocker_runtime::BitLockerUnlockRegistry::default(),
+                capabilities: Arc::new(
+                    app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(
+                    ),
                 ),
                 events: None,
             };
@@ -145,12 +150,7 @@ fn detached_import_lifecycle_capability_matrix() {
         })
         .expect("detached import completes");
 
-    match outcome {
-        ImportOutcome::Completed(message) => {
-            eprintln!("detached import completed: {message}");
-        }
-        ImportOutcome::Cancelled(reason) => {
-            panic!("detached import was cancelled: {reason}");
-        }
-    }
+    assert_eq!(outcome.status, "completed");
+    assert!(outcome.finished_at.is_some());
+    eprintln!("unified import completed: {}", outcome.detail);
 }

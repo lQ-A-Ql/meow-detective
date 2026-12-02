@@ -58,7 +58,12 @@ pub(super) fn retain(
     // Retain allocator headroom for vector capacity, strings, and shared ownership.
     bytes = bytes.saturating_mul(2).max(65536);
     if bytes > RETAINED_BYTES {
-        return Err(source_kernel::resource_budget::ResourceError::Limit.into_io());
+        return Err(source_kernel::resource_budget::ResourceError::Limit {
+            resource: domain::structure::ResourceKind::Bytes,
+            required: bytes,
+            limit: RETAINED_BYTES,
+        }
+        .into_io());
     }
     let permit = permit
         .shrink(Resources {

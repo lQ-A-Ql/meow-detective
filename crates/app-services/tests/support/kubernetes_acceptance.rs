@@ -1,5 +1,5 @@
 use super::kubernetes_import_log::timed_stage;
-use app_services::{cluster_service, source_processing};
+use app_services::cluster_service;
 use domain::{CaseId, DataSourceKind};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use std::{
@@ -32,24 +32,15 @@ pub fn process_and_verify(
         let completed = phases.list_for_data_source(&source.id).unwrap().into_iter()
             .filter(|phase| phase.state == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready)
             .collect::<Vec<_>>();
-        let report = timed_stage("process_lvm_source", || {
-            source_processing::finalize_source_processing_with_cancel(
+        timed_stage("process_lvm_source", || {
+            super::native_source_processing::execute(
                 conn,
                 root,
                 case,
                 &source.id,
-                Arc::new(AtomicBool::new(false)),
-            )
-            .unwrap()
+                &Arc::new(AtomicBool::new(false)),
+            );
         });
-        eprintln!(
-            "[k8s-import][analysis] failed={} unfinished={} deferred={}",
-            report.failed_count(),
-            report.unfinished_count(),
-            report.deferred_count()
-        );
-        assert_eq!(report.failed_count(), 0, "{report:?}");
-        assert_eq!(report.unfinished_count(), 0);
         let mut retained = 0;
         for previous in &completed {
             let current = phases.find(&source.id, previous.phase).unwrap().unwrap();
@@ -143,8 +134,23 @@ pub fn process_and_verify(
         artifacts > 0,
         "automatic Linux artifact analysis must publish artifacts"
     );
-    timed_stage("project_topology", || {
-        cluster_service::project_import_set_topology(conn, root, case, import_set).unwrap()
+    timed_stage("project_source_topology", || {
+        let inputs = sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| {
+                (
+                    u32::try_from(index).unwrap(),
+                    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                        conn,
+                    )
+                    .current(&case.0, &source.id.0)
+                    .unwrap()
+                    .0,
+                )
+            })
+            .collect::<Vec<_>>();
+        cluster_service::project_source_topology(conn, root, case, import_set, &inputs).unwrap()
     });
     let summary =
         cluster_service::get_linux_evidence_set_summary(conn, root, case, import_set).unwrap();

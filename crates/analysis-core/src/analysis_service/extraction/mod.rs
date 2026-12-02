@@ -70,6 +70,7 @@ pub fn run_analysis_extraction_execution_with_cancel<
         categories,
         cancel,
         None,
+        None,
         &mut |_| {},
         |candidate, limit| file_reader(&candidate.file_id, limit).map(CandidateSource::Reader),
     )

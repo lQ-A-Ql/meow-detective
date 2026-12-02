@@ -3,7 +3,7 @@ use fs_lvm::{LvMeta, SegmentArea, SegmentType, VolumeGroup};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::source_runtime::content::SourceContent;
+use crate::source_runtime::collection_input::CollectionInput;
 use crate::source_runtime::snapshot::SourceSnapshot;
 
 pub const LVM_ADAPTER_VERSION: &str = "fs-lvm/lv-v1";
@@ -35,7 +35,7 @@ pub struct LvmVolumeSourcePlan {
     pub source_kind: domain::DataSourceKind,
     pub pv_uuid: String,
     pub offset: u64,
-    pub content: SourceContent,
+    pub content: CollectionInput,
 }
 
 impl LvmVolumePlan {
@@ -61,7 +61,10 @@ impl LvmVolumePlan {
                 .content
                 .validate()
                 .map_err(|_| LvmPlanError::InvalidContentIdentity)?;
-            if source.pv_uuid.is_empty() || source.source_path.is_empty() {
+            if source.pv_uuid.is_empty()
+                || source.source_path != source.content.source_path()
+                || source.source_kind != *source.content.source_kind()
+            {
                 return Err(LvmPlanError::InvalidContentIdentity);
             }
         }

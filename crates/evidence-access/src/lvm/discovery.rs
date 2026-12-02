@@ -67,7 +67,7 @@ fn discover_group(
                 .as_ref()
                 .ok_or_else(|| std::io::Error::other("PV source kind is missing"))?;
             collection
-                .source_content(Path::new(&source.source_path), kind)
+                .source_input(Path::new(&source.source_path), kind)
                 .cloned()
                 .map_err(std::io::Error::other)
         },
@@ -101,7 +101,7 @@ fn discover_group(
                     .clone()
                     .ok_or(LvmPlanError::InvalidContentIdentity)?;
                 let content = collection
-                    .source_content(Path::new(&source.source_path), &kind)?
+                    .source_input(Path::new(&source.source_path), &kind)?
                     .clone();
                 Ok(LvmVolumeSourcePlan {
                     source_path: source.source_path.clone(),

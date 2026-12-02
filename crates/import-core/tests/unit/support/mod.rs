@@ -1,3 +1,6 @@
+#[path = "../import_analysis/native_fixture.rs"]
+pub(crate) mod native_processing;
+
 #[macro_export]
 macro_rules! native_source_test_support {
     () => {

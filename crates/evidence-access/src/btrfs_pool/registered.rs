@@ -75,18 +75,10 @@ pub fn validate_inputs(
     }
     let mut used = std::collections::BTreeSet::new();
     for member in &plan.members {
-        let path = Path::new(&member.content.source_path).canonicalize()?;
+        let path = Path::new(member.content.source_path()).canonicalize()?;
         let input = registered.get(&path).ok_or(BtrfsSourceError::Identity)?;
         used.insert(path);
-        let (_, known) = SourceRevisionRepo::new(conn).current(case_id, &input.source_id)?;
-        if known.logical_size != member.content.logical_size
-            || known.metadata_identity.as_deref()
-                != Some(member.content.metadata_identity().as_str())
-            || sources.source_kind(&DataSourceId(input.source_id.clone()))?
-                != member.content.source_kind
-        {
-            return Err(BtrfsSourceError::Identity);
-        }
+        member.content.validate_revision(conn, input)?;
     }
     if used.len() != inputs.len() {
         return Err(BtrfsSourceError::Identity);

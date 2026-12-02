@@ -4,26 +4,18 @@ use domain::{DataSource, DataSourceId};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+pub mod authorized;
 mod catalog_build;
 mod catalog_manifest;
 mod filesystem;
 pub(crate) mod finalizer;
 mod materialization;
-mod orchestration;
+mod replicas;
 
-pub use finalizer::{DerivedFinalizationPhaseOutcome, DerivedFinalizationReport};
-pub use orchestration::{
-    finalize_rbd_source_processing, finalize_rbd_source_processing_with_cancel,
-    materialize_rbd_sources_for_scope, materialize_rbd_sources_for_scope_with_cancel,
-    verify_derived_source_catalog,
-};
+pub use materialization::verify_derived_source_catalog;
 
 #[derive(Debug, Error)]
 pub enum DerivedSourceError {
-    #[error("Ceph scope {0} was not found")]
-    ScopeNotFound(String),
-    #[error("Ceph scope {scope_id} is not ready: {state}")]
-    ScopeNotReady { scope_id: String, state: String },
     #[error("Ceph scope has no complete OSD source set")]
     IncompleteScope,
     #[error("Ceph source {data_source_id} has no usable OSD inventory")]
@@ -34,8 +26,6 @@ pub enum DerivedSourceError {
     ReplicaCoverageNotProven { state: String },
     #[error("RBD reconstruction failed: {0}")]
     Reconstruction(String),
-    #[error("RBD image {0} was not found")]
-    ImageNotFound(String),
     #[error("RBD image {0} has no supported filesystem")]
     NoFilesystem(String),
     #[error("RBD derived source has an invalid {field}")]

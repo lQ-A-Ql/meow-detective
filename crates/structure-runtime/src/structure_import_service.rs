@@ -1,0 +1,119 @@
+mod outcome;
+mod outcome_counts;
+mod preparation;
+mod processing;
+mod submission;
+
+use std::path::Path;
+
+use domain::{CaseId, JobId};
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
+use persistence_sqlite::repositories::structure_run_repo::RunCreation;
+use source_kernel::resource_budget::ResourceError;
+use source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan;
+
+use crate::structure_intake_service::StructureIntakeServiceError;
+
+pub use crate::structure_runtime::native_processing::NativeProcessingSelection;
+pub use outcome::publish_import_outcome;
+pub use processing::{submit_structure_processing, StructureProcessingRequest};
+pub use submission::submit_structure_import;
+
+pub struct StructureImportRequest<'a> {
+    pub connection: &'a rusqlite::Connection,
+    pub case_root: &'a Path,
+    pub case_id: &'a CaseId,
+    pub job_id: &'a JobId,
+    pub sources: Vec<ImportSourceConfig>,
+    pub evidence_set: Option<&'a LinuxEvidenceSetImportPlan>,
+    pub max_import_workers: Option<usize>,
+    pub max_analysis_workers: Option<usize>,
+    pub analysis_mode: ImportAnalysisMode,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StructureImportError {
+    #[error("structure import requires at least one authorized source")]
+    EmptySources,
+    #[error("structure import input settings do not match its evidence set")]
+    InputSettings,
+    #[error("structure import source kind cannot be authorized")]
+    SourceKind,
+    #[error(transparent)]
+    Intake(#[from] crate::structure_intake_service::StructureIntakeServiceError),
+    #[error(transparent)]
+    Catalog(#[from] import_core::native_catalog_service::NativeCatalogError),
+    #[error(transparent)]
+    Submission(Box<crate::structure_run_service::StructureRunServiceError>),
+    #[error(transparent)]
+    Model(#[from] domain::structure::StructureSubmissionError),
+    #[error(transparent)]
+    Identity(#[from] domain::structure::CanonicalIdentityError),
+    #[error(transparent)]
+    RunStorage(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    #[error(transparent)]
+    Database(#[from] persistence_sqlite::DbError),
+    #[error(transparent)]
+    Collection(#[from] source_reconstruction::cluster_service::ClusterServiceError),
+}
+
+pub type StructureImportResult = Result<RunCreation, StructureImportError>;
+
+impl From<crate::structure_run_service::StructureRunServiceError> for StructureImportError {
+    fn from(error: crate::structure_run_service::StructureRunServiceError) -> Self {
+        Self::Submission(Box::new(error))
+    }
+}
+
+impl transport::ServiceErrorCategory for StructureImportError {
+    fn category(&self) -> transport::ErrorCategory {
+        match self {
+            Self::Intake(StructureIntakeServiceError::Resource(error)) => error.category(),
+            Self::EmptySources | Self::InputSettings | Self::Model(_) => {
+                transport::ErrorCategory::Validation
+            }
+            Self::SourceKind => transport::ErrorCategory::Unsupported,
+            Self::Intake(_) | Self::Catalog(_) | Self::Submission(_) | Self::Collection(_) => {
+                transport::ErrorCategory::Parser
+            }
+            Self::Database(_) | Self::RunStorage(_) | Self::Identity(_) => {
+                transport::ErrorCategory::Internal
+            }
+        }
+    }
+
+    fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Intake(StructureIntakeServiceError::Resource(ResourceError::Busy)) => {
+                Some("RESOURCE_BUSY")
+            }
+            Self::Intake(StructureIntakeServiceError::Resource(error)) => error.code(),
+            _ => Some("STRUCTURE_IMPORT"),
+        }
+    }
+
+    fn user_message(&self) -> Option<&'static str> {
+        match self {
+            Self::Intake(StructureIntakeServiceError::Resource(ResourceError::Busy)) => {
+                Some("Evidence preparation resources are busy")
+            }
+            Self::Intake(StructureIntakeServiceError::Resource(error)) => error.user_message(),
+            _ => Some("The import request could not be prepared"),
+        }
+    }
+
+    fn recoverable(&self) -> Option<bool> {
+        match self {
+            Self::Intake(StructureIntakeServiceError::Resource(ResourceError::Busy)) => Some(true),
+            Self::Intake(StructureIntakeServiceError::Resource(error)) => error.recoverable(),
+            _ => None,
+        }
+    }
+
+    fn safe_details(&self) -> Option<serde_json::Value> {
+        match self {
+            Self::Intake(StructureIntakeServiceError::Resource(error)) => error.safe_details(),
+            _ => None,
+        }
+    }
+}

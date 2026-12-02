@@ -3,11 +3,14 @@ use persistence_sqlite::repositories::{
     job_repo::JobRepo, storage_object_repo::StorageObjectRepo,
     structure_observation_repo::StructureObservationRepo,
 };
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::{mpsc, Arc},
+    time::Duration,
+};
 
 #[path = "source_publication_fixture.rs"]
 mod fixture;
-use fixture::{assert_unpublished, fixture, Fixture};
+use fixture::{assert_unpublished, fixture, publish_catalog, Fixture};
 
 #[test]
 fn prepared_native_observations_publish_after_a_competing_case_commit() {
@@ -27,11 +30,19 @@ fn prepared_native_observations_publish_after_a_competing_case_commit() {
     JobRepo::new(&writer)
         .update_progress(&publication.job_id, 50, "other writer")
         .unwrap();
-    let operation_id = format!("source-import:{}", publication.job_id.0);
+    let operation_id = crate::import_pipeline::source_import_operation_id(
+        &publication.source_id,
+        &publication.job_id,
+    );
     let digest = publication.digest.clone();
-    publication
-        .commit(&connection, Some(&runtime), &AtomicBool::new(false))
-        .unwrap();
+    publish_catalog(
+        publication,
+        &connection,
+        &runtime,
+        &Arc::new(AtomicBool::new(false)),
+        &reference,
+    )
+    .unwrap();
     assert!(connection.is_autocommit());
     let indexes = StructureObservationRepo::new(&connection)
         .list_published(&reference)
@@ -60,7 +71,7 @@ fn prepared_native_observations_publish_after_a_competing_case_commit() {
         .find_operation(&operation_id)
         .unwrap()
         .unwrap();
-    assert_eq!(operation.state, StorageOperationState::Committed);
+    assert_eq!(operation.state, StorageOperationState::Published);
     assert_eq!(
         operation.expected_batch_digest.as_deref(),
         Some(digest.as_str())
@@ -80,13 +91,14 @@ fn publish_while_writer_is_active(cancel_after_wait: bool) {
     JobRepo::new(&transaction)
         .update_progress(&publication.job_id, 20, "active writer")
         .unwrap();
-    let cancel = AtomicBool::new(false);
+    let cancel = Arc::new(AtomicBool::new(false));
     let path = root.path().join("app.db");
     let (started_tx, started_rx) = mpsc::channel();
     let (result_tx, result_rx) = mpsc::channel();
     std::thread::scope(|scope| {
         let cancel_ref = &cancel;
         let runtime_ref = &runtime;
+        let expected = &reference;
         scope.spawn(move || {
             let mut worker = persistence_sqlite::connection::open_existing(&path).unwrap();
             worker
@@ -101,7 +113,13 @@ fn publish_while_writer_is_active(cancel_after_wait: bool) {
                 }))
                 .unwrap();
             result_tx
-                .send(publication.commit(&worker, Some(runtime_ref), cancel_ref))
+                .send(publish_catalog(
+                    publication,
+                    &worker,
+                    runtime_ref,
+                    cancel_ref,
+                    expected,
+                ))
                 .unwrap();
         });
         started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -140,9 +158,11 @@ fn cancellation_during_writer_admission_prevents_publication() {
 #[test]
 fn a_stale_revision_after_preparation_cannot_publish_observations_or_receipt() {
     let Fixture {
+        root: _root,
         connection,
         publication,
         reference,
+        runtime,
         ..
     } = fixture();
     let (_, mut content) = SourceRevisionRepo::new(&connection)
@@ -152,15 +172,22 @@ fn a_stale_revision_after_preparation_cannot_publish_observations_or_receipt() {
     SourceRevisionRepo::new(&connection)
         .bind(&reference.case_id, &reference.source_id, &content, true)
         .unwrap();
-    assert!(publication
-        .commit(&connection, None, &AtomicBool::new(false))
-        .is_err());
+    let error = publish_catalog(
+        publication,
+        &connection,
+        &runtime,
+        &Arc::new(AtomicBool::new(false)),
+        &reference,
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "SOURCE_REVISION_CHANGED");
     assert_unpublished(&connection, &reference);
 }
 
 #[test]
 fn missing_operation_rejects_and_rolls_back_observations_and_object_versions() {
     let Fixture {
+        root: _root,
         connection,
         publication,
         reference,
@@ -173,15 +200,21 @@ fn missing_operation_rejects_and_rolls_back_observations_and_object_versions() {
             [&reference.source_id],
         )
         .unwrap();
-    assert!(publication
-        .commit(&connection, Some(&runtime), &AtomicBool::new(false))
-        .is_err());
+    assert!(publish_catalog(
+        publication,
+        &connection,
+        &runtime,
+        &Arc::new(AtomicBool::new(false)),
+        &reference,
+    )
+    .is_err());
     assert_unpublished(&connection, &reference);
 }
 
 #[test]
 fn revoked_source_cannot_publish_prepared_observations_or_receipt() {
     let Fixture {
+        root: _root,
         connection,
         publication,
         reference,
@@ -189,15 +222,21 @@ fn revoked_source_cannot_publish_prepared_observations_or_receipt() {
         ..
     } = fixture();
     source_kernel::source_runtime::invalidate_source(&reference.case_id, &reference.source_id);
-    assert!(publication
-        .commit(&connection, Some(&runtime), &AtomicBool::new(false))
-        .is_err());
+    assert!(publish_catalog(
+        publication,
+        &connection,
+        &runtime,
+        &Arc::new(AtomicBool::new(false)),
+        &reference,
+    )
+    .is_err());
     assert_unpublished(&connection, &reference);
 }
 
 #[test]
 fn source_revocation_after_index_writes_rejects_the_transaction_commit() {
     let Fixture {
+        root: _root,
         mut connection,
         publication,
         reference,
@@ -220,9 +259,14 @@ fn source_revocation_after_index_writes_rejects_the_transaction_commit() {
             rusqlite::hooks::Authorization::Allow
         }))
         .unwrap();
-    assert!(publication
-        .commit(&connection, Some(&runtime), &AtomicBool::new(false))
-        .is_err());
+    assert!(publish_catalog(
+        publication,
+        &connection,
+        &runtime,
+        &Arc::new(AtomicBool::new(false)),
+        &reference,
+    )
+    .is_err());
     assert_unpublished(&connection, &reference);
 }
 
@@ -233,6 +277,7 @@ fn a_busy_publication_preserves_the_database_error_code() {
         connection,
         publication,
         reference,
+        runtime,
         ..
     } = fixture();
     let writer =
@@ -242,9 +287,14 @@ fn a_busy_publication_preserves_the_database_error_code() {
         .update_progress(&publication.job_id, 20, "active writer")
         .unwrap();
     connection.busy_timeout(Duration::from_millis(50)).unwrap();
-    let error = publication
-        .commit(&connection, None, &AtomicBool::new(false))
-        .unwrap_err();
+    let error = publish_catalog(
+        publication,
+        &connection,
+        &runtime,
+        &Arc::new(AtomicBool::new(false)),
+        &reference,
+    )
+    .unwrap_err();
     assert_eq!(error.code, "DB_BUSY");
     assert_eq!(error.category, "io");
     assert_eq!(error.recoverable, Some(true));

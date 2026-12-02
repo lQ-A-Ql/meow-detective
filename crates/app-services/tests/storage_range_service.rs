@@ -193,6 +193,7 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
     let connection = case.connection().unwrap();
     let mut inputs = Vec::new();
     for (index, content) in array.source_content.iter().enumerate() {
+        let content = content.physical_manifest().unwrap();
         let id = DataSourceId(format!("physical-{index}"));
         DataSourceRepo::new(&connection)
             .insert(

@@ -131,6 +131,7 @@ pub fn run_analysis_extraction_with_source_and_progress<E: Into<FileServiceError
     categories: &[&str],
     cancel_token: &AtomicBool,
     browser_password: Option<&str>,
+    max_workers: Option<usize>,
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
     mut file_reader: impl FnMut(&EvidenceCandidate, usize) -> Result<CandidateSource, E>,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
@@ -141,6 +142,7 @@ pub fn run_analysis_extraction_with_source_and_progress<E: Into<FileServiceError
         categories,
         cancel_token,
         browser_password,
+        max_workers,
         progress,
         |candidate, read_limit| file_reader(candidate, read_limit).map_err(Into::into),
         &analysis_plugins::plugin_loader::load_all_report,
@@ -186,6 +188,7 @@ fn run_analysis_extraction_with_plugin_loader(
         categories,
         cancel_token,
         None,
+        None,
         progress,
         file_reader,
         plugin_loader,
@@ -199,6 +202,7 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
     categories: &[&str],
     cancel_token: &AtomicBool,
     browser_password: Option<&str>,
+    max_workers: Option<usize>,
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
     mut file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     plugin_loader: &dyn Fn() -> PluginLoadReport,
@@ -251,6 +255,7 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
         preparation_catalog,
         cancel_token,
         browser_password,
+        max_workers,
         &mut progress_reporter,
         file_reader,
         discovery_started,
@@ -272,6 +277,7 @@ fn extract_discovered_candidates(
     preparation_catalog: PreparationCatalog,
     cancel_token: &AtomicBool,
     browser_password: Option<&str>,
+    max_workers: Option<usize>,
     progress_reporter: &mut ExtractionProgressReporter<'_>,
     file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     discovery_started: Instant,
@@ -299,6 +305,7 @@ fn extract_discovered_candidates(
         cancel_token,
         browser_password,
         &mut guarded_file_reader,
+        max_workers,
     )?;
     preloads.systemd.annotate(&mut candidates);
     ensure_not_cancelled(cancel_token)?;
@@ -344,6 +351,7 @@ fn extract_discovered_candidates(
         plugin_loads,
         plugin_rejections,
         cancel_token,
+        max_workers,
     )
 }
 
@@ -379,6 +387,7 @@ fn prepare_run_preloads(
     cancel_token: &AtomicBool,
     browser_password: Option<&str>,
     file_reader: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
+    max_workers: Option<usize>,
 ) -> Result<RunPreloads, AnalysisServiceError> {
     let started = Instant::now();
     let registry =
@@ -421,7 +430,13 @@ fn prepare_run_preloads(
             .iter()
             .any(|capability| capability.key == "LinuxSystemConfig")
     {
-        super::systemd_preload::prepare(catalog, candidates, cancel_token, file_reader)?
+        super::systemd_preload::prepare(
+            catalog,
+            candidates,
+            cancel_token,
+            file_reader,
+            max_workers,
+        )?
     } else {
         super::systemd_preload::SystemdPreload::default()
     };

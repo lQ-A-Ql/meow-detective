@@ -62,6 +62,7 @@ pub enum TargetStatus {
     UnsupportedFeature,
     CorruptMetadata,
     Conflicted,
+    Failed,
     Cancelled,
 }
 
@@ -100,9 +101,13 @@ pub enum ConflictReason {
 #[serde(rename_all = "snake_case")]
 pub enum ResourceKind {
     Bytes,
+    Metadata,
     Readers,
     Handles,
+    Workers,
     Cpu,
+    Catalogs,
+    IoDomains,
     ActiveWork,
     DependencyDepth,
 }
@@ -245,6 +250,16 @@ impl TargetResult {
     pub fn validate(&self) -> Result<(), OutcomeError> {
         require_text(&self.target_id, "target_id")?;
         self.coverage.validate()?;
+        if let TargetCoverage::Unresolved(target) = &self.coverage {
+            if target
+                .identity()
+                .map_err(|_| CoverageError::InvalidTargetSelector)?
+                != self.target_id
+                || !self.evidence_ids.is_empty()
+            {
+                return Err(OutcomeError::InconsistentTargetStatus);
+            }
+        }
         for evidence_id in &self.evidence_ids {
             require_text(evidence_id, "evidence_id")?;
         }
@@ -261,6 +276,9 @@ impl TargetResult {
         }
         let complete = self.coverage.is_complete()?;
         let proven = self.coverage.has_proven_portion()?;
+        let unfulfilled = !complete
+            || (matches!(&self.coverage, TargetCoverage::Bytes(coverage) if coverage.target_size == 0)
+                && self.evidence_ids.is_empty());
         if proven && self.evidence_ids.is_empty() {
             return Err(OutcomeError::MissingEvidenceReferences);
         }
@@ -272,17 +290,21 @@ impl TargetResult {
             (
                 TargetStatus::NeedsEvidence,
                 Some(TargetFailure::MissingCapabilities { capabilities }),
-            ) => capabilities.is_subset(&self.required_capabilities) && !complete,
-            (TargetStatus::NeedsEvidence, Some(TargetFailure::MissingEvidence { .. })) => !complete,
+            ) => capabilities.is_subset(&self.required_capabilities) && unfulfilled,
+            (TargetStatus::NeedsEvidence, Some(TargetFailure::MissingEvidence { .. })) => {
+                unfulfilled
+            }
             (
-                TargetStatus::NeedsEvidence,
+                TargetStatus::Failed,
                 Some(
                     TargetFailure::ResourceLimit { .. }
                     | TargetFailure::IoUnavailable
-                    | TargetFailure::DeadlineExceeded
-                    | TargetFailure::RequiredDependencyFailed,
+                    | TargetFailure::DeadlineExceeded,
                 ),
-            ) => !complete,
+            ) => unfulfilled,
+            (TargetStatus::NeedsEvidence, Some(TargetFailure::RequiredDependencyFailed)) => {
+                unfulfilled
+            }
             (
                 TargetStatus::UnsupportedFeature,
                 Some(TargetFailure::UnsupportedFeature { capability }),

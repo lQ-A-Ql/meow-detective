@@ -345,6 +345,20 @@ pub fn load_ready_summary(
     Ok(summary)
 }
 
+pub fn verify_published_source_for_presence(
+    case_conn: &rusqlite::Connection,
+    case_root: &std::path::Path,
+    source: &domain::DataSource,
+    presence: &crate::ceph_reconstruction::CephFsPresenceAssessment,
+) -> CephFsSourceResult<MaterializedCephFsSource> {
+    let lineage = persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRepo::new(case_conn)
+        .find_by_data_source(&source.id.0)?
+        .ok_or_else(|| CephFsSourceError::InconsistentState("CephFS lineage is missing".into()))?;
+    let descriptor = super::lineage::descriptor_from_lineage(&lineage)?;
+    validate_presence(presence, &descriptor)?;
+    load_ready_summary(case_conn, case_root, source)
+}
+
 pub(super) fn load_published_summary(
     case_conn: &rusqlite::Connection,
     case_root: &std::path::Path,

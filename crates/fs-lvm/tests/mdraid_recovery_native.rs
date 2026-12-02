@@ -8,8 +8,12 @@ use std::{
 use evidence_core::{EvidenceReader, RawImageReader};
 use fs_lvm::mdraid::{
     probe_superblock,
-    read_plan::{MdHelperRole, MdReadOperation, MdRecoveryAlgorithm, MdRecoveryPlan},
-    recovery::recover_range,
+    read_plan::{
+        MdHelperRole, MdReadOperation, MdReadPlanError, MdRecoveryAlgorithm, MdRecoveryPlan,
+    },
+    recovery::{
+        recover_range, recover_range_with_selection, NativeRecoveryBranch, NativeRecoverySelection,
+    },
     MdRaidMember, MdRaidReader,
 };
 
@@ -87,6 +91,68 @@ fn inputs(fixture: &Fixture, recovery: &MdRecoveryPlan) -> Vec<(u32, Option<Vec<
         .collect()
 }
 
+fn truncate_helper(fixture: &Fixture, recovery: &MdRecoveryPlan, slot: u32) {
+    let helper = recovery
+        .helpers
+        .iter()
+        .find(|helper| helper.input.slot == slot)
+        .unwrap();
+    let changed = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&fixture.members[&slot])
+        .unwrap();
+    changed.set_len(helper.input.source_offset).unwrap();
+    changed.sync_all().unwrap();
+}
+
+fn assert_selection(
+    fixture: &mut Fixture,
+    recovery: &MdRecoveryPlan,
+    branch: NativeRecoveryBranch,
+    helper_slots: Vec<u32>,
+) -> NativeRecoverySelection {
+    let columns = inputs(fixture, recovery);
+    let mut output = vec![0; 73];
+    let selection = recover_range_with_selection(recovery, &columns, &mut output).unwrap();
+    assert_eq!(
+        selection,
+        NativeRecoverySelection {
+            branch,
+            helper_slots,
+        }
+    );
+    let oracle = std::fs::read(fixtures().join("oracle.bin")).unwrap();
+    assert_eq!(output, oracle[17..90]);
+    let mut original_output = vec![0; 73];
+    recover_range(recovery, &columns, &mut original_output).unwrap();
+    assert_eq!(original_output, output);
+    fixture.reader.seek(SeekFrom::Start(17)).unwrap();
+    let mut reader_output = vec![0; 73];
+    fixture.reader.read_exact(&mut reader_output).unwrap();
+    assert_eq!(reader_output, output);
+    for slot in &selection.helper_slots {
+        assert!(columns
+            .iter()
+            .any(|(candidate, bytes)| candidate == slot && bytes.is_some()));
+    }
+    selection
+}
+
+fn data_slots(recovery: &MdRecoveryPlan, excluded: &[u32]) -> Vec<u32> {
+    let mut slots = recovery
+        .helpers
+        .iter()
+        .filter_map(|helper| match helper.role {
+            MdHelperRole::Data { position, .. } if !excluded.contains(&helper.input.slot) => {
+                Some((position, helper.input.slot))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    slots.sort_unstable();
+    slots.into_iter().map(|(_, slot)| slot).collect()
+}
+
 #[test]
 fn real_missing_members_recover_native_steps_against_the_kernel_oracle() {
     let oracle = std::fs::read(fixtures().join("oracle.bin")).unwrap();
@@ -117,6 +183,18 @@ fn real_missing_members_recover_native_steps_against_the_kernel_oracle() {
                     oracle[start..start + step.length as usize],
                     "{profile}:{missing:?}:{start}"
                 );
+                let mut selected_output = vec![0; step.length as usize];
+                let selection =
+                    recover_range_with_selection(&recovery, &columns, &mut selected_output)
+                        .unwrap();
+                assert_eq!(selected_output, output);
+                assert!(!selection.helper_slots.is_empty());
+                for slot in selection.helper_slots {
+                    assert!(!missing.contains(&slot));
+                    assert!(columns
+                        .iter()
+                        .any(|(candidate, bytes)| *candidate == slot && bytes.is_some()));
+                }
                 rebuilt += usize::from(target.is_none());
             }
         }
@@ -130,14 +208,101 @@ fn successful_target_retry_is_retained_even_when_other_helpers_are_unavailable()
     let fixture = fixture("raid6-v12", 4, &[]);
     let recovery = recovery(&fixture);
     let target = recovery.parameters.target_slot;
-    let columns = inputs(&fixture, &recovery)
+    let all_columns = inputs(&fixture, &recovery);
+    assert!(all_columns.iter().all(|(_, bytes)| bytes.is_some()));
+    let mut output = vec![0; 73];
+    let selection = recover_range_with_selection(&recovery, &all_columns, &mut output).unwrap();
+    assert_eq!(selection.branch, NativeRecoveryBranch::Direct);
+    assert_eq!(selection.helper_slots, [target]);
+    assert_eq!(output, oracle[17..90]);
+    let columns = all_columns
         .into_iter()
         .filter(|(slot, _)| *slot == target)
         .collect::<Vec<_>>();
     assert_eq!(columns.len(), 1);
-    let mut output = vec![0; 73];
     recover_range(&recovery, &columns, &mut output).unwrap();
     assert_eq!(output, oracle[17..90]);
+    let selection = recover_range_with_selection(&recovery, &columns, &mut output).unwrap();
+    assert_eq!(selection.branch, NativeRecoveryBranch::Direct);
+    assert_eq!(selection.helper_slots, [target]);
+    assert_eq!(output, oracle[17..90]);
+}
+
+#[test]
+fn real_raid6_p_selection_excludes_a_successfully_read_q_column() {
+    let mut fixture = fixture("raid6-v12", 4, &[]);
+    let recovery = recovery(&fixture);
+    let target = recovery.parameters.target_slot;
+    let q = recovery.parameters.q_slot.unwrap();
+    truncate_helper(&fixture, &recovery, target);
+    let columns = inputs(&fixture, &recovery);
+    assert!(columns
+        .iter()
+        .any(|(slot, bytes)| *slot == q && bytes.is_some()));
+    assert!(columns
+        .iter()
+        .any(|(slot, bytes)| *slot == target && bytes.is_none()));
+    let mut expected = vec![recovery.parameters.p_slot];
+    expected.extend(data_slots(&recovery, &[target]));
+    let selection = assert_selection(
+        &mut fixture,
+        &recovery,
+        NativeRecoveryBranch::Raid6P,
+        expected,
+    );
+    assert!(!selection.helper_slots.contains(&q));
+}
+
+#[test]
+fn real_raid6_q_selection_uses_q_after_the_p_column_becomes_unreadable() {
+    let mut fixture = fixture("raid6-v12", 4, &[]);
+    let recovery = recovery(&fixture);
+    let target = recovery.parameters.target_slot;
+    let p = recovery.parameters.p_slot;
+    truncate_helper(&fixture, &recovery, target);
+    truncate_helper(&fixture, &recovery, p);
+    let mut expected = vec![recovery.parameters.q_slot.unwrap()];
+    expected.extend(data_slots(&recovery, &[target]));
+    let selection = assert_selection(
+        &mut fixture,
+        &recovery,
+        NativeRecoveryBranch::Raid6Q,
+        expected,
+    );
+    assert!(!selection.helper_slots.contains(&p));
+}
+
+#[test]
+fn real_raid6_two_data_losses_select_both_native_parity_columns() {
+    let mut fixture = fixture("raid6-v12", 4, &[]);
+    let recovery = recovery(&fixture);
+    let target = recovery.parameters.target_slot;
+    let other = data_slots(&recovery, &[target]);
+    assert_eq!(other.len(), 1);
+    truncate_helper(&fixture, &recovery, target);
+    truncate_helper(&fixture, &recovery, other[0]);
+    assert_selection(
+        &mut fixture,
+        &recovery,
+        NativeRecoveryBranch::Raid6Pq,
+        vec![
+            recovery.parameters.p_slot,
+            recovery.parameters.q_slot.unwrap(),
+        ],
+    );
+}
+
+#[test]
+fn real_raid5_selection_reports_the_xor_branch_and_its_actual_inputs() {
+    for profile in ["raid5-v11", "raid5-v090"] {
+        let mut fixture = fixture(profile, 3, &[]);
+        let recovery = recovery(&fixture);
+        let target = recovery.parameters.target_slot;
+        truncate_helper(&fixture, &recovery, target);
+        let mut expected = vec![recovery.parameters.p_slot];
+        expected.extend(data_slots(&recovery, &[target]));
+        assert_selection(&mut fixture, &recovery, NativeRecoveryBranch::Xor, expected);
+    }
 }
 
 #[test]
@@ -162,6 +327,14 @@ fn real_helper_io_failures_cannot_be_accepted_as_reconstructed_bytes() {
         2
     );
     assert!(recover_range(&recovery, &columns, &mut [0; 73]).is_err());
+    let mut output = [0xa5; 73];
+    let error = recover_range_with_selection(&recovery, &columns, &mut output).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert!(matches!(
+        error.get_ref().unwrap().downcast_ref::<MdReadPlanError>(),
+        Some(MdReadPlanError::InvalidMapping)
+    ));
+    assert_eq!(output, [0xa5; 73]);
 }
 
 #[test]

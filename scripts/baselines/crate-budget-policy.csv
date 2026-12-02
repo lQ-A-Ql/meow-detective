@@ -8,3 +8,4 @@ evidence-access,26,36200,architecture,layered evidence readers native catalog tr
 import-core,30,20600,architecture,import catalog admission source publication processing and projections with ten percent headroom,2027-06-30
 source-kernel,12,12500,architecture,verified source runtime read scopes storage manifests reader cache budgets and scoped tasks with ten percent headroom,2027-06-30
 source-reconstruction,27,24400,architecture,cluster derived deleted mount reconstruction and generic structure execution and facts with ten percent headroom,2027-06-30
+structure-runtime,16,37400,architecture,unified structure execution source intake request control bounded provenance and query services migrated from existing crates with ten percent headroom,2027-06-30

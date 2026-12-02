@@ -93,7 +93,7 @@ pub fn clone_verified_generation_with_control(
     path: impl AsRef<Path>,
     config: DatabaseConfig,
     cancel: &AtomicBool,
-    mut progress: impl FnMut(SourceCloneProgress),
+    progress: impl FnMut(SourceCloneProgress),
 ) -> Result<(SourceStore, VerifiedGenerationClone)> {
     ensure_not_cancelled(cancel)?;
     let manifest = pin_verified_immutable_catalog(source, expected_source, cancel)?;
@@ -110,6 +110,42 @@ pub fn clone_verified_generation_with_control(
         &manifest.immutable_data_digest,
     )?;
     let target = SourceStore::open(path, config)?;
+    copy_keyspaces(source, &target, false, cancel, progress)?;
+    let verified = VerifiedGenerationClone {
+        target: Arc::downgrade(&target.database().inner),
+        immutable_epoch: target.database().immutable_epoch(),
+        manifest,
+    };
+    Ok((target, verified))
+}
+
+/// Copies a verified catalog and its current mutable records into an unsealed
+/// generation. The caller must seal the completed catalog before publishing it.
+pub fn clone_catalog_generation_with_control(
+    source: &SourceStore,
+    expected_source: &str,
+    path: impl AsRef<Path>,
+    config: DatabaseConfig,
+    cancel: &AtomicBool,
+    progress: impl FnMut(SourceCloneProgress),
+) -> Result<SourceStore> {
+    pin_verified_immutable_catalog(source, expected_source, cancel)?;
+    let path = path.as_ref();
+    if path.exists() && std::fs::read_dir(path)?.next().is_some() {
+        return Err(FjallStorageError::PublicationConflict(path.to_owned()));
+    }
+    let target = SourceStore::open(path, config)?;
+    copy_keyspaces(source, &target, true, cancel, progress)?;
+    Ok(target)
+}
+
+fn copy_keyspaces(
+    source: &SourceStore,
+    target: &SourceStore,
+    include_catalog: bool,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(SourceCloneProgress),
+) -> Result<()> {
     let session = target
         .database()
         .begin_write_session(WriteSessionConfig::default())?;
@@ -117,7 +153,7 @@ pub fn clone_verified_generation_with_control(
     let mut remaining = source
         .database()
         .keyspace_names()
-        .filter(|name| !SEALED_KEYSPACES.contains(name))
+        .filter(|name| include_catalog || !SEALED_KEYSPACES.contains(name))
         .collect::<Vec<_>>();
     remaining.sort_unstable_by_key(|name| name.as_str());
     let spaces = remaining;
@@ -142,12 +178,7 @@ pub fn clone_verified_generation_with_control(
     state.keyspace = None;
     state.durable = true;
     progress(state);
-    let verified = VerifiedGenerationClone {
-        target: Arc::downgrade(&target.database().inner),
-        immutable_epoch: target.database().immutable_epoch(),
-        manifest,
-    };
-    Ok((target, verified))
+    Ok(())
 }
 
 fn copy_space(
@@ -198,4 +229,34 @@ fn copy_space(
 
 fn overflow() -> FjallStorageError {
     FjallStorageError::InvalidEnvelope("verified clone progress overflowed".into())
+}
+
+impl SourceStore {
+    pub fn catalog_update_sequence(&self) -> Result<u64> {
+        let _permit = self
+            .database()
+            .inner
+            .lifecycle
+            .read()
+            .map_err(|_| FjallStorageError::LockPoisoned)?;
+        self.database().ensure_regular_write()?;
+        Ok(self.database().visible_sequence())
+    }
+
+    pub fn catalog_update_fence(
+        &self,
+        expected_sequence: u64,
+    ) -> Result<std::sync::RwLockWriteGuard<'_, ()>> {
+        let permit = self
+            .database()
+            .inner
+            .lifecycle
+            .write()
+            .map_err(|_| FjallStorageError::LockPoisoned)?;
+        self.database().ensure_regular_write()?;
+        if self.database().visible_sequence() != expected_sequence {
+            return Err(FjallStorageError::WriteConflict);
+        }
+        Ok(permit)
+    }
 }

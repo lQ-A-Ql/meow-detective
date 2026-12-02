@@ -1,0 +1,149 @@
+#[path = "support/core_runtime_fixture.rs"]
+mod fixture;
+#[path = "support/structure_layer_fixture.rs"]
+mod layers;
+
+use std::{collections::BTreeSet, sync::atomic::AtomicBool};
+
+use domain::structure::{
+    NamespaceOrdering, NamespaceQuery, SourceRevisionRef, StructureAttemptRef,
+};
+use source_kernel::source_runtime::namespace_snapshot::{
+    FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
+};
+use structure_runtime::structure_runtime::{NamespaceRun, NamespaceRunMode, NamespaceRunRequest};
+
+fn request(fixture: &fixture::Fixture, source: SourceRevisionRef) -> NamespaceRunRequest {
+    let (_, content) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &fixture.connection,
+        )
+        .current(&source.case_id, &source.source_id)
+        .unwrap();
+    let policy = fixture
+        .request(vec![domain::structure::SourceCaptureRef::new(
+            source.clone(),
+            content.acquisition_id,
+        )
+        .unwrap()])
+        .resource_policy;
+    NamespaceRunRequest {
+        source,
+        query: NamespaceQuery {
+            filters: BTreeSet::new(),
+            fields: BTreeSet::from([FILE_NAMESPACE_PROJECTION.into()]),
+            ordering: NamespaceOrdering::Native {
+                ordering_id: FILE_NAMESPACE_ORDERING_ID.into(),
+            },
+            page_size: 1,
+            cursor: None,
+        },
+        root_id: None,
+        mode: NamespaceRunMode::Inventory,
+        policy,
+        run_id: "namespace-run".into(),
+        attempt: StructureAttemptRef {
+            attempt_id: "attempt".into(),
+            owner: "owner".into(),
+        },
+    }
+}
+
+#[test]
+fn namespace_pages_commit_resume_and_finish_without_duplicate_objects() {
+    let fixture = fixture::Fixture::new();
+    let unrelated = fixture.source("unrelated", b"independent physical source");
+    let source = layers::logical_source(
+        &fixture,
+        "catalog",
+        &[
+            ("evidence/a.txt", b"actual file a"),
+            ("evidence/b.txt", b"actual file b"),
+            ("evidence/c.txt", b"actual file c"),
+        ],
+    );
+    assert_ne!(source.source.source_id, unrelated.source.source_id);
+    let cancel = AtomicBool::new(false);
+    let mut run = NamespaceRun::open(
+        &fixture.connection,
+        fixture.root.path(),
+        request(&fixture, source.source.clone()),
+    )
+    .unwrap();
+    assert!(run
+        .advance(&fixture.connection, fixture.root.path(), &cancel)
+        .unwrap());
+    let report = run.report();
+    assert_eq!(report.checkpoint.verified_objects, 1);
+    assert_eq!(report.checkpoint.next_page, 1);
+    let original = report.last_output.unwrap();
+    drop(run);
+    let mut resumed = NamespaceRun::open(
+        &fixture.connection,
+        fixture.root.path(),
+        request(&fixture, source.source.clone()),
+    )
+    .unwrap();
+    while resumed
+        .advance(&fixture.connection, fixture.root.path(), &cancel)
+        .unwrap()
+    {}
+    let report = resumed.report();
+    assert!(report.checkpoint.eof);
+    assert_eq!(report.checkpoint.verified_objects, 3);
+    assert_eq!(report.checkpoint.next_page, 3);
+    let stored = persistence_source::analysis_results::read_analysis_result(
+        fixture.root.path(),
+        &source.source,
+        &original.receipt_id,
+    )
+    .unwrap();
+    assert_eq!(stored.output["nextOrdinal"], 1);
+    drop(resumed);
+    assert_eq!(report.checkpoint.verified_objects, 3);
+}
+
+#[test]
+fn cancellation_retains_the_last_committed_page_and_resumes_from_its_receipt() {
+    let fixture = fixture::Fixture::new();
+    let unrelated = fixture.source("unrelated", b"independent physical source");
+    let source = layers::logical_source(&fixture, "catalog", &[("a", b"first"), ("b", b"second")]);
+    assert_ne!(source.source, unrelated.source);
+    let mut run = NamespaceRun::open(
+        &fixture.connection,
+        fixture.root.path(),
+        request(&fixture, source.source.clone()),
+    )
+    .unwrap();
+    run.advance(
+        &fixture.connection,
+        fixture.root.path(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let prior = run.report().checkpoint;
+    assert!(run
+        .advance(
+            &fixture.connection,
+            fixture.root.path(),
+            &AtomicBool::new(true)
+        )
+        .is_err());
+    assert_eq!(prior, run.report().checkpoint);
+    drop(run);
+    let mut resumed = NamespaceRun::open(
+        &fixture.connection,
+        fixture.root.path(),
+        request(&fixture, source.source),
+    )
+    .unwrap();
+    while resumed
+        .advance(
+            &fixture.connection,
+            fixture.root.path(),
+            &AtomicBool::new(false),
+        )
+        .unwrap()
+    {}
+    assert_eq!(resumed.report().checkpoint.verified_objects, 2);
+}

@@ -4,10 +4,14 @@ use rusqlite::Connection;
 use thiserror::Error;
 use transport::dto::{JobSnapshotDto, TraceItemDto, WarningItemDto};
 
+mod structure_run;
+
 #[derive(Debug, Error)]
 pub enum JobServiceError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
+    #[error(transparent)]
+    Structure(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
     #[error("not found: {0}")]
     NotFound(String),
     #[error("invalid state: {0}")]
@@ -21,29 +25,41 @@ impl transport::ServiceErrorCategory for JobServiceError {
         match self {
             Self::Db(_) => transport::ErrorCategory::Io,
             Self::NotFound(_) | Self::InvalidState(_) => transport::ErrorCategory::Validation,
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Structure(_) | Self::Other(_) => transport::ErrorCategory::Internal,
         }
+    }
+
+    fn user_message(&self) -> Option<&'static str> {
+        matches!(self, Self::Structure(_)).then_some("The import run status could not be queried")
     }
 }
 
 pub fn get_jobs_from_db(conn: &Connection) -> Result<Vec<JobSnapshotDto>, JobServiceError> {
     let repo = JobRepo::new(conn);
     let jobs = repo.list_recent(infrastructure::constants::JOB_LIST_LIMIT)?;
-    let dtos = jobs.into_iter().map(job_snapshot).collect();
-    Ok(dtos)
+    jobs.into_iter()
+        .map(|job| job_snapshot(conn, job))
+        .collect()
 }
 
 pub fn get_job_from_db(
     conn: &Connection,
     job_id: &JobId,
 ) -> Result<JobSnapshotDto, JobServiceError> {
-    JobRepo::new(conn)
+    let job = JobRepo::new(conn)
         .find_by_id(job_id)?
-        .map(job_snapshot)
-        .ok_or_else(|| JobServiceError::NotFound(job_id.0.clone()))
+        .ok_or_else(|| JobServiceError::NotFound(job_id.0.clone()))?;
+    job_snapshot(conn, job)
 }
 
-fn job_snapshot(job: JobSummaryRow) -> JobSnapshotDto {
+fn job_snapshot(conn: &Connection, job: JobSummaryRow) -> Result<JobSnapshotDto, JobServiceError> {
+    let structure_run = structure_run::associate(conn, &job.id.0)?;
+    let partial = match &structure_run {
+        Some(run) => run.state == transport::dto::StructureRunStateDto::Partial,
+        None => {
+            job.partial || job.warning_count > 0 || job.skipped_count > 0 || job.failed_count > 0
+        }
+    };
     let has_db_partition = job.total_partitions > 0;
     let meta = (!has_db_partition)
         .then(|| parse_partition_progress(&job.detail))
@@ -65,7 +81,7 @@ fn job_snapshot(job: JobSummaryRow) -> JobSnapshotDto {
         .then_some(job.partition_progress)
         .or_else(|| meta.as_ref().map(|item| item.partition_progress));
 
-    JobSnapshotDto {
+    Ok(JobSnapshotDto {
         id: job.id.0,
         name: job.kind,
         scope: meta
@@ -87,15 +103,13 @@ fn job_snapshot(job: JobSummaryRow) -> JobSnapshotDto {
         warning_count: job.warning_count,
         skipped_count: job.skipped_count,
         failed_count: job.failed_count,
-        partial: job.partial
-            || job.warning_count > 0
-            || job.skipped_count > 0
-            || job.failed_count > 0,
+        partial,
         current_partition,
         completed_partitions,
         total_partitions,
         partition_progress,
-    }
+        structure_run,
+    })
 }
 
 #[derive(Debug, Clone)]

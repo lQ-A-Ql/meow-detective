@@ -37,7 +37,10 @@ pub struct LeafAdmissionSnapshot {
     pub selected: usize,
     pub active: usize,
     pub resource_busy_requeues: u64,
+    pub domain_busy_polls: u64,
     pub completed_service_bytes: u128,
+    pub completed_known_service_bytes: u128,
+    pub completed_unknown_service_bytes: u128,
 }
 
 #[derive(Debug, Clone, thiserror::Error)]

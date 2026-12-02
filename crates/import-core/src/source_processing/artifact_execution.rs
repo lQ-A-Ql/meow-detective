@@ -5,16 +5,25 @@ use domain::DataSourcePlatform;
 use transport::dto::AnalysisExtractionProgressDto;
 
 pub(crate) fn execute(
-    mut request: ImportSourceExtractionRequest<'_>,
+    request: ImportSourceExtractionRequest<'_>,
     platform: DataSourcePlatform,
     progress: impl FnMut(AnalysisExtractionProgressDto),
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
-    request.categories = crate::import_pipeline::artifact_extraction_categories(platform)
-        .ok_or_else(|| {
+    let categories =
+        crate::import_pipeline::artifact_extraction_categories(platform).ok_or_else(|| {
             AnalysisServiceError::Unsupported(
                 "Source platform has no host artifact extraction".into(),
             )
         })?;
+    execute_selected(request, categories, progress)
+}
+
+pub(crate) fn execute_selected(
+    mut request: ImportSourceExtractionRequest<'_>,
+    categories: &'static [&'static str],
+    progress: impl FnMut(AnalysisExtractionProgressDto),
+) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+    request.categories = categories;
     analysis_service::run_import_source_extraction(request, progress)
 }
 

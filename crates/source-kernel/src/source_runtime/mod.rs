@@ -1,3 +1,4 @@
+pub mod host_io_domain;
 pub mod leaf_admission;
 pub mod leaf_cache;
 pub mod leaf_schedule;

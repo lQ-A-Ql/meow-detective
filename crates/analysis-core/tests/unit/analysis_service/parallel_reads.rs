@@ -163,6 +163,41 @@ impl Fixture {
         )
         .unwrap()
     }
+
+    fn bounded_runtime(
+        &self,
+    ) -> (
+        source_kernel::resource_budget::Workspace,
+        AnalysisSourceReadRuntime,
+    ) {
+        let budget = source_kernel::resource_budget::global_pool()
+            .bounded_scope(Resources {
+                bytes: 512 * MIB,
+                metadata: 512 * MIB,
+                readers: 1,
+                handles: 2,
+                workers: 1,
+                cpu: 1,
+                catalogs: 1,
+                io_domains: 1,
+            })
+            .unwrap();
+        let pool = budget.pool();
+        let _routing = pool.enter();
+        let revision = SourceRevisionRepo::new(&self.conn)
+            .current(&self.case.0, &self.source.0)
+            .unwrap()
+            .0;
+        let scope = SourceReadScope::acquire(self.root.path(), &revision).unwrap();
+        let publication =
+            source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(scope)
+                .unwrap();
+        publication.bind_pool(pool);
+        let runtime = AnalysisSourceReadRuntime::default()
+            .with_publication(publication)
+            .with_max_workers(Some(1));
+        (budget, runtime)
+    }
 }
 
 impl Drop for Fixture {
@@ -265,6 +300,114 @@ fn sequential_candidates_reuse_connections_and_bound_descriptor_metadata_session
     assert_eq!(counters.written_actions, 0);
     assert_eq!(reads.metrics.session_opens.load(Ordering::Relaxed), 1);
     assert_eq!(reads.sessions.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
+    let fixture = Fixture::new();
+    let (budget, runtime) = fixture.bounded_runtime();
+    let pool = budget.pool();
+    let _routing = pool.enter();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let buffers = runtime.admit_extraction(&cancel).unwrap();
+    assert!(pool.snapshot().0.bytes >= 384 * MIB);
+    assert_eq!(pool.snapshot().0.workers, 0);
+    assert_eq!(pool.snapshot().0.cpu, 0);
+    let reads = ParallelArtifactReads::new(
+        &fixture.conn,
+        fixture.root.path(),
+        &fixture.case,
+        &fixture.source,
+        &runtime,
+        cancel,
+    )
+    .unwrap();
+    let mut reader: Box<dyn Read> = match reads
+        .open(&fixture.candidates[0], fixture.candidates[0].size as usize)
+        .unwrap()
+    {
+        CandidateSource::Seekable(reader) => reader,
+        CandidateSource::Reader(reader) => reader,
+        _ => panic!("the actual native log uses its streaming reader"),
+    };
+    let charged = pool.snapshot().0;
+    assert_eq!(charged.workers, 1);
+    assert_eq!(charged.readers, 1);
+    assert_eq!(charged.handles, 2);
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).unwrap();
+    assert_eq!(
+        bytes,
+        b"2026-11-29T00:00:00Z host daemon: actual log line\n".repeat(128)
+    );
+    drop(reader);
+    assert_eq!(pool.snapshot().0.workers, 0);
+    assert_eq!(pool.snapshot().0.readers, 0);
+    assert_eq!(pool.snapshot().0.handles, 0);
+    assert!(pool.snapshot().0.bytes >= 384 * MIB);
+    drop(reads);
+    drop(buffers);
+    drop(runtime);
+    assert_eq!(pool.snapshot().0, Resources::default());
+    assert_eq!(pool.snapshot().1.workers, 1);
+}
+
+#[test]
+fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
+    let fixture = Fixture::new();
+    let (budget, runtime) = fixture.bounded_runtime();
+    let pool = budget.pool();
+    let _routing = pool.enter();
+    let execution =
+        crate::analysis_service::run_source_analysis_extraction_execution_with_progress_and_cancel(
+            &fixture.conn,
+            fixture.root.path(),
+            &fixture.case,
+            &fixture.source,
+            &["LinuxArtifacts"],
+            crate::analysis_service::AnalysisExtractionProgressContext::new(
+                &runtime,
+                "one-native-worker",
+            ),
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(
+        execution.retryable_failure_count, 0,
+        "{:?}",
+        execution.dto.warnings
+    );
+    assert_eq!(
+        execution.dto.diagnostic_counts.read_failures, 0,
+        "{:?}",
+        execution.dto.warnings
+    );
+    assert_eq!(execution.dto.diagnostic_counts.corrupt_inputs, 0);
+    assert_eq!(execution.dto.artifact_count, 512);
+    assert_eq!(execution.dto.scanned_count, 4);
+    assert_eq!(execution.dto.checkpoint_hit_count, 0);
+    let peak = pool.snapshot().1;
+    assert_eq!(peak.workers, 1);
+    assert_eq!(peak.readers, 1);
+    assert_eq!(peak.handles, 2);
+    assert!(peak.bytes <= 512 * MIB);
+    assert!(peak.cpu <= 1);
+    let control = source_kernel::source_db::open_registered_source_db_read_only(
+        &fixture.conn,
+        fixture.root.path(),
+        &fixture.source,
+    )
+    .unwrap();
+    assert_eq!(
+        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
+            .count()
+            .unwrap(),
+        512
+    );
+    drop(control);
+    drop(runtime);
+    assert_eq!(pool.snapshot().0, Resources::default());
 }
 
 #[test]

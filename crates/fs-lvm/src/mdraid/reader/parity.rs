@@ -3,6 +3,7 @@ use crate::mdraid::read_plan::{
     self, MdHelperRole, MdParityParameters, MdReadHelper, MdReadOperation, MdReadPlanError,
     MdReadStep, MdRecoveryAlgorithm, MdRecoveryPlan, MD_READ_PLAN_VERSION,
 };
+use crate::mdraid::recovery::{NativeRecoveryBranch, NativeRecoverySelection};
 
 mod reconstruct;
 
@@ -35,7 +36,7 @@ pub(in crate::mdraid) fn rebuild_recovery_range(
     parameters: &MdParityParameters,
     columns: &[Option<Vec<u8>>],
     output: &mut [u8],
-) -> std::io::Result<bool> {
+) -> std::io::Result<Option<NativeRecoverySelection>> {
     let target = (0..parameters.data_disks)
         .map(|position| {
             parity_placement(
@@ -56,7 +57,10 @@ pub(in crate::mdraid) fn rebuild_recovery_range(
     }
     if let Some(bytes) = &columns[target.column] {
         output.copy_from_slice(bytes);
-        return Ok(true);
+        return Ok(Some(NativeRecoverySelection {
+            branch: NativeRecoveryBranch::Direct,
+            helper_slots: vec![parameters.target_slot],
+        }));
     }
     reconstruct::rebuild(
         parameters.level,
@@ -305,6 +309,7 @@ impl ParityState {
             &columns,
             output,
         )
+        .map(|selection| selection.is_some())
     }
 
     fn read_column_buffer(

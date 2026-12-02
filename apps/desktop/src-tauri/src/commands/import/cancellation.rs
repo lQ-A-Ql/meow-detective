@@ -69,7 +69,3 @@ pub(crate) fn job_cancellation_dto(
         detail: detail.to_string(),
     }
 }
-
-pub(crate) fn is_import_cancelled_message(message: &str) -> bool {
-    message.to_ascii_lowercase().contains("cancel")
-}

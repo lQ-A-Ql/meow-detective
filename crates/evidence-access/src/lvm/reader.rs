@@ -58,7 +58,15 @@ pub fn open_lvm_reader(
     plan: &LvmVolumePlan,
     cancel: &AtomicBool,
 ) -> Result<LvmVolumeReader, LvmPlanError> {
-    let (pool, index) = validated_pool(plan, cancel)?;
+    open_lvm_reader_scoped(plan, cancel, None)
+}
+
+pub(crate) fn open_lvm_reader_scoped(
+    plan: &LvmVolumePlan,
+    cancel: &AtomicBool,
+    scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
+) -> Result<LvmVolumeReader, LvmPlanError> {
+    let (pool, index) = validated_pool_scoped(plan, cancel, scope)?;
     Ok(LvmVolumeReader {
         inner: pool.open_volume(index)?,
     })
@@ -67,6 +75,14 @@ pub fn open_lvm_reader(
 pub(super) fn validated_pool(
     plan: &LvmVolumePlan,
     cancel: &AtomicBool,
+) -> Result<(Arc<super::mapping_cache::SharedLvmPool>, usize), LvmPlanError> {
+    validated_pool_scoped(plan, cancel, None)
+}
+
+fn validated_pool_scoped(
+    plan: &LvmVolumePlan,
+    cancel: &AtomicBool,
+    scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
 ) -> Result<(Arc<super::mapping_cache::SharedLvmPool>, usize), LvmPlanError> {
     check_cancel(cancel)?;
     plan.validate()?;
@@ -96,7 +112,7 @@ pub(super) fn validated_pool(
                 .ok_or_else(|| std::io::Error::other("LVM physical source is missing"))
         },
         cancel,
-        None,
+        scope,
         None,
     )?;
     let volume_group = pool.volume_group();
@@ -133,17 +149,27 @@ pub fn open_lvm_volume_reader(
 
 pub(crate) fn open_lvm_identity_reader(
     identity: &crate::datasource_service::LvmLogicalVolumeIdentity,
-    contents: &[crate::source_runtime::content::SourceContent],
+    contents: &[crate::source_runtime::collection_input::CollectionInput],
     cancel: &AtomicBool,
+    scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
 ) -> Result<Box<dyn EvidenceReader>, LvmPlanError> {
-    let (pool, index) = validated_identity_pool(identity, contents, cancel)?;
+    let (pool, index) = validated_identity_pool_scoped(identity, contents, cancel, scope)?;
     Ok(pool.open_volume(index)?)
 }
 
 pub(super) fn validated_identity_pool(
     identity: &crate::datasource_service::LvmLogicalVolumeIdentity,
-    contents: &[crate::source_runtime::content::SourceContent],
+    contents: &[crate::source_runtime::collection_input::CollectionInput],
     cancel: &AtomicBool,
+) -> Result<(Arc<super::mapping_cache::SharedLvmPool>, usize), LvmPlanError> {
+    validated_identity_pool_scoped(identity, contents, cancel, None)
+}
+
+fn validated_identity_pool_scoped(
+    identity: &crate::datasource_service::LvmLogicalVolumeIdentity,
+    contents: &[crate::source_runtime::collection_input::CollectionInput],
+    cancel: &AtomicBool,
+    scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
 ) -> Result<(Arc<super::mapping_cache::SharedLvmPool>, usize), LvmPlanError> {
     check_cancel(cancel)?;
     let pool = super::mapping_cache::open(
@@ -152,14 +178,14 @@ pub(super) fn validated_identity_pool(
             contents
                 .iter()
                 .find(|content| {
-                    content.source_path == source.source_path
-                        && source.source_kind.as_ref() == Some(&content.source_kind)
+                    content.source_path() == source.source_path
+                        && source.source_kind.as_ref() == Some(content.source_kind())
                 })
                 .cloned()
                 .ok_or_else(|| std::io::Error::other("LVM source content is absent"))
         },
         cancel,
-        None,
+        scope,
         None,
     )?;
     let index = pool.volume_index(&identity.vg_uuid, &identity.lv_uuid)?;
@@ -171,7 +197,12 @@ pub fn lvm_reader_content_bytes(plan: &LvmVolumePlan) -> u64 {
     let manifest = plan
         .sources
         .iter()
-        .map(|source| source.content.snapshot.metadata_bytes() + source.source_path.len() as u64)
+        .map(|source| {
+            serde_json::to_vec(&source.content)
+                .expect("serializable native input")
+                .len() as u64
+                * 2
+        })
         .sum::<u64>();
     (1024 * 1024_u64).saturating_mul(plan.sources.len() as u64) + manifest
 }

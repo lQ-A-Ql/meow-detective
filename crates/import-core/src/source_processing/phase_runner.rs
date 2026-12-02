@@ -65,10 +65,6 @@ impl Drop for ProcessingPhaseHeartbeat {
 }
 
 impl ProcessingPhaseAttempt {
-    pub(super) fn phase(&self) -> ProcessingPhase {
-        self.phase
-    }
-
     pub fn attempt_id(&self) -> &str {
         &self.attempt_id
     }
@@ -133,14 +129,6 @@ impl<'a> ProcessingPhaseRunner<'a> {
             ProcessingPhaseClaim::Ready(record) => PhaseClaim::Ready(outcome_from_record(record)),
             ProcessingPhaseClaim::Busy(record) => PhaseClaim::Busy(outcome_from_record(record)),
         })
-    }
-
-    pub(super) fn data_source_id(&self) -> &str {
-        &self.data_source_id.0
-    }
-
-    pub(super) fn input_fingerprint(&self, phase: ProcessingPhase) -> String {
-        phase_input_fingerprint(self.identity_seed, phase)
     }
 
     pub fn start_heartbeat(
@@ -302,31 +290,6 @@ fn process_owner_id() -> &'static str {
                 .expect("processing execution requires a current process identity")
         })
         .as_str()
-}
-
-pub fn heartbeat_record(
-    connection: &rusqlite::Connection,
-    record: &persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRecord,
-) -> Result<ProcessingPhaseHeartbeat, DbError> {
-    let attempt = ProcessingPhaseAttempt {
-        phase: record.phase,
-        attempt_id: record
-            .attempt_id
-            .clone()
-            .ok_or_else(|| DbError::System("Processing attempt identity is missing".into()))?,
-        owner_id: record
-            .owner_id
-            .clone()
-            .ok_or_else(|| DbError::System("Processing owner identity is missing".into()))?,
-        version: record.version,
-        input_fingerprint: record.input_fingerprint.clone(),
-    };
-    ProcessingPhaseRunner::new(
-        connection,
-        &record.data_source_id,
-        &record.input_fingerprint,
-    )
-    .start_heartbeat(&attempt)
 }
 
 fn outcome_from_record(

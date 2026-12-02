@@ -1,5 +1,5 @@
 use domain::{
-    structure::{canonical_identity, SourceRevisionRef},
+    structure::{canonical_identity, SourceRevisionRef, StorageObjectVersion},
     DataSourceId, DataSourceKind,
 };
 use persistence_sqlite::repositories::{
@@ -22,6 +22,14 @@ pub fn registered_block_view_id(
     let version = StorageObjectRepo::new(connection)
         .version_for_source(&source.case_id, &source.source_id)?
         .ok_or(RegisteredMappingError::MissingVersion)?;
+    version_block_view_id(source, &version, &kind)
+}
+
+pub fn version_block_view_id(
+    source: &SourceRevisionRef,
+    version: &StorageObjectVersion,
+    kind: &DataSourceKind,
+) -> Result<String, RegisteredMappingError> {
     match kind {
         DataSourceKind::LvmLogicalVolume => Ok(canonical_identity(
             "registered-lvm-view-v1",

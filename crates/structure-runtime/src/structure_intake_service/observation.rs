@@ -1,0 +1,224 @@
+use std::{path::PathBuf, sync::atomic::AtomicBool};
+
+use domain::{
+    structure::{SourceCaptureRef, StructureBootstrapDefinition, StructureBootstrapSourceKind},
+    DataSource,
+};
+use evidence_core::SharedReaderFactory;
+use persistence_sqlite::repositories::structure_intake_repo::{
+    StructureIntakeRepo, StructureIntakeState,
+};
+
+use super::{
+    capture::{check_cancel, input_io, snapshot_io},
+    execution,
+    locator::IntakeLocator,
+    registration, StructureIntakeExecution, StructureIntakeServiceError,
+};
+
+pub struct StructureIntakeObservation {
+    pub(super) definition: StructureBootstrapDefinition,
+    pub(super) owner_id: String,
+    pub(super) case_root: PathBuf,
+    pub(super) locator: IntakeLocator,
+    pub(super) control: rusqlite::Connection,
+    pub(super) logical_size: Option<u64>,
+    pub(super) metadata_identity: Option<String>,
+    pub(super) factory: Option<SharedReaderFactory>,
+    source: DataSource,
+}
+
+impl StructureIntakeObservation {
+    pub fn source(&self) -> &DataSource {
+        &self.source
+    }
+
+    pub fn acquisition_id(&self) -> &domain::structure::AcquisitionId {
+        &self.definition.input.acquisition_id
+    }
+
+    /// Recheck the intake owner and native input inside the catalog publication transaction.
+    pub fn validate_publication(
+        &self,
+        connection: &rusqlite::Connection,
+        cancel: &AtomicBool,
+    ) -> Result<(), StructureIntakeServiceError> {
+        let case = domain::CaseId(self.definition.input.case_id.clone());
+        let execution = StructureIntakeExecution {
+            connection,
+            case_root: &self.case_root,
+            active_case_id: &case,
+            definition: &self.definition,
+            owner_id: &self.owner_id,
+            cancel,
+        };
+        registration::validate_case_directory(&execution)?;
+        execution::require_owner(&execution)?;
+        registration::validate_source(connection, &self.locator)?;
+        self.validate(&execution)
+    }
+
+    pub(super) fn validate(
+        &self,
+        execution: &StructureIntakeExecution<'_>,
+    ) -> Result<(), StructureIntakeServiceError> {
+        if self.definition != *execution.definition
+            || self.owner_id != execution.owner_id
+            || self.case_root != execution.case_root.canonicalize().map_err(input_io)?
+        {
+            return Err(StructureIntakeServiceError::InvalidAuthorization);
+        }
+        self.locator.validate_metadata_snapshot()?;
+        if let Some(nested) = &self.locator.nested {
+            nested
+                .factory(execution.connection, execution.case_root, &self.locator)?
+                .validate_snapshot()
+                .map_err(snapshot_io)?;
+        }
+        if let Some(factory) = &self.factory {
+            factory.validate_snapshot().map_err(snapshot_io)?;
+        }
+        check_cancel(execution.cancel)
+    }
+
+    pub(super) fn validate_capture(
+        &self,
+        capture: &SourceCaptureRef,
+    ) -> Result<(), StructureIntakeServiceError> {
+        capture
+            .validate()
+            .map_err(|_| StructureIntakeServiceError::InvalidObservation)?;
+        let input = &self.definition.input;
+        if capture.source.case_id != input.case_id
+            || capture.source.source_id != input.source_id
+            || capture.acquisition_id != input.acquisition_id
+        {
+            return Err(StructureIntakeServiceError::InvalidAuthorization);
+        }
+        Ok(())
+    }
+}
+
+/// Register the authorized native source before the caller executes CatalogInputPolicy::Observe.
+pub fn begin_structure_intake_observation(
+    execution: StructureIntakeExecution<'_>,
+) -> Result<StructureIntakeObservation, StructureIntakeServiceError> {
+    execution::validate_execution(&execution)?;
+    registration::validate_case_directory(&execution)?;
+    let (record, locator) = execution::authorized_record(&execution)?;
+    if !locator.definition.source_kind.requires_observation() {
+        return Err(StructureIntakeServiceError::InvalidObservation);
+    }
+    if record.state != StructureIntakeState::Pending {
+        return Err(StructureIntakeServiceError::IncompleteResult);
+    }
+    let input = &locator.definition.input;
+    if !StructureIntakeRepo::new(execution.connection).claim(
+        &input.case_id,
+        &input.ticket_id,
+        execution.owner_id,
+    )? {
+        return Err(StructureIntakeServiceError::LostOwner);
+    }
+    check_cancel(execution.cancel)?;
+    locator.validate_metadata_snapshot()?;
+    let factory = observation_factory(&execution, &locator)?;
+    let (logical_size, metadata_identity) =
+        observe_input(&locator, factory.as_ref(), execution.cancel)?;
+    let control = registration::open(&execution, &locator)?;
+    let source = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
+        execution.connection,
+    )
+    .find_by_case(execution.active_case_id)?
+    .into_iter()
+    .find(|source| source.id.0 == input.source_id)
+    .ok_or(StructureIntakeServiceError::InvalidAuthorization)?;
+    let observed = StructureIntakeObservation {
+        definition: execution.definition.clone(),
+        owner_id: execution.owner_id.into(),
+        case_root: execution.case_root.canonicalize().map_err(input_io)?,
+        source,
+        locator,
+        control,
+        logical_size,
+        metadata_identity,
+        factory,
+    };
+    observed.validate(&execution)?;
+    Ok(observed)
+}
+
+pub fn fail_structure_intake_observation(
+    execution: StructureIntakeExecution<'_>,
+    failure: domain::structure::TargetFailure,
+) -> Result<domain::structure::StructureBootstrapResult, StructureIntakeServiceError> {
+    execution::validate_execution(&execution)?;
+    registration::validate_case_directory(&execution)?;
+    execution::record_input_failure(&execution, StructureIntakeServiceError::Input(failure))
+}
+
+fn observation_factory(
+    execution: &StructureIntakeExecution<'_>,
+    locator: &IntakeLocator,
+) -> Result<Option<SharedReaderFactory>, StructureIntakeServiceError> {
+    match locator.definition.source_kind {
+        StructureBootstrapSourceKind::LocalDisk => {
+            evidence_access::source_runtime::open_factory_with_cancel(
+                &locator.source_path,
+                &domain::DataSourceKind::LocalDisk,
+                execution.cancel,
+            )
+            .map(Some)
+            .map_err(input_io)
+        }
+        StructureBootstrapSourceKind::NestedRange => {
+            let nested = locator
+                .nested
+                .as_ref()
+                .ok_or(StructureIntakeServiceError::InvalidLocator)?;
+            nested
+                .factory(execution.connection, execution.case_root, locator)
+                .map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
+fn observe_input(
+    locator: &IntakeLocator,
+    factory: Option<&SharedReaderFactory>,
+    cancel: &AtomicBool,
+) -> Result<(Option<u64>, Option<String>), StructureIntakeServiceError> {
+    if let Some(factory) = factory {
+        let reader = factory.open_reader_with_cancel(cancel).map_err(input_io)?;
+        if reader.info().size != factory.logical_size() {
+            return Err(super::capture::input_changed());
+        }
+        factory.validate_snapshot().map_err(snapshot_io)?;
+        return Ok((
+            Some(reader.info().size),
+            factory.metadata_identity().map(str::to_owned),
+        ));
+    }
+    if locator.definition.source_kind == StructureBootstrapSourceKind::AndroidSparse {
+        let reader =
+            image_android::AndroidSparseReader::open(&locator.source_path).map_err(sparse_error)?;
+        check_cancel(cancel)?;
+        return Ok((
+            Some(reader.logical_size()),
+            Some(locator.snapshot.metadata_identity()),
+        ));
+    }
+    Ok((None, None))
+}
+
+fn sparse_error(error: image_android::SparseImageError) -> StructureIntakeServiceError {
+    match error {
+        image_android::SparseImageError::Io(error) => input_io(error),
+        _ => {
+            StructureIntakeServiceError::Input(domain::structure::TargetFailure::CorruptMetadata {
+                reason: domain::structure::MetadataFailure::InvalidStructure,
+            })
+        }
+    }
+}

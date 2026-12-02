@@ -1,13 +1,21 @@
 //! Process-wide admission for estimated resident allocations and finite resources.
+use std::error::Error;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::Duration;
 
 pub const MIB: u64 = 1024 * 1024;
+pub const GLOBAL_BYTES: u64 = 1536 * MIB;
 pub const WORKSPACE_BYTES: u64 = 1020 * MIB;
 pub const ENUMERATION_BYTES: u64 = 560 * MIB;
+mod hierarchy;
 mod host;
+mod scope;
+mod vector;
+pub use domain::structure::ResourceKind;
 pub use host::{available_memory_bytes, process_memory_capacity_bytes};
+pub use scope::{current_pool, ResourceScope};
+pub use vector::Resources;
 
 const ANALYSIS_WORKER_MEMORY_RESERVATION_MB: u64 = 192;
 
@@ -62,76 +70,55 @@ fn resolve_requested(requested: Option<usize>, capacity: usize) -> usize {
         .max(1)
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Resources {
-    pub bytes: u64,
-    pub readers: u64,
-    pub handles: u64,
-    pub workers: u64,
-    pub cpu: u64,
-    pub metadata: u64,
-    pub catalogs: u64,
-}
-impl Resources {
-    fn fits(self, limit: Self) -> bool {
-        self.bytes <= limit.bytes
-            && self.readers <= limit.readers
-            && self.handles <= limit.handles
-            && self.workers <= limit.workers
-            && self.cpu <= limit.cpu
-            && self.metadata <= limit.metadata
-            && self.catalogs <= limit.catalogs
-    }
-    fn plus(self, rhs: Self) -> Self {
-        Self {
-            bytes: self.bytes.saturating_add(rhs.bytes),
-            readers: self.readers.saturating_add(rhs.readers),
-            handles: self.handles.saturating_add(rhs.handles),
-            workers: self.workers.saturating_add(rhs.workers),
-            cpu: self.cpu.saturating_add(rhs.cpu),
-            metadata: self.metadata.saturating_add(rhs.metadata),
-            catalogs: self.catalogs.saturating_add(rhs.catalogs),
-        }
-    }
-    fn minus(self, rhs: Self) -> Self {
-        Self {
-            bytes: self.bytes - rhs.bytes,
-            readers: self.readers - rhs.readers,
-            handles: self.handles - rhs.handles,
-            workers: self.workers - rhs.workers,
-            cpu: self.cpu - rhs.cpu,
-            metadata: self.metadata - rhs.metadata,
-            catalogs: self.catalogs - rhs.catalogs,
-        }
-    }
-    fn maximum(self, rhs: Self) -> Self {
-        Self {
-            bytes: self.bytes.max(rhs.bytes),
-            readers: self.readers.max(rhs.readers),
-            handles: self.handles.max(rhs.handles),
-            workers: self.workers.max(rhs.workers),
-            cpu: self.cpu.max(rhs.cpu),
-            metadata: self.metadata.max(rhs.metadata),
-            catalogs: self.catalogs.max(rhs.catalogs),
-        }
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, Copy, thiserror::Error)]
 pub enum ResourceError {
-    #[error("Evidence allocation exceeds the process resource budget")]
-    Limit,
+    #[error("Evidence {resource:?} allocation {required} exceeds its resource limit {limit}")]
+    Limit {
+        resource: ResourceKind,
+        required: u64,
+        limit: u64,
+    },
     #[error("Evidence resources are busy")]
     Busy,
     #[error("Evidence resource wait cancelled")]
     Cancelled,
 }
 impl ResourceError {
+    pub fn find<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a Self> {
+        use crate::source_runtime::{
+            leaf_admission::LeafAdmissionError, leaf_cache::LeafCacheError,
+        };
+        let mut cause = error;
+        loop {
+            if let Some(error) = cause.downcast_ref::<Self>() {
+                return Some(error);
+            }
+            if let Some(error) = cause.downcast_ref::<Arc<Self>>() {
+                return Some(error.as_ref());
+            }
+            cause = if let Some(error) = cause.downcast_ref::<std::io::Error>() {
+                error.get_ref()?
+            } else if let Some(LeafAdmissionError::Resource(error)) =
+                cause.downcast_ref::<LeafAdmissionError>()
+            {
+                error.as_ref()
+            } else if let Some(error) = cause.downcast_ref::<LeafCacheError>() {
+                match error {
+                    LeafCacheError::Resource(error) => error.as_ref(),
+                    LeafCacheError::Io(error) => error.as_ref(),
+                    error => error.source()?,
+                }
+            } else {
+                cause.source()?
+            };
+        }
+    }
+
     pub fn into_io(self) -> std::io::Error {
         let kind = match self {
             Self::Busy => std::io::ErrorKind::WouldBlock,
             Self::Cancelled => std::io::ErrorKind::Interrupted,
-            Self::Limit => std::io::ErrorKind::OutOfMemory,
+            Self::Limit { .. } => std::io::ErrorKind::OutOfMemory,
         };
         std::io::Error::new(kind, self)
     }
@@ -141,7 +128,31 @@ impl transport::ServiceErrorCategory for ResourceError {
         match self {
             Self::Cancelled => transport::ErrorCategory::Cancelled,
             Self::Busy => transport::ErrorCategory::Io,
-            Self::Limit => transport::ErrorCategory::Validation,
+            Self::Limit { .. } => transport::ErrorCategory::Validation,
+        }
+    }
+
+    fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Limit { .. } => Some("RESOURCE_LIMIT"),
+            _ => None,
+        }
+    }
+
+    fn safe_details(&self) -> Option<serde_json::Value> {
+        match self {
+            Self::Limit {
+                resource,
+                required,
+                limit,
+            } => Some(serde_json::json!(
+                domain::structure::TargetFailure::ResourceLimit {
+                    resource: *resource,
+                    required: *required,
+                    limit: *limit,
+                }
+            )),
+            _ => None,
         }
     }
 }
@@ -156,6 +167,7 @@ struct Inner {
     state: Mutex<State>,
     changed: Condvar,
     parent: Option<Mutex<ResourcePermit>>,
+    reservation_floor: Resources,
     retired: AtomicBool,
     host_memory: bool,
 }
@@ -172,6 +184,7 @@ impl ResourcePool {
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
             parent: None,
+            reservation_floor: Resources::default(),
             retired: AtomicBool::new(false),
             host_memory: false,
         }))
@@ -179,30 +192,19 @@ impl ResourcePool {
     pub fn limits(&self) -> Resources {
         let mut limits = self.0.limits;
         if self.0.host_memory {
-            limits.bytes = process_memory_capacity_bytes();
-            limits.metadata = limits.bytes;
+            limits.bytes = limits.bytes.min(process_memory_capacity_bytes());
+            limits.metadata = limits.metadata.min(limits.bytes);
         }
         limits
     }
     pub fn available(&self) -> Resources {
         let limits = self.limits();
         let current = self.snapshot().0;
-        let mut available = Resources {
-            bytes: limits.bytes.saturating_sub(current.bytes),
-            metadata: limits.metadata.saturating_sub(current.metadata),
-            readers: limits.readers.saturating_sub(current.readers),
-            handles: limits.handles.saturating_sub(current.handles),
-            workers: limits.workers.saturating_sub(current.workers),
-            cpu: limits.cpu.saturating_sub(current.cpu),
-            catalogs: limits.catalogs.saturating_sub(current.catalogs),
-        };
+        let mut available = limits.saturating_minus(current);
         if let Some(parent) = &self.0.parent {
             let parent = parent.lock().expect("workspace reservation lock poisoned");
             let root = parent.pool.available();
-            available.bytes = available.bytes.min(
-                root.bytes
-                    .saturating_add(parent.request.bytes.saturating_sub(current.bytes)),
-            );
+            available = available.minimum(root.plus(parent.request.saturating_minus(current)));
         }
         available
     }
@@ -217,12 +219,34 @@ impl ResourcePool {
         request: Resources,
         cancel: Option<&AtomicBool>,
     ) -> Result<ResourcePermit, ResourceError> {
-        if !request.fits(self.0.limits) {
-            return Err(ResourceError::Limit);
+        self.admit(request, cancel, false)
+    }
+
+    /// For admission boundaries that hold no resources needed by the requested work.
+    pub fn wait_for(
+        &self,
+        request: Resources,
+        cancel: &AtomicBool,
+    ) -> Result<ResourcePermit, ResourceError> {
+        self.admit(request, Some(cancel), true)
+    }
+
+    #[track_caller]
+    fn admit(
+        &self,
+        request: Resources,
+        cancel: Option<&AtomicBool>,
+        wait_child: bool,
+    ) -> Result<ResourcePermit, ResourceError> {
+        if let Some(pool) = self.routed() {
+            return pool.admit(request, cancel, wait_child);
+        }
+        if let Some(error) = request.limit_violation(self.0.limits) {
+            return Err(error);
         }
         let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         loop {
-            if self.0.retired.load(Ordering::Acquire) {
+            if !self.active() {
                 return Err(ResourceError::Busy);
             }
             if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
@@ -237,7 +261,7 @@ impl ResourcePool {
                     request,
                 });
             }
-            if cancel.is_none() || self.0.parent.is_some() {
+            if cancel.is_none() || (self.0.parent.is_some() && !wait_child) {
                 tracing::debug!(
                     request = ?request,
                     current = ?state.current,
@@ -260,8 +284,8 @@ impl ResourcePermit {
     /// Transfer a parsing reservation to retained metadata without acquiring
     /// additional capacity while holding the larger parsing reservation.
     pub fn shrink(mut self, request: Resources) -> Result<Self, ResourceError> {
-        if !request.fits(self.request) {
-            return Err(ResourceError::Limit);
+        if let Some(error) = request.limit_violation(self.request) {
+            return Err(error);
         }
         {
             let mut state = self.pool.0.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -282,75 +306,6 @@ impl Drop for ResourcePermit {
     }
 }
 
-impl ResourcePool {
-    /// Admit the complete import before allocating any phase working sets.
-    pub fn workspace(&self, cancel: &AtomicBool) -> Result<Workspace, ResourceError> {
-        let parent = self.acquire(
-            Resources {
-                bytes: WORKSPACE_BYTES,
-                ..Default::default()
-            },
-            Some(cancel),
-        )?;
-        let pool = Self(Arc::new(Inner {
-            limits: self.0.limits,
-            state: Mutex::new(State::default()),
-            changed: Condvar::new(),
-            parent: Some(Mutex::new(parent)),
-            retired: AtomicBool::new(false),
-            host_memory: self.0.host_memory,
-        }));
-        Ok(Workspace(pool))
-    }
-    pub fn active(&self) -> bool {
-        !self.0.retired.load(Ordering::Acquire)
-    }
-    fn grow_parent(&self, next: Resources) -> Result<bool, ResourceError> {
-        let Some(parent) = &self.0.parent else {
-            return Ok(true);
-        };
-        let mut parent = parent.lock().expect("workspace reservation lock poisoned");
-        let request = parent.request.maximum(next);
-        if request == parent.request {
-            return Ok(true);
-        }
-        let mut state = parent
-            .pool
-            .0
-            .state
-            .lock()
-            .expect("resource pool lock poisoned");
-        let total = state.current.minus(parent.request).plus(request);
-        if !total.fits(parent.pool.limits()) {
-            return Ok(false);
-        }
-        state.current = total;
-        state.peak = state.peak.maximum(total);
-        drop(state);
-        parent.request = request;
-        Ok(true)
-    }
-    fn update_parent(&self, state: &State) {
-        if let Some(parent) = &self.0.parent {
-            let mut parent = parent.lock().unwrap_or_else(|p| p.into_inner());
-            let mut remaining = state.current;
-            if self.active() {
-                remaining.bytes = remaining.bytes.max(WORKSPACE_BYTES);
-            }
-            let mut root = parent
-                .pool
-                .0
-                .state
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            root.current = root.current.minus(parent.request).plus(remaining);
-            drop(root);
-            parent.request = remaining;
-            parent.pool.0.changed.notify_all();
-        }
-    }
-}
-
 pub struct Workspace(ResourcePool);
 impl Workspace {
     pub fn pool(&self) -> ResourcePool {
@@ -368,19 +323,20 @@ impl Drop for Workspace {
 pub fn pool_for(lease: Option<&crate::source_runtime::SourcePublicationLease>) -> ResourcePool {
     lease
         .map(|l| l.resource_pool())
-        .unwrap_or_else(|| global_pool().clone())
+        .unwrap_or_else(current_pool)
 }
 
 pub fn global_pool() -> &'static ResourcePool {
     static POOL: LazyLock<ResourcePool> = LazyLock::new(|| {
         let mut pool = ResourcePool::new(Resources {
-            bytes: u64::MAX,
-            metadata: u64::MAX,
+            bytes: GLOBAL_BYTES,
+            metadata: GLOBAL_BYTES,
             readers: u64::MAX,
             handles: u64::MAX,
             workers: u64::MAX,
             catalogs: u64::MAX,
             cpu: default_cpu_budget() as u64,
+            io_domains: u64::MAX,
         });
         Arc::get_mut(&mut pool.0)
             .expect("resource pool is exclusively initialized")

@@ -8,17 +8,15 @@ use domain::DataSourceKind;
 mod registered;
 mod snapshot_factory;
 mod snapshot_reader;
-pub use registered::persist_registered_content;
-pub(crate) use registered::{
-    load_registered_content, physical_backing_paths, physical_manifest_sha256,
-};
-pub(crate) use snapshot_factory::SnapshotFactory;
+pub use registered::{load_registered_content, persist_registered_content};
+pub(crate) use registered::{physical_backing_paths, physical_manifest_sha256};
+pub use snapshot_factory::SnapshotFactory;
 pub(crate) use snapshot_reader::SnapshotReader;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ContentError {
     #[error("source metadata access failed: {0}")]
-    Io(std::io::Error),
+    Io(#[source] std::io::Error),
     #[error("source metadata identity is invalid")]
     InvalidIdentity,
     #[error("source metadata changed since planning")]
@@ -79,7 +77,7 @@ pub fn capture(
     capture_factory(path, kind, &factory, cancel)
 }
 
-pub(crate) fn capture_factory(
+pub fn capture_factory(
     path: &Path,
     kind: &DataSourceKind,
     factory: &evidence_core::SharedReaderFactory,

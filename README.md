@@ -6,9 +6,9 @@
 
 Meow~Detective 面向磁盘镜像、逻辑目录、Android 镜像与 Linux/PVE 证据源的本地离线分析。后端 workspace 当前包含 53 Rust crates。存储按控制面与明细分层：案件级数据库负责案件、数据源注册、任务和审计；每个数据源的 `source.db` 保存控制面、处理阶段与发布回执，分区、文件树、制品、时间线和源内索引以 Fjall 原子 generation 持久化于案件工作区；可重建的案件级跨源关系投影保存于 `indexes/case-graph.db`。
 
-当前工程事实快照包含 12 frontend pages、172 Tauri commands、59 source modules、migration scripts (80)、170 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
+当前工程事实快照包含 12 frontend pages、178 Tauri commands、61 source modules、migration scripts (85)、175 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
 
-RAW/E01 导入采用作业级 SourceRuntime、独立 reader 与共享 E01 OpenPlan，默认 CPU 预算使用全部可用逻辑处理器；实际并发由读取器能力、12 个存储工作线程额度、1536 MiB 内存估算和句柄准入共同约束，导入 RSS 验收上限为 2048 MiB。集合内容扫描按共享 CPU 额度并行处理成员，LV 目录枚举持有已准备的读取计划。来源元数据身份用于续导绑定和失效检查，证据内容摘要仍由字节校验路径生成。
+RAW/E01 导入采用作业级 SourceRuntime、独立 reader 与共享 E01 OpenPlan，默认 CPU 预算使用全部可用逻辑处理器；实际并发由读取器能力、12 个存储工作线程额度、1536 MiB 内存估算和句柄准入共同约束，导入 RSS 验收上限为 2048 MiB。集合成员准备复用元数据快照，LV目录枚举持有已准备的读取计划。来源元数据身份用于续导绑定和失效检查，证据内容摘要由显式字节校验路径生成。
 
 分析结果 generation 直接引用同一来源的不可变文件目录与分区数据，结果更新只复制可变 keyspace。目录摘要绑定不可变写入 epoch，后处理准入复用已经验证的目录身份；Linux 事实通过名称与路径前缀索引定位所需文件。结果发布、来源失效、活动读取保护和 generation 回收继续使用统一生命周期管理。
 

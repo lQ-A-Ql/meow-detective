@@ -112,7 +112,7 @@ fn journal_process_child() {
 
 #[test]
 fn journal_io_failure_is_retained_and_destructors_do_not_retry() {
-    use crate::import_pipeline::profile::{CleanupRecorder, PhaseRecorder};
+    use crate::import_pipeline::profile::PhaseRecorder;
     let root = tempfile::tempdir_in(scratch()).unwrap();
     let profiler = ImportProfiler::with_output_directory(root.path()).unwrap();
     let journal = fs::read_dir(root.path())
@@ -125,8 +125,6 @@ fn journal_io_failure_is_retained_and_destructors_do_not_retry() {
     fs::rename(&journal, &retained).unwrap();
     fs::write(&journal, b"directory replaced by a file").unwrap();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let mut cleanup = CleanupRecorder::new(Some(profiler.clone()));
-        cleanup.start();
         let mut phases = PhaseRecorder::new(Some(profiler.clone()), Some(0));
         let started = phases.start();
         let payload = root.path().join("payload.bin");

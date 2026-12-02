@@ -32,6 +32,10 @@ pub enum BitLockerServiceError {
     PlaintextValidation(#[source] std::io::Error),
     #[error("BitLocker catalog root state is inconsistent: {0}")]
     CatalogState(String),
+    #[error(transparent)]
+    CatalogUpdate(#[from] import_core::bitlocker_catalog_service::BitLockerCatalogError),
+    #[error(transparent)]
+    StructureActivity(#[from] structure_runtime::structure_runtime::RuntimeError),
     #[error("BitLocker preview reads did not drain before the lock timeout")]
     DrainTimeout,
     #[error("no persisted key package exists for this BitLocker volume")]
@@ -80,6 +84,8 @@ impl ServiceErrorCategory for BitLockerServiceError {
             }
             Self::Source(_)
             | Self::CatalogState(_)
+            | Self::CatalogUpdate(_)
+            | Self::StructureActivity(_)
             | Self::Runtime(_)
             | Self::PreviewRuntime(_) => ErrorCategory::Internal,
             Self::MemoryImage(memory_windows::MemoryWindowsError::PhysicalRead { .. }) => {
@@ -123,6 +129,8 @@ impl ServiceErrorCategory for BitLockerServiceError {
             Self::UnsupportedFilesystem(_) => Some("BITLOCKER_FILESYSTEM_UNSUPPORTED"),
             Self::PlaintextValidation(_) => Some("BITLOCKER_PLAINTEXT_VALIDATION_FAILED"),
             Self::CatalogState(_) => Some("BITLOCKER_CATALOG_STATE_INVALID"),
+            Self::CatalogUpdate(_) => Some("BITLOCKER_CATALOG_PUBLICATION_FAILED"),
+            Self::StructureActivity(_) => Some("BITLOCKER_CATALOG_ACTIVITY_FAILED"),
             Self::DrainTimeout => Some("BITLOCKER_LOCK_TIMEOUT"),
             Self::StoredKeyNotFound => Some("BITLOCKER_STORED_KEY_NOT_FOUND"),
             Self::PersistedKeyFingerprintMismatch => {

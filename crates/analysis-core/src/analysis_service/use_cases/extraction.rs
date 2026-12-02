@@ -260,6 +260,7 @@ fn run_source_analysis_extraction_execution_with_progress(
             categories,
             cancel: &control.cancel_token,
             password: control.browser_password,
+            max_workers: control.source_runtime.max_workers(),
             parallel: parallel.as_ref(),
         },
         &mut source_reader,

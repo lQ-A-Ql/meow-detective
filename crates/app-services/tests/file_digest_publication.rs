@@ -1,7 +1,6 @@
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use app_services::{
-    case_service, digest_service, file_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job_with_counts, ImportJobOptions},
+    case_service, digest_service, file_service, import_analysis::ImportAnalysisMode,
     import_precheck, source_db,
 };
 use domain::DataSourcePlatform;
@@ -15,9 +14,15 @@ use transport::{
     dto::{DigestAlgorithmDto, DigestResultsRequestDto, DigestScopeDto},
 };
 
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
+
 #[test]
 fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
-    let temporary = tempfile::tempdir().unwrap();
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/file-digest-publication");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let temporary = tempfile::tempdir_in(workspace).unwrap();
     let evidence = temporary.path().join("evidence");
     std::fs::create_dir(&evidence).unwrap();
     let path = evidence.join("payload.txt");
@@ -35,19 +40,18 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
             )
             .unwrap();
             let cancel = Arc::new(AtomicBool::new(false));
-            execute_import_job_with_counts(
+            unified_import::execute(
                 connection,
                 &active.meta.id,
                 &active.case_root,
                 config,
                 &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: None,
-                    cancel_token: &cancel,
+                unified_import::ImportSettings {
+                    cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )
             .unwrap();

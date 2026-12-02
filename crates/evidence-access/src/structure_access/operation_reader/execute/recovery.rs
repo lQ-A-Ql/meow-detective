@@ -39,10 +39,24 @@ impl Executor<'_> {
             return Err(invalid("native recovery helper list changed"));
         }
         let mut buffers = Vec::new();
-        for input in helpers {
-            match self.input(input, selected) {
-                Ok(bytes) => buffers.push(Some(bytes)),
-                Err(error) if recoverable(&error) => buffers.push(None),
+        let mut selected_inputs = Vec::new();
+        for (index, input) in helpers.iter().enumerate() {
+            let branch = self.branch(
+                node,
+                selected,
+                super::super::trace::NativeBranchKind::Helper(index),
+                &input.role,
+                Some(algorithm),
+            )?;
+            match self.selected_input(input, selected, branch) {
+                Ok((bytes, input)) => {
+                    buffers.push(Some(bytes));
+                    selected_inputs.push(input);
+                }
+                Err(error) if recoverable(&error) => {
+                    buffers.push(None);
+                    selected_inputs.push(None);
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -77,10 +91,11 @@ impl Executor<'_> {
             })
             .collect::<Vec<_>>();
         let mut output = vec![0; selected.length() as usize];
-        let result = fs_lvm::mdraid::recovery::recover_range(&recovery, &inputs, &mut output);
+        let result =
+            fs_lvm::mdraid::recovery::recover_range_with_selection(&recovery, &inputs, &mut output);
         drop(inputs);
         self.used_bytes -= work as usize;
-        result?;
+        self.select_recovery(result?, &recovery.helpers, &selected_inputs)?;
         self.charge(selected.length())?;
         Ok(Arc::new(output))
     }

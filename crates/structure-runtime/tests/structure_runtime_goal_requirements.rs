@@ -1,0 +1,1044 @@
+#[path = "support/native_catalog_runtime_execution.rs"]
+mod catalog_execution;
+#[path = "support/native_catalog_runtime_input.rs"]
+mod catalog_input;
+#[path = "support/native_catalog_runtime_observed.rs"]
+mod catalog_observed;
+#[path = "support/native_discovery_fixture.rs"]
+mod discovery;
+#[path = "support/native_catalog_runtime_fixture.rs"]
+mod fixture;
+#[path = "support/core_runtime_fixture.rs"]
+mod raw_fixture;
+#[path = "support/structure_runtime_run.rs"]
+mod runs;
+#[path = "support/native_processing_runtime.rs"]
+mod support;
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use domain::structure::{
+    canonical_identity, ByteRange, SourceCaptureRef, StructureGoal, StructureGoalFailure,
+    StructureRequest, TargetSelector, TargetStatus,
+};
+use import_core::import_analysis::ImportAnalysisMode;
+use structure_runtime::structure_runtime::{
+    goal_requirements::{
+        register_requested_analysis, requested_layer_analysis_seeds, validate_analysis_profiles,
+        AnalysisProfileError,
+    },
+    native_catalog::{published_source_seed, register_published_catalog},
+    native_processing::NativeProcessingSettings,
+    registered_registry, registered_source_seed, run, source_scope_id, ExecutableRegistry,
+    RuntimeReport, RuntimeStart,
+};
+
+use fixture as catalog_fixture;
+use fixture::Fixture;
+
+fn execute(
+    fixture: &Fixture,
+    request: &StructureRequest,
+    capture: &SourceCaptureRef,
+    register_processing: bool,
+) -> RuntimeReport {
+    let mut registry = ExecutableRegistry::new(32).unwrap();
+    register_published_catalog(&mut registry).unwrap();
+    if register_processing {
+        register_requested_analysis(
+            &mut registry,
+            &request.goals,
+            &request.analysis_profiles,
+            vec![],
+            NativeProcessingSettings {
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
+                max_workers: Some(1),
+                projection_policy: Default::default(),
+            },
+            None,
+        )
+        .unwrap();
+    }
+    let seed = published_source_seed(
+        &fixture.connection,
+        capture,
+        &source_scope_id(request).unwrap(),
+    )
+    .unwrap();
+    let owner = fixture.running(request, "goals");
+    run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request,
+            registry: &registry,
+            run_id: &owner.activity_run_id().unwrap(),
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
+            cancel: &fixture.cancel,
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap()
+}
+
+fn full_namespace(fixture: &Fixture, capture: &SourceCaptureRef) -> TargetSelector {
+    let locator = import_core::native_catalog_service::published_namespace_locator(
+        fixture.root.path(),
+        &capture.source,
+        512,
+        1024 * 1024,
+    )
+    .unwrap();
+    TargetSelector::Namespace {
+        view_id: canonical_identity("registered-source-view-v1", capture).unwrap(),
+        namespace_snapshot: locator.snapshot_id.clone(),
+        root_id: canonical_identity(
+            "native-catalog-namespace-root-v1",
+            &(capture, &locator.snapshot_id),
+        )
+        .unwrap(),
+        query: locator.query(),
+    }
+}
+
+#[test]
+fn unknown_profiles_are_rejected_individually_and_native_conflicts_are_preserved() {
+    for profiles in [
+        BTreeSet::from(["unknown-profile".into()]),
+        BTreeSet::from(["native-import".into(), "unknown-profile".into()]),
+    ] {
+        assert!(matches!(
+            validate_analysis_profiles(&BTreeSet::from([StructureGoal::Analyze]), &profiles),
+            Err(AnalysisProfileError::UnknownProfile { .. })
+        ));
+    }
+    assert!(matches!(
+        validate_analysis_profiles(
+            &BTreeSet::from([StructureGoal::Analyze]),
+            &BTreeSet::from(["native-import".into(), "native-artifacts".into()])
+        ),
+        Err(AnalysisProfileError::ConflictingNativeProfiles)
+    ));
+}
+
+#[test]
+fn actual_range_stays_verified_when_analyze_and_export_have_named_gaps() {
+    let fixture = raw_fixture::Fixture::new();
+    let capture = fixture.source("range-goals", b"actual read-only evidence bytes");
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals = BTreeSet::from([
+        StructureGoal::RangeRead,
+        StructureGoal::Analyze,
+        StructureGoal::Export,
+    ]);
+    request.analysis_profiles.insert("native-timeline".into());
+    request.targets = vec![TargetSelector::Block {
+        view_id: canonical_identity("registered-source-view-v1", &capture).unwrap(),
+        range: ByteRange::new(0, 10).unwrap(),
+    }];
+    let owner = runs::running(&fixture.connection, &request, "goals", "attempt", "owner");
+    let registry = registered_registry().unwrap();
+    let seed = registered_source_seed(
+        &fixture.connection,
+        &capture,
+        &source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
+    let report = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            run_id: &owner.activity_run_id().unwrap(),
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
+            cancel: &Arc::default(),
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(report.target_results[0].status, TargetStatus::Verified);
+    let range = report
+        .goal_results
+        .iter()
+        .find(|row| row.goal == StructureGoal::RangeRead)
+        .unwrap();
+    assert_eq!(range.status, TargetStatus::Verified);
+    assert!(!range.evidence_ids.is_empty());
+    assert!(report.goal_results.iter().any(|row| {
+        row.profile_id.as_deref() == Some("native-timeline")
+            && row.error == Some(StructureGoalFailure::UnsupportedScope)
+    }));
+    assert!(report.goal_results.iter().any(|row| {
+        row.goal == StructureGoal::Export
+            && row.error == Some(StructureGoalFailure::UnsupportedGoal)
+    }));
+    assert!(!report.goals_complete());
+    assert!(report.has_verified_goals());
+}
+
+#[test]
+fn a_published_namespace_cannot_complete_analysis_without_its_registered_producer() {
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "missing-producer",
+        domain::DataSourcePlatform::Unknown,
+        &[("notes.txt", b"actual namespace")],
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals = BTreeSet::from([StructureGoal::NamespaceQuery, StructureGoal::Analyze]);
+    request.targets = vec![full_namespace(&fixture, &capture)];
+    request.analysis_profiles.insert("native-timeline".into());
+    let report = execute(&fixture, &request, &capture, false);
+    assert_eq!(report.target_results[0].status, TargetStatus::Verified);
+    let analysis = report
+        .goal_results
+        .iter()
+        .find(|row| row.goal == StructureGoal::Analyze)
+        .unwrap();
+    assert!(matches!(
+        analysis.error,
+        Some(StructureGoalFailure::MissingProducer { .. })
+    ));
+    assert!(analysis.evidence_ids.is_empty());
+    assert!(!report.goals_complete());
+}
+
+#[test]
+fn analyze_without_targets_uses_actual_unknown_platform_timeline_output() {
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "timeline-only",
+        domain::DataSourcePlatform::Unknown,
+        &[("notes.txt", b"actual timeline input")],
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals = BTreeSet::from([StructureGoal::Analyze]);
+    request.analysis_profiles.insert("native-timeline".into());
+    request.validate().unwrap();
+    let report = execute(&fixture, &request, &capture, true);
+    assert!(report.goals_complete());
+    assert_eq!(report.goal_results.len(), 1);
+    let row = &report.goal_results[0];
+    assert_eq!(row.profile_id.as_deref(), Some("native-timeline"));
+    assert_eq!(row.work_keys.len(), 1);
+    let output = &report.analysis_results[row.work_keys.iter().next().unwrap()];
+    assert_eq!(output.details["kind"], "timeline");
+    assert!(row.evidence_ids.contains(&output.receipt.id));
+    assert_eq!(output.source_revision, capture.source);
+    let stored = persistence_source::analysis_results::read_analysis_result(
+        fixture.root.path(),
+        &capture.source,
+        &output.receipt.id,
+    )
+    .unwrap();
+    assert_eq!(stored.output, output.details);
+    report
+        .goal_completion_metadata()
+        .unwrap()
+        .validate()
+        .unwrap();
+}
+
+#[test]
+fn an_unknown_guest_cannot_satisfy_the_artifacts_profile() {
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "unsupported-artifacts",
+        domain::DataSourcePlatform::Unknown,
+        &[("notes.txt", b"catalog remains readable")],
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals = BTreeSet::from([StructureGoal::Analyze]);
+    request.analysis_profiles.insert("native-artifacts".into());
+    let report = execute(&fixture, &request, &capture, true);
+    assert!(!report.goals_complete());
+    assert_eq!(
+        report.goal_results[0].status,
+        TargetStatus::UnsupportedFeature
+    );
+    assert_eq!(
+        report.goal_results[0].error,
+        Some(StructureGoalFailure::UnsupportedPlatform {
+            platform: "unknown".into(),
+        })
+    );
+    assert!(report.analysis_results.is_empty());
+}
+
+#[test]
+fn a_requested_layer_profile_reuses_real_seed_and_kubernetes_parser_output() {
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "kubernetes",
+        domain::DataSourcePlatform::Unknown,
+        &[("etc/kubernetes/manifests/kube-apiserver.yaml",
+            b"apiVersion: v1\nkind: Pod\nmetadata:\n  name: kube-apiserver\nspec:\n  containers:\n    - name: apiserver\n      image: registry.k8s.io/kube-apiserver:v1.31.0\n")],
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals = BTreeSet::from([StructureGoal::Analyze]);
+    request
+        .analysis_profiles
+        .insert("kubernetes-metadata".into());
+    let seeds = requested_layer_analysis_seeds(
+        &fixture.connection,
+        fixture.root.path(),
+        &request,
+        &[capture.clone()],
+    )
+    .unwrap();
+    let mut registry = ExecutableRegistry::new(16).unwrap();
+    register_requested_analysis(
+        &mut registry,
+        &request.goals,
+        &request.analysis_profiles,
+        vec![],
+        NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: Some(1),
+            projection_policy: Default::default(),
+        },
+        None,
+    )
+    .unwrap();
+    assert!(registry
+        .get("kubernetes-metadata", "analyze-published-native-state")
+        .is_some());
+    assert!(registry
+        .get("guest-linux-artifacts", "analyze-published-native-state")
+        .is_none());
+    let owner = fixture.running(&request, "requested-layer");
+    let report = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            run_id: &owner.activity_run_id().unwrap(),
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
+            cancel: &fixture.cancel,
+        },
+        seeds,
+        vec![],
+    )
+    .unwrap();
+    assert!(report.goals_complete());
+    let output = report.analysis_results.values().next().unwrap();
+    assert_eq!(output.profile_id, "kubernetes-metadata");
+    assert!(serde_json::to_string(&output.details)
+        .unwrap()
+        .contains("kube-apiserver"));
+    assert!(report.goal_results[0]
+        .evidence_ids
+        .contains(&output.receipt.id));
+}
+
+#[test]
+fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
+    let fixture = Fixture::new();
+    let captures = discovery::images(&fixture, "btrfs-pool/raid1", "member", 2);
+    let mut request = fixture.request(captures.clone());
+    request.resource_policy.bytes = 512 * 1024 * 1024;
+    request.resource_policy.active_work_items = 256;
+    request.resource_policy.readers = 4;
+    request.resource_policy.handles = 16;
+    request.goals.insert(StructureGoal::Analyze);
+    request.analysis_profiles.insert("native-import".into());
+    let mut registry = ExecutableRegistry::new(64).unwrap();
+    structure_runtime::structure_runtime::native_discovery::register_native_discovery(
+        &mut registry,
+    )
+    .unwrap();
+    register_published_catalog(&mut registry).unwrap();
+    register_requested_analysis(
+        &mut registry,
+        &request.goals,
+        &request.analysis_profiles,
+        vec![],
+        NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: Some(1),
+            projection_policy: Default::default(),
+        },
+        None,
+    )
+    .unwrap();
+    let scope = source_scope_id(&request).unwrap();
+    let seeds = captures
+        .iter()
+        .map(|capture| {
+            structure_runtime::structure_runtime::native_discovery::native_source_seed(
+                &fixture.connection,
+                capture,
+                &scope,
+            )
+            .unwrap()
+        })
+        .collect();
+    let owner = fixture.running(&request, "btrfs-goals");
+    let report = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            run_id: &owner.activity_run_id().unwrap(),
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
+            cancel: &fixture.cancel,
+        },
+        seeds,
+        vec![],
+    )
+    .unwrap();
+    let derived = report
+        .native_results
+        .values()
+        .find_map(|result| match result {
+            structure_runtime::structure_runtime::NativeActivityResult::Derived(result)
+                if result.namespace.is_some() =>
+            {
+                Some(&result.capture)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let derived_id = canonical_identity("source-capture-v1", derived).unwrap();
+    let physical = captures
+        .iter()
+        .map(|capture| canonical_identity("source-capture-v1", capture).unwrap())
+        .collect::<BTreeSet<_>>();
+    let analysis = report
+        .goal_results
+        .iter()
+        .filter(|row| row.goal == StructureGoal::Analyze)
+        .collect::<Vec<_>>();
+    assert_eq!(analysis.len(), 1);
+    assert_eq!(analysis[0].consumer_id, derived_id);
+    assert!(!physical.contains(&analysis[0].consumer_id));
+    assert_eq!(analysis[0].status, TargetStatus::Verified);
+    assert!(report
+        .activities
+        .iter()
+        .all(|activity| activity.state == domain::structure::ActivityState::Succeeded));
+    assert!(report.goals_complete(), "{:?}", report.goal_results);
+    assert!(report
+        .analysis_results
+        .values()
+        .all(|result| result.source_revision == derived.source));
+}
+
+#[test]
+fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_retry() {
+    use persistence_sqlite::repositories::{
+        structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
+        structure_run_repo::{RunPageRequest, StructureRunRepo},
+    };
+    use structure_runtime::structure_runtime::{
+        target_control::{plan_retry, RetryState, TargetConsumers},
+        ActivityDag,
+    };
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "incomplete-goal",
+        domain::DataSourcePlatform::Linux,
+        &[
+            ("var/log/wtmp", &[0xff; 384]),
+            ("home/analyst/.bash_history", b"whoami\n"),
+        ],
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals = BTreeSet::from([StructureGoal::NamespaceQuery, StructureGoal::Analyze]);
+    request.analysis_profiles.insert("native-artifacts".into());
+    request.targets = vec![full_namespace(&fixture, &capture)];
+    let report = execute(&fixture, &request, &capture, true);
+    assert_eq!(report.target_results[0].status, TargetStatus::Verified);
+    let goal = report
+        .goal_results
+        .iter()
+        .find(|row| row.goal == StructureGoal::Analyze)
+        .unwrap();
+    assert_eq!(goal.status, TargetStatus::Partial);
+    assert_eq!(goal.error, Some(StructureGoalFailure::IncompleteOutput));
+    let owner = StructureRunRepo::new(&fixture.connection)
+        .find_owner_by_activity_run_id(&fixture.case_id.0, &report.run_id)
+        .unwrap()
+        .unwrap();
+    let runs = StructureRunRepo::new(&fixture.connection);
+    for target in &report.target_results {
+        runs.record_target(&owner, target).unwrap();
+    }
+    runs.record_goal_results(&owner, &report.goal_completion_metadata().unwrap())
+        .unwrap();
+    assert_eq!(
+        runs.goal_results(&owner.key, &owner.attempt_id)
+            .unwrap()
+            .len(),
+        2
+    );
+    let activities = runs
+        .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
+        .unwrap();
+    let mut dag = ActivityDag::new(64, 256).unwrap();
+    dag.insert_batch(
+        activities
+            .entries
+            .iter()
+            .map(|row| serde_json::from_value(row.registration.definition.clone()).unwrap())
+            .collect(),
+    )
+    .unwrap();
+    let mut consumers = TargetConsumers::new(&request).unwrap();
+    consumers.observe(&dag).unwrap();
+    let states = report
+        .activities
+        .iter()
+        .map(|activity| (activity.work_key.clone(), activity.state))
+        .collect();
+    let targets = report
+        .target_results
+        .iter()
+        .map(|target| (target.target_id.clone(), target.clone()))
+        .collect();
+    let empty = BTreeSet::new();
+    let scope = RunControlScope::Targets {
+        target_ids: BTreeSet::from([goal.consumer_id.clone()]),
+    };
+    StructureRunControlRepo::new(&fixture.connection)
+        .validate_request_scope(&owner, &scope)
+        .unwrap();
+    let plan = plan_retry(
+        &dag,
+        &consumers,
+        &scope,
+        RetryState {
+            attempt_state: domain::structure::RunState::Partial,
+            targets: &targets,
+            activities: &states,
+            unavailable_work: &empty,
+            incomplete_work: &goal.work_keys,
+            reusable_work: &empty,
+            goal_results: &report.goal_results,
+        },
+    )
+    .unwrap();
+    assert!(goal.work_keys.is_subset(&plan.execute_work));
+    assert_eq!(plan.targets, BTreeSet::from([goal.consumer_id.clone()]));
+}
+
+#[test]
+fn goal_support_events_preserve_many_actual_receipts_within_the_existing_event_budget() {
+    use domain::structure::{StructureGoalReport, StructureGoalResult, StructureSubmission};
+    use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+    let fixture = raw_fixture::Fixture::new();
+    let capture = fixture.source("many-range-receipts", &[0x39; 4096]);
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals = BTreeSet::from([StructureGoal::RangeRead]);
+    let view = canonical_identity("registered-source-view-v1", &capture).unwrap();
+    request.targets = (0..32)
+        .map(|index| TargetSelector::Block {
+            view_id: view.clone(),
+            range: ByteRange::new(index * 64, 64).unwrap(),
+        })
+        .collect();
+    request.resource_policy.active_work_items = 128;
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "support-events",
+        "attempt",
+        "owner",
+    );
+    let registry = registered_registry().unwrap();
+    let seed = registered_source_seed(
+        &fixture.connection,
+        &capture,
+        &source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
+    let report = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            run_id: &owner.activity_run_id().unwrap(),
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
+            cancel: &Arc::default(),
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(report.target_results.len(), 32);
+    assert!(report.goals_complete());
+    let aggregate = StructureGoalResult {
+        consumer_id: StructureSubmission::from_registered(&request)
+            .unwrap()
+            .identity()
+            .unwrap(),
+        goal: StructureGoal::RangeRead,
+        profile_id: None,
+        status: TargetStatus::Verified,
+        work_keys: report
+            .goal_results
+            .iter()
+            .flat_map(|result| result.work_keys.iter().cloned())
+            .collect(),
+        evidence_ids: report
+            .goal_results
+            .iter()
+            .flat_map(|result| result.evidence_ids.iter().cloned())
+            .collect(),
+        error: None,
+    };
+    assert!(serde_json::to_vec(&aggregate).unwrap().len() > 4096);
+    let expected = StructureGoalReport::new(vec![aggregate]).unwrap();
+    let repository = StructureRunRepo::new(&fixture.connection);
+    repository.record_goal_results(&owner, &expected).unwrap();
+    assert_eq!(
+        repository
+            .goal_results(&owner.key, &owner.attempt_id)
+            .unwrap(),
+        expected.results
+    );
+    let mut cursor = None;
+    let mut supports = 0;
+    loop {
+        let page = repository
+            .list_events(
+                &owner.key,
+                RunPageRequest {
+                    limit: 7,
+                    cursor,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        for event in page.entries {
+            assert!(serde_json::to_vec(&event.event).unwrap().len() <= 4096);
+            supports += usize::from(matches!(event.event,
+                persistence_sqlite::repositories::structure_run_repo::RunEvent::GoalSupportRecorded { .. }));
+        }
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(supports, expected.results[0].work_keys.len());
+    assert_eq!(expected.results[0].evidence_ids.len(), 32);
+    repository.record_goal_results(&owner, &expected).unwrap();
+    let mut conflict = expected;
+    conflict.results[0].evidence_ids.pop_first();
+    assert!(repository.record_goal_results(&owner, &conflict).is_err());
+}
+
+#[test]
+fn explicit_analysis_cancellation_keeps_the_other_consumer_and_guards_late_publication() {
+    use persistence_sqlite::repositories::{
+        structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
+        structure_run_repo::StructureRunRepo,
+    };
+    let fixture = Fixture::new();
+    let first = support::catalog_with_inputs(
+        &fixture,
+        "cancel-analysis-a",
+        domain::DataSourcePlatform::Unknown,
+        &[("a.txt", b"first actual namespace")],
+    );
+    let second = support::catalog_with_inputs(
+        &fixture,
+        "cancel-analysis-b",
+        domain::DataSourcePlatform::Unknown,
+        &[("b.txt", b"second actual namespace")],
+    );
+    let mut request = fixture.request(vec![first.clone(), second.clone()]);
+    request.goals = BTreeSet::from([StructureGoal::NamespaceQuery, StructureGoal::Analyze]);
+    request.analysis_profiles.insert("native-timeline".into());
+    request.targets = vec![
+        full_namespace(&fixture, &first),
+        full_namespace(&fixture, &second),
+    ];
+    let cancelled = request.targets[0].identity().unwrap();
+    let completed = request.targets[1].identity().unwrap();
+    let owner = fixture.running(&request, "analysis-cancel");
+    StructureRunControlRepo::new(&fixture.connection)
+        .cancel(
+            &owner,
+            &RunControlScope::Targets {
+                target_ids: BTreeSet::from([cancelled.clone()]),
+            },
+        )
+        .unwrap();
+    let mut registry = ExecutableRegistry::new(16).unwrap();
+    register_published_catalog(&mut registry).unwrap();
+    register_requested_analysis(
+        &mut registry,
+        &request.goals,
+        &request.analysis_profiles,
+        vec![],
+        NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: Some(1),
+            projection_policy: Default::default(),
+        },
+        None,
+    )
+    .unwrap();
+    let scope = source_scope_id(&request).unwrap();
+    let seeds = [first, second.clone()]
+        .iter()
+        .map(|capture| published_source_seed(&fixture.connection, capture, &scope).unwrap())
+        .collect();
+    let report = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            run_id: &owner.activity_run_id().unwrap(),
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
+            cancel: &fixture.cancel,
+        },
+        seeds,
+        vec![],
+    )
+    .unwrap();
+    assert!(report
+        .goal_results
+        .iter()
+        .filter(|row| row.consumer_id == cancelled)
+        .all(|row| row.status == TargetStatus::Cancelled));
+    assert!(report
+        .goal_results
+        .iter()
+        .filter(|row| row.consumer_id == completed)
+        .all(|row| row.status == TargetStatus::Verified));
+    assert_eq!(report.analysis_results.len(), 1);
+    let analysis = report.analysis_results.values().next().unwrap();
+    assert_eq!(analysis.source_revision, second.source);
+    let original = persistence_source::analysis_results::read_analysis_result(
+        fixture.root.path(),
+        &second.source,
+        &analysis.receipt.id,
+    )
+    .unwrap();
+    StructureRunControlRepo::new(&fixture.connection)
+        .cancel(
+            &owner,
+            &RunControlScope::Targets {
+                target_ids: BTreeSet::from([completed]),
+            },
+        )
+        .unwrap();
+    let transaction = rusqlite::Transaction::new_unchecked(
+        &fixture.connection,
+        rusqlite::TransactionBehavior::Immediate,
+    )
+    .unwrap();
+    let mut metadata = report.goal_completion_metadata().unwrap();
+    structure_runtime::structure_runtime::goal_requirements::guard_goal_publication(
+        &transaction,
+        &owner,
+        &mut metadata,
+    )
+    .unwrap();
+    assert!(metadata
+        .results
+        .iter()
+        .all(|row| row.status == TargetStatus::Cancelled));
+    StructureRunRepo::new(&transaction)
+        .record_goal_results_in_transaction(&owner, &metadata)
+        .unwrap();
+    transaction.commit().unwrap();
+    let retained = persistence_source::analysis_results::read_analysis_result(
+        fixture.root.path(),
+        &second.source,
+        &analysis.receipt.id,
+    )
+    .unwrap();
+    assert_eq!(retained.receipt, original.receipt);
+    assert_eq!(retained.output, original.output);
+}
+
+#[test]
+fn native_import_dynamically_binds_actual_control_records_without_a_guest() {
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture, "default-control-records", domain::DataSourcePlatform::Unknown,
+        &[("etc/kubernetes/manifests/kube-apiserver.yaml",
+            b"apiVersion: v1\nkind: Pod\nmetadata:\n  name: kube-apiserver\nspec:\n  containers:\n    - name: apiserver\n      image: registry.k8s.io/kube-apiserver:v1.31.0\n")],
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals.insert(StructureGoal::Analyze);
+    request.analysis_profiles.insert("native-import".into());
+    let report = execute(&fixture, &request, &capture, true);
+    assert!(report.goals_complete(), "{:?}", report.goal_results);
+    let metadata = report
+        .analysis_results
+        .values()
+        .find(|result| result.profile_id == "kubernetes-metadata")
+        .unwrap();
+    let adaptation = report
+        .analysis_results
+        .values()
+        .find(|result| result.profile_id == "layer-analysis-inputs")
+        .unwrap();
+    assert_eq!(adaptation.source_revision, capture.source);
+    let entries: Vec<structure_runtime::structure_runtime::frontier::CapabilityEntry> =
+        serde_json::from_value(adaptation.details["entries"].clone()).unwrap();
+    assert!(entries
+        .iter()
+        .any(|entry| entry.capability.kind == domain::structure::CapabilityKind::ResourceRecords));
+    assert!(entries.iter().all(
+        |entry| entry.capability.integrity == domain::structure::CapabilityIntegrity::Observed
+    ));
+    assert!(report
+        .goal_results
+        .iter()
+        .find(|result| result.goal == StructureGoal::Analyze)
+        .unwrap()
+        .evidence_ids
+        .contains(&metadata.receipt.id));
+    assert!(report
+        .analysis_results
+        .values()
+        .all(|result| result.profile_id != "guest-linux-artifacts"));
+    let stored = persistence_source::analysis_results::read_analysis_result(
+        fixture.root.path(),
+        &capture.source,
+        &adaptation.receipt.id,
+    )
+    .unwrap();
+    assert_eq!(stored.output, adaptation.details);
+}
+
+#[test]
+fn a_selected_full_namespace_requires_its_actual_control_metadata_analysis() {
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "selected-control-namespace",
+        domain::DataSourcePlatform::Unknown,
+        &[(
+            "etc/kubernetes/manifests/kube-apiserver.yaml",
+            b"apiVersion: v1\nkind: Pod\nmetadata:\n  name: kube-apiserver\nspec:\n  containers:\n    - name: apiserver\n      image: registry.k8s.io/kube-apiserver:v1.31.0\n",
+        )],
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals = BTreeSet::from([StructureGoal::NamespaceQuery, StructureGoal::Analyze]);
+    request.analysis_profiles.insert("native-import".into());
+    request.targets = vec![full_namespace(&fixture, &capture)];
+    let selected = request.targets[0].identity().unwrap();
+    let report = execute(&fixture, &request, &capture, true);
+    assert!(report.goals_complete(), "{:?}", report.goal_results);
+    assert_eq!(report.target_results.len(), 1);
+    assert_eq!(report.target_results[0].target_id, selected);
+    assert_eq!(report.target_results[0].status, TargetStatus::Verified);
+    let metadata = report
+        .analysis_results
+        .values()
+        .find(|result| result.profile_id == "kubernetes-metadata")
+        .unwrap();
+    let goal = report
+        .goal_results
+        .iter()
+        .find(|result| result.goal == StructureGoal::Analyze)
+        .unwrap();
+    assert_eq!(goal.consumer_id, selected);
+    assert!(goal.evidence_ids.contains(&metadata.receipt.id));
+    assert!(serde_json::to_string(&metadata.details)
+        .unwrap()
+        .contains("kube-apiserver"));
+    let owner = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+        &fixture.connection,
+    )
+    .find_owner_by_activity_run_id(&fixture.case_id.0, &report.run_id)
+    .unwrap()
+    .unwrap();
+    persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+        &fixture.connection,
+    )
+    .record_goal_results(&owner, &report.goal_completion_metadata().unwrap())
+    .unwrap();
+}
+
+#[test]
+fn a_declared_control_profile_without_records_preserves_its_named_capability_gap() {
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "namespace-without-control-records",
+        domain::DataSourcePlatform::Unknown,
+        &[("notes.txt", b"actual ordinary namespace content")],
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals.insert(StructureGoal::Analyze);
+    request
+        .analysis_profiles
+        .insert("kubernetes-metadata".into());
+    let report = execute(&fixture, &request, &capture, true);
+    assert!(!report.goals_complete());
+    let goal = report
+        .goal_results
+        .iter()
+        .find(|result| result.goal == StructureGoal::Analyze)
+        .unwrap();
+    assert_eq!(goal.profile_id.as_deref(), Some("kubernetes-metadata"));
+    assert_eq!(goal.status, TargetStatus::NeedsEvidence);
+    assert_eq!(
+        goal.error,
+        Some(StructureGoalFailure::Target {
+            failure: domain::structure::TargetFailure::MissingCapabilities {
+                capabilities: BTreeSet::from([domain::structure::CapabilityKind::ResourceRecords]),
+            },
+        })
+    );
+    assert!(report
+        .goal_results
+        .iter()
+        .any(|result| result.goal == StructureGoal::Inventory
+            && result.status == TargetStatus::Verified));
+    assert!(report
+        .analysis_results
+        .values()
+        .all(|result| result.profile_id != "kubernetes-metadata"));
+}
+
+#[test]
+#[ignore = "requires FORENSICS_CEPH_METADATA_INPUT with one actual complete BlueStore RAW/E01 source"]
+fn actual_bluestore_metadata_and_an_independent_namespace_complete_their_default_goals() {
+    use structure_runtime::structure_runtime::{
+        native_catalog::{register_native_catalog, NativeCatalogInput},
+        native_discovery::{native_source_seed, register_native_discovery},
+    };
+    let fixture = Fixture::new();
+    let path = std::path::PathBuf::from(std::env::var("FORENSICS_CEPH_METADATA_INPUT").unwrap());
+    let mut config = import_core::import_precheck::prepare_import_source_config(
+        path.to_str().unwrap(),
+        domain::DataSourcePlatform::Unknown,
+        None,
+    )
+    .unwrap();
+    let kind = match config.kind {
+        domain::DataSourceKind::Raw => domain::structure::StructureBootstrapSourceKind::RawFile,
+        domain::DataSourceKind::E01 => domain::structure::StructureBootstrapSourceKind::E01File,
+        _ => panic!("the explicit fixture must be RAW/E01 BlueStore evidence"),
+    };
+    let capture = discovery::freeze(&fixture, &path, kind);
+    config.existing_data_source_id = Some(domain::DataSourceId(capture.source.source_id.clone()));
+    let independent = support::catalog_with_inputs(
+        &fixture,
+        "independent-file-namespace",
+        domain::DataSourcePlatform::Unknown,
+        &[("notes.txt", b"an independent actual namespace")],
+    );
+    let mut request = fixture.request(vec![capture.clone(), independent.clone()]);
+    request.goals.insert(StructureGoal::Analyze);
+    request.analysis_profiles.insert("native-import".into());
+    request.resource_policy.active_work_items = 256;
+    let scope = source_scope_id(&request).unwrap();
+    let seeds = vec![
+        native_source_seed(&fixture.connection, &capture, &scope).unwrap(),
+        published_source_seed(&fixture.connection, &independent, &scope).unwrap(),
+    ];
+    let mut registry = ExecutableRegistry::new(64).unwrap();
+    register_native_discovery(&mut registry).unwrap();
+    register_native_catalog(
+        &mut registry,
+        vec![NativeCatalogInput {
+            capture: capture.clone(),
+            import_config: config,
+            job_id: fixture.job_id.clone(),
+            max_import_workers: Some(1),
+        }],
+        None,
+        None,
+    )
+    .unwrap();
+    register_requested_analysis(
+        &mut registry,
+        &request.goals,
+        &request.analysis_profiles,
+        vec![],
+        NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: Some(1),
+            projection_policy: Default::default(),
+        },
+        None,
+    )
+    .unwrap();
+    let owner = fixture.running(&request, "actual-osd-default-analysis");
+    let report = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            run_id: &owner.activity_run_id().unwrap(),
+            attempt_id: &owner.attempt_id,
+            owner_id: &owner.owner_id,
+            cancel: &fixture.cancel,
+        },
+        seeds,
+        vec![],
+    )
+    .unwrap();
+    let osd = report
+        .analysis_results
+        .values()
+        .find(|result| result.profile_id == "ceph-osd-metadata")
+        .unwrap();
+    assert_eq!(osd.source_revision, capture.source);
+    let id = canonical_identity("source-capture-v1", &capture).unwrap();
+    let goal = report
+        .goal_results
+        .iter()
+        .find(|result| result.consumer_id == id && result.goal == StructureGoal::Analyze)
+        .unwrap();
+    assert_eq!(goal.status, TargetStatus::Verified);
+    assert!(goal.evidence_ids.contains(&osd.receipt.id));
+    assert!(report
+        .analysis_results
+        .values()
+        .filter(|result| result.source_revision == capture.source)
+        .all(|result| result.profile_id != "native-processing"));
+    let control = source_kernel::source_db::open_registered_source_db_read_only(
+        &fixture.connection,
+        fixture.root.path(),
+        &domain::DataSourceId(capture.source.source_id),
+    )
+    .unwrap();
+    assert_eq!(
+        persistence_source::repositories::file_repo::FileRepo::new(&control)
+            .count_all()
+            .unwrap(),
+        0
+    );
+    let independent_id = canonical_identity("source-capture-v1", &independent).unwrap();
+    assert_eq!(
+        report
+            .goal_results
+            .iter()
+            .find(|result| {
+                result.consumer_id == independent_id && result.goal == StructureGoal::Analyze
+            })
+            .unwrap()
+            .status,
+        TargetStatus::Verified
+    );
+}

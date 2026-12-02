@@ -20,6 +20,7 @@ mod pve;
 use pve::register_pve_scope;
 mod helpers;
 mod provenance;
+mod selection;
 use helpers::is_pve_path;
 use helpers::{
     edge_record, insert_memberships, membership_record, pve_qemu_vm_id, replace_scope, scope_record,
@@ -34,7 +35,7 @@ struct SourceObservations {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ImportSetTopologyProjection {
+pub struct SourceTopologyProjection {
     pub os_scope_ids: Vec<String>,
     pub pve_scope_id: Option<String>,
     pub ceph_scope_id: Option<String>,
@@ -42,16 +43,16 @@ pub struct ImportSetTopologyProjection {
     pub kubernetes_scope_id: Option<String>,
 }
 
-pub fn project_import_set_topology(
+pub fn project_source_topology(
     case_connection: &rusqlite::Connection,
     case_root: &std::path::Path,
     case_id: &CaseId,
-    import_set_id: &str,
-) -> Result<ImportSetTopologyProjection> {
-    let source_members =
-        super::member_binding::ready_import_members(case_connection, case_id, import_set_id)?;
+    projection_id: &str,
+    inputs: &[(u32, domain::structure::SourceRevisionRef)],
+) -> Result<SourceTopologyProjection> {
+    let source_members = selection::validate(case_connection, case_id, inputs)?;
 
-    let mut projection = ImportSetTopologyProjection::default();
+    let mut projection = SourceTopologyProjection::default();
     let scope_repo = LinuxTopologyScopeRepo::new(case_connection);
     let membership_repo = LinuxTopologyMembershipRepo::new(case_connection);
     let edge_repo = LinuxTopologyEdgeRepo::new(case_connection);
@@ -67,7 +68,7 @@ pub fn project_import_set_topology(
         case_connection,
         case_root,
         case_id,
-        import_set_id,
+        projection_id,
         &source_members,
         &scope_repo,
         &membership_repo,
@@ -76,7 +77,7 @@ pub fn project_import_set_topology(
     )?;
     register_detected_scopes(
         case_id,
-        import_set_id,
+        projection_id,
         &scope_repo,
         &membership_repo,
         &edge_repo,
@@ -105,7 +106,7 @@ pub fn project_import_set_topology(
         })
         .collect::<Vec<_>>();
     crate::structure_facts::index_source_scopes(case_connection, case_id, &member_sources)?;
-    provenance::persist_topology_provenance(case_connection, case_id, import_set_id)?;
+    provenance::persist_topology_provenance(case_connection, case_id, projection_id)?;
     provenance::persist_analysis_links(case_connection, case_root, &member_sources)?;
     Ok(projection)
 }
@@ -120,7 +121,7 @@ fn collect_source_observations(
     scope_repo: &LinuxTopologyScopeRepo<'_>,
     membership_repo: &LinuxTopologyMembershipRepo<'_>,
     edge_repo: &LinuxTopologyEdgeRepo<'_>,
-    projection: &mut ImportSetTopologyProjection,
+    projection: &mut SourceTopologyProjection,
 ) -> Result<SourceObservations> {
     let mut observations = SourceObservations {
         pve_sources: Vec::new(),
@@ -163,7 +164,7 @@ fn register_host_and_os_scope(
     scope_repo: &LinuxTopologyScopeRepo<'_>,
     membership_repo: &LinuxTopologyMembershipRepo<'_>,
     edge_repo: &LinuxTopologyEdgeRepo<'_>,
-    projection: &mut ImportSetTopologyProjection,
+    projection: &mut SourceTopologyProjection,
 ) -> Result<()> {
     let host_id = format!("scope:physical-host:{import_set_id}:{source_id}");
     replace_scope(scope_repo, &host_id)?;
@@ -267,7 +268,7 @@ fn register_detected_scopes(
     edge_repo: &LinuxTopologyEdgeRepo<'_>,
     artifact_repo: &LinuxTopologyArtifactRepo<'_>,
     storage_repo: &StorageObjectRepo<'_>,
-    projection: &mut ImportSetTopologyProjection,
+    projection: &mut SourceTopologyProjection,
     pve_sources: Vec<(u32, String)>,
     pve_virtual_machines: BTreeMap<String, Vec<(u32, String, String)>>,
     ceph_sources: Vec<(u32, String)>,
@@ -343,7 +344,7 @@ fn register_ceph_scope(
     scope_repo: &LinuxTopologyScopeRepo<'_>,
     membership_repo: &LinuxTopologyMembershipRepo<'_>,
     storage_repo: &StorageObjectRepo<'_>,
-    projection: &mut ImportSetTopologyProjection,
+    projection: &mut SourceTopologyProjection,
     ceph_sources: Vec<(u32, String)>,
 ) -> Result<()> {
     if ceph_sources.is_empty() {

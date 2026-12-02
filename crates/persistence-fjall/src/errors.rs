@@ -12,6 +12,8 @@ pub enum FjallStorageError {
     WriteSessionLimit,
     #[error("native write batch requires {bytes} bytes, limit is {limit}")]
     WriteBatchLimit { bytes: usize, limit: usize },
+    #[error("native read record requires {bytes} bytes, page limit is {limit}")]
+    ReadPageLimit { bytes: usize, limit: usize },
     #[error("native write worker terminated unexpectedly")]
     WriteWorkerTerminated,
     #[error("database is locked: {path}")]

@@ -23,6 +23,7 @@ pub const TOPIC_ANALYSIS_EXTRACTION_PROGRESS: &str = "analysis-extraction-progre
 pub const TOPIC_FILE_EXTRACT_PROGRESS: &str = "file-extract-progress";
 pub const TOPIC_CAPABILITY_STATUS_CHANGED: &str = "capability-status-changed";
 pub const TOPIC_CAPABILITY_PROGRESS: &str = "capability-progress";
+pub const TOPIC_STRUCTURE_RUN_CHANGED: &str = "structure-run-changed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -57,6 +58,7 @@ pub enum EventTopic {
     FileExtractProgress,
     CapabilityStatusChanged,
     CapabilityProgress,
+    StructureRunChanged,
 }
 
 impl EventTopic {
@@ -84,6 +86,7 @@ impl EventTopic {
             Self::FileExtractProgress => TOPIC_FILE_EXTRACT_PROGRESS,
             Self::CapabilityStatusChanged => TOPIC_CAPABILITY_STATUS_CHANGED,
             Self::CapabilityProgress => TOPIC_CAPABILITY_PROGRESS,
+            Self::StructureRunChanged => TOPIC_STRUCTURE_RUN_CHANGED,
         }
     }
 }

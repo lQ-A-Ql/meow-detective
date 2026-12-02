@@ -1,6 +1,5 @@
 //! Recovery operations for persisted data-source processing phases.
 
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::{
     repositories::processing_phase_repo::{
         DataSourceProcessingPhaseRecord, DataSourceProcessingPhaseRepo, ProcessingPhaseState,
@@ -18,45 +17,6 @@ pub fn recover_interrupted_processing_phases(
     connection: &rusqlite::Connection,
 ) -> Result<usize, DbError> {
     DataSourceProcessingPhaseRepo::new(connection).recover_interrupted(INTERRUPTED_REASON)
-}
-
-pub fn retryable_derived_sources(
-    connection: &rusqlite::Connection,
-    case_id: &domain::CaseId,
-) -> Result<Vec<domain::DataSourceId>, DbError> {
-    let phase_repo = DataSourceProcessingPhaseRepo::new(connection);
-    let source_repo = DataSourceRepo::new(connection);
-    let mut retryable = Vec::new();
-    for source in source_repo.find_by_case(case_id)?.into_iter() {
-        let Some(storage) = source_repo.find_storage(&source.id)? else {
-            continue;
-        };
-        if storage.import_state != "ready" {
-            continue;
-        }
-        let phases = phase_repo.list_for_data_source(&source.id)?;
-        let catalog_ready = phases.iter().any(|phase| {
-            phase.phase
-                == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase::Catalog
-                && phase.state == ProcessingPhaseState::Ready
-        });
-        let post_catalog = phases
-            .iter()
-            .filter(|phase| {
-                phase.phase
-                    != persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase::Catalog
-            })
-            .collect::<Vec<_>>();
-        let post_catalog_incomplete = post_catalog.is_empty()
-            || post_catalog
-                .iter()
-                .any(|phase| phase.state != ProcessingPhaseState::Ready);
-        if catalog_ready && post_catalog_incomplete {
-            retryable.push(source.id);
-        }
-    }
-    retryable.sort_by(|left, right| left.0.cmp(&right.0));
-    Ok(retryable)
 }
 
 pub fn get_data_source_processing_summary(

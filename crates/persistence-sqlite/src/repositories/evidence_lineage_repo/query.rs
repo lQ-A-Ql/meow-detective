@@ -1,0 +1,167 @@
+use domain::evidence_lineage::{
+    AssertionIdentity, AssertionSemanticVersion, LineageSnapshot, SupportGroup,
+};
+use domain::structure::canonical_identity_digest;
+use rusqlite::{params, OptionalExtension};
+
+use super::{
+    pages, storage, AssertionHeadChange, AssertionVersionRecord, EvidenceLineageRepo, LineagePage,
+    LineagePageRequest, LineageRepoError, LineageRepoResult,
+};
+
+impl EvidenceLineageRepo<'_> {
+    pub fn version(
+        &self,
+        case_id: &str,
+        version_id: &str,
+    ) -> LineageRepoResult<Option<AssertionVersionRecord>> {
+        storage::text(case_id)?;
+        storage::text(version_id)?;
+        let row: Option<(String, String, u64)> = self.conn.query_row(
+            "SELECT version_json,relation_kind,ledger_sequence FROM provenance_assertion_versions
+             WHERE case_id=?1 AND version_id=?2",
+            params![case_id, version_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).optional()?;
+        row.map(|(json, relation, ledger_sequence)| {
+            let version: AssertionSemanticVersion = storage::decode(&json)?;
+            if version.identity().case_id() != case_id
+                || version.identity().version_id() != version_id
+            {
+                return Err(LineageRepoError::Conflict("assertion identity"));
+            }
+            Ok(AssertionVersionRecord {
+                version,
+                relation: storage::decode_tag(&relation)?,
+                ledger_sequence,
+            })
+        })
+        .transpose()
+    }
+
+    pub fn support_group(
+        &self,
+        case_id: &str,
+        group_id: &str,
+    ) -> LineageRepoResult<Option<SupportGroup>> {
+        storage::text(case_id)?;
+        storage::text(group_id)?;
+        self.conn
+            .query_row(
+                "SELECT group_json FROM evidence_support_groups WHERE case_id=?1 AND group_id=?2",
+                params![case_id, group_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .map(|json| {
+                let group: SupportGroup = storage::decode(&json)?;
+                if group.case_id() != case_id || group.canonical_id()? != group_id {
+                    return Err(LineageRepoError::Conflict("support group identity"));
+                }
+                Ok(group)
+            })
+            .transpose()
+    }
+
+    pub fn history(
+        &self,
+        case_id: &str,
+        logical_key: &str,
+        snapshot: &LineageSnapshot,
+        page: LineagePageRequest,
+    ) -> LineageRepoResult<LineagePage<AssertionVersionRecord>> {
+        storage::consistent_read(self.conn, || {
+            self.version_history_page(case_id, logical_key, snapshot, page)
+        })
+    }
+
+    fn version_history_page(
+        &self,
+        case_id: &str,
+        logical_key: &str,
+        snapshot: &LineageSnapshot,
+        page: LineagePageRequest,
+    ) -> LineageRepoResult<LineagePage<AssertionVersionRecord>> {
+        self.require_query_case(case_id, snapshot)?;
+        storage::text(logical_key)?;
+        let fingerprint = canonical_identity_digest(
+            "lineage-version-history-query-v1",
+            &(snapshot, logical_key, page.limit, page.max_bytes),
+        )?;
+        page.validate(&fingerprint, snapshot.high_water())?;
+        let (after, after_id) = page.after();
+        pages::read(self.conn,
+            "SELECT ledger_sequence,version_id,length(CAST(version_json AS BLOB)),version_json,relation_kind
+             FROM provenance_assertion_versions WHERE case_id=?1 AND logical_key=?2 AND ledger_sequence<=?3
+                AND (ledger_sequence>?4 OR (ledger_sequence=?4 AND version_id>?5))
+             ORDER BY ledger_sequence,version_id LIMIT ?6",
+            params![case_id,logical_key,snapshot.high_water(),after,after_id,u32::from(page.limit)+1],
+            &page, snapshot.high_water(), fingerprint, |row| {
+                let json: String = row.get(3)?;
+                let relation: String = row.get(4)?;
+                Ok(AssertionVersionRecord {
+                    version: storage::decode(&json)?,
+                    relation: storage::decode_tag(&relation)?,
+                    ledger_sequence: row.get(0)?,
+                })
+            },
+        )
+    }
+
+    pub fn head_history(
+        &self,
+        case_id: &str,
+        logical_key: &str,
+        snapshot: &LineageSnapshot,
+        page: LineagePageRequest,
+    ) -> LineageRepoResult<LineagePage<AssertionHeadChange>> {
+        storage::consistent_read(self.conn, || {
+            self.head_history_page(case_id, logical_key, snapshot, page)
+        })
+    }
+
+    fn head_history_page(
+        &self,
+        case_id: &str,
+        logical_key: &str,
+        snapshot: &LineageSnapshot,
+        page: LineagePageRequest,
+    ) -> LineageRepoResult<LineagePage<AssertionHeadChange>> {
+        self.require_query_case(case_id, snapshot)?;
+        storage::text(logical_key)?;
+        let fingerprint = canonical_identity_digest(
+            "lineage-head-history-query-v1",
+            &(snapshot, logical_key, page.limit, page.max_bytes),
+        )?;
+        page.validate(&fingerprint, snapshot.high_water())?;
+        let (after, after_id) = page.after();
+        pages::read(self.conn,
+            "SELECT ledger_sequence,version_id,
+                length(CAST(version_id AS BLOB))+COALESCE(length(CAST(previous_version_id AS BLOB)),0)+128,
+                previous_version_id
+             FROM provenance_assertion_head_history WHERE case_id=?1 AND logical_key=?2 AND ledger_sequence<=?3
+                AND (ledger_sequence>?4 OR (ledger_sequence=?4 AND version_id>?5))
+             ORDER BY ledger_sequence,version_id LIMIT ?6",
+            params![case_id,logical_key,snapshot.high_water(),after,after_id,u32::from(page.limit)+1],
+            &page, snapshot.high_water(), fingerprint, |row| {
+                let version: String = row.get(1)?;
+                let previous: Option<String> = row.get(3)?;
+                Ok(AssertionHeadChange {
+                    identity: AssertionIdentity::new(case_id,logical_key,version)?,
+                    previous: previous.map(|id| AssertionIdentity::new(case_id,logical_key,id)).transpose()?,
+                    ledger_sequence: row.get(0)?,
+                })
+            },
+        )
+    }
+
+    pub(super) fn require_query_case(
+        &self,
+        case_id: &str,
+        snapshot: &LineageSnapshot,
+    ) -> LineageRepoResult<()> {
+        if case_id != snapshot.case_id() {
+            return Err(LineageRepoError::Binding("query case"));
+        }
+        self.validate_snapshot(snapshot)
+    }
+}

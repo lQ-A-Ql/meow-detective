@@ -13,8 +13,14 @@ use super::BitLockerServiceError;
 pub(crate) struct BitLockerSource {
     pub source: DataSource,
     pub partition: crate::partition_query_service::PartitionRecord,
-    pub source_conn: Connection,
+    _source_conn: Connection,
     factory: evidence_core::SharedReaderFactory,
+}
+
+impl BitLockerSource {
+    pub(super) fn reader_factory(&self) -> evidence_core::SharedReaderFactory {
+        self.factory.clone()
+    }
 }
 
 pub(crate) fn open_source_read_only(
@@ -23,41 +29,6 @@ pub(crate) fn open_source_read_only(
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     partition_index: u32,
-) -> Result<BitLockerSource, BitLockerServiceError> {
-    open_source(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        partition_index,
-        true,
-    )
-}
-
-pub(crate) fn open_source_writable(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    partition_index: u32,
-) -> Result<BitLockerSource, BitLockerServiceError> {
-    open_source(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        partition_index,
-        false,
-    )
-}
-
-fn open_source(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    partition_index: u32,
-    read_only: bool,
 ) -> Result<BitLockerSource, BitLockerServiceError> {
     let source = DataSourceRepo::new(case_conn)
         .find_by_case(case_id)?
@@ -71,11 +42,7 @@ fn open_source(
         })?;
     validate_source_kind(&source.kind)?;
     let manager = crate::source_db::SourceConnectionManager::new(case_root);
-    let source_conn = if read_only {
-        manager.open_ready_read_only(case_conn, case_id, data_source_id)?
-    } else {
-        manager.open_ready(case_conn, case_id, data_source_id)?
-    };
+    let source_conn = manager.open_ready_read_only(case_conn, case_id, data_source_id)?;
     let partition = PartitionRepo::new(&source_conn)
         .find_by_data_source_and_index(&data_source_id.0, partition_index as usize)?
         .ok_or_else(|| BitLockerServiceError::PartitionNotFound {
@@ -89,7 +56,7 @@ fn open_source(
     Ok(BitLockerSource {
         source,
         partition,
-        source_conn,
+        _source_conn: source_conn,
         factory,
     })
 }

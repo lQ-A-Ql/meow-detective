@@ -12,8 +12,8 @@ use std::{
 
 use domain::{
     structure::{
-        AcquisitionId, AddressSpace, BackingVersionRef, ByteRange, ReadPriority, SourceCaptureRef,
-        SourceRevisionRef,
+        AcquisitionId, AddressSpace, BackingVersionRef, ByteRange, ReadPriority, ResourceKind,
+        SourceCaptureRef, SourceRevisionRef,
     },
     CaseId,
 };
@@ -130,6 +130,7 @@ fn resources() -> Resources {
         cpu: 1,
         metadata: 32,
         catalogs: 1,
+        io_domains: 1,
     }
 }
 
@@ -143,6 +144,7 @@ fn pool(slots: u64) -> ResourcePool {
         cpu: slots,
         metadata: request.metadata * slots,
         catalogs: slots,
+        io_domains: slots,
     })
 }
 
@@ -470,7 +472,11 @@ fn invalid_vectors_and_pre_cancelled_calls_do_not_enter_the_queue() {
         oversized,
     );
     assert!(matches!(result, Err(LeafAdmissionError::Resource(error))
-        if matches!(*error, ResourceError::Limit)));
+    if matches!(*error, ResourceError::Limit {
+        resource: ResourceKind::Handles,
+        required: 2,
+        limit: 1,
+    })));
     assert_eq!(admission.snapshot().callers, 0);
     assert_eq!(pool.snapshot().0, Resources::default());
 }

@@ -16,6 +16,10 @@ pub(super) struct PhysicalFile {
 }
 
 impl PhysicalFile {
+    pub(super) fn as_file(&self) -> &File {
+        &self.file
+    }
+
     pub(super) fn open(path: &Path) -> io::Result<Self> {
         let file = File::open(path)?;
         let filesystem = filesystem(&file)?;

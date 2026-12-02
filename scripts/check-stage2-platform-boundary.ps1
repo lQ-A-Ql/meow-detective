@@ -24,7 +24,9 @@ $requiredPaths = @(
   'crates/analysis-core/src/analysis_service/use_cases/source.rs',
   'crates/analysis-core/src/analysis_service/candidates.rs',
   'crates/analysis-core/src/analysis_service/extraction/linux.rs',
-  'crates/import-core/src/import_analysis/extractor_policy.rs',
+  'crates/import-core/src/import_pipeline/artifact_categories.rs',
+  'crates/import-core/src/native_processing_service/admission.rs',
+  'crates/import-core/src/bitlocker_catalog_service/publication.rs',
   'crates/app-services/src/report/document.rs',
   'crates/source-kernel/src/source_db/ready.rs',
   'crates/app-services/src/v3_governance_service/artifact_family_platform.rs'
@@ -43,8 +45,27 @@ $serviceRoots = @(
   (Join-Path $repoRoot 'crates/emulation-services/src'),
   (Join-Path $repoRoot 'crates/import-core/src'),
   (Join-Path $repoRoot 'crates/source-reconstruction/src'),
+  (Join-Path $repoRoot 'crates/structure-runtime/src'),
   (Join-Path $repoRoot 'crates/source-kernel/src')
 )
+$nativeWriteRoutes = @{
+  'crates/import-core/src/native_processing_service/admission.rs' = @(
+    'sources.case_id(request.source_id)? != *request.case_id',
+    'storage.import_state != "ready"',
+    'DataSourcePlatform::from_storage_str(Some(&storage.platform))?',
+    'admit_kind(request.kind, platform)?',
+    'SourceReadScope::acquire(request.case_root, &revision)?',
+    'SourcePublicationLease::acquire_verified_scope(scope.clone())?'
+  )
+  'crates/import-core/src/bitlocker_catalog_service/publication.rs' = @(
+    'super::require_capture(&transaction, &record.identity.capture)?',
+    'storage.platform != record.platform',
+    'lease.fence_connection(&control)',
+    'lease.validate()?',
+    'TransactionBehavior::Immediate',
+    'persistence_source::detail::bind_generation_if_current('
+  )
+}
 foreach ($serviceRoot in $serviceRoots) {
   foreach ($file in Get-ChildItem -LiteralPath $serviceRoot -Recurse -File -Filter '*.rs') {
     $content = Read-StrictUtf8 $file.FullName
@@ -52,8 +73,16 @@ foreach ($serviceRoot in $serviceRoots) {
     if ($content -match '\bImportTargetPlatformDto\b') {
       $errors.Add("app-services depends on transport platform DTO: $relative")
     }
+    if ($nativeWriteRoutes.ContainsKey($relative)) {
+      foreach ($required in $nativeWriteRoutes[$relative]) {
+        if (-not $content.Contains($required)) {
+          $errors.Add("native source writer is missing its explicit admission: $relative -> $required")
+        }
+      }
+    }
     if (-not ($relative.StartsWith('crates/app-services/src/source_db') -or
-              $relative.StartsWith('crates/source-kernel/src/source_db')) -and
+              $relative.StartsWith('crates/source-kernel/src/source_db') -or
+              $nativeWriteRoutes.ContainsKey($relative)) -and
         $content.Contains('open_registered_source_db(')) {
       $errors.Add("investigator-facing service bypasses the typed ready-source route: $relative")
     }
@@ -199,13 +228,13 @@ if (Test-Path -LiteralPath $importPhasesPath -PathType Leaf) {
   }
 }
 
-$extractorPolicyPath = Join-Path $repoRoot 'crates/import-core/src/import_analysis/extractor_policy.rs'
+$extractorPolicyPath = Join-Path $repoRoot 'crates/import-core/src/import_pipeline/artifact_categories.rs'
 if (Test-Path -LiteralPath $extractorPolicyPath -PathType Leaf) {
   $extractorPolicy = Read-StrictUtf8 $extractorPolicyPath
   foreach ($required in @(
-    'DataSourcePlatform::Windows => Ok(Self)',
-    'DataSourcePlatform::Linux => Ok(Self)',
-    'DataSourcePlatform::Unknown => Err(unsupported_platform(platform))'
+    'DataSourcePlatform::Windows => Some(&[',
+    'DataSourcePlatform::Linux => Some(&["LinuxArtifacts"])',
+    'DataSourcePlatform::Android | domain::DataSourcePlatform::Unknown => None'
   )) {
     if (-not $extractorPolicy.Contains($required)) {
       $errors.Add("post-import extractor policy is not fail-closed by platform: $required")
@@ -213,21 +242,18 @@ if (Test-Path -LiteralPath $extractorPolicyPath -PathType Leaf) {
   }
 }
 
-foreach ($relativePath in @(
-  'crates/import-core/src/import_analysis/task_feed.rs',
-  'crates/import-core/src/import_analysis/worker_runtime.rs'
-)) {
-  $absolutePath = Join-Path $repoRoot $relativePath
-  if (-not (Test-Path -LiteralPath $absolutePath -PathType Leaf)) {
-    continue
-  }
+$relativePath = 'crates/import-core/src/source_processing/artifact_execution.rs'
+$absolutePath = Join-Path $repoRoot $relativePath
+if (Test-Path -LiteralPath $absolutePath -PathType Leaf) {
   $content = Read-StrictUtf8 $absolutePath
-  if (-not $content.Contains('PlatformExtractorPolicy::for_platform(options.platform)?')) {
-    $errors.Add("post-import producer/worker bypasses the shared platform policy: $relativePath")
+  if (-not $content.Contains('crate::import_pipeline::artifact_extraction_categories(platform).ok_or_else(')) {
+    $errors.Add("native artifact execution bypasses the shared platform policy: $relativePath")
   }
   if ($content.Contains('artifact_service::create_registry()')) {
-    $errors.Add("post-import producer/worker constructs a Windows registry directly: $relativePath")
+    $errors.Add("native artifact execution constructs a Windows registry directly: $relativePath")
   }
+} else {
+  $errors.Add("native artifact execution is missing: $relativePath")
 }
 
 $reportSourceAnalysisPath = Join-Path $repoRoot 'crates/app-services/src/report/document.rs'

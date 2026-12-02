@@ -18,6 +18,26 @@ pub(super) fn validate_operation(operation: &ReadOperation) -> Result<(), Operat
             backing.validate()?;
             validate_range(*range)?;
         }
+        ReadOperation::NativeRange {
+            capture,
+            mapping,
+            range,
+            page_bytes,
+        } => {
+            capture.validate()?;
+            validate_range(*range)?;
+            if *page_bytes != super::NATIVE_READ_PAGE_BYTES
+                || !matches!(
+                    (
+                        mapping.adapter_id.as_str(),
+                        mapping.adapter_version.as_str()
+                    ),
+                    ("fs-lvm/mdraid", "native-md-range/1") | ("fs-lvm", "native-lv-range/1")
+                )
+            {
+                return Err(OperationModelError::InvalidNativeRange);
+            }
+        }
         ReadOperation::Window {
             input,
             output_range,
@@ -181,6 +201,12 @@ fn validate_node_output(node: &ReadOperationNode) -> Result<(), OperationModelEr
     let declared = match &node.operation {
         ReadOperation::ReadBackingRange { range, .. } => {
             if node.output_space != AddressSpace::PhysicalByte {
+                return Err(OperationModelError::InvalidOutputSpace);
+            }
+            Some(*range)
+        }
+        ReadOperation::NativeRange { range, .. } => {
+            if node.output_space != AddressSpace::LogicalBlock {
                 return Err(OperationModelError::InvalidOutputSpace);
             }
             Some(*range)

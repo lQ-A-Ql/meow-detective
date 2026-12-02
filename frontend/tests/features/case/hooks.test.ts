@@ -191,5 +191,15 @@ describe('case hooks', () => {
     await result.current.mutateAsync('ds-1');
 
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['analysis'] });
+    for (const queryKey of [
+      'structure-run',
+      'structure-targets',
+      'structure-activities',
+      'structure-goals',
+      'structure-goal-support',
+      'structure-target-lineage',
+    ]) {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [queryKey] });
+    }
   });
 });

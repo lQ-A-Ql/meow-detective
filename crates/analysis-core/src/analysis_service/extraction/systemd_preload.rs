@@ -96,6 +96,7 @@ pub(super) fn prepare(
     candidates: &[EvidenceCandidate],
     cancel: &AtomicBool,
     read: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
+    max_workers: Option<usize>,
 ) -> Result<SystemdPreload, AnalysisServiceError> {
     let selected = candidates
         .iter()
@@ -143,7 +144,7 @@ pub(super) fn prepare(
     let mut preload = SystemdPreload::default();
     for (_, rows) in groups {
         ensure_not_cancelled(cancel)?;
-        prepare_scope(&rows, cancel, read, &mut preload)?;
+        prepare_scope(&rows, cancel, read, &mut preload, max_workers)?;
     }
     Ok(preload)
 }
@@ -152,8 +153,9 @@ fn prepare_scope(
     cancel: &AtomicBool,
     read: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     preload: &mut SystemdPreload,
+    max_workers: Option<usize>,
 ) -> Result<(), AnalysisServiceError> {
-    let cache = inputs::prepare(rows, cancel, read)?;
+    let cache = inputs::prepare(rows, cancel, read, max_workers)?;
     {
         let mut read_file = |path: &str, maximum: usize| -> Result<Vec<u8>, LinuxArtifactError> {
             cache.read(path, maximum)

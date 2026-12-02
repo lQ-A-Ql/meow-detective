@@ -50,6 +50,12 @@ pub enum ReadOperation {
         backing: BackingVersionRef,
         range: ByteRange,
     },
+    NativeRange {
+        capture: super::SourceCaptureRef,
+        mapping: NativeMappingRef,
+        range: ByteRange,
+        page_bytes: u64,
+    },
     Window {
         input: OperationInput,
         output_range: ByteRange,
@@ -126,7 +132,9 @@ pub enum ReadOperation {
 impl ReadOperation {
     pub fn inputs(&self) -> Vec<&OperationInput> {
         match self {
-            Self::ReadBackingRange { .. } | Self::NativeZero { .. } => Vec::new(),
+            Self::ReadBackingRange { .. } | Self::NativeZero { .. } | Self::NativeRange { .. } => {
+                Vec::new()
+            }
             Self::Window { input, .. } | Self::VerifyUnit { input, .. } => vec![input],
             Self::SelectReplica { selected, .. } => vec![selected],
             Self::MapExtents { inputs, .. }
@@ -150,6 +158,7 @@ impl ReadOperation {
     pub fn mapping(&self) -> Option<&NativeMappingRef> {
         match self {
             Self::Window { mapping, .. } => mapping.as_ref(),
+            Self::NativeRange { mapping, .. } => Some(mapping),
             Self::MapExtents { mapping, .. }
             | Self::Interleave { mapping, .. }
             | Self::ResolveReference { mapping, .. }
@@ -324,6 +333,8 @@ pub enum OperationModelError {
     InvalidDigest,
     #[error("operation range is invalid")]
     InvalidRange,
+    #[error("native range entry uses an unsupported adapter, version or page limit")]
+    InvalidNativeRange,
     #[error("operation inputs are missing")]
     MissingInputs,
     #[error("operation input with the same source, role and range is duplicated")]

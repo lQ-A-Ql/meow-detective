@@ -1,0 +1,150 @@
+use std::{path::Path, sync::atomic::AtomicBool};
+
+use domain::structure::StructureResourcePolicy;
+use persistence_source::analysis_results::ReadOnlySourcePageStorage;
+use persistence_sqlite::repositories::{
+    evidence_lineage_repo::{ProjectionClaim, SnapshotProjectionEvidence},
+    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
+};
+use source_kernel::resource_budget::{current_pool, ResourcePermit, Resources};
+
+use super::{
+    manifest::{self, LineageCheckpoint},
+    page_storage,
+    page_writer::SealedPages,
+    pages::LineagePageCursor,
+    LineageManifest, LineagePublicationError, LineagePublicationResult,
+};
+
+pub struct RecoveredLineage {
+    pub(super) pages: SealedPages<ReadOnlySourcePageStorage>,
+    pub(super) snapshot: Option<SnapshotProjectionEvidence>,
+    pub(super) next: Option<LineagePageCursor>,
+    pub(super) completed_pages: u64,
+    pub(super) claim: Option<ProjectionClaim>,
+}
+
+pub fn recover(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    checkpoint: &LineageCheckpoint,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+) -> LineagePublicationResult<RecoveredLineage> {
+    if !connection.is_autocommit() {
+        return Err(LineagePublicationError::Binding);
+    }
+    let (_, manifest, intent) =
+        super::recovery_manifest::load(connection, &checkpoint.case_id, &checkpoint.intent_id)?;
+    manifest::require_checkpoint(&manifest, checkpoint)?;
+    manifest.require_policy(policy)?;
+    let original = StructureReceiptRepo::new(connection)
+        .get_for_run(&manifest.binding.owner, manifest.binding.receipt.id())?
+        .ok_or(LineagePublicationError::Binding)?;
+    let reference = match original {
+        StoredStructureReceipt::Range(ref receipt) => {
+            domain::evidence_lineage::ReceiptRef::from_verification(receipt)?
+        }
+        StoredStructureReceipt::Snapshot(ref receipt) => {
+            domain::evidence_lineage::ReceiptRef::from_snapshot(receipt)?
+        }
+    };
+    if reference != manifest.binding.receipt {
+        return Err(LineagePublicationError::Binding);
+    }
+    let permit = reserve(policy, cancel)?;
+    let scope = manifest.origin.scope();
+    let native = ReadOnlySourcePageStorage::open(
+        root,
+        reference.generation().source_revision(),
+        &page_storage::binding_digest(&manifest.binding)?,
+        scope,
+    )?;
+    if let StoredStructureReceipt::Range(receipt) = &original {
+        native.require_range_inputs(receipt)?;
+    }
+    page_storage::read_manifest(native.store()?, &manifest, &checkpoint.manifest_sha256)?;
+    let mut evidence = super::origin::restore(root, &manifest)?;
+    let next = verify_pages(
+        &native,
+        &manifest,
+        intent.progress.completed_items,
+        evidence.as_mut(),
+        cancel,
+        policy,
+    )?;
+    let expected_cursor = next.as_ref().map(serde_json::to_string).transpose()?;
+    if intent.progress.completed_items != 0 && intent.progress.cursor != expected_cursor {
+        return Err(LineagePublicationError::Binding);
+    }
+    let binding_digest = page_storage::binding_digest(&manifest.binding)?;
+    let snapshot = evidence
+        .map(|evidence| evidence.seal_lineage_projection(binding_digest, next.clone()))
+        .transpose()?;
+    Ok(RecoveredLineage {
+        pages: SealedPages {
+            native,
+            manifest,
+            _permit: permit,
+        },
+        snapshot,
+        next,
+        completed_pages: intent.progress.completed_items,
+        claim: None,
+    })
+}
+
+fn reserve(
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+) -> LineagePublicationResult<ResourcePermit> {
+    Ok(current_pool().acquire(
+        Resources {
+            bytes: policy
+                .page_bytes
+                .checked_mul(2)
+                .ok_or(LineagePublicationError::Binding)?,
+            ..Default::default()
+        },
+        Some(cancel),
+    )?)
+}
+
+fn verify_pages(
+    native: &ReadOnlySourcePageStorage,
+    manifest: &LineageManifest,
+    completed_pages: u64,
+    mut evidence: Option<
+        &mut persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence,
+    >,
+    cancel: &AtomicBool,
+    policy: &StructureResourcePolicy,
+) -> LineagePublicationResult<Option<LineagePageCursor>> {
+    let mut prior = None;
+    let mut next = None;
+    let mut facts = 0u64;
+    for index in 0..manifest.page_count {
+        evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+        let (cursor, page) = page_storage::read_index(native.store()?, manifest, index)?;
+        if page.previous != prior {
+            return Err(LineagePublicationError::Binding);
+        }
+        if let Some(evidence) = evidence.as_deref_mut() {
+            evidence.begin_membership_page();
+            for fact in &page.facts {
+                evidence.lineage_record(fact)?;
+            }
+        }
+        facts = facts
+            .checked_add(page.facts.len() as u64)
+            .ok_or(LineagePublicationError::Binding)?;
+        if index.checked_add(completed_pages + 1) == Some(manifest.page_count) {
+            next = Some(cursor.clone());
+        }
+        prior = Some(cursor);
+    }
+    if prior != manifest.last_page || facts != manifest.fact_count {
+        return Err(LineagePublicationError::Binding);
+    }
+    Ok(next)
+}

@@ -36,6 +36,11 @@ fn job_snapshot_serializes_stage4_counts_as_camel_case() {
         completed_partitions: None,
         total_partitions: None,
         partition_progress: None,
+        structure_run: Some(crate::dto::StructureRunSubmissionResultDto {
+            run_id: "run-1".into(),
+            attempt_id: "attempt-1".into(),
+            state: crate::dto::StructureRunStateDto::Partial,
+        }),
     };
 
     let value = serde_json::to_value(snapshot).expect("serialize");
@@ -44,4 +49,9 @@ fn job_snapshot_serializes_stage4_counts_as_camel_case() {
     assert_eq!(value["skippedCount"], 1);
     assert_eq!(value["failedCount"], 0);
     assert_eq!(value["partial"], true);
+    assert_eq!(value["structureRun"]["runId"], "run-1");
+    assert_eq!(value["structureRun"]["attemptId"], "attempt-1");
+    assert_eq!(value["structureRun"]["state"], "partial");
+    let restored: JobSnapshotDto = serde_json::from_value(value).expect("deserialize linked run");
+    restored.structure_run.unwrap().validate().unwrap();
 }

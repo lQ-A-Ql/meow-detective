@@ -22,6 +22,7 @@ pub(super) struct TaskContext {
     pub registry: Arc<app_services::registry_browser_service::RegistryBrowserRegistry>,
     pub bitlocker: Arc<app_services::bitlocker_runtime::BitLockerUnlockRegistry>,
     pub preview: Arc<app_services::file_service::PreviewRuntimeRegistry>,
+    pub capabilities: Arc<app_services::structure_run_capabilities::StructureRunCapabilityPort>,
 }
 pub(super) fn run(
     ctx: TaskContext,
@@ -228,23 +229,41 @@ fn execute_nested(
     let mut config =
         app_services::import_precheck::ImportSourceConfig::for_nested_range(&source, platform);
     config.prepared_probe = prepared_probe;
-    let sink = crate::commands::import::events::TauriImportEventSink::new(&ctx.app);
-    app_services::import_pipeline::execute_import_job(
-        conn,
-        &ctx.case,
-        &ctx.root,
-        config,
-        &domain::JobId(ctx.plan.task.task_id.clone()),
-        app_services::import_pipeline::ImportJobOptions {
-            projection_policy: Default::default(),
-            event_sink: Some(&sink),
-            cancel_token: cancel,
+    let job = domain::JobId(ctx.plan.task.task_id.clone());
+    let run = structure_runtime::structure_import_service::submit_structure_import(
+        structure_runtime::structure_import_service::StructureImportRequest {
+            connection: conn,
+            case_root: &ctx.root,
+            case_id: &ctx.case,
+            job_id: &job,
+            sources: vec![config],
+            evidence_set: None,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
             analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
         },
-    )?;
-    result.import_state = "ready".into();
+    )
+    .map_err(CommandError::from_typed_service_error)?;
+    let state = structure_runtime::structure_run_service::execute_structure_run(
+        structure_runtime::structure_run_service::StructureRunExecution {
+            connection: conn,
+            case_root: &ctx.root,
+            active_case_id: &ctx.case,
+            owner: &run.run.registration.owner,
+            cancel,
+            capabilities: ctx.capabilities.as_ref(),
+        },
+    )
+    .map_err(CommandError::from_typed_service_error)?;
+    result.import_state = match state {
+        domain::structure::RunState::Succeeded => "ready",
+        domain::structure::RunState::Partial => "partial",
+        domain::structure::RunState::Cancelled => {
+            return Err(CommandError::cancelled("Nested import cancelled"));
+        }
+        _ => return Err(CommandError::parser("Nested import failed")),
+    }
+    .into();
     result.import_job_id = Some(ctx.plan.task.task_id.clone());
     Ok(EvidenceTaskResultDto::NestedImport(result))
 }

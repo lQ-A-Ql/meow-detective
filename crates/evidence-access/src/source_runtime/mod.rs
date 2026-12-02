@@ -4,6 +4,8 @@
 //! `source-kernel::source_runtime`; this module owns the reader factory and the
 //! per-source runtime identities built on top of it.
 
+pub mod collection_input;
+pub(crate) mod composite_resources;
 pub mod content;
 pub mod factory;
 pub mod identity;

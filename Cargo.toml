@@ -55,6 +55,7 @@ members = [
   "crates/emulation-services",
   "crates/import-core",
   "crates/source-reconstruction",
+  "crates/structure-runtime",
 ]
 exclude = [
   "experimental/volume-android",
@@ -80,6 +81,7 @@ license = "MIT"
 [workspace.dependencies]
 serde = { version = "~1.0", features = ["derive"] }
 serde_json = "~1.0"
+syn = { version = "2", features = ["full", "visit"] }
 thiserror = "~2.0"
 chrono = { version = "~0.4", features = ["serde"] }
 chrono-tz = "~0.10"
@@ -256,6 +258,7 @@ analysis-plugins = { path = "crates/analysis-plugins" }
 emulation-services = { path = "crates/emulation-services" }
 import-core = { path = "crates/import-core" }
 source-reconstruction = { path = "crates/source-reconstruction" }
+structure-runtime = { path = "crates/structure-runtime" }
 
 [patch.crates-io]
 jpeg-decoder = { path = "vendor/jpeg-decoder-0.3.2" }

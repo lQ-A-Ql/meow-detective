@@ -94,7 +94,7 @@ impl transport::ServiceErrorCategory for DataSourceError {
 
 pub type Result<T> = std::result::Result<T, DataSourceError>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ImageFilesystemKind {
     Ntfs,
     Fat,
@@ -108,7 +108,7 @@ pub enum ImageFilesystemKind {
     LvmPool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ImageFilesystemSource {
     DirectVolume,
     MbrPartition,
@@ -116,12 +116,12 @@ pub enum ImageFilesystemSource {
     LvmLogicalVolume,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UnsupportedImageKind {
     CephBlueStore,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UnsupportedImageVolume {
     pub kind: UnsupportedImageKind,
     pub source: ImageFilesystemSource,
@@ -154,7 +154,7 @@ pub struct LvmPhysicalVolumeSource {
     pub pv_name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ImageFilesystemCandidate {
     pub partition_index: Option<usize>,
     pub partition_name: Option<String>,
@@ -165,7 +165,7 @@ pub struct ImageFilesystemCandidate {
     pub lvm_identity: Option<LvmLogicalVolumeIdentity>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PartitionStatus {
     Supported,
     Expanded,
@@ -173,7 +173,7 @@ pub enum PartitionStatus {
     Unsupported,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PartitionRecord {
     pub index: usize,
     pub name: String,
@@ -190,7 +190,7 @@ pub struct PartitionRecord {
     pub lvm_identity: Option<LvmLogicalVolumeIdentity>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ImageFilesystemProbe {
     /// GPT disk GUID, distinct from partition and filesystem identities.
     pub gpt_disk_guid: Option<String>,
@@ -200,7 +200,17 @@ pub struct ImageFilesystemProbe {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl ImageFilesystemProbe {
+    pub fn is_exclusively_bluestore_probe(&self) -> bool {
+        self.candidates.is_empty()
+            && self
+                .unsupported_volumes
+                .iter()
+                .any(|volume| volume.kind == UnsupportedImageKind::CephBlueStore)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LvmDiscoverySource {
     pub source_path: PathBuf,
     pub source_kind: DataSourceKind,

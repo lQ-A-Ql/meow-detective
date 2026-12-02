@@ -4,7 +4,7 @@
 //! MCP 调用留痕、导出留痕与问题追溯。
 
 use crate::connection::DbResult;
-use crate::repositories::ledger_repo::{append_in_transaction, LedgerEventInput};
+use crate::repositories::ledger_repo::{append_in_transaction, LedgerEntry, LedgerEventInput};
 use crate::sql_builder::ClauseBuilder;
 use rusqlite::{params, Connection, Transaction};
 use uuid::Uuid;
@@ -62,6 +62,9 @@ pub enum AuditAction {
     PluginReject,
     PluginExtractFailed,
     PluginKeyRecovery,
+    LineageAssertionPublish,
+    LineageAssertionHead,
+    LineageExecutionRecord,
 }
 
 impl AuditAction {
@@ -105,6 +108,9 @@ impl AuditAction {
             Self::PluginReject => "plugin.reject",
             Self::PluginExtractFailed => "plugin.extract_failed",
             Self::PluginKeyRecovery => "plugin.key_recovery",
+            Self::LineageAssertionPublish => "lineage.assertion.publish",
+            Self::LineageAssertionHead => "lineage.assertion.head",
+            Self::LineageExecutionRecord => "lineage.execution.record",
         }
     }
 
@@ -140,6 +146,9 @@ impl AuditAction {
             | Self::PluginReject
             | Self::PluginExtractFailed
             | Self::PluginKeyRecovery => "plugin",
+            Self::LineageAssertionPublish
+            | Self::LineageAssertionHead
+            | Self::LineageExecutionRecord => "evidence_lineage",
         }
     }
 }
@@ -184,6 +193,56 @@ impl<'a> AuditRepo<'a> {
         resource_id: Option<&str>,
         details: &str,
     ) -> DbResult<()> {
+        if ledger_table_exists(tx)? {
+            self.log_with_ledger_in_transaction(
+                tx,
+                case_id,
+                user_id,
+                action,
+                resource_id,
+                details,
+            )?;
+        } else {
+            self.insert_log(tx, case_id, user_id, action, resource_id, details)?;
+        }
+        Ok(())
+    }
+
+    /// Requires the forensic ledger and returns its native entry.
+    /// A caller composing publication writes must abort its transaction on error.
+    pub fn log_with_ledger_in_transaction(
+        &self,
+        tx: &Transaction<'_>,
+        case_id: Option<&str>,
+        user_id: &str,
+        action: &AuditAction,
+        resource_id: Option<&str>,
+        details: &str,
+    ) -> DbResult<LedgerEntry> {
+        let id = self.insert_log(tx, case_id, user_id, action, resource_id, details)?;
+        append_in_transaction(
+            tx,
+            LedgerEventInput {
+                case_id,
+                audit_id: &id,
+                actor_id: user_id,
+                action: action.as_str(),
+                resource_type: action.resource_type(),
+                resource_id,
+                details,
+            },
+        )
+    }
+
+    fn insert_log(
+        &self,
+        tx: &Transaction<'_>,
+        case_id: Option<&str>,
+        user_id: &str,
+        action: &AuditAction,
+        resource_id: Option<&str>,
+        details: &str,
+    ) -> DbResult<String> {
         let id = Uuid::new_v4().to_string();
         tx.execute(
             "INSERT INTO audit_log (id, case_id, user_id, action, resource_type, resource_id, details)
@@ -198,21 +257,7 @@ impl<'a> AuditRepo<'a> {
                 details,
             ],
         )?;
-        if ledger_table_exists(tx)? {
-            append_in_transaction(
-                tx,
-                LedgerEventInput {
-                    case_id,
-                    audit_id: &id,
-                    actor_id: user_id,
-                    action: action.as_str(),
-                    resource_type: action.resource_type(),
-                    resource_id,
-                    details,
-                },
-            )?;
-        }
-        Ok(())
+        Ok(id)
     }
 
     pub fn log_simple(

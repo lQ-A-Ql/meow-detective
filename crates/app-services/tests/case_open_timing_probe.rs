@@ -12,9 +12,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use app_services::import_analysis::ImportAnalysisMode;
-use app_services::import_pipeline::{execute_import_job_with_counts, ImportJobOptions};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::job_repo::JobRepo;
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 fn sample_path() -> PathBuf {
     std::env::var_os("FORENSICS_EMULATION_TEST_E01")
@@ -33,7 +36,10 @@ fn case_open_stage_timing_probe() {
         )
         .with_writer(std::io::stderr)
         .try_init();
-    let temp = tempfile::TempDir::new().unwrap();
+    let workspace =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/case-open-timing");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let temp = tempfile::tempdir_in(workspace).unwrap();
     let case_root = temp.path().join("cases/probe");
     {
         std::fs::create_dir_all(temp.path().join("cases")).unwrap();
@@ -53,31 +59,24 @@ fn case_open_stage_timing_probe() {
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
                 let job_id = JobRepo::new(case_conn).create(&active.meta.id.0, "probe import")?;
                 let cancel = Arc::new(AtomicBool::new(false));
-                let outcome = execute_import_job_with_counts(
+                let outcome = unified_import::execute(
                     case_conn,
                     &active.meta.id,
                     &active.case_root,
                     config,
                     &job_id,
-                    ImportJobOptions {
-                        projection_policy: Default::default(),
-                        event_sink: None,
-                        cancel_token: &cancel,
+                    unified_import::ImportSettings {
+                        cancel: &cancel,
                         max_import_workers: Some(1),
                         max_analysis_workers: Some(1),
                         analysis_mode: ImportAnalysisMode::MetadataOnly,
+                        capabilities: &StructureRunCapabilityPort::ordinary(),
                     },
                 );
                 if let Err(error) = outcome {
-                    let detail = case_conn
-                        .query_row(
-                            "SELECT status, error FROM jobs WHERE id = ?1",
-                            [&job_id.0],
-                            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
-                        )
-                        .ok();
-                    eprintln!("import failed: {} job={:?}", error.message, detail);
-                    return Err(persistence_sqlite::DbError::System(error.message));
+                    let detail = JobRepo::new(case_conn).find_by_id(&job_id)?;
+                    eprintln!("import failed: {error} job={detail:?}");
+                    return Err(error);
                 }
                 Ok(())
             })

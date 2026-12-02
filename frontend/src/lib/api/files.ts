@@ -82,7 +82,9 @@ export async function getFileRowsPage(
   });
 }
 
-export async function importDataSource(request: ImportDataSourceRequest): Promise<string> {
+export async function importDataSource(
+  request: ImportDataSourceRequest,
+): Promise<import('@/types/structureRun').StructureRunSubmissionResult> {
   return apiClient.request(COMMANDS.files.IMPORT_DATA_SOURCE, { request });
 }
 

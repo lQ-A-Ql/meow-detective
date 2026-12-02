@@ -31,7 +31,7 @@ impl AcquisitionId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SourceRevisionRef {
     pub case_id: String,
     pub source_id: String,

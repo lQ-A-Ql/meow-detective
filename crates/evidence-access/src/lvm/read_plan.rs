@@ -45,7 +45,7 @@ pub fn plan_lvm_range(
 
 pub(crate) fn plan_lvm_identity_range(
     identity: &crate::datasource_service::LvmLogicalVolumeIdentity,
-    contents: &[crate::source_runtime::content::SourceContent],
+    contents: &[crate::source_runtime::collection_input::CollectionInput],
     requested: ByteRange,
     cancel: &AtomicBool,
 ) -> Result<LvmRangePlan, LvmRangePlanError> {

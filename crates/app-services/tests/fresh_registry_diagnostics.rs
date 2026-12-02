@@ -1,8 +1,6 @@
 use app_services::{
-    analysis_service, case_service,
-    import_analysis::ImportAnalysisMode,
-    import_job_coordinator::{run_single_import, SingleImportRequest},
-    import_precheck, registry_browser_service,
+    analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
+    registry_browser_service,
 };
 use domain::DataSourcePlatform;
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
@@ -16,6 +14,9 @@ use std::{
 };
 use tracing_subscriber::prelude::*;
 use transport::{dto::*, ErrorCategory, ServiceErrorCategory};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import_fixture;
 
 #[test]
 #[ignore = "requires FORENSICS_E01_FIXTURE and FORENSICS_DIAGNOSTIC_OUTPUT"]
@@ -38,18 +39,21 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
     let job = JobRepo::new(&connection)
         .create(&active.meta.id.0, "Registry diagnostic acceptance")
         .unwrap();
-    run_single_import(SingleImportRequest {
-        connection: &connection,
-        case_id: &active.meta.id,
-        case_root: &active.case_root,
-        job_id: &job,
-        import_config: config,
-        max_import_workers: Some(2),
-        max_analysis_workers: Some(2),
-        analysis_mode: ImportAnalysisMode::MetadataOnly,
-        cancel_token: &Arc::new(AtomicBool::new(false)),
-        event_sink: None,
-    })
+    unified_import_fixture::execute(
+        &connection,
+        &active.meta.id,
+        &active.case_root,
+        config,
+        &job,
+        unified_import_fixture::ImportSettings {
+            max_import_workers: Some(2),
+            max_analysis_workers: Some(2),
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities:
+                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+        },
+    )
     .inspect_err(|_| logs.flush().unwrap())
     .unwrap();
     let import_ms = started.elapsed().as_millis();

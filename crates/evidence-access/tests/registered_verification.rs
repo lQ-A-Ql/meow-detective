@@ -1,5 +1,8 @@
 #[path = "support/isolated_process.rs"]
 mod isolated_process;
+#[cfg(windows)]
+#[path = "support/leaf_host_domain.rs"]
+mod leaf_host_domain;
 #[path = "support/registered_verification.rs"]
 mod support;
 
@@ -217,6 +220,7 @@ fn range_digest_cannot_issue_a_native_checksum_receipt() {
             policy_version: "bytes/1",
             expected_sha256: None,
             fresh: false,
+            selected_plan: None,
         },
         &AtomicBool::new(false),
         || {
@@ -253,6 +257,7 @@ fn consumers_share_one_actual_verification_within_the_same_owner_window() {
                         policy_version: "bytes/1",
                         expected_sha256: None,
                         fresh: false,
+                        selected_plan: None,
                     },
                     &AtomicBool::new(false),
                     || {
@@ -565,6 +570,7 @@ fn simultaneous_consumers_reuse_one_range_receipt_and_policy_changes_require_new
                         policy_version: "range/1",
                         expected_sha256: None,
                         fresh: false,
+                        selected_plan: None,
                     },
                     &AtomicBool::new(false),
                     || {
@@ -591,6 +597,7 @@ fn simultaneous_consumers_reuse_one_range_receipt_and_policy_changes_require_new
                 policy_version: "range/1",
                 expected_sha256: None,
                 fresh: false,
+                selected_plan: None,
             },
             &AtomicBool::new(false),
             || {

@@ -1,0 +1,513 @@
+use super::*;
+
+use std::{collections::BTreeSet, path::PathBuf, sync::atomic::AtomicBool};
+
+use domain::{
+    structure::{
+        AcquisitionId, ActivityState, EvidenceRequirement, ReadPriority, RunOwner, RunState,
+        SourceCaptureRef, SourceRevisionContent, StructureGoal, StructureRequest,
+        StructureResourcePolicy, StructureSubmission, TargetFailure, VersionSelection,
+    },
+    CaseId, DataSource, DataSourceKind, DataSourcePlatform,
+};
+use evidence_access::source_runtime::content;
+use import_core::{
+    import_precheck::prepare_import_source_config_with_kind,
+    native_catalog_service::{build_native_catalog, CatalogInputPolicy, NativeCatalogRequest},
+};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
+    structure_run_repo::StructureRunRepo,
+};
+use structure_runtime::structure_runtime::{
+    native_catalog::{published_source_seed, register_published_catalog},
+    native_unlocked_catalog::UnlockedCatalogResult,
+    registered_registry, run, source_scope_id, NativeActivityResult, RuntimeCapabilityPort,
+    RuntimeReport, RuntimeStart,
+};
+use volume_bitlocker::{read_volume_identities, unlock_volume_with_recovery_password, Passphrase};
+
+struct Fixture {
+    root: tempfile::TempDir,
+    connection: rusqlite::Connection,
+    case: CaseId,
+    source: DataSource,
+    identity: import_core::bitlocker_catalog_service::BitLockerCatalogIdentity,
+    registry: Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
+    preview: Arc<evidence_access::file_service::PreviewRuntimeRegistry>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let image =
+            PathBuf::from(std::env::var_os("FORENSICS_BITLOCKER_PRIVATE_LIUYANG_E01").unwrap());
+        let password =
+            std::env::var("FORENSICS_BITLOCKER_PRIVATE_LIUYANG_RECOVERY_PASSWORD").unwrap();
+        let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-workspaces/bitlocker-catalog");
+        std::fs::create_dir_all(&parent).unwrap();
+        let root = tempfile::tempdir_in(parent).unwrap();
+        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
+        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let case = CaseId(uuid::Uuid::new_v4().to_string());
+        connection
+            .execute(
+                "INSERT INTO cases(id,name) VALUES(?1,'BitLocker catalog')",
+                [&case.0],
+            )
+            .unwrap();
+        let config = prepare_import_source_config_with_kind(
+            image.to_str().unwrap(),
+            DataSourcePlatform::Windows,
+            None,
+            Some(DataSourceKind::E01),
+        )
+        .unwrap();
+        let source = evidence_access::datasource_service::attach_data_source_with_storage(
+            &connection,
+            &case,
+            "Encrypted evidence",
+            &image,
+            DataSourceKind::E01,
+            DataSourcePlatform::Windows,
+            None,
+        )
+        .unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let factory =
+            evidence_access::source_runtime::open_factory(&image, &DataSourceKind::E01).unwrap();
+        let content =
+            content::capture_factory(&image, &DataSourceKind::E01, &factory, &cancel).unwrap();
+        let acquisition = AcquisitionId(uuid::Uuid::new_v4().to_string());
+        let revision = SourceRevisionRepo::new(&connection)
+            .bind(
+                &case.0,
+                &source.id.0,
+                &SourceRevisionContent::observed(
+                    acquisition.clone(),
+                    content.logical_size,
+                    Some(content.metadata_identity()),
+                ),
+                false,
+            )
+            .unwrap();
+        let control = source_kernel::source_db::open_source_db(root.path(), &source.id).unwrap();
+        DataSourceRepo::new(&control)
+            .upsert_source_local_metadata(&case, &source)
+            .unwrap();
+        content::persist_registered_content(&control, &revision, &content).unwrap();
+        drop(control);
+        let capture = SourceCaptureRef::new(revision, acquisition).unwrap();
+        let job = JobRepo::new(&connection)
+            .create(&case.0, "native_catalog")
+            .unwrap();
+        build_native_catalog(NativeCatalogRequest {
+            connection: &connection,
+            case_id: &case,
+            case_root: root.path(),
+            source: &source,
+            job_id: &job,
+            import_config: config,
+            input_policy: CatalogInputPolicy::Frozen(capture.clone()),
+            cancel: &cancel,
+            max_workers: Some(1),
+            event_sink: None,
+            profiler: None,
+            validate_publication: None,
+        })
+        .unwrap();
+        let input = crate::bitlocker_service::source::open_source_read_only(
+            &connection,
+            root.path(),
+            &case,
+            &source.id,
+            5,
+        )
+        .unwrap();
+        let mut window = crate::bitlocker_service::source::open_partition_window(&input).unwrap();
+        let identities = read_volume_identities(&mut window).unwrap();
+        let verified =
+            unlock_volume_with_recovery_password(&mut window, &Passphrase::new(password)).unwrap();
+        let registry =
+            Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default());
+        let registered = registry
+            .register_verified(&case.0, &source.id.0, 5, verified)
+            .unwrap();
+        let mut plaintext =
+            crate::bitlocker_service::source::open_registered_plaintext(&input, &case, &registry)
+                .unwrap();
+        let filesystem =
+            crate::bitlocker_service::source::probe_plaintext_filesystem(plaintext.as_mut())
+                .unwrap()
+                .unwrap();
+        assert_eq!(filesystem, "NTFS");
+        assert!(identities.iter().any(|identity| {
+            volume_bitlocker::MetadataFingerprint::from_metadata(&identity.metadata)
+                == *registered.scope().metadata_fingerprint()
+        }));
+        let identity = import_core::bitlocker_catalog_service::BitLockerCatalogIdentity {
+            capture,
+            partition_index: 5,
+            partition_offset: input.partition.offset,
+            partition_length: input.partition.length,
+            metadata_fingerprint: registered.scope().metadata_fingerprint().as_str().into(),
+            filesystem,
+        };
+        Self {
+            root,
+            connection,
+            case,
+            source,
+            identity,
+            registry,
+            preview: Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
+            cancel,
+        }
+    }
+
+    fn execute_common(&self) -> (RunOwner, RunState) {
+        let request = self.request(vec![]);
+        let owner = self.queued(&request);
+        let capabilities = self.capabilities();
+        let state = structure_runtime::structure_run_service::execute_structure_run(
+            structure_runtime::structure_run_service::StructureRunExecution {
+                connection: &self.connection,
+                case_root: self.root.path(),
+                active_case_id: &self.case,
+                owner: &owner,
+                cancel: &self.cancel,
+                capabilities: &capabilities,
+            },
+        )
+        .unwrap();
+        (owner, state)
+    }
+
+    fn request(&self, captures: Vec<SourceCaptureRef>) -> StructureRequest {
+        StructureRequest {
+            case_id: self.case.0.clone(),
+            source_scope: std::iter::once(self.identity.capture.clone())
+                .chain(captures)
+                .collect(),
+            targets: vec![],
+            version_selection: VersionSelection::Current,
+            goals: BTreeSet::from([StructureGoal::Inventory]),
+            analysis_profiles: BTreeSet::new(),
+            resource_policy: StructureResourcePolicy {
+                bytes: 1024 * 1024 * 1024,
+                readers: 4,
+                handles: 16,
+                cpu: 1,
+                io_domains: 1,
+                priority: ReadPriority::Normal,
+                deadline_unix_ms: None,
+                active_work_items: 16,
+                page_rows: 512,
+                page_bytes: 1024 * 1024,
+            },
+            adapter_hints: BTreeSet::from([
+                self.identity.request_hint().unwrap(),
+                "bitlocker-catalog".into(),
+                "native-namespace".into(),
+                "native-catalog".into(),
+            ]),
+        }
+    }
+
+    fn running(&self, request: &StructureRequest) -> RunOwner {
+        let owner = self.queued(request);
+        StructureRunRepo::new(&self.connection)
+            .transition(&owner, RunState::Queued, RunState::Running)
+            .unwrap();
+        owner
+    }
+
+    fn queued(&self, request: &StructureRequest) -> RunOwner {
+        let submission = StructureSubmission::from_registered(&request).unwrap();
+        structure_runtime::structure_run_service::submit_structure_run(
+            &self.connection,
+            &self.case,
+            &submission,
+            &uuid::Uuid::new_v4().to_string(),
+            None,
+        )
+        .unwrap()
+        .run
+        .registration
+        .owner
+    }
+
+    fn capabilities(&self) -> crate::structure_run_capabilities::StructureRunCapabilityPort {
+        crate::structure_run_capabilities::StructureRunCapabilityPort::with_bitlocker(
+            Arc::clone(&self.preview),
+            Arc::clone(&self.registry),
+        )
+    }
+
+    fn resume(
+        &self,
+        request: &StructureRequest,
+        owner: &RunOwner,
+        capabilities: &crate::structure_run_capabilities::StructureRunCapabilityPort,
+    ) -> RuntimeReport {
+        let mut registry = registered_registry().unwrap();
+        register_published_catalog(&mut registry).unwrap();
+        let scope = source_scope_id(request).unwrap();
+        let mut seeds = request
+            .source_scope
+            .iter()
+            .map(|capture| published_source_seed(&self.connection, capture, &scope).unwrap())
+            .collect();
+        capabilities
+            .configure(&self.connection, request, &mut registry, &mut seeds)
+            .unwrap();
+        run(
+            RuntimeStart {
+                connection: &self.connection,
+                case_root: self.root.path(),
+                request,
+                registry: &registry,
+                run_id: &owner.activity_run_id().unwrap(),
+                attempt_id: &owner.attempt_id,
+                owner_id: &owner.owner_id,
+                cancel: &self.cancel,
+            },
+            seeds,
+            vec![],
+        )
+        .unwrap()
+    }
+
+    fn independent_capture(&self) -> SourceCaptureRef {
+        let path = self.root.path().join("independent-evidence");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(
+            path.join("readme.txt"),
+            b"Independent collected directory\n",
+        )
+        .unwrap();
+        let source = evidence_access::datasource_service::attach_data_source_with_storage(
+            &self.connection,
+            &self.case,
+            "Independent input",
+            &path,
+            DataSourceKind::LogicalDirectory,
+            DataSourcePlatform::Unknown,
+            None,
+        )
+        .unwrap();
+        let config = prepare_import_source_config_with_kind(
+            path.to_str().unwrap(),
+            DataSourcePlatform::Unknown,
+            None,
+            Some(DataSourceKind::LogicalDirectory),
+        )
+        .unwrap();
+        let job = JobRepo::new(&self.connection)
+            .create(&self.case.0, "native_catalog")
+            .unwrap();
+        build_native_catalog(NativeCatalogRequest {
+            connection: &self.connection,
+            case_root: self.root.path(),
+            case_id: &self.case,
+            source: &source,
+            job_id: &job,
+            import_config: config,
+            input_policy: CatalogInputPolicy::Observe(AcquisitionId(source.id.0.clone())),
+            cancel: &self.cancel,
+            max_workers: Some(1),
+            event_sink: None,
+            profiler: None,
+            validate_publication: None,
+        })
+        .unwrap()
+        .capture
+    }
+
+    fn generation(&self) -> (PathBuf, persistence_source::fjall::SourceGenerationManifest) {
+        let native =
+            persistence_source::runtime::open_source_read_only(self.root.path(), &self.source.id.0)
+                .unwrap()
+                .catalog_handle(&self.source.id.0)
+                .unwrap();
+        (
+            native.source_root().to_path_buf(),
+            native
+                .verified_catalog_manifest(&self.source.id.0, &self.cancel)
+                .unwrap(),
+        )
+    }
+}
+
+#[test]
+#[ignore = "requires explicit real Liu Yang E01 and recovery-password oracle"]
+fn unlocked_ntfs_catalog_uses_common_activity_new_generation_and_preserves_receipts() {
+    let fixture = Fixture::new();
+    let independent = fixture.independent_capture();
+    let request = fixture.request(vec![independent]);
+    let owner = fixture.running(&request);
+    let original = fixture.generation();
+    let report = fixture.resume(&request, &owner, &fixture.capabilities());
+    assert_eq!(report.activities.len(), 3);
+    assert!(report
+        .activities
+        .iter()
+        .all(|activity| activity.state == ActivityState::Succeeded));
+    assert_eq!(report.target_results.len(), 1);
+    assert_eq!(
+        report.target_results[0].status,
+        domain::structure::TargetStatus::Verified
+    );
+    let (work_key, result) = report
+        .native_results
+        .iter()
+        .find_map(|(key, result)| {
+            if let NativeActivityResult::UnlockedCatalog(result) = result {
+                Some((key, result))
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    assert!(result.catalog.counts.files > 0);
+    assert!(result.catalog.counts.directories > 0);
+    assert_ne!(fixture.generation().0, original.0);
+    result
+        .validate_stored(&fixture.connection, fixture.root.path(), &fixture.cancel)
+        .unwrap();
+    let prior = persistence_source::runtime::ReadOnlyStorageRuntime::open(&original.0)
+        .unwrap()
+        .source();
+    assert_eq!(
+        prior
+            .verified_catalog_manifest(&fixture.source.id.0, &fixture.cancel)
+            .unwrap(),
+        original.1
+    );
+    let encoded = serde_json::to_string(result).unwrap();
+    assert_eq!(
+        serde_json::from_str::<UnlockedCatalogResult>(&encoded).unwrap(),
+        *result
+    );
+    for forbidden in [
+        "passphrase",
+        "password",
+        "vmk",
+        "fvek",
+        "keyBlob",
+        "sourcePath",
+    ] {
+        assert!(!encoded.contains(forbidden));
+    }
+    let stored = report
+        .activities
+        .iter()
+        .find(|activity| &activity.work_key == work_key)
+        .unwrap();
+    let receipt = stored.output_receipt.clone();
+    let ordinary = crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary();
+    let unavailable = fixture.resume(&request, &owner, &ordinary);
+    let missing = TargetFailure::MissingEvidence {
+        requirement: EvidenceRequirement::DecryptionMaterial,
+    };
+    assert_eq!(
+        unavailable.unavailable_activities.get(work_key),
+        Some(&missing)
+    );
+    assert!(!unavailable.native_results.contains_key(work_key));
+    assert_eq!(unavailable.target_results, report.target_results);
+    let historical = unavailable
+        .activities
+        .iter()
+        .find(|activity| &activity.work_key == work_key)
+        .unwrap();
+    assert_eq!(historical.state, ActivityState::Succeeded);
+    assert_eq!(historical.output_receipt, receipt);
+    let restored = fixture.resume(&request, &owner, &fixture.capabilities());
+    assert!(restored.native_results.contains_key(work_key));
+    assert!(restored.unavailable_activities.is_empty());
+    let updated = fixture.generation();
+    let (_, state) = fixture.execute_common();
+    assert_eq!(
+        state,
+        if result.source_complete() {
+            RunState::Succeeded
+        } else {
+            RunState::Partial
+        }
+    );
+    let replayed = import_core::bitlocker_catalog_service::published_bitlocker_catalog(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.identity,
+        &fixture.cancel,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(replayed.publication, result.catalog.publication);
+    assert_eq!(fixture.generation(), updated);
+    let mut changed = result.clone();
+    changed.catalog.counts.files += 1;
+    assert!(matches!(
+        changed.validate_stored(&fixture.connection, fixture.root.path(), &fixture.cancel),
+        Err(structure_runtime::structure_runtime::RuntimeError::InvalidOutput),
+    ));
+    fixture
+        .registry
+        .invalidate_partition(&fixture.case.0, &fixture.source.id.0, 5)
+        .unwrap();
+    let revoked = fixture.resume(&request, &owner, &fixture.capabilities());
+    assert_eq!(revoked.unavailable_activities.get(work_key), Some(&missing));
+    assert!(!revoked.native_results.contains_key(work_key));
+    assert_eq!(revoked.target_results, report.target_results);
+    assert!(revoked.native_results.values().any(|native| {
+        native.source_capture().source.source_id != fixture.identity.capture.source.source_id
+    }));
+    let transaction = rusqlite::Transaction::new_unchecked(
+        &fixture.connection,
+        rusqlite::TransactionBehavior::Immediate,
+    )
+    .unwrap();
+    let repository = StructureRunRepo::new(&transaction);
+    repository
+        .record_activity_unavailability_in_transaction(&owner, work_key, &missing)
+        .unwrap();
+    for result in &revoked.target_results {
+        repository
+            .record_target_in_transaction(&owner, result)
+            .unwrap();
+    }
+    repository
+        .transition_in_transaction(&owner, RunState::Running, RunState::Partial)
+        .unwrap();
+    transaction.commit().unwrap();
+    let repository = StructureRunRepo::new(&fixture.connection);
+    assert_eq!(
+        repository
+            .activity_unavailability(&owner.key, &owner.attempt_id, work_key)
+            .unwrap(),
+        Some(missing),
+    );
+    assert_eq!(
+        repository.get(&owner.key).unwrap().unwrap().state,
+        RunState::Partial
+    );
+    let (locked_owner, state) = fixture.execute_common();
+    assert_eq!(state, RunState::Failed);
+    let locked = StructureRunRepo::new(&fixture.connection)
+        .list_activities(
+            &locked_owner.key,
+            &locked_owner.attempt_id,
+            persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
+        )
+        .unwrap();
+    assert_eq!(locked.entries.len(), 1);
+    assert_eq!(
+        locked.entries[0].registration.activity.failure,
+        Some(TargetFailure::MissingEvidence {
+            requirement: EvidenceRequirement::DecryptionMaterial,
+        })
+    );
+    assert_eq!(fixture.generation(), updated);
+}

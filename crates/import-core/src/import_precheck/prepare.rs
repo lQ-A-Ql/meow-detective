@@ -37,6 +37,30 @@ pub enum ImportSourceMode {
 }
 
 impl ImportSourceConfig {
+    pub fn from_registered(
+        source: &domain::DataSource,
+        platform: DataSourcePlatform,
+        profile: Option<String>,
+    ) -> Result<Self, ImportSourceConfigError> {
+        ensure_supported_import_platform(platform)?;
+        ensure_kind_matches_platform(&source.kind, platform)?;
+        let mode = import_source_mode(&source.kind)
+            .ok_or(ImportSourceConfigError::UnsupportedSourceType)?;
+        Ok(Self {
+            source_path: source.source_path.clone(),
+            source_path_display: source.source_path.display().to_string(),
+            source_name: source.name.clone(),
+            kind: source.kind.clone(),
+            platform,
+            profile,
+            mode,
+            import_set: None,
+            collection_plan: None,
+            existing_data_source_id: Some(source.id.clone()),
+            prepared_probe: None,
+        })
+    }
+
     pub fn for_nested_range(source: &domain::DataSource, platform: DataSourcePlatform) -> Self {
         Self {
             source_path: source.source_path.clone(),

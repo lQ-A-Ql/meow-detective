@@ -29,6 +29,7 @@ struct Scope {
     generation: Option<Generation>,
     manifest_identity: String,
     physical: Option<Arc<physical::PhysicalScope>>,
+    physical_content: bool,
     _reservation: crate::resource_budget::ResourcePermit,
 }
 
@@ -47,6 +48,18 @@ struct Database {
 
 impl SourceReadScope {
     pub fn acquire(case_root: &Path, source: &SourceRevisionRef) -> io::Result<Self> {
+        Self::acquire_with_policy(case_root, source, false)
+    }
+
+    pub fn acquire_physical(case_root: &Path, source: &SourceRevisionRef) -> io::Result<Self> {
+        Self::acquire_with_policy(case_root, source, true)
+    }
+
+    fn acquire_with_policy(
+        case_root: &Path,
+        source: &SourceRevisionRef,
+        physical_content: bool,
+    ) -> io::Result<Self> {
         let connection =
             persistence_sqlite::open_existing_case_read_only(&case_root.join("app.db"))
                 .map_err(io::Error::other)?;
@@ -67,12 +80,26 @@ impl SourceReadScope {
             .map_err(crate::resource_budget::ResourceError::into_io)?;
         let leases = dependencies
             .iter()
-            .map(|reference| SourceReadLease::acquire(&reference.case_id, &reference.source_id))
+            .map(|reference| {
+                if physical_content {
+                    SourceReadLease::acquire_physical(&reference.case_id, &reference.source_id)
+                } else {
+                    SourceReadLease::acquire(&reference.case_id, &reference.source_id)
+                }
+            })
             .collect::<Vec<_>>();
-        let snapshot = snapshot::capture(&transaction, source, &dependencies)?;
+        let snapshot = if physical_content {
+            snapshot::capture_physical(&transaction, source, &dependencies)?
+        } else {
+            snapshot::capture(&transaction, source, &dependencies)?
+        };
         let fingerprint = snapshot::fingerprint(&snapshot)?;
         transaction.commit().map_err(io::Error::other)?;
-        let (generation, manifest_identity) = open_generation(&connection, case_root, source)?;
+        let (generation, manifest_identity) = if physical_content {
+            (None, fingerprint.clone())
+        } else {
+            open_generation(&connection, case_root, source)?
+        };
         let scope = Self(Arc::new(Scope {
             database: Mutex::new(Database {
                 connection,
@@ -86,6 +113,7 @@ impl SourceReadScope {
             generation,
             manifest_identity,
             physical: None,
+            physical_content,
             _reservation: reservation,
         }));
         scope.validate()?;
@@ -112,11 +140,23 @@ impl SourceReadScope {
     pub fn dependencies(&self) -> &[SourceRevisionRef] {
         &self.0.dependencies
     }
+    pub fn revocation_witnesses(&self) -> Vec<SourceReadLease> {
+        self.0.leases.clone()
+    }
     pub fn fingerprint(&self) -> &str {
         &self.0.fingerprint
     }
     pub fn generation_identity(&self) -> &str {
         &self.0.manifest_identity
+    }
+    pub fn host_io_domain(&self) -> io::Result<super::leaf_schedule::HostIoDomainId> {
+        self.validate()?;
+        let domain = match &self.0.physical {
+            Some(physical) => physical.host_io_domain()?,
+            None => super::leaf_schedule::HostIoDomainId::unknown(),
+        };
+        self.validate()?;
+        Ok(domain)
     }
     pub fn fence_connection<'a>(
         &self,
@@ -138,7 +178,11 @@ impl SourceReadScope {
                 .connection
                 .unchecked_transaction()
                 .map_err(io::Error::other)?;
-            let current = snapshot::capture(&transaction, &self.0.source, &self.0.dependencies)?;
+            let current = if self.0.physical_content {
+                snapshot::capture_physical(&transaction, &self.0.source, &self.0.dependencies)?
+            } else {
+                snapshot::capture(&transaction, &self.0.source, &self.0.dependencies)?
+            };
             if current != database.snapshot {
                 return Err(io::Error::other(super::lease::SourceInvalidated));
             }

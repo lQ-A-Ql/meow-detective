@@ -1,0 +1,234 @@
+#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
+mod structure_runtime_fixture;
+
+use std::sync::{atomic::AtomicBool, Arc};
+
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::structure::{
+    AcquisitionId, ActivityState, RunState, StructureBootstrapSourceKind, StructureInputRef,
+    StructureIntakeRef, StructureSubmission, TargetStatus,
+};
+use persistence_sqlite::repositories::{
+    structure_run_input_repo::StructureRunInputRepo,
+    structure_run_repo::{RunPageRequest, StructureRunRepo},
+};
+use structure_runtime::structure_intake_service::{
+    prepare_structure_intake, PrepareStructureIntake,
+};
+use structure_runtime::structure_run_service::{
+    execute_structure_run, submit_structure_run, StructureRunExecution,
+};
+
+use structure_runtime_fixture::Fixture;
+
+fn submission(fixture: &Fixture, count: usize) -> StructureSubmission {
+    let options = fixture.request(vec![]);
+    StructureSubmission {
+        case_id: fixture.case_id.0.clone(),
+        inputs: (0..count)
+            .map(|index| StructureInputRef::Intake {
+                intake: StructureIntakeRef {
+                    case_id: fixture.case_id.0.clone(),
+                    ticket_id: format!("ticket-{index}"),
+                    source_id: format!("frozen-source-{index}"),
+                    acquisition_id: AcquisitionId::new(format!("acquisition-{index}")).unwrap(),
+                },
+            })
+            .collect(),
+        targets: vec![],
+        version_selection: options.version_selection,
+        goals: options.goals,
+        analysis_profiles: options.analysis_profiles,
+        resource_policy: options.resource_policy,
+        adapter_hints: options.adapter_hints,
+        import_options: None,
+    }
+}
+
+fn prepare(
+    fixture: &Fixture,
+    submission: &StructureSubmission,
+    index: usize,
+    path: &std::path::Path,
+    kind: StructureBootstrapSourceKind,
+) {
+    let StructureInputRef::Intake { intake } = &submission.inputs[index] else {
+        panic!("input must be an authorized intake");
+    };
+    prepare_structure_intake(PrepareStructureIntake {
+        connection: &fixture.connection,
+        active_case_id: &fixture.case_id,
+        submission,
+        input: intake,
+        source_kind: kind,
+        source_path: path,
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_new_raw_input_freezes_and_reads_through_one_persistent_run() {
+    let fixture = Fixture::new();
+    let mut submission = submission(&fixture, 1);
+    submission.resource_policy.cpu = 1;
+    submission.resource_policy.readers = 1;
+    let path = fixture.root.path().join("new.raw");
+    std::fs::write(&path, b"actual newly authorized input bytes").unwrap();
+    prepare(
+        &fixture,
+        &submission,
+        0,
+        &path,
+        StructureBootstrapSourceKind::RawFile,
+    );
+    let creation = submit_structure_run(
+        &fixture.connection,
+        &fixture.case_id,
+        &submission,
+        "new-raw-run",
+        None,
+    )
+    .unwrap();
+    let owner = &creation.run.registration.owner;
+    assert_eq!(
+        execute_structure_run(StructureRunExecution {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            active_case_id: &fixture.case_id,
+            owner,
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
+        })
+        .unwrap(),
+        RunState::Succeeded
+    );
+    let input = StructureRunInputRepo::new(&fixture.connection)
+        .find(owner, "ticket-0")
+        .unwrap()
+        .unwrap();
+    let domain::structure::StructureBootstrapResult::Frozen { receipt } = input.result else {
+        panic!("actual RAW input did not freeze");
+    };
+    assert_eq!(receipt.capture.source.revision, 1);
+    assert_eq!(
+        receipt.logical.logical_sha256,
+        infrastructure::hashing::sha256_bytes(b"actual newly authorized input bytes")
+    );
+    let activities = StructureRunRepo::new(&fixture.connection)
+        .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
+        .unwrap();
+    assert_eq!(activities.entries.len(), 3);
+    assert!(activities
+        .entries
+        .iter()
+        .all(|entry| entry.registration.activity.state == ActivityState::Succeeded));
+}
+
+#[test]
+fn an_unavailable_new_input_preserves_the_independent_frozen_source_and_content_target() {
+    let fixture = Fixture::new();
+    let submission = submission(&fixture, 2);
+    let first = fixture.root.path().join("unavailable.raw");
+    let second = fixture.root.path().join("independent.raw");
+    std::fs::write(&first, b"unavailable input").unwrap();
+    std::fs::write(&second, b"independent authorized input").unwrap();
+    prepare(
+        &fixture,
+        &submission,
+        0,
+        &first,
+        StructureBootstrapSourceKind::RawFile,
+    );
+    prepare(
+        &fixture,
+        &submission,
+        1,
+        &second,
+        StructureBootstrapSourceKind::RawFile,
+    );
+    let creation = submit_structure_run(
+        &fixture.connection,
+        &fixture.case_id,
+        &submission,
+        "independent-bootstrap",
+        None,
+    )
+    .unwrap();
+    std::fs::remove_file(first).unwrap();
+    let owner = &creation.run.registration.owner;
+    assert_eq!(
+        execute_structure_run(StructureRunExecution {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            active_case_id: &fixture.case_id,
+            owner,
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
+        })
+        .unwrap(),
+        RunState::Partial
+    );
+    let statistics = StructureRunInputRepo::new(&fixture.connection)
+        .current_attempt_statistics(owner)
+        .unwrap();
+    assert_eq!(
+        (statistics.frozen, statistics.failed, statistics.unrecorded),
+        (1, 1, 0)
+    );
+    let targets = StructureRunRepo::new(&fixture.connection)
+        .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
+        .unwrap();
+    assert_eq!(targets.entries.len(), 1);
+    assert_eq!(targets.entries[0].status, TargetStatus::Verified);
+}
+
+#[test]
+fn all_input_failures_finish_the_run_without_creating_content_receipts() {
+    let fixture = Fixture::new();
+    let submission = submission(&fixture, 1);
+    let path = fixture.root.path().join("failed.raw");
+    std::fs::write(&path, b"failed input").unwrap();
+    prepare(
+        &fixture,
+        &submission,
+        0,
+        &path,
+        StructureBootstrapSourceKind::RawFile,
+    );
+    let creation = submit_structure_run(
+        &fixture.connection,
+        &fixture.case_id,
+        &submission,
+        "failed-bootstrap",
+        None,
+    )
+    .unwrap();
+    std::fs::remove_file(path).unwrap();
+    let owner = &creation.run.registration.owner;
+    assert_eq!(
+        execute_structure_run(StructureRunExecution {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            active_case_id: &fixture.case_id,
+            owner,
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &StructureRunCapabilityPort::ordinary(),
+        })
+        .unwrap(),
+        RunState::Failed
+    );
+    let count: u64 = fixture
+        .connection
+        .query_row("SELECT COUNT(*) FROM structure_receipts", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(count, 0);
+    assert_eq!(
+        StructureRunInputRepo::new(&fixture.connection)
+            .current_attempt_statistics(owner)
+            .unwrap()
+            .failed,
+        1
+    );
+}

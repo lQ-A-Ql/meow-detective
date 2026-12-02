@@ -14,6 +14,10 @@ impl ReaderAllocationScope for Scope {
     fn available_work_bytes(&self) -> u64 {
         self.0.available().bytes
     }
+    fn require_reader_capacity(&self, readers: u64, handles: u64) -> io::Result<()> {
+        source_kernel::source_runtime::resources::WorkspaceAdmission(self.0.clone())
+            .require_reader_capacity(readers, handles)
+    }
     fn acquire(&self, _: u64, _: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
         Ok(Arc::new(()))
     }

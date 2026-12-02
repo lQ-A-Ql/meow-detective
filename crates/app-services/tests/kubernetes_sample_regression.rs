@@ -1,18 +1,26 @@
 use app_services::{
-    cluster_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job_with_counts, ImportJobOptions},
+    cluster_service, import_analysis::ImportAnalysisMode,
+    structure_run_capabilities::StructureRunCapabilityPort,
 };
+use domain::structure::RunState;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Arc},
+};
+use structure_runtime::{
+    structure_import_service::{
+        publish_import_outcome, submit_structure_import, StructureImportRequest,
+    },
+    structure_run_service::{execute_structure_run, StructureRunExecution},
 };
 
 #[path = "support/kubernetes_acceptance.rs"]
 mod kubernetes_acceptance;
 #[path = "support/kubernetes_import_log.rs"]
 mod kubernetes_import_log;
+#[path = "support/native_source_processing.rs"]
+mod native_source_processing;
 use kubernetes_import_log::{timed_stage, KubernetesImportLogSink};
 
 #[test]
@@ -30,79 +38,109 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
         app_services::case_service::create_case(&output, "k8s", Some("regression")).unwrap()
     });
     let conn = active.connection().unwrap();
-    cluster_service::register_linux_evidence_set_import(&conn, &active.meta.id, &plan).unwrap();
-    cluster_service::write_linux_evidence_set_manifest(&active.case_root, &plan).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let shared = timed_stage("prepare_shared_sources", || {
         plan.prepare_shared_sources(&cancel).unwrap()
     });
-    for (index, config) in plan
+    let configs = plan
         .member_import_configs_from_plan(shared.clone())
+        .unwrap();
+    let job = JobRepo::new(&conn)
+        .create(&active.meta.id.0, "Kubernetes sample import")
+        .unwrap();
+    let created = timed_stage("submit_structure_import", || {
+        submit_structure_import(StructureImportRequest {
+            connection: &conn,
+            case_root: &active.case_root,
+            case_id: &active.meta.id,
+            job_id: &job,
+            sources: configs,
+            evidence_set: Some(&plan),
+            max_import_workers: None,
+            max_analysis_workers: None,
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+        })
+        .unwrap()
+    });
+    let capabilities = StructureRunCapabilityPort::ordinary()
+        .with_import_events(Arc::new(KubernetesImportLogSink));
+    let state = timed_stage("execute_structure_run", || {
+        execute_structure_run(StructureRunExecution {
+            connection: &conn,
+            case_root: &active.case_root,
+            active_case_id: &active.meta.id,
+            owner: &created.run.registration.owner,
+            cancel: &cancel,
+            capabilities: &capabilities,
+        })
+        .unwrap()
+    });
+    assert_eq!(state, RunState::Succeeded);
+    publish_import_outcome(
+        &conn,
+        &active.case_root,
+        &created.run.registration.owner,
+        state,
+    )
+    .unwrap();
+    assert_eq!(
+        JobRepo::new(&conn)
+            .find_by_id(&job)
+            .unwrap()
+            .unwrap()
+            .failed_count,
+        0
+    );
+    timed_stage("validate_registered_members", || {
+        shared.validate_snapshot().unwrap();
+        let members =
+            persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(&conn);
+        let stored = members.find_members(&plan.import_set_id).unwrap();
+        assert_eq!(stored.len(), plan.members.len());
+        for member in &plan.members {
+            let source_id = members
+                .find_member_source_id(&active.meta.id.0, &plan.import_set_id, member.member_index)
+                .unwrap()
+                .unwrap();
+            let stored = stored
+                .iter()
+                .find(|record| record.member_index == member.member_index)
+                .unwrap();
+            assert_eq!(stored.import_state, "ready");
+            assert_eq!(stored.source_kind, member.source_kind.to_string());
+            assert_eq!(PathBuf::from(&stored.source_path), member.source_path);
+            let revisions =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    &conn,
+                );
+            let (reference, content) = revisions.current(&active.meta.id.0, &source_id).unwrap();
+            revisions.require_current(&reference).unwrap();
+            let expected = shared
+                .source_content(&member.source_path, &member.source_kind)
+                .unwrap();
+            assert_eq!(content.logical_size, expected.logical_size);
+            assert_eq!(
+                content.logical_sha256.as_deref(),
+                Some(expected.logical_sha256.as_str())
+            );
+            let (registered, _permit) =
+                evidence_access::source_runtime::content::load_registered_content(
+                    &conn,
+                    &active.case_root,
+                    &reference,
+                )
+                .unwrap();
+            assert_eq!(&registered, expected);
+        }
+        shared.validate_snapshot().unwrap();
+    });
+    let sources = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
+        .find_by_case(&active.meta.id)
         .unwrap()
         .into_iter()
-        .enumerate()
-    {
-        eprintln!(
-            "[k8s-import][member] index={index} source={}",
-            config.source_path.display()
-        );
-        let job = JobRepo::new(&conn)
-            .create(&active.meta.id.0, "Kubernetes sample import")
-            .unwrap();
-        let (_, counts) = timed_stage("member_import", || {
-            execute_import_job_with_counts(
-                &conn,
-                &active.meta.id,
-                &active.case_root,
-                config,
-                &job,
-                ImportJobOptions {
-                    projection_policy: Default::default(),
-                    event_sink: Some(&KubernetesImportLogSink),
-                    cancel_token: &cancel,
-                    max_import_workers: None,
-                    max_analysis_workers: None,
-                    analysis_mode: ImportAnalysisMode::MetadataOnly,
-                },
-            )
-            .unwrap()
-        });
-        assert_eq!(counts.failed_count, 0);
-    }
-    timed_stage("validate_collection_publication", || {
-        cluster_service::validate_collection_publication(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-            &plan,
-            &shared,
-            &cancel,
-        )
-        .unwrap();
-    });
-    let sources = timed_stage("materialize_linux_evidence_set_lvm", || {
-        cluster_service::materialize_linux_evidence_set_lvm_with_cancel(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-            &plan,
-            &shared,
-            &cancel,
-        )
-        .unwrap()
-    });
+        .filter(|source| source.kind == domain::DataSourceKind::LvmLogicalVolume)
+        .collect::<Vec<_>>();
     assert_eq!(sources.len(), 4);
-    timed_stage("mark_evidence_set_ready", || {
-        cluster_service::update_linux_evidence_set_import_state(
-            &conn,
-            &plan.import_set_id,
-            "ready",
-            4,
-            0,
-            None,
-        )
-        .unwrap();
-    });
     kubernetes_acceptance::process_and_verify(
         &conn,
         &active.case_root,

@@ -5,15 +5,24 @@ use std::{
     time::Instant,
 };
 
-use app_services::{case_service, cluster_service, source_db};
-use domain::{CaseId, DataSourceKind};
+use app_services::{
+    case_service, cluster_service, source_db,
+    structure_run_capabilities::StructureRunCapabilityPort,
+};
+use domain::{
+    structure::{RunOwner, RunState},
+    CaseId, DataSourceKind,
+};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
-    linux_import_set_repo::LinuxImportSetRepo,
-    processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhaseState},
+    datasource_repo::DataSourceRepo, job_repo::JobRepo, linux_import_set_repo::LinuxImportSetRepo,
     source_revision_repo::SourceRevisionRepo,
+};
+use structure_runtime::{
+    structure_import_service::{
+        publish_import_outcome, submit_structure_import, StructureImportRequest,
+    },
+    structure_run_service::{execute_structure_run, StructureRunExecution},
 };
 
 #[test]
@@ -37,48 +46,54 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
     let case = case_service::create_case(&output, "raid", Some("private-regression"))
         .expect("create RAID case");
     eprintln!("[raid-import][case] root={}", case.case_root.display());
-    let job_id = {
-        let conn = case.connection().expect("case connection");
-        JobRepo::new(&conn)
-            .create(&case.meta.id.0, "RAID collection import")
-            .expect("create RAID import job")
-    };
+    let conn = case.connection().expect("case connection");
+    let jobs = JobRepo::new(&conn);
+    let job_id = jobs
+        .create(&case.meta.id.0, "RAID collection import")
+        .expect("create RAID import job");
     let cancel = Arc::new(AtomicBool::new(false));
     let started = Instant::now();
-    eprintln!("[raid-import][stage] state=started name=browseable_import");
-    let outcome = super::run_background_linux_evidence_set_import_until_browseable(
-        super::BackgroundLinuxEvidenceSetImportJob {
-            db_path: case.db_path(),
-            case_id: case.meta.id.clone(),
-            case_root: case.case_root.clone(),
-            plan: plan.clone(),
-            job_id: job_id.clone(),
-            max_import_workers: None,
-            max_analysis_workers: None,
-            analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
-        },
-        None,
-        cancel.clone(),
-    )
-    .expect("complete RAID collection import")
-    .expect("browseable RAID collection");
+    eprintln!("[raid-import][stage] state=started name=structure_import");
+    let run = submit_structure_import(StructureImportRequest {
+        connection: &conn,
+        case_root: &case.case_root,
+        case_id: &case.meta.id,
+        job_id: &job_id,
+        sources: plan
+            .member_import_configs()
+            .expect("prepare RAID import inputs"),
+        evidence_set: Some(&plan),
+        max_import_workers: None,
+        max_analysis_workers: None,
+        analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+    })
+    .expect("submit RAID collection import");
+    assert!(jobs.start(&job_id).unwrap());
+    let owner = run.run.registration.owner;
+    let state = execute_structure_run(StructureRunExecution {
+        connection: &conn,
+        case_root: &case.case_root,
+        active_case_id: &case.meta.id,
+        owner: &owner,
+        cancel: &cancel,
+        capabilities: &StructureRunCapabilityPort::ordinary(),
+    })
+    .expect("execute RAID collection import");
+    assert_eq!(state, RunState::Succeeded);
+    publish_import_outcome(&conn, &case.case_root, &owner, state)
+        .expect("publish RAID collection outcome");
     eprintln!(
-        "[raid-import][stage] state=completed name=browseable_import elapsed_ms={} derived={}",
-        started.elapsed().as_millis(),
-        outcome.processing.source_ids.len()
+        "[raid-import][stage] state=completed name=structure_import elapsed_ms={}",
+        started.elapsed().as_millis()
     );
-    super::complete_browseable_evidence_set_job(&outcome, None).expect("complete import job");
-    let processing = Instant::now();
-    eprintln!("[raid-import][stage] state=started name=derived_processing");
-    super::continue_derived_source_processing(&outcome.processing, &cancel)
-        .expect("complete derived RAID processing");
-    eprintln!(
-        "[raid-import][stage] state=completed name=derived_processing elapsed_ms={}",
-        processing.elapsed().as_millis()
+    super::phase_evidence::emit(&conn, &case.meta.id, &owner);
+    assert_import(
+        &conn,
+        &case.case_root,
+        &case.meta.id,
+        &plan.import_set_id,
+        &owner,
     );
-    let conn = case.connection().expect("reopen case connection");
-    super::phase_evidence::emit(&conn, &case.meta.id);
-    assert_import(&conn, &case.case_root, &case.meta.id, &plan.import_set_id);
     super::assert_job_outcome(&conn, &job_id);
     super::assert_control_database_is_tree_free(&conn);
     eprintln!(
@@ -89,7 +104,13 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
     );
 }
 
-fn assert_import(conn: &rusqlite::Connection, root: &Path, case: &CaseId, import_set: &str) {
+fn assert_import(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    case: &CaseId,
+    import_set: &str,
+    owner: &RunOwner,
+) {
     let members = LinuxImportSetRepo::new(conn)
         .find_members(import_set)
         .expect("collection members");
@@ -127,16 +148,8 @@ fn assert_import(conn: &rusqlite::Connection, root: &Path, case: &CaseId, import
         let records = FileRepo::new(&control)
             .count_by_data_source(&source.id)
             .unwrap();
-        let phases = DataSourceProcessingPhaseRepo::new(conn)
-            .list_for_data_source(&source.id)
-            .unwrap();
-        assert_eq!(phases.len(), 6);
-        assert!(
-            phases
-                .iter()
-                .all(|phase| phase.state == ProcessingPhaseState::Ready),
-            "{phases:?}"
-        );
+        let processing = super::runtime_evidence::processing(conn, root, owner, &source.id);
+        super::runtime_evidence::assert_linux_processing(&processing);
         assert_eq!(descriptor.name, "localhost.localdomain:5");
         assert_eq!(
             hex::encode(descriptor.array_uuid),
@@ -161,16 +174,15 @@ fn assert_import(conn: &rusqlite::Connection, root: &Path, case: &CaseId, import
         assert_eq!(partitions.records.len(), 1);
         assert_eq!(partitions.records[0].filesystem.as_deref(), Some("Ext4"));
         assert_native_files(&control, case, &source.id);
-        let artifacts = phases.iter().find(|phase| phase.phase == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase::Artifacts).unwrap();
-        let stats: serde_json::Value = serde_json::from_str(&artifacts.stats_json).unwrap();
+        let stats = &processing["artifacts"]["details"];
         assert_eq!(stats["status"], "notFound");
         assert_eq!(stats["scannedCount"], 0);
         eprintln!(
-            "[raid-import][source] source={} array={} records={} phases={} artifacts={}",
+            "[raid-import][source] source={} array={} records={} activities={} artifacts={}",
             source.id.0,
             descriptor.name,
             records,
-            phases.len(),
+            processing.len(),
             source_db::ready_source_artifact_count(root, &source.id).unwrap()
         );
     }
@@ -180,13 +192,8 @@ fn assert_import(conn: &rusqlite::Connection, root: &Path, case: &CaseId, import
         .collect::<Vec<_>>();
     assert_eq!(logical.len(), 1);
     let logical = logical[0];
-    let phases = DataSourceProcessingPhaseRepo::new(conn)
-        .list_for_data_source(&logical.id)
-        .unwrap();
-    assert_eq!(phases.len(), 6);
-    assert!(phases
-        .iter()
-        .all(|phase| phase.state == ProcessingPhaseState::Ready));
+    let processing = super::runtime_evidence::processing(conn, root, owner, &logical.id);
+    super::runtime_evidence::assert_linux_processing(&processing);
     assert!(source_db::ready_source_artifact_count(root, &logical.id).unwrap() > 0);
     let summary =
         cluster_service::get_linux_evidence_set_summary(conn, root, case, import_set).unwrap();

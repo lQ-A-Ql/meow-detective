@@ -125,6 +125,14 @@ impl LinuxEvidenceSetImportPlan {
         &self,
         collection_plan: std::sync::Arc<datasource_service::ImageCollectionPlan>,
     ) -> Result<Vec<ImportSourceConfig>> {
+        let mut configs = self.member_import_configs()?;
+        for config in &mut configs {
+            config.collection_plan = Some(std::sync::Arc::clone(&collection_plan));
+        }
+        Ok(configs)
+    }
+
+    pub fn member_import_configs(&self) -> Result<Vec<ImportSourceConfig>> {
         let member_count = self.members.len() as u32;
         self.members
             .iter()
@@ -145,7 +153,6 @@ impl LinuxEvidenceSetImportPlan {
                     member_index: member.member_index,
                     member_count,
                 });
-                config.collection_plan = Some(std::sync::Arc::clone(&collection_plan));
                 Ok(config)
             })
             .collect()

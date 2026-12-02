@@ -1,0 +1,137 @@
+use domain::evidence_lineage::{EvidenceRef, LineageRelationKind};
+use domain::structure::canonical_identity_digest;
+use rusqlite::{params, Transaction, TransactionBehavior};
+
+use super::{
+    audit, storage, AssertionPublication, AssertionPublicationResult, EvidenceLineageRepo,
+    LineageRepoError, LineageRepoResult,
+};
+
+impl EvidenceLineageRepo<'_> {
+    pub fn publish(
+        &self,
+        publication: &AssertionPublication<'_>,
+    ) -> LineageRepoResult<AssertionPublicationResult> {
+        let tx = Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate)?;
+        let result = self.publish_in_transaction(&tx, publication)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    pub fn publish_in_transaction(
+        &self,
+        tx: &Transaction<'_>,
+        publication: &AssertionPublication<'_>,
+    ) -> LineageRepoResult<AssertionPublicationResult> {
+        self.require_transaction(tx)?;
+        storage::atomic(tx, || self.publish_body(tx, publication))
+    }
+
+    fn publish_body(
+        &self,
+        tx: &Transaction<'_>,
+        publication: &AssertionPublication<'_>,
+    ) -> LineageRepoResult<AssertionPublicationResult> {
+        let version = publication.version;
+        let identity = version.identity();
+        storage::require_case(self.conn, identity.case_id())?;
+        storage::text(publication.actor_id)?;
+        if publication.projections.len() > 16 {
+            return Err(LineageRepoError::Limit("projection requests"));
+        }
+        self.check_head(identity, publication.head)?;
+        let json = storage::encode(version)?;
+        let prior = self.version(identity.case_id(), identity.version_id())?;
+        let created = prior.is_none();
+        let ledger_sequence = if let Some(prior) = prior {
+            if prior.version != *version || prior.relation != publication.relation {
+                return Err(LineageRepoError::Conflict("assertion version"));
+            }
+            prior.ledger_sequence
+        } else {
+            self.insert_version(tx, publication, &json)?
+        };
+        let head_changed = self.advance_head(
+            tx,
+            identity,
+            publication.head,
+            publication.actor_id,
+            created,
+        )?;
+        let manifest = canonical_identity_digest(
+            "evidence-lineage-publication-manifest-v1",
+            &(version, publication.relation),
+        )?;
+        let projection_intent_ids = self.create_projection_intents(
+            identity,
+            &manifest,
+            ledger_sequence,
+            publication.projections,
+        )?;
+        Ok(AssertionPublicationResult {
+            created,
+            head_changed,
+            ledger_sequence,
+            projection_intent_ids,
+        })
+    }
+
+    fn insert_version(
+        &self,
+        tx: &Transaction<'_>,
+        publication: &AssertionPublication<'_>,
+        json: &str,
+    ) -> LineageRepoResult<u64> {
+        let version = publication.version;
+        let identity = version.identity();
+        let definition = version.definition();
+        let subject_id = self.store_reference(&definition.subject)?;
+        for input in &definition.fixed_inputs {
+            self.store_reference(input)?;
+        }
+        let links = self.prepare_support_links(version, publication.relation)?;
+        self.require_no_dependency_cycle(&links)?;
+        let sequence = audit::append(
+            tx,
+            identity.case_id(),
+            publication.actor_id,
+            crate::repositories::audit_repo::AuditAction::LineageAssertionPublish,
+            identity.version_id(),
+            &serde_json::json!({
+                "versionId": identity.version_id(),
+                "contentSha256": version.content_sha256(),
+                "subjectRefId": subject_id,
+                "relation": publication.relation,
+            }),
+        )?;
+        self.conn.execute(
+            "INSERT INTO provenance_assertion_versions(
+                case_id,version_id,logical_key,subject_ref_id,relation_kind,
+                content_sha256,version_json,ledger_sequence
+             ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![
+                identity.case_id(),
+                identity.version_id(),
+                identity.logical_key(),
+                subject_id,
+                storage::tag(&publication.relation)?,
+                version.content_sha256(),
+                json,
+                sequence,
+            ],
+        )?;
+        self.store_reference_body(&EvidenceRef::assertion(identity.clone())?)?;
+        self.store_support_links(&links, sequence)?;
+        Ok(sequence)
+    }
+
+    pub(super) fn relation_requires_input(relation: LineageRelationKind) -> bool {
+        matches!(
+            relation,
+            LineageRelationKind::ContentDependency
+                | LineageRelationKind::RequiredInput
+                | LineageRelationKind::SelectedReplica
+                | LineageRelationKind::NativeRecovery
+        )
+    }
+}

@@ -1,9 +1,6 @@
 use app_services::{
-    case_service,
-    import_analysis::ImportAnalysisMode,
-    import_job_coordinator::{run_single_import, SingleImportRequest},
-    import_precheck, post_import_service, source_db,
-    task_runtime::TaskManager,
+    case_service, import_analysis::ImportAnalysisMode, import_precheck, post_import_service,
+    source_db, task_runtime::TaskManager,
 };
 use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
@@ -11,6 +8,9 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
     time::Duration,
 };
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import_fixture;
 
 #[test]
 fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
@@ -32,17 +32,14 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
                 DataSourcePlatform::Linux,
             )
             .unwrap();
-            run_single_import(SingleImportRequest {
-                connection,
-                case_id: &active.meta.id,
-                case_root: &active.case_root,
-                job_id: &job,
-                import_config: config,
+            unified_import_fixture::execute(
+                connection, &active.meta.id, &active.case_root, config, &job,
+                unified_import_fixture::ImportSettings {
                 max_import_workers: Some(1),
                 max_analysis_workers: Some(1),
                 analysis_mode: ImportAnalysisMode::MetadataOnly,
-                cancel_token: &Arc::new(AtomicBool::new(false)),
-                event_sink: None,
+                cancel: &Arc::new(AtomicBool::new(false)),
+                capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
             })
             .unwrap();
             Ok(DataSourceRepo::new(connection)
@@ -53,7 +50,9 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
         .unwrap();
     let runtime = post_import_service::PostImportRuntime {
         tasks: Arc::new(TaskManager::new()),
-        bitlocker: Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        capabilities: Arc::new(
+            app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+        ),
         events: None,
     };
     assert_eq!(

@@ -3,6 +3,7 @@ mod phase_evidence;
 mod raid_private;
 mod rbd_prepared_private;
 mod retained_members;
+mod runtime_evidence;
 mod shared_plan;
 use std::fmt::Write;
 use std::io::{Read, Seek, SeekFrom};
@@ -17,12 +18,14 @@ use app_services::ceph_reconstruction::{
 };
 use app_services::cluster_service::{plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan};
 use app_services::datasource_service::{self, ImageFilesystemKind, PartitionStatus};
-use app_services::derived_source_service::{
-    materialize_rbd_sources_for_scope, verify_derived_source_catalog,
-};
+use app_services::derived_source_service::verify_derived_source_catalog;
 use app_services::import_analysis::ImportAnalysisMode;
 use app_services::source_db::{self, GlobalFileId};
-use domain::{CaseId, CaseMeta, DataSource, DataSourceId, EntryType, FileEntryId};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::{
+    structure::{RunOwner, RunState},
+    CaseId, CaseMeta, DataSource, DataSourceId, EntryType, FileEntryId,
+};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
@@ -37,32 +40,17 @@ use persistence_sqlite::repositories::{
     ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRepo,
     datasource_repo::DataSourceRepo,
     job_repo::JobRepo,
-    processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseState},
     source_revision_repo::SourceRevisionRepo,
 };
+use structure_runtime::structure_import_service::{
+    publish_import_outcome, submit_structure_import, StructureImportRequest,
+};
+use structure_runtime::structure_run_service::{execute_structure_run, StructureRunExecution};
 use tempfile::TempDir;
 use transport::commands::{
     FileSortDirectionDto, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
 };
 use transport::dto::ViewerRangeRequestDto;
-
-use super::{
-    complete_browseable_evidence_set_job, continue_derived_source_processing,
-    BackgroundLinuxEvidenceSetImportJob,
-};
-
-fn run_background_linux_evidence_set_import_until_browseable(
-    job: BackgroundLinuxEvidenceSetImportJob,
-    app: Option<&tauri::AppHandle>,
-    cancel_token: Arc<AtomicBool>,
-) -> Result<Option<super::types::BrowseableEvidenceSetImport>, transport::CommandError> {
-    super::cluster::run_background_linux_evidence_set_import_with_scheduler(
-        job,
-        app,
-        cancel_token,
-        None,
-    )
-}
 
 const PVE_CLUSTER_ROOT_ENV: &str = "FORENSICS_PVE_CLUSTER_ROOT";
 const PVE_CASE_OUTPUT_ROOT_ENV: &str = "FORENSICS_PVE_CASE_OUTPUT_ROOT";
@@ -99,20 +87,6 @@ const PVE_OS_FILES: &[&str] = &[
     "/etc/hostname",
     "/var/lib/pve-cluster/config.db",
 ];
-
-fn run_background_linux_cluster_import_job(
-    job: BackgroundLinuxEvidenceSetImportJob,
-    app: Option<&tauri::AppHandle>,
-    cancel_token: Arc<AtomicBool>,
-) -> Result<(), transport::CommandError> {
-    let processing =
-        run_background_linux_evidence_set_import_until_browseable(job, app, cancel_token.clone())?;
-    if let Some(outcome) = processing {
-        complete_browseable_evidence_set_job(&outcome, app)?;
-        continue_derived_source_processing(&outcome.processing, &cancel_token)?;
-    }
-    Ok(())
-}
 
 struct BluestoreSourceSummary {
     osd_uuid: String,
@@ -257,27 +231,37 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
     let job_id = JobRepo::new(&case_conn)
         .create(&case_id.0, "linux-cluster-import")
         .expect("create cluster import job");
-    drop(case_conn);
-
     let total_started = Instant::now();
     let cancel_token = Arc::new(AtomicBool::new(false));
     let scheduler_before = app_services::import_scheduler::global_import_activity().snapshot();
-    let browseable_started = Instant::now();
-    let processing = run_background_linux_evidence_set_import_until_browseable(
-        BackgroundLinuxEvidenceSetImportJob {
-            db_path: case_root.join("app.db"),
-            case_id: case_id.clone(),
-            case_root: case_root.clone(),
-            plan: plan.clone(),
-            job_id: job_id.clone(),
-            max_import_workers: None,
-            max_analysis_workers: None,
-            analysis_mode: ImportAnalysisMode::MetadataOnly,
-        },
-        None,
-        cancel_token.clone(),
-    );
-    let browseable_elapsed = browseable_started.elapsed();
+    let submission_started = Instant::now();
+    let run = submit_structure_import(StructureImportRequest {
+        connection: &case_conn,
+        case_root: &case_root,
+        case_id: &case_id,
+        job_id: &job_id,
+        sources: plan
+            .member_import_configs()
+            .expect("prepare PVE import inputs"),
+        evidence_set: Some(&plan),
+        max_import_workers: None,
+        max_analysis_workers: None,
+        analysis_mode: ImportAnalysisMode::MetadataOnly,
+    })
+    .expect("submit PVE unified import");
+    let submission_elapsed = submission_started.elapsed();
+    assert!(JobRepo::new(&case_conn).start(&job_id).unwrap());
+    let owner = run.run.registration.owner;
+    let execution_started = Instant::now();
+    let result = execute_structure_run(StructureRunExecution {
+        connection: &case_conn,
+        case_root: &case_root,
+        active_case_id: &case_id,
+        owner: &owner,
+        cancel: &cancel_token,
+        capabilities: &StructureRunCapabilityPort::ordinary(),
+    });
+    let execution_elapsed = execution_started.elapsed();
     let scheduler_after = app_services::import_scheduler::global_import_activity().snapshot();
     eprintln!(
         "PVE scheduler: activeBefore={} activeAfter={} peakSources={} rssMb={} peakRssMb={}",
@@ -287,32 +271,17 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         app_services::import_analysis::current_rss_mb(),
         app_services::import_analysis::peak_rss_mb()
     );
-    let parent_snapshots = if processing.is_ok() {
-        let browseable_conn =
-            persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
-                .expect("open browseable case database");
-        capture_rbd_parent_source_snapshots(&browseable_conn, &case_root, &case_id)
-    } else {
-        Vec::new()
-    };
-    let result = processing.and_then(|processing| {
-        let post_processing_started = Instant::now();
-        let result = match processing {
-            Some(outcome) => complete_browseable_evidence_set_job(&outcome, None).and_then(|()| {
-                continue_derived_source_processing(&outcome.processing, &cancel_token)
-            }),
-            None => Ok(()),
-        };
-        eprintln!(
-            "PVE cluster timing: browseableMs={} postProcessingMs={} totalMs={}",
-            browseable_elapsed.as_millis(),
-            post_processing_started.elapsed().as_millis(),
-            total_started.elapsed().as_millis()
-        );
-        result
-    });
-    let case_conn = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
-        .expect("reopen case database");
+    eprintln!(
+        "PVE cluster timing: submissionMs={} executionMs={} totalMs={}",
+        submission_elapsed.as_millis(),
+        execution_elapsed.as_millis(),
+        total_started.elapsed().as_millis()
+    );
+    phase_evidence::emit(&case_conn, &case_id, &owner);
+    let state = result.expect("complete PVE unified import and automatic derived processing");
+    assert_eq!(state, RunState::Succeeded);
+    publish_import_outcome(&case_conn, &case_root, &owner, state)
+        .expect("publish PVE import outcome");
     let import_set =
         persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
             &case_conn,
@@ -320,7 +289,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         .find_members(&plan.import_set_id)
         .expect("query evidence-set members");
     eprintln!(
-        "PVE cluster outcome: runner={result:?}, members={}, ready={}, failed={}",
+        "PVE cluster outcome: runner={state:?}, members={}, ready={}, failed={}",
         import_set.len(),
         import_set
             .iter()
@@ -358,14 +327,13 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
             source.name, storage.import_state, storage.last_error
         );
     }
-    phase_evidence::emit(&case_conn, &case_id);
-    result.expect("complete PVE cluster import and automatic derived processing");
+    let parent_snapshots = capture_rbd_parent_source_snapshots(&case_conn, &case_root, &case_id);
     assert_control_database_is_tree_free(&case_conn);
     assert_manifest(&case_root, &plan);
     assert_member_storage_and_content(&case_conn, &case_root, &case_id, &plan);
-    let ceph_scope_id = format!("scope:ceph:{}", plan.import_set_id);
+    let ceph_scope_id = runtime_evidence::ceph_scope(&case_conn, &case_root, &owner);
     assert_derived_rbd_sources(&case_conn, &case_root, &case_id, &ceph_scope_id);
-    assert_derived_rbd_automatic_processing(&case_conn, &case_root, &case_id, &ceph_scope_id);
+    assert_derived_rbd_automatic_processing(&case_conn, &case_root, &case_id, &owner);
     assert_parent_source_snapshots_unchanged(&case_conn, &case_root, &case_id, &parent_snapshots);
     assert_job_outcome(&case_conn, &job_id);
 }
@@ -389,10 +357,17 @@ fn pve_case_root(case_name: &str) -> (Option<TempDir>, PathBuf) {
         return (None, case_root);
     }
 
-    let temp = TempDir::new().expect("create temporary case root");
+    let temp = test_workspace();
     let case_root = temp.path().join(case_name);
     std::fs::create_dir_all(&case_root).expect("create temporary PVE case directory");
     (Some(temp), case_root)
+}
+
+fn test_workspace() -> TempDir {
+    let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../target/test-workspaces/desktop-structure-import");
+    std::fs::create_dir_all(&parent).expect("create desktop import test workspace");
+    tempfile::tempdir_in(parent).expect("create isolated desktop import workspace")
 }
 
 #[test]
@@ -416,26 +391,35 @@ fn real_pve_bluestore_member_persists_semantic_snapshot() {
     let job_id = JobRepo::new(&case_conn)
         .create(&case_id.0, "pve-bluestore-import")
         .expect("create import job");
-    drop(case_conn);
-
-    run_background_linux_cluster_import_job(
-        BackgroundLinuxEvidenceSetImportJob {
-            db_path: case_root.join("app.db"),
-            case_id: case_id.clone(),
-            case_root: case_root.clone(),
-            plan,
-            job_id,
-            max_import_workers: Some(1),
-            max_analysis_workers: Some(1),
-            analysis_mode: ImportAnalysisMode::MetadataOnly,
-        },
-        None,
-        Arc::new(AtomicBool::new(false)),
-    )
-    .expect("import BlueStore member");
-
-    let case_conn = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
-        .expect("reopen case database");
+    let run = submit_structure_import(StructureImportRequest {
+        connection: &case_conn,
+        case_root: &case_root,
+        case_id: &case_id,
+        job_id: &job_id,
+        sources: plan
+            .member_import_configs()
+            .expect("prepare BlueStore input"),
+        evidence_set: Some(&plan),
+        max_import_workers: Some(1),
+        max_analysis_workers: Some(1),
+        analysis_mode: ImportAnalysisMode::MetadataOnly,
+    })
+    .expect("submit BlueStore import");
+    assert!(JobRepo::new(&case_conn).start(&job_id).unwrap());
+    let owner = run.run.registration.owner;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let state = execute_structure_run(StructureRunExecution {
+        connection: &case_conn,
+        case_root: &case_root,
+        active_case_id: &case_id,
+        owner: &owner,
+        cancel: &cancel,
+        capabilities: &StructureRunCapabilityPort::ordinary(),
+    })
+    .expect("execute BlueStore import");
+    assert_eq!(state, RunState::Succeeded);
+    publish_import_outcome(&case_conn, &case_root, &owner, state)
+        .expect("publish BlueStore import outcome");
     let source = DataSourceRepo::new(&case_conn)
         .find_by_case(&case_id)
         .expect("query data sources")
@@ -546,14 +530,6 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     let case_conn = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
         .expect("open retained PVE case database");
     persistence_sqlite::runner::run_all(&case_conn).expect("migrate retained PVE case database");
-    let ceph_scope_id = case_conn
-        .query_row(
-            "SELECT id FROM linux_topology_scopes
-             WHERE scope_kind = 'ceph' ORDER BY id LIMIT 1",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .expect("query retained Ceph scope id");
     let case_id = CaseRepo::new(&case_conn)
         .list_all()
         .expect("list cases")
@@ -588,13 +564,42 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     let parent_snapshots = capture_rbd_parent_source_snapshots(&case_conn, &case_root, &case_id);
 
     let started = Instant::now();
-    let materialized = materialize_rbd_sources_for_scope(
-        &case_conn,
-        &case_root,
-        &case_id,
-        &domain::CephScopeId(ceph_scope_id.clone()),
-    )
-    .expect("materialize retained PVE RBD sources");
+    let job_id = JobRepo::new(&case_conn)
+        .create(&case_id.0, "Retained PVE structure import")
+        .expect("create retained PVE run job");
+    let run = submit_structure_import(StructureImportRequest {
+        connection: &case_conn,
+        case_root: &case_root,
+        case_id: &case_id,
+        job_id: &job_id,
+        sources: runtime_evidence::registered_inputs(&case_conn, &case_id),
+        evidence_set: None,
+        max_import_workers: None,
+        max_analysis_workers: None,
+        analysis_mode: ImportAnalysisMode::MetadataOnly,
+    })
+    .expect("submit retained PVE run");
+    assert!(JobRepo::new(&case_conn).start(&job_id).unwrap());
+    let owner = run.run.registration.owner;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let state = execute_structure_run(StructureRunExecution {
+        connection: &case_conn,
+        case_root: &case_root,
+        active_case_id: &case_id,
+        owner: &owner,
+        cancel: &cancel,
+        capabilities: &StructureRunCapabilityPort::ordinary(),
+    })
+    .expect("execute retained PVE run");
+    assert_eq!(state, RunState::Succeeded);
+    publish_import_outcome(&case_conn, &case_root, &owner, state)
+        .expect("publish retained PVE outcome");
+    let materialized = DataSourceRepo::new(&case_conn)
+        .find_by_case(&case_id)
+        .expect("query retained PVE outputs")
+        .into_iter()
+        .filter(|source| source.kind == domain::DataSourceKind::CephRbd)
+        .collect::<Vec<_>>();
     eprintln!(
         "PVE_RBD_MATERIALIZE elapsedMs={} sources={}",
         started.elapsed().as_millis(),
@@ -609,98 +614,116 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
 
     assert_eq!(materialized.len(), 1);
     assert_parent_source_snapshots_unchanged(&case_conn, &case_root, &case_id, &parent_snapshots);
+    let ceph_scope_id = runtime_evidence::ceph_scope(&case_conn, &case_root, &owner);
     assert_derived_rbd_sources(&case_conn, &case_root, &case_id, &ceph_scope_id);
     if catalog_rebuild {
         return;
     }
     let cold_artifact_replay = std::env::var_os(PVE_RBD_COLD_ARTIFACT_REPLAY_ENV).is_some();
     if cold_artifact_replay {
-        reset_derived_artifact_phase(
-            &case_conn,
-            &case_root,
-            &materialized[0].data_source.id,
-            true,
-        );
+        clear_derived_artifact_checkpoints(&case_conn, &case_root, &materialized[0].id);
     }
-    for source in &materialized {
-        app_services::derived_source_service::finalize_rbd_source_processing(
-            &case_conn,
-            &case_root,
-            &case_id,
-            &source.data_source.id,
-        )
-        .expect("finalize retained PVE RBD source processing");
-    }
+    let analysis_job = JobRepo::new(&case_conn)
+        .create(&case_id.0, "Retained PVE analysis replay")
+        .expect("create retained analysis job");
+    let analysis = submit_structure_import(StructureImportRequest {
+        connection: &case_conn,
+        case_root: &case_root,
+        case_id: &case_id,
+        job_id: &analysis_job,
+        sources: runtime_evidence::registered_inputs(&case_conn, &case_id),
+        evidence_set: None,
+        max_import_workers: None,
+        max_analysis_workers: None,
+        analysis_mode: ImportAnalysisMode::MetadataOnly,
+    })
+    .expect("submit retained analysis replay");
+    assert!(JobRepo::new(&case_conn).start(&analysis_job).unwrap());
+    let analysis_owner = analysis.run.registration.owner;
+    let state = execute_structure_run(StructureRunExecution {
+        connection: &case_conn,
+        case_root: &case_root,
+        active_case_id: &case_id,
+        owner: &analysis_owner,
+        cancel: &cancel,
+        capabilities: &StructureRunCapabilityPort::ordinary(),
+    })
+    .expect("execute retained analysis replay");
+    assert_eq!(state, RunState::Succeeded);
+    publish_import_outcome(&case_conn, &case_root, &analysis_owner, state)
+        .expect("publish retained analysis replay");
     if cold_artifact_replay {
         assert_cold_artifact_phase_metrics(
             &case_conn,
-            &materialized[0].data_source.id,
+            &case_root,
+            &analysis_owner,
+            &materialized[0].id,
             PVE_RBD_FILE_COUNT,
         );
-        reset_derived_artifact_phase(
+        let replay_job = JobRepo::new(&case_conn)
+            .create(&case_id.0, "Retained PVE checkpoint replay")
+            .expect("create checkpoint replay job");
+        let replay = submit_structure_import(StructureImportRequest {
+            connection: &case_conn,
+            case_root: &case_root,
+            case_id: &case_id,
+            job_id: &replay_job,
+            sources: runtime_evidence::registered_inputs(&case_conn, &case_id),
+            evidence_set: None,
+            max_import_workers: None,
+            max_analysis_workers: None,
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+        })
+        .expect("submit checkpoint replay");
+        assert!(JobRepo::new(&case_conn).start(&replay_job).unwrap());
+        let replay_owner = replay.run.registration.owner;
+        let state = execute_structure_run(StructureRunExecution {
+            connection: &case_conn,
+            case_root: &case_root,
+            active_case_id: &case_id,
+            owner: &replay_owner,
+            cancel: &cancel,
+            capabilities: &StructureRunCapabilityPort::ordinary(),
+        })
+        .expect("execute checkpoint replay");
+        assert_eq!(state, RunState::Succeeded);
+        publish_import_outcome(&case_conn, &case_root, &replay_owner, state)
+            .expect("publish checkpoint replay outcome");
+        assert_idempotent_artifact_phase_metrics(
             &case_conn,
             &case_root,
-            &materialized[0].data_source.id,
-            false,
+            &replay_owner,
+            &materialized[0].id,
         );
-        app_services::derived_source_service::finalize_rbd_source_processing(
-            &case_conn,
-            &case_root,
-            &case_id,
-            &materialized[0].data_source.id,
-        )
-        .expect("run idempotent retained PVE artifact replay");
-        assert_idempotent_artifact_phase_metrics(&case_conn, &materialized[0].data_source.id);
     }
-    assert_derived_rbd_automatic_processing(&case_conn, &case_root, &case_id, &ceph_scope_id);
+    assert_derived_rbd_automatic_processing(&case_conn, &case_root, &case_id, &analysis_owner);
     assert_parent_source_snapshots_unchanged(&case_conn, &case_root, &case_id, &parent_snapshots);
 }
 
-fn reset_derived_artifact_phase(
+fn clear_derived_artifact_checkpoints(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
     data_source_id: &DataSourceId,
-    clear_checkpoints: bool,
 ) {
-    if clear_checkpoints {
-        let source_conn =
-            source_db::open_registered_source_db(case_conn, case_root, data_source_id)
-                .expect("open derived source for cold artifact replay");
-        source_conn
-            .execute(
-                "DELETE FROM source_meta
-                 WHERE key LIKE 'analysis_candidate_scan:%'",
-                [],
-            )
-            .expect("clear derived artifact checkpoints");
-    }
-    let changed = case_conn
+    let source_conn = source_db::open_registered_source_db(case_conn, case_root, data_source_id)
+        .expect("open derived source for cold artifact replay");
+    source_conn
         .execute(
-            "UPDATE data_source_processing_phases
-             SET state = 'failed',
-                 stats_json = '{}',
-                 last_error = 'explicit real-sample artifact replay',
-                 completed_at = datetime('now'),
-                 heartbeat_at = datetime('now'),
-                 lease_expires_at = NULL,
-                 updated_at = datetime('now')
-             WHERE data_source_id = ?1
-               AND phase = 'artifacts'",
-            [&data_source_id.0],
+            "DELETE FROM source_meta
+                 WHERE key LIKE 'analysis_candidate_scan:%'",
+            [],
         )
-        .expect("reset derived artifact processing phase");
-    assert_eq!(
-        changed, 1,
-        "derived artifact phase must exist before replay"
-    );
+        .expect("clear derived artifact checkpoints");
 }
 
 fn assert_cold_artifact_phase_metrics(
     case_conn: &rusqlite::Connection,
+    case_root: &Path,
+    owner: &RunOwner,
     data_source_id: &DataSourceId,
     max_file_count: u64,
 ) {
-    let stats = artifact_phase_stats(case_conn, data_source_id);
+    let stats = artifact_phase_stats(case_conn, case_root, owner, data_source_id);
     let scanned = required_u64(&stats, "scannedCount");
     let source_reads = required_u64(&stats, "sourceReadCount");
     let source_read_elapsed_ms = required_u64(&stats, "sourceReadElapsedMs");
@@ -730,9 +753,11 @@ fn assert_cold_artifact_phase_metrics(
 
 fn assert_idempotent_artifact_phase_metrics(
     case_conn: &rusqlite::Connection,
+    case_root: &Path,
+    owner: &RunOwner,
     data_source_id: &DataSourceId,
 ) {
-    let stats = artifact_phase_stats(case_conn, data_source_id);
+    let stats = artifact_phase_stats(case_conn, case_root, owner, data_source_id);
     let scanned = required_u64(&stats, "scannedCount");
     assert_eq!(
         required_u64(&stats, "sourceReadCount"),
@@ -749,14 +774,15 @@ fn assert_idempotent_artifact_phase_metrics(
 
 fn artifact_phase_stats(
     case_conn: &rusqlite::Connection,
+    case_root: &Path,
+    owner: &RunOwner,
     data_source_id: &DataSourceId,
 ) -> serde_json::Value {
-    let phase = DataSourceProcessingPhaseRepo::new(case_conn)
-        .find(data_source_id, ProcessingPhase::Artifacts)
-        .expect("query derived artifact phase")
-        .expect("derived artifact phase");
-    assert_eq!(phase.state, ProcessingPhaseState::Ready);
-    serde_json::from_str(&phase.stats_json).expect("parse derived artifact phase stats")
+    let outputs = runtime_evidence::processing(case_conn, case_root, owner, data_source_id);
+    outputs
+        .get("artifacts")
+        .expect("actual artifact activity Snapshot")["details"]
+        .clone()
 }
 
 fn required_u64(value: &serde_json::Value, field: &str) -> u64 {
@@ -836,23 +862,35 @@ fn prepare_rbd_oracle_case() -> (Option<TempDir>, PathBuf) {
     let job_id = JobRepo::new(&case_conn)
         .create(&case_id.0, "pve-rbd-byte-oracle-import")
         .expect("create RBD oracle import job");
-    drop(case_conn);
-
-    run_background_linux_cluster_import_job(
-        BackgroundLinuxEvidenceSetImportJob {
-            db_path: case_root.join("app.db"),
-            case_id,
-            case_root: case_root.clone(),
-            plan,
-            job_id,
-            max_import_workers: Some(1),
-            max_analysis_workers: Some(1),
-            analysis_mode: ImportAnalysisMode::MetadataOnly,
-        },
-        None,
-        Arc::new(AtomicBool::new(false)),
-    )
-    .expect("import three BlueStore replicas");
+    let run = submit_structure_import(StructureImportRequest {
+        connection: &case_conn,
+        case_root: &case_root,
+        case_id: &case_id,
+        job_id: &job_id,
+        sources: plan
+            .member_import_configs()
+            .expect("prepare BlueStore replicas"),
+        evidence_set: Some(&plan),
+        max_import_workers: Some(1),
+        max_analysis_workers: Some(1),
+        analysis_mode: ImportAnalysisMode::MetadataOnly,
+    })
+    .expect("submit BlueStore replica import");
+    assert!(JobRepo::new(&case_conn).start(&job_id).unwrap());
+    let owner = run.run.registration.owner;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let state = execute_structure_run(StructureRunExecution {
+        connection: &case_conn,
+        case_root: &case_root,
+        active_case_id: &case_id,
+        owner: &owner,
+        cancel: &cancel,
+        capabilities: &StructureRunCapabilityPort::ordinary(),
+    })
+    .expect("execute BlueStore replica import");
+    assert_eq!(state, RunState::Succeeded);
+    publish_import_outcome(&case_conn, &case_root, &owner, state)
+        .expect("publish BlueStore replica import outcome");
     (temp, case_root)
 }
 
@@ -869,7 +907,15 @@ fn load_rbd_replicas(case_root: &Path) -> (Vec<RadosReplicaSource>, Vec<u32>) {
         .expect("RBD oracle case id");
     let sources = DataSourceRepo::new(&case_conn)
         .find_by_case(&case_id)
-        .expect("query RBD replica sources");
+        .expect("query RBD replica sources")
+        .into_iter()
+        .filter(|source| {
+            matches!(
+                source.kind,
+                domain::DataSourceKind::E01 | domain::DataSourceKind::Raw
+            )
+        })
+        .collect::<Vec<_>>();
     assert_eq!(sources.len(), PVE_RBD_REPLICA_COUNT);
 
     let mut replicas = sources
@@ -1290,7 +1336,7 @@ fn assert_derived_rbd_automatic_processing(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
     case_id: &CaseId,
-    ceph_scope_id: &str,
+    owner: &RunOwner,
 ) {
     let source = DataSourceRepo::new(case_conn)
         .find_by_case(case_id)
@@ -1299,47 +1345,9 @@ fn assert_derived_rbd_automatic_processing(
         .find(|source| source.kind == domain::DataSourceKind::CephRbd)
         .expect("derived RBD source for Linux analysis");
 
-    let phases = DataSourceProcessingPhaseRepo::new(case_conn)
-        .list_for_data_source(&source.id)
-        .expect("list automatic derived-source phases");
-    assert_eq!(
-        phases.iter().map(|phase| phase.phase).collect::<Vec<_>>(),
-        ProcessingPhase::ALL,
-        "automatic derived-source processing must persist the complete phase graph"
-    );
-    assert!(
-        phases
-            .iter()
-            .all(|phase| phase.state == ProcessingPhaseState::Ready),
-        "automatic derived-source processing is incomplete: {phases:?}"
-    );
-    let processing = app_services::processing_phase_service::get_data_source_processing_summary(
-        case_conn, &source.id,
-    )
-    .expect("query derived-source processing summary")
-    .expect("derived-source processing summary");
-    assert_eq!(processing.state, "ready");
-    assert_eq!(processing.total_count, ProcessingPhase::ALL.len() as u32);
-    assert_eq!(processing.ready_count, ProcessingPhase::ALL.len() as u32);
-    assert_eq!(processing.failed_count, 0);
-    assert_eq!(processing.deferred_count, 0);
-    assert_eq!(
-        processing
-            .phases
-            .iter()
-            .map(|phase| phase.phase.as_str())
-            .collect::<Vec<_>>(),
-        ProcessingPhase::ALL
-            .iter()
-            .map(|phase| phase.as_str())
-            .collect::<Vec<_>>()
-    );
-    let timeline_phase = phases
-        .iter()
-        .find(|phase| phase.phase == ProcessingPhase::Timeline)
-        .expect("automatic Timeline phase");
-    let timeline_stats: serde_json::Value =
-        serde_json::from_str(&timeline_phase.stats_json).expect("parse Timeline phase stats");
+    let processing = runtime_evidence::processing(case_conn, case_root, owner, &source.id);
+    runtime_evidence::assert_linux_processing(&processing);
+    let timeline_stats = &processing["timeline"]["details"];
     let file_activity_inserted = timeline_stats["fileActivityInsertedCount"]
         .as_u64()
         .expect("Timeline fileActivityInsertedCount");
@@ -1354,12 +1362,7 @@ fn assert_derived_rbd_automatic_processing(
         file_activity_total >= file_activity_inserted,
         "Timeline file activity totals are inconsistent: {timeline_stats}"
     );
-    let search_phase = phases
-        .iter()
-        .find(|phase| phase.phase == ProcessingPhase::Search)
-        .expect("automatic Search phase");
-    let search_stats: serde_json::Value =
-        serde_json::from_str(&search_phase.stats_json).expect("parse Search phase stats");
+    let search_stats = &processing["search"]["details"];
     let eligible = search_stats["eligibleCount"]
         .as_u64()
         .expect("Search eligibleCount");
@@ -1441,22 +1444,36 @@ fn assert_derived_rbd_automatic_processing(
         "automatic metadata search index cannot resolve retained /etc/passwd path"
     );
 
-    let repeated = materialize_rbd_sources_for_scope(
-        case_conn,
+    let job_id = JobRepo::new(case_conn)
+        .create(&case_id.0, "Ready-source structure replay")
+        .expect("create ready-source replay job");
+    let replay = submit_structure_import(StructureImportRequest {
+        connection: case_conn,
         case_root,
         case_id,
-        &domain::CephScopeId(ceph_scope_id.to_string()),
-    )
-    .expect("repeat ready derived-source materialization");
-    for source in repeated {
-        app_services::derived_source_service::finalize_rbd_source_processing(
-            case_conn,
-            case_root,
-            case_id,
-            &source.data_source.id,
-        )
-        .expect("repeat ready derived-source processing");
-    }
+        job_id: &job_id,
+        sources: runtime_evidence::registered_inputs(case_conn, case_id),
+        evidence_set: None,
+        max_import_workers: None,
+        max_analysis_workers: None,
+        analysis_mode: ImportAnalysisMode::MetadataOnly,
+    })
+    .expect("submit ready-source structure replay");
+    assert!(JobRepo::new(case_conn).start(&job_id).unwrap());
+    let replay_owner = replay.run.registration.owner;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let state = execute_structure_run(StructureRunExecution {
+        connection: case_conn,
+        case_root,
+        active_case_id: case_id,
+        owner: &replay_owner,
+        cancel: &cancel,
+        capabilities: &StructureRunCapabilityPort::ordinary(),
+    })
+    .expect("execute ready-source structure replay");
+    assert_eq!(state, RunState::Succeeded);
+    publish_import_outcome(case_conn, case_root, &replay_owner, state)
+        .expect("publish ready-source replay outcome");
     let reopened = source_db::open_registered_source_db(case_conn, case_root, &source.id)
         .expect("reopen automatically processed derived source");
     assert_eq!(
@@ -1473,23 +1490,14 @@ fn assert_derived_rbd_automatic_processing(
         timeline_count,
         "ready-source retry changed the timeline count"
     );
-    let retried_phases = DataSourceProcessingPhaseRepo::new(case_conn)
-        .list_for_data_source(&source.id)
-        .expect("list retried derived-source phases");
-    let retried_timeline = retried_phases
-        .iter()
-        .find(|phase| phase.phase == ProcessingPhase::Timeline)
-        .expect("retried Timeline phase");
-    let retried_search = retried_phases
-        .iter()
-        .find(|phase| phase.phase == ProcessingPhase::Search)
-        .expect("retried Search phase");
+    let retried = runtime_evidence::processing(case_conn, case_root, &replay_owner, &source.id);
+    runtime_evidence::assert_linux_processing(&retried);
     assert_eq!(
-        retried_timeline.stats_json, timeline_phase.stats_json,
+        &retried["timeline"]["details"], timeline_stats,
         "ready-source retry changed Timeline phase stats"
     );
     assert_eq!(
-        retried_search.stats_json, search_phase.stats_json,
+        &retried["search"]["details"], search_stats,
         "ready-source retry changed Search phase stats"
     );
 }

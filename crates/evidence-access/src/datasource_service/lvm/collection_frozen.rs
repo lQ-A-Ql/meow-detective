@@ -1,0 +1,339 @@
+use std::{
+    collections::HashSet,
+    path::Path,
+    sync::{atomic::AtomicBool, Arc},
+};
+
+use domain::structure::SourceCaptureRef;
+use evidence_core::SharedReaderFactory;
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
+};
+
+use super::{
+    collection::{self, CollectionPlanError, ImageCollectionPlan},
+    collection_content::CollectionContent,
+};
+use crate::{
+    datasource_service::{ImageFilesystemProbe, LvmDiscoverySource},
+    source_runtime::{
+        collection_input::{CollectionInput, MappedCollectionInput},
+        content::SourceContent,
+        snapshot::SourceSnapshot,
+    },
+};
+
+#[derive(Clone)]
+pub struct FrozenCollectionSource {
+    pub(super) source: LvmDiscoverySource,
+    pub(super) content: CollectionInput,
+    pub(super) factory: SharedReaderFactory,
+    pub(super) permit: Arc<source_kernel::resource_budget::ResourcePermit>,
+    pub(super) reads: Option<Arc<crate::source_runtime::collection_input::MappedReads>>,
+}
+
+pub struct NativeCollectionProbe {
+    pub probe: ImageFilesystemProbe,
+    pub observations: Vec<domain::structure::NativeObservation>,
+    pub btrfs_devices: Vec<(u64, fs_btrfs::BtrfsDeviceIdentity)>,
+    pub lvm_members: Vec<String>,
+    pub lvm_groups: std::collections::BTreeMap<String, Vec<String>>,
+    pub group_minimums: std::collections::BTreeMap<String, usize>,
+}
+
+impl FrozenCollectionSource {
+    pub fn source(&self) -> &LvmDiscoverySource {
+        &self.source
+    }
+
+    pub fn content(&self) -> Result<&SourceContent, CollectionPlanError> {
+        Ok(self.content.physical_manifest()?)
+    }
+
+    pub fn identity(&self) -> &CollectionInput {
+        &self.content
+    }
+
+    pub fn identity_sha256(&self) -> Result<String, CollectionPlanError> {
+        Ok(self.content.identity_sha256()?)
+    }
+
+    pub fn derived(
+        connection: &rusqlite::Connection,
+        root: &Path,
+        capture: &SourceCaptureRef,
+        cancel: &AtomicBool,
+    ) -> Result<Self, CollectionPlanError> {
+        let mapped = MappedCollectionInput::registered(connection, root, capture)?;
+        let (factory, reads, permit) = mapped.factory_with_reads(cancel)?;
+        let content = CollectionInput::MappedVersion(Box::new(mapped));
+        let mut frozen = Self::from_identity(content, factory, permit)?;
+        frozen.reads = Some(reads);
+        Ok(frozen)
+    }
+
+    pub fn restore_derived(
+        connection: &rusqlite::Connection,
+        root: &Path,
+        capture: &SourceCaptureRef,
+        identity_sha256: &str,
+        cancel: &AtomicBool,
+    ) -> Result<Self, CollectionPlanError> {
+        let frozen = Self::derived(connection, root, capture, cancel)?;
+        if frozen.identity_sha256()? != identity_sha256 {
+            return Err(CollectionPlanError::MemberMismatch);
+        }
+        Ok(frozen)
+    }
+
+    pub fn registered(
+        connection: &rusqlite::Connection,
+        root: &Path,
+        capture: &SourceCaptureRef,
+        cancel: &AtomicBool,
+    ) -> Result<Self, CollectionPlanError> {
+        capture
+            .validate()
+            .map_err(|_| CollectionPlanError::MemberMismatch)?;
+        let revisions = SourceRevisionRepo::new(connection);
+        revisions
+            .require_current(&capture.source)
+            .map_err(database)?;
+        let (_, revision) = revisions
+            .current(&capture.source.case_id, &capture.source.source_id)
+            .map_err(database)?;
+        if revision.acquisition_id != capture.acquisition_id {
+            return Err(CollectionPlanError::MemberMismatch);
+        }
+        collection::check_cancel(cancel)?;
+        let (content, permit) = crate::source_runtime::content::load_registered_content(
+            connection,
+            root,
+            &capture.source,
+        )
+        .map_err(database)?;
+        collection::check_cancel(cancel)?;
+        let id = domain::DataSourceId(capture.source.source_id.clone());
+        let kind = DataSourceRepo::new(connection)
+            .source_kind(&id)
+            .map_err(database)?;
+        let path = DataSourceRepo::new(connection)
+            .source_path(&id)
+            .map_err(database)?;
+        let paths = crate::source_runtime::content::physical_backing_paths(
+            connection,
+            root,
+            &capture.source,
+        )
+        .map_err(database)?;
+        let snapshot = SourceSnapshot::capture(&paths)?;
+        let metadata_identity = snapshot.metadata_identity();
+        if content.logical_size != revision.logical_size
+            || revision.metadata_identity.as_deref() != Some(metadata_identity.as_str())
+            || content.metadata_identity() != metadata_identity
+        {
+            return Err(CollectionPlanError::MemberMismatch);
+        }
+        let factory =
+            crate::source_runtime::open_factory_with_cancel(Path::new(&path), &kind, cancel)?;
+        Self::from_verified(content, factory, permit)
+    }
+
+    pub(crate) fn from_verified(
+        content: SourceContent,
+        factory: SharedReaderFactory,
+        permit: source_kernel::resource_budget::ResourcePermit,
+    ) -> Result<Self, CollectionPlanError> {
+        Self::from_identity(content.into(), factory, Arc::new(permit))
+    }
+
+    fn from_identity(
+        content: CollectionInput,
+        factory: SharedReaderFactory,
+        permit: Arc<source_kernel::resource_budget::ResourcePermit>,
+    ) -> Result<Self, CollectionPlanError> {
+        content.validate()?;
+        factory.validate_snapshot()?;
+        if factory.logical_size() != content.logical_size() {
+            return Err(CollectionPlanError::MemberMismatch);
+        }
+        let path = Path::new(content.source_path()).canonicalize()?;
+        if path != Path::new(content.source_path()) {
+            return Err(CollectionPlanError::MemberMismatch);
+        }
+        Ok(Self {
+            source: LvmDiscoverySource::new(path, content.source_kind().clone()),
+            content,
+            factory,
+            permit,
+            reads: None,
+        })
+    }
+
+    pub fn read_metrics(&self) -> evidence_core::reader::EvidenceReadMetrics {
+        self.reads
+            .as_ref()
+            .map_or_else(Default::default, |reads| reads.metrics())
+    }
+
+    pub fn verify_read_ranges(
+        &self,
+        connection: &rusqlite::Connection,
+        root: &Path,
+        batch: &source_kernel::source_runtime::verification::VerificationBatch,
+        cancel: &AtomicBool,
+    ) -> Result<
+        Option<Arc<source_kernel::source_runtime::verification::ValidatedReceipt>>,
+        CollectionPlanError,
+    > {
+        use domain::structure::{ReadDemand, ReadIntent, ReadPriority, ReadVerification};
+        let CollectionInput::MappedVersion(input) = &self.content else {
+            return Ok(None);
+        };
+        let ranges = self
+            .reads
+            .as_ref()
+            .ok_or(CollectionPlanError::MemberMismatch)?
+            .ranges(input.logical_size)?
+            .ok_or(CollectionPlanError::MemberMismatch)?;
+        input.validate_stored(connection, root)?;
+        let demand = ReadDemand::new(
+            input.capture.source.clone(),
+            input.version.mapping_sha256.clone(),
+            ReadIntent::MetadataInspection,
+            ranges,
+            ReadPriority::Normal,
+            None,
+            false,
+            vec![self.identity_sha256()?],
+            ReadVerification::ContentDigest,
+        )
+        .map_err(|error| CollectionPlanError::Io(std::io::Error::other(error)))?;
+        crate::structure_access::verify_registered_access(
+            connection,
+            root,
+            crate::structure_access::RegisteredAccessRequest {
+                demand,
+                file_id: None,
+            },
+            batch,
+            "native-collection-mapped/1",
+            None,
+            false,
+            cancel,
+        )
+        .map(Some)
+        .map_err(|error| CollectionPlanError::Io(std::io::Error::other(error)))
+    }
+}
+
+impl ImageCollectionPlan {
+    pub fn from_frozen(
+        inputs: Vec<FrozenCollectionSource>,
+        cancel: &AtomicBool,
+    ) -> Result<Self, CollectionPlanError> {
+        let preparation = source_kernel::resource_budget::global_pool()
+            .acquire(
+                source_kernel::resource_budget::Resources {
+                    bytes: super::collection_memory::PREPARATION_BYTES,
+                    metadata: super::collection_memory::RETAINED_BYTES,
+                    catalogs: 1,
+                    ..Default::default()
+                },
+                Some(cancel),
+            )
+            .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+        let mut unique = HashSet::new();
+        let mut sources = Vec::with_capacity(inputs.len());
+        let mut snapshots = Vec::with_capacity(inputs.len());
+        for input in &inputs {
+            collection::check_cancel(cancel)?;
+            if !unique.insert(input.source.source_path.clone()) {
+                return Err(CollectionPlanError::DuplicateIdentity);
+            }
+            snapshots.push(SourceSnapshot::capture_images(std::slice::from_ref(
+                &input.source,
+            ))?);
+            sources.push(input.source.clone());
+        }
+        let snapshot = SourceSnapshot::merged(&snapshots);
+        let content = CollectionContent::from_frozen(inputs)?;
+        Self::inspect_prepared(sources, snapshots, snapshot, content, preparation, cancel)
+    }
+
+    pub fn probe_frozen(
+        input: FrozenCollectionSource,
+        cancel: &AtomicBool,
+    ) -> Result<NativeCollectionProbe, CollectionPlanError> {
+        let source = input.source.clone();
+        let snapshot = SourceSnapshot::capture_images(std::slice::from_ref(&source))?;
+        let content = CollectionContent::from_frozen(vec![input])?;
+        let (mut probes, pvs, members) =
+            collection::inspect_sources(std::slice::from_ref(&source), &content, cancel)?;
+        let probe = probes.pop().ok_or(CollectionPlanError::MemberMismatch)?;
+        let lvm_members = pvs
+            .iter()
+            .map(|pv| super::source_identity::normalize_lvm_uuid_for_match(&pv.label.pv_uuid))
+            .collect();
+        let lvm_groups = pvs
+            .iter()
+            .filter_map(|pv| pv.volume_group.as_ref())
+            .map(|group| {
+                (
+                    format!("lvm:{}", group.id),
+                    group
+                        .physical_volumes
+                        .iter()
+                        .map(|pv| super::source_identity::normalize_lvm_uuid_for_match(&pv.uuid))
+                        .collect(),
+                )
+            })
+            .collect();
+        let mut observations =
+            super::collection_observations::collect(std::slice::from_ref(&source), &pvs, &members)?;
+        let mut devices = Vec::new();
+        for candidate in &probe.candidates {
+            if candidate.kind == crate::datasource_service::ImageFilesystemKind::Btrfs {
+                let factory = content.factory(&source.source_path, &source.source_kind, cancel)?;
+                devices.push((
+                    candidate.offset,
+                    fs_btrfs::inspect_device(
+                        factory.open_reader_with_cancel(cancel)?,
+                        candidate.offset,
+                    )
+                    .map_err(crate::btrfs_pool::BtrfsSourceError::from)?,
+                ));
+            }
+        }
+        snapshot.validate()?;
+        let mut group_minimums = members
+            .iter()
+            .map(|member| {
+                (
+                    format!("md:{}", hex::encode(member.superblock.array_uuid)),
+                    member.superblock.raid_disks as usize,
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for (_, device) in &devices {
+            group_minimums.insert(
+                format!("btrfs:{}", device.fsid),
+                device.device_count as usize,
+            );
+        }
+        Ok(NativeCollectionProbe {
+            probe,
+            observations: observations
+                .pop()
+                .ok_or(CollectionPlanError::MemberMismatch)?,
+            btrfs_devices: devices,
+            lvm_members,
+            lvm_groups,
+            group_minimums,
+        })
+    }
+}
+
+fn database(error: persistence_sqlite::DbError) -> CollectionPlanError {
+    CollectionPlanError::Io(std::io::Error::other(error))
+}

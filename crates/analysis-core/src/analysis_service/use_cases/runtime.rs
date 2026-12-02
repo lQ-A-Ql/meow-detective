@@ -12,6 +12,7 @@ use evidence_access::file_service::SourceReadContext;
 pub struct AnalysisSourceReadRuntime {
     bitlocker_runtime: Option<Arc<BitLockerUnlockRegistry>>,
     publication: Option<evidence_access::source_runtime::SourcePublicationLease>,
+    max_workers: Option<usize>,
 }
 
 impl AnalysisSourceReadRuntime {
@@ -32,22 +33,32 @@ impl AnalysisSourceReadRuntime {
         self.publication = Some(lease);
         self
     }
+
+    #[must_use]
+    pub fn with_max_workers(mut self, max_workers: Option<usize>) -> Self {
+        self.max_workers = max_workers;
+        self
+    }
+
+    pub(super) fn max_workers(&self) -> Option<usize> {
+        self.max_workers
+    }
+
     pub(crate) fn resource_pool(&self) -> source_kernel::resource_budget::ResourcePool {
         source_kernel::resource_budget::pool_for(self.publication.as_ref())
     }
-    /// Reserve the shared extraction workspace estimate and one worker.
+    /// Reserve extraction buffers; native readers retain their own worker permits.
     pub(crate) fn admit_extraction(
         &self,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<source_kernel::resource_budget::ResourcePermit, AnalysisServiceError> {
         self.resource_pool()
-            .acquire(
+            .wait_for(
                 source_kernel::resource_budget::Resources {
                     bytes: 384 * source_kernel::resource_budget::MIB,
-                    workers: 1,
                     ..Default::default()
                 },
-                Some(cancel),
+                cancel,
             )
             .map_err(|error| match error {
                 source_kernel::resource_budget::ResourceError::Cancelled => {

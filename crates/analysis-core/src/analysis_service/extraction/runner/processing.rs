@@ -16,6 +16,7 @@ pub(super) fn run(
     plugin_loads: Vec<PluginLoadRecord>,
     plugin_rejections: Vec<PluginRejection>,
     cancel: &AtomicBool,
+    max_workers: Option<usize>,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
     let discovery_elapsed_ms = elapsed_millis(discovery_started);
     progress.begin_extraction();
@@ -34,7 +35,14 @@ pub(super) fn run(
         &output,
         cancel,
     );
-    process_candidates(&context, candidates, reader, &mut state, progress)?;
+    process_candidates(
+        &context,
+        candidates,
+        reader,
+        &mut state,
+        progress,
+        max_workers,
+    )?;
     ensure_not_cancelled(cancel)?;
     let processing_elapsed_ms = elapsed_millis(started);
     progress.report_work(

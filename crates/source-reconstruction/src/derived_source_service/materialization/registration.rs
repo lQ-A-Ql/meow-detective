@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use domain::{
     structure::{AcquisitionId, SourceRevisionContent},
-    CaseId, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
+    DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
     DataSourceProvenanceStatus,
 };
 use persistence_sqlite::repositories::{
@@ -20,7 +20,7 @@ use ceph_reconstruction::ceph_reconstruction::{
 
 use super::{DerivedSourceError, DerivedSourceResult};
 
-pub(super) fn validate_existing_registration(
+pub(in crate::derived_source_service) fn validate_existing_registration(
     case_conn: &rusqlite::Connection,
     ceph_scope_id: &str,
     existing_source: &DataSource,
@@ -68,7 +68,7 @@ pub(super) fn validate_existing_registration(
     Ok(fingerprint)
 }
 
-pub(super) fn build_data_source(
+pub(in crate::derived_source_service) fn build_data_source(
     ceph_scope_id: &str,
     data_source_id: &DataSourceId,
     descriptor: &RbdImageDescriptor,
@@ -95,14 +95,16 @@ pub(super) fn build_data_source(
 }
 
 pub(super) fn register_derived_source(
-    case_conn: &rusqlite::Connection,
-    case_id: &CaseId,
-    ceph_scope_id: &str,
+    context: &super::RbdMaterializationContext<'_>,
     data_source: &DataSource,
     descriptor: &RbdImageDescriptor,
-    replica_records: &[CephRbdReplicaRecord],
-    policy: &RbdReplicaPolicy,
 ) -> DerivedSourceResult<String> {
+    let case_conn = context.case_conn;
+    let case_id = context.case_id;
+    let ceph_scope_id = context.ceph_scope_id;
+    let replica_records = context.replica_records;
+    let policy = context.policy;
+    let publication_guard = context.publication_guard;
     let storage = DataSourceStorage::source_db(
         &data_source.id.0,
         Some(DataSourcePlatform::Linux.as_storage_str()),
@@ -120,6 +122,9 @@ pub(super) fn register_derived_source(
     let transaction = case_conn
         .unchecked_transaction()
         .map_err(persistence_sqlite::DbError::from)?;
+    if let Some(guard) = publication_guard {
+        guard(&transaction)?;
+    }
     DataSourceRepo::new(&transaction).insert_with_storage(case_id, data_source, &storage)?;
     StorageObjectRepo::new(&transaction).insert_if_absent(&StorageObjectRecord {
         id: storage_object_id,
@@ -154,6 +159,9 @@ pub(super) fn register_derived_source(
             lineage_sha256: fingerprint.clone(),
         },
     )?;
+    if let Some(guard) = publication_guard {
+        guard(&transaction)?;
+    }
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;

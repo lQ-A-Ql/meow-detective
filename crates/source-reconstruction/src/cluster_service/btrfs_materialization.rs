@@ -2,10 +2,7 @@ mod build;
 mod registration;
 
 use domain::{structure::SourceRevisionRef, CaseId, DataSource};
-use evidence_access::{
-    btrfs_pool::{BtrfsPoolPlan, BtrfsSourceError},
-    datasource_service::ImageCollectionPlan,
-};
+use evidence_access::btrfs_pool::{BtrfsPoolPlan, BtrfsSourceError};
 use persistence_source::publication::{
     catalog_phase::CatalogPhaseAttempt,
     catalog_publication::{
@@ -15,7 +12,6 @@ use persistence_source::publication::{
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
-    linux_import_set_repo::LinuxImportSetRepo,
     processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim},
     source_revision_repo::SourceRevisionRepo,
 };
@@ -34,12 +30,30 @@ pub fn materialize_btrfs_pool(
     inputs: &[SourceRevisionRef],
     cancel: &AtomicBool,
 ) -> Result<DataSource, BtrfsSourceError> {
+    materialize_btrfs_pool_with_guard(conn, root, case_id, plan, inputs, cancel, None)
+}
+
+pub fn materialize_btrfs_pool_with_guard(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    case_id: &CaseId,
+    plan: &BtrfsPoolPlan,
+    inputs: &[SourceRevisionRef],
+    cancel: &AtomicBool,
+    guard: Option<&super::PublicationGuard<'_>>,
+) -> Result<DataSource, BtrfsSourceError> {
     if cancel.load(Ordering::Acquire) {
         return Err(BtrfsSourceError::Cancelled);
     }
+    if let Some(guard) = guard {
+        guard(conn)?;
+    }
     let source = registration::register(conn, root, case_id, plan, inputs)?;
     let fingerprint = plan.fingerprint()?;
-    let validator = Validator;
+    let validator = super::publication_guard::GuardedValidator {
+        native: &Validator,
+        guard,
+    };
     let claim = DataSourceProcessingPhaseRepo::new(conn).claim(
         &source.id,
         ProcessingPhase::Catalog,
@@ -97,56 +111,6 @@ pub fn materialize_btrfs_pool(
         return Err(error);
     }
     Ok(source)
-}
-
-pub fn materialize_linux_evidence_set_btrfs(
-    conn: &rusqlite::Connection,
-    root: &Path,
-    case_id: &CaseId,
-    import: &super::LinuxEvidenceSetImportPlan,
-    collection: &ImageCollectionPlan,
-    cancel: &AtomicBool,
-) -> Result<Vec<DataSource>, BtrfsSourceError> {
-    let members = LinuxImportSetRepo::new(conn).find_members(&import.import_set_id)?;
-    let coordinates = import
-        .members
-        .iter()
-        .map(|member| Ok((member, member.source_path.canonicalize()?)))
-        .collect::<Result<Vec<_>, std::io::Error>>()?;
-    let mut result = Vec::new();
-    for plan in collection.btrfs_pools() {
-        let mut inputs = Vec::new();
-        for member in &plan.members {
-            let canonical = Path::new(&member.content.source_path).canonicalize()?;
-            let mut matching = coordinates.iter().filter(|(coordinate, path)| {
-                coordinate.source_kind == member.content.source_kind && path == &canonical
-            });
-            let (coordinate, _) = matching.next().ok_or(BtrfsSourceError::Identity)?;
-            if matching.next().is_some() {
-                return Err(BtrfsSourceError::Identity);
-            }
-            let stored = members
-                .iter()
-                .find(|stored| stored.member_index == coordinate.member_index)
-                .ok_or(BtrfsSourceError::Identity)?;
-            if stored.source_kind != coordinate.source_kind.to_string()
-                || Path::new(&stored.source_path) != coordinate.source_path
-            {
-                return Err(BtrfsSourceError::Identity);
-            }
-            let id = LinuxImportSetRepo::new(conn)
-                .find_member_source_id(&case_id.0, &import.import_set_id, coordinate.member_index)?
-                .ok_or(BtrfsSourceError::Identity)?;
-            let reference = SourceRevisionRepo::new(conn).current(&case_id.0, &id)?.0;
-            if !inputs.contains(&reference) {
-                inputs.push(reference);
-            }
-        }
-        result.push(materialize_btrfs_pool(
-            conn, root, case_id, plan, &inputs, cancel,
-        )?);
-    }
-    Ok(result)
 }
 
 struct Validator;

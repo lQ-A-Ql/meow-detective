@@ -1,10 +1,12 @@
 use app_services::{
-    analysis_service, case_service, cluster_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job_profiled, ImportJobOptions, ImportProfiler},
+    analysis_service, case_service, cluster_service, import_analysis::ImportAnalysisMode,
+    structure_run_capabilities::StructureRunCapabilityPort,
 };
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::sync::{atomic::AtomicBool, Arc};
+
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 #[test]
 fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symlink() {
@@ -25,8 +27,11 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
             "centos",
         ),
     ];
+    let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/linux-identity-pipeline");
+    std::fs::create_dir_all(&output).unwrap();
     for (bytes, expected_name, expected_id) in inputs {
-        let workspace = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir_in(&output).unwrap();
         let evidence = workspace.path().join("identity.raw");
         std::fs::write(&evidence, &bytes).unwrap();
         let active = case_service::create_case(workspace.path(), "identity", None).unwrap();
@@ -38,26 +43,21 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
         active
             .with_conn(|connection| {
                 let job = JobRepo::new(connection).create(&active.meta.id.0, "OS identity")?;
-                JobRepo::new(connection).start(&job)?;
                 let cancel = Arc::new(AtomicBool::new(false));
-                let (message, _) = execute_import_job_profiled(
+                unified_import::execute(
                     connection,
                     &active.meta.id,
                     &active.case_root,
                     config,
                     &job,
-                    ImportJobOptions {
-                        projection_policy: Default::default(),
-                        event_sink: None,
-                        cancel_token: &cancel,
+                    unified_import::ImportSettings {
+                        cancel: &cancel,
                         max_import_workers: Some(1),
                         max_analysis_workers: Some(1),
                         analysis_mode: ImportAnalysisMode::MetadataOnly,
+                        capabilities: &StructureRunCapabilityPort::ordinary(),
                     },
-                    &ImportProfiler::default(),
-                )
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-                JobRepo::new(connection).complete_committed(&job, &message)?;
+                )?;
                 let sources = DataSourceRepo::new(connection).find_by_case(&active.meta.id)?;
                 assert_eq!(sources.len(), 1);
                 let source_id = &sources[0].id;

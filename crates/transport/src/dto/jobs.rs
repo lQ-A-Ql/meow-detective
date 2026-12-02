@@ -25,6 +25,8 @@ pub struct JobSnapshotDto {
     pub total_partitions: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub partition_progress: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structure_run: Option<super::StructureRunSubmissionResultDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

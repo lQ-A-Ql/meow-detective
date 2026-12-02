@@ -5,12 +5,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::{
-    case_service, cluster_service, file_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{execute_import_job_with_counts, ImportJobOptions},
-    source_db,
-};
+use app_services::{case_service, cluster_service, file_service, source_db};
 use domain::structure::{
     ByteRangeSet, ReadDemand, ReadIntent, ReadPriority, ReadVerification, SourceRevisionRef,
     StructureAttemptRef,
@@ -26,6 +21,11 @@ use persistence_sqlite::repositories::{
 };
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::verification::VerificationBatch;
+
+#[path = "support/native_member_catalog.rs"]
+mod native_member_catalog;
+#[path = "support/native_source_processing.rs"]
+mod native_source_processing;
 
 fn file_request(
     source: &SourceRevisionRef,
@@ -91,23 +91,15 @@ fn exercise(profile: &str, members: usize) {
         let job = JobRepo::new(&connection)
             .create(&case.meta.id.0, "Btrfs physical member")
             .unwrap();
-        let (_, counts) = execute_import_job_with_counts(
+        let (_, catalog) = native_member_catalog::build(
             &connection,
             &case.meta.id,
             &case.case_root,
             config,
             &job,
-            ImportJobOptions {
-                projection_policy: Default::default(),
-                event_sink: None,
-                cancel_token: &cancel,
-                max_import_workers: Some(1),
-                max_analysis_workers: Some(1),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
-            },
-        )
-        .unwrap();
-        assert_eq!(counts.failed_count, 0);
+            &cancel,
+        );
+        assert_eq!(catalog.counts.failed, 0);
     }
     cluster_service::validate_collection_publication(
         &connection,
@@ -134,28 +126,36 @@ fn exercise(profile: &str, members: usize) {
             .unwrap()
             .is_none());
     }
-    let sources = cluster_service::materialize_linux_evidence_set_btrfs(
+    let inputs = physical
+        .iter()
+        .map(|source| {
+            SourceRevisionRepo::new(&connection)
+                .current(&case.meta.id.0, &source.id.0)
+                .unwrap()
+                .0
+        })
+        .collect::<Vec<_>>();
+    let source = cluster_service::materialize_btrfs_pool(
         &connection,
         &case.case_root,
         &case.meta.id,
-        &import,
-        &collection,
+        &collection.btrfs_pools()[0],
+        &inputs,
         &cancel,
     )
     .unwrap();
-    assert_eq!(sources.len(), 1);
-    let source = &sources[0];
+    let source = &source;
     assert_eq!(source.kind, domain::DataSourceKind::BtrfsPool);
-    let repeated = cluster_service::materialize_linux_evidence_set_btrfs(
+    let repeated = cluster_service::materialize_btrfs_pool(
         &connection,
         &case.case_root,
         &case.meta.id,
-        &import,
-        &collection,
+        &collection.btrfs_pools()[0],
+        &inputs,
         &cancel,
     )
     .unwrap();
-    assert_eq!(source.id, repeated[0].id);
+    assert_eq!(source.id, repeated.id);
     assert_eq!(
         DataSourceRepo::new(&connection)
             .find_by_case(&case.meta.id)
@@ -186,29 +186,28 @@ fn exercise(profile: &str, members: usize) {
         .update_import_state(&source.id, "pending", None)
         .unwrap();
     assert_eq!(
-        cluster_service::materialize_linux_evidence_set_btrfs(
+        cluster_service::materialize_btrfs_pool(
             &connection,
             &case.case_root,
             &case.meta.id,
-            &import,
-            &collection,
+            &collection.btrfs_pools()[0],
+            &inputs,
             &cancel
         )
-        .unwrap()[0]
-            .id,
+        .unwrap()
+        .id,
         source.id
     );
-    app_services::source_processing::finalize_source_processing_with_cancel(
+    native_source_processing::execute(
         &connection,
         &case.case_root,
         &case.meta.id,
         &source.id,
-        cancel.clone(),
-    )
-    .unwrap();
+        &cancel,
+    );
     let processing = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&connection)
         .list_for_data_source(&source.id).unwrap();
-    assert_eq!(processing.len(), 6);
+    assert_eq!(processing.len(), 1);
     assert!(processing.iter().all(|phase| phase.state
         == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready));
     let source_connection =

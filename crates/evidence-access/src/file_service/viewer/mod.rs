@@ -61,15 +61,14 @@ pub(crate) use io::{
     open_first_image_path, open_first_image_path_seekable, read_bounded, read_seekable_range,
 };
 pub use model::open_host_evidence_reader;
+pub use model::PreviewLvmIdentity;
 pub(crate) use model::{
-    PreviewCephFsDescriptor, PreviewLvmIdentity, PreviewLvmPhysicalVolumeSource,
-    PreviewReadContext, FILE_HANDLE_PREFIX,
+    PreviewCephFsDescriptor, PreviewLvmPhysicalVolumeSource, PreviewReadContext, FILE_HANDLE_PREFIX,
 };
 pub use model::{PreviewDescriptor, PreviewPartitionCandidate, RangeContentReader};
+pub use partition::preview_lvm_identity_from_datasource;
 pub use partition::preview_partition_candidate_from_record;
-pub(crate) use partition::{
-    exact_partition_candidate, preview_lvm_identity_from_datasource, published_partition_candidates,
-};
+pub(crate) use partition::{exact_partition_candidate, published_partition_candidates};
 pub use path::entry_image_path_candidates;
 pub(crate) use path::{descriptor_file_entry, descriptor_image_path_candidates};
 pub(crate) use range::file_id_from_handle;

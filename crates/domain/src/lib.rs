@@ -5,6 +5,7 @@ pub mod datasource;
 mod nested_evidence;
 pub use nested_evidence::NestedEvidenceLineage;
 pub mod error;
+pub mod evidence_lineage;
 pub mod file_entry;
 pub mod fingerprint;
 pub mod graph;

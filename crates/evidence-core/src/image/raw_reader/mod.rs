@@ -18,6 +18,7 @@ pub struct RawImageReader {
     info: ReaderInfo,
     cursor: u64,
     backing_paths: Vec<PathBuf>,
+    metrics: crate::reader::EvidenceReadMetrics,
 }
 
 impl Read for RawImageReader {
@@ -28,6 +29,10 @@ impl Read for RawImageReader {
         let available = self.info.size - self.cursor;
         let requested = available.min(buf.len() as u64) as usize;
         let read = read_backend(&mut self.backend, self.cursor, &mut buf[..requested])?;
+        if matches!(&self.backend, Backend::Flat { .. }) {
+            self.metrics.stored_reads += 1;
+            self.metrics.stored_bytes += read as u64;
+        }
         self.cursor = self.cursor.saturating_add(read as u64);
         Ok(read)
     }
@@ -52,6 +57,10 @@ impl Seek for RawImageReader {
 }
 
 impl EvidenceReader for RawImageReader {
+    fn read_metrics(&self) -> crate::reader::EvidenceReadMetrics {
+        self.metrics
+    }
+
     fn info(&self) -> &ReaderInfo {
         &self.info
     }

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::derived_source_service::catalog_manifest::persist_current_source_manifest;
+use ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint;
 use domain::structure::{AcquisitionId, SourceRevisionContent};
 use domain::{
     DataSourceKind, DataSourcePlatform, DataSourceProvenance, EntryType, FileEntry, FileEntryId,
@@ -392,6 +393,7 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
         &descriptor,
         &replicas,
         &ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::strict_legacy(),
+        None,
     )
     .unwrap();
     let version =
@@ -563,6 +565,7 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
         &descriptor(),
         &replicas,
         &RbdReplicaPolicy::strict_legacy(),
+        None,
     )
     .unwrap();
     let attempt = start_catalog(&connection, &source.id, &fingerprint).unwrap();
@@ -613,6 +616,7 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
         &fingerprint,
         &attempt,
         &AtomicBool::new(false),
+        None,
     )
     .unwrap_err();
     assert!(
@@ -657,10 +661,16 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
     )
     .unwrap();
     drop(close);
-    let recovered =
-        recovery::reuse_existing_catalog(&connection, workspace.path(), &case_id, &source.id)
-            .unwrap()
-            .unwrap();
+    let recovered = recovery::reuse_existing_catalog(
+        &connection,
+        workspace.path(),
+        &case_id,
+        &source.id,
+        None,
+        &AtomicBool::new(false),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(recovered.file_count, expected.file_count);
     assert_eq!(recovered.catalog_digest, expected.catalog_digest);
     assert_eq!(
@@ -719,6 +729,8 @@ fn failed_catalog_publication_reuses_persisted_manifest_without_reenumeration() 
         temp.path(),
         &CaseId("case-1".to_string()),
         source.clone(),
+        None,
+        &AtomicBool::new(false),
     )
     .expect("recover persisted catalog")
     .expect("catalog manifest is reusable");
@@ -759,6 +771,8 @@ fn catalog_recovery_finalizes_a_prepared_publication_after_rename() {
         temp.path(),
         &CaseId("case-1".to_string()),
         source.clone(),
+        None,
+        &AtomicBool::new(false),
     )
     .expect("recover prepared publication")
     .expect("catalog manifest is reusable");
@@ -801,6 +815,8 @@ fn catalog_recovery_rejects_seal_tampering_without_deleting_source() {
         temp.path(),
         &CaseId("case-1".to_string()),
         source,
+        None,
+        &AtomicBool::new(false),
     )
     .expect_err("tampered seal must fail closed");
     assert!(matches!(error, DerivedSourceError::InconsistentState(_)));
@@ -842,6 +858,8 @@ fn catalog_recovery_rejects_view_receipt_tampering_without_deleting_source() {
         temp.path(),
         &CaseId("case-1".to_string()),
         source,
+        None,
+        &AtomicBool::new(false),
     )
     .expect_err("tampered view receipt must fail closed");
     assert!(matches!(error, DerivedSourceError::InconsistentState(_)));
@@ -870,6 +888,8 @@ fn catalog_recovery_rejects_view_input_lineage_mismatch() {
         temp.path(),
         &CaseId("case-1".to_string()),
         source,
+        None,
+        &AtomicBool::new(false),
     )
     .expect_err("missing RBD view input must fail closed");
     assert!(matches!(error, DerivedSourceError::InconsistentState(_)));
@@ -895,6 +915,8 @@ fn catalog_recovery_rejects_path_tampering_without_deleting_source() {
         temp.path(),
         &CaseId("case-1".to_string()),
         source,
+        None,
+        &AtomicBool::new(false),
     )
     .expect_err("tampered path must fail closed");
     assert!(matches!(error, DerivedSourceError::InconsistentState(_)));
@@ -920,6 +942,8 @@ fn catalog_recovery_rejects_digest_tampering_without_deleting_source() {
         temp.path(),
         &CaseId("case-1".to_string()),
         source,
+        None,
+        &AtomicBool::new(false),
     )
     .expect_err("tampered digest must fail closed");
     assert!(matches!(error, DerivedSourceError::InconsistentState(_)));
@@ -952,6 +976,8 @@ fn catalog_recovery_rejects_file_tree_drift_without_deleting_source() {
         temp.path(),
         &CaseId("case-1".to_string()),
         &source.id,
+        None,
+        &AtomicBool::new(false),
     )
     .expect_err("drifted catalog must not be republished or reset");
     assert!(matches!(error, DerivedSourceError::InconsistentState(_)));
@@ -1038,6 +1064,8 @@ fn catalog_recovery_rejects_partition_drift_without_deleting_source() {
         temp.path(),
         &CaseId("case-1".to_string()),
         &source.id,
+        None,
+        &AtomicBool::new(false),
     )
     .expect_err("drifted partition inventory must not be republished or reset");
     assert!(matches!(error, DerivedSourceError::InconsistentState(_)));
@@ -1068,6 +1096,8 @@ fn active_catalog_claim_and_attempt_build_are_not_reset_when_final_db_is_missing
         temp.path(),
         &CaseId("case-1".to_string()),
         &source.id,
+        None,
+        &AtomicBool::new(false),
     )
     .expect("inspect active Catalog")
     .is_none());
@@ -1248,6 +1278,8 @@ fn catalog_recovery_rejects_changed_partition_uuid_metadata() {
         temp.path(),
         &CaseId("case-1".into()),
         &source.id,
+        None,
+        &AtomicBool::new(false),
     )
     .unwrap_err();
     assert!(matches!(error, DerivedSourceError::InconsistentState(_)));
