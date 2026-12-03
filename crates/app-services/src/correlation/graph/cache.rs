@@ -8,7 +8,6 @@ use transport::dto::CorrelationSnapshotDto;
 pub(super) struct CachedSnapshot {
     pub snapshot_json: String,
     pub artifact_hash: String,
-    pub artifact_ids_json: String,
 }
 
 pub(super) fn get_cached_snapshot(
@@ -20,7 +19,6 @@ pub(super) fn get_cached_snapshot(
     Ok(cached.map(|item| CachedSnapshot {
         snapshot_json: item.snapshot_json,
         artifact_hash: item.artifact_hash,
-        artifact_ids_json: item.artifact_ids_json,
     }))
 }
 
@@ -29,7 +27,6 @@ pub(super) fn store_cached_snapshot(
     case_id: &str,
     snapshot: &CorrelationSnapshotDto,
     artifact_hash: &str,
-    artifact_ids_json: &str,
 ) -> Result<(), CorrelationError> {
     let json = serde_json::to_string(snapshot).map_err(|error| {
         CorrelationError::Other(format!("serialize snapshot for cache: {error}"))
@@ -40,7 +37,6 @@ pub(super) fn store_cached_snapshot(
         &json,
         &snapshot.generated_at,
         artifact_hash,
-        artifact_ids_json,
     )
     .map_err(|error| CorrelationError::Other(format!("store cached snapshot: {error}")))?;
     Ok(())

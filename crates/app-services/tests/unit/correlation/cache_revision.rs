@@ -17,7 +17,7 @@ fn cache_refreshes_when_catalog_or_timeline_changes() {
     get_correlation_snapshot(&conn).unwrap();
     let first = cached_key(&conn);
     insert_file(&conn, "file-1", "C:/new.txt", false);
-    get_correlation_snapshot_incremental(&conn).unwrap();
+    get_correlation_snapshot(&conn).unwrap();
     let second = cached_key(&conn);
     assert_ne!(first, second);
     let source = persistence_source::detail::require_source_store(&conn).unwrap();
@@ -40,12 +40,12 @@ fn cache_refreshes_when_catalog_or_timeline_changes() {
             persistence_source::fjall::PersistMode::Buffer,
         )
         .unwrap();
-    get_correlation_snapshot_incremental(&conn).unwrap();
+    get_correlation_snapshot(&conn).unwrap();
     assert_ne!(second, cached_key(&conn));
 }
 
 #[test]
-fn incremental_refresh_removes_deleted_artifact_nodes() {
+fn cache_refresh_removes_deleted_artifact_nodes() {
     let conn = setup_case_db();
     insert_file(&conn, "file-1", "C:/file.txt", false);
     insert_artifact(&conn, "artifact-1", "LNK", Some("file-1"), BTreeMap::new());
@@ -59,7 +59,7 @@ fn incremental_refresh_removes_deleted_artifact_nodes() {
             persistence_source::fjall::PersistMode::Buffer,
         )
         .unwrap();
-    let refreshed = get_correlation_snapshot_incremental(&conn).unwrap();
+    let refreshed = get_correlation_snapshot(&conn).unwrap();
     assert!(!refreshed
         .nodes
         .iter()
@@ -68,4 +68,23 @@ fn incremental_refresh_removes_deleted_artifact_nodes() {
         .nodes
         .iter()
         .any(|node| node.id == "artifact:artifact-2"));
+}
+
+#[test]
+fn cache_persists_only_the_current_revision_key() {
+    let conn = setup_case_db();
+    insert_file(&conn, "file-1", "C:/file.txt", false);
+    insert_artifact(&conn, "artifact-1", "LNK", Some("file-1"), BTreeMap::new());
+    get_correlation_snapshot(&conn).unwrap();
+    let key = cached_key(&conn);
+    assert!(key.starts_with("v2:"));
+    assert!(!key.contains('|'));
+    let ids: String = conn
+        .query_row(
+            "SELECT artifact_ids_json FROM correlation_snapshots WHERE case_id='case-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(ids, "[]");
 }

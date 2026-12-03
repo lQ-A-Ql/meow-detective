@@ -2,7 +2,7 @@
 //!
 //! Covers:
 //! - `correlation_snapshots` — cached serialized CorrelationSnapshotDto with hash tracking.
-//! - `correlation_edges_cache` — cached correlation edges for incremental updates.
+//! - `correlation_edges_cache` — cached correlation edges.
 
 use persistence_sqlite::connection::{DbError, DbResult};
 use rusqlite::{params, Connection};
@@ -16,14 +16,13 @@ pub fn get_correlation_snapshot_cache(
 ) -> DbResult<Option<CachedSnapshotRow>> {
     use rusqlite::OptionalExtension;
     conn.query_row(
-        "SELECT snapshot_json, artifact_hash, artifact_ids_json
+        "SELECT snapshot_json, artifact_hash
          FROM correlation_snapshots WHERE case_id = ?1",
         params![case_id],
         |row| {
             Ok(CachedSnapshotRow {
                 snapshot_json: row.get(0)?,
                 artifact_hash: row.get(1)?,
-                artifact_ids_json: row.get(2)?,
             })
         },
     )
@@ -36,19 +35,12 @@ pub fn store_correlation_snapshot_cache(
     snapshot_json: &str,
     generated_at: &str,
     artifact_hash: &str,
-    artifact_ids_json: &str,
 ) -> DbResult<()> {
     conn.execute(
         "INSERT OR REPLACE INTO correlation_snapshots
-         (case_id, snapshot_json, generated_at, artifact_hash, artifact_ids_json)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            case_id,
-            snapshot_json,
-            generated_at,
-            artifact_hash,
-            artifact_ids_json
-        ],
+         (case_id, snapshot_json, generated_at, artifact_hash)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![case_id, snapshot_json, generated_at, artifact_hash],
     )?;
     Ok(())
 }
@@ -96,7 +88,6 @@ pub fn resolve_case_id(conn: &Connection) -> DbResult<Option<String>> {
 pub struct CachedSnapshotRow {
     pub snapshot_json: String,
     pub artifact_hash: String,
-    pub artifact_ids_json: String,
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────

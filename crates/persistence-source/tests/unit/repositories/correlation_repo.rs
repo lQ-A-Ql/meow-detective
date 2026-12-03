@@ -47,7 +47,6 @@ fn store_and_get_snapshot_cache() {
         r#"{"nodes":[]}"#,
         "2026-01-01T00:00:00Z",
         "abc123",
-        r#"["a1"]"#,
     )
     .unwrap();
 
@@ -56,31 +55,16 @@ fn store_and_get_snapshot_cache() {
         .expect("should exist");
     assert_eq!(row.snapshot_json, r#"{"nodes":[]}"#);
     assert_eq!(row.artifact_hash, "abc123");
-    assert_eq!(row.artifact_ids_json, r#"["a1"]"#);
 }
 
 #[test]
 fn store_cache_overwrites_previous() {
     let (_root, conn) = setup_db();
 
-    store_correlation_snapshot_cache(
-        &conn,
-        "case-1",
-        "old",
-        "2026-01-01T00:00:00Z",
-        "hash1",
-        "[]",
-    )
-    .unwrap();
-    store_correlation_snapshot_cache(
-        &conn,
-        "case-1",
-        "new",
-        "2026-01-02T00:00:00Z",
-        "hash2",
-        r#"["a2"]"#,
-    )
-    .unwrap();
+    store_correlation_snapshot_cache(&conn, "case-1", "old", "2026-01-01T00:00:00Z", "hash1")
+        .unwrap();
+    store_correlation_snapshot_cache(&conn, "case-1", "new", "2026-01-02T00:00:00Z", "hash2")
+        .unwrap();
 
     let row = get_correlation_snapshot_cache(&conn, "case-1")
         .unwrap()
@@ -93,15 +77,8 @@ fn store_cache_overwrites_previous() {
 fn clear_cache_removes_both_tables() {
     let (_root, conn) = setup_db();
 
-    store_correlation_snapshot_cache(
-        &conn,
-        "case-1",
-        "test",
-        "2026-01-01T00:00:00Z",
-        "hash",
-        "[]",
-    )
-    .unwrap();
+    store_correlation_snapshot_cache(&conn, "case-1", "test", "2026-01-01T00:00:00Z", "hash")
+        .unwrap();
     conn.execute(
         "INSERT INTO correlation_edges_cache (edge_id, case_id, source_id, target_id)
          VALUES ('e1', 'case-1', 'source', 'target')",

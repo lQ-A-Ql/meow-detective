@@ -773,7 +773,7 @@ fn cache_invalidates_on_new_import() {
 }
 
 #[test]
-fn incremental_only_processes_new_artifacts() {
+fn cache_refresh_includes_new_artifacts_and_preserves_existing_relations() {
     let conn = setup_case_db();
     insert_file(&conn, "file-lnk", "C:/Users/Admin/Desktop/cmd.lnk", false);
     insert_file(&conn, "file-cmd", "C:/Windows/System32/cmd.exe", false);
@@ -791,18 +791,6 @@ fn incremental_only_processes_new_artifacts() {
     let initial_node_count = initial.node_count;
     let initial_edge_count = initial.edge_count;
     assert!(initial_node_count > 0);
-
-    // Verify the cached artifact_ids include artifact-lnk
-    let cached_ids: String = conn
-        .query_row(
-            "SELECT artifact_ids_json FROM correlation_snapshots WHERE case_id = 'case-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(cached_ids.contains("artifact-lnk"));
-    let cached_ids_set: BTreeSet<String> = serde_json::from_str(&cached_ids).unwrap();
-    assert!(!cached_ids_set.contains("artifact-lnk-2"));
 
     // Add a new LNK artifact (different file target)
     insert_file(
@@ -824,8 +812,7 @@ fn incremental_only_processes_new_artifacts() {
     );
     insert_artifact(&conn, "artifact-lnk-2", "LNK", Some("file-lnk-2"), attrs2);
 
-    // Incremental: should only process the new artifact
-    let updated = get_correlation_snapshot_incremental(&conn).unwrap();
+    let updated = get_correlation_snapshot(&conn).unwrap();
 
     // Should have more nodes and edges than the initial snapshot
     assert!(
@@ -864,17 +851,6 @@ fn incremental_only_processes_new_artifacts() {
             && edge.from_node_id == "artifact:artifact-lnk"
             && edge.to_node_id == "file:file-cmd"
     }));
-
-    // Cache should now include both artifact IDs
-    let updated_ids: String = conn
-        .query_row(
-            "SELECT artifact_ids_json FROM correlation_snapshots WHERE case_id = 'case-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(updated_ids.contains("artifact-lnk"));
-    assert!(updated_ids.contains("artifact-lnk-2"));
 }
 
 #[test]

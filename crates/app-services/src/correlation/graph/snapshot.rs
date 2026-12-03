@@ -3,7 +3,6 @@ use super::cache::{
     artifact_generation_key, get_cached_snapshot, resolve_case_id, store_cached_snapshot,
     CachedSnapshot,
 };
-use super::inputs::{append_only, input_key, matches_revision};
 use super::{
     append_rule_group, append_source_group, build_rule_groups, build_source_groups, empty_snapshot,
     finalize_snapshot_counts, merge_source_snapshot, persist_correlation_edges,
@@ -12,7 +11,7 @@ use crate::artifact_service::artifact_to_dto;
 use chrono::Utc;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use rusqlite::Connection;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use transport::dto::{
@@ -31,7 +30,7 @@ pub fn get_correlation_snapshot(
     };
     let artifact_hash = artifact_generation_key(conn)?;
     if let Some(cached) = get_cached_snapshot(conn, &case_id)? {
-        if matches_revision(&cached, &artifact_hash) {
+        if cached.artifact_hash == artifact_hash {
             return deserialize_cached(&cached);
         }
     }
@@ -47,7 +46,7 @@ pub fn get_correlation_snapshot_read_only(
     if let Some(case_id) = resolve_case_id(conn)? {
         let artifact_hash = artifact_generation_key(conn)?;
         if let Some(cached) = get_cached_snapshot(conn, &case_id)? {
-            if matches_revision(&cached, &artifact_hash) {
+            if cached.artifact_hash == artifact_hash {
                 return deserialize_cached(&cached);
             }
         }
@@ -112,50 +111,6 @@ fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<(), CorrelationErro
     }
 }
 
-pub fn get_correlation_snapshot_incremental(
-    conn: &Connection,
-) -> Result<CorrelationSnapshotDto, CorrelationError> {
-    if persistence_source::detail::source_id(conn)?.is_none() {
-        return compute_correlation_snapshot(conn);
-    }
-    let Some(case_id) = resolve_case_id(conn)? else {
-        return compute_correlation_snapshot(conn);
-    };
-    let artifact_hash = artifact_generation_key(conn)?;
-    let Some(cached) = get_cached_snapshot(conn, &case_id)? else {
-        return compute_and_store(conn, &case_id, &artifact_hash, load_artifacts(conn)?);
-    };
-    if matches_revision(&cached, &artifact_hash) {
-        return deserialize_cached(&cached);
-    }
-    update_cached_snapshot(conn, &case_id, &artifact_hash, cached)
-}
-
-fn update_cached_snapshot(
-    conn: &Connection,
-    case_id: &str,
-    artifact_hash: &str,
-    cached: CachedSnapshot,
-) -> Result<CorrelationSnapshotDto, CorrelationError> {
-    let artifacts = load_artifacts(conn)?;
-    let current_ids = artifacts
-        .iter()
-        .map(|artifact| artifact.id.clone())
-        .collect::<BTreeSet<_>>();
-    let cached_ids: BTreeSet<String> = serde_json::from_str(&cached.artifact_ids_json)
-        .map_err(|error| CorrelationError::Other(error.to_string()))?;
-    let new_ids = current_ids
-        .difference(&cached_ids)
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    if !append_only(&cached, artifact_hash, &artifacts)? {
-        return compute_and_store(conn, case_id, artifact_hash, artifacts);
-    }
-    let snapshot = compute_incremental_snapshot(conn, cached, &new_ids, &artifacts)?;
-    store_snapshot(conn, case_id, &snapshot, artifact_hash, &artifacts)?;
-    Ok(snapshot)
-}
-
 fn compute_and_store(
     conn: &Connection,
     case_id: &str,
@@ -163,30 +118,8 @@ fn compute_and_store(
     artifacts: Vec<ArtifactRowDto>,
 ) -> Result<CorrelationSnapshotDto, CorrelationError> {
     let snapshot = build_snapshot_from(conn, &artifacts, &load_timelines(conn)?)?;
-    store_snapshot(conn, case_id, &snapshot, artifact_hash, &artifacts)?;
+    store_cached_snapshot(conn, case_id, &snapshot, artifact_hash)?;
     Ok(snapshot)
-}
-
-fn store_snapshot(
-    conn: &Connection,
-    case_id: &str,
-    snapshot: &CorrelationSnapshotDto,
-    artifact_hash: &str,
-    artifacts: &[ArtifactRowDto],
-) -> Result<(), CorrelationError> {
-    let artifact_ids = artifacts
-        .iter()
-        .map(|artifact| &artifact.id)
-        .collect::<BTreeSet<_>>();
-    let ids_json = serde_json::to_string(&artifact_ids)
-        .map_err(|error| CorrelationError::Other(format!("serialize artifact ids: {error}")))?;
-    store_cached_snapshot(
-        conn,
-        case_id,
-        snapshot,
-        &input_key(artifact_hash, artifacts)?,
-        &ids_json,
-    )
 }
 
 fn deserialize_cached(cached: &CachedSnapshot) -> Result<CorrelationSnapshotDto, CorrelationError> {
@@ -242,41 +175,6 @@ fn load_timelines(conn: &Connection) -> Result<Vec<TimelineEventDto>, Correlatio
                 .filter(|row| !row.source_object_id.trim().is_empty())
                 .collect()
         })
-}
-
-fn compute_incremental_snapshot(
-    conn: &Connection,
-    cached: CachedSnapshot,
-    new_ids: &BTreeSet<String>,
-    current: &[ArtifactRowDto],
-) -> Result<CorrelationSnapshotDto, CorrelationError> {
-    let artifacts = current
-        .iter()
-        .filter(|artifact| new_ids.contains(&artifact.id))
-        .cloned()
-        .collect::<Vec<_>>();
-    let timelines = load_timelines(conn)?;
-    let mut added = build_snapshot_from(conn, &artifacts, &timelines)?;
-    let mut snapshot = deserialize_cached(&cached)?;
-    let existing = snapshot
-        .nodes
-        .iter()
-        .map(|node| node.id.as_str())
-        .collect::<BTreeSet<_>>();
-    if added
-        .nodes
-        .iter()
-        .any(|node| existing.contains(node.id.as_str()))
-    {
-        return build_snapshot_from(conn, current, &timelines);
-    }
-    snapshot.nodes.append(&mut added.nodes);
-    snapshot.edges.append(&mut added.edges);
-    snapshot.clusters.append(&mut added.clusters);
-    snapshot.leads.append(&mut added.leads);
-    super::ordering::finalize_local_snapshot(&mut snapshot);
-    let _ = persist_correlation_edges(conn, &snapshot.leads);
-    Ok(snapshot)
 }
 
 fn build_snapshot_from(
