@@ -36,7 +36,7 @@ pub fn bootstrap_goal_report(
             .map_err(|error| RuntimeError::Io(std::io::Error::other(error)))?
             .ok_or(RuntimeError::InvalidOutput)?;
         let StructureBootstrapResult::Failed { failure, .. } = record.result else {
-            return Err(RuntimeError::InvalidDefinition);
+            continue;
         };
         for &goal in &submission.goals {
             let profiles = if goal == StructureGoal::Analyze {

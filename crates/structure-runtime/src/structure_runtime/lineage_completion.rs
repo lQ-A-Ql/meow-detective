@@ -1,7 +1,7 @@
 use persistence_sqlite::repositories::structure_run_repo::{RunCheckpoint, StructureRunRepo};
 use rusqlite::Transaction;
 
-use crate::evidence_lineage::{self, PreparedLineage};
+use crate::evidence_lineage::{self, LineagePublicationError, PreparedLineage};
 
 use super::{ActivityDefinition, ActivityOutput, RuntimeError, RuntimeStart};
 
@@ -37,15 +37,7 @@ pub(super) fn prepare(
             &start.request.resource_policy,
             start.cancel,
         )
-        .map_err(|error| match error {
-            evidence_lineage::LineagePublicationError::Io(error) => {
-                super::proof_state::classify(error)
-            }
-            evidence_lineage::LineagePublicationError::Resource(error) => {
-                super::proof_state::classify(error.into_io())
-            }
-            error => RuntimeError::Lineage(error),
-        })?,
+        .map_err(classify)?,
     ))
 }
 
@@ -94,7 +86,9 @@ pub(super) fn drain(
     let Some(prepared) = prepared else {
         return Ok(());
     };
-    let mut recovered = prepared.into_projection(start.case_root)?;
+    let mut recovered = prepared
+        .into_projection(start.case_root)
+        .map_err(classify)?;
     let report = evidence_lineage::drain(
         start.connection,
         &mut recovered,
@@ -102,9 +96,24 @@ pub(super) fn drain(
         &start.request.resource_policy,
         start.cancel,
         None,
-    )?;
+    )
+    .map_err(classify)?;
     if !report.complete {
         return Err(RuntimeError::InvalidOutput);
     }
     Ok(())
+}
+
+fn classify(error: LineagePublicationError) -> RuntimeError {
+    match error {
+        LineagePublicationError::Io(error) => super::proof_state::classify(error),
+        LineagePublicationError::Resource(error) => super::proof_state::classify(error.into_io()),
+        LineagePublicationError::AnalysisStorage(error) => {
+            match super::proof_state::analysis_failure(&error) {
+                Some(failure) => RuntimeError::Target(failure),
+                None => RuntimeError::Lineage(LineagePublicationError::AnalysisStorage(error)),
+            }
+        }
+        error => RuntimeError::Lineage(error),
+    }
 }

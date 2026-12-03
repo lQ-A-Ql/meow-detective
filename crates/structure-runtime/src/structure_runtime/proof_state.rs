@@ -95,3 +95,16 @@ pub(super) fn classify(error: io::Error) -> super::RuntimeError {
         None => super::RuntimeError::Io(error),
     }
 }
+
+pub(super) fn analysis_failure(
+    error: &persistence_source::analysis_results::AnalysisResultError,
+) -> Option<TargetFailure> {
+    use persistence_source::analysis_results::AnalysisResultError;
+    match error {
+        AnalysisResultError::SourceChanged => Some(TargetFailure::Conflicted {
+            reason: ConflictReason::InputChanged,
+        }),
+        AnalysisResultError::Io(error) => proof_failure(error),
+        _ => None,
+    }
+}

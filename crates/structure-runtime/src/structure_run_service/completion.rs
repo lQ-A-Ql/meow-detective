@@ -64,7 +64,19 @@ pub(super) fn commit_report(
     for result in &report.target_results {
         repository.record_target_in_transaction(owner, result)?;
     }
-    let mut goals = domain::structure::StructureGoalReport::new(report.goal_results.clone())
+    let inputs = StructureRunInputRepo::new(&transaction).current_attempt_statistics(owner)?;
+    let mut results = report.goal_results.clone();
+    if inputs.failed > 0 && submission.targets.is_empty() {
+        results.extend(
+            crate::structure_runtime::goal_requirements::bootstrap_goal_report(
+                &transaction,
+                owner,
+                submission,
+            )?
+            .results,
+        );
+    }
+    let mut goals = domain::structure::StructureGoalReport::new(results)
         .map_err(|_| StructureRunServiceError::InvalidRequest)?;
     let run_cancelled = crate::structure_runtime::goal_requirements::guard_goal_publication(
         &transaction,
@@ -72,7 +84,6 @@ pub(super) fn commit_report(
         &mut goals,
     )?;
     repository.record_goal_results_in_transaction(owner, &goals)?;
-    let inputs = StructureRunInputRepo::new(&transaction).current_attempt_statistics(owner)?;
     let state = classify(
         report,
         &goals.results,

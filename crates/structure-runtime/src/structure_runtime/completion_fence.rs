@@ -80,9 +80,17 @@ impl Coordinator<'_> {
             checkpoint.as_ref(),
             lineage.as_ref(),
         )?;
-        super::lineage_completion::drain(&self.start, lineage)?;
+        let unavailable = match super::lineage_completion::drain(&self.start, lineage) {
+            Ok(()) => None,
+            Err(RuntimeError::Target(failure)) => Some(failure),
+            Err(error) => return Err(error),
+        };
         let ids = prepared.publish();
-        self.publish_output(key, output, ids)
+        self.publish_output(key, output, ids)?;
+        if let Some(failure) = unavailable {
+            self.target_control.record_unavailable(key, failure);
+        }
+        Ok(())
     }
 
     pub(super) fn publish_output(

@@ -5,7 +5,10 @@ mod retry;
 #[path = "support/structure_import_outcome_unavailability.rs"]
 mod unavailability;
 
-use domain::structure::{RunState, StructureBootstrapResult, StructureInputRef};
+use domain::structure::{
+    RunState, StructureBootstrapResult, StructureGoalFailure, StructureInputRef, TargetFailure,
+    TargetStatus,
+};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
     linux_import_set_repo::LinuxImportSetRepo,
@@ -217,7 +220,36 @@ fn a_real_failed_input_keeps_its_reason_while_the_independent_published_member_s
     else {
         panic!("unavailable input must persist its actual failure");
     };
-    assert_eq!(serde_json::to_value(persisted).unwrap(), failure);
+    assert_eq!(serde_json::to_value(&persisted).unwrap(), failure);
+    let goals = StructureRunRepo::new(&fixture.runtime.connection)
+        .goal_results(&fixture.owner.key, &fixture.owner.attempt_id)
+        .unwrap();
+    let failed = goals
+        .iter()
+        .filter(|goal| goal.consumer_id == result.definition.input_subject_id)
+        .collect::<Vec<_>>();
+    assert_eq!(failed.len(), fixture.submission.goals.len());
+    for goal in failed {
+        assert_eq!(goal.status, TargetStatus::Failed);
+        assert_eq!(
+            goal.error,
+            Some(StructureGoalFailure::Target {
+                failure: TargetFailure::IoUnavailable,
+            })
+        );
+        assert_eq!(
+            goal.work_keys,
+            std::collections::BTreeSet::from([result.work_key.clone()])
+        );
+        assert!(goal.evidence_ids.is_empty());
+    }
+    let independent =
+        domain::structure::canonical_identity("source-capture-v1", &catalog.capture).unwrap();
+    assert!(goals.iter().any(|goal| {
+        goal.consumer_id == independent
+            && goal.status == TargetStatus::Verified
+            && !goal.evidence_ids.is_empty()
+    }));
     let totals: (String, u32, u32) = fixture
         .runtime
         .connection
