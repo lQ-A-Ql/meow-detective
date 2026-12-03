@@ -1,7 +1,8 @@
 use domain::structure::{
-    CancellationScope, CapabilityKind, ConflictReason, MetadataFailure, TargetFailure,
+    CancellationScope, CapabilityKind, ConflictReason, MetadataFailure, ResourceKind, TargetFailure,
 };
 use import_core::native_catalog_service::NativeCatalogError;
+use transport::dto::StructureGoalResourceKindDto;
 
 use super::super::RuntimeError;
 
@@ -37,7 +38,18 @@ fn command_error(error: transport::CommandError) -> RuntimeError {
                 return None;
             };
             let failure = TargetFailure::ResourceLimit {
-                resource: serde_json::from_value(serde_json::to_value(resource).ok()?).ok()?,
+                resource: match resource {
+                    StructureGoalResourceKindDto::Bytes => ResourceKind::Bytes,
+                    StructureGoalResourceKindDto::Metadata => ResourceKind::Metadata,
+                    StructureGoalResourceKindDto::Readers => ResourceKind::Readers,
+                    StructureGoalResourceKindDto::Handles => ResourceKind::Handles,
+                    StructureGoalResourceKindDto::Workers => ResourceKind::Workers,
+                    StructureGoalResourceKindDto::Cpu => ResourceKind::Cpu,
+                    StructureGoalResourceKindDto::Catalogs => ResourceKind::Catalogs,
+                    StructureGoalResourceKindDto::IoDomains => ResourceKind::IoDomains,
+                    StructureGoalResourceKindDto::ActiveWork => ResourceKind::ActiveWork,
+                    StructureGoalResourceKindDto::DependencyDepth => ResourceKind::DependencyDepth,
+                },
                 required: required.parse().ok()?,
                 limit: limit.parse().ok()?,
             };
