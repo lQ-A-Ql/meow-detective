@@ -1,4 +1,5 @@
 use super::*;
+crate::native_source_test_support!();
 use domain::{CaseId, CaseMeta, EdgeType, GraphEdge, GraphNode, NodeType};
 use persistence_sqlite::repositories::{case_repo::CaseRepo, graph_repo::GraphRepo};
 use rusqlite::Connection;
@@ -296,4 +297,48 @@ fn provenance_chain_with_correlation_provenance() {
     assert_eq!(chain.len(), 1);
     assert_eq!(chain[0].edge_id, "e1");
     assert_eq!(chain[0].source_parser.as_deref(), Some("LNK"));
+}
+
+#[test]
+fn provenance_without_parser_does_not_scan_source_artifacts() {
+    let conn = test_support::NativeSourceFixture::new("source-1", "case-1");
+    persistence_source::repositories::artifact_repo::ArtifactRepo::new(&conn)
+        .insert_batch(
+            &[domain::Artifact {
+                id: domain::ArtifactId("artifact-1".into()),
+                family: "LNK".into(),
+                source_object_id: None,
+                title: "Artifact".into(),
+                summary: String::new(),
+                extractor_id: Some("lnk".into()),
+                extractor_version: Some("1".into()),
+                confidence: None,
+                source_attribution: None,
+                created_at: chrono::Utc::now(),
+                attrs: Default::default(),
+            }],
+            "case-1",
+            "source-1",
+        )
+        .unwrap();
+    conn.seal();
+    let repo = GraphRepo::new(&conn);
+    repo.insert_nodes_batch(&[
+        make_node("n1", "case-1", NodeType::File, "file.txt"),
+        make_node("n2", "case-1", NodeType::TimelineEvent, "Modified"),
+    ])
+    .unwrap();
+    let mut edge = make_edge("e1", "case-1", "n2", "n1", EdgeType::References);
+    edge.provenance = Some("timeline:FILE_MODIFIED".into());
+    repo.insert_edges_batch(&[edge]).unwrap();
+
+    persistence_source::fjall::instrumentation::enable();
+    persistence_source::fjall::instrumentation::reset();
+    let chain = get_provenance_chain(&conn, "e1").unwrap();
+    assert_eq!(chain.len(), 1);
+    assert!(chain[0].source_parser.is_none());
+    assert_eq!(
+        persistence_source::fjall::instrumentation::snapshot().scan_calls,
+        0
+    );
 }

@@ -215,6 +215,9 @@ fn base_provenance_entry(
 }
 
 fn enrich_parser_versions(conn: &Connection, entries: &mut [GraphProvenanceEntryDto]) {
+    if entries.iter().all(|entry| entry.source_parser.is_none()) {
+        return;
+    }
     if let Some(versions) = fjall_parser_versions(conn) {
         for entry in entries {
             let Some(parser) = entry.source_parser.as_ref() else {
