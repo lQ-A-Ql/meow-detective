@@ -13,20 +13,10 @@ fn cancellation_drops_the_unpublished_generation_without_changing_published_outp
     let cancel = AtomicBool::new(true);
     let (bytes, candidate) = browser_candidate();
     let preload = BrowserPreloadContext::empty();
-    let replacements = [
-        crate::analysis_service::extraction::state::AnalysisOutputReplacement {
-            source_object_id: candidate.file_id.0.clone(),
-            producer: crate::analysis_service::extraction::state::AnalysisOutputProducer::Prefix(
-                "browser.",
-            ),
-        },
-    ];
     let output = crate::analysis_service::extraction::native_output::begin_streaming(
         &fixture.connection,
         DATA_SOURCE_ID,
-        &replacements,
         &AtomicBool::new(false),
-        |_| {},
         |_| {},
     )
     .expect("stage browser generation");

@@ -105,6 +105,37 @@ fn dependency_identity_stays_stable_for_identical_inputs() {
 }
 
 #[test]
+fn dependency_preload_reuses_the_file_bytes_read_for_its_identity() {
+    let root = workspace();
+    fs::write(root.path().join("timezone"), b"UTC\n").unwrap();
+    let mut input = candidate("LinuxArtifacts", "/etc/timezone", 1);
+    input.file_id = FileEntryId("timezone".into());
+    let mut reads = 0;
+    {
+        let mut read =
+            super::super::dependency_inputs::reuse(|candidate: &EvidenceCandidate, _| {
+                reads += 1;
+                fs::read(root.path().join(&candidate.file_id.0))
+                    .map(CandidateSource::Bytes)
+                    .map_err(Into::into)
+            });
+        for _ in 0..2 {
+            let bytes =
+                crate::analysis_service::extraction::reader::read_candidate_source_with_progress(
+                    &input,
+                    read(&input, 64).unwrap(),
+                    64,
+                    &AtomicBool::new(false),
+                    |_| {},
+                )
+                .unwrap();
+            assert_eq!(bytes, b"UTC\n");
+        }
+    }
+    assert_eq!(reads, 1);
+}
+
+#[test]
 fn another_partition_does_not_change_dependency_identity() {
     let root = workspace();
     fs::write(root.path().join("timezone-one"), b"UTC\n").unwrap();

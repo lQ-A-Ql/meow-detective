@@ -17,11 +17,12 @@ pub(super) fn commit_analysis_control(
     let linux_catalog = state.linux_catalog.take();
     let transaction = conn.unchecked_transaction()?;
     native_generation.bind(&transaction)?;
-    AnalysisScanRepo::new(&transaction).insert_all_checkpoint_batch_in_transaction(
-        &clean_scans,
-        &diagnostic_scans,
-        &complete_scans,
-    )?;
+    let checkpoints_written = AnalysisScanRepo::new(&transaction)
+        .insert_all_checkpoint_batch_in_transaction(
+            &clean_scans,
+            &diagnostic_scans,
+            &complete_scans,
+        )?;
     if let Some(catalog) = linux_catalog {
         let value = serde_json::to_string(&catalog).map_err(|error| {
             AnalysisServiceError::Other(format!("encode Linux analysis catalog: {error}"))
@@ -29,7 +30,9 @@ pub(super) fn commit_analysis_control(
         let metadata =
             persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&transaction);
         metadata.write(LINUX_CATALOG_METADATA_KEY, &value)?;
-        metadata.bump_revision(ANALYSIS_SCAN_REVISION_KEY)?;
+        if !checkpoints_written {
+            metadata.bump_revision(ANALYSIS_SCAN_REVISION_KEY)?;
+        }
     }
     transaction.commit()?;
     native_generation.commit();

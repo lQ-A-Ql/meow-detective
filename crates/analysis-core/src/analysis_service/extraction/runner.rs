@@ -33,6 +33,7 @@ use std::time::Instant;
 use transport::dto::{AnalysisExtractionRunDto, AnalysisWorkProgressDto, AnalysisWorkStageDto};
 
 mod dependency_identity;
+mod dependency_inputs;
 mod discovery;
 mod empty;
 mod finalization;
@@ -279,7 +280,7 @@ fn extract_discovered_candidates(
     browser_password: Option<&str>,
     max_workers: Option<usize>,
     progress_reporter: &mut ExtractionProgressReporter<'_>,
-    file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
+    mut file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     discovery_started: Instant,
     plugin_extractors: &[&dyn ArtifactExtractor],
     plugin_loads: Vec<PluginLoadRecord>,
@@ -287,26 +288,30 @@ fn extract_discovered_candidates(
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
     let checkpoint_scans = load_checkpoint_scans(conn, progress_reporter)?;
     let checkpoints = checkpoint_scans.existing();
+    let preloads = {
+        let mut dependency_reader =
+            guarded_candidate_reader(dependency_inputs::reuse(&mut file_reader));
+        dependency_identity::annotate(
+            &mut candidates,
+            &preparation_catalog,
+            browser_password,
+            cancel_token,
+            &mut dependency_reader,
+        )?;
+        prepare_run_preloads(
+            platform,
+            &candidates,
+            selected,
+            &checkpoints,
+            &preparation_catalog,
+            progress_reporter,
+            cancel_token,
+            browser_password,
+            &mut dependency_reader,
+            max_workers,
+        )?
+    };
     let mut guarded_file_reader = guarded_candidate_reader(file_reader);
-    dependency_identity::annotate(
-        &mut candidates,
-        &preparation_catalog,
-        browser_password,
-        cancel_token,
-        &mut guarded_file_reader,
-    )?;
-    let preloads = prepare_run_preloads(
-        platform,
-        &candidates,
-        selected,
-        &checkpoints,
-        &preparation_catalog,
-        progress_reporter,
-        cancel_token,
-        browser_password,
-        &mut guarded_file_reader,
-        max_workers,
-    )?;
     preloads.systemd.annotate(&mut candidates);
     ensure_not_cancelled(cancel_token)?;
     if let Some(execution) = reuse::try_reuse(
@@ -327,15 +332,7 @@ fn extract_discovered_candidates(
     )? {
         return Ok(execution);
     }
-    let output = begin_streamed_output(
-        conn,
-        &candidates,
-        selected,
-        plugin_extractors,
-        &checkpoints,
-        cancel_token,
-        progress_reporter,
-    )?;
+    let output = begin_streamed_output(conn, cancel_token, progress_reporter)?;
     processing::run(
         conn,
         selected,

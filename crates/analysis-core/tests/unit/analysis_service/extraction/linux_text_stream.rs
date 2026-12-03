@@ -56,9 +56,7 @@ fn file_backed_plain_and_gzip_logs_publish_every_line_after_ten_thousand() {
         let generation = crate::analysis_service::extraction::native_output::begin_streaming(
             &source.connection,
             "linux-stream",
-            &[],
             &cancel,
-            |_| {},
             |_| {},
         )
         .unwrap();
@@ -153,9 +151,7 @@ fn truncated_input_cannot_publish_streamed_outputs() {
     let generation = crate::analysis_service::extraction::native_output::begin_streaming(
         &source.connection,
         "linux-stream",
-        &[],
         &cancel,
-        |_| {},
         |_| {},
     )
     .unwrap();

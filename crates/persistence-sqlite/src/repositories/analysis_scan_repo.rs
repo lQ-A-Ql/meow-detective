@@ -130,12 +130,12 @@ impl<'a> AnalysisScanRepo<'a> {
         clean_scans: &[CleanAnalysisCandidateScan],
         diagnostic_scans: &[DiagnosticAnalysisCandidateScan],
         complete_scans: &[CompleteAnalysisCandidateScan],
-    ) -> DbResult<()> {
+    ) -> DbResult<bool> {
         if !self.source_meta_available()? {
-            return Ok(());
+            return Ok(false);
         }
         if clean_scans.is_empty() && diagnostic_scans.is_empty() && complete_scans.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         self.clear_superseded_checkpoint_variants(clean_scans, diagnostic_scans, complete_scans)?;
         let mut statement = self.conn.prepare_cached(
@@ -175,7 +175,7 @@ impl<'a> AnalysisScanRepo<'a> {
         }
         crate::repositories::source_meta_repo::SourceMetaRepo::new(self.conn)
             .bump_revision(ANALYSIS_SCAN_REVISION_KEY)?;
-        Ok(())
+        Ok(true)
     }
 
     fn clear_superseded_checkpoint_variants(

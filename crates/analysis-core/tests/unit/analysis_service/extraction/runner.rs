@@ -194,9 +194,7 @@ fn persist_outcome_for_test(
     let output = crate::analysis_service::extraction::native_output::begin_streaming(
         connection,
         &source_id,
-        &replacements,
         &AtomicBool::new(false),
-        |_| {},
         |_| {},
     )?;
     let observation = output.persist_outcome(outcome)?;
@@ -232,9 +230,7 @@ fn persist_plugin_outcome_for_test(
     let output = crate::analysis_service::extraction::native_output::begin_streaming(
         connection,
         &source_id,
-        &replacements,
         &AtomicBool::new(false),
-        |_| {},
         |_| {},
     )?;
     let observation = output.persist_outcome(outcome)?;

@@ -182,15 +182,8 @@ fn rebuild_derived_metrics_without_writes_leaves_derived_counts_unchanged() {
     assert_eq!((published_artifacts, published_events), (1, 1));
     drop(snapshot);
 
-    let generation = super::begin_streaming(
-        &connection,
-        "source-1",
-        &[],
-        &AtomicBool::new(false),
-        |_| {},
-        |_| {},
-    )
-    .unwrap();
+    let generation =
+        super::begin_streaming(&connection, "source-1", &AtomicBool::new(false), |_| {}).unwrap();
     generation
         .rebuild_derived_metrics(&AtomicBool::new(false), |_| {})
         .unwrap();
@@ -222,6 +215,43 @@ fn rebuild_derived_metrics_without_writes_leaves_derived_counts_unchanged() {
     let super::StreamingGeneration { staged, store, .. } = generation;
     drop(store);
     drop(staged);
+}
+
+#[test]
+fn checkpoint_and_linux_catalog_commit_advance_one_analysis_revision() {
+    use crate::analysis_service::{
+        candidates::LinuxCatalogMetadata, extraction::state::ExtractionState,
+    };
+    use persistence_sqlite::repositories::analysis_scan_repo::{
+        AnalysisScanRepo, CleanAnalysisCandidateScan,
+    };
+
+    let (_root, connection, _source) = setup();
+    let before = AnalysisScanRepo::new(&connection).revision().unwrap();
+    let cancel = AtomicBool::new(false);
+    let staged = super::begin_streaming(&connection, "source-1", &cancel, |_| {})
+        .unwrap()
+        .seal(&cancel, |_, _| {})
+        .unwrap();
+    let mut state = ExtractionState::new(&[]);
+    state.clean_scans.push(CleanAnalysisCandidateScan {
+        source_object_id: "empty-input".into(),
+        capability_key: "LinuxSystemConfig".into(),
+        extractor_version: "1".into(),
+        source_size: 0,
+        content_identity: "empty".into(),
+    });
+    state.record_linux_catalog(LinuxCatalogMetadata::default());
+    crate::analysis_service::extraction::output_persistence::commit_analysis_control(
+        &connection,
+        &mut state,
+        staged,
+    )
+    .unwrap();
+    assert_eq!(
+        AnalysisScanRepo::new(&connection).revision().unwrap(),
+        before + 1
+    );
 }
 
 fn assert_no_build_generation(root: &std::path::Path) {
@@ -258,19 +288,12 @@ fn cancellation_during_clone_removes_build_and_preserves_published_records() {
         .unwrap();
     let cancel = AtomicBool::new(false);
     let mut copied = 0;
-    let result = super::begin_streaming(
-        &connection,
-        "source-1",
-        &[],
-        &cancel,
-        |progress| {
-            copied = progress.records_copied;
-            if copied > 0 {
-                cancel.store(true, Ordering::Relaxed);
-            }
-        },
-        |_| {},
-    );
+    let result = super::begin_streaming(&connection, "source-1", &cancel, |progress| {
+        copied = progress.records_copied;
+        if copied > 0 {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    });
     assert!(matches!(
         result,
         Err(crate::analysis_service::error::AnalysisServiceError::Cancelled)
@@ -289,15 +312,8 @@ fn cancellation_during_clone_removes_build_and_preserves_published_records() {
 #[test]
 fn dropping_streaming_generation_releases_store_before_removing_build() {
     let (root, connection, _source) = setup();
-    let generation = super::begin_streaming(
-        &connection,
-        "source-1",
-        &[],
-        &AtomicBool::new(false),
-        |_| {},
-        |_| {},
-    )
-    .unwrap();
+    let generation =
+        super::begin_streaming(&connection, "source-1", &AtomicBool::new(false), |_| {}).unwrap();
     let path = generation.staged.path.clone();
     assert!(path.is_dir());
     drop(generation);
@@ -348,22 +364,9 @@ fn replacement_reads_only_selected_source_objects_and_preserves_published_data()
         .upsert_batch(&records, PersistMode::SyncAll)
         .unwrap();
     persistence_source::fjall::instrumentation::enable();
-    let generation = super::begin_streaming(
-        &connection,
-        "source-1",
-        &[AnalysisOutputReplacement {
-            source_object_id: "old".into(),
-            producer: AnalysisOutputProducer::Prefix("linux.web."),
-        }],
-        &AtomicBool::new(false),
-        |_| {},
-        |processed| {
-            if processed == 0 {
-                persistence_source::fjall::instrumentation::reset();
-            }
-        },
-    )
-    .unwrap();
+    let generation =
+        super::begin_streaming(&connection, "source-1", &AtomicBool::new(false), |_| {}).unwrap();
+    persistence_source::fjall::instrumentation::reset();
     generation
         .complete_replacements(
             &[AnalysisOutputReplacement {
@@ -393,18 +396,7 @@ fn replacement_reads_only_selected_source_objects_and_preserves_published_data()
 fn cancellation_before_candidate_commit_discards_the_new_generation() {
     let (root, connection, source) = setup();
     let cancel = AtomicBool::new(false);
-    let generation = super::begin_streaming(
-        &connection,
-        "source-1",
-        &[AnalysisOutputReplacement {
-            source_object_id: "old".into(),
-            producer: AnalysisOutputProducer::Prefix("linux.web."),
-        }],
-        &cancel,
-        |_| {},
-        |_| {},
-    )
-    .unwrap();
+    let generation = super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
     generation
         .write_batch(&[artifact("new", "old", "linux.web.new")], &[])
         .unwrap();
@@ -437,15 +429,7 @@ fn candidate_output_retains_original_records_until_successful_completion() {
         producer: AnalysisOutputProducer::Prefix("linux.web."),
     };
     let cancel = AtomicBool::new(false);
-    let generation = super::begin_streaming(
-        &connection,
-        "source-1",
-        std::slice::from_ref(&scope),
-        &cancel,
-        |_| {},
-        |_| {},
-    )
-    .unwrap();
+    let generation = super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
     let current = ArtifactRecordStore::from_source_store(generation.store.clone());
     assert!(current
         .get(&current.read_snapshot(), "source-1", "old")
@@ -478,15 +462,7 @@ fn failed_streamed_candidate_removes_partial_outputs_and_restores_original_recor
         producer: AnalysisOutputProducer::Prefix("linux.web."),
     };
     let cancel = AtomicBool::new(false);
-    let generation = super::begin_streaming(
-        &connection,
-        "source-1",
-        std::slice::from_ref(&scope),
-        &cancel,
-        |_| {},
-        |_| {},
-    )
-    .unwrap();
+    let generation = super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
     generation
         .write_batch(
             &[artifact("partial", "old", "linux.web.new")],
@@ -551,8 +527,7 @@ fn plugin_failure_preserves_only_its_own_previous_producer() {
     )
     .unwrap();
     let cancel = AtomicBool::new(false);
-    let generation =
-        super::begin_streaming(&connection, "source-1", &[], &cancel, |_| {}, |_| {}).unwrap();
+    let generation = super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
     generation
         .write_batch(
             &[

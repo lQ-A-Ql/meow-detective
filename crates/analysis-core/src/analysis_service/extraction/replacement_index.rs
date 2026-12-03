@@ -8,30 +8,9 @@
 
 use super::state::{AnalysisOutputProducer, AnalysisOutputReplacement};
 use persistence_source::fjall::{ArtifactRecord, TimelineRecord};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 const EXTRACTOR_ID_ATTR: &str = "extractorId";
-
-/// Deduplicating collector for pending replacements that preserves first
-/// insertion order. `HashSet` membership keeps insertion near-linear where the
-/// previous `Vec::contains` scan was quadratic.
-#[derive(Debug, Default)]
-pub(super) struct ReplacementSet {
-    seen: HashSet<AnalysisOutputReplacement>,
-    ordered: Vec<AnalysisOutputReplacement>,
-}
-
-impl ReplacementSet {
-    pub(super) fn insert(&mut self, replacement: AnalysisOutputReplacement) {
-        if self.seen.insert(replacement.clone()) {
-            self.ordered.push(replacement);
-        }
-    }
-
-    pub(super) fn into_vec(self) -> Vec<AnalysisOutputReplacement> {
-        self.ordered
-    }
-}
 
 /// Borrowed producer matcher: built-in capabilities replace by extractor-id
 /// prefix (`registry.`, `browser.`, ...), plugin outputs carry the bare plugin

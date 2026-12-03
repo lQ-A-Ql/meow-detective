@@ -5,7 +5,6 @@ use crate::analysis_service::extraction::state::{
 use chrono::DateTime;
 use persistence_source::fjall::{ArtifactRecord, TimelineRecord};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
 
 const DATA_SOURCE_ID: &str = "source-1";
 
@@ -53,45 +52,6 @@ fn timeline_record(
         source_attribution: None,
         attrs: BTreeMap::new(),
     }
-}
-
-#[test]
-fn replacement_set_dedupes_one_hundred_thousand_replacements_in_near_linear_time() {
-    let started = Instant::now();
-    let mut set = ReplacementSet::default();
-    for index in 0..100_000u32 {
-        set.insert(replacement(
-            &format!("object-{index}"),
-            AnalysisOutputProducer::Prefix("registry."),
-        ));
-    }
-    let replacements = set.into_vec();
-    let elapsed = started.elapsed();
-    assert_eq!(replacements.len(), 100_000);
-    assert!(
-        elapsed < Duration::from_secs(60),
-        "quadratic dedupe regression: {elapsed:?} for 100_000 inserts"
-    );
-}
-
-#[test]
-fn replacement_set_ignores_duplicates_and_keeps_first_insertion_order() {
-    let prefix = AnalysisOutputProducer::Prefix("registry.");
-    let plugin = || AnalysisOutputProducer::ExtractorId("plugin.one".to_string());
-    let mut set = ReplacementSet::default();
-    set.insert(replacement("object-a", prefix.clone()));
-    set.insert(replacement("object-b", plugin()));
-    set.insert(replacement("object-a", prefix.clone()));
-    set.insert(replacement("object-a", plugin()));
-    set.insert(replacement("object-b", plugin()));
-    let replacements = set.into_vec();
-    assert_eq!(replacements.len(), 3);
-    assert_eq!(replacements[0].source_object_id, "object-a");
-    assert_eq!(replacements[0].producer, prefix);
-    assert_eq!(replacements[1].source_object_id, "object-b");
-    assert_eq!(replacements[1].producer, plugin());
-    assert_eq!(replacements[2].source_object_id, "object-a");
-    assert_eq!(replacements[2].producer, plugin());
 }
 
 #[test]

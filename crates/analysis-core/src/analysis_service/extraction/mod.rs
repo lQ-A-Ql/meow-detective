@@ -101,8 +101,7 @@ pub fn stage_source_generation_with_progress(
     cancel: &std::sync::atomic::AtomicBool,
     progress: impl FnMut(persistence_source::fjall::SourceCloneProgress),
 ) -> Result<StagedSourceGeneration, AnalysisServiceError> {
-    native_output::begin_streaming(conn, source_id, &[], cancel, progress, |_| {})?
-        .seal(cancel, |_, _| {})
+    native_output::begin_streaming(conn, source_id, cancel, progress)?.seal(cancel, |_, _| {})
 }
 
 #[derive(Default)]

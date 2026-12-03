@@ -1,0 +1,83 @@
+use super::super::reader::{CandidateReadResult, CandidateSource};
+use crate::analysis_service::{
+    candidates::{normalize_evidence_path, EvidenceCandidate},
+    MAX_ANALYSIS_SOURCE_BYTES,
+};
+use source_kernel::resource_budget::{global_pool, ResourceError, ResourcePermit, Resources};
+use std::{collections::BTreeMap, io::Cursor, sync::Arc};
+
+pub(super) type InputKey = (String, Option<usize>, String);
+
+pub(super) fn key(candidate: &EvidenceCandidate) -> InputKey {
+    (
+        candidate.data_source_id.clone(),
+        candidate.partition_index,
+        candidate.file_id.0.clone(),
+    )
+}
+
+struct BufferedInput {
+    bytes: Vec<u8>,
+    _permit: ResourcePermit,
+}
+
+#[derive(Clone)]
+struct SharedInput(Arc<BufferedInput>);
+
+impl AsRef<[u8]> for SharedInput {
+    fn as_ref(&self) -> &[u8] {
+        &self.0.bytes
+    }
+}
+
+pub(super) fn reuse<F>(mut read: F) -> impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult
+where
+    F: FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
+{
+    let mut inputs = BTreeMap::<InputKey, SharedInput>::new();
+    let mut retained = 0usize;
+    move |candidate, limit| {
+        if candidate.size > limit as u64
+            || !super::dependency_identity::is_dependency_path(&normalize_evidence_path(
+                &candidate.path,
+            ))
+        {
+            return read(candidate, limit);
+        }
+        let key = key(candidate);
+        if let Some(input) = inputs.get(&key) {
+            return Ok(CandidateSource::Reader(Box::new(Cursor::new(
+                input.clone(),
+            ))));
+        }
+        let source = read(candidate, limit)?;
+        let CandidateSource::Bytes(bytes) = source else {
+            return Ok(source);
+        };
+        if bytes.len() as u64 != candidate.size
+            || bytes.capacity() > MAX_ANALYSIS_SOURCE_BYTES.saturating_sub(retained)
+        {
+            return Ok(CandidateSource::Bytes(bytes));
+        }
+        let permit = match global_pool().acquire(
+            Resources {
+                bytes: bytes.capacity() as u64,
+                ..Default::default()
+            },
+            None,
+        ) {
+            Ok(permit) => permit,
+            Err(ResourceError::Busy | ResourceError::Limit { .. }) => {
+                return Ok(CandidateSource::Bytes(bytes));
+            }
+            Err(error) => return Err(error.into_io().into()),
+        };
+        retained += bytes.capacity();
+        let input = SharedInput(Arc::new(BufferedInput {
+            bytes,
+            _permit: permit,
+        }));
+        inputs.insert(key, input.clone());
+        Ok(CandidateSource::Reader(Box::new(Cursor::new(input))))
+    }
+}

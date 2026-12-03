@@ -11,6 +11,7 @@ use crate::analysis_service::MAX_ANALYSIS_SOURCE_BYTES;
 use artifacts_windows::dpapi::{
     decrypt_master_key_file, ChromiumDecryptor, ChromiumFamily, DecryptedMasterKey,
 };
+use artifacts_windows::registry::RegistryHiveSource;
 use artifacts_windows::{extract_boot_key, extract_sam_fields};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
@@ -153,14 +154,20 @@ fn prepare_source_context(
     let sam = catalog
         .suffix(data_source_id, "/windows/system32/config/sam")
         .ok_or_else(|| AnalysisServiceError::Other("SAM hive was not found".to_string()))?;
-    let system_bytes = read_registry_locator(&system, scope.registry, cancel_token, file_reader)?;
-    let sam_bytes = read_registry_locator(&sam, scope.registry, cancel_token, file_reader)?;
-    let boot_key = extract_boot_key(&system_bytes).ok_or_else(|| {
-        AnalysisServiceError::Other("SYSTEM BootKey could not be derived".to_string())
-    })?;
-    let sam_info = extract_sam_fields(&sam_bytes, "offline SAM", Some(boot_key)).map_err(|_| {
-        AnalysisServiceError::Other("SAM user hashes could not be derived".to_string())
-    })?;
+    let boot_key =
+        with_registry_locator(&system, scope.registry, cancel_token, file_reader, |hive| {
+            extract_boot_key(hive)
+        })?
+        .ok_or_else(|| {
+            AnalysisServiceError::Other("SYSTEM BootKey could not be derived".to_string())
+        })?;
+    let sam_info =
+        with_registry_locator(&sam, scope.registry, cancel_token, file_reader, |hive| {
+            extract_sam_fields(hive, "offline SAM", Some(boot_key))
+        })?
+        .map_err(|_| {
+            AnalysisServiceError::Other("SAM user hashes could not be derived".to_string())
+        })?;
 
     let (mut prekeys, user_nt_hashes) =
         super::browser_lsa::derive_sam_prekeys_with_password(sam_info, manual_password);
@@ -371,16 +378,20 @@ pub(super) fn read_locator(
     Ok(bytes)
 }
 
-pub(super) fn read_registry_locator(
+pub(super) fn with_registry_locator<T>(
     locator: &EvidenceCandidate,
     registry: &super::registry_preload::RegistryPreloadContext,
     cancel_token: &AtomicBool,
     file_reader: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
-) -> Result<Vec<u8>, AnalysisServiceError> {
+    process: impl FnOnce(&dyn RegistryHiveSource) -> T,
+) -> Result<T, AnalysisServiceError> {
     ensure_not_cancelled(cancel_token)?;
     match registry.snapshot(locator) {
-        Some(snapshot) => Ok(snapshot.bytes().to_vec()),
-        None => read_locator(locator, cancel_token, file_reader),
+        Some(snapshot) => Ok(process(snapshot)),
+        None => {
+            let bytes = read_locator(locator, cancel_token, file_reader)?;
+            Ok(process(&bytes))
+        }
     }
 }
 

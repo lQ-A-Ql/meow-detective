@@ -1,9 +1,4 @@
-use super::super::candidate_processing::capability_for_candidate;
-use super::super::replacement_index::ReplacementSet;
-use super::super::state::{
-    AnalysisCheckpointKey, AnalysisOutputProducer, AnalysisOutputReplacement, CleanScanKeys,
-    DiagnosticScanKeys,
-};
+use super::super::state::{AnalysisCheckpointKey, CleanScanKeys, DiagnosticScanKeys};
 use super::*;
 use crate::analysis_service::candidates::{
     evidence_candidates_for_categories_with_preparation_and_probe, magic_probe_candidate,
@@ -37,7 +32,6 @@ where
         }
     }
 }
-
 pub(super) struct CheckpointScans {
     clean: CleanScanKeys,
     diagnostic: DiagnosticScanKeys,
@@ -150,62 +144,19 @@ pub(super) fn discover_run_candidates(
 
 pub(super) fn begin_streamed_output(
     conn: &Connection,
-    candidates: &[EvidenceCandidate],
-    selected: &[AnalysisCapability],
-    plugin_extractors: &[&dyn ArtifactExtractor],
-    checkpoints: &ExistingCheckpoints<'_>,
     cancel_token: &AtomicBool,
     progress: &mut ExtractionProgressReporter<'_>,
 ) -> Result<native_output::StreamingGeneration, AnalysisServiceError> {
     let output_source_id = resolve_output_data_source_id(conn)?;
-    let replacements = candidate_replacements(candidates, selected, plugin_extractors, checkpoints);
     let started = Instant::now();
-    let output = native_output::begin_streaming(
-        conn,
-        &output_source_id,
-        &replacements,
-        cancel_token,
-        |copy| {
-            progress.report_work(
-                AnalysisWorkStageDto::GenerationClone,
-                started,
-                copy.records_copied,
-                copy.bytes_copied,
-                copy.durable,
-            );
-        },
-        |_| {},
-    )?;
+    let output = native_output::begin_streaming(conn, &output_source_id, cancel_token, |copy| {
+        progress.report_work(
+            AnalysisWorkStageDto::GenerationClone,
+            started,
+            copy.records_copied,
+            copy.bytes_copied,
+            copy.durable,
+        );
+    })?;
     Ok(output)
-}
-
-fn candidate_replacements(
-    candidates: &[EvidenceCandidate],
-    selected: &[AnalysisCapability],
-    plugins: &[&dyn ArtifactExtractor],
-    checkpoints: &ExistingCheckpoints<'_>,
-) -> Vec<AnalysisOutputReplacement> {
-    let mut replacements = ReplacementSet::default();
-    for candidate in candidates {
-        let Some(capability) = capability_for_candidate(selected, candidate) else {
-            continue;
-        };
-        if checkpoints.has_candidate(candidate, capability) {
-            continue;
-        }
-        if capability.key == PLUGIN_CAPABILITY_KEY {
-            for producer in super::super::plugin::matching_producer_ids(plugins, candidate) {
-                replacements.insert(AnalysisOutputReplacement {
-                    source_object_id: candidate.file_id.0.clone(),
-                    producer: AnalysisOutputProducer::ExtractorId(producer),
-                });
-            }
-        } else {
-            replacements.insert(AnalysisOutputReplacement {
-                source_object_id: candidate.file_id.0.clone(),
-                producer: AnalysisOutputProducer::Prefix(capability.producer_prefix()),
-            });
-        }
-    }
-    replacements.into_vec()
 }

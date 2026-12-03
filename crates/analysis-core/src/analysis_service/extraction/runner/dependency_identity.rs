@@ -25,6 +25,7 @@ pub(super) fn annotate(
     read: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
 ) -> Result<(), AnalysisServiceError> {
     let mut cache = BTreeMap::new();
+    let mut input_fingerprints = BTreeMap::new();
     let run_identity = uuid::Uuid::new_v4().to_string();
     for candidate in candidates {
         ensure_not_cancelled(cancel)?;
@@ -38,7 +39,13 @@ pub(super) fn annotate(
         );
         if !cache.contains_key(&key) {
             let dependencies = dependency_candidates(candidate, catalog, kind);
-            let fingerprint = fingerprint_dependencies(&dependencies, &run_identity, cancel, read)?;
+            let fingerprint = fingerprint_dependencies(
+                &dependencies,
+                &run_identity,
+                cancel,
+                read,
+                &mut input_fingerprints,
+            )?;
             cache.insert(key.clone(), fingerprint);
         }
         let mut identity = Sha256::new();
@@ -97,6 +104,16 @@ fn dependency_candidates(
     dependencies
 }
 
+pub(super) fn is_dependency_path(path: &str) -> bool {
+    [
+        DependencyKind::RegistryBootKey,
+        DependencyKind::BrowserKeys,
+        DependencyKind::LinuxTimezone,
+    ]
+    .into_iter()
+    .any(|kind| relevant(path, kind))
+}
+
 fn relevant(path: &str, kind: DependencyKind) -> bool {
     match kind {
         DependencyKind::RegistryBootKey => ["/system", "/system.log1", "/system.log2"]
@@ -126,13 +143,21 @@ fn fingerprint_dependencies(
     run_identity: &str,
     cancel: &AtomicBool,
     read: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
+    inputs: &mut BTreeMap<super::dependency_inputs::InputKey, String>,
 ) -> Result<String, AnalysisServiceError> {
     let mut fingerprint = Sha256::new();
     fingerprint.update(b"analysis-dependency-input-set-v1");
     for dependency in dependencies {
         ensure_not_cancelled(cancel)?;
         fingerprint.update(dependency.content_identity.as_bytes());
-        match fingerprint_input(dependency, cancel, read) {
+        let key = super::dependency_inputs::key(dependency);
+        let identity = match inputs.get(&key) {
+            Some(identity) => Ok(identity.clone()),
+            None => fingerprint_input(dependency, cancel, read).inspect(|identity| {
+                inputs.insert(key, identity.clone());
+            }),
+        };
+        match identity {
             Ok(identity) => fingerprint.update(identity.as_bytes()),
             Err(AnalysisServiceError::Cancelled) => return Err(AnalysisServiceError::Cancelled),
             Err(_) => {

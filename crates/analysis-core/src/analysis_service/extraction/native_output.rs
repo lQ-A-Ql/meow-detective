@@ -292,10 +292,8 @@ impl StreamingGeneration {
 pub(super) fn begin_streaming(
     conn: &Connection,
     source_id: &str,
-    _replacements: &[super::state::AnalysisOutputReplacement],
     cancel_token: &AtomicBool,
     progress: impl FnMut(SourceCloneProgress),
-    mut deletion_progress: impl FnMut(u64),
 ) -> Result<StreamingGeneration, AnalysisServiceError> {
     crate::analysis_service::cancellation::ensure_not_cancelled(cancel_token)?;
     let owner = persistence_source::detail::source_id(conn)?
@@ -323,7 +321,6 @@ pub(super) fn begin_streaming(
         )
         .map_err(clone_error)?;
     crate::analysis_service::cancellation::ensure_not_cancelled(cancel_token)?;
-    deletion_progress(0);
     Ok(StreamingGeneration {
         staged,
         store,

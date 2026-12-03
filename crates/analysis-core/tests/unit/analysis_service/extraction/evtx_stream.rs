@@ -83,9 +83,7 @@ fn file_backed_evtx_stream_keeps_outputs_staged_until_publication() {
     let generation = crate::analysis_service::extraction::native_output::begin_streaming(
         &fixture.connection,
         "evtx-source",
-        &[],
         &cancel,
-        |_| {},
         |_| {},
     )
     .unwrap();
@@ -105,9 +103,7 @@ fn file_backed_evtx_stream_honors_cancellation_before_reading() {
     let generation = crate::analysis_service::extraction::native_output::begin_streaming(
         &fixture.connection,
         "evtx-source",
-        &[],
         &cancel,
-        |_| {},
         |_| {},
     )
     .unwrap();
