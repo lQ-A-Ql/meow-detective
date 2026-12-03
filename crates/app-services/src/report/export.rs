@@ -1,7 +1,8 @@
+use super::digest_writer::DigestWriter;
 use super::{ReportError, ReportExportContext};
 use persistence_sqlite::repositories::report_repo::{ReportRecord, ReportRepo};
 use sha2::{Digest, Sha256};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use transport::dto::ReportHistoryItemDto;
 
 pub fn export_report_for_case(
@@ -73,17 +74,13 @@ fn generate(context: &ReportExportContext<'_>, record: &ReportRecord) -> Result<
         .parent()
         .ok_or_else(|| ReportError::Other("report destination has no parent".into()))?;
     let mut temporary = tempfile::NamedTempFile::new_in(output_dir)?;
-    reports::SummaryReportExporter::export(
-        temporary.as_file_mut(),
-        &document,
-        context.request.format,
-    )
-    .map_err(ReportError::Io)?;
+    let mut writer = DigestWriter::new(temporary.as_file_mut());
+    reports::SummaryReportExporter::export(&mut writer, &document, context.request.format)
+        .map_err(ReportError::Io)?;
     super::ensure_active(context.cancel)?;
-    temporary.as_file_mut().flush()?;
+    writer.flush()?;
+    let (size, hash) = writer.finish();
     temporary.as_file().sync_all()?;
-    temporary.as_file_mut().seek(SeekFrom::Start(0))?;
-    let (size, hash) = hash_reader(temporary.as_file_mut())?;
     ReportRepo::new(context.connection).update_status(&record.id, "running", Some(90))?;
     super::ensure_active(context.cancel)?;
     let published = temporary

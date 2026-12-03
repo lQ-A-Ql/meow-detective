@@ -1,3 +1,4 @@
+mod digest_writer;
 mod document;
 mod error;
 mod export;

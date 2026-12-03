@@ -101,6 +101,10 @@ fn fresh_import_exports_four_formats_and_saves_verified_report() {
         let content =
             std::fs::read(active.case_root.join("reports").join(&exported.file_name)).unwrap();
         assert_eq!(exported.file_size, Some(content.len() as u64));
+        assert_eq!(
+            exported.sha256.as_deref(),
+            Some(infrastructure::hashing::sha256_bytes(&content).as_str())
+        );
         let save = SaveReportRequest {
             case_id: active.meta.id.0.clone(),
             report_id: exported.id,
