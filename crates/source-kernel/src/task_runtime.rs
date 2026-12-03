@@ -5,11 +5,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod cancellation;
 mod heavy_queue;
 pub mod process_owner;
 mod registry;
 mod update_guard;
 mod waiting;
+pub use cancellation::{
+    TaskCancellationChild, TaskCancellationError, TaskCancellationReason, TaskCancellationScope,
+};
 pub use update_guard::UpdateTaskGuard;
 
 use heavy_queue::HeavyTaskQueue;
@@ -201,7 +205,7 @@ impl TaskManager {
                         .as_ref()
                         .is_some_and(|scope| scope.group_id == task_id);
                     if candidate_id == task_id || matches_group {
-                        entry.cancel_token.store(true, Ordering::Release);
+                        entry.cancel();
                         Some(candidate_id.clone())
                     } else {
                         None
@@ -281,7 +285,7 @@ impl TaskManager {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         for entry in state.tasks.values() {
-            entry.cancel_token.store(true, Ordering::Release);
+            entry.cancel();
         }
     }
 

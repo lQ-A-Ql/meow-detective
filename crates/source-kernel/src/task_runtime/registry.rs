@@ -3,8 +3,10 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::Instant;
+
+use super::cancellation::{CancellationState, ScopeRegistration};
 
 pub type TaskResult = Result<(), String>;
 
@@ -14,6 +16,17 @@ pub(super) struct TaskEntry {
     pub(super) cancel_token: Arc<AtomicBool>,
     pub(super) started_at: Instant,
     pub(super) scope: Option<TaskScope>,
+    pub(super) registration: Arc<()>,
+    pub(super) cancellation: Option<CancellationState>,
+}
+
+impl TaskEntry {
+    pub(super) fn cancel(&self) {
+        self.cancel_token.store(true, Ordering::Release);
+        if let Some(state) = &self.cancellation {
+            state.cancel_children();
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +108,7 @@ impl std::error::Error for TaskRegistrationError {}
 pub(super) struct RegistryState {
     pub(super) updating: bool,
     pub(super) tasks: HashMap<String, TaskEntry>,
+    pub(super) pending_cancellation: HashMap<String, Vec<Weak<ScopeRegistration>>>,
     pub(super) completed: HashMap<String, TaskResult>,
     pub(super) completed_order: VecDeque<String>,
     pub(super) retired_cases: HashSet<String>,
@@ -120,12 +134,20 @@ impl TaskRegistry {
         state
             .completed_order
             .retain(|candidate| candidate != task_id);
+        let registration = Arc::new(());
+        if let Some(pending) = state.pending_cancellation.remove(task_id) {
+            for scope in pending.into_iter().filter_map(|scope| scope.upgrade()) {
+                scope.bind(&registration);
+            }
+        }
         state.tasks.insert(
             task_id.to_owned(),
             TaskEntry {
                 cancel_token: Arc::clone(cancel),
                 started_at: Instant::now(),
                 scope: scope.cloned(),
+                registration,
+                cancellation: None,
             },
         );
         Ok(())
@@ -191,7 +213,7 @@ pub(super) fn cancel_and_collect(
         .filter_map(|(task_id, entry)| {
             let matches = entry.scope.as_ref().is_some_and(&predicate);
             if matches {
-                entry.cancel_token.store(true, Ordering::Release);
+                entry.cancel();
             }
             matches.then_some(task_id.clone())
         })
