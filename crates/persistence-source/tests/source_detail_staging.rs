@@ -1,5 +1,3 @@
-use persistence_source::repositories::staging_repo::StagingRepo;
-
 fn source_connection(root: &std::path::Path) -> rusqlite::Connection {
     let path = root.join("source.db");
     let connection =
@@ -222,37 +220,4 @@ fn catalog_staging_groups_top_level_orphans_under_a_bounded_root_node() {
         orphan[0].parent_id.as_deref(),
         Some(deleted_group.id.as_str())
     );
-}
-
-#[test]
-fn analysis_staging_merge_pages_to_fjall_and_replays_without_duplicates() {
-    let root = tempfile::tempdir().unwrap();
-    let main = source_connection(root.path());
-    let stage = StagingRepo::open_analysis_staging_conn(root.path(), "source-1", 0).unwrap();
-    stage.execute("INSERT INTO artifact_rows(id,file_id,artifact_type,extractor_id,display_name,summary,data_json,created_at) VALUES ('artifact-0','file-0','Prefetch','prefetch','Program executed','observed','{\"runCount\":2}','2026-11-07T00:00:00Z')",[]).unwrap();
-    stage.execute("INSERT INTO timeline_rows(id,file_id,event_type,timestamp,title,description,parser_id) VALUES ('event-0','file-0','FILE_EXECUTED','2026-11-07T00:00:00Z','Program executed','observed','prefetch')",[]).unwrap();
-    for _ in 0..2 {
-        assert_eq!(
-            persistence_source::staging::analysis::merge(&main, &stage, "case-1", "source-1")
-                .unwrap(),
-            Some((1, 1))
-        );
-    }
-    assert_eq!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&main)
-            .count()
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        persistence_source::repositories::timeline_repo::TimelineRepo::new(&main)
-            .count()
-            .unwrap(),
-        1
-    );
-    let error = persistence_source::staging::analysis::merge(&main, &stage, "case-1", "source-2")
-        .unwrap_err();
-    assert!(error
-        .to_string()
-        .contains("analysis staging source identity mismatch"));
 }

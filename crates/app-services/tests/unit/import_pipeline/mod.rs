@@ -4,7 +4,7 @@ use crate::import_pipeline::{
     ImportEventSink,
 };
 crate::native_source_test_support!();
-use crate::{case_service, import_analysis, import_precheck, search_service, staging};
+use crate::{case_service, import_analysis, import_precheck, search_service};
 use chrono::{DateTime, TimeZone, Utc};
 use persistence_source::fjall::{FileEntryRecord, ScanDirection};
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
@@ -1602,20 +1602,17 @@ fn e01_full_import() {
             eprintln!("\n[6/7] Verifying optional post-import content outputs...");
             let artifact_count = ArtifactRepo::new(&source_conn).count()?;
             eprintln!("  Artifacts: {}", artifact_count);
-            let index_rows: i64 = staging::analysis_staging_db_path(
-                &active.case_root,
-                &{
-                    let ds_id: String = conn.query_row(
-                        "SELECT id FROM data_sources ORDER BY imported_at DESC LIMIT 1",
-                        [],
-                        |row| row.get(0),
-                    )?;
-                    ds_id
-                },
-                0,
-            )
-            .exists() as i64;
-            eprintln!("  Analysis staging exists: {}", index_rows > 0);
+            let ds_id: String = conn.query_row(
+                "SELECT id FROM data_sources ORDER BY imported_at DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )?;
+            assert!(!active
+                .case_root
+                .join("staging")
+                .join(ds_id)
+                .join("analysis_worker_0.db")
+                .exists());
 
             eprintln!("\n[7/7] Verifying job status...");
             let job = JobRepo::new(conn)

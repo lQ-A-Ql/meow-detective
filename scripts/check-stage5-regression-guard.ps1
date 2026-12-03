@@ -226,7 +226,7 @@ foreach ($pattern in @(
     -Message "Staging merge-to-main must not silently suppress conflicts with: $pattern"
 }
 
-# Source detail merges use the Fjall Catalog and Analysis repositories.
+# Enumeration staging merges use the Fjall Catalog repository.
 Assert-Matches `
   -Content $stagingRepo `
   -Pattern 'crate::staging::merge_staging_catalog' `
@@ -235,15 +235,6 @@ Assert-NotMatches `
   -Content $stagingRepo `
   -Pattern 'INSERT\s+INTO\s+main\.file_entries' `
   -Message 'Staging enum merge must not write SQLite file details'
-Assert-Matches `
-  -Content $stagingRepo `
-  -Pattern 'crate::staging::analysis::merge' `
-  -Message 'Staging analysis merge is missing the explicit Fjall analysis path'
-Assert-Matches `
-  -Content $stagingRepo `
-  -Pattern 'source detail storage is missing' `
-  -Message 'Staging analysis merge must fail closed when source detail storage is missing'
-
 foreach ($pattern in @(
     'INSERT\s+(OR\s+\w+\s+)?INTO\s+main\.artifacts',
     'INSERT\s+(OR\s+\w+\s+)?INTO\s+main\.timeline_events'

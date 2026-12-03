@@ -129,14 +129,6 @@ pub fn enum_staging_db_path(
     staging_dir(case_root, data_source_id).join(format!("enum_partition_{partition_index}.db"))
 }
 
-pub fn analysis_staging_db_path(
-    case_root: &Path,
-    data_source_id: &str,
-    worker_id: usize,
-) -> PathBuf {
-    staging_dir(case_root, data_source_id).join(format!("analysis_worker_{worker_id}.db"))
-}
-
 pub fn open_partition_staging(
     case_root: &Path,
     data_source_id: &str,
@@ -151,12 +143,4 @@ pub fn open_enum_staging(
     partition_index: usize,
 ) -> DbResult<Connection> {
     StagingRepo::open_partition_staging_conn(case_root, data_source_id, partition_index)
-}
-
-pub fn open_analysis_staging(
-    case_root: &Path,
-    data_source_id: &str,
-    worker_id: usize,
-) -> DbResult<Connection> {
-    StagingRepo::open_analysis_staging_conn(case_root, data_source_id, worker_id)
 }

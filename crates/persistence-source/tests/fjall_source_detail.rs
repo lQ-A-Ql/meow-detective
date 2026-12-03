@@ -327,57 +327,6 @@ fn staging_merge_folds_roots_and_replays_multiple_partitions_without_duplicates(
     );
 }
 
-#[test]
-fn analysis_workers_merge_to_fjall_without_attached_source_detail_tables() {
-    use persistence_source::repositories::staging_repo::StagingRepo;
-    let root = tempfile::tempdir().unwrap();
-    let main = source_connection(root.path());
-    let mut workers = Vec::new();
-    for worker in [0, 1] {
-        let stage =
-            StagingRepo::open_analysis_staging_conn(root.path(), "source-1", worker).unwrap();
-        stage.execute("INSERT INTO artifact_rows(id,file_id,artifact_type,extractor_id,display_name,summary,data_json,created_at) VALUES (?1,?2,'Prefetch','prefetch','Program executed','observed','{\"runCount\":2}','2026-11-07T00:00:00Z')",rusqlite::params![format!("artifact-{worker}"),format!("file-{worker}")]).unwrap();
-        stage.execute("INSERT INTO timeline_rows(id,file_id,event_type,timestamp,title,description,parser_id) VALUES (?1,?2,'FILE_EXECUTED','2026-11-07T00:00:00Z','Program executed','observed','prefetch')",rusqlite::params![format!("event-{worker}"),format!("file-{worker}")]).unwrap();
-        workers.push(stage);
-    }
-    for _ in 0..2 {
-        let tx = main.unchecked_transaction().unwrap();
-        for (worker, stage) in workers.iter().enumerate() {
-            assert_eq!(
-                StagingRepo::merge_analysis_staging_to_main_in_transaction_with_alias(
-                    &tx,
-                    stage,
-                    "case-1",
-                    "source-1",
-                    &format!("worker_{worker}")
-                )
-                .unwrap(),
-                (1, 1)
-            );
-        }
-        tx.commit().unwrap();
-    }
-    assert_eq!(ArtifactRepo::new(&main).count().unwrap(), 2);
-    assert_eq!(TimelineRepo::new(&main).count().unwrap(), 2);
-    assert_eq!(
-        ArtifactRepo::new(&main)
-            .find_by_id("artifact-1")
-            .unwrap()
-            .unwrap()
-            .attrs["runCount"],
-        2
-    );
-    assert_eq!(source_fingerprint_table_count(&main), 0);
-    let attached: u64 = main
-        .query_row("SELECT COUNT(*) FROM pragma_database_list", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(attached, 1);
-    let details: u64 = main.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('artifacts','timeline_events','file_entries')",[],|row| row.get(0)).unwrap();
-    assert_eq!(details, 0);
-}
-
 fn source_fingerprint_table_count(connection: &Connection) -> u64 {
     connection
         .query_row(

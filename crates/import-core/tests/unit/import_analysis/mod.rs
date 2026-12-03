@@ -6,7 +6,6 @@ use crate::{
     native_processing_service::{
         execute_native_processing, NativeProcessingError, NativeProcessingKind,
     },
-    staging,
     tests::support::native_processing::{workspace, Fixture},
 };
 use chrono::{TimeZone, Utc};
@@ -151,8 +150,18 @@ fn insert_file(connection: &Connection, id: &str, source: &DataSourceId, path: &
 }
 
 fn retained_worker(fixture: &Fixture, worker: usize, merged: bool, processed: u64) -> Connection {
-    let connection =
-        staging::open_analysis_staging(&fixture.case_root, &fixture.source.id.0, worker).unwrap();
+    let path = retained_worker_path(fixture, worker);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let connection = Connection::open(path).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE index_docs(
+                file_id TEXT PRIMARY KEY, path TEXT NOT NULL, text TEXT NOT NULL,
+                language TEXT NOT NULL, truncated INTEGER NOT NULL
+             );
+             CREATE TABLE worker_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .unwrap();
     connection
         .execute(
             "INSERT INTO index_docs(file_id,path,text,language,truncated)
@@ -166,9 +175,30 @@ fn retained_worker(fixture: &Fixture, worker: usize, merged: bool, processed: u6
         ("worker_count", "2".to_owned()),
         ("processed_count", processed.to_string()),
     ] {
-        staging::set_worker_meta(&connection, key, &value).unwrap();
+        connection
+            .execute(
+                "INSERT INTO worker_meta(key,value) VALUES(?1,?2)",
+                [key, &value],
+            )
+            .unwrap();
     }
     connection
+}
+
+fn retained_worker_path(fixture: &Fixture, worker: usize) -> PathBuf {
+    fixture
+        .case_root
+        .join("staging")
+        .join(&fixture.source.id.0)
+        .join(format!("analysis_worker_{worker}.db"))
+}
+
+fn retained_worker_meta(connection: &Connection, key: &str) -> String {
+    connection
+        .query_row("SELECT value FROM worker_meta WHERE key=?1", [key], |row| {
+            row.get(0)
+        })
+        .unwrap()
 }
 
 fn content_index(fixture: &Fixture) -> search::SearchIndex {
@@ -292,19 +322,15 @@ fn done_merged_analysis_worker_dbs_are_left_untouched() {
         )
         .unwrap();
     assert_eq!(result.counts.indexed_documents, 2);
-    assert_eq!(staging::analysis_staging_counts(&worker).unwrap().2, 1);
     assert_eq!(
-        staging::get_worker_meta(&worker, "merged")
-            .unwrap()
-            .as_deref(),
-        Some("true")
+        worker
+            .query_row("SELECT COUNT(*) FROM index_docs", [], |row| row
+                .get::<_, u64>(0))
+            .unwrap(),
+        1
     );
-    assert_eq!(
-        staging::get_worker_meta(&worker, "processed_count")
-            .unwrap()
-            .as_deref(),
-        Some("7")
-    );
+    assert_eq!(retained_worker_meta(&worker, "merged"), "true");
+    assert_eq!(retained_worker_meta(&worker, "processed_count"), "7");
 }
 
 #[test]
@@ -322,25 +348,16 @@ fn native_search_uses_current_catalog_independently_of_stale_worker_layouts() {
         .unwrap();
     assert_eq!(result.counts.indexed_documents, 2);
     for (worker, count) in [(&worker0, "11"), (&worker1, "13")] {
-        assert_eq!(staging::analysis_staging_counts(worker).unwrap().2, 1);
         assert_eq!(
-            staging::get_worker_meta(worker, "status")
-                .unwrap()
-                .as_deref(),
-            Some("done")
+            worker
+                .query_row("SELECT COUNT(*) FROM index_docs", [], |row| row
+                    .get::<_, u64>(0))
+                .unwrap(),
+            1
         );
-        assert_eq!(
-            staging::get_worker_meta(worker, "worker_count")
-                .unwrap()
-                .as_deref(),
-            Some("2")
-        );
-        assert_eq!(
-            staging::get_worker_meta(worker, "processed_count")
-                .unwrap()
-                .as_deref(),
-            Some(count)
-        );
+        assert_eq!(retained_worker_meta(worker, "status"), "done");
+        assert_eq!(retained_worker_meta(worker, "worker_count"), "2");
+        assert_eq!(retained_worker_meta(worker, "processed_count"), count);
     }
 }
 
@@ -357,13 +374,14 @@ fn native_search_keeps_unmerged_staging_out_of_published_documents() {
         )
         .unwrap();
     assert_eq!(result.counts.indexed_documents, 2);
-    assert_eq!(staging::analysis_staging_counts(&worker).unwrap().2, 1);
     assert_eq!(
-        staging::get_worker_meta(&worker, "merged")
-            .unwrap()
-            .as_deref(),
-        Some("false")
+        worker
+            .query_row("SELECT COUNT(*) FROM index_docs", [], |row| row
+                .get::<_, u64>(0))
+            .unwrap(),
+        1
     );
+    assert_eq!(retained_worker_meta(&worker, "merged"), "false");
     let index = source_kernel::source_db::registered_source_index_dir(
         &fixture.connection,
         &fixture.case_root,
@@ -384,27 +402,6 @@ fn native_search_keeps_unmerged_staging_out_of_published_documents() {
             .total_count,
         0
     );
-}
-
-#[test]
-fn analysis_worker_staging_open_creates_expected_tables() {
-    let root = workspace();
-    let connection = staging::open_analysis_staging(root.path(), "ds-1", 0).unwrap();
-    for table in [
-        "artifact_rows",
-        "timeline_rows",
-        "index_docs",
-        "worker_meta",
-    ] {
-        let name: String = connection
-            .query_row(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name=?1",
-                [table],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(name, table);
-    }
 }
 
 #[test]
@@ -856,9 +853,7 @@ fn cancelled_native_analysis_keeps_cancellation_and_no_published_search_generati
         .search_projection_marker(&native.snapshot(), &fixture.source.id.0)
         .unwrap()
         .is_none());
-    assert!(
-        !staging::analysis_staging_db_path(&fixture.case_root, &fixture.source.id.0, 0).exists()
-    );
+    assert!(!retained_worker_path(&fixture, 0).exists());
 }
 
 #[test]
@@ -885,9 +880,7 @@ fn native_startup_failure_preserves_the_source_registration_error() {
             .contains("missing source DB schema version"),
         "{error}"
     );
-    assert!(
-        !staging::analysis_staging_db_path(&fixture.case_root, &fixture.source.id.0, 0).exists()
-    );
+    assert!(!retained_worker_path(&fixture, 0).exists());
 }
 
 #[test]

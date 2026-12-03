@@ -8,7 +8,6 @@ use transport::CommandError;
 mod cephfs;
 mod generation;
 mod projection_state;
-mod projections;
 use cephfs::mirror_namespace_locators;
 use generation::{
     active_generation_root, publish as publish_source_generation, GenerationProgress,
@@ -166,15 +165,6 @@ pub(crate) fn mirror_catalog_records_from_connection(
     ::evidence_access::catalog_projection::mirror_catalog_records_from_connection(
         connection, source, source_id,
     )
-}
-
-pub(crate) fn mirror_analysis_records_before_sqlite_commit(
-    connection: &Connection,
-    source: &source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
-    source_id: &str,
-) -> Result<(), CommandError> {
-    projections::mirror_timeline(connection, source, source_id)?;
-    projections::mirror_artifact_records_only(connection, source, source_id)
 }
 
 pub(crate) fn mark_catalog_projection_seeded(

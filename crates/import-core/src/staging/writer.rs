@@ -15,22 +15,10 @@ pub fn reset_partition_staging(conn: &Connection) -> DbResult<()> {
     StagingRepo::reset_partition_staging(conn)
 }
 
-pub fn analysis_staging_counts(conn: &Connection) -> DbResult<(u64, u64, u64)> {
-    StagingRepo::analysis_staging_counts(conn)
-}
-
 pub fn get_staging_meta(conn: &Connection, key: &str) -> DbResult<Option<String>> {
     StagingRepo::get_staging_meta(conn, key)
 }
 
 pub fn set_staging_meta(conn: &Connection, key: &str, value: &str) -> DbResult<()> {
     StagingRepo::set_staging_meta(conn, key, value)
-}
-
-pub fn get_worker_meta(conn: &Connection, key: &str) -> DbResult<Option<String>> {
-    StagingRepo::get_worker_meta(conn, key)
-}
-
-pub fn set_worker_meta(conn: &Connection, key: &str, value: &str) -> DbResult<()> {
-    StagingRepo::set_worker_meta(conn, key, value)
 }

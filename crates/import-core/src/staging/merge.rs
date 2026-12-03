@@ -1,17 +1,13 @@
 use super::error::StagingError;
 use super::partition_root::{merge_partition_into_main, PartitionMergeStats};
 use super::schema::{
-    enum_staging_db_path, open_analysis_staging, open_partition_staging, PartitionStatus,
-    StagingManifest,
+    enum_staging_db_path, open_partition_staging, PartitionStatus, StagingManifest,
 };
-use super::writer::{get_staging_meta, get_worker_meta, set_staging_meta, set_worker_meta};
-use persistence_source::repositories::staging_repo::StagingRepo;
+use super::writer::{get_staging_meta, set_staging_meta};
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-
-const INDEX_DOC_MERGE_PAGE_SIZE: i64 = 50;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct StagingMergeStats {
@@ -26,13 +22,6 @@ impl StagingMergeStats {
         self.merged_rows += other.merged_rows;
         self.ignored_rows += other.ignored_rows;
     }
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct AnalysisMergeStats {
-    pub artifact_count: u64,
-    pub timeline_count: u64,
-    pub indexed_count: u64,
 }
 
 pub fn merge_all_staging_to_main(
@@ -90,16 +79,15 @@ pub fn merge_all_staging_to_main_with_cancel(
         if !enum_staging_db_path(case_root, data_source_id, partition.index).exists() {
             continue;
         }
-        if partition_already_merged(case_root, data_source_id, partition.index)? {
-            report_progress(progress_cb, position + 1, total);
-            continue;
-        }
-
         let started = Instant::now();
         let staging_conn = open_partition_staging(case_root, data_source_id, partition.index)
             .map_err(|error| {
                 StagingError::Other(format!("Open staging DB {}: {error}", partition.index))
             })?;
+        if partition_already_merged(&staging_conn, partition.index)? {
+            report_progress(progress_cb, position + 1, total);
+            continue;
+        }
         let partition_stats =
             merge_partition_into_main(main_conn, &staging_conn, data_source_id, partition)?;
         log_enum_merge(partition.index, partition_stats, started.elapsed());
@@ -141,7 +129,6 @@ pub fn merge_all_staging_to_main_with_catalog(
         }
         if partition.status != PartitionStatus::Done
             || !enum_staging_db_path(case_root, data_source_id, partition.index).exists()
-            || partition_already_merged(case_root, data_source_id, partition.index)?
         {
             report_progress(progress_cb, position + 1, total);
             continue;
@@ -152,6 +139,10 @@ pub fn merge_all_staging_to_main_with_catalog(
             .map_err(|error| {
                 StagingError::Other(format!("Open staging DB {}: {error}", partition.index))
             })?;
+        if partition_already_merged(&staging_conn, partition.index)? {
+            report_progress(progress_cb, position + 1, total);
+            continue;
+        }
         let partition_stats = super::partition_root::merge_partition_into_main_in_transaction(
             &transaction,
             &staging_conn,
@@ -184,10 +175,13 @@ pub fn merge_all_staging_to_main_with_catalog(
     })?;
 
     for partition_index in merged_partitions {
-        let staging_conn = open_partition_staging(case_root, data_source_id, partition_index)
-            .map_err(|error| {
-                StagingError::Other(format!("Open staging DB {partition_index}: {error}"))
-            })?;
+        let staging_conn = persistence_sqlite::connection::open_database(
+            &enum_staging_db_path(case_root, data_source_id, partition_index),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
+        .map_err(|error| {
+            StagingError::Other(format!("Open staging DB {partition_index}: {error}"))
+        })?;
         set_staging_meta(&staging_conn, "merged", "true").map_err(|error| {
             StagingError::Other(format!("Mark staging DB {partition_index} merged: {error}"))
         })?;
@@ -196,184 +190,17 @@ pub fn merge_all_staging_to_main_with_catalog(
     Ok(stats)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn merge_analysis_staging_to_main_with_fjall(
-    main_conn: &Connection,
-    case_root: &Path,
-    data_source_id: &str,
-    worker_ids: &[usize],
-    case_id: &str,
-    index_dir: &Path,
-    source: &source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
-    progress_cb: Option<&dyn Fn(usize, usize)>,
-) -> Result<AnalysisMergeStats, StagingError> {
-    persistence_source::detail::require_source_store(main_conn)
-        .map_err(|error| StagingError::Other(format!("Open native source storage: {error}")))?;
-    let mut stats = AnalysisMergeStats::default();
-    let mut merged_workers = Vec::new();
-    let total = worker_ids.len().max(1);
-    let transaction = main_conn.unchecked_transaction().map_err(|error| {
-        StagingError::Other(format!("Begin Analysis merge transaction: {error}"))
-    })?;
-
-    for (position, worker_id) in worker_ids.iter().copied().enumerate() {
-        if analysis_worker_already_merged(case_root, data_source_id, worker_id)? {
-            report_progress(progress_cb, position + 1, total);
-            continue;
-        }
-        let worker_conn = open_analysis_worker(case_root, data_source_id, worker_id)?;
-        let alias = format!("analysis_stage_{worker_id}");
-        let (artifact_count, timeline_count) =
-            StagingRepo::merge_analysis_staging_to_main_in_transaction_with_alias(
-                &transaction,
-                &worker_conn,
-                case_id,
-                data_source_id,
-                &alias,
-            )
-            .map_err(|error| StagingError::Other(format!("Merge analysis staging: {error}")))?;
-        stats.artifact_count += artifact_count;
-        stats.timeline_count += timeline_count;
-        merged_workers.push((worker_id, worker_conn, alias));
-        report_progress(progress_cb, position + 1, total);
-    }
-
-    crate::import_pipeline::mirror_analysis_records_before_sqlite_commit(
-        &transaction,
-        source,
-        data_source_id,
-    )
-    .map_err(|error| {
-        StagingError::Other(format!(
-            "Mirror Fjall Analysis before SQLite commit: {error}"
-        ))
-    })?;
-    source
-        .persist(persistence_source::fjall::PersistMode::SyncAll)
-        .map_err(|error| StagingError::Other(format!("Persist Fjall Analysis: {error}")))?;
-    transaction.commit().map_err(|error| {
-        StagingError::Other(format!("Commit SQLite Analysis projection: {error}"))
-    })?;
-
-    for (worker_id, worker_conn, alias) in merged_workers {
-        let _ = main_conn.execute_batch(&format!("DETACH DATABASE {alias}"));
-        stats.indexed_count += merge_analysis_index(&worker_conn, index_dir, worker_id)?;
-        set_worker_meta(&worker_conn, "merged", "true").map_err(|error| {
-            StagingError::Other(format!(
-                "Mark analysis staging DB {worker_id} merged: {error}"
-            ))
-        })?;
-    }
-    Ok(stats)
-}
-
 fn partition_already_merged(
-    case_root: &Path,
-    data_source_id: &str,
+    conn: &Connection,
     partition_index: usize,
 ) -> Result<bool, StagingError> {
-    let conn =
-        open_partition_staging(case_root, data_source_id, partition_index).map_err(|error| {
-            StagingError::Other(format!("Open staging DB {partition_index}: {error}"))
-        })?;
-    get_staging_meta(&conn, "merged")
+    get_staging_meta(conn, "merged")
         .map(|value| value.as_deref() == Some("true"))
         .map_err(|error| {
             StagingError::Other(format!(
                 "Read staging merge state {partition_index}: {error}"
             ))
         })
-}
-
-fn analysis_worker_already_merged(
-    case_root: &Path,
-    data_source_id: &str,
-    worker_id: usize,
-) -> Result<bool, StagingError> {
-    let conn = open_analysis_worker(case_root, data_source_id, worker_id)?;
-    get_worker_meta(&conn, "merged")
-        .map(|value| value.as_deref() == Some("true"))
-        .map_err(|error| {
-            StagingError::Other(format!("Read analysis merge state {worker_id}: {error}"))
-        })
-}
-
-fn open_analysis_worker(
-    case_root: &Path,
-    data_source_id: &str,
-    worker_id: usize,
-) -> Result<Connection, StagingError> {
-    open_analysis_staging(case_root, data_source_id, worker_id).map_err(|error| {
-        StagingError::Other(format!("Open analysis staging DB {worker_id}: {error}"))
-    })
-}
-
-fn merge_analysis_index(
-    staging_conn: &Connection,
-    index_dir: &Path,
-    worker_id: usize,
-) -> Result<u64, StagingError> {
-    let started = Instant::now();
-    let indexed = merge_index_pages(staging_conn, index_dir)?;
-    tracing::info!(
-        "Analysis index merge profile: worker={} indexed={} elapsedMs={} rowsPerSec={}",
-        worker_id,
-        indexed,
-        started.elapsed().as_millis(),
-        rows_per_sec(indexed, started.elapsed())
-    );
-    Ok(indexed)
-}
-
-fn merge_index_pages(staging_conn: &Connection, index_dir: &Path) -> Result<u64, StagingError> {
-    let index = match search::SearchIndex::open(index_dir) {
-        Ok(index) => index,
-        Err(_) => search::SearchIndex::create(index_dir)
-            .map_err(|error| StagingError::Other(error.to_string()))?,
-    };
-    let mut indexed_total = 0u64;
-    let mut offset = 0i64;
-
-    loop {
-        let rows = StagingRepo::read_analysis_index_docs_page(
-            staging_conn,
-            INDEX_DOC_MERGE_PAGE_SIZE,
-            offset,
-        )
-        .map_err(|error| StagingError::Other(error.to_string()))?;
-        if rows.is_empty() {
-            break;
-        }
-        let row_count = rows.len();
-        let (texts, paths) = map_index_rows(rows);
-        indexed_total += index
-            .index_documents(&texts, &paths)
-            .map_err(|error| StagingError::Other(error.to_string()))?;
-        if row_count < INDEX_DOC_MERGE_PAGE_SIZE as usize {
-            break;
-        }
-        offset += INDEX_DOC_MERGE_PAGE_SIZE;
-    }
-
-    Ok(indexed_total)
-}
-
-type IndexRow = (String, String, String, String);
-
-fn map_index_rows(rows: Vec<IndexRow>) -> (Vec<search::ExtractedText>, Vec<(String, String)>) {
-    let mut texts = Vec::with_capacity(rows.len());
-    let mut paths = Vec::with_capacity(rows.len());
-    for (file_id, path, text, language) in rows {
-        texts.push(search::ExtractedText {
-            file_id: file_id.clone(),
-            content: text,
-            encoding: language,
-            extractable: true,
-            byte_count: 0,
-        });
-        paths.push((file_id, path));
-    }
-    (texts, paths)
 }
 
 fn report_progress(progress_cb: Option<&dyn Fn(usize, usize)>, completed: usize, total: usize) {
