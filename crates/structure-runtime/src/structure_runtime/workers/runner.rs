@@ -42,7 +42,13 @@ pub(super) fn run<P: Send>(
             };
         match &result {
             Err(error) if !matches!(error, RuntimeError::Target(_)) => {
-                tracing::error!(work_key = %item.key, %error, "Structure activity failed");
+                tracing::error!(
+                    work_key = %item.key,
+                    adapter = %item.definition.work.adapter_id,
+                    operation = %item.definition.work.operation_id,
+                    %error,
+                    "Structure activity failed"
+                );
                 shared.stopped.store(true, Ordering::Release);
                 context.cancel.store(true, Ordering::Release);
             }

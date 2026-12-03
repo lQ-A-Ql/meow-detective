@@ -4,6 +4,7 @@ use crate::structure_runtime::{
     native_ceph::register_native_ceph,
     native_discovery::register_native_discovery,
     native_processing::{NativeProcessingInput, NativeProcessingSettings},
+    native_topology::register_native_topology,
     registered_registry, ExecutableRegistry,
 };
 use domain::{
@@ -21,6 +22,7 @@ pub(super) fn build(
     captures: &[SourceCaptureRef],
 ) -> Result<ExecutableRegistry, StructureRunServiceError> {
     let mut registry = registered_registry()?;
+    register_native_topology(&mut registry)?;
     let submission = &run.submission;
     let Some(options) = &submission.import_options else {
         register_published_catalog(&mut registry)?;

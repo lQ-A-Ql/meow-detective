@@ -386,14 +386,19 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
         })
         .collect::<Vec<_>>();
     let fingerprint = registration::register_derived_source(
-        &conn,
-        &domain::CaseId("case-1".into()),
-        CEPH_SCOPE_ID,
+        &RbdMaterializationContext {
+            case_conn: &conn,
+            case_root: root.path(),
+            case_id: &domain::CaseId("case-1".into()),
+            ceph_scope_id: CEPH_SCOPE_ID,
+            replicas: &[],
+            replica_records: &replicas,
+            policy: &ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::strict_legacy(),
+            cancel_token: &std::sync::atomic::AtomicBool::new(false),
+            publication_guard: None,
+        },
         &source,
         &descriptor,
-        &replicas,
-        &ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::strict_legacy(),
-        None,
     )
     .unwrap();
     let version =
@@ -558,14 +563,19 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
     };
     let case_id = CaseId("case-1".into());
     let fingerprint = registration::register_derived_source(
-        &connection,
-        &case_id,
-        CEPH_SCOPE_ID,
+        &RbdMaterializationContext {
+            case_conn: &connection,
+            case_root: workspace.path(),
+            case_id: &case_id,
+            ceph_scope_id: CEPH_SCOPE_ID,
+            replicas: &[],
+            replica_records: &replicas,
+            policy: &RbdReplicaPolicy::strict_legacy(),
+            cancel_token: &std::sync::atomic::AtomicBool::new(false),
+            publication_guard: None,
+        },
         &source,
         &descriptor(),
-        &replicas,
-        &RbdReplicaPolicy::strict_legacy(),
-        None,
     )
     .unwrap();
     let attempt = start_catalog(&connection, &source.id, &fingerprint).unwrap();

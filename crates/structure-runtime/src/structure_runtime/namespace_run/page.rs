@@ -6,6 +6,7 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
     structure_namespace_checkpoint_repo::{NamespacePageCommit, StructureNamespaceCheckpointRepo},
 };
+use rusqlite::{Transaction, TransactionBehavior};
 use source_kernel::source_runtime::{
     namespace_snapshot::NamespaceSnapshotPage, snapshot_analysis::SnapshotAnalysisSession,
 };
@@ -81,8 +82,7 @@ pub(super) fn advance(
         run.request.policy.deadline_unix_ms,
     )?;
     let _fence = proof.fence_connection(connection);
-    let transaction = connection
-        .unchecked_transaction()
+    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
         .map_err(persistence_sqlite::DbError::from)?;
     SourceRevisionRepo::new(&transaction).require_current(&run.request.source)?;
     let repository = StructureNamespaceCheckpointRepo::new(&transaction);

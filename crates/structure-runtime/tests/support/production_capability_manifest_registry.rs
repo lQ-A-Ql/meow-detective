@@ -335,6 +335,7 @@ fn real_runtime_registry_factories_publish_exactly_the_recorded_operation_sets()
         native_ceph::register_native_ceph,
         native_discovery::register_native_discovery,
         native_processing::{register_selected_native_processing, NativeProcessingSelection},
+        native_topology::register_native_topology,
         register_layer_analysis, registered_registry, ExecutableRegistry,
     };
     let manifest = load();
@@ -351,6 +352,7 @@ fn real_runtime_registry_factories_publish_exactly_the_recorded_operation_sets()
             "runtime.native-catalog",
             "runtime.native-ceph",
             "runtime.native-processing",
+            "runtime.native-topology",
             "runtime.layer-analysis",
         ])
     );
@@ -386,6 +388,7 @@ fn real_runtime_registry_factories_publish_exactly_the_recorded_operation_sets()
                 None,
             )
             .unwrap(),
+            "runtime.native-topology" => register_native_topology(&mut actual).unwrap(),
             "runtime.layer-analysis" => register_layer_analysis(&mut actual).unwrap(),
             other => panic!("unreviewed actual runtime factory {other}"),
         }

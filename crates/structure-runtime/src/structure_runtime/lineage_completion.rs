@@ -41,6 +41,9 @@ pub(super) fn prepare(
             evidence_lineage::LineagePublicationError::Io(error) => {
                 super::proof_state::classify(error)
             }
+            evidence_lineage::LineagePublicationError::Resource(error) => {
+                super::proof_state::classify(error.into_io())
+            }
             error => RuntimeError::Lineage(error),
         })?,
     ))

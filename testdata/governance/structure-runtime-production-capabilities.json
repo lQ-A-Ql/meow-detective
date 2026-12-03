@@ -196,7 +196,7 @@
     "production_factories": [
       {
         "code": {"path": "crates/structure-runtime/src/structure_run_service/production_registry.rs", "anchor": "pub(super) fn build("},
-        "symbols": ["registered_registry", "register_published_catalog", "register_analysis", "register_native_discovery", "register_native_catalog", "register_native_ceph", "register_requested_analysis"],
+        "symbols": ["registered_registry", "register_native_topology", "register_published_catalog", "register_analysis", "register_native_discovery", "register_native_catalog", "register_native_ceph", "register_requested_analysis"],
         "limits": ["register_analysis is the local registered-source settings helper; register_requested_analysis dispatches validated native selections and declared layer profiles", "Registry construction is checked against actual function calls; end-to-end producer execution remains separate acceptance"]
       }
     ],
@@ -230,6 +230,12 @@
         "activation": "native-import selects all six registered native kinds; native-artifacts and native-timeline select their declared subsets, platform applicability remains typed",
         "descriptors": ["native-processing/process-graph", "native-processing/process-platform", "native-processing/process-artifacts", "native-processing/process-search", "native-processing/process-timeline", "native-processing/process-android"],
         "producer_ids": ["import_core::native_processing_service::graph", "import_core::native_processing_service::platform", "import_core::native_processing_service::artifacts", "import_core::native_processing_service::search", "import_core::native_processing_service::timeline", "import_core::native_processing_service::android"]
+      },
+      {
+        "id": "runtime.native-topology", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_topology.rs", "anchor": "pub fn register_native_topology("},
+        "activation": "Every structure production registry registers independent topology activities over published Linux namespaces or native-ceph-source member metadata; sealed source-local facts feed versioned lineage projection",
+        "descriptors": ["native-topology/project-source-topology", "native-topology/project-metadata-topology"],
+        "producer_ids": ["native-topology.metadata"]
       },
       {
         "id": "runtime.layer-analysis", "code": {"path": "crates/structure-runtime/src/structure_runtime/analysis.rs", "anchor": "pub fn register_layer_analysis("},
@@ -432,6 +438,7 @@
       {"producer_id": "image.metadata.container", "capability_id": "analysis.image-metadata"},
       {"producer_id": "import_core::native_processing_service::graph", "capability_id": "analysis.graph", "code": {"path": "crates/import-core/src/native_processing_service/graph.rs", "anchor": "fn project("}},
       {"producer_id": "import_core::timeline_projection::graph", "capability_id": "analysis.graph"},
+      {"producer_id": "native-topology.metadata", "capability_id": "analysis.graph", "entrypoint_id": "entry.control-services", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_topology.rs", "anchor": "pub fn register_native_topology("}},
       {"producer_id": "import_core::import_analysis", "capability_id": "analysis.search"},
       {"producer_id": "app_services::content_index_service", "capability_id": "analysis.search"},
       {"producer_id": "import_core::timeline_projection::materialize_file_activity_with_identity", "capability_id": "analysis.timeline"},
@@ -560,10 +567,11 @@
     },
     {
       "id": "entry.control-services",
-      "trigger": "source-revision-scoped topology fact projection and internal Kubernetes content/query services",
+      "trigger": "native-topology activities over published source capabilities and internal Kubernetes content/query services",
       "code": [
-        {"path": "crates/source-reconstruction/src/cluster_service/topology_projection.rs", "anchor": "pub fn project_source_topology("},
-        {"path": "crates/source-reconstruction/src/cluster_service/topology_projection/pve.rs", "anchor": "register_pve_scope"},
+        {"path": "crates/structure-runtime/src/structure_runtime/native_topology.rs", "anchor": "pub fn register_native_topology("},
+        {"path": "crates/source-reconstruction/src/cluster_service/topology_projection.rs", "anchor": "pub fn observe_source_topology("},
+        {"path": "crates/structure-runtime/src/evidence_lineage/topology_projection.rs", "anchor": "fn project_source("},
         {"path": "crates/source-reconstruction/src/cluster_service/kubernetes_dispatch.rs", "anchor": "parse_kubernetes_artifact_in_workspace"}
       ],
       "boundaries": ["Projection validates explicitly selected published source revisions and does not require all evidence-set members to succeed", "Scope membership and observed/declared evidence are distinct", "etcd page inventory and WAL framing do not establish decoded Kubernetes state"]
@@ -2235,7 +2243,7 @@
       "format": "PVE storage/qemu-server/lxc/corosync configuration", "features": ["Config type, line and key/value facts; explicit PVE/VM topology scope"],
       "fields": ["pveConfigType", "line", "lineNumber", "key/value", "VM identifier", "source membership"],
       "boundaries": ["Configuration is declared evidence; missing storage backend does not prove readable VM bytes", "Source-bound VM scopes preserve clone identity"],
-      "retained_code": [{"path": "crates/analysis-core/src/analysis_service/extraction/linux/pve.rs", "anchor": "\"linux.pve_config\""}, {"path": "crates/source-reconstruction/src/cluster_service/topology_projection/pve.rs", "anchor": "register_virtual_machine"}],
+      "retained_code": [{"path": "crates/analysis-core/src/analysis_service/extraction/linux/pve.rs", "anchor": "\"linux.pve_config\""}, {"path": "crates/source-reconstruction/src/cluster_service/topology_projection/pve.rs", "anchor": "fn observe_virtual_machine("}],
       "planned_capabilities": ["resource_records"], "test_ids": ["test.linux-routes"], "fixture_ids": ["fixture.linux-generated", "fixture.pve-private"], "gaps": ["Native independent PVE control/backend oracle and private fresh acceptance not run"]
     },
     {
@@ -2537,11 +2545,11 @@
     },
     {
       "id": "analysis.graph", "group": "analysis", "production_state": "automatic",
-      "producer_ids": ["import_core::native_processing_service::graph", "import_core::timeline_projection::graph"], "entrypoint_ids": ["entry.auto-host", "entry.storage-services"],
+      "producer_ids": ["import_core::native_processing_service::graph", "import_core::timeline_projection::graph", "native-topology.metadata"], "entrypoint_ids": ["entry.auto-host", "entry.storage-services", "entry.control-services"],
       "format": "Published source investigation graph", "features": ["Existing file/artifact/entity projections and cross-source exact identity"],
       "fields": ["node/edge type", "source identity", "entity references", "projection readiness"],
       "boundaries": ["Graph projection does not elevate evidence integrity", "Current postprocessing Guest dependency remains until capability-based integration"],
-      "retained_code": [{"path": "crates/import-core/src/native_processing_service/graph.rs", "anchor": "fn project("}, {"path": "crates/import-core/src/timeline_projection/graph.rs", "anchor": "fn project("}],
+      "retained_code": [{"path": "crates/import-core/src/native_processing_service/graph.rs", "anchor": "fn project("}, {"path": "crates/import-core/src/timeline_projection/graph.rs", "anchor": "fn project("}, {"path": "crates/structure-runtime/src/structure_runtime/native_topology.rs", "anchor": "pub fn register_native_topology("}],
       "planned_capabilities": ["resource_records"], "test_ids": ["test.graph"], "fixture_ids": ["fixture.downstream"], "gaps": ["Independent metadata-target graph subscription and failure isolation pending"]
     },
     {

@@ -45,9 +45,13 @@ pub(super) fn prepare(
             record: Some(serde_json::json!({"outputSha256":result.receipt.output_sha256})),
         },
     )?;
+    if result.profile_id == crate::structure_runtime::native_topology::NATIVE_TOPOLOGY_ADAPTER {
+        super::topology::prepare(result, prepared)?;
+    }
     if evidence.requires_artifacts() {
         artifacts(root, result, cancel, prepared, &mut evidence)?;
     }
+    super::analysis_links::prepare_timeline(root, result, cancel, prepared)?;
     evidence.finish()?;
     prepared.snapshot = Some(evidence);
     Ok(())

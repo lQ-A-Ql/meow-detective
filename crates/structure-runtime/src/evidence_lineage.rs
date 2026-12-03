@@ -1,6 +1,7 @@
 //! Publishes native execution facts through the existing lineage repository.
 
 mod analysis;
+mod analysis_links;
 mod definition;
 mod error;
 mod manifest;
@@ -21,6 +22,8 @@ mod range_trace;
 mod recovery;
 mod recovery_manifest;
 mod source_metadata;
+mod topology;
+mod topology_projection;
 
 pub use error::LineagePublicationError;
 pub use manifest::LineageCheckpoint;

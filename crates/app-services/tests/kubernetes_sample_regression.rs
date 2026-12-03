@@ -120,9 +120,10 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
                 .unwrap();
             assert_eq!(content.logical_size, expected.logical_size);
             assert_eq!(
-                content.logical_sha256.as_deref(),
-                Some(expected.logical_sha256.as_str())
+                content.logical_sha256_status,
+                domain::structure::DigestVerification::Missing
             );
+            assert!(content.logical_sha256.is_none());
             let (registered, _permit) =
                 evidence_access::source_runtime::content::load_registered_content(
                     &conn,

@@ -2,7 +2,7 @@ use crate::connection::{DbError, DbResult};
 use rusqlite::{params, Connection, OptionalExtension};
 mod versions;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StorageObjectRecord {
     pub id: String,
     pub case_id: String,

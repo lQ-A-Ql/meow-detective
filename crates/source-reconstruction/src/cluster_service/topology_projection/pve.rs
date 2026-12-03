@@ -1,109 +1,88 @@
 use std::collections::BTreeMap;
 
-use domain::CaseId;
-use persistence_sqlite::repositories::{
-    linux_topology_edge_repo::LinuxTopologyEdgeRepo,
-    linux_topology_membership_repo::LinuxTopologyMembershipRepo,
-    linux_topology_scope_repo::LinuxTopologyScopeRepo,
-};
+use domain::FileEntry;
 
 use super::{
-    edge_record, insert_memberships, membership_record, replace_scope, scope_record,
-    SourceTopologyProjection,
+    helpers::{edge_record, membership_record, pve_qemu_vm_id, scope_record},
+    SourceTopologyFacts,
 };
-use crate::cluster_service::{Result, TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
+use crate::cluster_service::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn register_pve_scope(
-    case_id: &CaseId,
-    import_set_id: &str,
-    scope_repo: &LinuxTopologyScopeRepo<'_>,
-    membership_repo: &LinuxTopologyMembershipRepo<'_>,
-    edge_repo: &LinuxTopologyEdgeRepo<'_>,
-    projection: &mut SourceTopologyProjection,
-    pve_sources: Vec<(u32, String)>,
-    virtual_machines: BTreeMap<String, Vec<(u32, String, String)>>,
-) -> Result<()> {
-    if pve_sources.is_empty() {
-        return Ok(());
+pub(super) fn observe(facts: &mut SourceTopologyFacts, mut files: Vec<FileEntry>) {
+    if files.is_empty() {
+        return;
     }
-    let scope_id = format!("scope:pve:{import_set_id}");
-    replace_scope(scope_repo, &scope_id)?;
-    scope_repo.insert(&scope_record(
+    files.sort_by(|left, right| left.path.cmp(&right.path).then(left.id.0.cmp(&right.id.0)));
+    let source = &facts.capture.source;
+    let scope_id = format!("scope:pve:{}", facts.projection_id);
+    facts.scopes.push(scope_record(
         &scope_id,
-        case_id,
+        &source.case_id,
         TopologyScopeKind::Pve,
         "PVE candidate scope".to_string(),
         "partial",
-    ))?;
-    insert_memberships(
-        membership_repo,
+    ));
+    facts.memberships.push(membership_record(
         &scope_id,
-        &pve_sources,
+        &source.source_id,
         TopologyMemberRole::Host,
-    )?;
-    for (_, source_id) in &pve_sources {
-        edge_repo.insert(&edge_record(
-            &scope_id,
-            &format!("scope:physical-host:{import_set_id}:{source_id}"),
-            TopologyEdgeKind::Manages,
-            "PVE configuration evidence",
-        ))?;
-    }
-    for (vm_id, evidence) in virtual_machines {
-        for entry in evidence {
-            register_virtual_machine(
-                case_id,
-                import_set_id,
-                scope_repo,
-                membership_repo,
-                edge_repo,
-                projection,
-                &scope_id,
-                vm_id.clone(),
-                entry,
-            )?;
+        facts.member_index,
+        "source-local artifact projection",
+    ));
+    facts.edges.push(edge_record(
+        &scope_id,
+        &format!(
+            "scope:physical-host:{}:{}",
+            facts.projection_id, source.source_id
+        ),
+        TopologyEdgeKind::Manages,
+        "PVE configuration evidence",
+    ));
+    let mut virtual_machines = BTreeMap::<String, Vec<FileEntry>>::new();
+    for file in &files {
+        if let Some(vm_id) = pve_qemu_vm_id(&file.path) {
+            virtual_machines
+                .entry(vm_id)
+                .or_default()
+                .push(file.clone());
         }
     }
-    projection.pve_scope_id = Some(scope_id);
-    Ok(())
+    facts.scope_file_basis.insert(scope_id.clone(), files);
+    for (vm_id, evidence) in virtual_machines {
+        observe_virtual_machine(facts, &scope_id, &vm_id, evidence);
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn register_virtual_machine(
-    case_id: &CaseId,
-    import_set_id: &str,
-    scope_repo: &LinuxTopologyScopeRepo<'_>,
-    membership_repo: &LinuxTopologyMembershipRepo<'_>,
-    edge_repo: &LinuxTopologyEdgeRepo<'_>,
-    projection: &mut SourceTopologyProjection,
+fn observe_virtual_machine(
+    facts: &mut SourceTopologyFacts,
     pve_scope_id: &str,
-    vm_id: String,
-    evidence: (u32, String, String),
-) -> Result<()> {
-    let (member_index, source_id, path) = evidence;
-    let vm_scope_id = format!("scope:vm:{import_set_id}:{source_id}:{vm_id}");
-    replace_scope(scope_repo, &vm_scope_id)?;
-    scope_repo.insert(&scope_record(
-        &vm_scope_id,
-        case_id,
+    vm_id: &str,
+    files: Vec<FileEntry>,
+) {
+    let source = &facts.capture.source;
+    let scope_id = format!(
+        "scope:vm:{}:{}:{vm_id}",
+        facts.projection_id, source.source_id
+    );
+    facts.scopes.push(scope_record(
+        &scope_id,
+        &source.case_id,
         TopologyScopeKind::VirtualMachine,
         format!("PVE virtual machine {vm_id}"),
         "partial",
-    ))?;
-    membership_repo.insert(&membership_record(
-        &vm_scope_id,
-        &source_id,
+    ));
+    facts.memberships.push(membership_record(
+        &scope_id,
+        &source.source_id,
         TopologyMemberRole::VirtualMachine,
-        member_index,
-        &format!("PVE VM configuration: {path}"),
-    ))?;
-    edge_repo.insert(&edge_record(
+        facts.member_index,
+        &format!("PVE VM configuration: {}", files[0].path),
+    ));
+    facts.edges.push(edge_record(
         pve_scope_id,
-        &vm_scope_id,
+        &scope_id,
         TopologyEdgeKind::Hosts,
         "PVE QEMU virtual-machine configuration",
-    ))?;
-    projection.virtual_machine_scope_ids.push(vm_scope_id);
-    Ok(())
+    ));
+    facts.scope_file_basis.insert(scope_id, files);
 }

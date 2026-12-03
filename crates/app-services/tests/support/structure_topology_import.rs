@@ -1,0 +1,261 @@
+use std::sync::{atomic::AtomicBool, Arc};
+
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::{
+    structure::{RunOwner, RunState, SourceCaptureRef, StructureSubmission},
+    DataSourceId, DataSourceKind, DataSourcePlatform, JobId,
+};
+use import_core::{
+    import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
+};
+use persistence_source::analysis_results::{read_analysis_result, AnalysisResult};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo,
+    job_repo::JobRepo,
+    linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
+    structure_run_repo::{RunActivity, RunPageRequest, StructureRunRepo},
+};
+use source_reconstruction::cluster_service::SourceTopologyFacts;
+use structure_runtime::{
+    structure_import_service::{
+        publish_import_outcome, submit_structure_import, StructureImportRequest,
+    },
+    structure_run_service::{execute_structure_run, StructureRunExecution},
+    structure_runtime::{native_topology::NATIVE_TOPOLOGY_ADAPTER, ActivityDefinition},
+};
+
+use crate::fixture::Fixture;
+
+const FILES: [(&str, &[u8]); 3] = [
+    (
+        "etc/pve/qemu-server/100.conf",
+        b"name: testvm\nmemory: 1024\ncores: 1\n",
+    ),
+    (
+        "etc/kubernetes/manifests/kube-apiserver.yaml",
+        br#"apiVersion: v1
+kind: Pod
+metadata:
+  name: kube-apiserver
+  namespace: kube-system
+spec:
+  containers:
+    - name: kube-apiserver
+      image: registry.k8s.io/kube-apiserver:v1.28.0
+"#,
+    ),
+    ("original.bin", b"\0\xfforiginal directory evidence\n"),
+];
+
+pub struct Imported {
+    pub owner: RunOwner,
+    pub state: RunState,
+    pub submission: StructureSubmission,
+}
+
+pub fn directory_sources(fixture: &Fixture, names: &[&str]) -> Imported {
+    let configs = names
+        .iter()
+        .map(|name| {
+            let directory = fixture.root.path().join("evidence").join(name);
+            for (path, bytes) in FILES {
+                let path = directory.join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, bytes).unwrap();
+            }
+            prepare_import_source_config_with_kind(
+                directory.to_str().unwrap(),
+                DataSourcePlatform::Linux,
+                None,
+                Some(DataSourceKind::LogicalDirectory),
+            )
+            .unwrap()
+        })
+        .collect();
+    let jobs = JobRepo::new(&fixture.connection);
+    let job = jobs
+        .create(&fixture.case_id.0, "Import topology evidence")
+        .unwrap();
+    jobs.start(&job).unwrap();
+    let created = submit_structure_import(StructureImportRequest {
+        connection: &fixture.connection,
+        case_root: fixture.root.path(),
+        case_id: &fixture.case_id,
+        job_id: &job,
+        sources: configs,
+        evidence_set: None,
+        max_import_workers: Some(1),
+        max_analysis_workers: Some(1),
+        analysis_mode: ImportAnalysisMode::MetadataOnly,
+    })
+    .unwrap();
+    let owner = created.run.registration.owner;
+    let state = execute(fixture, &owner);
+    publish_import_outcome(&fixture.connection, fixture.root.path(), &owner, state).unwrap();
+    Imported {
+        owner,
+        state,
+        submission: serde_json::from_value(created.run.registration.request.payload).unwrap(),
+    }
+}
+
+pub fn execute(fixture: &Fixture, owner: &RunOwner) -> RunState {
+    static TRACE: std::sync::Once = std::sync::Once::new();
+    TRACE.call_once(|| {
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_test_writer()
+            .with_env_filter("off,structure_runtime=error")
+            .try_init()
+            .expect("topology runtime tracing");
+    });
+    execute_structure_run(StructureRunExecution {
+        connection: &fixture.connection,
+        case_root: fixture.root.path(),
+        active_case_id: &fixture.case_id,
+        owner,
+        cancel: &Arc::new(AtomicBool::new(false)),
+        capabilities: &StructureRunCapabilityPort::ordinary(),
+    })
+    .unwrap()
+}
+
+pub fn start_job(fixture: &Fixture) -> JobId {
+    let jobs = JobRepo::new(&fixture.connection);
+    let job = jobs
+        .create(&fixture.case_id.0, "Observe published topology")
+        .unwrap();
+    assert!(jobs.start(&job).unwrap());
+    job
+}
+
+pub fn register_shared_set(fixture: &Fixture, captures: &[SourceCaptureRef]) -> String {
+    let id = format!("topology-shared:{}", fixture.case_id.0);
+    let repository = LinuxImportSetRepo::new(&fixture.connection);
+    let count = captures.len() as u32;
+    repository
+        .insert(&LinuxImportSetRecord {
+            id: id.clone(),
+            case_id: fixture.case_id.0.clone(),
+            name: "Shared topology evidence".into(),
+            root_path: fixture.root.path().join("evidence").display().to_string(),
+            import_state: "ready".into(),
+            member_count: count,
+            ready_count: count,
+            failed_count: 0,
+            last_error: None,
+        })
+        .unwrap();
+    let sources = DataSourceRepo::new(&fixture.connection);
+    for (index, capture) in captures.iter().enumerate() {
+        let source = DataSourceId(capture.source.source_id.clone());
+        repository
+            .insert_member(&LinuxImportSetMemberRecord {
+                import_set_id: id.clone(),
+                member_index: index as u32,
+                source_path: sources.source_path(&source).unwrap(),
+                source_kind: sources.source_kind(&source).unwrap().to_string(),
+                data_source_id: Some(source.0),
+                import_state: "ready".into(),
+                last_error: None,
+            })
+            .unwrap();
+    }
+    id
+}
+
+pub fn topology_activities(fixture: &Fixture, owner: &RunOwner) -> Vec<RunActivity> {
+    let page = StructureRunRepo::new(&fixture.connection)
+        .list_activities(
+            &owner.key,
+            &owner.attempt_id,
+            RunPageRequest {
+                limit: 128,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(page.next_cursor.is_none());
+    page.entries
+        .into_iter()
+        .filter(|row| {
+            row.registration
+                .definition
+                .pointer("/work/adapterId")
+                .and_then(serde_json::Value::as_str)
+                == Some(NATIVE_TOPOLOGY_ADAPTER)
+        })
+        .collect()
+}
+
+pub fn topology_outputs(
+    fixture: &Fixture,
+    owner: &RunOwner,
+) -> Vec<(RunActivity, AnalysisResult, SourceTopologyFacts)> {
+    topology_activities(fixture, owner)
+        .into_iter()
+        .map(|activity| {
+            let definition: ActivityDefinition =
+                serde_json::from_value(activity.registration.definition.clone()).unwrap();
+            let capture = definition.subject.source().unwrap();
+            let receipt = activity
+                .registration
+                .activity
+                .output_receipt
+                .as_ref()
+                .unwrap();
+            let output =
+                read_analysis_result(fixture.root.path(), &capture.source, receipt).unwrap();
+            let facts = serde_json::from_value(output.output.clone()).unwrap();
+            (activity, output, facts)
+        })
+        .collect()
+}
+
+pub fn assert_catalog_bytes(fixture: &Fixture, capture: &SourceCaptureRef) {
+    let result = import_core::native_catalog_service::published_catalog_result(
+        &fixture.connection,
+        fixture.root.path(),
+        capture,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(result.counts.files, FILES.len() as u64);
+    let mut namespace = result.namespace.unwrap().open(fixture.root.path()).unwrap();
+    let mut entries = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = namespace.page(cursor.as_deref()).unwrap();
+        entries.extend(page.entries.into_iter().filter(|entry| entry.is_file()));
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            assert!(page.eof_witness.is_some());
+            break;
+        }
+    }
+    assert_eq!(entries.len(), FILES.len());
+    let mut reader = evidence_access::file_service::SourceReadSession::open(
+        fixture.root.path(),
+        &fixture.case_id,
+        &DataSourceId(capture.source.source_id.clone()),
+    )
+    .unwrap();
+    for (path, expected) in FILES {
+        let entry = entries
+            .iter()
+            .find(|entry| entry.path.ends_with(path))
+            .unwrap();
+        let actual = reader
+            .with_context(|context| {
+                context.read_extraction_chunk_by_id(&entry.id, 0, expected.len() as u32 + 1)
+            })
+            .unwrap();
+        assert_eq!(actual, expected, "{path}");
+        assert!(reader
+            .with_context(|context| {
+                context.read_extraction_chunk_by_id(&entry.id, expected.len() as u64, 1)
+            })
+            .unwrap()
+            .is_empty());
+    }
+}

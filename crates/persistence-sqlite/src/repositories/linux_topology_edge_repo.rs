@@ -1,7 +1,7 @@
 use crate::connection::{DbError, DbResult};
 use rusqlite::{params, Connection};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LinuxTopologyEdgeRecord {
     pub source_scope_id: String,
     pub target_scope_id: String,

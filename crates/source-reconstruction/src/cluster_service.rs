@@ -38,7 +38,7 @@ pub use ::analysis_core::linux_evidence_facts::{
 };
 pub use kind::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
 pub use kubernetes_paths::KubernetesArtifactKind;
-pub use topology_projection::{project_source_topology, SourceTopologyProjection};
+pub use topology_projection::{observe_source_topology, SourceTopologyFacts};
 
 pub use ::ceph_reconstruction::cluster_scope::ceph_scope_report::{
     read_ceph_scope_coverage_report, write_ceph_scope_coverage_report, CephScopeReportError,

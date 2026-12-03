@@ -171,7 +171,10 @@ impl StructureOperation for LayerAnalysisOperation {
     }
 }
 
-fn validate_output_budget(details: &serde_json::Value, limit: u64) -> Result<(), RuntimeError> {
+pub(super) fn validate_output_budget(
+    details: &serde_json::Value,
+    limit: u64,
+) -> Result<(), RuntimeError> {
     let required = serialized_bytes(details)?;
     if required > limit {
         return Err(RuntimeError::Target(

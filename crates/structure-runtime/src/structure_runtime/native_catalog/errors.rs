@@ -49,7 +49,9 @@ fn command_error(error: transport::CommandError) -> RuntimeError {
     }
 }
 
-pub(super) fn database_error(error: persistence_sqlite::DbError) -> RuntimeError {
+pub(in crate::structure_runtime) fn database_error(
+    error: persistence_sqlite::DbError,
+) -> RuntimeError {
     match error {
         persistence_sqlite::DbError::SourceRevisionChanged => {
             RuntimeError::Target(TargetFailure::Conflicted {

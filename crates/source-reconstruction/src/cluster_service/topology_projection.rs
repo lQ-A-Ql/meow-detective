@@ -1,379 +1,55 @@
-use std::collections::BTreeMap;
-
-use domain::{CaseId, DataSourceId};
+use super::Result;
+use domain::{structure::SourceCaptureRef, DataSourceId};
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    ceph_osd_repo::CephOsdRepo,
-    datasource_repo::DataSourceRepo,
-    linux_topology_artifact_repo::{LinuxTopologyArtifactRecord, LinuxTopologyArtifactRepo},
-    linux_topology_edge_repo::LinuxTopologyEdgeRepo,
-    linux_topology_membership_repo::LinuxTopologyMembershipRepo,
-    linux_topology_scope_repo::LinuxTopologyScopeRepo,
-    storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-};
 
-use source_kernel::source_db;
-
-use super::{Result, TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
-
-mod pve;
-use pve::register_pve_scope;
+mod ceph;
+mod facts;
 mod helpers;
+mod host;
+mod kubernetes;
 mod provenance;
-mod selection;
-use helpers::is_pve_path;
-use helpers::{
-    edge_record, insert_memberships, membership_record, pve_qemu_vm_id, replace_scope, scope_record,
-};
+mod pve;
 
-struct SourceObservations {
-    pve_sources: Vec<(u32, String)>,
-    pve_virtual_machines: BTreeMap<String, Vec<(u32, String, String)>>,
-    ceph_sources: Vec<(u32, String)>,
-    kubernetes_sources: Vec<(u32, String, TopologyMemberRole)>,
-    kubernetes_artifacts: Vec<super::kubernetes_inventory::KubernetesMemberArtifact>,
-}
+pub use facts::SourceTopologyFacts;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SourceTopologyProjection {
-    pub os_scope_ids: Vec<String>,
-    pub pve_scope_id: Option<String>,
-    pub ceph_scope_id: Option<String>,
-    pub virtual_machine_scope_ids: Vec<String>,
-    pub kubernetes_scope_id: Option<String>,
-}
-
-pub fn project_source_topology(
-    case_connection: &rusqlite::Connection,
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-    projection_id: &str,
-    inputs: &[(u32, domain::structure::SourceRevisionRef)],
-) -> Result<SourceTopologyProjection> {
-    let source_members = selection::validate(case_connection, case_id, inputs)?;
-
-    let mut projection = SourceTopologyProjection::default();
-    let scope_repo = LinuxTopologyScopeRepo::new(case_connection);
-    let membership_repo = LinuxTopologyMembershipRepo::new(case_connection);
-    let edge_repo = LinuxTopologyEdgeRepo::new(case_connection);
-    let artifact_repo = LinuxTopologyArtifactRepo::new(case_connection);
-    let storage_repo = StorageObjectRepo::new(case_connection);
-    let SourceObservations {
-        pve_sources,
-        pve_virtual_machines,
-        ceph_sources,
-        kubernetes_sources,
-        kubernetes_artifacts,
-    } = collect_source_observations(
-        case_connection,
-        case_root,
-        case_id,
-        projection_id,
-        &source_members,
-        &scope_repo,
-        &membership_repo,
-        &edge_repo,
-        &mut projection,
-    )?;
-    register_detected_scopes(
-        case_id,
-        projection_id,
-        &scope_repo,
-        &membership_repo,
-        &edge_repo,
-        &artifact_repo,
-        &storage_repo,
-        &mut projection,
-        pve_sources,
-        pve_virtual_machines,
-        ceph_sources,
-        kubernetes_sources,
-        kubernetes_artifacts,
-    )?;
-    let source_names = DataSourceRepo::new(case_connection)
-        .find_by_case(case_id)?
-        .into_iter()
-        .map(|source| (source.id.0, source.name))
-        .collect::<BTreeMap<_, _>>();
-    let member_sources = source_members
-        .iter()
-        .map(|(member_index, source_id)| {
-            (
-                *member_index,
-                source_id.clone(),
-                source_names.get(source_id).cloned().unwrap_or_default(),
-            )
-        })
-        .collect::<Vec<_>>();
-    crate::structure_facts::index_source_scopes(case_connection, case_id, &member_sources)?;
-    provenance::persist_topology_provenance(case_connection, case_id, projection_id)?;
-    provenance::persist_analysis_links(case_connection, case_root, &member_sources)?;
-    Ok(projection)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn collect_source_observations(
-    case_connection: &rusqlite::Connection,
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-    import_set_id: &str,
-    source_members: &[(u32, String)],
-    scope_repo: &LinuxTopologyScopeRepo<'_>,
-    membership_repo: &LinuxTopologyMembershipRepo<'_>,
-    edge_repo: &LinuxTopologyEdgeRepo<'_>,
-    projection: &mut SourceTopologyProjection,
-) -> Result<SourceObservations> {
-    let mut observations = SourceObservations {
-        pve_sources: Vec::new(),
-        pve_virtual_machines: BTreeMap::new(),
-        ceph_sources: Vec::new(),
-        kubernetes_sources: Vec::new(),
-        kubernetes_artifacts: Vec::new(),
-    };
-    for (member_index, source_id) in source_members {
-        let source = DataSourceId(source_id.clone());
-        let source_connection =
-            source_db::open_registered_source_db_read_only(case_connection, case_root, &source)?;
-        register_host_and_os_scope(
-            case_id,
-            import_set_id,
-            *member_index,
-            source_id,
-            scope_repo,
-            membership_repo,
-            edge_repo,
-            projection,
-        )?;
-        observe_source(
-            &source_connection,
-            &source,
-            *member_index,
-            source_id,
-            &mut observations,
-        )?;
-    }
-    Ok(observations)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn register_host_and_os_scope(
-    case_id: &CaseId,
-    import_set_id: &str,
-    member_index: u32,
-    source_id: &str,
-    scope_repo: &LinuxTopologyScopeRepo<'_>,
-    membership_repo: &LinuxTopologyMembershipRepo<'_>,
-    edge_repo: &LinuxTopologyEdgeRepo<'_>,
-    projection: &mut SourceTopologyProjection,
-) -> Result<()> {
-    let host_id = format!("scope:physical-host:{import_set_id}:{source_id}");
-    replace_scope(scope_repo, &host_id)?;
-    scope_repo.insert(&scope_record(
-        &host_id,
-        case_id,
-        TopologyScopeKind::PhysicalHost,
-        format!("Host evidence {source_id}"),
-        "partial",
-    ))?;
-    membership_repo.insert(&membership_record(
-        &host_id,
-        source_id,
-        TopologyMemberRole::Host,
-        member_index,
-        "catalog",
-    ))?;
-    let os_id = format!("scope:os:{import_set_id}:{source_id}");
-    replace_scope(scope_repo, &os_id)?;
-    scope_repo.insert(&scope_record(
-        &os_id,
-        case_id,
-        TopologyScopeKind::OsInstance,
-        format!("Linux system evidence {source_id}"),
-        "partial",
-    ))?;
-    edge_repo.insert(&edge_record(
-        &host_id,
-        &os_id,
-        TopologyEdgeKind::Hosts,
-        "operating-system catalog from physical-host evidence",
-    ))?;
-    membership_repo.insert(&membership_record(
-        &os_id,
-        source_id,
-        TopologyMemberRole::OsRoot,
-        member_index,
-        "catalog",
-    ))?;
-    projection.os_scope_ids.push(os_id);
-    Ok(())
-}
-
-fn observe_source(
+/// Observe one published source without changing source or case storage.
+///
+/// The caller owns publication validation and capture lifetime. Shared scope
+/// records are candidates for this source; publishing them must merge members.
+pub fn observe_source_topology(
     source_connection: &rusqlite::Connection,
-    source: &DataSourceId,
+    capture: &SourceCaptureRef,
+    projection_id: &str,
     member_index: u32,
-    source_id: &str,
-    observations: &mut SourceObservations,
-) -> Result<()> {
-    let mut pve_present = false;
+) -> Result<SourceTopologyFacts> {
+    let source = DataSourceId(capture.source.source_id.clone());
+    let mut facts = SourceTopologyFacts::new(capture.clone(), projection_id, member_index);
+    host::observe(&mut facts);
+    let (pve_files, kubernetes_inventory) = observe_catalog(source_connection, &source)?;
+    pve::observe(&mut facts, pve_files);
+    kubernetes::observe(&mut facts, source_connection, kubernetes_inventory)?;
+    ceph::observe(&mut facts, source_connection)?;
+    facts.legacy_assertions = provenance::collect(&facts);
+    Ok(facts)
+}
+
+fn observe_catalog(
+    connection: &rusqlite::Connection,
+    source: &DataSourceId,
+) -> Result<(
+    Vec<domain::FileEntry>,
+    super::kubernetes_inventory::KubernetesMemberArtifactInventory,
+)> {
+    let mut pve_files = Vec::new();
     let mut kubernetes = super::kubernetes_inventory::MemberArtifactCollector::new(source.clone());
-    FileRepo::new(source_connection).visit_all(Some(&source.0), |entry| {
-        pve_present |= is_pve_path(&entry.path);
-        if let Some(vm_id) = pve_qemu_vm_id(&entry.path) {
-            observations
-                .pve_virtual_machines
-                .entry(vm_id)
-                .or_default()
-                .push((member_index, source_id.to_string(), entry.path.clone()));
+    FileRepo::new(connection).visit_all(Some(&source.0), |entry| {
+        if helpers::is_pve_path(&entry.path) {
+            pve_files.push(entry.clone());
         }
         kubernetes.observe(entry);
         Ok(())
     })?;
     let inventory = kubernetes.finish();
-    if pve_present {
-        observations
-            .pve_sources
-            .push((member_index, source_id.to_string()));
-    }
-    if !CephOsdRepo::new(source_connection)
-        .find_by_data_source(source_id)?
-        .is_empty()
-    {
-        observations
-            .ceph_sources
-            .push((member_index, source_id.to_string()));
-    }
-    if !inventory.artifacts.is_empty() {
-        let role = if inventory.control_plane_observed {
-            TopologyMemberRole::ControlPlane
-        } else {
-            TopologyMemberRole::Unknown
-        };
-        observations
-            .kubernetes_sources
-            .push((member_index, source_id.to_string(), role));
-        observations
-            .kubernetes_artifacts
-            .extend(inventory.artifacts);
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn register_detected_scopes(
-    case_id: &CaseId,
-    import_set_id: &str,
-    scope_repo: &LinuxTopologyScopeRepo<'_>,
-    membership_repo: &LinuxTopologyMembershipRepo<'_>,
-    edge_repo: &LinuxTopologyEdgeRepo<'_>,
-    artifact_repo: &LinuxTopologyArtifactRepo<'_>,
-    storage_repo: &StorageObjectRepo<'_>,
-    projection: &mut SourceTopologyProjection,
-    pve_sources: Vec<(u32, String)>,
-    pve_virtual_machines: BTreeMap<String, Vec<(u32, String, String)>>,
-    ceph_sources: Vec<(u32, String)>,
-    kubernetes_sources: Vec<(u32, String, TopologyMemberRole)>,
-    kubernetes_artifacts: Vec<super::kubernetes_inventory::KubernetesMemberArtifact>,
-) -> Result<()> {
-    register_pve_scope(
-        case_id,
-        import_set_id,
-        scope_repo,
-        membership_repo,
-        edge_repo,
-        projection,
-        pve_sources,
-        pve_virtual_machines,
-    )?;
-    register_ceph_scope(
-        case_id,
-        import_set_id,
-        scope_repo,
-        membership_repo,
-        storage_repo,
-        projection,
-        ceph_sources,
-    )?;
-    if !kubernetes_sources.is_empty() {
-        let scope_id = format!("scope:kubernetes:{import_set_id}");
-        replace_scope(scope_repo, &scope_id)?;
-        scope_repo.insert(&scope_record(
-            &scope_id,
-            case_id,
-            TopologyScopeKind::Kubernetes,
-            "Kubernetes candidate scope".to_string(),
-            "partial",
-        ))?;
-        for (member_index, data_source_id, role) in &kubernetes_sources {
-            membership_repo.insert(&membership_record(
-                &scope_id,
-                data_source_id,
-                *role,
-                *member_index,
-                "Kubernetes artifact paths",
-            ))?;
-            let os_scope_id = format!("scope:os:{import_set_id}:{data_source_id}");
-            edge_repo.insert(&edge_record(
-                &os_scope_id,
-                &scope_id,
-                TopologyEdgeKind::Runs,
-                "kubernetes artifact paths",
-            ))?;
-        }
-        for artifact in kubernetes_artifacts {
-            artifact_repo.insert(&LinuxTopologyArtifactRecord {
-                scope_id: scope_id.clone(),
-                data_source_id: artifact.data_source_id.0,
-                file_id: Some(artifact.file_id.0),
-                layer: "orchestration".to_string(),
-                artifact_kind: artifact.kind.as_str().to_string(),
-                parser: "kubernetes-path-detector".to_string(),
-                status: "candidate_found".to_string(),
-                diagnostics_json: "[]".to_string(),
-                content_digest: None,
-            })?;
-        }
-        projection.kubernetes_scope_id = Some(scope_id);
-    }
-    Ok(())
-}
-
-fn register_ceph_scope(
-    case_id: &CaseId,
-    import_set_id: &str,
-    scope_repo: &LinuxTopologyScopeRepo<'_>,
-    membership_repo: &LinuxTopologyMembershipRepo<'_>,
-    storage_repo: &StorageObjectRepo<'_>,
-    projection: &mut SourceTopologyProjection,
-    ceph_sources: Vec<(u32, String)>,
-) -> Result<()> {
-    if ceph_sources.is_empty() {
-        return Ok(());
-    }
-    let scope_id = format!("scope:ceph:{import_set_id}");
-    replace_scope(scope_repo, &scope_id)?;
-    scope_repo.insert(&scope_record(
-        &scope_id,
-        case_id,
-        TopologyScopeKind::Ceph,
-        "Ceph candidate scope".to_string(),
-        "partial",
-    ))?;
-    insert_memberships(
-        membership_repo,
-        &scope_id,
-        &ceph_sources,
-        TopologyMemberRole::StorageNode,
-    )?;
-    storage_repo.insert_if_absent(&StorageObjectRecord {
-        id: format!("storage:ceph:{import_set_id}"),
-        case_id: case_id.0.clone(),
-        object_kind: "ceph_cluster".to_string(),
-        name: "Ceph storage cluster".to_string(),
-        identity_state: "candidate".to_string(),
-        status: "discovered".to_string(),
-        provenance_json: serde_json::json!({"scopeId": scope_id}).to_string(),
-    })?;
-    projection.ceph_scope_id = Some(scope_id);
-    Ok(())
+    inventory.require_complete()?;
+    Ok((pve_files, inventory))
 }

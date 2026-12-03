@@ -22,6 +22,17 @@
 应用层通过 `RuntimeCapabilityPort` 提供实际事件、进度、Profiler及解锁后reader能力。
 核心依赖 `source-reconstruction` 的原生重建用例；该包继续拥有MD、LVM、Btrfs等实际物化组件。
 
+默认来源运行通过`native-topology`活动消费已发布Linux目录或Ceph元数据能力。
+活动复用原生事实收集器，独立封存来源捕获、scope、成员、关系及文件依据。
+现有lineage分页发布在同一事务中保存语义版本、支持/执行关联、账本记录和读取投影；
+拓扑活动失败保留已经发布的目录和文件。
+显式内容目标继续按其自身能力执行。
+
+`provenance_assertions`的写入接受已提交的当前语义版本，
+旧记录在替换或移除前保存其原始内容，历史来源版本和receipt保持未知。
+`linux_topology_*`、来源环境索引和`analysis_object_links`继续供现有查询使用，
+共享scope按来源更新成员，不清除其他来源的投影。
+
 ## 能力与验证
 
 生产能力映射、支持边界、测试和独立oracle集中记录于

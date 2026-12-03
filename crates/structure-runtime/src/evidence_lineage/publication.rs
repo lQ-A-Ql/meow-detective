@@ -95,7 +95,9 @@ pub(super) fn publish_fact(
             projections: &[],
         },
     )?;
-    record_execution(transaction, binding, fact, evidence, Some(authority))
+    record_execution(transaction, binding, fact, evidence, Some(authority))?;
+    super::topology_projection::project(transaction, fact)?;
+    super::analysis_links::project(transaction, fact)
 }
 
 fn record_execution(

@@ -21,6 +21,7 @@ pub mod native_discovery;
 pub mod native_processing;
 pub mod native_read_trace;
 mod native_result;
+pub mod native_topology;
 pub mod native_unlocked_catalog;
 mod persistence;
 mod proof;

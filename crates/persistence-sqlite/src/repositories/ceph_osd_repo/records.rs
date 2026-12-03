@@ -6,7 +6,7 @@ use super::super::ceph_rocksdb_repo::CephRocksdbAggregate;
 use super::super::ceph_rocksdb_sst_repo::CephRocksdbSstRecord;
 use super::super::ceph_rocksdb_wal_repo::CephRocksdbWalAggregate;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CephOsdInventoryRecord {
     pub id: String,
     pub data_source_id: String,

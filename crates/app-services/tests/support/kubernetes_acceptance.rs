@@ -134,24 +134,6 @@ pub fn process_and_verify(
         artifacts > 0,
         "automatic Linux artifact analysis must publish artifacts"
     );
-    timed_stage("project_source_topology", || {
-        let inputs = sources
-            .iter()
-            .enumerate()
-            .map(|(index, source)| {
-                (
-                    u32::try_from(index).unwrap(),
-                    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                        conn,
-                    )
-                    .current(&case.0, &source.id.0)
-                    .unwrap()
-                    .0,
-                )
-            })
-            .collect::<Vec<_>>();
-        cluster_service::project_source_topology(conn, root, case, import_set, &inputs).unwrap()
-    });
     let summary =
         cluster_service::get_linux_evidence_set_summary(conn, root, case, import_set).unwrap();
     assert_eq!(summary.member_count, 4);
