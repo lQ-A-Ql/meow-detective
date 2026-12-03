@@ -15,7 +15,7 @@ pub enum EntryType {
     Directory,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FileEntry {
     pub id: FileEntryId,
     pub parent_id: Option<FileEntryId>,

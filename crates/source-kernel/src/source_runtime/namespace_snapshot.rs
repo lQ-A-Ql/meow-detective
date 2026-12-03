@@ -29,7 +29,7 @@ pub const MAX_NAMESPACE_PAGE_ROWS: u32 = 512;
 pub const MAX_NAMESPACE_PAGE_BYTES: u64 = 16 * 1024 * 1024;
 pub const DEFAULT_NAMESPACE_CURSOR_TTL: Duration = Duration::from_secs(15 * 60);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NamespaceSnapshotPage {
     pub entries: Vec<FileEntry>,

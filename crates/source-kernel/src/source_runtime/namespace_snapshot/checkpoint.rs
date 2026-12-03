@@ -58,7 +58,7 @@ pub(super) fn persist(
         .last_page
         .as_ref()
         .ok_or(NamespaceSnapshotError::InvalidCheckpoint)?;
-    if serde_json::to_vec(&receipt.page)? != serde_json::to_vec(page)? {
+    if receipt.page != *page {
         return Err(NamespaceSnapshotError::InvalidCheckpoint);
     }
     let next = receipt
@@ -118,9 +118,7 @@ fn verify_prefix(
         owner.validate()?;
         let replay = super::paging::collect(owner, &input)?;
         if input.ordinal == receipt.input.ordinal {
-            if input != receipt.input
-                || serde_json::to_vec(&replay.page)? != serde_json::to_vec(&receipt.page)?
-                || replay.next != receipt.next
+            if input != receipt.input || replay.page != receipt.page || replay.next != receipt.next
             {
                 return Err(NamespaceSnapshotError::InvalidCheckpoint);
             }
