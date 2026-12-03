@@ -95,7 +95,6 @@ impl crate::NtfsReader {
 
     /// Resolve a path from root, walking top-down through directory INDX entries.
     /// Returns the MFT inode of the final component, or None if not found.
-    /// Validates $FILE_NAME.par_ref consistency at each step.
     pub(crate) fn resolve_path(&self, path: &str) -> io::Result<Option<u64>> {
         let components = path_components(path);
         if components.is_empty() {
@@ -110,11 +109,6 @@ impl crate::NtfsReader {
                 .find(|e| e.node.name.eq_ignore_ascii_case(target) && e.node.is_dir);
             match found {
                 Some(entry) => {
-                    // Verify the child directory's $FILE_NAME points back to us.
-                    // Non-fatal: some directories (e.g. \$Recycle.Bin, System Volume
-                    // Information) may have unreliable $FILE_NAME parent references
-                    // due to MFT record quirks, but the INDX entry path is correct.
-                    let _parent_ok = self.verify_parent(entry.mft_ref, current_inode)?;
                     current_inode = entry.mft_ref;
                     remaining = rest;
                 }
@@ -122,58 +116,5 @@ impl crate::NtfsReader {
             }
         }
         Ok(Some(current_inode))
-    }
-
-    /// Verify that the $FILE_NAME attribute of `child_inode` has
-    /// `par_ref` == `expected_parent`. Returns false on mismatch or IO error.
-    fn verify_parent(&self, child_inode: u64, expected_parent: u64) -> io::Result<bool> {
-        let rec = match self.read_mft_record(child_inode) {
-            Ok(r) => r,
-            Err(_) => return Ok(false),
-        };
-        let attr_off = u16::from_le_bytes([rec[0x14], rec[0x15]]) as usize;
-        let mut pos = attr_off;
-        let mut saw_file_name = false;
-        while pos + 8 < rec.len() {
-            let typ = u32::from_le_bytes(
-                rec[pos..pos + 4]
-                    .try_into()
-                    .unwrap_or([0xFF, 0xFF, 0xFF, 0xFF]),
-            );
-            if typ == 0xFFFFFFFF {
-                break;
-            }
-            let len =
-                u32::from_le_bytes(rec[pos + 4..pos + 8].try_into().unwrap_or([0; 4])) as usize;
-            if len == 0 || pos + len > rec.len() {
-                break;
-            }
-            if typ == 0x30 && pos + 8 <= rec.len() {
-                saw_file_name = true;
-                // $FILE_NAME is resident on normal NTFS records. The parent
-                // reference lives at the start of the resident content.
-                if let Some(content) = crate::attribute::resident_attr_content(&rec, pos, len) {
-                    if content.len() >= 8 {
-                        let par_ref =
-                            u64::from_le_bytes(content[0..8].try_into().unwrap_or([0; 8]))
-                                & 0x0000_FFFF_FFFF_FFFF;
-                        if par_ref == expected_parent {
-                            return Ok(true);
-                        }
-                        pos += len;
-                        continue;
-                    }
-                }
-
-                // Legacy fallback for older simplified fixtures.
-                let par_ref = u64::from_le_bytes(rec[pos..pos + 8].try_into().unwrap_or([0; 8]))
-                    & 0x0000_FFFF_FFFF_FFFF;
-                if par_ref == expected_parent {
-                    return Ok(true);
-                }
-            }
-            pos += len;
-        }
-        Ok(!saw_file_name) // no $FILE_NAME found — can't verify, allow
     }
 }
