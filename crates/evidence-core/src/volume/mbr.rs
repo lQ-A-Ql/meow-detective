@@ -143,7 +143,7 @@ impl PartitionEntry {
 
 /// Parse the 4 primary partition entries from the MBR sector.
 pub fn parse_partition_table(mbr: &[u8]) -> Vec<PartitionEntry> {
-    if mbr.len() < 512 {
+    if mbr.len() < 512 || mbr[510..512] != [0x55, 0xAA] {
         return vec![];
     }
     let mut entries = Vec::with_capacity(4);

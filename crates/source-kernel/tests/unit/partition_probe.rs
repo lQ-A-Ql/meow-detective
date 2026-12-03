@@ -37,6 +37,25 @@ fn read_boot_filesystem_detects_exfat_without_a_second_probe() {
 }
 
 #[test]
+fn native_probe_distinguishes_unsigned_bytes_from_matched_mbr_truncation() {
+    let unmatched =
+        detect_image_filesystem(&mut std::io::Cursor::new(vec![0x5au8; 64 * 1024])).unwrap();
+    assert!(unmatched.candidates.is_empty());
+    assert!(unmatched.partitions.is_empty());
+    assert!(unmatched.unsupported_volumes.is_empty());
+
+    let mut image = vec![0u8; 64 * 1024];
+    image[510..512].copy_from_slice(&[0x55, 0xAA]);
+    image[446 + 4] = 0x07;
+    image[446 + 8..446 + 12].copy_from_slice(&128u32.to_le_bytes());
+    image[446 + 12..446 + 16].copy_from_slice(&1u32.to_le_bytes());
+    assert!(matches!(
+        detect_image_filesystem(&mut std::io::Cursor::new(image)),
+        Err(DataSourceError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof
+    ));
+}
+
+#[test]
 fn read_boot_filesystem_detects_btrfs_magic_inside_superblock() {
     let mut image = vec![0u8; 0x11000];
     image[0x10000 + 0x40..0x10000 + 0x48].copy_from_slice(b"_BHRfS_M");
