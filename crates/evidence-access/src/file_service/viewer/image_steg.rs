@@ -15,7 +15,7 @@ use transport::dto::viewer_steg::{
 use transport::dto::ImageIssueSeverityDto;
 
 use super::preview_bytes::read_inline_preview_bytes_for_file;
-use super::{detect_preview_for_file, open_file_handle_real, PreviewReadContext};
+use super::{open_file_handle_real, PreviewReadContext};
 use crate::file_service::FileServiceError;
 
 pub fn image_steg_for_file<C>(
@@ -26,10 +26,11 @@ where
     C: PreviewReadContext,
 {
     let handle = open_file_handle_real(&mut context, file_id)?;
-    let detected = detect_preview_for_file(&mut context, file_id)?;
-    let Some(format) = detected
-        .as_ref()
-        .and_then(|value| StegFormat::from_magic_mime(value.mime))
+    let Some(format) = handle
+        .mime
+        .as_deref()
+        .filter(|_| handle.preview_kind.is_some())
+        .and_then(StegFormat::from_magic_mime)
     else {
         return Ok(failed_dto(StegStatus::Unsupported, None, "image.format"));
     };

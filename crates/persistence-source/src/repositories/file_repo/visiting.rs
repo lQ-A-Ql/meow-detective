@@ -38,7 +38,8 @@ impl FileRepo<'_> {
         let Some(owner) = crate::detail::source_id(self.conn)? else {
             return Ok(None);
         };
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::detail::open_store(self.conn)?
+            .ok_or_else(|| DbError::System("source detail storage is missing".into()))?;
         if source.is_some_and(|source| source != owner) {
             return Err(DbError::System("source catalog owner mismatch".into()));
         }

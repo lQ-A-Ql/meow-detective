@@ -90,27 +90,18 @@ impl FileRepo<'_> {
         data_source_id: &DataSourceId,
         prefix: &str,
     ) -> DbResult<Vec<FileEntry>> {
-        if crate::detail::source_id(self.conn)?.is_some() {
-            crate::detail::require_source_store(self.conn)?;
-            let mut entries = Vec::new();
-            self.visit_all(Some(&data_source_id.0), |entry| {
-                if entry.path.starts_with(prefix) {
-                    push_bounded(&mut entries, entry)?;
-                }
-                Ok(())
-            })?;
-            entries.sort_by(|left, right| left.path.cmp(&right.path));
-            return Ok(entries);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        let mut entries = Vec::new();
+        self.visit_all(Some(&data_source_id.0), |entry| {
+            if entry.path.starts_with(prefix) {
+                push_bounded(&mut entries, entry)?;
+            }
+            Ok(())
+        })?;
+        entries.sort_by(|left, right| left.path.cmp(&right.path));
+        Ok(entries)
     }
 
     pub fn count_by_data_source(&self, data_source_id: &DataSourceId) -> DbResult<u64> {
-        if crate::detail::source_id(self.conn)?.is_some() {
-            crate::detail::require_source_store(self.conn)?;
-        }
         if let Some(count) = self.native_count(Some(&data_source_id.0))? {
             return Ok(count);
         }
@@ -120,9 +111,6 @@ impl FileRepo<'_> {
     }
 
     pub fn count_all(&self) -> DbResult<u64> {
-        if crate::detail::source_id(self.conn)?.is_some() {
-            crate::detail::require_source_store(self.conn)?;
-        }
         if let Some(count) = self.native_count(None)? {
             return Ok(count);
         }
