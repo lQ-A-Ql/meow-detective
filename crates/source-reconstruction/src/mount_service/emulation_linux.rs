@@ -307,8 +307,7 @@ pub(super) fn inspect_guest_profile(
     context: &EvidenceContext,
     all_partitions: &[evidence_access::partition_query_service::PartitionRecord],
 ) -> Result<LinuxGuestProfile, MountServiceError> {
-    // Read the distro id and initramfs controller evidence from Linux
-    // filesystems. A dedicated /boot partition is included in this scan.
+    let inspect_controller = !matches!(context.kind, domain::DataSourceKind::LvmLogicalVolume);
     let mut distro_id = None;
     let mut controller_evidence = LinuxControllerEvidence::default();
     let mut network_pci_slot = None;
@@ -322,8 +321,11 @@ pub(super) fn inspect_guest_profile(
         let Some(fs) = open_linux_fs(context, record) else {
             continue;
         };
-        let current_evidence = super::emulation_linux_controller::inspect_filesystem(fs.as_ref());
-        controller_evidence.merge(current_evidence);
+        if inspect_controller {
+            let current_evidence =
+                super::emulation_linux_controller::inspect_filesystem(fs.as_ref());
+            controller_evidence.merge(current_evidence);
+        }
         if distro_id.is_none() {
             distro_id = evidence_access::linux_identity_service::from_filesystem(fs.as_ref())?
                 .and_then(|info| info.id);
@@ -331,7 +333,10 @@ pub(super) fn inspect_guest_profile(
         if network_pci_slot.is_none() {
             network_pci_slot = linux_network_pci_slot(fs.as_ref());
         }
-        if distro_id.is_some() && controller_evidence.ide_is_decisive() {
+        if distro_id.is_some()
+            && (controller_evidence.ide_is_decisive()
+                || !inspect_controller && network_pci_slot.is_some())
+        {
             break;
         }
     }
