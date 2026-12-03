@@ -1,6 +1,9 @@
 #[path = "../../structure-runtime/tests/support/structure_case_fixture.rs"]
 mod fixture;
 
+#[path = "structure_import_service/acceptance.rs"]
+mod acceptance;
+
 use std::{
     cell::Cell,
     collections::BTreeSet,
@@ -86,6 +89,17 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
     let owner = run.run.registration.owner;
     let stored: StructureSubmission =
         serde_json::from_value(run.run.registration.request.payload).unwrap();
+    let registered: (u64, u64, u64) = fixture
+        .connection
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM data_sources),
+                    (SELECT COUNT(*) FROM source_revisions),
+                    (SELECT COUNT(*) FROM structure_receipt_bodies)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(registered, (0, 0, 0));
     assert_eq!(stored.import_options.as_ref().unwrap().sources.len(), 1);
     assert_eq!(
         stored.resource_policy.cpu as usize,
@@ -172,7 +186,7 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
         .metadata_identity
         .as_deref()
         .expect("metadata-only physical import retains its snapshot identity");
-    assert!(metadata_identity.starts_with("metadata-v1:"));
+    assert!(metadata_identity.starts_with("metadata-v2:"));
     let (stored_content, _permit) =
         evidence_access::source_runtime::content::load_registered_content(
             &fixture.connection,
@@ -183,6 +197,7 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
     assert_eq!(stored_content.metadata_identity(), metadata_identity);
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
+    acceptance::assert_public_bootstrap(&fixture, &owner, &stored, &capture);
     let result = import_core::native_catalog_service::published_catalog_result(
         &fixture.connection,
         fixture.root.path(),

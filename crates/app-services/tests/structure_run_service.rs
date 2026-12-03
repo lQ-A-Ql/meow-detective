@@ -20,6 +20,83 @@ use structure_runtime::structure_runtime::{registered_source_seed, source_scope_
 use structure_runtime_fixture::Fixture;
 
 #[test]
+fn current_and_exact_selection_read_the_selected_native_capture_without_substitution() {
+    let fixture = Fixture::new();
+    let capture = fixture.source("selected-version", b"selected native version bytes");
+    let other = fixture.source("unselected-version", b"independent native version bytes");
+    let mut request = fixture.request(vec![capture.clone(), other]);
+    request.goals = [domain::structure::StructureGoal::RangeRead].into();
+    let seed = registered_source_seed(
+        &fixture.connection,
+        &capture,
+        &source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
+    request.targets = vec![TargetSelector::Block {
+        view_id: seed.capability.view_id.clone(),
+        range: domain::structure::ByteRange::new(0, 29).unwrap(),
+    }];
+    for (key, version) in [
+        (
+            "current-version",
+            domain::structure::VersionSelection::Current,
+        ),
+        (
+            "exact-version",
+            domain::structure::VersionSelection::Exact {
+                view_id: seed.capability.view_id.clone(),
+            },
+        ),
+    ] {
+        request.version_selection = version.clone();
+        let submission = StructureSubmission::from_registered(&request).unwrap();
+        let created = submit_structure_run(
+            &fixture.connection,
+            &fixture.case_id,
+            &submission,
+            key,
+            None,
+        )
+        .unwrap();
+        let owner = &created.run.registration.owner;
+        assert_eq!(
+            execute_structure_run(StructureRunExecution {
+                connection: &fixture.connection,
+                case_root: fixture.root.path(),
+                active_case_id: &fixture.case_id,
+                owner,
+                cancel: &Arc::new(AtomicBool::new(false)),
+                capabilities: &StructureRunCapabilityPort::ordinary(),
+            })
+            .unwrap(),
+            RunState::Succeeded
+        );
+        let runs = StructureRunRepo::new(&fixture.connection);
+        let stored = runs.get(&owner.key).unwrap().unwrap();
+        let saved: StructureSubmission =
+            serde_json::from_value(stored.registration.request.payload).unwrap();
+        assert_eq!(saved.version_selection, version);
+        let targets = runs
+            .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
+            .unwrap();
+        assert_eq!(targets.entries.len(), 1);
+        let target = &targets.entries[0];
+        assert_eq!(target.target_id, request.targets[0].identity().unwrap());
+        assert_eq!(target.status, TargetStatus::Verified);
+        let StoredStructureReceipt::Range(receipt) = StructureReceiptRepo::new(&fixture.connection)
+            .get_for_run(owner, target.evidence_ids.first().unwrap())
+            .unwrap()
+            .unwrap()
+        else {
+            panic!("the selected native range must have a real receipt");
+        };
+        assert_eq!(receipt.source_revision, capture.source);
+        assert_eq!(receipt.bytes_verified, 29);
+        receipt.validate().unwrap();
+    }
+}
+
+#[test]
 fn actual_registered_bytes_produce_persisted_activity_definitions_events_and_target_receipts() {
     let fixture = Fixture::new();
     let capture = fixture.source("persisted-raw", b"actual raw evidence bytes");
