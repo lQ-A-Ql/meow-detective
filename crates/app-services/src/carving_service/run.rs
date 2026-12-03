@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 use transport::{
-    dto::{CarvingRejectionDto, PngCarvingRequestDto, PngCarvingSummaryDto},
+    dto::{CarvingRejectionDto, CarvingSummaryDto, PngCarvingRequestDto},
     CommandError,
 };
 
@@ -20,8 +20,47 @@ pub fn run_png_carving(
     request: &PngCarvingRequestDto,
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<PngCarvingSummaryDto, CommandError> {
-    let (factory, scope) = super::access::prepare(conn, root, case, request)?;
+) -> Result<CarvingSummaryDto, CommandError> {
+    execute(
+        conn,
+        root,
+        case,
+        super::access::CarvingRange {
+            source_id: &request.data_source_id,
+            offset: request.offset.as_deref(),
+            length: request.length.as_deref(),
+        },
+        Format::Png,
+        cancel,
+        progress,
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Format {
+    Png,
+    Zip,
+}
+
+impl Format {
+    fn validator(self) -> &'static str {
+        match self {
+            Self::Png => evidence_core::carving::PNG_VALIDATOR_VERSION,
+            Self::Zip => evidence_core::carving::ZIP_VALIDATOR_VERSION,
+        }
+    }
+}
+
+pub(super) fn execute(
+    conn: &Connection,
+    root: &Path,
+    case: &CaseId,
+    range: super::access::CarvingRange<'_>,
+    format: Format,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(u64, u64) + Sync),
+) -> Result<CarvingSummaryDto, CommandError> {
+    let (factory, scope) = super::access::prepare(conn, root, case, range, format.validator())?;
     let _permit = crate::resource_budget::global_pool()
         .acquire(
             crate::resource_budget::Resources {
@@ -36,7 +75,7 @@ pub fn run_png_carving(
         conn,
         root,
         case,
-        &DataSourceId(request.data_source_id.clone()),
+        &DataSourceId(scope.source_id.clone()),
     )
     .map_err(CommandError::from_service_error)?;
     source
@@ -48,7 +87,7 @@ pub fn run_png_carving(
         .map_err(|_| CommandError::internal("Cannot acquire carving reader"))?;
     let stop = AtomicBool::new(false);
     let (sender, receiver) = crossbeam_channel::bounded(128);
-    let mut summary = PngCarvingSummaryDto {
+    let mut summary = CarvingSummaryDto {
         range_offset: scope.offset.to_string(),
         range_length: scope.length.to_string(),
         ..Default::default()
@@ -57,7 +96,7 @@ pub fn run_png_carving(
         let stop_ref = &stop;
         let scope_ref = &scope;
         let producer =
-            threads.spawn(move || produce(sender, reader, scope_ref, stop_ref, progress));
+            threads.spawn(move || produce(sender, reader, scope_ref, stop_ref, progress, format));
         let consumed = consume(
             ConsumerContext {
                 conn: &source.connection,
@@ -80,7 +119,9 @@ pub fn run_png_carving(
     factory
         .validate_snapshot()
         .map_err(|_| CommandError::security("Carving evidence changed"))?;
-    if super::access::source_revision(conn, root, case, &scope.source_id)? != scope.revision {
+    if super::access::source_revision_for(conn, root, case, &scope.source_id, format.validator())?
+        != scope.revision
+    {
         return Err(CommandError::security("Carving evidence changed"));
     }
     summary.scanned_bytes = result.scanned_bytes.to_string();
@@ -97,28 +138,30 @@ fn produce(
     scope: &CarveScope,
     stop: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
+    format: Format,
 ) -> Result<evidence_core::carving::ScanReport, CarveError> {
-    evidence_core::carving::scan_png(
-        &mut *reader,
-        ScanRequest {
-            scope,
-            limits: CarveLimits::default(),
-            cancel: stop,
-            progress,
-        },
-        |mut candidate| loop {
-            if stop.load(Ordering::Acquire) {
-                return Err(CarveError::Cancelled);
+    let request = ScanRequest {
+        scope,
+        limits: CarveLimits::default(),
+        cancel: stop,
+        progress,
+    };
+    let emit = |mut candidate| loop {
+        if stop.load(Ordering::Acquire) {
+            return Err(CarveError::Cancelled);
+        }
+        match sender.send_timeout(candidate, Duration::from_millis(50)) {
+            Ok(()) => return Ok(()),
+            Err(crossbeam_channel::SendTimeoutError::Timeout(value)) => candidate = value,
+            Err(crossbeam_channel::SendTimeoutError::Disconnected(_)) => {
+                return Err(CarveError::ConsumerStopped)
             }
-            match sender.send_timeout(candidate, Duration::from_millis(50)) {
-                Ok(()) => return Ok(()),
-                Err(crossbeam_channel::SendTimeoutError::Timeout(value)) => candidate = value,
-                Err(crossbeam_channel::SendTimeoutError::Disconnected(_)) => {
-                    return Err(CarveError::ConsumerStopped)
-                }
-            }
-        },
-    )
+        }
+    };
+    match format {
+        Format::Png => evidence_core::carving::scan_png(&mut *reader, request, emit),
+        Format::Zip => evidence_core::carving::scan_zip(&mut *reader, request, emit),
+    }
 }
 
 struct ConsumerContext<'a> {
@@ -133,7 +176,7 @@ struct ConsumerContext<'a> {
 fn consume(
     context: ConsumerContext<'_>,
     receiver: crossbeam_channel::Receiver<CarveCandidate>,
-    summary: &mut PngCarvingSummaryDto,
+    summary: &mut CarvingSummaryDto,
 ) -> Result<(), CommandError> {
     let mut batch = Vec::with_capacity(128);
     loop {
@@ -183,7 +226,7 @@ fn flush(
     case: &CaseId,
     source: &DataSourceId,
     batch: &mut Vec<CarveCandidate>,
-    summary: &mut PngCarvingSummaryDto,
+    summary: &mut CarvingSummaryDto,
     cancel: &AtomicBool,
 ) -> Result<(), CommandError> {
     let artifacts = super::persistence::persist(conn, root, case, source, batch, cancel)?;

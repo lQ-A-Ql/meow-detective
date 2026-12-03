@@ -87,20 +87,11 @@ pub(super) fn factory(
 pub(crate) fn validate_request(
     request: &transport::dto::PngCarvingRequestDto,
 ) -> Result<(), CommandError> {
-    if request.data_source_id.is_empty() || request.data_source_id.len() > 256 {
-        return Err(CommandError::invalid_input("Invalid carving source"));
-    }
-    if let Some(offset) = &request.offset {
-        decimal(offset)?;
-    }
-    if let Some(length) = &request.length {
-        if !(1..=1024 * 1024 * 1024).contains(&decimal(length)?) {
-            return Err(CommandError::invalid_input(
-                "Carving range exceeds its per-task budget",
-            ));
-        }
-    }
-    Ok(())
+    validate_range(
+        &request.data_source_id,
+        request.offset.as_deref(),
+        request.length.as_deref(),
+    )
 }
 pub(crate) fn validate_zip_request(
     request: &transport::dto::ZipCarvingRequestDto,
@@ -132,75 +123,34 @@ fn validate_range(
     Ok(())
 }
 
+pub(super) struct CarvingRange<'a> {
+    pub source_id: &'a str,
+    pub offset: Option<&'a str>,
+    pub length: Option<&'a str>,
+}
+
 pub(super) fn prepare(
     conn: &Connection,
     root: &Path,
     case: &CaseId,
-    request: &transport::dto::PngCarvingRequestDto,
+    request: CarvingRange<'_>,
+    validator: &str,
 ) -> Result<(SharedReaderFactory, evidence_core::carving::CarveScope), CommandError> {
-    validate_request(request)?;
-    let revision = source_revision(conn, root, case, &request.data_source_id)?;
-    let factory = factory(conn, case, &request.data_source_id)?;
-    let offset = request
-        .offset
-        .as_deref()
-        .map(decimal)
-        .transpose()?
-        .unwrap_or(0);
+    validate_range(request.source_id, request.offset, request.length)?;
+    let revision = source_revision_for(conn, root, case, request.source_id, validator)?;
+    let factory = factory(conn, case, request.source_id)?;
+    let offset = request.offset.map(decimal).transpose()?.unwrap_or(0);
     let remaining = factory
         .logical_size()
         .checked_sub(offset)
         .ok_or_else(|| CommandError::invalid_input("Carving offset outside source"))?;
     let length = request
         .length
-        .as_deref()
         .map(decimal)
         .transpose()?
         .unwrap_or(remaining.min(64 * 1024 * 1024));
     let scope = evidence_core::carving::CarveScope {
-        source_id: request.data_source_id.clone(),
-        revision,
-        view: "logicalDisk".into(),
-        source_length: factory.logical_size(),
-        offset,
-        length,
-    };
-    scope.end().map_err(super::run::core_error)?;
-    Ok((factory, scope))
-}
-pub(super) fn prepare_zip(
-    conn: &Connection,
-    root: &Path,
-    case: &CaseId,
-    request: &transport::dto::ZipCarvingRequestDto,
-) -> Result<(SharedReaderFactory, evidence_core::carving::CarveScope), CommandError> {
-    validate_zip_request(request)?;
-    let revision = source_revision_for(
-        conn,
-        root,
-        case,
-        &request.data_source_id,
-        evidence_core::carving::ZIP_VALIDATOR_VERSION,
-    )?;
-    let factory = factory(conn, case, &request.data_source_id)?;
-    let offset = request
-        .offset
-        .as_deref()
-        .map(decimal)
-        .transpose()?
-        .unwrap_or(0);
-    let remaining = factory
-        .logical_size()
-        .checked_sub(offset)
-        .ok_or_else(|| CommandError::invalid_input("Carving offset outside source"))?;
-    let length = request
-        .length
-        .as_deref()
-        .map(decimal)
-        .transpose()?
-        .unwrap_or(remaining.min(64 * 1024 * 1024));
-    let scope = evidence_core::carving::CarveScope {
-        source_id: request.data_source_id.clone(),
+        source_id: request.source_id.to_owned(),
         revision,
         view: "logicalDisk".into(),
         source_length: factory.logical_size(),

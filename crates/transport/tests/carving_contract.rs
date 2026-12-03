@@ -33,7 +33,7 @@ fn carving_addresses_round_trip_without_json_number_precision_loss() {
 }
 #[test]
 fn carving_task_results_ranges_export_and_search_contracts_are_camel_case() {
-    let result = EvidenceTaskResultDto::CarvePng(PngCarvingSummaryDto {
+    let result = EvidenceTaskResultDto::CarvePng(CarvingSummaryDto {
         scanned_bytes: "67".into(),
         range_offset: "0".into(),
         range_length: "67".into(),
@@ -87,7 +87,7 @@ fn zip_carving_task_contract_preserves_decimal_ranges() {
     let value = serde_json::to_value(request).unwrap();
     assert_eq!(value["kind"], "carveZip");
     assert_eq!(value["request"]["offset"], "9007199254740993");
-    let result = EvidenceTaskResultDto::CarveZip(ZipCarvingSummaryDto {
+    let result = EvidenceTaskResultDto::CarveZip(CarvingSummaryDto {
         scanned_bytes: "67".into(),
         range_offset: "0".into(),
         range_length: "67".into(),

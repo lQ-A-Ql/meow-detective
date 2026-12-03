@@ -27,8 +27,8 @@ pub enum EvidenceTaskRequestDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "result", rename_all = "camelCase")]
 pub enum EvidenceTaskResultDto {
-    CarvePng(super::PngCarvingSummaryDto),
-    CarveZip(super::ZipCarvingSummaryDto),
+    CarvePng(super::CarvingSummaryDto),
+    CarveZip(super::CarvingSummaryDto),
     Digest(EvidenceDigestDto),
     NestedImport(NestedEvidenceMaterializedDto),
     ContentIndex(ContentIndexSummaryDto),
