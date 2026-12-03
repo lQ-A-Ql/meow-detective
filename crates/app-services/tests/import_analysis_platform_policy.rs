@@ -7,7 +7,7 @@ use std::sync::Arc;
 use app_services::analysis_service::{validate_analysis_categories, AnalysisServiceError};
 use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities;
-use app_services::{case_service, import_precheck, search_service, source_db};
+use app_services::{case_service, import_precheck, source_db};
 use domain::{DataSourceId, DataSourcePlatform};
 use fixture_builder::build_prefetch_v30;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
@@ -130,17 +130,23 @@ fn run_logical_import(platform: DataSourcePlatform, case_name: &str) -> Pipeline
             let source_conn = source_db::open_source_db(&active.case_root, &data_source_id)?;
             let artifact_count = ArtifactRepo::new(&source_conn).count()? as i64;
             let timeline_count = TimelineRepo::new(&source_conn).count()? as i64;
-            let search_result = search_service::search_files_real(
-                &source_db::source_index_dir(&active.case_root, &data_source_id),
-                &marker,
-                0,
-                10,
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let metadata_index = source_db::source_index_dir(&active.case_root, &data_source_id);
+            let index =
+                search::SearchIndex::open(&source_db::source_content_index_dir(&metadata_index))
+                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let session = index
+                .file_query_session(&search::FileSearchOptions {
+                    query: marker.to_string(),
+                    ..Default::default()
+                })
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let search_result = session
+                .rank_after(None, 10)
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             Ok(PipelineOutcome {
                 artifact_count,
                 timeline_count,
-                indexed_marker_count: search_result.total,
+                indexed_marker_count: search_result.total_count,
             })
         })
         .expect("run platform-specific import")

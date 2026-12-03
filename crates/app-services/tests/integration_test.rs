@@ -1,4 +1,4 @@
-use app_services::{case_service, file_service, search_service, timeline_service};
+use app_services::{case_service, file_service, timeline_service};
 use evidence_core::LogicalFsReader;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
@@ -32,8 +32,6 @@ fn full_case_lifecycle() {
     let cases_dir = tmp.path().join("cases");
     let active = case_service::create_case(&cases_dir, "integration-test", Some("tester")).unwrap();
     let case_id = active.meta.id.clone();
-
-    let index_dir = active.case_root.join("indexes").join("tantivy");
 
     active
         .with_conn(|conn| {
@@ -82,32 +80,6 @@ fn full_case_lifecycle() {
                 .map(|projection| projection.inserted_count)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(tl_count > 0, "Expected timeline events");
-
-            // Search indexing: build a map of entry paths, then provide readers
-            let path_map: std::collections::HashMap<String, String> = all_files
-                .iter()
-                .map(|f| (f.id.0.clone(), f.path.clone()))
-                .collect();
-            let ev = evidence_dir.clone();
-            let to_index: Vec<domain::FileEntryId> =
-                all_files.iter().take(10).map(|f| f.id.clone()).collect();
-            let idx_result =
-                search_service::index_files(&source_conn, &index_dir, &to_index, move |file_id| {
-                    let rel_path = path_map.get(&file_id.0)?;
-                    let abs_path = ev.join(if rel_path.is_empty() { "." } else { rel_path });
-                    std::fs::File::open(&abs_path)
-                        .ok()
-                        .map(|r| Box::new(r) as Box<dyn std::io::Read>)
-                })
-                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            assert!(idx_result.indexed_count > 0, "Expected indexed files");
-
-            // Search query
-            let results = search_service::search_files_real(&index_dir, "forensics", 0, 50)
-                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            assert!(results.total > 0, "Expected search results for 'forensics'");
-            assert!(!results.items.is_empty());
-            assert!(!results.items[0].snippets.is_empty());
 
             // Report
             let output_dir = active.case_root.join("reports");

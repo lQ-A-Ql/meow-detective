@@ -982,10 +982,16 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
                 persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
                     .find_by_data_source(&data_source_id)?.len() as u64
             );
-            let content = search_service::search_files_real(&index_dir, marker, 0, 10)
+            let content_index = search::SearchIndex::open(&source_kernel::source_db::source_content_index_dir(&index_dir))
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            assert_eq!(content.total, 1);
-            assert!(content.items[0].path.ends_with("notes.txt"));
+            let session = content_index.file_query_session(&search::FileSearchOptions { query: marker.into(), ..Default::default() })
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let content = session.rank_after(None, 10)
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            assert_eq!(content.total_count, 1);
+            let first = session.materialize(content.hits.into_iter().next().unwrap())
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            assert!(first.path.ends_with("notes.txt"));
 
             let file_search = search_service::search_files_for_case(
                 conn,

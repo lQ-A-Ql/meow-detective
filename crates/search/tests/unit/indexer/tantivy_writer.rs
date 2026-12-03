@@ -171,7 +171,7 @@ fn legacy_schema_is_detected_and_rejected_for_paged_search() {
         Err(IndexError::Schema(_))
     ));
     assert!(matches!(
-        index.query_session("anything"),
+        index.file_query_session(&crate::indexer::FileSearchOptions::default()),
         Err(IndexError::Schema(_))
     ));
 }

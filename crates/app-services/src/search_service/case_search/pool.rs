@@ -106,7 +106,6 @@ fn build_index(key: &IndexKey) -> Result<Arc<CachedIndex>, SearchError> {
     let permit = CACHE.reserve(budget::index_workspace(key)?)?;
     let index = SearchIndex::open(&key.index_dir).map_err(index_error)?;
     instrumentation::record_search_index_open();
-    index.validate_file_search_schema().map_err(index_error)?;
     if index.generation() != key.generation || index.schema_version() != key.schema {
         return Err(SearchError::Index(
             "file index identity changed while opening it".to_owned(),
