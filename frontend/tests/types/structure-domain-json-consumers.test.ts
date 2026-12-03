@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import i18n from '../../src/i18n';
+import { errorMessage, isApiErrorDto } from '../../src/lib/errors';
 import { coverageSummaryModel } from '../../src/features/structure-runs/coverage-summary';
 import { goalDiagnosticRows } from '../../src/features/structure-runs/goal-diagnostics-model';
 import { metadataPage } from '../../src/features/structure-runs/goal-event-page';
@@ -124,5 +125,29 @@ describe('structure domain JSON consumers', () => {
     expect(rows[0].diagnostic).toBe('Byte budget exceeded: required 18446744073709551615, limit 9007199254740993');
     expect(page.entries[0].metadata.errorJson).toBe(errorJson);
     expect(page.entries[0].sequence).toBe(maximum);
+  });
+
+  it('retains exact public resource error details after native JSON envelope parsing', () => {
+    for (const [required, limit] of [
+      [beyondSafeInteger, '9007199254740992'],
+      [maximum, beyondSafeInteger],
+    ]) {
+      const message = `Evidence Bytes allocation ${required} exceeds its resource limit ${limit}`;
+      const wire = `{"code":"RESOURCE_LIMIT","message":"${message}","category":"validation","details":{"kind":"resource_limit","resource":"bytes","required":"${required}","limit":"${limit}"},"recoverable":true}`;
+      const received = JSON.parse(wire);
+      expect(isApiErrorDto(received)).toBe(true);
+      expect(errorMessage(received)).toBe(message);
+      expect(received.details).toEqual({
+        kind: 'resource_limit',
+        resource: 'bytes',
+        required,
+        limit,
+      });
+      expect(typeof received.details.required).toBe('string');
+      expect(typeof received.details.limit).toBe('string');
+      expect(BigInt(received.details.required)).toBe(BigInt(required));
+      expect(BigInt(received.details.limit)).toBe(BigInt(limit));
+      expect(JSON.stringify(received)).toBe(wire);
+    }
   });
 });

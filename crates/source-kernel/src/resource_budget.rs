@@ -145,13 +145,12 @@ impl transport::ServiceErrorCategory for ResourceError {
                 resource,
                 required,
                 limit,
-            } => Some(serde_json::json!(
-                domain::structure::TargetFailure::ResourceLimit {
-                    resource: *resource,
-                    required: *required,
-                    limit: *limit,
-                }
-            )),
+            } => Some(serde_json::json!({
+                "kind": "resource_limit",
+                "resource": resource,
+                "required": required.to_string(),
+                "limit": limit.to_string(),
+            })),
             _ => None,
         }
     }

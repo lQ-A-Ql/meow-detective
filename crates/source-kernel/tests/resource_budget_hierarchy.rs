@@ -399,18 +399,61 @@ fn every_dimension_reports_the_actual_request_and_limit_through_io() {
         let typed = ResourceError::find(&error).unwrap();
         let command = transport::CommandError::from_typed_service_error(*typed);
         assert_eq!(command.code, "RESOURCE_LIMIT");
-        let failure: domain::structure::TargetFailure =
-            serde_json::from_value(*command.details.unwrap()).unwrap();
-        failure.validate().unwrap();
         assert_eq!(
-            failure,
-            domain::structure::TargetFailure::ResourceLimit {
-                resource,
-                required: expected_limit + 1,
-                limit: expected_limit,
-            }
+            serde_json::to_value(&command).unwrap()["details"],
+            serde_json::json!({
+                "kind": "resource_limit",
+                "resource": resource,
+                "required": (expected_limit + 1).to_string(),
+                "limit": expected_limit.to_string(),
+            })
         );
         assert_eq!(root.snapshot().0, Resources::default());
         assert_eq!(run.pool().snapshot().0, Resources::default());
+    }
+    for (required, limit) in [
+        (9_007_199_254_740_993, 9_007_199_254_740_992),
+        (u64::MAX, 9_007_199_254_740_993),
+    ] {
+        let pool = ResourcePool::new(Resources {
+            bytes: limit,
+            ..Default::default()
+        });
+        let error = match pool.acquire(
+            Resources {
+                bytes: required,
+                ..Default::default()
+            },
+            None,
+        ) {
+            Err(error) => error.into_io(),
+            Ok(_) => panic!("the actual byte request exceeds the budget"),
+        };
+        let typed = ResourceError::find(&error).unwrap();
+        let command = transport::CommandError::from_typed_service_error(*typed);
+        let wire = serde_json::to_value(&command).unwrap();
+        assert_eq!(wire["code"], "RESOURCE_LIMIT");
+        assert_eq!(
+            wire["details"],
+            serde_json::json!({
+                "kind": "resource_limit",
+                "resource": "bytes",
+                "required": required.to_string(),
+                "limit": limit.to_string(),
+            })
+        );
+        let restored: transport::ApiErrorDto =
+            serde_json::from_str(&serde_json::to_string(&command).unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(restored).unwrap(), wire);
+        let failure = domain::structure::TargetFailure::ResourceLimit {
+            resource: ResourceKind::Bytes,
+            required,
+            limit,
+        };
+        failure.validate().unwrap();
+        let domain_wire = serde_json::to_value(failure).unwrap();
+        assert_eq!(domain_wire["required"].as_u64(), Some(required));
+        assert_eq!(domain_wire["limit"].as_u64(), Some(limit));
+        assert_eq!(pool.snapshot().0, Resources::default());
     }
 }
