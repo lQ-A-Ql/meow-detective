@@ -66,7 +66,7 @@ $policies = [ordered]@{
   )
   "batch_commands/query.rs" = @("get_batch_job", "list_batch_jobs")
   "report_commands.rs" = @("get_report_history")
-  "job_commands.rs" = @("get_jobs_snapshot", "get_warnings", "get_trace_items")
+  "job_commands.rs" = @("get_jobs_snapshot")
   "analysis_commands/queries.rs" = @(
     "get_system_info",
     "get_kubernetes_cluster_summary",

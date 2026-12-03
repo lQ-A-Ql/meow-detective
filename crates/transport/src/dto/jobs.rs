@@ -2,6 +2,16 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct JobActivityDto {
+    #[serde(flatten)]
+    pub job: JobSnapshotDto,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<WarningItemDto>,
+    pub trace: TraceItemDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JobSnapshotDto {
     pub id: String,
     pub name: String,

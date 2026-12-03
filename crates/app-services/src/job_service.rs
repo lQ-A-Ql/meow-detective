@@ -2,7 +2,7 @@ use domain::JobId;
 use persistence_sqlite::repositories::job_repo::{JobRepo, JobSummaryRow};
 use rusqlite::Connection;
 use thiserror::Error;
-use transport::dto::{JobSnapshotDto, TraceItemDto, WarningItemDto};
+use transport::dto::{JobActivityDto, JobSnapshotDto, TraceItemDto, WarningItemDto};
 
 mod structure_run;
 
@@ -39,6 +39,22 @@ pub fn get_jobs_from_db(conn: &Connection) -> Result<Vec<JobSnapshotDto>, JobSer
     let jobs = repo.list_recent(infrastructure::constants::JOB_LIST_LIMIT)?;
     jobs.into_iter()
         .map(|job| job_snapshot(conn, job))
+        .collect()
+}
+
+pub fn get_job_activity_from_db(conn: &Connection) -> Result<Vec<JobActivityDto>, JobServiceError> {
+    JobRepo::new(conn)
+        .list_recent(infrastructure::constants::JOB_LIST_LIMIT)?
+        .into_iter()
+        .map(|job| {
+            let warning = job_to_warning_item(&job);
+            let trace = job_to_trace_item(&job);
+            Ok(JobActivityDto {
+                job: job_snapshot(conn, job)?,
+                warning,
+                trace,
+            })
+        })
         .collect()
 }
 
@@ -152,12 +168,6 @@ fn parse_partition_progress(detail: &str) -> Option<PartitionProgressMeta> {
 /// count or that failed outright, using the job's own detail text as the
 /// message. This makes existing warning signals visible without requiring a
 /// new schema.
-pub fn get_warnings_from_db(conn: &Connection) -> Result<Vec<WarningItemDto>, JobServiceError> {
-    let repo = JobRepo::new(conn);
-    let jobs = repo.list_recent(infrastructure::constants::JOB_LIST_LIMIT)?;
-    Ok(jobs.iter().filter_map(job_to_warning_item).collect())
-}
-
 fn job_to_warning_item(job: &JobSummaryRow) -> Option<WarningItemDto> {
     let has_outcome_warning =
         job.warning_count > 0 || job.skipped_count > 0 || job.failed_count > 0 || job.partial;
@@ -200,12 +210,6 @@ fn job_to_warning_item(job: &JobSummaryRow) -> Option<WarningItemDto> {
 ///
 /// This baseline reports one trace entry per recent job using its current
 /// status/detail as a coarse activity log, ordered most-recent-first.
-pub fn get_trace_items_from_db(conn: &Connection) -> Result<Vec<TraceItemDto>, JobServiceError> {
-    let repo = JobRepo::new(conn);
-    let jobs = repo.list_recent(infrastructure::constants::JOB_LIST_LIMIT)?;
-    Ok(jobs.iter().map(job_to_trace_item).collect())
-}
-
 fn job_to_trace_item(job: &JobSummaryRow) -> TraceItemDto {
     let ts = job
         .finished_at

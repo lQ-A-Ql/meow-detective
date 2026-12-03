@@ -63,8 +63,6 @@ export const projectionQueryKeys = {
   search: ['search'] as const,
   reports: ['reports'] as const,
   analysis: ['analysis'] as const,
-  jobWarnings: ['jobs', 'warnings'] as const,
-  jobTrace: ['jobs', 'trace'] as const,
   graph: ['graph'] as const,
   capabilities: CAPABILITY_MATRIX_QUERY_KEY,
   linuxEvidenceSets: ['linux-evidence-sets'] as const,
@@ -94,7 +92,7 @@ const importProjectionKeys: ProjectionKey[] = [
   'infrastructure',
 ];
 
-const postJobProjectionKeys: ProjectionKey[] = [...importProjectionKeys, 'jobWarnings', 'jobTrace'];
+const postJobProjectionKeys: ProjectionKey[] = [...importProjectionKeys];
 
 const partialResultProjectionKeys: Record<PartialResultKind, ProjectionKey[]> = {
   fileTree: ['files', 'caseDataSources'],

@@ -15,3 +15,7 @@ export interface JobSnapshot {
   partitionProgress?: number;
   structureRun?: import('./structureRun').StructureRunSubmissionResult;
 }
+export interface JobActivity extends JobSnapshot {
+  warning?: import('./import').WarningItem;
+  trace: import('./import').TraceItem;
+}

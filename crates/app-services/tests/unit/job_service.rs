@@ -1,6 +1,6 @@
 use super::{
-    cancel_job, get_jobs_from_db, get_trace_items_from_db, get_warnings_from_db,
-    parse_partition_progress, recover_interrupted_jobs,
+    cancel_job, get_job_activity_from_db, get_jobs_from_db, parse_partition_progress,
+    recover_interrupted_jobs,
 };
 use persistence_sqlite::repositories::job_repo::JobRepo;
 
@@ -172,7 +172,11 @@ fn get_warnings_from_db_surfaces_jobs_with_nonzero_outcome_counts() {
     repo.complete(&warning_job, "Completed with warnings")
         .unwrap();
 
-    let warnings = get_warnings_from_db(&conn).unwrap();
+    let warnings = get_job_activity_from_db(&conn)
+        .unwrap()
+        .into_iter()
+        .filter_map(|job| job.warning)
+        .collect::<Vec<_>>();
 
     assert!(warnings.iter().all(|w| w.id != clean_job.0));
     let item = warnings
@@ -199,7 +203,11 @@ fn get_warnings_from_db_surfaces_failed_jobs_even_without_outcome_counts() {
     let job_id = repo.create("case-1", "Import data source").unwrap();
     repo.fail(&job_id, "disk full").unwrap();
 
-    let warnings = get_warnings_from_db(&conn).unwrap();
+    let warnings = get_job_activity_from_db(&conn)
+        .unwrap()
+        .into_iter()
+        .filter_map(|job| job.warning)
+        .collect::<Vec<_>>();
     let item = warnings
         .iter()
         .find(|w| w.id == job_id.0)
@@ -222,7 +230,11 @@ fn get_trace_items_from_db_reports_one_entry_per_recent_job() {
     let job_id = repo.create("case-1", "Import data source").unwrap();
     repo.complete(&job_id, "Imported 42 files").unwrap();
 
-    let trace = get_trace_items_from_db(&conn).unwrap();
+    let trace = get_job_activity_from_db(&conn)
+        .unwrap()
+        .into_iter()
+        .map(|job| job.trace)
+        .collect::<Vec<_>>();
     let item = trace
         .iter()
         .find(|t| t.id == job_id.0)

@@ -55,3 +55,29 @@ fn job_snapshot_serializes_stage4_counts_as_camel_case() {
     let restored: JobSnapshotDto = serde_json::from_value(value).expect("deserialize linked run");
     restored.structure_run.unwrap().validate().unwrap();
 }
+#[test]
+fn activity_includes_job_warning_and_trace_in_one_payload() {
+    let activity = super::JobActivityDto {
+        job: serde_json::from_value(serde_json::json!({
+            "id": "job-1", "name": "Import", "scope": "case",
+            "progress": 100, "status": "completed", "detail": "done"
+        }))
+        .unwrap(),
+        warning: Some(super::WarningItemDto {
+            id: "job-1".into(),
+            title: "warning".into(),
+            detail: "partial".into(),
+        }),
+        trace: super::TraceItemDto {
+            id: "job-1".into(),
+            ts: "2026-12-03T00:00:00Z".into(),
+            message: "done".into(),
+        },
+    };
+    let value = serde_json::to_value(&activity).unwrap();
+    assert_eq!(value["id"], "job-1");
+    assert_eq!(value["warning"]["detail"], "partial");
+    assert_eq!(value["trace"]["message"], "done");
+    let restored: super::JobActivityDto = serde_json::from_value(value).unwrap();
+    assert_eq!(restored.job.id, restored.trace.id);
+}

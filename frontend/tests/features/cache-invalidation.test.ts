@@ -88,8 +88,6 @@ describe('projection cache invalidation', () => {
       ['linux-evidence-set-summary'],
       ['linux-evidence-set-events'],
       ['infrastructure'],
-      ['jobs', 'warnings'],
-      ['jobs', 'trace'],
     ]);
   });
 
@@ -146,9 +144,9 @@ describe('projection cache invalidation', () => {
     invalidateEventProjectionQueries(queryClient, 'job-cancelled');
 
     const keys = invalidatedKeys(invalidateSpy);
-    expect(keys).toHaveLength(48);
+    expect(keys).toHaveLength(42);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'analysis')).toHaveLength(3);
-    expect(keys.filter((key) => Array.isArray(key) && key[0] === 'jobs')).toHaveLength(6);
+    expect(keys.filter((key) => Array.isArray(key) && key[0] === 'jobs')).toHaveLength(0);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'graph')).toHaveLength(3);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'capability')).toHaveLength(3);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'linux-evidence-sets')).toHaveLength(3);

@@ -118,7 +118,7 @@ pub use import::{
     PerformanceReportSummaryDto, ResultFreshnessDto,
 };
 pub use infrastructure_graph::*;
-pub use jobs::{JobSnapshotDto, TraceItemDto, WarningItemDto};
+pub use jobs::{JobActivityDto, JobSnapshotDto, TraceItemDto, WarningItemDto};
 pub use ledger::{
     GetLedgerProofRequest, GetLedgerRequest, LedgerBatchDto, LedgerBatchVerificationDto,
     LedgerEntryDto, LedgerProofDto, LedgerProofStepDto, LedgerSnapshotDto, LedgerVerificationDto,

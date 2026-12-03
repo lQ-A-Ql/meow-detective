@@ -121,8 +121,6 @@ export const COMMANDS = {
   },
   jobs: {
     GET_JOBS_SNAPSHOT: 'get_jobs_snapshot',
-    GET_WARNINGS: 'get_warnings',
-    GET_TRACE_ITEMS: 'get_trace_items',
   },
   settings: {
     GET_APP_SETTINGS: 'get_app_settings',

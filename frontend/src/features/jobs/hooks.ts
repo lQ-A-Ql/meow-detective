@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { getJobsSnapshot, getTraceItems, getWarnings } from '@/lib/api/jobs';
+import { getJobsSnapshot } from '@/lib/api/jobs';
 import { invalidatePostJobProjectionQueries } from '@/features/cache-invalidation';
 import type { JobSnapshot } from '@/types/models';
 import { isActiveJob, jobsSnapshotPollInterval, mergeJobSnapshots } from './job-snapshot-events';
@@ -109,9 +109,11 @@ export function useJobsSnapshot(caseId?: string) {
 }
 
 export function useWarnings(caseId?: string) {
-  return useQuery({ queryKey: ['jobs', 'warnings', caseId ?? null], queryFn: getWarnings });
+  const query = useJobsSnapshot(caseId);
+  return { ...query, data: query.data?.flatMap((job) => (job.warning ? [job.warning] : [])) };
 }
 
 export function useTraceItems(caseId?: string) {
-  return useQuery({ queryKey: ['jobs', 'trace', caseId ?? null], queryFn: getTraceItems });
+  const query = useJobsSnapshot(caseId);
+  return { ...query, data: query.data?.map((job) => job.trace) };
 }
