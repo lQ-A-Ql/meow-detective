@@ -61,6 +61,8 @@ pub(crate) enum PropValue {
     StringArray(Vec<String>),
 }
 
+pub(crate) type PropertyContext = BTreeMap<u32, PropValue>;
+
 pub(crate) fn read_u16_le(data: &[u8], offset: usize) -> Option<u16> {
     let bytes = data.get(offset..offset + 2)?;
     Some(u16::from_le_bytes(bytes.try_into().ok()?))
@@ -235,8 +237,7 @@ fn read_prop_value(prop_type: u16, data: &[u8]) -> Option<PropValue> {
 }
 
 /// Find a string property value in a property context block.
-pub(crate) fn find_prop_string(data: &[u8], prop_id: u16) -> Option<String> {
-    let props = parse_property_context(data);
+pub(crate) fn find_prop_string(props: &PropertyContext, prop_id: u16) -> Option<String> {
     for full_tag in [
         prop_id as u32,
         ((prop_id as u32) << 16) | prop_type::PtypString as u32,
@@ -255,8 +256,7 @@ pub(crate) fn find_prop_string(data: &[u8], prop_id: u16) -> Option<String> {
 }
 
 /// Find a FILETIME property value.
-pub(crate) fn find_prop_filetime(data: &[u8], prop_id: u16) -> Option<DateTime<Utc>> {
-    let props = parse_property_context(data);
+pub(crate) fn find_prop_filetime(props: &PropertyContext, prop_id: u16) -> Option<DateTime<Utc>> {
     let tag = ((prop_id as u32) << 16) | prop_type::PtypTime as u32;
     if let Some(PropValue::Filetime(Some(dt))) = props.get(&tag) {
         return Some(*dt);
@@ -268,11 +268,18 @@ pub(crate) fn find_prop_filetime(data: &[u8], prop_id: u16) -> Option<DateTime<U
 }
 
 /// Find a multi-valued string property.
-pub(crate) fn find_prop_string_array(data: &[u8], prop_id: u16) -> Option<Vec<String>> {
-    let props = parse_property_context(data);
+pub(crate) fn find_prop_string_array(props: &PropertyContext, prop_id: u16) -> Option<Vec<String>> {
     let tag = ((prop_id as u32) << 16) | prop_type::PtypMultipleString as u32;
     if let Some(PropValue::StringArray(arr)) = props.get(&tag) {
         return Some(arr.clone());
     }
     None
+}
+
+pub(crate) fn find_prop_binary(props: &PropertyContext, prop_id: u16) -> Option<Vec<u8>> {
+    let tag = ((prop_id as u32) << 16) | prop_type::PtypBinary as u32;
+    match props.get(&tag) {
+        Some(PropValue::Binary(data)) => Some(data.clone()),
+        _ => None,
+    }
 }

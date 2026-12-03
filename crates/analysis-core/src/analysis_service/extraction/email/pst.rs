@@ -24,23 +24,6 @@ pub(super) fn extract_pst_candidate(
         outcome.warnings.push(warning);
         return outcome;
     }
-    let mut temp_file = match tempfile::NamedTempFile::with_suffix(".pst") {
-        Ok(f) => f,
-        Err(err) => {
-            outcome.warnings.push(format!(
-                "failed to create temp file for {}: {}",
-                candidate.path, err
-            ));
-            return outcome;
-        }
-    };
-    if let Err(err) = std::io::Write::write_all(&mut temp_file, bytes) {
-        outcome.warnings.push(format!(
-            "failed to write temp file for {}: {}",
-            candidate.path, err
-        ));
-        return outcome;
-    }
     let path_lower = candidate.path.to_lowercase();
     let extractor_id = if path_lower.ends_with(".ost") {
         OST_EXTRACTOR_ID
@@ -48,7 +31,7 @@ pub(super) fn extract_pst_candidate(
         PST_EXTRACTOR_ID
     };
     let messages = read_pst_messages(
-        temp_file.path(),
+        bytes,
         &candidate.path,
         path_lower.ends_with(".ost"),
         &mut outcome,
@@ -86,47 +69,18 @@ fn pst_validation_warning(candidate: &EvidenceCandidate, bytes: &[u8]) -> Option
 }
 
 fn read_pst_messages(
-    path: &std::path::Path,
+    bytes: &[u8],
     candidate_path: &str,
     is_ost: bool,
     outcome: &mut ExtractionOutcome,
 ) -> Vec<PstMessage> {
-    if is_ost {
-        match containers_pst::ost::OstReader::open(path) {
-            Ok(reader) => match reader.read_messages() {
-                Ok(messages) => messages,
-                Err(err) => {
-                    outcome.warnings.push(format!(
-                        "OST read_messages error for {}: {}",
-                        candidate_path, err
-                    ));
-                    Vec::new()
-                }
-            },
-            Err(err) => {
-                outcome
-                    .warnings
-                    .push(format!("OST open error for {}: {}", candidate_path, err));
-                Vec::new()
-            }
-        }
-    } else {
-        read_pst_archive(path, candidate_path, outcome)
-    }
-}
-
-fn read_pst_archive(
-    path: &std::path::Path,
-    candidate_path: &str,
-    outcome: &mut ExtractionOutcome,
-) -> Vec<PstMessage> {
-    match containers_pst::pst::PstReader::open(path) {
+    let kind = if is_ost { "OST" } else { "PST" };
+    match containers_pst::pst::PstReader::from_bytes(bytes.to_vec()) {
         Ok(reader) => match reader.read_messages() {
             Ok(messages) => messages,
             Err(err) => {
                 outcome.warnings.push(format!(
-                    "PST read_messages error for {}: {}",
-                    candidate_path, err
+                    "{kind} read_messages error for {candidate_path}: {err}"
                 ));
                 Vec::new()
             }
@@ -134,7 +88,7 @@ fn read_pst_archive(
         Err(err) => {
             outcome
                 .warnings
-                .push(format!("PST open error for {}: {}", candidate_path, err));
+                .push(format!("{kind} open error for {candidate_path}: {err}"));
             Vec::new()
         }
     }

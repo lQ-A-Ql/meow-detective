@@ -21,7 +21,10 @@ pub struct PstReader {
 
 impl PstReader {
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, PstError> {
-        let data = fs::read(path)?;
+        Self::from_bytes(fs::read(path)?)
+    }
+
+    pub fn from_bytes(data: Vec<u8>) -> Result<Self, PstError> {
         if data.len() < HEADER_SIZE {
             return Err(PstError::InvalidFormat(
                 "File is too small to be a PST".to_string(),

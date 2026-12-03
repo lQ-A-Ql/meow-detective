@@ -1,10 +1,11 @@
 use super::PstReader;
 use crate::props::{
-    PROP_TAG_ATTACH_DATA, PROP_TAG_ATTACH_LONG_FILENAME, PROP_TAG_ATTACH_MIME,
-    PROP_TAG_ATTACH_SIZE, PROP_TAG_BODY, PROP_TAG_DELIVERY_TIME, PROP_TAG_DISPLAY_BCC,
-    PROP_TAG_DISPLAY_CC, PROP_TAG_DISPLAY_TO, PROP_TAG_INTERNET_MESSAGE_ID,
-    PROP_TAG_IN_REPLY_TO_ID, PROP_TAG_MESSAGE_CLASS, PROP_TAG_REFERENCES, PROP_TAG_SENDER_EMAIL,
-    PROP_TAG_SENDER_NAME, PROP_TAG_SENT_TIME, PROP_TAG_SUBJECT,
+    find_prop_binary, find_prop_filetime, find_prop_string, PropertyContext, PROP_TAG_ATTACH_DATA,
+    PROP_TAG_ATTACH_LONG_FILENAME, PROP_TAG_ATTACH_MIME, PROP_TAG_ATTACH_SIZE, PROP_TAG_BODY,
+    PROP_TAG_DELIVERY_TIME, PROP_TAG_DISPLAY_BCC, PROP_TAG_DISPLAY_CC, PROP_TAG_DISPLAY_TO,
+    PROP_TAG_INTERNET_MESSAGE_ID, PROP_TAG_IN_REPLY_TO_ID, PROP_TAG_MESSAGE_CLASS,
+    PROP_TAG_REFERENCES, PROP_TAG_SENDER_EMAIL, PROP_TAG_SENDER_NAME, PROP_TAG_SENT_TIME,
+    PROP_TAG_SUBJECT,
 };
 use crate::{PstAttachment, PstError, PstMessage};
 
@@ -14,24 +15,26 @@ impl PstReader {
         for folder in self.collect_folder_nids()? {
             let path = self.get_folder_path(folder);
             for nid in self.get_subnode_nids(folder)? {
-                if !is_email_class(
-                    self.get_property_string(nid, PROP_TAG_MESSAGE_CLASS)
-                        .as_deref(),
-                ) {
+                let Some(properties) = self.property_context(nid) else {
+                    continue;
+                };
+                if !is_email_class(find_prop_string(&properties, PROP_TAG_MESSAGE_CLASS).as_deref())
+                {
                     continue;
                 }
-                if let Ok(message) = self.read_message(nid, &path) {
-                    messages.push(message);
-                }
+                messages.push(self.read_message(nid, &path, &properties));
             }
         }
         Ok(messages)
     }
 
-    fn read_message(&self, nid: u32, folder_path: &str) -> Result<PstMessage, PstError> {
-        self.read_subnode_block(nid)
-            .ok_or_else(|| PstError::InvalidFormat(format!("No data block for NID {nid:X}")))?;
-        let fields = MessageFields::read(self, nid);
+    fn read_message(
+        &self,
+        nid: u32,
+        folder_path: &str,
+        properties: &PropertyContext,
+    ) -> PstMessage {
+        let fields = MessageFields::read(properties);
         let to = split_display_addresses(&fields.to);
         let cc = split_display_addresses(&fields.cc);
         let bcc = split_display_addresses(&fields.bcc);
@@ -41,7 +44,7 @@ impl PstReader {
             .map(split_display_addresses)
             .unwrap_or_default();
         let headers = fields.headers(&references);
-        Ok(PstMessage {
+        PstMessage {
             subject: fields.subject.clone(),
             body_plain: fields.body_plain,
             body_html: fields.body_html,
@@ -59,12 +62,12 @@ impl PstReader {
             message_class: fields.message_class.clone(),
             x_mailer: String::new(),
             x_originating_ip: String::new(),
-            sent_time: self.get_property_filetime(nid, PROP_TAG_SENT_TIME),
-            received_time: self.get_property_filetime(nid, PROP_TAG_DELIVERY_TIME),
+            sent_time: find_prop_filetime(properties, PROP_TAG_SENT_TIME),
+            received_time: find_prop_filetime(properties, PROP_TAG_DELIVERY_TIME),
             attachments: self.read_attachments(nid),
             folder_path: folder_path.to_string(),
             headers,
-        })
+        }
     }
 
     fn read_attachments(&self, message_nid: u32) -> Vec<PstAttachment> {
@@ -72,27 +75,22 @@ impl PstReader {
             .keys()
             .copied()
             .filter(|nid| *nid > message_nid && *nid <= message_nid + 1000)
-            .filter(|nid| {
-                self.get_property_string(*nid, PROP_TAG_MESSAGE_CLASS)
-                    .as_deref()
+            .filter_map(|nid| self.property_context(nid))
+            .filter(|properties| {
+                find_prop_string(properties, PROP_TAG_MESSAGE_CLASS).as_deref()
                     == Some("IPM.Attachment")
             })
-            .map(|nid| PstAttachment {
-                name: self
-                    .get_property_string(nid, PROP_TAG_ATTACH_LONG_FILENAME)
-                    .or_else(|| self.get_property_string(nid, 0x3704))
+            .map(|properties| PstAttachment {
+                name: find_prop_string(&properties, PROP_TAG_ATTACH_LONG_FILENAME)
+                    .or_else(|| find_prop_string(&properties, 0x3704))
                     .unwrap_or_else(|| "unnamed".to_string()),
-                size: self
-                    .get_property_string(nid, PROP_TAG_ATTACH_SIZE)
+                size: find_prop_string(&properties, PROP_TAG_ATTACH_SIZE)
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(0),
-                content_id: self.get_property_string(nid, 0x3712),
-                mime_type: self
-                    .get_property_string(nid, PROP_TAG_ATTACH_MIME)
+                content_id: find_prop_string(&properties, 0x3712),
+                mime_type: find_prop_string(&properties, PROP_TAG_ATTACH_MIME)
                     .unwrap_or_else(|| "application/octet-stream".to_string()),
-                data: self
-                    .get_property_binary(nid, PROP_TAG_ATTACH_DATA)
-                    .unwrap_or_default(),
+                data: find_prop_binary(&properties, PROP_TAG_ATTACH_DATA).unwrap_or_default(),
             })
             .collect()
     }
@@ -114,8 +112,8 @@ struct MessageFields {
 }
 
 impl MessageFields {
-    fn read(reader: &PstReader, nid: u32) -> Self {
-        let string = |tag| reader.get_property_string(nid, tag).unwrap_or_default();
+    fn read(properties: &PropertyContext) -> Self {
+        let string = |tag| find_prop_string(properties, tag).unwrap_or_default();
         Self {
             subject: string(PROP_TAG_SUBJECT),
             body_plain: string(PROP_TAG_BODY),
@@ -127,9 +125,8 @@ impl MessageFields {
             bcc: string(PROP_TAG_DISPLAY_BCC),
             message_id: string(PROP_TAG_INTERNET_MESSAGE_ID),
             in_reply_to: string(PROP_TAG_IN_REPLY_TO_ID),
-            references: reader.get_property_string(nid, PROP_TAG_REFERENCES),
-            message_class: reader
-                .get_property_string(nid, PROP_TAG_MESSAGE_CLASS)
+            references: find_prop_string(properties, PROP_TAG_REFERENCES),
+            message_class: find_prop_string(properties, PROP_TAG_MESSAGE_CLASS)
                 .unwrap_or_else(|| "IPM.Note".to_string()),
         }
     }

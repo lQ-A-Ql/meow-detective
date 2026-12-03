@@ -24,6 +24,13 @@ fn open_synthetic_pst() {
     let reader = PstReader::open(&path).unwrap();
     assert!(reader.is_unicode());
     assert!(reader.file_size() > 0);
+    let memory = PstReader::from_bytes(pst).unwrap();
+    assert_eq!(memory.is_unicode(), reader.is_unicode());
+    assert_eq!(memory.file_size(), reader.file_size());
+    assert_eq!(
+        memory.read_messages().unwrap().len(),
+        reader.read_messages().unwrap().len()
+    );
 }
 
 #[test]
