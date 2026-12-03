@@ -30,10 +30,6 @@ impl LvmPoolPlan {
             bytes.strings(&volume.status)?;
             bytes.add::<crate::metadata::SegmentMeta>(volume.segments.capacity())?;
             for segment in &volume.segments {
-                bytes.add::<(String, u64)>(segment.stripes.capacity())?;
-                for (name, _) in &segment.stripes {
-                    bytes.string(name)?;
-                }
                 bytes.add::<SegmentArea>(segment.areas.capacity())?;
                 for area in &segment.areas {
                     match area {

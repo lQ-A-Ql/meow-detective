@@ -114,7 +114,6 @@ pub(super) fn parse_thin_segment(
     let areas = dependencies_to_areas(&dependencies);
     Ok(ParsedSegmentParts {
         seg_type: SegmentType::ThinVolume,
-        stripes: Vec::new(),
         areas,
         dependencies,
     })
@@ -135,7 +134,6 @@ pub(super) fn parse_thin_pool_segment(
     let areas = dependencies_to_areas(&dependencies);
     Ok(ParsedSegmentParts {
         seg_type: SegmentType::ThinPool,
-        stripes: Vec::new(),
         areas,
         dependencies,
     })
@@ -162,7 +160,6 @@ pub(super) fn parse_cache_segment(
     let areas = dependencies_to_areas(&dependencies);
     Ok(ParsedSegmentParts {
         seg_type: SegmentType::CacheVolume,
-        stripes: Vec::new(),
         areas,
         dependencies,
     })
@@ -188,7 +185,6 @@ pub(super) fn parse_cache_pool_segment(
     let areas = dependencies_to_areas(&dependencies);
     Ok(ParsedSegmentParts {
         seg_type: SegmentType::CachePool,
-        stripes: Vec::new(),
         areas,
         dependencies,
     })
@@ -215,7 +211,6 @@ pub(super) fn parse_snapshot_segment(
     let areas = dependencies_to_areas(&dependencies);
     Ok(ParsedSegmentParts {
         seg_type: SegmentType::Snapshot,
-        stripes: Vec::new(),
         areas,
         dependencies,
     })
@@ -246,7 +241,6 @@ pub(super) fn unsupported_segment_with_areas_and_dependencies(
         start_extent,
         extent_count,
         seg_type: SegmentType::Unsupported { type_name: reason },
-        stripes: Vec::new(),
         areas,
         dependencies,
     }

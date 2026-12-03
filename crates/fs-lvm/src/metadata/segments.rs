@@ -14,7 +14,7 @@ use advanced::{
 pub(crate) use areas::unsupported_segment_type_name;
 use areas::{
     parse_linear_areas, parse_optional_areas, parse_required_stripes, required_stripe_size,
-    resolve_stripe_areas, stripes_from_pv_areas,
+    resolve_stripe_areas,
 };
 pub(crate) use layout::{
     max_segment_end, merge_segment_dependencies,
@@ -38,7 +38,6 @@ pub(super) struct UnsupportedSegmentDetails {
 
 pub(super) struct ParsedSegmentParts {
     pub(super) seg_type: SegmentType,
-    pub(super) stripes: Vec<(String, u64)>,
     pub(super) areas: Vec<SegmentArea>,
     pub(super) dependencies: SegmentDependencies,
 }
@@ -87,7 +86,6 @@ pub(super) fn parse_segment(
         start_extent,
         extent_count,
         seg_type: parts.seg_type,
-        stripes: parts.stripes,
         areas: parts.areas,
         dependencies: parts.dependencies,
     };
@@ -182,7 +180,6 @@ fn parse_segment_parts(
             seg_type: SegmentType::Unsupported {
                 type_name: other.to_string(),
             },
-            stripes: Vec::new(),
             areas: parse_optional_areas(params, pv_names, lv_names).unwrap_or_default(),
             dependencies: SegmentDependencies::default(),
         }),
@@ -195,11 +192,10 @@ fn parse_linear_segment(
     pv_names: &HashSet<&str>,
     lv_names: &HashSet<&str>,
 ) -> std::result::Result<ParsedSegmentParts, SegmentParseError> {
-    let (stripes, areas) = parse_linear_areas(params, context, pv_names, lv_names)
+    let areas = parse_linear_areas(params, context, pv_names, lv_names)
         .map_err(SegmentParseError::Fatal)?;
     Ok(ParsedSegmentParts {
         seg_type: SegmentType::Linear,
-        stripes,
         areas,
         dependencies: SegmentDependencies::default(),
     })
@@ -227,7 +223,6 @@ fn parse_striped_segment(
     if stripe_count == 1 {
         return Ok(ParsedSegmentParts {
             seg_type: SegmentType::Linear,
-            stripes: stripes_from_pv_areas(&areas),
             areas,
             dependencies: SegmentDependencies::default(),
         });
@@ -247,7 +242,6 @@ fn parse_striped_segment(
             stripe_count,
             stripe_size,
         },
-        stripes: stripes_from_pv_areas(&areas),
         areas,
         dependencies: SegmentDependencies::default(),
     })
@@ -273,7 +267,6 @@ fn parse_unsupported_mirror(
     )?;
     Ok(ParsedSegmentParts {
         seg_type: details.segment.seg_type,
-        stripes: details.segment.stripes,
         areas: details.segment.areas,
         dependencies: details.segment.dependencies,
     })

@@ -692,7 +692,7 @@ fn mathematical_nested_lv_rejects_ambiguous_or_incomplete_child_layouts() {
 
 #[test]
 fn mathematical_stripes_without_resolved_areas_return_an_error() {
-    let mut volume = lv(
+    let volume = lv(
         "striped",
         SegmentType::Striped {
             stripe_count: 2,
@@ -701,7 +701,6 @@ fn mathematical_stripes_without_resolved_areas_return_an_error() {
         vec![],
         2,
     );
-    volume.segments[0].stripes = vec![("pv0".into(), 0), ("pv1".into(), 0)];
     assert!(matches!(
         plan_mapped_volume_read(
             &group(),
@@ -1384,7 +1383,6 @@ fn lv(name: &str, kind: SegmentType, areas: Vec<SegmentArea>, extents: u64) -> L
             start_extent: 0,
             extent_count: extents,
             seg_type: kind,
-            stripes: vec![],
             areas,
             dependencies: SegmentDependencies::default(),
         }],

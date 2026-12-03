@@ -4,8 +4,6 @@ use crate::error::{LvmError, Result};
 use crate::metadata::text::{optional_u64, required_string, required_u64};
 use crate::metadata::{RaidComponent, RaidComponentSource, SegmentArea, SegmentMeta, SegmentType};
 
-type StripeAreas = (Vec<(String, u64)>, Vec<SegmentArea>);
-
 pub(super) fn parse_required_stripes(
     params: &[(String, String)],
     context: &str,
@@ -30,7 +28,7 @@ pub(super) fn parse_linear_areas(
     context: &str,
     pv_names: &HashSet<&str>,
     lv_names: &HashSet<&str>,
-) -> Result<StripeAreas> {
+) -> Result<Vec<SegmentArea>> {
     let stripe_count = optional_u64(params, "stripe_count").unwrap_or(1);
     if stripe_count != 1 {
         return Err(LvmError::MetadataParseError {
@@ -41,8 +39,7 @@ pub(super) fn parse_linear_areas(
 
     if params.iter().any(|(key, _)| key == "stripes") {
         let stripes = parse_required_stripes(params, context, stripe_count)?;
-        let areas = resolve_stripe_areas(&stripes, pv_names, lv_names)?;
-        return Ok((stripes_from_pv_areas(&areas), areas));
+        return resolve_stripe_areas(&stripes, pv_names, lv_names);
     }
 
     let areas = parse_optional_areas(params, pv_names, lv_names)?;
@@ -55,7 +52,7 @@ pub(super) fn parse_linear_areas(
             ),
         });
     }
-    Ok((stripes_from_pv_areas(&areas), areas))
+    Ok(areas)
 }
 
 pub(super) fn required_stripe_size(params: &[(String, String)], context: &str) -> Result<u64> {
@@ -99,18 +96,6 @@ pub(super) fn resolve_stripe_areas(
                     message: format!("unknown LVM segment area '{name}'"),
                 })
             }
-        })
-        .collect()
-}
-
-pub(super) fn stripes_from_pv_areas(areas: &[SegmentArea]) -> Vec<(String, u64)> {
-    areas
-        .iter()
-        .filter_map(|area| match area {
-            SegmentArea::PhysicalVolume { name, start_extent } => {
-                Some((name.clone(), *start_extent))
-            }
-            SegmentArea::LogicalVolume { .. } | SegmentArea::Unassigned { .. } => None,
         })
         .collect()
 }

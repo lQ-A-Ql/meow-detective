@@ -107,8 +107,6 @@ pub struct SegmentMeta {
     pub start_extent: u64,
     pub extent_count: u64,
     pub seg_type: SegmentType,
-    /// Backward-compatible list of directly-addressed PV stripes.
-    pub stripes: Vec<(String, u64)>,
     /// Complete area model, including component logical-volume references.
     pub areas: Vec<SegmentArea>,
     pub dependencies: SegmentDependencies,

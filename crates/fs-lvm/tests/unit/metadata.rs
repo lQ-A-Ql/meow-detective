@@ -216,7 +216,10 @@ fn parse_identifiers_with_plus_sign() {
     assert_eq!(vg.name, "test+vg");
     assert_eq!(vg.physical_volumes[0].name, "pv+0");
     assert_eq!(vg.logical_volumes[0].name, "root+lv");
-    assert_eq!(vg.logical_volumes[0].segments[0].stripes[0].0, "pv+0");
+    assert!(matches!(
+        &vg.logical_volumes[0].segments[0].areas[0],
+        SegmentArea::PhysicalVolume { name, .. } if name == "pv+0"
+    ));
 }
 
 #[test]
@@ -261,7 +264,6 @@ fn linear_segment_accepts_areas_without_stripes() {
     let segment = &vg.logical_volumes[0].segments[0];
 
     assert!(matches!(segment.seg_type, SegmentType::Linear));
-    assert_eq!(segment.stripes, vec![("pv0".to_string(), 7)]);
     assert!(matches!(
         segment.areas[0],
         SegmentArea::PhysicalVolume {
@@ -366,7 +368,6 @@ fn raid0_prefers_component_lv_list_over_legacy_stripes() {
         raid.segments[0].seg_type,
         SegmentType::Unsupported { .. }
     ));
-    assert!(raid.segments[0].stripes.is_empty());
     assert_eq!(raid.segments[0].areas.len(), 2);
     assert!(matches!(
         raid.segments[0].areas[0],
@@ -540,9 +541,11 @@ fn two_tuple_pv_and_lv_areas_are_resolved_from_stripes() {
     ));
     assert!(direct.is_directly_mappable());
     assert!(matches!(direct.segments[0].seg_type, SegmentType::Linear));
-    assert_eq!(direct.segments[0].stripes, vec![("pv0".to_string(), 2)]);
+    assert!(matches!(
+        &direct.segments[0].areas[0],
+        SegmentArea::PhysicalVolume { name, start_extent: 2 } if name == "pv0"
+    ));
     assert!(component_backed.is_directly_mappable());
-    assert!(component_backed.segments[0].stripes.is_empty());
     assert!(matches!(
         component_backed.segments[0].seg_type,
         SegmentType::Linear

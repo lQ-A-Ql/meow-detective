@@ -11,7 +11,6 @@ pub(crate) fn unsupported_lv_segment_with_areas_and_dependencies(
         start_extent: 0,
         extent_count,
         seg_type: SegmentType::Unsupported { type_name: reason },
-        stripes: Vec::new(),
         areas,
         dependencies,
     }
