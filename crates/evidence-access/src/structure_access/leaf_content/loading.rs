@@ -112,12 +112,15 @@ impl LeafContentReader {
             check,
             &mut service.decoded_bytes,
         );
-        service.stored_bytes = inner
-            .read_metrics()
-            .stored_bytes
-            .checked_sub(before)
-            .ok_or_else(|| invalid("leaf physical read counters decreased"))?;
-        result
+        service.stored_bytes = match &result {
+            Ok((_, stored)) => *stored,
+            Err(_) => inner
+                .read_metrics()
+                .stored_bytes
+                .checked_sub(before)
+                .ok_or_else(|| invalid("leaf physical read counters decreased"))?,
+        };
+        result.map(|(bytes, _)| bytes)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -133,7 +136,7 @@ impl LeafContentReader {
         admission_deadline: Option<u64>,
         check: impl Fn() -> io::Result<()>,
         decoded_bytes: &mut u64,
-    ) -> io::Result<Vec<u8>> {
+    ) -> io::Result<(Vec<u8>, u64)> {
         check()?;
         let consumer = LeafConsumer {
             target: ConsumerTarget::new(
@@ -192,7 +195,7 @@ impl LeafContentReader {
         inner.validate_read_scope()?;
         check()?;
         permit.finish(stored).map_err(admission_io)?;
-        Ok(bytes)
+        Ok((bytes, stored))
     }
 }
 

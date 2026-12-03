@@ -1,6 +1,12 @@
 use super::{EvidenceReadMetrics, EvidenceReader, ReaderInfo, ReaderResourceHold};
 
 impl<R: EvidenceReader + ?Sized> EvidenceReader for Box<R> {
+    fn bind_operation_trace(
+        &mut self,
+        sink: std::sync::Arc<dyn super::NativeReadTraceSink>,
+    ) -> std::io::Result<bool> {
+        (**self).bind_operation_trace(sink)
+    }
     fn info(&self) -> &ReaderInfo {
         (**self).info()
     }
