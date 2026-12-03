@@ -72,19 +72,7 @@ pub fn list_values(
         for (offset, item) in page.items {
             match item {
                 Ok(value) => {
-                    let id = s
-                        .values
-                        .iter()
-                        .find(|(_, known)| **known == (key.offset, offset))
-                        .map(|(id, _)| id.clone())
-                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-                    if s.values.len() >= 16_384 {
-                        return Err(RegistryBrowserError::Busy);
-                    }
-                    if !s.values.contains_key(&id) {
-                        s.charge(256)?;
-                    }
-                    s.values.insert(id.clone(), (key.offset, offset));
+                    let id = s.issue_value(key.offset, offset)?;
                     if value.data_error.is_some() {
                         diagnostics.push(mapping::diagnostic("corruptValue", Some(id.clone())));
                     }

@@ -1,6 +1,8 @@
+use super::registry::{DiscoveryCursor, DiscoverySnapshot, MAX_RETAINED_BYTES};
 use super::{mapping, RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry};
 use domain::DataSourceId;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
+use std::sync::Arc;
 use transport::dto::{RegistryHiveListRequestDto, RegistryHivePageDto};
 
 pub fn list_hives(
@@ -13,57 +15,56 @@ pub fn list_hives(
         return Err(RegistryBrowserError::InvalidRequest);
     }
     let source = DataSourceId(request.data_source_id);
-    let conn = ctx.source(&source)?;
-    let revision = ctx.revision(&source)?;
-    let repo = FileRepo::new(&conn);
-    let mut entries = hive_entries(&conn, &repo, &source)?;
-    let total_count = entries.len() as u64;
-    let after = if let Some(id) = request.cursor {
+    let (snapshot, start) = if let Some(id) = request.cursor {
+        ctx.validate_source(&source)?;
+        let revision = ctx.revision(&source)?;
         let state = registry.lock()?;
         let cursor = state
             .discovery_cursors
             .get(&id)
             .ok_or(RegistryBrowserError::InvalidRequest)?;
-        if cursor.case_id != ctx.case_id.0
-            || cursor.source_id != source.0
-            || cursor.revision != revision
+        if cursor.snapshot.case_id != ctx.case_id.0
+            || cursor.snapshot.source_id != source.0
+            || cursor.snapshot.revision != revision
         {
             return Err(RegistryBrowserError::InvalidRequest);
         }
-        cursor.after.clone()
+        (cursor.snapshot.clone(), cursor.start)
     } else {
-        String::new()
+        let conn = ctx.source(&source)?;
+        let revision = ctx.revision(&source)?;
+        let entries = hive_entries(&conn, &FileRepo::new(&conn), &source)?;
+        let hives = entries.iter().map(mapping::descriptor).collect();
+        if ctx.revision(&source)? != revision {
+            return Err(RegistryBrowserError::ExpiredSession);
+        }
+        (
+            Arc::new(DiscoverySnapshot::new(
+                ctx.case_id.0.clone(),
+                source.0.clone(),
+                revision,
+                hives,
+            )),
+            0,
+        )
     };
-    if !after.is_empty() {
-        let Some(position) = entries.iter().position(|entry| entry.id.0 == after) else {
-            return Err(RegistryBrowserError::InvalidRequest);
-        };
-        entries.drain(..=position);
-    }
-    let page_count = entries.len().min(limit);
-    let hives = entries
-        .iter()
-        .take(page_count)
-        .map(mapping::descriptor)
-        .collect::<Vec<_>>();
-    let more = entries.len() > limit;
-    let next_cursor = if more {
+    let revision = snapshot.revision.clone();
+    let total_count = snapshot.hives.len();
+    let end = (start + limit).min(total_count);
+    let hives = snapshot.hives[start..end].to_vec();
+    let next_cursor = if end < total_count {
         let id = uuid::Uuid::new_v4().to_string();
         let mut state = registry.lock()?;
-        if state.discovery_cursors.len() >= 4096 {
+        if state.discovery_cursors.len() >= 4096
+            || start == 0 && state.bytes().saturating_add(snapshot.bytes) > MAX_RETAINED_BYTES
+        {
             return Err(RegistryBrowserError::Busy);
         }
         state.discovery_cursors.insert(
             id.clone(),
-            super::registry::DiscoveryCursor {
-                case_id: ctx.case_id.0.clone(),
-                source_id: source.0,
-                revision: revision.clone(),
-                after: entries
-                    .get(page_count.saturating_sub(1))
-                    .map(|entry| entry.id.0.clone())
-                    .ok_or(RegistryBrowserError::Internal)?,
-                created: std::time::Instant::now(),
+            DiscoveryCursor {
+                snapshot,
+                start: end,
             },
         );
         Some(id)
@@ -72,7 +73,7 @@ pub fn list_hives(
     };
     Ok(RegistryHivePageDto {
         source_revision: revision,
-        coverage: mapping::coverage(total_count, hives.len(), 0, false),
+        coverage: mapping::coverage(total_count as u64, hives.len(), 0, false),
         hives,
         diagnostics: Vec::new(),
         next_cursor,

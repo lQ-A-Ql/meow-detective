@@ -1,7 +1,7 @@
 use super::{session::Session, RegistryBrowserError};
 use std::{
-    collections::HashMap,
-    sync::{Mutex, MutexGuard},
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
@@ -23,11 +23,48 @@ pub(super) struct RegistryState {
     pub discovery_cursors: HashMap<String, DiscoveryCursor>,
 }
 pub(super) struct DiscoveryCursor {
+    pub snapshot: Arc<DiscoverySnapshot>,
+    pub start: usize,
+}
+pub(super) struct DiscoverySnapshot {
     pub case_id: String,
     pub source_id: String,
     pub revision: String,
-    pub after: String,
+    pub hives: Vec<transport::dto::RegistryHiveDescriptorDto>,
+    pub bytes: usize,
     pub created: Instant,
+}
+impl DiscoverySnapshot {
+    pub fn new(
+        case_id: String,
+        source_id: String,
+        revision: String,
+        hives: Vec<transport::dto::RegistryHiveDescriptorDto>,
+    ) -> Self {
+        let bytes = std::mem::size_of::<Self>()
+            + case_id.capacity()
+            + source_id.capacity()
+            + revision.capacity()
+            + hives.capacity() * std::mem::size_of::<transport::dto::RegistryHiveDescriptorDto>()
+            + hives
+                .iter()
+                .map(|hive| {
+                    hive.file_id.capacity()
+                        + hive.data_source_id.capacity()
+                        + hive.name.capacity()
+                        + hive.evidence_path.capacity()
+                        + hive.profile_label.as_ref().map_or(0, String::capacity)
+                })
+                .sum::<usize>();
+        Self {
+            case_id,
+            source_id,
+            revision,
+            hives,
+            bytes,
+            created: Instant::now(),
+        }
+    }
 }
 #[derive(Debug, Clone, Copy)]
 pub struct RegistryBrowserStats {
@@ -45,13 +82,15 @@ impl RegistryBrowserRegistry {
         state.sessions.retain(|_, s| s.last_used.elapsed() < TTL);
         state
             .discovery_cursors
-            .retain(|_, cursor| cursor.created.elapsed() < TTL);
+            .retain(|_, cursor| cursor.snapshot.created.elapsed() < TTL);
         Ok(state)
     }
     pub fn invalidate_case(&self, case_id: &str) -> Result<(), RegistryBrowserError> {
         let mut state = self.lock()?;
         state.sessions.retain(|_, s| s.source.case_id != case_id);
-        state.discovery_cursors.retain(|_, c| c.case_id != case_id);
+        state
+            .discovery_cursors
+            .retain(|_, c| c.snapshot.case_id != case_id);
         Ok(())
     }
     pub fn invalidate_source(
@@ -65,7 +104,7 @@ impl RegistryBrowserRegistry {
             .retain(|_, s| s.source.case_id != case_id || s.source.data_source_id != source_id);
         state
             .discovery_cursors
-            .retain(|_, c| c.case_id != case_id || c.source_id != source_id);
+            .retain(|_, c| c.snapshot.case_id != case_id || c.snapshot.source_id != source_id);
         Ok(())
     }
     pub fn stats(&self) -> Result<RegistryBrowserStats, RegistryBrowserError> {
@@ -80,10 +119,18 @@ impl RegistryBrowserRegistry {
 }
 impl RegistryState {
     pub fn bytes(&self) -> usize {
+        let mut seen = HashSet::new();
+        let discovery_bytes: usize = self
+            .discovery_cursors
+            .values()
+            .filter(|cursor| seen.insert(Arc::as_ptr(&cursor.snapshot)))
+            .map(|cursor| cursor.snapshot.bytes)
+            .sum();
         self.sessions
             .values()
             .map(|s| s.hive.retained_bytes() + METADATA_BUDGET)
-            .sum()
+            .sum::<usize>()
+            + discovery_bytes
     }
     pub fn reserve(&mut self, bytes: usize) -> Result<(), RegistryBrowserError> {
         // Opens and reads hold the mutex throughout. Evicted buffers have no

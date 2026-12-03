@@ -105,6 +105,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
             )
             .unwrap();
             assert_eq!(session.source.source_revision, page.source_revision);
+            let mut value_id = None;
             for _ in 0..3 {
                 let key = resolve_key(
                     &registry,
@@ -128,6 +129,10 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                 .unwrap();
                 assert_eq!(values.values.len(), 1);
                 assert_eq!(values.values[0].name, "");
+                if let Some(previous) = &value_id {
+                    assert_eq!(previous, &values.values[0].value_id);
+                }
+                value_id = Some(values.values[0].value_id.clone());
                 let range = read_value_range(
                     &registry,
                     &ctx,
@@ -211,4 +216,86 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
         })
         .unwrap();
     assert_eq!(std::fs::read(evidence.join("SOFTWARE")).unwrap(), bytes);
+}
+
+#[test]
+fn hive_pages_reuse_one_bounded_snapshot_without_repeating_storage_reads() {
+    use persistence_source::fjall::instrumentation;
+
+    let case = fixture::BrowserCase::new();
+    let registry = RegistryBrowserRegistry::default();
+    let evidence = case.temp.path().join("evidence");
+    std::fs::create_dir(&evidence).unwrap();
+    let bytes = hive_fixture::hive_bytes();
+    case.active
+        .with_conn(|conn| {
+            let source = case.source(
+                conn,
+                "paged-source",
+                &evidence,
+                domain::DataSourceKind::LogicalDirectory,
+            );
+            for name in ["FIRST", "SECOND", "THIRD"] {
+                std::fs::write(evidence.join(name), &bytes).unwrap();
+                hive_entry_fixture::hive_entry(
+                    &source,
+                    &case.active.meta.id.0,
+                    "paged-source",
+                    name,
+                    name,
+                    bytes.len() as u64,
+                );
+            }
+            let ctx = case.context(conn);
+            instrumentation::enable();
+            instrumentation::reset();
+            let first = list_hives(
+                &registry,
+                &ctx,
+                RegistryHiveListRequestDto {
+                    data_source_id: "paged-source".into(),
+                    limit: 1,
+                    cursor: None,
+                },
+            )
+            .unwrap();
+            assert!(instrumentation::snapshot().scan_calls > 0);
+            assert_eq!(first.hives[0].name, "FIRST");
+            assert_eq!(first.coverage.declared_count, 3);
+            let retained = registry.stats().unwrap().retained_bytes;
+            assert!(retained > 0);
+
+            instrumentation::reset();
+            let request = RegistryHiveListRequestDto {
+                data_source_id: "paged-source".into(),
+                limit: 1,
+                cursor: first.next_cursor,
+            };
+            let second = list_hives(&registry, &ctx, request.clone()).unwrap();
+            let repeated = list_hives(&registry, &ctx, request).unwrap();
+            let third_request = RegistryHiveListRequestDto {
+                data_source_id: "paged-source".into(),
+                limit: 1,
+                cursor: second.next_cursor,
+            };
+            let third = list_hives(&registry, &ctx, third_request.clone()).unwrap();
+            assert_eq!(second.hives[0].name, "SECOND");
+            assert_eq!(second.hives, repeated.hives);
+            assert_eq!(third.hives[0].name, "THIRD");
+            assert!(third.next_cursor.is_none());
+            assert_eq!(instrumentation::snapshot().scan_calls, 0);
+            assert_eq!(instrumentation::snapshot().point_reads, 0);
+            assert_eq!(registry.stats().unwrap().retained_bytes, retained);
+
+            case.preview
+                .invalidate_source(&case.active.meta.id.0, "paged-source")
+                .unwrap();
+            assert!(list_hives(&registry, &ctx, third_request).is_err());
+            registry
+                .invalidate_source(&case.active.meta.id.0, "paged-source")
+                .unwrap();
+            assert_eq!(registry.stats().unwrap().retained_bytes, 0);
+            Ok(())
+        })
+        .unwrap();
 }

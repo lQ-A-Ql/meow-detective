@@ -25,7 +25,7 @@ pub fn open_hive(
         &request.file_id,
     )
     .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
-    ctx.source(&global.data_source_id)?;
+    ctx.validate_source(&global.data_source_id)?;
     let revision = ctx.revision(&global.data_source_id)?;
     let entry = ctx.file(&conn, &global.local_id)?;
     let mut descriptor = mapping::descriptor(&entry);
