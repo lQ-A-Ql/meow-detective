@@ -48,6 +48,7 @@ struct SourceBinding {
     evidence: NativeCephSourceEvidence,
     producer: String,
     scope_id: String,
+    import_set_id: Option<String>,
 }
 
 pub fn register_native_ceph(registry: &mut ExecutableRegistry) -> Result<(), RuntimeError> {

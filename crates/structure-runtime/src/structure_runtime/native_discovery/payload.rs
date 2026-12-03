@@ -33,7 +33,7 @@ impl NativeStoragePlan {
     pub fn fingerprint(&self) -> Result<String, RuntimeError> {
         match self {
             Self::Md(plan) => evidence_access::mdraid::mdraid_array_fingerprint(plan)
-                .map_err(super::validation::native_error),
+                .map_err(super::validation::md_error),
             Self::Lvm(plan) => evidence_access::lvm::lvm_volume_fingerprint(plan)
                 .map_err(super::validation::native_error),
             Self::Btrfs(plan) => plan.fingerprint().map_err(super::validation::native_error),
@@ -161,6 +161,7 @@ impl NativeObservationResult {
         root: &Path,
         cancel: &AtomicBool,
     ) -> Result<(), RuntimeError> {
+        super::collection_scope::require_same(connection, &self.inputs)?;
         for input in &self.inputs {
             super::validation::current_capture(connection, &input.capture)?;
             super::probe::observation_scope(connection, root, &input.capture)?.validate()?;

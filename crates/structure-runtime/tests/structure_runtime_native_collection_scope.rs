@@ -1,0 +1,309 @@
+#[path = "support/native_catalog_runtime_fixture.rs"]
+mod catalog_fixture;
+#[path = "support/native_discovery_fixture.rs"]
+mod fixture;
+
+use std::{
+    collections::BTreeSet,
+    sync::{Mutex, Once},
+};
+
+use domain::structure::{
+    ActivityState, EvidenceRequirement, RunKey, SourceCaptureRef, StructureBootstrapSourceKind,
+    StructureSubmission, TargetFailure,
+};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo,
+    linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
+    structure_run_repo::StructureRunRepo,
+};
+use structure_runtime::structure_runtime::{
+    native_discovery::{
+        native_source_seed, register_native_discovery, NativeInputBinding, NativeObservationKind,
+        NativeStoragePlan,
+    },
+    run, source_scope_id, ActivityDefinition, NativeActivityResult, RuntimeReport, RuntimeStart,
+};
+
+static NATIVE_BUDGET: Mutex<()> = Mutex::new(());
+static TEST_LOGGING: Once = Once::new();
+
+fn clone_images(
+    fixture: &catalog_fixture::Fixture,
+    originals: &[SourceCaptureRef],
+) -> Vec<SourceCaptureRef> {
+    originals
+        .iter()
+        .enumerate()
+        .map(|(index, capture)| {
+            let original = DataSourceRepo::new(&fixture.connection)
+                .source_path(&domain::DataSourceId(capture.source.source_id.clone()))
+                .unwrap();
+            let path = fixture.root.path().join(format!("cloned-{index}.raw"));
+            std::fs::copy(original, &path).unwrap();
+            fixture::freeze(fixture, &path, StructureBootstrapSourceKind::RawFile)
+        })
+        .collect()
+}
+
+fn register_collection(
+    fixture: &catalog_fixture::Fixture,
+    id: &str,
+    captures: &[SourceCaptureRef],
+) {
+    let sets = LinuxImportSetRepo::new(&fixture.connection);
+    sets.insert(&LinuxImportSetRecord {
+        id: id.into(),
+        case_id: fixture.case_id.0.clone(),
+        name: id.into(),
+        root_path: fixture.root.path().to_string_lossy().into(),
+        import_state: "importing".into(),
+        member_count: captures.len() as u32,
+        ready_count: 0,
+        failed_count: 0,
+        last_error: None,
+    })
+    .unwrap();
+    for (index, capture) in captures.iter().enumerate() {
+        sets.insert_member(&LinuxImportSetMemberRecord {
+            import_set_id: id.into(),
+            member_index: index as u32,
+            source_path: DataSourceRepo::new(&fixture.connection)
+                .source_path(&domain::DataSourceId(capture.source.source_id.clone()))
+                .unwrap(),
+            source_kind: "raw".into(),
+            data_source_id: Some(capture.source.source_id.clone()),
+            import_state: "pending".into(),
+            last_error: None,
+        })
+        .unwrap();
+    }
+}
+
+fn discover(fixture: &catalog_fixture::Fixture, captures: Vec<SourceCaptureRef>) -> RuntimeReport {
+    TEST_LOGGING.call_once(|| {
+        tracing::subscriber::set_global_default(
+            tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_test_writer()
+                .with_max_level(tracing::Level::INFO)
+                .finish(),
+        )
+        .unwrap();
+    });
+    let request = fixture.request(captures);
+    let owner = fixture.running(&request, "collection-scope");
+    let scope = source_scope_id(&request).unwrap();
+    let seeds = request
+        .source_scope
+        .iter()
+        .map(|capture| native_source_seed(&fixture.connection, capture, &scope).unwrap())
+        .collect();
+    let mut registry = structure_runtime::structure_runtime::ExecutableRegistry::new(8).unwrap();
+    register_native_discovery(&mut registry).unwrap();
+    run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            owner: &owner,
+            submission: &StructureSubmission::from_registered(&request).unwrap(),
+            cancel: &fixture.cancel,
+        },
+        seeds,
+        vec![],
+    )
+    .unwrap()
+}
+
+fn assert_missing_member_activities(
+    fixture: &catalog_fixture::Fixture,
+    report: &RuntimeReport,
+    captures: &[SourceCaptureRef],
+) {
+    let repository = StructureRunRepo::new(&fixture.connection);
+    let key = RunKey {
+        case_id: fixture.case_id.0.clone(),
+        run_id: "collection-scope".into(),
+    };
+    let mut missing = Vec::new();
+    for activity in &report.activities {
+        let stored = repository
+            .get_activity(&key, &activity.attempt_id, &activity.work_key)
+            .unwrap()
+            .unwrap();
+        let definition: ActivityDefinition =
+            serde_json::from_value(stored.registration.definition).unwrap();
+        if definition.work.operation_id != "bind-native-members" {
+            continue;
+        }
+        let inputs: Vec<NativeInputBinding> =
+            serde_json::from_value(definition.parameters["inputs"].clone()).unwrap();
+        assert_eq!(inputs.len(), 1);
+        assert_eq!(activity.state, ActivityState::Blocked);
+        assert_eq!(
+            activity.failure,
+            Some(TargetFailure::MissingEvidence {
+                requirement: EvidenceRequirement::ReferencedContent,
+            })
+        );
+        missing.push(inputs[0].capture.clone());
+    }
+    assert_eq!(missing.len(), captures.len(), "{:?}", report.activities);
+    for capture in captures {
+        assert_eq!(
+            missing
+                .iter()
+                .filter(|observed| *observed == capture)
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn cross_collection_members_cannot_complete_md_lvm_or_btrfs() {
+    let _budget = NATIVE_BUDGET.lock().unwrap();
+    for (profile, prefix) in [
+        ("mdraid/raid0-ext4", "member"),
+        ("lvm-native/shared-ext4", "pv"),
+        ("btrfs-pool/raid1", "member"),
+    ] {
+        let fixture = catalog_fixture::Fixture::new();
+        let captures = fixture::images(&fixture, profile, prefix, 2);
+        register_collection(&fixture, "first-set", &captures[..1]);
+        register_collection(&fixture, "second-set", &captures[1..]);
+        let report = discover(&fixture, captures.clone());
+        assert!(!report
+            .native_results
+            .values()
+            .any(|result| matches!(result, NativeActivityResult::Derived(_))));
+        let probes = report
+            .native_results
+            .values()
+            .filter(|result| {
+                matches!(result, NativeActivityResult::Observation(value)
+                if value.kind == NativeObservationKind::Probe && captures.contains(&value.capture))
+            })
+            .count();
+        assert_eq!(probes, 2, "{profile}: {:?}", report.activities);
+        if profile == "mdraid/raid0-ext4" {
+            assert_missing_member_activities(&fixture, &report, &captures);
+        }
+        for result in report.native_results.values() {
+            if let NativeActivityResult::Observation(result) = result {
+                if result.kind == NativeObservationKind::Collection {
+                    assert_eq!(result.inputs.len(), 1);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_standalone_source_cannot_complete_an_import_set_member() {
+    let _budget = NATIVE_BUDGET.lock().unwrap();
+    let fixture = catalog_fixture::Fixture::new();
+    let captures = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
+    register_collection(&fixture, "selected-set", &captures[..1]);
+    let report = discover(&fixture, captures);
+    assert!(!report
+        .native_results
+        .values()
+        .any(|result| matches!(result, NativeActivityResult::Derived(_))));
+}
+
+#[test]
+fn unselected_case_members_cannot_complete_the_selected_native_group() {
+    let _budget = NATIVE_BUDGET.lock().unwrap();
+    let fixture = catalog_fixture::Fixture::new();
+    let captures = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
+    register_collection(&fixture, "selected-set", &captures);
+    let unselected = DataSourceRepo::new(&fixture.connection)
+        .source_path(&domain::DataSourceId(captures[1].source.source_id.clone()))
+        .unwrap();
+    std::fs::remove_file(unselected).unwrap();
+    let report = discover(&fixture, captures[..1].to_vec());
+    assert!(!report
+        .native_results
+        .values()
+        .any(|result| matches!(result, NativeActivityResult::Derived(_))));
+    assert!(report.native_results.values().all(|result| matches!(result,
+        NativeActivityResult::Observation(value) if value.capture == captures[0])));
+}
+
+#[test]
+fn cloned_native_uuids_keep_collection_acquisitions_and_parent_bindings() {
+    let _budget = NATIVE_BUDGET.lock().unwrap();
+    let fixture = catalog_fixture::Fixture::new();
+    let first = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
+    let cloned = clone_images(&fixture, &first);
+    register_collection(&fixture, "first-set", &first);
+    register_collection(&fixture, "cloned-set", &cloned);
+    let captures = first.iter().chain(&cloned).cloned().collect::<Vec<_>>();
+    assert_eq!(
+        captures
+            .iter()
+            .map(|capture| capture.acquisition_id.0.as_str())
+            .collect::<BTreeSet<_>>()
+            .len(),
+        4
+    );
+    let report = discover(&fixture, captures);
+    let derived = report
+        .native_results
+        .values()
+        .filter_map(|result| match result {
+            NativeActivityResult::Derived(value)
+                if matches!(value.plan.plan, NativeStoragePlan::Md(_)) =>
+            {
+                Some(value)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(derived.len(), 2, "{:?}", report.activities);
+    assert_ne!(derived[0].capture, derived[1].capture);
+    for expected in [&first, &cloned] {
+        let result = derived
+            .iter()
+            .find(|result| {
+                result.parents.len() == expected.len()
+                    && result
+                        .parents
+                        .iter()
+                        .all(|parent| expected.contains(&parent.capture))
+            })
+            .unwrap();
+        result
+            .validate_stored(&fixture.connection, fixture.root.path(), &fixture.cancel)
+            .unwrap();
+    }
+    for (original, cloned) in first.iter().zip(&cloned) {
+        let observations = |capture: &SourceCaptureRef| {
+            report
+                .native_results
+                .values()
+                .find_map(|result| match result {
+                    NativeActivityResult::Observation(value)
+                        if value.kind == NativeObservationKind::Probe
+                            && value.capture == *capture =>
+                    {
+                        Some(
+                            value
+                                .observations
+                                .iter()
+                                .map(|observation| observation.native_identity.clone())
+                                .collect::<BTreeSet<_>>(),
+                        )
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let observed = observations(original);
+        assert!(!observed.is_empty());
+        assert_eq!(observed, observations(cloned));
+    }
+}

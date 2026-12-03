@@ -155,6 +155,7 @@ impl NativeCephResult {
         root: &Path,
         cancel: &AtomicBool,
     ) -> Result<(), RuntimeError> {
+        super::super::native_discovery::collection_scope::require_same(connection, self.inputs())?;
         match self {
             Self::Source { evidence, .. } => {
                 let actual = super::evidence::query(connection, root, &evidence.capture, cancel)?

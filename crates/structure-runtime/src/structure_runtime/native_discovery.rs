@@ -1,6 +1,7 @@
 mod binding;
 mod catalog_input;
 mod collection;
+pub(in crate::structure_runtime) mod collection_scope;
 mod inputs;
 mod materialization;
 mod materialization_capabilities;
@@ -38,6 +39,8 @@ struct PreparedInput {
     frozen: FrozenCollectionSource,
     scope_id: String,
     producer: String,
+    import_set_id: Option<String>,
+    case_database: std::path::PathBuf,
     groups: std::collections::BTreeSet<String>,
     lvm_members: std::collections::BTreeSet<String>,
     lvm_groups: BTreeMap<String, std::collections::BTreeSet<String>>,

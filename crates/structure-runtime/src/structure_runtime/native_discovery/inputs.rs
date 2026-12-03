@@ -52,6 +52,7 @@ pub(super) fn validate_plan_parents(
     connection: &rusqlite::Connection,
     reference: &NativePlanReference,
 ) -> Result<(), RuntimeError> {
+    super::collection_scope::require_same(connection, &reference.parents)?;
     if reference.fingerprint != reference.plan.fingerprint()? {
         return Err(RuntimeError::InvalidOutput);
     }

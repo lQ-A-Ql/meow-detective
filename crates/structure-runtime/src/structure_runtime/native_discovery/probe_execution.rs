@@ -68,7 +68,7 @@ pub(super) fn execute(
         read_plan: None,
         native: Some(NativeActivityResult::Observation(result)),
     };
-    operation.store(activity, &output, frozen)?;
+    operation.store(activity, &output, frozen, &writer)?;
     Ok(output)
 }
 

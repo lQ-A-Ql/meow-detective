@@ -88,9 +88,7 @@ pub(super) fn validate_inputs(
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
 ) -> Result<(), RuntimeError> {
-    if inputs.is_empty() {
-        return Err(RuntimeError::InvalidDefinition);
-    }
+    super::super::native_discovery::collection_scope::require_same(context.connection, inputs)?;
     let mut ids = BTreeSet::new();
     let mut captures = BTreeSet::new();
     for input in inputs {
@@ -98,7 +96,8 @@ pub(super) fn validate_inputs(
             .capability
             .validate()
             .map_err(|_| RuntimeError::InvalidDefinition)?;
-        if !ids.insert(&input.capability.id)
+        if input.capture.source.case_id != context.request.case_id
+            || !ids.insert(&input.capability.id)
             || !captures.insert((
                 &input.capture.source.source_id,
                 input.capture.source.revision,

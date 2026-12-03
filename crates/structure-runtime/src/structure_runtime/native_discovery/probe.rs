@@ -141,7 +141,7 @@ impl StructureOperation for ProbeOperation {
         {
             return Err(RuntimeError::InvalidOutput);
         }
-        self.store(activity, output, frozen)
+        self.store(activity, output, frozen, context.connection)
     }
 }
 
@@ -151,6 +151,7 @@ impl ProbeOperation {
         activity: &ActivityDefinition,
         output: &ActivityOutput,
         frozen: FrozenCollectionSource,
+        connection: &rusqlite::Connection,
     ) -> Result<(), RuntimeError> {
         let Some(NativeActivityResult::Observation(result)) = &output.native else {
             return Err(RuntimeError::InvalidOutput);
@@ -174,6 +175,14 @@ impl ProbeOperation {
                     frozen,
                     scope_id: activity.scope_id.clone(),
                     producer: activity.key()?,
+                    import_set_id: super::collection_scope::import_set(
+                        connection,
+                        &result.capture,
+                    )?,
+                    case_database: connection
+                        .path()
+                        .ok_or(RuntimeError::InvalidDefinition)?
+                        .into(),
                     groups: result_groups(result)?,
                     lvm_members: serde_json::from_value(result.probe["lvmMembers"].clone())
                         .map_err(|_| RuntimeError::InvalidOutput)?,

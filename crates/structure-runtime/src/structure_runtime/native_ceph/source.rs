@@ -79,7 +79,7 @@ impl StructureOperation for CephSourceOperation {
         &self,
         activity: &ActivityDefinition,
         output: &ActivityOutput,
-        _context: &ExecutionContext<'_>,
+        context: &ExecutionContext<'_>,
     ) -> Result<(), RuntimeError> {
         let Some(NativeActivityResult::Ceph(NativeCephResult::Source { evidence, .. })) =
             &output.native
@@ -105,6 +105,10 @@ impl StructureOperation for CephSourceOperation {
                     evidence: evidence.clone(),
                     producer: activity.key()?,
                     scope_id: activity.scope_id.clone(),
+                    import_set_id: super::super::native_discovery::collection_scope::import_set(
+                        context.connection,
+                        &evidence.capture,
+                    )?,
                 },
             );
         Ok(())

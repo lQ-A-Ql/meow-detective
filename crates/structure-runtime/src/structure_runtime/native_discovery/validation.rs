@@ -85,6 +85,7 @@ pub(super) fn collection_error(
             super::super::proof_state::classify(error)
         }
         CollectionPlanError::Cancelled => cancelled(),
+        CollectionPlanError::MdRaid(error) => md_error(error.into()),
         CollectionPlanError::Btrfs(error) => btrfs_error(error),
         CollectionPlanError::MemberMismatch | CollectionPlanError::DuplicateIdentity => conflict(),
         error => native_error(error),

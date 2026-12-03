@@ -38,7 +38,7 @@ impl StructureOperation for CephCollectionOperation {
             return Ok(BindingDecision::NotMatched);
         }
         let state = self.state.lock().map_err(|_| super::state_error())?;
-        let mut groups = BTreeMap::<String, Vec<&SourceBinding>>::new();
+        let mut groups = BTreeMap::<(Option<String>, String), Vec<&SourceBinding>>::new();
         for entry in context.capabilities.matching(&BindingPrerequisite {
             scope_id: context.changed.scope_id.clone(),
             kind: CapabilityKind::MemberMetadata,
@@ -51,6 +51,7 @@ impl StructureOperation for CephCollectionOperation {
             let key =
                 domain::structure::canonical_identity("source-capture-v1", &source.input.capture)?;
             if source.scope_id != context.changed.scope_id
+                || source.input.capture.source.case_id != context.request.case_id
                 || context.admitted_captures.get(&key) != Some(&source.input.capture)
             {
                 return Err(RuntimeError::InvalidDefinition);
@@ -58,7 +59,10 @@ impl StructureOperation for CephCollectionOperation {
             if let Some(cluster) =
                 super::planning::cluster_identity(std::slice::from_ref(&source.evidence))?
             {
-                groups.entry(cluster).or_default().push(source);
+                groups
+                    .entry((source.import_set_id.clone(), cluster))
+                    .or_default()
+                    .push(source);
             }
         }
         let mut definitions = Vec::new();

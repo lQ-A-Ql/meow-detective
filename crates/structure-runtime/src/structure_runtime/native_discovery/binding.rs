@@ -53,45 +53,9 @@ pub(super) fn groups(
     context: &BindingContext<'_>,
     state: &NativeState,
 ) -> Result<Vec<(String, Vec<PreparedInput>)>, RuntimeError> {
-    let changed = state
-        .inputs
-        .get(&context.changed.capability.id)
-        .ok_or(RuntimeError::InvalidDefinition)?;
-    let mut prepared = Vec::new();
-    for entry in context.capabilities.matching(&BindingPrerequisite {
-        scope_id: context.changed.scope_id.clone(),
-        kind: CapabilityKind::MemberMetadata,
-        native_role: super::STORAGE_MEMBER_ROLE.into(),
-    })? {
-        let input = state
-            .inputs
-            .get(&entry.capability.id)
-            .ok_or(RuntimeError::InvalidDefinition)?;
-        if input.scope_id == changed.scope_id {
-            prepared.push(input.clone());
-        }
-    }
+    let prepared = inputs_in_collection(context, state)?;
     let mut result = Vec::new();
-    let mut all_probed = true;
-    let probed_views = context
-        .capabilities
-        .matching(&BindingPrerequisite {
-            scope_id: context.changed.scope_id.clone(),
-            kind: CapabilityKind::MemberMetadata,
-            native_role: "native-probed-source".into(),
-        })?
-        .into_iter()
-        .map(|entry| entry.capability.view_id.clone())
-        .collect::<BTreeSet<_>>();
-    for kind in [CapabilityKind::AcquiredBytes, CapabilityKind::BlockRange] {
-        for entry in context.capabilities.matching(&BindingPrerequisite {
-            scope_id: context.changed.scope_id.clone(),
-            kind,
-            native_role: super::NATIVE_SOURCE_ROLE.into(),
-        })? {
-            all_probed &= probed_views.contains(&entry.capability.view_id);
-        }
-    }
+    let all_probed = collection_is_probed(context, state)?;
     let all_groups = prepared
         .iter()
         .flat_map(|input| input.groups.iter().cloned())
@@ -140,6 +104,78 @@ pub(super) fn groups(
         }
     }
     Ok(result)
+}
+
+fn collection_is_probed(
+    context: &BindingContext<'_>,
+    state: &NativeState,
+) -> Result<bool, RuntimeError> {
+    let changed = state
+        .inputs
+        .get(&context.changed.capability.id)
+        .ok_or(RuntimeError::InvalidDefinition)?;
+    let connection = persistence_sqlite::open_existing_case_read_only(&changed.case_database)?;
+    let probed_views = context
+        .capabilities
+        .matching(&BindingPrerequisite {
+            scope_id: context.changed.scope_id.clone(),
+            kind: CapabilityKind::MemberMetadata,
+            native_role: "native-probed-source".into(),
+        })?
+        .into_iter()
+        .map(|entry| entry.capability.view_id.clone())
+        .collect::<BTreeSet<_>>();
+    for kind in [CapabilityKind::AcquiredBytes, CapabilityKind::BlockRange] {
+        for entry in context.capabilities.matching(&BindingPrerequisite {
+            scope_id: context.changed.scope_id.clone(),
+            kind,
+            native_role: super::NATIVE_SOURCE_ROLE.into(),
+        })? {
+            if probed_views.contains(&entry.capability.view_id) {
+                continue;
+            }
+            let capture = context
+                .source_capture_for_view(&entry.capability.view_id)?
+                .ok_or(RuntimeError::InvalidDefinition)?;
+            if super::collection_scope::import_set(&connection, capture)? == changed.import_set_id {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn inputs_in_collection(
+    context: &BindingContext<'_>,
+    state: &NativeState,
+) -> Result<Vec<PreparedInput>, RuntimeError> {
+    let changed = state
+        .inputs
+        .get(&context.changed.capability.id)
+        .ok_or(RuntimeError::InvalidDefinition)?;
+    let mut prepared = Vec::new();
+    for entry in context.capabilities.matching(&BindingPrerequisite {
+        scope_id: context.changed.scope_id.clone(),
+        kind: CapabilityKind::MemberMetadata,
+        native_role: super::STORAGE_MEMBER_ROLE.into(),
+    })? {
+        let input = state
+            .inputs
+            .get(&entry.capability.id)
+            .ok_or(RuntimeError::InvalidDefinition)?;
+        let capture = &input.binding.capture;
+        let key = domain::structure::canonical_identity("source-capture-v1", capture)?;
+        if capture.source.case_id != context.request.case_id
+            || context.admitted_captures.get(&key) != Some(capture)
+            || input.scope_id != context.changed.scope_id
+        {
+            return Err(RuntimeError::InvalidDefinition);
+        }
+        if input.import_set_id == changed.import_set_id {
+            prepared.push(input.clone());
+        }
+    }
+    Ok(prepared)
 }
 
 pub(super) fn descriptor(

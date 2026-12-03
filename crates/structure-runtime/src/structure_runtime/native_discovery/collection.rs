@@ -89,6 +89,7 @@ impl StructureOperation for CollectionOperation {
         let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
         super::inputs::validate_proofs(&parameters.inputs, activity, context)?;
+        super::collection_scope::require_same(context.connection, &parameters.inputs)?;
         let capture = activity
             .subject
             .source()

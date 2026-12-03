@@ -19,8 +19,11 @@ use structure_runtime::structure_runtime::{
 #[test]
 #[ignore = "requires FORENSICS_CEPH_INPUTS_JSON with explicit real RAW/E01 source paths"]
 fn real_authorized_osd_set_reconstructs_rbd_without_case_source_enumeration() {
-    let (fixture, request, report) =
-        reconstruct_from_environment("FORENSICS_CEPH_INPUTS_JSON", "real-ceph-reconstruction");
+    let (fixture, request, report) = reconstruct_from_environment(
+        "FORENSICS_CEPH_INPUTS_JSON",
+        "real-ceph-reconstruction",
+        false,
+    );
     let mut admitted = request
         .source_scope
         .iter()
@@ -69,6 +72,7 @@ fn incomplete_real_rbd_inventory_retains_metadata_and_reports_the_missing_target
     let (_, _, report) = reconstruct_from_environment(
         "FORENSICS_CEPH_INCOMPLETE_INPUTS_JSON",
         "incomplete-ceph-reconstruction",
+        false,
     );
     let plans = report
         .native_results
@@ -111,9 +115,102 @@ fn incomplete_real_rbd_inventory_retains_metadata_and_reports_the_missing_target
     }
 }
 
+#[test]
+#[ignore = "requires FORENSICS_CEPH_INPUTS_JSON with at least two real OSD sources from one cluster"]
+fn same_native_ceph_cluster_does_not_combine_different_import_sets() {
+    let (fixture, request, report) =
+        reconstruct_from_environment("FORENSICS_CEPH_INPUTS_JSON", "separate-ceph-sets", true);
+    let sources = report
+        .native_results
+        .values()
+        .filter_map(|result| match result {
+            NativeActivityResult::Ceph(NativeCephResult::Source { evidence, .. }) => Some(evidence),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(sources.len() >= 2, "{:?}", report.activities);
+    let clusters = sources
+        .iter()
+        .flat_map(|source| &source.inventories)
+        .filter_map(|inventory| inventory.ceph_fsid.as_deref())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(clusters.len(), 1);
+    let discoveries = report
+        .native_results
+        .values()
+        .filter_map(|result| match result {
+            NativeActivityResult::Ceph(NativeCephResult::Discovery(result)) => Some(result),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(discoveries.len(), sources.len(), "{:?}", report.activities);
+    let members = persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
+        &fixture.connection,
+    );
+    for discovery in discoveries {
+        assert_eq!(discovery.inputs.len(), 1);
+        let capture = &discovery.inputs[0].capture;
+        assert!(request.source_scope.contains(capture));
+        assert!(members
+            .find_member_by_source(&capture.source.source_id)
+            .unwrap()
+            .is_some());
+        assert!(discovery
+            .rbd
+            .iter()
+            .all(|plan| plan.inputs == discovery.inputs));
+    }
+}
+
+fn register_import_set(
+    fixture: &catalog_fixture::Fixture,
+    input: &mut NativeCatalogInput,
+    index: usize,
+) {
+    use persistence_sqlite::repositories::linux_import_set_repo::{
+        LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo,
+    };
+    let id = format!("ceph-set-{index}");
+    let sets = LinuxImportSetRepo::new(&fixture.connection);
+    sets.insert(&LinuxImportSetRecord {
+        id: id.clone(),
+        case_id: fixture.case_id.0.clone(),
+        name: id.clone(),
+        root_path: input
+            .import_config
+            .source_path
+            .parent()
+            .unwrap()
+            .to_string_lossy()
+            .into(),
+        import_state: "importing".into(),
+        member_count: 1,
+        ready_count: 0,
+        failed_count: 0,
+        last_error: None,
+    })
+    .unwrap();
+    sets.insert_member(&LinuxImportSetMemberRecord {
+        import_set_id: id.clone(),
+        member_index: 0,
+        source_path: input.import_config.source_path_display.clone(),
+        source_kind: input.import_config.kind.to_string(),
+        data_source_id: Some(input.capture.source.source_id.clone()),
+        import_state: "pending".into(),
+        last_error: None,
+    })
+    .unwrap();
+    input.import_config.import_set = Some(import_core::import_precheck::ImportSetMemberConfig {
+        import_set_id: id,
+        member_index: 0,
+        member_count: 1,
+    });
+}
+
 fn reconstruct_from_environment(
     variable: &str,
     run_name: &str,
+    separate_collections: bool,
 ) -> (
     catalog_fixture::Fixture,
     domain::structure::StructureRequest,
@@ -125,7 +222,7 @@ fn reconstruct_from_environment(
     )
     .expect("Ceph inputs must be a JSON array of source paths");
     assert!(!paths.is_empty());
-    let inputs = paths
+    let mut inputs = paths
         .iter()
         .map(|path| {
             let config = import_core::import_precheck::prepare_import_source_config(
@@ -150,6 +247,11 @@ fn reconstruct_from_environment(
             }
         })
         .collect::<Vec<_>>();
+    if separate_collections {
+        for (index, input) in inputs.iter_mut().enumerate() {
+            register_import_set(&fixture, input, index);
+        }
+    }
     let mut request = fixture.request(inputs.iter().map(|input| input.capture.clone()).collect());
     request.resource_policy.bytes = 1536 * 1024 * 1024;
     request.resource_policy.active_work_items = 1024;
