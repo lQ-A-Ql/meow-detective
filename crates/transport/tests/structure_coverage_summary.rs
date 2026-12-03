@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use transport::dto::evidence_lineage::EvidenceLineagePageDto;
 use transport::dto::{StructureCoverageSummaryDto, StructureTargetDto};
 
 fn context() -> Value {
@@ -22,6 +23,38 @@ fn round_trip(wire: Value) {
         )
         .unwrap(),
         summary
+    );
+    let reference = r#"{"kind":"source_revision","sourceRevision":{"caseId":"case","sourceId":"source","revision":18446744073709551615}}"#;
+    let page_wire = json!({
+        "subjectJson": reference,
+        "manifestSha256": "a".repeat(64),
+        "highWater": "18446744073709551615",
+        "nodesVisited": "1",
+        "edgesVisited": "1",
+        "entries": [{
+            "kind": "execution",
+            "linkJson": r#"{"id":"execution","verification":{"bytes":18446744073709551615}}"#,
+            "summary": {
+                "linkId": "execution",
+                "subject": {
+                    "referenceJson": reference, "kind": "source_revision",
+                    "caseId": "case", "sourceId": "source", "revision": "18446744073709551615",
+                },
+                "runId": "run", "workKey": "work", "attemptId": "attempt", "receiptId": "receipt",
+                "verificationKind": "metadata_analysis",
+                "scope": {"space":"subject","ranges":[]},
+                "coverage": wire,
+            },
+        }],
+        "stopReasons": [],
+    });
+    let page: EvidenceLineagePageDto = serde_json::from_value(page_wire.clone()).unwrap();
+    page.validate().unwrap();
+    assert_eq!(serde_json::to_value(&page).unwrap(), page_wire);
+    assert_eq!(
+        serde_json::from_str::<EvidenceLineagePageDto>(&serde_json::to_string(&page).unwrap())
+            .unwrap(),
+        page
     );
 }
 
