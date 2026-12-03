@@ -1,5 +1,6 @@
 #[path = "support/native_catalog_runtime_fixture.rs"]
 mod catalog_fixture;
+#[allow(dead_code)]
 #[path = "support/native_discovery_fixture.rs"]
 mod discovery_fixture;
 
