@@ -2,7 +2,6 @@
 //! extraction from zip container parts.
 
 use quick_xml::events::Event;
-use quick_xml::Reader;
 use std::io::{Cursor, Read};
 use transport::dto::{DocumentPreviewDto, DocumentSectionDto};
 use zip::ZipArchive;
@@ -12,6 +11,8 @@ use crate::file_service::FileServiceError;
 
 mod pptx;
 mod xlsx;
+mod xml_events;
+use xml_events::XmlEvents;
 
 pub(crate) use pptx::preview_pptx;
 pub(crate) use xlsx::preview_xlsx;
@@ -22,7 +23,7 @@ const MAX_ZIP_ENTRY_TEXT_BYTES: u64 = 32 * 1024 * 1024;
 pub(crate) fn preview_office_part(
     bytes: &[u8],
     kind: DocumentKind,
-    extract: impl Fn(&str) -> BoundedTextLines,
+    extract: impl Fn(&mut XmlEvents<'_>) -> BoundedTextLines,
 ) -> Result<DocumentPreviewDto, FileServiceError> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|error| {
         FileServiceError::invalid_input(format!("Office container parse failed: {error}"))
@@ -32,9 +33,9 @@ pub(crate) fn preview_office_part(
         _ => unreachable!("preview_office_part only handles docx"),
     };
     let part = read_zip_text(&mut archive, part_path)?;
-    let text = extract(&part.text);
+    let mut warnings = Vec::new();
+    let text = part.parse(part_path, extract, &mut warnings);
     let truncated = part.truncated || text.truncated;
-    let mut warnings = part.warnings(part_path);
     if text.line_count_truncated {
         warnings.push(format!(
             "{part_path}: paragraph preview limited to {MAX_SECTION_LINES} lines"
@@ -64,18 +65,25 @@ pub(super) struct ZipText {
 }
 
 impl ZipText {
-    pub(super) fn warnings(&self, path: &str) -> Vec<String> {
-        let mut warnings = Vec::new();
+    pub(super) fn parse<T>(
+        &self,
+        path: &str,
+        extract: impl FnOnce(&mut XmlEvents<'_>) -> T,
+        warnings: &mut Vec<String>,
+    ) -> T {
         if self.truncated {
             warnings.push(format!(
                 "{path}: XML entry limited to {} MiB",
                 MAX_ZIP_ENTRY_TEXT_BYTES / (1024 * 1024)
             ));
         }
-        if let Some(warning) = xml_parse_warning(path, &self.text) {
-            warnings.push(warning);
+        let mut events = XmlEvents::new(&self.text);
+        let value = extract(&mut events);
+        for _ in events.by_ref() {}
+        if let Some(warning) = events.warning {
+            warnings.push(format!("{path}: XML parse warning: {warning}"));
         }
-        warnings
+        value
     }
 }
 
@@ -99,30 +107,6 @@ pub(crate) fn read_zip_text(
         text: String::from_utf8_lossy(&bytes).into_owned(),
         truncated,
     })
-}
-
-pub(super) fn xml_parse_warning(path: &str, xml: &str) -> Option<String> {
-    let mut reader = Reader::from_str(xml);
-    let mut depth = 0usize;
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(_)) => depth = depth.saturating_add(1),
-            Ok(Event::End(_)) if depth > 0 => depth -= 1,
-            Ok(Event::End(_)) => {
-                return Some(format!(
-                    "{path}: XML parse warning: unmatched closing element"
-                ));
-            }
-            Ok(Event::Eof) if depth > 0 => {
-                return Some(format!(
-                    "{path}: XML parse warning: {depth} unclosed element(s)"
-                ));
-            }
-            Ok(Event::Eof) => return None,
-            Err(error) => return Some(format!("{path}: XML parse warning: {error}")),
-            _ => {}
-        }
-    }
 }
 
 pub(super) fn resolve_zip_target(base: &str, target: &str) -> Option<String> {
@@ -149,11 +133,11 @@ pub(super) fn resolve_zip_target(base: &str, target: &str) -> Option<String> {
 }
 
 /// Decode a quick-xml text node and unescape XML entities.
-pub(crate) fn office_docx_lines(xml: &str) -> BoundedTextLines {
+pub(crate) fn office_docx_lines(xml: &mut XmlEvents<'_>) -> BoundedTextLines {
     tagged_lines(xml, b"w:p", b"w:t")
 }
 
-pub(super) fn office_pptx_lines(xml: &str) -> BoundedTextLines {
+pub(super) fn office_pptx_lines(xml: &mut XmlEvents<'_>) -> BoundedTextLines {
     tagged_lines(xml, b"a:p", b"a:t")
 }
 
@@ -165,33 +149,32 @@ pub(crate) struct BoundedTextLines {
     pub(super) line_width_truncated: bool,
 }
 
-fn tagged_lines(xml: &str, para_tag: &[u8], text_tag: &[u8]) -> BoundedTextLines {
-    let mut reader = Reader::from_str(xml);
+fn tagged_lines(xml: &mut XmlEvents<'_>, para_tag: &[u8], text_tag: &[u8]) -> BoundedTextLines {
     let mut lines = Vec::new();
     let mut current = String::new();
     let mut in_text = false;
     let mut line_count_truncated = false;
     let mut line_width_truncated = false;
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(element)) if element.name().as_ref() == para_tag => current.clear(),
-            Ok(Event::Start(element)) if element.name().as_ref() == text_tag => in_text = true,
-            Ok(Event::Text(text)) => {
+    for event in xml {
+        match event {
+            Event::Start(element) if element.name().as_ref() == para_tag => current.clear(),
+            Event::Start(element) if element.name().as_ref() == text_tag => in_text = true,
+            Event::Text(text) => {
                 if in_text {
                     if let Some(value) = xml_text(&text) {
                         current.push_str(&value);
                     }
                 }
             }
-            Ok(Event::GeneralRef(reference)) => {
+            Event::GeneralRef(reference) => {
                 if in_text {
                     if let Some(value) = resolve_xml_reference(reference.as_ref()) {
                         current.push_str(&value);
                     }
                 }
             }
-            Ok(Event::End(element)) if element.name().as_ref() == text_tag => in_text = false,
-            Ok(Event::End(element)) if element.name().as_ref() == para_tag => {
+            Event::End(element) if element.name().as_ref() == text_tag => in_text = false,
+            Event::End(element) if element.name().as_ref() == para_tag => {
                 let (line, was_truncated) = bounded_line_with_status(&current);
                 line_width_truncated |= was_truncated;
                 if !line.is_empty() {
@@ -203,8 +186,6 @@ fn tagged_lines(xml: &str, para_tag: &[u8], text_tag: &[u8]) -> BoundedTextLines
                 }
                 current.clear();
             }
-            Ok(Event::Eof) => break,
-            Err(_) => break,
             _ => {}
         }
     }

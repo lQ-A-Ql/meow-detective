@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
-use quick_xml::{events::Event, Reader};
+use quick_xml::events::Event;
 use transport::dto::{DocumentPreviewDto, DocumentSectionDto, DocumentTableDto};
 use zip::ZipArchive;
 
-use super::{read_zip_text, resolve_xml_reference, resolve_zip_target, xml_text, MAX_OFFICE_PARTS};
+use super::{
+    read_zip_text, resolve_xml_reference, resolve_zip_target, xml_text, XmlEvents, MAX_OFFICE_PARTS,
+};
 use crate::file_service::{viewer::document::bounded_line, FileServiceError};
 
 use crate::file_service::viewer::document::{DocumentKind, MAX_SECTION_LINES};
@@ -18,15 +20,12 @@ pub(crate) fn preview_xlsx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
     })?;
     let workbook_path = "xl/workbook.xml";
     let workbook = read_zip_text(&mut archive, workbook_path)?;
-    let mut warnings = workbook.warnings(workbook_path);
-    let sheets = xlsx_sheet_entries(&workbook.text);
+    let mut warnings = Vec::new();
+    let sheets = workbook.parse(workbook_path, xlsx_sheet_entries, &mut warnings);
 
     let rels_path = "xl/_rels/workbook.xml.rels";
     let rels = match read_zip_text(&mut archive, rels_path) {
-        Ok(part) => {
-            warnings.extend(part.warnings(rels_path));
-            xlsx_rels_targets(&part.text)
-        }
+        Ok(part) => part.parse(rels_path, xlsx_rels_targets, &mut warnings),
         Err(error) => {
             warnings.push(error.to_string());
             HashMap::new()
@@ -35,10 +34,7 @@ pub(crate) fn preview_xlsx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
 
     let shared_path = "xl/sharedStrings.xml";
     let shared = match read_zip_text(&mut archive, shared_path) {
-        Ok(part) => {
-            warnings.extend(part.warnings(shared_path));
-            xlsx_shared_strings(&part.text)
-        }
+        Ok(part) => part.parse(shared_path, xlsx_shared_strings, &mut warnings),
         Err(_) => Vec::new(),
     };
 
@@ -63,8 +59,7 @@ pub(crate) fn preview_xlsx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
 
         match read_zip_text(&mut archive, &path) {
             Ok(part) => {
-                warnings.extend(part.warnings(&path));
-                let parsed = xlsx_sheet_rows(&part.text, &shared);
+                let parsed = part.parse(&path, |xml| xlsx_sheet_rows(xml, &shared), &mut warnings);
                 truncated |= part.truncated || parsed.rows_truncated || parsed.columns_truncated;
                 if parsed.rows_truncated {
                     warnings.push(format!(
@@ -104,12 +99,11 @@ pub(crate) fn preview_xlsx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
     })
 }
 
-fn xlsx_sheet_entries(xml: &str) -> Vec<(String, Option<String>)> {
-    let mut reader = Reader::from_str(xml);
+fn xlsx_sheet_entries(xml: &mut XmlEvents<'_>) -> Vec<(String, Option<String>)> {
     let mut entries = Vec::new();
-    loop {
-        match reader.read_event() {
-            Ok(Event::Empty(element)) | Ok(Event::Start(element))
+    for event in xml {
+        match event {
+            Event::Empty(element) | Event::Start(element)
                 if element.name().as_ref() == b"sheet" =>
             {
                 let mut name = String::new();
@@ -126,19 +120,17 @@ fn xlsx_sheet_entries(xml: &str) -> Vec<(String, Option<String>)> {
                 }
                 entries.push((name, relationship_id));
             }
-            Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }
     entries
 }
 
-fn xlsx_rels_targets(xml: &str) -> HashMap<String, String> {
-    let mut reader = Reader::from_str(xml);
+fn xlsx_rels_targets(xml: &mut XmlEvents<'_>) -> HashMap<String, String> {
     let mut targets = HashMap::new();
-    loop {
-        match reader.read_event() {
-            Ok(Event::Empty(element)) | Ok(Event::Start(element))
+    for event in xml {
+        match event {
+            Event::Empty(element) | Event::Start(element)
                 if element.name().as_ref() == b"Relationship" =>
             {
                 let mut id = None;
@@ -162,45 +154,42 @@ fn xlsx_rels_targets(xml: &str) -> HashMap<String, String> {
                     }
                 }
             }
-            Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }
     targets
 }
 
-fn xlsx_shared_strings(xml: &str) -> Vec<String> {
-    let mut reader = Reader::from_str(xml);
+fn xlsx_shared_strings(xml: &mut XmlEvents<'_>) -> Vec<String> {
     let mut strings = Vec::new();
     let mut current = String::new();
     let mut in_si = false;
     let mut in_text = false;
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(element)) if element.name().as_ref() == b"si" => {
+    for event in xml {
+        match event {
+            Event::Start(element) if element.name().as_ref() == b"si" => {
                 in_si = true;
                 current.clear();
             }
-            Ok(Event::Start(element)) if in_si && element.name().as_ref() == b"t" => {
+            Event::Start(element) if in_si && element.name().as_ref() == b"t" => {
                 in_text = true;
             }
-            Ok(Event::Text(text)) if in_text => {
+            Event::Text(text) if in_text => {
                 if let Some(value) = xml_text(&text) {
                     current.push_str(&value);
                 }
             }
-            Ok(Event::GeneralRef(reference)) if in_text => {
+            Event::GeneralRef(reference) if in_text => {
                 if let Some(value) = resolve_xml_reference(reference.as_ref()) {
                     current.push_str(&value);
                 }
             }
-            Ok(Event::End(element)) if element.name().as_ref() == b"t" => in_text = false,
-            Ok(Event::End(element)) if element.name().as_ref() == b"si" => {
+            Event::End(element) if element.name().as_ref() == b"t" => in_text = false,
+            Event::End(element) if element.name().as_ref() == b"si" => {
                 strings.push(std::mem::take(&mut current));
                 in_si = false;
                 in_text = false;
             }
-            Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }
@@ -213,8 +202,7 @@ struct SheetRows {
     columns_truncated: bool,
 }
 
-fn xlsx_sheet_rows(xml: &str, shared: &[String]) -> SheetRows {
-    let mut reader = Reader::from_str(xml);
+fn xlsx_sheet_rows(xml: &mut XmlEvents<'_>, shared: &[String]) -> SheetRows {
     let mut rows = Vec::new();
     let mut cells = Vec::new();
     let mut cell_type = String::new();
@@ -224,9 +212,9 @@ fn xlsx_sheet_rows(xml: &str, shared: &[String]) -> SheetRows {
     let mut in_value = false;
     let mut rows_truncated = false;
     let mut columns_truncated = false;
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(element)) => match element.name().as_ref() {
+    for event in xml {
+        match event {
+            Event::Start(element) => match element.name().as_ref() {
                 b"row" => cells.clear(),
                 b"c" => {
                     cell_value.clear();
@@ -254,17 +242,17 @@ fn xlsx_sheet_rows(xml: &str, shared: &[String]) -> SheetRows {
                 b"t" if cell_type == "inlineStr" => in_value = true,
                 _ => {}
             },
-            Ok(Event::Text(text)) if in_value => {
+            Event::Text(text) if in_value => {
                 if let Some(value) = xml_text(&text) {
                     cell_value.push_str(&value);
                 }
             }
-            Ok(Event::GeneralRef(reference)) if in_value => {
+            Event::GeneralRef(reference) if in_value => {
                 if let Some(value) = resolve_xml_reference(reference.as_ref()) {
                     cell_value.push_str(&value);
                 }
             }
-            Ok(Event::End(element)) => match element.name().as_ref() {
+            Event::End(element) => match element.name().as_ref() {
                 b"v" | b"t" => in_value = false,
                 b"c" => {
                     let rendered = render_cell_value(&cell_type, &mut cell_value, shared);
@@ -295,7 +283,6 @@ fn xlsx_sheet_rows(xml: &str, shared: &[String]) -> SheetRows {
                 }
                 _ => {}
             },
-            Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }

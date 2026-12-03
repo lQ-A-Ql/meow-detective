@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
-use quick_xml::{events::Event, Reader};
+use quick_xml::events::Event;
 use transport::dto::{DocumentPreviewDto, DocumentSectionDto};
 use zip::ZipArchive;
 
-use super::{office_pptx_lines, read_zip_text, resolve_zip_target, MAX_OFFICE_PARTS};
+use super::{office_pptx_lines, read_zip_text, resolve_zip_target, XmlEvents, MAX_OFFICE_PARTS};
 use crate::file_service::{viewer::document::DocumentKind, FileServiceError};
 
 pub(crate) fn preview_pptx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServiceError> {
@@ -14,15 +14,16 @@ pub(crate) fn preview_pptx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
     })?;
     let presentation_path = "ppt/presentation.xml";
     let presentation = read_zip_text(&mut archive, presentation_path)?;
-    let mut warnings = presentation.warnings(presentation_path);
-    let slide_relationships = presentation_slide_relationships(&presentation.text);
+    let mut warnings = Vec::new();
+    let slide_relationships = presentation.parse(
+        presentation_path,
+        presentation_slide_relationships,
+        &mut warnings,
+    );
 
     let rels_path = "ppt/_rels/presentation.xml.rels";
     let relationships = match read_zip_text(&mut archive, rels_path) {
-        Ok(part) => {
-            warnings.extend(part.warnings(rels_path));
-            presentation_relationship_targets(&part.text)
-        }
+        Ok(part) => part.parse(rels_path, presentation_relationship_targets, &mut warnings),
         Err(error) => {
             warnings.push(error.to_string());
             HashMap::new()
@@ -53,8 +54,7 @@ pub(crate) fn preview_pptx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
         };
         match read_zip_text(&mut archive, &path) {
             Ok(part) => {
-                warnings.extend(part.warnings(&path));
-                let text = office_pptx_lines(&part.text);
+                let text = part.parse(&path, office_pptx_lines, &mut warnings);
                 truncated |= part.truncated || text.truncated;
                 if text.line_count_truncated {
                     warnings.push(format!(
@@ -89,12 +89,11 @@ pub(crate) fn preview_pptx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
     })
 }
 
-fn presentation_slide_relationships(xml: &str) -> Vec<String> {
-    let mut reader = Reader::from_str(xml);
+fn presentation_slide_relationships(xml: &mut XmlEvents<'_>) -> Vec<String> {
     let mut relationships = Vec::new();
-    loop {
-        match reader.read_event() {
-            Ok(Event::Empty(element)) | Ok(Event::Start(element))
+    for event in xml {
+        match event {
+            Event::Empty(element) | Event::Start(element)
                 if element.name().as_ref() == b"p:sldId" || element.name().as_ref() == b"sldId" =>
             {
                 if let Some(id) = element.attributes().flatten().find_map(|attribute| {
@@ -104,19 +103,17 @@ fn presentation_slide_relationships(xml: &str) -> Vec<String> {
                     relationships.push(id);
                 }
             }
-            Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }
     relationships
 }
 
-fn presentation_relationship_targets(xml: &str) -> HashMap<String, String> {
-    let mut reader = Reader::from_str(xml);
+fn presentation_relationship_targets(xml: &mut XmlEvents<'_>) -> HashMap<String, String> {
     let mut targets = HashMap::new();
-    loop {
-        match reader.read_event() {
-            Ok(Event::Empty(element)) | Ok(Event::Start(element))
+    for event in xml {
+        match event {
+            Event::Empty(element) | Event::Start(element)
                 if element.name().as_ref() == b"Relationship" =>
             {
                 let mut id = None;
@@ -140,7 +137,6 @@ fn presentation_relationship_targets(xml: &str) -> HashMap<String, String> {
                     }
                 }
             }
-            Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }

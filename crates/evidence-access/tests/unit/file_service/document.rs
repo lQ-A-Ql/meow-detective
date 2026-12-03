@@ -423,3 +423,49 @@ fn docx_preview_surfaces_malformed_xml_warning() {
         .iter()
         .any(|warning| warning.contains("XML parse warning")));
 }
+
+#[test]
+fn office_preview_checks_xml_after_content_limits() {
+    let paragraphs = "<w:p><w:r><w:t>line</w:t></w:r></w:p>".repeat(MAX_SECTION_LINES + 1);
+    let document = format!("<w:document>{paragraphs}<incomplete>");
+    let bytes = make_zip_bytes(&[("word/document.xml", &document)]);
+    let docx = preview_office_part(&bytes, DocumentKind::Docx, office_docx_lines).unwrap();
+
+    let rows = "<row><c><v>value</v></c></row>".repeat(MAX_SECTION_LINES + 1);
+    let worksheet = format!("<worksheet><sheetData>{rows}<incomplete>");
+    let bytes = make_zip_bytes(&[
+        (
+            "xl/workbook.xml",
+            r#"<workbook><sheets><sheet name="Rows" r:id="rId1"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#,
+        ),
+        ("xl/worksheets/sheet1.xml", &worksheet),
+    ]);
+    let xlsx = preview_xlsx(&bytes).unwrap();
+
+    let paragraphs = "<a:p><a:r><a:t>line</a:t></a:r></a:p>".repeat(MAX_SECTION_LINES + 1);
+    let slide = format!("<p:sld>{paragraphs}<incomplete>");
+    let bytes = make_zip_bytes(&[
+        (
+            "ppt/presentation.xml",
+            r#"<p:presentation><p:sldIdLst><p:sldId r:id="rId1"/></p:sldIdLst></p:presentation>"#,
+        ),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            r#"<Relationships><Relationship Id="rId1" Target="slides/slide1.xml"/></Relationships>"#,
+        ),
+        ("ppt/slides/slide1.xml", &slide),
+    ]);
+    let pptx = preview_pptx(&bytes).unwrap();
+
+    for preview in [docx, xlsx, pptx] {
+        assert!(preview.truncated);
+        assert_eq!(preview.sections[0].lines.len(), MAX_SECTION_LINES);
+        assert!(preview.warnings.iter().any(|warning| {
+            warning.contains("XML parse warning") && warning.contains("unclosed element")
+        }));
+    }
+}
