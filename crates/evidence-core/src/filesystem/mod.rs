@@ -8,6 +8,7 @@ mod errors;
 pub mod logical_fs;
 mod node;
 mod path;
+mod read_control;
 
 use std::io::{self, Read, Seek};
 

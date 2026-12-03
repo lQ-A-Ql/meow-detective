@@ -2,19 +2,47 @@ use crate::filesystem::{FileSystemReader, FsNode};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{atomic::AtomicBool, Arc};
 use std::time::UNIX_EPOCH;
+
+use super::read_control::ReadControl;
 
 pub struct LogicalFsReader {
     root: PathBuf,
     data_source_name: String,
+    control: ReadControl,
 }
 
 impl LogicalFsReader {
     pub fn open(path: &Path, data_source_name: &str) -> io::Result<Self> {
+        Self::open_controlled(path, data_source_name, ReadControl::default())
+    }
+
+    pub fn open_with_control(
+        path: &Path,
+        data_source_name: &str,
+        cancel: Arc<AtomicBool>,
+        deadline_unix_ms: Option<u64>,
+    ) -> io::Result<Self> {
+        Self::open_controlled(
+            path,
+            data_source_name,
+            ReadControl::new(cancel, deadline_unix_ms),
+        )
+    }
+
+    fn open_controlled(
+        path: &Path,
+        data_source_name: &str,
+        control: ReadControl,
+    ) -> io::Result<Self> {
+        control.check()?;
         let canonical = path.canonicalize()?;
+        control.check()?;
         Ok(Self {
             root: canonical,
             data_source_name: data_source_name.to_string(),
+            control,
         })
     }
 
@@ -25,6 +53,7 @@ impl LogicalFsReader {
     }
 
     fn to_full(&self, relative: &str) -> io::Result<PathBuf> {
+        self.control.check()?;
         if relative.is_empty() {
             return Ok(self.root.clone());
         }
@@ -46,6 +75,7 @@ impl LogicalFsReader {
         let full = self.root.join(relative_path);
         let mut check = self.root.clone();
         for component in relative_path.components() {
+            self.control.check()?;
             let Component::Normal(name) = component else {
                 continue;
             };
@@ -58,6 +88,7 @@ impl LogicalFsReader {
             }
         }
         let canonical = full.canonicalize()?;
+        self.control.check()?;
         if !canonical.starts_with(&self.root) {
             return Err(invalid_path("logical path escapes the data source root"));
         }
@@ -67,7 +98,7 @@ impl LogicalFsReader {
     fn node_from_entry(&self, entry: &fs::DirEntry) -> io::Result<FsNode> {
         let full = entry.path();
         let metadata = fs::symlink_metadata(&full)?;
-        Ok(FsNode {
+        let root = FsNode {
             name: entry.file_name().to_string_lossy().into_owned(),
             path: self.to_relative(&full),
             is_dir: metadata.is_dir() && !metadata.file_type().is_symlink(),
@@ -83,12 +114,15 @@ impl LogicalFsReader {
             modified_at: system_time_to_utc(metadata.modified().ok()),
             accessed_at: system_time_to_utc(metadata.accessed().ok()),
             changed_at: None,
-        })
+        };
+        self.control.check()?;
+        Ok(root)
     }
 }
 
 impl FileSystemReader for LogicalFsReader {
     fn root(&self) -> io::Result<FsNode> {
+        self.control.check()?;
         let metadata = self.root.metadata()?;
         Ok(FsNode {
             name: self
@@ -118,6 +152,7 @@ impl FileSystemReader for LogicalFsReader {
         let dir = fs::read_dir(&full)?;
         let mut children = Vec::new();
         for entry in dir {
+            self.control.check()?;
             let entry = entry?;
             children.push(self.node_from_entry(&entry)?);
         }
@@ -126,12 +161,15 @@ impl FileSystemReader for LogicalFsReader {
                 .cmp(&a.is_dir)
                 .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         });
+        self.control.check()?;
         Ok(children)
     }
 
     fn open_file(&self, relative_path: &str) -> io::Result<Box<dyn Read>> {
         let full = self.to_full(relative_path)?;
-        Ok(Box::new(fs::File::open(full)?))
+        let file = fs::File::open(full)?;
+        self.control.check()?;
+        Ok(Box::new(file))
     }
 
     fn data_source_name(&self) -> &str {

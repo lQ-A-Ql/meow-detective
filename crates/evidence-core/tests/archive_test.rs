@@ -304,3 +304,63 @@ fn archive_cached_open_reuses_the_index_for_an_unchanged_source() {
     let second = ArchiveFsReader::open_cached(&path, "cached.tar").unwrap();
     assert!(std::sync::Arc::ptr_eq(&first, &second));
 }
+
+#[test]
+fn tar_and_gzip_control_preserves_timeout_and_cancellation_for_actual_archives() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+
+    let workspace =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-workspaces/archive-control");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let directory = tempfile::tempdir_in(workspace).unwrap();
+    for (name, gzip) in [("evidence.tar", false), ("evidence.tar.gz", true)] {
+        write_tar(&directory.path().join(name), gzip);
+    }
+    let mut gzip = GzEncoder::new(
+        File::create(directory.path().join("evidence.txt.gz")).unwrap(),
+        Compression::default(),
+    );
+    gzip.write_all(b"compressed evidence").unwrap();
+    gzip.finish().unwrap();
+    for (name, entry) in [
+        ("evidence.tar", "nested/readme.txt"),
+        ("evidence.tar.gz", "nested/readme.txt"),
+        ("evidence.txt.gz", "evidence.txt"),
+    ] {
+        let path = directory.path().join(name);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let expired = ArchiveFsReader::open_with_control(&path, name, cancel.clone(), Some(1))
+            .err()
+            .unwrap();
+        assert_eq!(expired.kind(), std::io::ErrorKind::TimedOut);
+        let reader = ArchiveFsReader::open_with_control(&path, name, cancel.clone(), None).unwrap();
+        let mut stream = reader.open_file(entry).unwrap();
+        let mut seekable = reader.open_file_seekable(entry).unwrap();
+        let mut buffer = [0u8; 8];
+        assert!(stream.read(&mut buffer).unwrap() > 0);
+        cancel.store(true, Ordering::Release);
+        assert_eq!(
+            stream.read(&mut buffer).unwrap_err().kind(),
+            std::io::ErrorKind::Interrupted
+        );
+        assert_eq!(
+            seekable.seek(SeekFrom::Start(1)).unwrap_err().kind(),
+            std::io::ErrorKind::Interrupted
+        );
+        assert_eq!(
+            reader.list_children("").unwrap_err().kind(),
+            std::io::ErrorKind::Interrupted
+        );
+        assert_eq!(
+            reader.read_file_range(entry, 1, 4).unwrap_err().kind(),
+            std::io::ErrorKind::Interrupted
+        );
+        assert_eq!(
+            reader.open_file(entry).err().unwrap().kind(),
+            std::io::ErrorKind::Interrupted
+        );
+    }
+}

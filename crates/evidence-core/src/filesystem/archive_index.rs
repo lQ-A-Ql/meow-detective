@@ -1,5 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::{self, Read};
+
+use super::read_control::ReadControl;
 
 pub(super) const MAX_ARCHIVE_ENTRIES: usize = 200_000;
 pub(super) const MAX_ARCHIVE_PATH: usize = 4096;
@@ -128,19 +130,19 @@ fn ensure_parent_directories(
 
 pub(super) fn build_children(
     entries: &BTreeMap<String, ArchiveEntryMeta>,
-) -> BTreeMap<String, Vec<String>> {
-    let mut children = BTreeMap::<String, BTreeSet<String>>::new();
+    control: &ReadControl,
+) -> io::Result<BTreeMap<String, Vec<String>>> {
+    let mut children = BTreeMap::<String, Vec<String>>::new();
     for path in entries.keys().filter(|path| !path.is_empty()) {
+        control.check()?;
         let (parent, _) = path.rsplit_once('/').unwrap_or(("", path));
         children
             .entry(parent.to_string())
             .or_default()
-            .insert(path.clone());
+            .push(path.clone());
     }
-    children
-        .into_iter()
-        .map(|(parent, values)| (parent, values.into_iter().collect()))
-        .collect()
+    control.check()?;
+    Ok(children)
 }
 
 pub(super) fn normalize_lookup_path(path: &str) -> io::Result<String> {

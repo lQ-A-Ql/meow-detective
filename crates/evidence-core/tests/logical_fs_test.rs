@@ -83,3 +83,57 @@ fn rejects_parent_traversal_for_reads_and_lists() {
     assert!(fs.list_children("../").is_err());
     assert!(fs.open_file("../outside.txt").is_err());
 }
+
+#[test]
+fn logical_directory_control_rejects_expired_open_and_cancelled_iteration() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/logical-control");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let directory = tempfile::tempdir_in(workspace).unwrap();
+    std::fs::create_dir(directory.path().join("child")).unwrap();
+    std::fs::write(
+        directory.path().join("evidence.txt"),
+        b"actual logical evidence",
+    )
+    .unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let expired = LogicalFsReader::open_with_control(
+        directory.path(),
+        "logical-control",
+        cancel.clone(),
+        Some(1),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(expired.kind(), std::io::ErrorKind::TimedOut);
+    let reader = LogicalFsReader::open_with_control(
+        directory.path(),
+        "logical-control",
+        cancel.clone(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(reader.list_children("").unwrap().len(), 2);
+    cancel.store(true, Ordering::Release);
+    assert_eq!(
+        reader.list_children("").unwrap_err().kind(),
+        std::io::ErrorKind::Interrupted
+    );
+    assert_eq!(
+        reader.list_children("child").unwrap_err().kind(),
+        std::io::ErrorKind::Interrupted
+    );
+    assert_eq!(
+        reader.open_file("evidence.txt").err().unwrap().kind(),
+        std::io::ErrorKind::Interrupted
+    );
+    assert_eq!(
+        reader.root().unwrap_err().kind(),
+        std::io::ErrorKind::Interrupted
+    );
+}
