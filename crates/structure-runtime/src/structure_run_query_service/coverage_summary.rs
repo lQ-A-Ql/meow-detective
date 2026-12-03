@@ -58,12 +58,30 @@ fn byte_total(ranges: &[domain::structure::ByteRange]) -> Result<String> {
 }
 
 fn namespace(value: &NamespaceCoverage, complete: bool) -> Result<Details> {
-    let (eof_witness_sha256, next_cursor) = match value.pages.last() {
-        Some(page) if page.verified => match &page.end {
-            NamespacePageEnd::Eof { witness_sha256 } => (Some(witness_sha256.clone()), None),
-            NamespacePageEnd::More { cursor } => (None, Some(cursor.clone())),
-        },
-        _ => (None, None),
+    let (verified_pages, observed_pages, eof_witness_sha256, next_cursor) = match &value.manifest {
+        Some(manifest) => (
+            manifest.page_count,
+            manifest.page_count,
+            manifest.eof_witness_sha256.clone(),
+            None,
+        ),
+        None => {
+            let (eof, cursor) = match value.pages.last() {
+                Some(page) if page.verified => match &page.end {
+                    NamespacePageEnd::Eof { witness_sha256 } => {
+                        (Some(witness_sha256.clone()), None)
+                    }
+                    NamespacePageEnd::More { cursor } => (None, Some(cursor.clone())),
+                },
+                _ => (None, None),
+            };
+            (
+                value.pages.iter().filter(|page| page.verified).count() as u64,
+                value.pages.len() as u64,
+                eof,
+                cursor,
+            )
+        }
     };
     Ok(Details::Namespace {
         context: ranges::context(&value.context),
@@ -71,13 +89,8 @@ fn namespace(value: &NamespaceCoverage, complete: bool) -> Result<Details> {
         query_sha256: value.query_sha256.clone(),
         ordering_id: value.ordering_id.clone(),
         verified_objects: value.verified_objects().map_err(|_| invalid())?.to_string(),
-        verified_pages: value
-            .pages
-            .iter()
-            .filter(|page| page.verified)
-            .count()
-            .to_string(),
-        observed_pages: value.pages.len().to_string(),
+        verified_pages: verified_pages.to_string(),
+        observed_pages: observed_pages.to_string(),
         verified_eof: complete,
         eof_witness_sha256,
         next_cursor,
