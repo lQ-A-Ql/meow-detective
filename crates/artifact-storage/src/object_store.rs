@@ -223,7 +223,7 @@ impl ArtifactStore {
         let mut file = open_object(&path)?;
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
-        self.verify_bytes(address, bytes.len() as u64, &bytes)?;
+        self.verify_bytes(address, &bytes)?;
         Ok(bytes)
     }
 
@@ -254,7 +254,6 @@ impl ArtifactStore {
     fn verify_bytes(
         &self,
         address: &ObjectAddress,
-        length: u64,
         bytes: &[u8],
     ) -> Result<(), ArtifactStorageError> {
         let digest = Sha256::digest(bytes);
@@ -263,13 +262,6 @@ impl ArtifactStore {
             return Err(ArtifactStorageError::DigestMismatch {
                 address: address.clone(),
                 actual_digest,
-            });
-        }
-        if length != bytes.len() as u64 {
-            return Err(ArtifactStorageError::LengthMismatch {
-                address: address.clone(),
-                expected_length: length,
-                actual_length: bytes.len() as u64,
             });
         }
         Ok(())

@@ -94,13 +94,13 @@ impl ApplicationLogService {
                     forward_cursor: self.cursor(
                         page.level,
                         page.forward,
-                        &request.filter,
+                        &filter_digest,
                         ApplicationLogDirectionDto::Forward,
                     )?,
                     backward_cursor: self.cursor(
                         page.level,
                         page.backward,
-                        &request.filter,
+                        &filter_digest,
                         ApplicationLogDirectionDto::Backward,
                     )?,
                     has_more: page.has_more,
@@ -147,13 +147,13 @@ impl ApplicationLogService {
         &self,
         level: LogLevel,
         sequence: u64,
-        filter: &ApplicationLogFilterDto,
+        filter_digest: &str,
         direction: ApplicationLogDirectionDto,
     ) -> Result<String, CommandError> {
         encode_opaque_cursor(&LogCursor {
             session_id: self.runtime.session_id().to_owned(),
             level: mapping::level_dto(level),
-            filter_digest: filter_digest(filter),
+            filter_digest: filter_digest.to_owned(),
             direction,
             sequence,
         })
