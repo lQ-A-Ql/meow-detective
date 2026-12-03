@@ -171,12 +171,7 @@ pub fn current_logical_disk_sha256(
     case_id: &CaseId,
     data_source_id: &str,
 ) -> Result<Option<String>, DigestServiceError> {
-    let target = DigestTarget {
-        data_source_id: Some(data_source_id),
-        file_id: None,
-        partition_index: None,
-    };
-    let identity = identity::snapshot(case_conn, case_root, case_id, &target)?;
+    load_source(case_conn, case_id, Some(data_source_id))?;
     let record = EvidenceDigestRepo::new(case_conn)
         .list(case_id.0.as_str(), data_source_id, None, None)?
         .into_iter()
@@ -185,8 +180,16 @@ pub fn current_logical_disk_sha256(
                 && record.algorithm == "sha256"
                 && record.status == "completed"
         });
-    Ok(record
-        .and_then(|record| (record.source_revision == identity.revision).then_some(record.value)))
+    let Some(record) = record else {
+        return Ok(None);
+    };
+    let target = DigestTarget {
+        data_source_id: Some(data_source_id),
+        file_id: None,
+        partition_index: None,
+    };
+    let identity = identity::snapshot(case_conn, case_root, case_id, &target)?;
+    Ok((record.source_revision == identity.revision).then_some(record.value))
 }
 
 fn load_source(

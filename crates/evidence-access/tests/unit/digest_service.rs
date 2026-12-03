@@ -45,6 +45,30 @@ fn case_with_source(kind: DataSourceKind, path: &str) -> (Connection, CaseId) {
 }
 
 #[test]
+fn missing_logical_disk_digest_does_not_inspect_evidence() {
+    let (connection, case_id) = case_with_source(DataSourceKind::Raw, "unavailable.raw");
+    assert_eq!(
+        crate::digest_service::current_logical_disk_sha256(
+            &connection,
+            Path::new("."),
+            &case_id,
+            "source-1",
+        )
+        .unwrap(),
+        None
+    );
+    assert!(matches!(
+        crate::digest_service::current_logical_disk_sha256(
+            &connection,
+            Path::new("."),
+            &case_id,
+            "missing",
+        ),
+        Err(DigestServiceError::NotFound)
+    ));
+}
+
+#[test]
 fn unsupported_partition_scope_fails_closed() {
     let connection = Connection::open_in_memory().expect("connection");
     let result = calculate_evidence_digest(
