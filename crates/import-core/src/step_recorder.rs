@@ -120,20 +120,13 @@ fn aggregate_source_counts(
         )
         .map_err(source_kernel::source_db::ReadySourceError::into_db_error)?
     {
-        let file_count =
-            source_kernel::source_db::ready_source_catalog_count(case_root, &source_id)
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        counts.file_count += i64::try_from(file_count)
+        let native = source_kernel::source_db::ready_source_counts(&source_conn, &source_id)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        let artifact_count =
-            source_kernel::source_db::ready_source_artifact_count(case_root, &source_id)
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        counts.artifact_count += i64::try_from(artifact_count)
+        counts.file_count += i64::try_from(native.files)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        let timeline_count =
-            source_kernel::source_db::ready_source_timeline_count(case_root, &source_id)
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        counts.timeline_count += i64::try_from(timeline_count)
+        counts.artifact_count += i64::try_from(native.artifacts)
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+        counts.timeline_count += i64::try_from(native.timeline)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         counts.graph_node_count += count_table_rows_for_case(
             &source_conn,

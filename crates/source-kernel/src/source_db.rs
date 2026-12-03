@@ -23,7 +23,8 @@ pub use build::{
     preserve_unpublished_source_build_db, publish_source_build_db, verify_finalized_source_db,
 };
 pub use fjall_projection::{
-    ready_source_artifact_count, ready_source_catalog_count, ready_source_timeline_count,
+    ready_source_artifact_count, ready_source_catalog_count, ready_source_counts,
+    ready_source_timeline_count, SourceProjectionCounts,
 };
 pub use identity::{encode_source_scoped_id, parse_source_scoped_id, GlobalFileId};
 pub use opening::{
