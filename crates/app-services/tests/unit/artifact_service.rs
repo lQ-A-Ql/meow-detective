@@ -263,6 +263,18 @@ fn case_queries_route_ready_sources_and_scope_ids() {
     assert_eq!(rows.len(), 1);
     assert!(rows[0].id.starts_with("ds:ds-1:"));
     assert_eq!(rows[0].source_object_id.as_deref(), Some("ds:ds-1:src-1"));
+    let case_id = domain::CaseId("case-1".to_string());
+    let detail = get_artifact_row_by_id_for_case(&case_conn, temp.path(), &case_id, &rows[0].id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.id, rows[0].id);
+    assert_eq!(detail.title, rows[0].title);
+    assert_eq!(detail.source_object_id, rows[0].source_object_id);
+    assert!(
+        get_artifact_row_by_id_for_case(&case_conn, temp.path(), &case_id, "ds:ds-1:missing")
+            .unwrap()
+            .is_none()
+    );
 
     let counts = get_artifact_family_counts_for_case(
         &case_conn,
