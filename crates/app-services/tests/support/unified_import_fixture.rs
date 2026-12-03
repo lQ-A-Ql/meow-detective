@@ -5,8 +5,8 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+use app_services::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
 use domain::{structure::RunState, CaseId, JobId};
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
 use persistence_sqlite::{
     repositories::job_repo::{JobRepo, JobSummaryRow},
     DbError, DbResult,

@@ -1,5 +1,5 @@
 use super::super::{EmulationRegistry, EmulationState};
-use app_services::{case_service, cluster_service, import_pipeline};
+use app_services::{case_service, cluster_service};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
 };
@@ -9,6 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 use tracing_subscriber::util::SubscriberInitExt;
+
+#[path = "../../../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
+mod unified_import;
 
 #[test]
 #[ignore = "requires FORENSICS_DERIVED_BOOT_E01, FORENSICS_VALIDATE_VM, Dokany and VMware"]
@@ -54,19 +57,19 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
     let job = JobRepo::new(&conn)
         .create(&case.meta.id.0, "Linux boot member")
         .unwrap();
-    import_pipeline::execute_import_job(
+    unified_import::execute(
         &conn,
         &case.meta.id,
         &case.case_root,
         config,
         &job,
-        import_pipeline::ImportJobOptions {
-            projection_policy: Default::default(),
-            event_sink: None,
-            cancel_token: &cancel,
+        unified_import::ImportSettings {
+            cancel: &cancel,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
             analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+            capabilities:
+                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
         },
     )
     .unwrap();
