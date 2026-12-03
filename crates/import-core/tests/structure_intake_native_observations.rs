@@ -379,8 +379,107 @@ fn android_sparse_intake_reuses_native_sparse_and_ext4_readers_with_recorded_met
         .content
         .metadata_identity
         .unwrap()
-        .starts_with("metadata-v1:"));
+        .starts_with("metadata-v2:"));
     assert!(catalog.counts.files > 0);
+    assert_sparse_digest_capture_is_invalidated(&fixture, &path, &logical, &receipt.capture);
+}
+
+fn assert_sparse_digest_capture_is_invalidated(
+    fixture: &Fixture,
+    path: &Path,
+    logical: &[u8],
+    capture: &SourceCaptureRef,
+) {
+    use evidence_access::digest_service::{
+        calculate_evidence_digest, DigestServiceError, DigestTarget,
+    };
+    use persistence_sqlite::repositories::evidence_digest_repo::EvidenceDigestRepo;
+    use transport::dto::{DigestAlgorithmDto, DigestScopeDto};
+
+    let calculate = |scope| {
+        calculate_evidence_digest(
+            &fixture.connection,
+            fixture.root.path(),
+            &fixture.case,
+            scope,
+            DigestAlgorithmDto::Sha256,
+            DigestTarget {
+                data_source_id: Some(&capture.source.source_id),
+                file_id: None,
+                partition_index: None,
+            },
+        )
+    };
+    let scopes = [
+        DigestScopeDto::ContainerFile,
+        DigestScopeDto::ContainerSet,
+        DigestScopeDto::LogicalDisk,
+    ];
+    for scope in scopes {
+        calculate(scope).unwrap();
+    }
+    let digests = EvidenceDigestRepo::new(&fixture.connection);
+    let saved = digests
+        .list(&fixture.case.0, &capture.source.source_id, None, None)
+        .unwrap();
+    assert_eq!(saved.len(), 3);
+    let assertion_count = || {
+        fixture.connection.query_row(
+            "SELECT COUNT(*) FROM provenance_assertion_versions
+             WHERE case_id=?1 AND json_extract(version_json,'$.definition.predicate')='explicit-evidence-digest'",
+            [&fixture.case.0],
+            |row| row.get::<_, u64>(0),
+        ).unwrap()
+    };
+    assert_eq!(assertion_count(), 3);
+    let revisions = SourceRevisionRepo::new(&fixture.connection);
+    let original = revisions
+        .current(&fixture.case.0, &capture.source.source_id)
+        .unwrap();
+    assert_eq!(original.0, capture.source);
+    let before = std::fs::metadata(path).unwrap();
+    let modified = before.modified().unwrap();
+    let mut changed = logical.to_vec();
+    *changed.last_mut().unwrap() ^= 1;
+    write_sparse(path, &changed);
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(modified))
+        .unwrap();
+    let after = std::fs::metadata(path).unwrap();
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after.modified().unwrap(), modified);
+    let mut reader = image_android::AndroidSparseReader::open(path).unwrap();
+    let mut byte = [0];
+    assert_eq!(
+        reader
+            .read_range(changed.len() as u64 - 1, &mut byte)
+            .unwrap(),
+        1
+    );
+    assert_eq!(byte[0], *changed.last().unwrap());
+    drop(reader);
+    for scope in scopes {
+        assert!(matches!(
+            calculate(scope),
+            Err(DigestServiceError::EvidenceChanged)
+        ));
+    }
+    assert_eq!(assertion_count(), 3);
+    assert_eq!(
+        digests
+            .list(&fixture.case.0, &capture.source.source_id, None, None)
+            .unwrap(),
+        saved
+    );
+    assert_eq!(
+        revisions
+            .current(&fixture.case.0, &capture.source.source_id)
+            .unwrap(),
+        original
+    );
 }
 
 #[test]

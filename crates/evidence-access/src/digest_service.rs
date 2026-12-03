@@ -4,7 +4,7 @@ use crate::hash_service::EvidenceHashError;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::evidence_digest_repo::{
-    EvidenceDigestRecord, EvidenceDigestRepo,
+    CapturedEvidenceDigest, EvidenceDigestRecord, EvidenceDigestRepo,
 };
 use rusqlite::Connection;
 use std::path::Path;
@@ -43,7 +43,10 @@ pub struct DigestExecution<'a> {
 }
 impl From<persistence_sqlite::DbError> for DigestServiceError {
     fn from(error: persistence_sqlite::DbError) -> Self {
-        Self::Database(error)
+        match error {
+            persistence_sqlite::DbError::SourceRevisionChanged => Self::EvidenceChanged,
+            error => Self::Database(error),
+        }
     }
 }
 impl From<file_service::FileServiceError> for DigestServiceError {
@@ -123,6 +126,9 @@ pub fn calculate_evidence_digest_with_cancel(
     execution: DigestExecution<'_>,
 ) -> Result<EvidenceDigestDto, DigestServiceError> {
     let identity = identity::snapshot(case_conn, case_root, case_id, &target)?;
+    if !identity.capture_matches_input {
+        return Err(DigestServiceError::EvidenceChanged);
+    }
     let result = executor::execute_scope(
         case_conn, case_root, case_id, scope, algorithm, &target, execution,
     );
@@ -130,15 +136,16 @@ pub fn calculate_evidence_digest_with_cancel(
         return Err(DigestServiceError::Hash(EvidenceHashError::Cancelled));
     }
     let after = identity::snapshot(case_conn, case_root, case_id, &target);
-    if after
-        .as_ref()
-        .is_ok_and(|after| after.revision != identity.revision)
-    {
+    if after.as_ref().is_ok_and(|after| {
+        !after.capture_matches_input
+            || after.revision != identity.revision
+            || after.capture != identity.capture
+    }) {
         return Err(DigestServiceError::EvidenceChanged);
     }
     if let Ok(digest) = &result {
         after?;
-        EvidenceDigestRepo::new(case_conn).upsert(&EvidenceDigestRecord {
+        let record = EvidenceDigestRecord {
             case_id: case_id.0.clone(),
             scope: format!("{:?}", digest.scope),
             algorithm: digest.algorithm.label().to_string(),
@@ -149,6 +156,10 @@ pub fn calculate_evidence_digest_with_cancel(
             byte_length: digest.byte_length,
             status: "completed".into(),
             source_revision: identity.revision,
+        };
+        EvidenceDigestRepo::new(case_conn).publish_captured(&CapturedEvidenceDigest {
+            capture: identity.capture,
+            digest: record,
         })?;
     }
     result

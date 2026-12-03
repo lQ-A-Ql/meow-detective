@@ -8,6 +8,9 @@ use rusqlite::Connection;
 use std::path::Path;
 use transport::dto::{DigestAlgorithmDto, DigestScopeDto};
 
+#[path = "digest_service/captured.rs"]
+mod captured;
+
 fn case_with_source(kind: DataSourceKind, path: &str) -> (Connection, CaseId) {
     let connection = persistence_sqlite::open_in_memory().expect("connection");
     persistence_sqlite::runner::run_all(&connection).expect("migrations");
@@ -108,10 +111,27 @@ fn logical_disk_scope_uses_physical_reader_for_local_disk() {
 
 #[test]
 fn logical_disk_scope_hashes_the_virtual_bytes_of_raw_images() {
-    let directory = tempfile::tempdir().expect("directory");
+    let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-digest-service");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let directory = tempfile::tempdir_in(scratch).expect("directory");
     let path = directory.path().join("disk.raw");
     std::fs::write(&path, b"logical disk bytes").expect("image");
     let (connection, case_id) = case_with_source(DataSourceKind::Raw, path.to_str().unwrap());
+    let snapshot =
+        crate::source_runtime::snapshot::SourceSnapshot::capture(std::slice::from_ref(&path))
+            .unwrap();
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&connection)
+        .bind(
+            &case_id.0,
+            "source-1",
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId("raw-digest-acquisition".into()),
+                18,
+                Some(snapshot.metadata_identity()),
+            ),
+            false,
+        )
+        .unwrap();
     let result = calculate_evidence_digest(
         &connection,
         Path::new("."),
@@ -133,4 +153,99 @@ fn logical_disk_scope_hashes_the_virtual_bytes_of_raw_images() {
         )
     );
     assert_eq!(result.byte_length, 18);
+}
+
+#[test]
+fn explicit_e01_digests_keep_container_and_logical_scopes_without_rebinding_bootstrap_revision() {
+    use domain::structure::{AcquisitionId, SourceRevisionContent};
+    use persistence_sqlite::repositories::{
+        evidence_digest_repo::{CapturedEvidenceDigest, EvidenceDigestRepo},
+        evidence_lineage_repo::EvidenceLineageRepo,
+        source_revision_repo::SourceRevisionRepo,
+    };
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/e01/tiny.E01");
+    let (connection, case) = case_with_source(DataSourceKind::E01, path.to_str().unwrap());
+    let snapshot =
+        crate::source_runtime::snapshot::SourceSnapshot::capture(std::slice::from_ref(&path))
+            .unwrap();
+    let content = SourceRevisionContent::observed(
+        AcquisitionId("explicit-digest-acquisition".into()),
+        4096,
+        Some(snapshot.metadata_identity()),
+    );
+    let revisions = SourceRevisionRepo::new(&connection);
+    let reference = revisions
+        .bind(&case.0, "source-1", &content, false)
+        .unwrap();
+    let mut results = Vec::new();
+    for scope in [DigestScopeDto::ContainerSet, DigestScopeDto::LogicalDisk] {
+        results.push(
+            calculate_evidence_digest(
+                &connection,
+                Path::new("."),
+                &case,
+                scope,
+                DigestAlgorithmDto::Sha256,
+                DigestTarget {
+                    data_source_id: Some("source-1"),
+                    file_id: None,
+                    partition_index: None,
+                },
+            )
+            .unwrap(),
+        );
+    }
+    let stored = EvidenceDigestRepo::new(&connection)
+        .list(&case.0, "source-1", None, None)
+        .unwrap();
+    assert_eq!(stored.len(), 2);
+    for (scope, result) in ["ContainerSet", "LogicalDisk"].into_iter().zip(&results) {
+        let record = stored.iter().find(|record| record.scope == scope).unwrap();
+        assert_eq!(record.value, result.value);
+        assert_eq!(record.byte_length, result.byte_length);
+        assert_eq!(record.status, "completed");
+        let captured = CapturedEvidenceDigest {
+            capture: domain::structure::SourceCaptureRef::new(
+                reference.clone(),
+                content.acquisition_id.clone(),
+            )
+            .unwrap(),
+            digest: record.clone(),
+        };
+        let assertion = captured.assertion().unwrap();
+        let immutable = EvidenceLineageRepo::new(&connection)
+            .version(&case.0, assertion.identity().version_id())
+            .unwrap()
+            .unwrap();
+        assert_eq!(immutable.version, assertion);
+        assert_eq!(
+            serde_json::from_value::<CapturedEvidenceDigest>(
+                immutable.version.definition().payload.clone()
+            )
+            .unwrap(),
+            captured
+        );
+    }
+    assert_eq!(
+        results[0].byte_length,
+        std::fs::metadata(&path).unwrap().len()
+    );
+    assert_eq!(results[1].byte_length, 4096);
+    assert_ne!(results[0].value, results[1].value);
+    assert_eq!(
+        crate::digest_service::current_logical_disk_sha256(
+            &connection,
+            Path::new("."),
+            &case,
+            "source-1",
+        )
+        .unwrap(),
+        Some(results[1].value.clone())
+    );
+    assert_eq!(
+        revisions.current(&case.0, "source-1").unwrap(),
+        (reference, content)
+    );
 }

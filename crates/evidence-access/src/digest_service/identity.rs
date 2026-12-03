@@ -1,16 +1,23 @@
 //! Evidence revision derived from registered identity and bounded source metadata.
 
 use super::{DigestServiceError, DigestTarget};
-use domain::{CaseId, DataSourceId, DataSourceKind, FileEntryId};
+use domain::{structure::SourceCaptureRef, CaseId, DataSourceId, DataSourceKind, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
+};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 pub struct DigestIdentity {
+    pub capture: SourceCaptureRef,
     pub source_id: String,
     pub file_id: Option<String>,
     pub revision: String,
+    pub(super) capture_matches_input: bool,
 }
 
 pub fn snapshot(
@@ -39,11 +46,13 @@ pub fn snapshot(
             .ok_or(DigestServiceError::InvalidInput)?
             .to_owned(),
     );
-    let (hasher, _) = source_base(conn, case, &source_id, true)?;
+    let (hasher, _, capture, capture_matches_input) = source_base(conn, case, &source_id, true)?;
     Ok(DigestIdentity {
+        capture,
         source_id: source_id.0,
         file_id: None,
         revision: hex::encode(hasher.finalize()),
+        capture_matches_input,
     })
 }
 
@@ -75,7 +84,7 @@ pub fn snapshot_files(
         .map(|file| file.local_id.clone())
         .collect::<Vec<_>>();
     let entries = FileRepo::new(&source.connection).find_by_ids(&local_ids)?;
-    let (base, kind) = source_base(conn, case, source_id, false)?;
+    let (base, kind, capture, capture_matches_input) = source_base(conn, case, source_id, false)?;
     let mut context = crate::file_service::SourceReadContext::new(
         &source.connection,
         conn,
@@ -109,9 +118,11 @@ pub fn snapshot_files(
         identities.insert(
             canonical.clone(),
             DigestIdentity {
+                capture: capture.clone(),
                 source_id: source_id.0.clone(),
                 file_id: Some(canonical),
                 revision: hex::encode(hasher.finalize()),
+                capture_matches_input,
             },
         );
     }
@@ -123,14 +134,14 @@ fn source_base(
     case: &CaseId,
     source_id: &DataSourceId,
     include_tree: bool,
-) -> Result<(Sha256, DataSourceKind), DigestServiceError> {
+) -> Result<(Sha256, DataSourceKind, SourceCaptureRef, bool), DigestServiceError> {
     let source = DataSourceRepo::new(conn)
         .find_by_case(case)?
         .into_iter()
         .find(|source| source.id == *source_id)
         .ok_or(DigestServiceError::NotFound)?;
     let mut hasher = Sha256::new();
-    hasher.update(b"evidence-revision-v2\0");
+    hasher.update(b"evidence-revision-v3\0");
     hasher.update(case.0.as_bytes());
     hasher.update(source.id.0.as_bytes());
     hasher.update(format!("{:?}", source.kind).as_bytes());
@@ -145,26 +156,57 @@ fn source_base(
                 .ok_or(DigestServiceError::NotFound)?;
         hasher.update(locator.revision.as_bytes());
         hasher.update(locator.length.to_le_bytes());
-        return Ok((hasher, source.kind));
+        let (capture, capture_matches_input) = capture(conn, case, source_id, None)?;
+        hasher.update(serde_json::to_vec(&capture).map_err(|_| DigestServiceError::InvalidInput)?);
+        return Ok((hasher, source.kind, capture, capture_matches_input));
     }
     hash_metadata(&mut hasher, &source.source_path)?;
     if include_tree && source.source_path.is_dir() {
         hash_tree(&mut hasher, &source.source_path)?;
     }
-    if source.kind == DataSourceKind::Raw {
+    let physical_paths = if source.kind == DataSourceKind::Raw {
         let reader = evidence_core::RawImageReader::open(&source.source_path).map_err(io_error)?;
         for parent in reader.backing_paths() {
             hash_metadata(&mut hasher, parent)?;
         }
-    }
-    if source.kind == DataSourceKind::E01 {
-        for part in crate::hash_service::volumes::discover_e01_segments(&source.source_path)
-            .map_err(io_error)?
-        {
-            hash_metadata(&mut hasher, &part)?;
+        Some(reader.backing_paths().to_vec())
+    } else if source.kind == DataSourceKind::E01 {
+        let paths = crate::hash_service::volumes::discover_e01_segments(&source.source_path)
+            .map_err(io_error)?;
+        for part in &paths {
+            hash_metadata(&mut hasher, part)?;
         }
-    }
-    Ok((hasher, source.kind))
+        Some(paths)
+    } else if source.kind == DataSourceKind::AndroidSparse {
+        Some(vec![source.source_path.clone()])
+    } else {
+        None
+    };
+    let (capture, capture_matches_input) =
+        capture(conn, case, source_id, physical_paths.as_deref())?;
+    hasher.update(serde_json::to_vec(&capture).map_err(|_| DigestServiceError::InvalidInput)?);
+    Ok((hasher, source.kind, capture, capture_matches_input))
+}
+
+fn capture(
+    conn: &rusqlite::Connection,
+    case: &CaseId,
+    source_id: &DataSourceId,
+    physical_paths: Option<&[PathBuf]>,
+) -> Result<(SourceCaptureRef, bool), DigestServiceError> {
+    let revisions = SourceRevisionRepo::new(conn);
+    let (source, content) = revisions.current(&case.0, &source_id.0)?;
+    revisions.require_current(&source)?;
+    let capture_matches_input = if let Some(paths) = physical_paths {
+        let current =
+            crate::source_runtime::snapshot::SourceSnapshot::capture(paths).map_err(io_error)?;
+        content.metadata_identity.as_deref() == Some(current.metadata_identity().as_str())
+    } else {
+        true
+    };
+    let capture = SourceCaptureRef::new(source, content.acquisition_id)
+        .map_err(|_| DigestServiceError::InvalidInput)?;
+    Ok((capture, capture_matches_input))
 }
 
 fn hash_metadata(hash: &mut Sha256, path: &Path) -> Result<(), DigestServiceError> {
@@ -173,6 +215,15 @@ fn hash_metadata(hash: &mut Sha256, path: &Path) -> Result<(), DigestServiceErro
     hash.update(metadata.len().to_le_bytes());
     let modified = metadata.modified().map_err(io_error)?;
     hash.update(format!("{modified:?}").as_bytes());
+    hash_native_identity(hash, path)?;
+    Ok(())
+}
+
+fn hash_native_identity(hash: &mut Sha256, path: &Path) -> Result<(), DigestServiceError> {
+    let identity = source_kernel::source_runtime::read_scope::physical_file_identity(path)
+        .map_err(io_error)?;
+    hash.update((identity.len() as u64).to_le_bytes());
+    hash.update(identity);
     Ok(())
 }
 
@@ -205,6 +256,9 @@ fn hash_tree(hash: &mut Sha256, root: &Path) -> Result<(), DigestServiceError> {
             hash.update(path.as_os_str().to_string_lossy().as_bytes());
             hash.update(metadata.len().to_le_bytes());
             hash.update(format!("{:?}", metadata.modified().map_err(io_error)?).as_bytes());
+            if !metadata.file_type().is_symlink() {
+                hash_native_identity(hash, &path)?;
+            }
             if metadata.is_dir() {
                 pending.push(path);
             }

@@ -44,6 +44,10 @@ fn setup() -> (
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("source.raw");
     std::fs::write(&path, b"evidence").unwrap();
+    let snapshot = evidence_access::source_runtime::snapshot::SourceSnapshot::capture(
+        std::slice::from_ref(&path),
+    )
+    .unwrap();
     let active = case_service::create_case(&temp.path().join("cases"), "tasks", None).unwrap();
     active
         .with_conn(|conn| {
@@ -57,7 +61,19 @@ fn setup() -> (
                     imported_at: chrono::Utc::now(),
                     provenance: DataSourceProvenance::unknown(),
                 },
-            )
+            )?;
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+                .bind(
+                    &active.meta.id.0,
+                    "source",
+                    &domain::structure::SourceRevisionContent::observed(
+                        domain::structure::AcquisitionId("evidence-task-acquisition".into()),
+                        std::fs::metadata(&path).unwrap().len(),
+                        Some(snapshot.metadata_identity()),
+                    ),
+                    false,
+                )
+                .map(|_| ())
         })
         .unwrap();
     (temp, active, path)
