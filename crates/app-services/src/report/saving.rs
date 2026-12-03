@@ -1,10 +1,10 @@
-use super::ReportError;
+use super::{digest_writer::DigestWriter, ReportError};
 use domain::CaseId;
 use persistence_sqlite::repositories::report_repo::ReportRepo;
 use rusqlite::Connection;
 use std::{
     fs::File,
-    io::{Read, Seek, SeekFrom, Write},
+    io::{Read, Write},
     path::{Component, Path},
 };
 use transport::commands::SaveReportRequest;
@@ -46,15 +46,15 @@ pub fn save_report_for_case(
         .ok_or_else(|| ReportError::Other("report destination has no parent".into()))?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     let input = File::open(source)?;
-    if record.file_size != Some(input.metadata()?.len()) {
+    let input_size = input.metadata()?.len();
+    if record.file_size != Some(input_size) {
         return Err(ReportError::Other("report file size check failed".into()));
     }
-    let limit = input.metadata()?.len().saturating_add(1);
-    std::io::copy(&mut input.take(limit), temporary.as_file_mut())?;
-    temporary.as_file_mut().flush()?;
+    let mut writer = DigestWriter::new(temporary.as_file_mut());
+    std::io::copy(&mut input.take(input_size.saturating_add(1)), &mut writer)?;
+    writer.flush()?;
+    let (size, hash) = writer.finish();
     temporary.as_file().sync_all()?;
-    temporary.as_file_mut().seek(SeekFrom::Start(0))?;
-    let (size, hash) = super::export::hash_reader(temporary.as_file_mut())?;
     if record.file_size != Some(size) || record.sha256.as_deref() != Some(&hash) {
         return Err(ReportError::Other(
             "report file integrity check failed".into(),

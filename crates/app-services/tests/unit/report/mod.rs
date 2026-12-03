@@ -136,6 +136,44 @@ fn fresh_import_exports_four_formats_and_saves_verified_report() {
 }
 
 #[test]
+fn save_verifies_content_before_replacing_destination() {
+    let (root, active) = imported_case();
+    let connection = active.connection().unwrap();
+    let request = request(&active.meta, ReportFormatDto::Json);
+    let exported = export_report_for_case(ReportExportContext {
+        connection: &connection,
+        case: &active.meta,
+        case_root: &active.case_root,
+        request: &request,
+        cancel: &AtomicBool::new(false),
+    })
+    .unwrap();
+    let source = active.case_root.join("reports").join(&exported.file_name);
+    let original = std::fs::read(&source).unwrap();
+    let destination = root.path().join("saved.json");
+    std::fs::write(&destination, b"previous report").unwrap();
+    let save = SaveReportRequest {
+        case_id: active.meta.id.0.clone(),
+        report_id: exported.id,
+        destination: destination.to_string_lossy().into_owned(),
+        overwrite: true,
+    };
+    let mut changed = original.clone();
+    changed[0] ^= 1;
+    std::fs::write(&source, &changed).unwrap();
+    let error = save_report_for_case(&connection, &active.case_root, &save).unwrap_err();
+    assert!(error.to_string().contains("integrity check failed"));
+    assert_eq!(std::fs::read(&destination).unwrap(), b"previous report");
+    std::fs::write(&source, &original[..original.len() - 1]).unwrap();
+    let error = save_report_for_case(&connection, &active.case_root, &save).unwrap_err();
+    assert!(error.to_string().contains("size check failed"));
+    assert_eq!(std::fs::read(&destination).unwrap(), b"previous report");
+    std::fs::write(&source, &original).unwrap();
+    save_report_for_case(&connection, &active.case_root, &save).unwrap();
+    assert_eq!(std::fs::read(&destination).unwrap(), original);
+}
+
+#[test]
 fn output_failure_and_cancellation_are_persisted_as_terminal_states() {
     let (_root, active) = imported_case();
     let connection = active.connection().unwrap();

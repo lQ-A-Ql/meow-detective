@@ -1,8 +1,7 @@
 use super::digest_writer::DigestWriter;
 use super::{ReportError, ReportExportContext};
 use persistence_sqlite::repositories::report_repo::{ReportRecord, ReportRepo};
-use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
+use std::io::Write;
 use transport::dto::ReportHistoryItemDto;
 
 pub fn export_report_for_case(
@@ -92,19 +91,4 @@ fn generate(context: &ReportExportContext<'_>, record: &ReportRecord) -> Result<
         return Err(error.into());
     }
     Ok(())
-}
-
-pub(super) fn hash_reader(reader: &mut impl Read) -> Result<(u64, String), ReportError> {
-    let mut hasher = Sha256::new();
-    let mut bytes = 0u64;
-    let mut buffer = [0u8; 64 * 1024];
-    loop {
-        let length = reader.read(&mut buffer)?;
-        if length == 0 {
-            break;
-        }
-        hasher.update(&buffer[..length]);
-        bytes += length as u64;
-    }
-    Ok((bytes, hex::encode(hasher.finalize())))
 }
