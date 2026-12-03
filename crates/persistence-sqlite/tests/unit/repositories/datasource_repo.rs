@@ -1,6 +1,36 @@
 use super::*;
 
 #[test]
+fn lookup_by_id_is_case_scoped_and_uses_the_list_projection() {
+    let conn = setup_db();
+    let case = CaseId("case-1".into());
+    let source = DataSource {
+        id: DataSourceId("source-lookup".into()),
+        name: "Source lookup".into(),
+        kind: DataSourceKind::Raw,
+        source_path: "evidence.raw".into(),
+        imported_at: chrono::Utc::now(),
+        provenance: DataSourceProvenance::unknown(),
+    };
+    let repo = DataSourceRepo::new(&conn);
+    repo.insert(&case, &source).unwrap();
+    let listed = repo.find_by_case(&case).unwrap();
+    let found = repo.find_by_id(&case, &source.id).unwrap().unwrap();
+    assert_eq!(found.id, listed[0].id);
+    assert_eq!(found.name, listed[0].name);
+    assert_eq!(found.kind, listed[0].kind);
+    assert_eq!(found.source_path, listed[0].source_path);
+    assert!(repo
+        .find_by_id(&CaseId("other-case".into()), &source.id)
+        .unwrap()
+        .is_none());
+    assert!(repo
+        .find_by_id(&case, &DataSourceId("missing".into()))
+        .unwrap()
+        .is_none());
+}
+
+#[test]
 fn insert_rejects_a_data_source_id_that_could_escape_storage_root() {
     let conn = setup_db();
     let source = domain::DataSource {

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use domain::CaseId;
+use domain::{CaseId, DataSource, DataSourceId};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
@@ -31,81 +31,110 @@ pub fn get_data_sources_for_case(
     let mut summaries = Vec::with_capacity(sources.len());
 
     for source in sources {
-        let storage = DataSourceRepo::new(case_conn)
-            .find_storage(&source.id)?
-            .ok_or_else(|| {
-                FileServiceError::other(format!(
-                    "data source {} is missing storage metadata",
-                    source.id.0
-                ))
-            })?;
-        let platform = crate::file_service::data_sources::required_data_source_platform(&storage)?;
-        let original_disk_sha256 = crate::digest_service::current_logical_disk_sha256(
-            case_conn,
-            case_root,
-            case_id,
-            &source.id.0,
-        )
-        .ok()
-        .flatten();
-        let (file_count, partitions, gpt_disk_guid, linux_root_mounts, catalog_version) =
-            source_inventory(case_conn, case_root, case_id, &source, &platform)?;
-
-        summaries.push(DataSourceSummaryDto {
-            id: source.id.0.clone(),
-            name: source.name,
-            kind: source.kind.to_string(),
-            source_path: source.source_path.display().to_string(),
-            imported_at: source.imported_at.to_rfc3339(),
-            file_count,
-            storage_model: Some(storage.storage_model),
-            source_db_rel_path: storage.source_db_rel_path,
-            index_rel_path: storage.index_rel_path,
-            staging_rel_path: storage.staging_rel_path,
-            platform,
-            profile: storage.profile,
-            import_state: Some(storage.import_state),
-            schema_version: storage.schema_version,
-            last_error: storage.last_error,
-            structure_run: None,
-            catalog_version,
-            source_hash: source.provenance.source_hash_sha256,
-            hash_status: Some(data_source_hash_status_label(
-                &source.provenance.hash_status,
-            )),
-            original_disk_hash_status: Some(
-                if original_disk_sha256.is_some() {
-                    "ready"
-                } else {
-                    "unknown"
-                }
-                .to_string(),
-            ),
-            original_disk_sha256,
-            canonical_path: source
-                .provenance
-                .canonical_source_path
-                .map(|path| path.display().to_string()),
-            evidence_size: source.provenance.evidence_size,
-            reader_kind: source.provenance.reader_kind,
-            provenance_status: Some(data_source_provenance_status_label(
-                &source.provenance.provenance_status,
-            )),
-            warnings: source.provenance.warnings,
-            partitions,
-            gpt_disk_guid,
-            linux_root_mounts,
-            derivation: None,
-        });
+        summaries.push(build_summary(case_conn, case_root, case_id, source)?);
     }
-
-    crate::file_service::source_run::enrich(case_conn, case_id, &mut summaries)?;
-    crate::file_service::data_source_derivation::enrich_data_source_derivations(
-        case_conn,
-        &case_id.0,
-        &mut summaries,
-    )?;
+    enrich(case_conn, case_id, &mut summaries)?;
     Ok(summaries)
+}
+
+pub fn get_data_source_for_case(
+    case_conn: &Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    source_id: &DataSourceId,
+) -> Result<DataSourceSummaryDto, FileServiceError> {
+    let source = DataSourceRepo::new(case_conn)
+        .find_by_id(case_id, source_id)?
+        .ok_or_else(|| FileServiceError::not_found("Data source not found"))?;
+    let mut summary = build_summary(case_conn, case_root, case_id, source)?;
+    enrich(case_conn, case_id, std::slice::from_mut(&mut summary))?;
+    Ok(summary)
+}
+
+fn build_summary(
+    case_conn: &Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    source: DataSource,
+) -> Result<DataSourceSummaryDto, FileServiceError> {
+    let storage = DataSourceRepo::new(case_conn)
+        .find_storage(&source.id)?
+        .ok_or_else(|| {
+            FileServiceError::other(format!(
+                "data source {} is missing storage metadata",
+                source.id.0
+            ))
+        })?;
+    let platform = crate::file_service::data_sources::required_data_source_platform(&storage)?;
+    let original_disk_sha256 = crate::digest_service::current_logical_disk_sha256(
+        case_conn,
+        case_root,
+        case_id,
+        &source.id.0,
+    )
+    .ok()
+    .flatten();
+    let (file_count, partitions, gpt_disk_guid, linux_root_mounts, catalog_version) =
+        source_inventory(case_conn, case_root, case_id, &source, &platform)?;
+
+    Ok(DataSourceSummaryDto {
+        id: source.id.0.clone(),
+        name: source.name,
+        kind: source.kind.to_string(),
+        source_path: source.source_path.display().to_string(),
+        imported_at: source.imported_at.to_rfc3339(),
+        file_count,
+        storage_model: Some(storage.storage_model),
+        source_db_rel_path: storage.source_db_rel_path,
+        index_rel_path: storage.index_rel_path,
+        staging_rel_path: storage.staging_rel_path,
+        platform,
+        profile: storage.profile,
+        import_state: Some(storage.import_state),
+        schema_version: storage.schema_version,
+        last_error: storage.last_error,
+        structure_run: None,
+        catalog_version,
+        source_hash: source.provenance.source_hash_sha256,
+        hash_status: Some(data_source_hash_status_label(
+            &source.provenance.hash_status,
+        )),
+        original_disk_hash_status: Some(
+            if original_disk_sha256.is_some() {
+                "ready"
+            } else {
+                "unknown"
+            }
+            .to_string(),
+        ),
+        original_disk_sha256,
+        canonical_path: source
+            .provenance
+            .canonical_source_path
+            .map(|path| path.display().to_string()),
+        evidence_size: source.provenance.evidence_size,
+        reader_kind: source.provenance.reader_kind,
+        provenance_status: Some(data_source_provenance_status_label(
+            &source.provenance.provenance_status,
+        )),
+        warnings: source.provenance.warnings,
+        partitions,
+        gpt_disk_guid,
+        linux_root_mounts,
+        derivation: None,
+    })
+}
+
+fn enrich(
+    case_conn: &Connection,
+    case_id: &CaseId,
+    summaries: &mut [DataSourceSummaryDto],
+) -> Result<(), FileServiceError> {
+    crate::file_service::source_run::enrich(case_conn, case_id, summaries)?;
+    crate::file_service::data_source_derivation::enrich_data_source_derivations(
+        case_conn, &case_id.0, summaries,
+    )?;
+    Ok(())
 }
 
 fn source_inventory(

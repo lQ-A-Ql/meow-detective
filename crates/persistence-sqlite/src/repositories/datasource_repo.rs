@@ -140,35 +140,26 @@ impl<'a> DataSourceRepo<'a> {
                 provenance_warnings
              FROM data_sources WHERE case_id = ?1 ORDER BY imported_at DESC, name ASC",
         )?;
-        let rows = stmt.query_map(params![case_id.0], |row| {
-            Ok(DataSource {
-                id: DataSourceId(row.get(0)?),
-                name: row.get(1)?,
-                kind: str_to_kind(&row.get::<_, String>(2)?),
-                source_path: std::path::PathBuf::from(row.get::<_, String>(3)?),
-                imported_at: crate::util::parse_datetime(&row.get::<_, String>(4)?),
-                provenance: DataSourceProvenance {
-                    source_hash_sha256: row.get(5)?,
-                    hash_status: str_to_hash_status(row.get::<_, Option<String>>(6)?.as_deref()),
-                    canonical_source_path: row
-                        .get::<_, Option<String>>(7)?
-                        .map(std::path::PathBuf::from),
-                    evidence_size: row
-                        .get::<_, Option<i64>>(8)?
-                        .and_then(|size| u64::try_from(size).ok()),
-                    reader_kind: row.get(9)?,
-                    provenance_status: str_to_provenance_status(
-                        row.get::<_, Option<String>>(10)?.as_deref(),
-                    ),
-                    warnings: parse_warnings(row.get::<_, Option<String>>(11)?),
-                },
-            })
-        })?;
+        let rows = stmt.query_map(params![case_id.0], data_source_from_row)?;
         let mut result = Vec::new();
         for row in rows {
             result.push(row?);
         }
         Ok(result)
+    }
+
+    pub fn find_by_id(&self, case_id: &CaseId, id: &DataSourceId) -> DbResult<Option<DataSource>> {
+        self.conn
+            .query_row(
+                "SELECT id, name, kind, source_path, imported_at, source_hash_sha256, hash_status,
+                    canonical_source_path, evidence_size, reader_kind, provenance_status,
+                    provenance_warnings
+                 FROM data_sources WHERE case_id = ?1 AND id = ?2",
+                params![case_id.0, id.0],
+                data_source_from_row,
+            )
+            .optional()
+            .map_err(Into::into)
     }
 
     pub fn find_ids_by_topology_scope(
@@ -387,6 +378,31 @@ fn kind_to_str(kind: &DataSourceKind) -> &'static str {
         DataSourceKind::BtrfsPool => "btrfs_pool",
         DataSourceKind::NestedRange => "nested_range",
     }
+}
+
+fn data_source_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DataSource> {
+    Ok(DataSource {
+        id: DataSourceId(row.get(0)?),
+        name: row.get(1)?,
+        kind: str_to_kind(&row.get::<_, String>(2)?),
+        source_path: std::path::PathBuf::from(row.get::<_, String>(3)?),
+        imported_at: crate::util::parse_datetime(&row.get::<_, String>(4)?),
+        provenance: DataSourceProvenance {
+            source_hash_sha256: row.get(5)?,
+            hash_status: str_to_hash_status(row.get::<_, Option<String>>(6)?.as_deref()),
+            canonical_source_path: row
+                .get::<_, Option<String>>(7)?
+                .map(std::path::PathBuf::from),
+            evidence_size: row
+                .get::<_, Option<i64>>(8)?
+                .and_then(|size| u64::try_from(size).ok()),
+            reader_kind: row.get(9)?,
+            provenance_status: str_to_provenance_status(
+                row.get::<_, Option<String>>(10)?.as_deref(),
+            ),
+            warnings: parse_warnings(row.get::<_, Option<String>>(11)?),
+        },
+    })
 }
 
 fn str_to_kind(s: &str) -> DataSourceKind {

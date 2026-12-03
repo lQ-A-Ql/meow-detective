@@ -16,7 +16,7 @@ pub use browse::{
     get_file_children_for_case, get_file_jump_context_for_case, get_file_rows_for_case,
     get_file_tree_for_case,
 };
-pub use data_source_summary::get_data_sources_for_case;
+pub use data_source_summary::{get_data_source_for_case, get_data_sources_for_case};
 pub use file_metadata::get_file_metadata_for_case;
 pub use file_page::list_file_entries_page_for_case;
 pub use ntfs_inspector::inspect_ntfs_file_for_case;

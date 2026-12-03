@@ -12,11 +12,9 @@ pub(crate) fn emit_data_source_ready(
     source: &domain::DataSource,
 ) -> Result<(), CommandError> {
     super::super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
-    let summary = file_service::get_data_sources_for_case(ctx.conn, ctx.case_root, ctx.case_id)
-        .map_err(CommandError::from_service_error)?
-        .into_iter()
-        .find(|item| item.id == source.id.0)
-        .ok_or_else(|| CommandError::internal("published source summary is missing"))?;
+    let summary =
+        file_service::get_data_source_for_case(ctx.conn, ctx.case_root, ctx.case_id, &source.id)
+            .map_err(CommandError::from_service_error)?;
     super::super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     super::super::emit::emit_data_source_imported(
         ctx.event_sink(),
