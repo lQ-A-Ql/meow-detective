@@ -88,9 +88,11 @@ fn commit_reference(
         eof: actual.eof,
         output_receipt: actual.output_receipt.clone().unwrap(),
     };
-    assert!(StructureNamespaceCheckpointRepo::new(&fixture.connection)
+    let committed = StructureNamespaceCheckpointRepo::new(&fixture.connection)
         .commit_page(pending, &page)
-        .unwrap());
+        .unwrap()
+        .unwrap();
+    assert_eq!(committed, stored_checkpoint(fixture, pending));
 }
 
 #[test]

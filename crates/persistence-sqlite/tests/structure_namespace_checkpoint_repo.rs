@@ -162,8 +162,8 @@ fn pages_advance_independent_page_and_object_ordinals_with_no_member_payloads() 
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
     repo.insert_pending(&initial()).unwrap();
     let first = page(0, 512, Some("after-first-page"));
-    assert!(repo.commit_page(&initial(), &first).unwrap());
-    let current = get(&repo);
+    let current = repo.commit_page(&initial(), &first).unwrap().unwrap();
+    assert_eq!(get(&repo), current);
     assert_eq!(current.next_page, 1);
     assert_eq!(current.next_ordinal, 512);
     assert_eq!(current.verified_objects, 512);
@@ -172,8 +172,8 @@ fn pages_advance_independent_page_and_object_ordinals_with_no_member_payloads() 
     assert_eq!(current.output_receipt.as_ref(), Some(&first.output_receipt));
     assert!(!current.eof);
     let second = page(512, 1, Some("after-second-page"));
-    assert!(repo.commit_page(&current, &second).unwrap());
-    let current = get(&repo);
+    let current = repo.commit_page(&current, &second).unwrap().unwrap();
+    assert_eq!(get(&repo), current);
     assert_eq!(current.next_page, 2);
     assert_eq!(current.next_ordinal, 513);
     assert_eq!(current.verified_objects, 513);
@@ -191,9 +191,9 @@ fn identical_page_retry_is_idempotent_and_never_counts_objects_twice() {
     let start = initial();
     repo.insert_pending(&start).unwrap();
     let first = page(0, 7, Some("page-seven"));
-    assert!(repo.commit_page(&start, &first).unwrap());
-    let saved = get(&repo);
-    assert!(!repo.commit_page(&start, &first).unwrap());
+    let saved = repo.commit_page(&start, &first).unwrap().unwrap();
+    assert_eq!(get(&repo), saved);
+    assert_eq!(repo.commit_page(&start, &first).unwrap(), None);
     assert_eq!(get(&repo), saved);
     assert!(!repo.insert_pending(&start).unwrap());
     assert_eq!(get(&repo), saved);
@@ -206,7 +206,8 @@ fn replaying_the_same_page_number_with_different_parameters_is_rejected() {
     let start = initial();
     repo.insert_pending(&start).unwrap();
     let first = page(0, 7, Some("after-seven"));
-    repo.commit_page(&start, &first).unwrap();
+    let committed = repo.commit_page(&start, &first).unwrap().unwrap();
+    assert_eq!(get(&repo), committed);
     let mut alternatives = vec![first.clone(); 5];
     alternatives[0].object_count = 8;
     alternatives[1].page_sha256 = digest(b"different page bytes");
@@ -229,10 +230,12 @@ fn last_page_identity_rejects_different_first_and_count_with_the_same_end_ordina
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
     repo.insert_pending(&initial()).unwrap();
     repo.commit_page(&initial(), &page(0, 5, Some("after-five")))
+        .unwrap()
         .unwrap();
     let start = get(&repo);
     let committed = page(5, 7, Some("after-twelve"));
-    repo.commit_page(&start, &committed).unwrap();
+    let checkpoint = repo.commit_page(&start, &committed).unwrap().unwrap();
+    assert_eq!(get(&repo), checkpoint);
     let mut claimed_start = start;
     claimed_start.next_ordinal = 6;
     claimed_start.verified_objects = 6;
@@ -251,6 +254,7 @@ fn first_ordinal_must_match_the_expected_checkpoint_without_skips_or_overlap() {
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
     repo.insert_pending(&initial()).unwrap();
     repo.commit_page(&initial(), &page(0, 10, Some("after-ten")))
+        .unwrap()
         .unwrap();
     let current = get(&repo);
     for first in [0, 9, 11] {
@@ -265,14 +269,14 @@ fn empty_terminal_page_advances_page_number_without_changing_object_counts() {
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
     repo.insert_pending(&initial()).unwrap();
     let end = page(0, 0, None);
-    assert!(repo.commit_page(&initial(), &end).unwrap());
-    let saved = get(&repo);
+    let saved = repo.commit_page(&initial(), &end).unwrap().unwrap();
+    assert_eq!(get(&repo), saved);
     assert_eq!(saved.next_page, 1);
     assert_eq!(saved.next_ordinal, 0);
     assert_eq!(saved.verified_objects, 0);
     assert!(saved.eof);
     assert_eq!(saved.next_cursor, None);
-    assert!(!repo.commit_page(&initial(), &end).unwrap());
+    assert_eq!(repo.commit_page(&initial(), &end).unwrap(), None);
     assert!(repo.commit_page(&saved, &end).is_err());
     assert_eq!(get(&repo), saved);
 }
@@ -283,15 +287,16 @@ fn nonempty_namespace_can_finish_with_an_empty_page_and_eof_cannot_restart() {
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
     repo.insert_pending(&initial()).unwrap();
     repo.commit_page(&initial(), &page(0, 7, Some("after-seven")))
+        .unwrap()
         .unwrap();
     let before_eof = get(&repo);
     let terminal = page(7, 0, None);
-    assert!(repo.commit_page(&before_eof, &terminal).unwrap());
-    let completed = get(&repo);
+    let completed = repo.commit_page(&before_eof, &terminal).unwrap().unwrap();
+    assert_eq!(get(&repo), completed);
     assert_eq!(completed.next_page, 2);
     assert_eq!(completed.next_ordinal, 7);
     assert!(completed.eof);
-    assert!(!repo.commit_page(&before_eof, &terminal).unwrap());
+    assert_eq!(repo.commit_page(&before_eof, &terminal).unwrap(), None);
     assert!(repo
         .commit_page(&completed, &page(7, 1, Some("restart")))
         .is_err());
@@ -327,7 +332,10 @@ fn wrong_owner_or_attempt_cannot_commit_or_reassign_a_checkpoint() {
     intruders[1].attempt_id = "other-attempt".into();
     for intruder in intruders {
         assert!(!repo.insert_pending(&intruder).unwrap());
-        assert!(!repo.commit_page(&intruder, &page(0, 1, None)).unwrap());
+        assert_eq!(
+            repo.commit_page(&intruder, &page(0, 1, None)).unwrap(),
+            None
+        );
     }
     assert_eq!(get(&repo), start);
 }
@@ -365,7 +373,11 @@ fn same_target_names_in_other_cases_or_runs_have_independent_progress() {
     for record in [&first, &other_case, &other_run] {
         assert!(repo.insert_pending(record).unwrap());
     }
-    repo.commit_page(&first, &page(0, 7, None)).unwrap();
+    let committed = repo
+        .commit_page(&first, &page(0, 7, None))
+        .unwrap()
+        .unwrap();
+    assert_eq!(get(&repo), committed);
     assert_eq!(
         repo.get(
             &other_case.case_id,
@@ -387,7 +399,10 @@ fn same_target_names_in_other_cases_or_runs_have_independent_progress() {
 fn missing_checkpoint_returns_lost_cas_without_creating_a_row() {
     let connection = setup();
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
-    assert!(!repo.commit_page(&initial(), &page(0, 1, None)).unwrap());
+    assert_eq!(
+        repo.commit_page(&initial(), &page(0, 1, None)).unwrap(),
+        None
+    );
     assert!(repo
         .get("case-a", "namespace-run", "namespace-target")
         .unwrap()
@@ -400,17 +415,18 @@ fn exact_u64_counters_round_trip_in_sqlite_and_overflow_is_rejected() {
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
     repo.insert_pending(&initial()).unwrap();
     let first = page(0, u64::MAX - 1, Some("after-u64-minus-one"));
-    repo.commit_page(&initial(), &first).unwrap();
-    let current = get(&repo);
+    let current = repo.commit_page(&initial(), &first).unwrap().unwrap();
+    assert_eq!(get(&repo), current);
     assert_eq!(current.next_ordinal, u64::MAX - 1);
     assert!(repo
         .commit_page(&current, &page(u64::MAX - 1, 2, None))
         .is_err());
     assert_eq!(get(&repo), current);
-    assert!(repo
+    let end = repo
         .commit_page(&current, &page(u64::MAX - 1, 1, None))
-        .unwrap());
-    let end = get(&repo);
+        .unwrap()
+        .unwrap();
+    assert_eq!(get(&repo), end);
     assert_eq!(end.next_ordinal, u64::MAX);
     assert_eq!(end.verified_objects, u64::MAX);
     let encoded = serde_json::to_string(&end).unwrap();
@@ -438,10 +454,14 @@ fn adjacent_u64_values_above_float_precision_are_not_merged() {
         &initial(),
         &page(0, 9_007_199_254_740_992, Some("large-first")),
     )
+    .unwrap()
     .unwrap();
     let current = get(&repo);
-    repo.commit_page(&current, &page(current.next_ordinal, 1, None))
+    let committed = repo
+        .commit_page(&current, &page(current.next_ordinal, 1, None))
+        .unwrap()
         .unwrap();
+    assert_eq!(get(&repo), committed);
     assert_eq!(get(&repo).next_ordinal, 9_007_199_254_740_993);
 }
 
@@ -474,13 +494,16 @@ fn cancellation_before_commit_preserves_the_last_page_for_restart() {
         let repo = StructureNamespaceCheckpointRepo::new(&connection);
         repo.insert_pending(&initial()).unwrap();
         repo.commit_page(&initial(), &page(0, 2, Some("after-two")))
+            .unwrap()
             .unwrap();
         let tx = connection.unchecked_transaction().unwrap();
         let interrupted = StructureNamespaceCheckpointRepo::new(&tx);
         let expected = get(&interrupted);
-        assert!(interrupted
+        let committed = interrupted
             .commit_page(&expected, &page(2, 1, None))
-            .unwrap());
+            .unwrap()
+            .unwrap();
+        assert_eq!(get(&interrupted), committed);
         tx.rollback().unwrap();
     }
     let connection = open_existing(&path).unwrap();
@@ -490,7 +513,11 @@ fn cancellation_before_commit_preserves_the_last_page_for_restart() {
     assert_eq!(resumed.next_ordinal, 2);
     assert_eq!(resumed.next_cursor.as_deref(), Some("after-two"));
     assert!(!resumed.eof);
-    assert!(repo.commit_page(&resumed, &page(2, 1, None)).unwrap());
+    let committed = repo
+        .commit_page(&resumed, &page(2, 1, None))
+        .unwrap()
+        .unwrap();
+    assert_eq!(get(&repo), committed);
     assert_eq!(get(&repo).verified_objects, 3);
 }
 
@@ -502,11 +529,12 @@ fn cancellation_after_commit_allows_identical_last_page_retry_after_reopen() {
         let connection = open_existing(&path).unwrap();
         let repo = StructureNamespaceCheckpointRepo::new(&connection);
         repo.insert_pending(&initial()).unwrap();
-        repo.commit_page(&initial(), &first).unwrap();
+        let committed = repo.commit_page(&initial(), &first).unwrap().unwrap();
+        assert_eq!(get(&repo), committed);
     }
     let connection = open_existing(&path).unwrap();
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
-    assert!(!repo.commit_page(&initial(), &first).unwrap());
+    assert_eq!(repo.commit_page(&initial(), &first).unwrap(), None);
     let resumed = get(&repo);
     assert_eq!(resumed.verified_objects, 2);
     assert_eq!(resumed.next_cursor.as_deref(), Some("after-two"));
@@ -519,7 +547,11 @@ fn outer_transaction_owns_checkpoint_creation_and_page_commit() {
         let tx = connection.unchecked_transaction().unwrap();
         let repo = StructureNamespaceCheckpointRepo::new(&tx);
         repo.insert_pending(&initial()).unwrap();
-        repo.commit_page(&initial(), &page(0, 2, None)).unwrap();
+        let committed = repo
+            .commit_page(&initial(), &page(0, 2, None))
+            .unwrap()
+            .unwrap();
+        assert_eq!(get(&repo), committed);
         tx.rollback().unwrap();
     }
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
@@ -531,7 +563,11 @@ fn outer_transaction_owns_checkpoint_creation_and_page_commit() {
         let tx = connection.unchecked_transaction().unwrap();
         let repo = StructureNamespaceCheckpointRepo::new(&tx);
         repo.insert_pending(&initial()).unwrap();
-        repo.commit_page(&initial(), &page(0, 2, None)).unwrap();
+        let committed = repo
+            .commit_page(&initial(), &page(0, 2, None))
+            .unwrap()
+            .unwrap();
+        assert_eq!(get(&repo), committed);
         tx.commit().unwrap();
     }
     assert!(get(&repo).eof);
@@ -603,12 +639,16 @@ fn concurrent_identical_page_commits_increment_objects_once() {
             .map(|handle| handle.join().unwrap())
             .collect::<Vec<_>>()
     });
-    assert_eq!(results.into_iter().filter(|won| *won).count(), 1);
+    assert_eq!(
+        results.iter().filter(|outcome| outcome.is_some()).count(),
+        1
+    );
     let connection = open_existing(&path).unwrap();
     let current = get(&StructureNamespaceCheckpointRepo::new(&connection));
     assert_eq!(current.verified_objects, 7);
     assert_eq!(current.next_page, 1);
     assert!(current.eof);
+    assert_eq!(results.into_iter().flatten().next().unwrap(), current);
 }
 
 #[test]
@@ -643,7 +683,7 @@ fn concurrent_different_page_payloads_have_one_committed_winner() {
     assert_eq!(
         results
             .iter()
-            .filter(|(outcome, _)| matches!(outcome, Ok(true)))
+            .filter(|(outcome, _)| matches!(outcome, Ok(Some(_))))
             .count(),
         1
     );
@@ -654,13 +694,13 @@ fn concurrent_different_page_payloads_have_one_committed_winner() {
             .count(),
         1
     );
-    let winner = &results
+    let (committed, winner) = results
         .iter()
-        .find(|(outcome, _)| matches!(outcome, Ok(true)))
-        .unwrap()
-        .1;
+        .find(|(outcome, _)| matches!(outcome, Ok(Some(_))))
+        .unwrap();
     let connection = open_existing(&path).unwrap();
     let current = get(&StructureNamespaceCheckpointRepo::new(&connection));
+    assert_eq!(committed.as_ref().unwrap().as_ref().unwrap(), &current);
     assert_eq!(current.verified_objects, winner.object_count);
     assert_eq!(current.last_page_sha256.as_ref(), Some(&winner.page_sha256));
     assert_eq!(
@@ -719,7 +759,11 @@ fn database_constraints_reject_rebinding_counter_regression_and_eof_restart() {
     ] {
         assert!(connection.execute(statement, []).is_err());
     }
-    repo.commit_page(&initial(), &page(0, 7, None)).unwrap();
+    let committed = repo
+        .commit_page(&initial(), &page(0, 7, None))
+        .unwrap()
+        .unwrap();
+    assert_eq!(get(&repo), committed);
     assert!(connection
         .execute(
             "UPDATE structure_namespace_checkpoints SET eof=0,next_cursor='restart',

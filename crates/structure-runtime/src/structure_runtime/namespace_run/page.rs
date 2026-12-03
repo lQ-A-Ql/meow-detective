@@ -63,7 +63,6 @@ pub(super) fn advance(
         });
     }
     let proof = session.seal(&output)?;
-    run.namespace.validate_current()?;
     let reference = write_analysis_result(root, proof.receipt(), &output)?;
     let commit = NamespacePageCommit {
         first_ordinal: page.first_ordinal,
@@ -73,7 +72,6 @@ pub(super) fn advance(
         eof: page.eof_witness.is_some(),
         output_receipt: proof.receipt().id.clone(),
     };
-    proof.validate()?;
     for file in &proofs {
         file.validate()?;
     }
@@ -86,23 +84,14 @@ pub(super) fn advance(
         .map_err(persistence_sqlite::DbError::from)?;
     SourceRevisionRepo::new(&transaction).require_current(&run.request.source)?;
     let repository = StructureNamespaceCheckpointRepo::new(&transaction);
-    if !repository.commit_page(&run.checkpoint, &commit)? {
-        return Err(NamespaceRunError::LostOwner);
-    }
     let checkpoint = repository
-        .get(
-            &run.checkpoint.case_id,
-            &run.checkpoint.run_id,
-            &run.checkpoint.target_id,
-        )?
+        .commit_page(&run.checkpoint, &commit)?
         .ok_or(NamespaceRunError::LostOwner)?;
     proof.validate()?;
     run.namespace.validate_current()?;
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
-    proof.validate()?;
-    run.namespace.validate_current()?;
     run.checkpoint = checkpoint;
     run.last_output = Some(reference);
     Ok(())

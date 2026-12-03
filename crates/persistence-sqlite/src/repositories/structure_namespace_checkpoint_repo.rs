@@ -71,12 +71,12 @@ impl<'a> StructureNamespaceCheckpointRepo<'a> {
             .map(|stored| stored.record))
     }
 
-    /// Returns true for a new page and false for an identical retry or a lost CAS.
+    /// Returns the committed checkpoint, or None for an identical retry or a lost CAS.
     pub fn commit_page(
         &self,
         expected: &NamespaceCheckpointRecord,
         page: &NamespacePageCommit,
-    ) -> DbResult<bool> {
+    ) -> DbResult<Option<NamespaceCheckpointRecord>> {
         expected.validate()?;
         page.validate()?;
         if page.first_ordinal != expected.next_ordinal {
@@ -101,13 +101,13 @@ impl<'a> StructureNamespaceCheckpointRepo<'a> {
         let Some(stored) =
             self.find_stored(&expected.case_id, &expected.run_id, &expected.target_id)?
         else {
-            return Ok(false);
+            return Ok(None);
         };
         require_definition(&stored.record, expected)?;
         if stored.record.attempt_id != expected.attempt_id
             || stored.record.owner_id != expected.owner_id
         {
-            return Ok(false);
+            return Ok(None);
         }
         if stored.record.next_page == next_page {
             if stored.last_page_identity.as_deref() == Some(identity.as_str())
@@ -118,7 +118,7 @@ impl<'a> StructureNamespaceCheckpointRepo<'a> {
                 && stored.record.last_page_sha256.as_deref() == Some(page.page_sha256.as_str())
                 && stored.record.output_receipt.as_deref() == Some(page.output_receipt.as_str())
             {
-                return Ok(false);
+                return Ok(None);
             }
             return Err(invalid(
                 "a different page was already committed at this page number",
@@ -130,14 +130,23 @@ impl<'a> StructureNamespaceCheckpointRepo<'a> {
             ));
         }
         if stored.record != *expected {
-            return Ok(false);
+            return Ok(None);
         }
         let committed =
             self.update_page(expected, page, next_page, next_ordinal, verified, &identity)?;
         if let Some(transaction) = transaction {
             transaction.commit()?;
         }
-        Ok(committed)
+        Ok(committed.then(|| NamespaceCheckpointRecord {
+            next_page,
+            next_ordinal,
+            verified_objects: verified,
+            next_cursor: page.next_cursor.clone(),
+            eof: page.eof,
+            last_page_sha256: Some(page.page_sha256.clone()),
+            output_receipt: Some(page.output_receipt.clone()),
+            ..expected.clone()
+        }))
     }
 
     fn begin_write(&self) -> DbResult<Option<Transaction<'_>>> {
