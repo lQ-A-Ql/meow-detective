@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HexViewer } from '@/components/viewers/HexViewer';
-import type { FileChildrenPage } from '@/types/models';
+import type { FileChildrenPage, ViewerRangeResponse } from '@/types/models';
 
 const mocks = vi.hoisted(() => ({
   getFileTree: vi.fn(),
@@ -332,8 +332,9 @@ describe('files hooks', () => {
         mime: 'application/octet-stream',
       });
       mocks.readFileRange.mockResolvedValue({
-        kind: 'hex',
-        lines: [],
+        offset: 0,
+        bytesRead: 1,
+        eof: false,
         rawBytes: [0x41],
       });
 
@@ -362,8 +363,10 @@ describe('files hooks', () => {
         mime: 'application/octet-stream',
       });
       mocks.readFileRange.mockResolvedValue({
-        kind: 'hex',
-        lines: ['00000000  41 42 43 44'],
+        offset: 0,
+        bytesRead: 4096,
+        eof: true,
+        rawBytes: Array.from({ length: 4096 }, (_, index) => index % 256),
       });
 
       const { result } = renderHook(() => useFileViewer('file-small'), {
@@ -388,13 +391,15 @@ describe('files hooks', () => {
       });
       mocks.readFileRange
         .mockResolvedValueOnce({
-          kind: 'hex',
-          lines: ['00000000  41 42 43 44'],
+          offset: 0,
+          bytesRead: 4,
+          eof: false,
           rawBytes: [0x41, 0x42, 0x43, 0x44],
         })
         .mockResolvedValueOnce({
-          kind: 'hex',
-          lines: ['00010000  45 46 47 48'],
+          offset: 64 * 1024,
+          bytesRead: 4,
+          eof: false,
           rawBytes: [0x45, 0x46, 0x47, 0x48],
         });
 
@@ -431,15 +436,16 @@ describe('files hooks', () => {
       });
     });
 
-    it('renders hex from raw bytes without depending on backend lines', async () => {
+    it('renders the returned bytes in the hex viewer', async () => {
       mocks.openFileHandle.mockResolvedValue({
         handleId: 'file:raw-only',
         size: 2 * 1024 * 1024,
         mime: 'application/octet-stream',
       });
       mocks.readFileRange.mockResolvedValue({
-        kind: 'hex',
-        lines: [],
+        offset: 0,
+        bytesRead: 4,
+        eof: false,
         rawBytes: [0x4d, 0x5a, 0x00, 0xff],
       });
 
@@ -448,12 +454,14 @@ describe('files hooks', () => {
       });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(result.current.data?.lines.length).toBeGreaterThan(0);
-      expect(result.current.data?.lines.rawBytes).toEqual([0x4d, 0x5a, 0x00, 0xff]);
+      expect(result.current.data?.rawBytes.length).toBeGreaterThan(0);
+      expect(result.current.data?.rawBytes).toEqual([0x4d, 0x5a, 0x00, 0xff]);
 
       render(
         createElement(HexViewer, {
-          lines: result.current.data!.lines,
+          rawBytes: result.current.data!.rawBytes,
+          baseOffset: result.current.data!.baseOffset,
+          fileSize: result.current.data!.fileSize,
           activeOffset: result.current.data!.activeOffset,
         }),
       );
@@ -473,9 +481,9 @@ describe('files hooks', () => {
         size: 3 * 1024 * 1024,
         mime: 'application/octet-stream',
       });
-      const nextRange = deferred<{ kind: string; lines: string[]; rawBytes: number[] }>();
+      const nextRange = deferred<ViewerRangeResponse>();
       mocks.readFileRange
-        .mockResolvedValueOnce({ kind: 'hex', lines: [], rawBytes: [0x41] })
+        .mockResolvedValueOnce({ offset: 0, bytesRead: 1, eof: false, rawBytes: [0x41] })
         .mockReturnValueOnce(nextRange.promise);
 
       const { result } = renderHook(() => useFileViewer('file-range-dedupe'), {
@@ -489,7 +497,7 @@ describe('files hooks', () => {
       });
 
       expect(mocks.readFileRange).toHaveBeenCalledTimes(2);
-      nextRange.resolve({ kind: 'hex', lines: [], rawBytes: [0x42] });
+      nextRange.resolve({ offset: 64 * 1024, bytesRead: 1, eof: false, rawBytes: [0x42] });
       await waitFor(() => expect(result.current.data?.activeOffset).toBe(64 * 1024));
     });
 
@@ -500,8 +508,9 @@ describe('files hooks', () => {
         mime: 'application/octet-stream',
       });
       mocks.readFileRange.mockResolvedValue({
-        kind: 'hex',
-        lines: [],
+        offset: 0,
+        bytesRead: 100,
+        eof: false,
         rawBytes: Array.from({ length: 100 }, (_, index) => index & 0xff),
       });
 
@@ -533,7 +542,7 @@ describe('files hooks', () => {
           size: 3 * 1024 * 1024,
           mime: 'application/octet-stream',
         });
-        mocks.readFileRange.mockResolvedValue({ kind: 'hex', lines: [], rawBytes: [0x41] });
+        mocks.readFileRange.mockResolvedValue({ offset: 0, bytesRead: 1, eof: false, rawBytes: [0x41] });
 
         const { result } = renderHook(() => useFileViewer('file:oversized-window'), {
           wrapper: createWrapper(),
@@ -560,15 +569,15 @@ describe('files hooks', () => {
           .mockResolvedValueOnce({ handleId: 'file:stale-1', size: 2 * 1024 * 1024, mime: undefined })
           .mockResolvedValueOnce({ handleId: 'file:stale-2', size: 2 * 1024 * 1024, mime: undefined });
         mocks.readFileRange
-          .mockResolvedValueOnce({ kind: 'hex', lines: [], rawBytes: [0x41] })
+          .mockResolvedValueOnce({ offset: 0, bytesRead: 1, eof: false, rawBytes: [0x41] })
           .mockRejectedValueOnce({
             code,
             message: 'Preview handle expired or invalid',
             category: 'validation',
             recoverable: true,
           })
-          .mockResolvedValueOnce({ kind: 'hex', lines: [], rawBytes: [0x42] })
-          .mockResolvedValueOnce({ kind: 'hex', lines: [], rawBytes: [0x43, 0x44] });
+          .mockResolvedValueOnce({ offset: 0, bytesRead: 1, eof: false, rawBytes: [0x42] })
+          .mockResolvedValueOnce({ offset: 64 * 1024, bytesRead: 2, eof: false, rawBytes: [0x43, 0x44] });
 
         const { result } = renderHook(() => useFileViewer('file:stale'), {
           wrapper: createWrapper(),
@@ -597,12 +606,14 @@ describe('files hooks', () => {
         size: 2 * 1024 * 1024,
         mime: undefined,
       });
-      mocks.readFileRange.mockResolvedValueOnce({ kind: 'hex', lines: [], rawBytes: [0x41] }).mockRejectedValueOnce({
-        code: 'COMMAND_READ_FILE_RANGE_FAILED',
-        message: 'Unsupported filesystem layout',
-        category: 'internal',
-        recoverable: true,
-      });
+      mocks.readFileRange
+        .mockResolvedValueOnce({ offset: 0, bytesRead: 1, eof: false, rawBytes: [0x41] })
+        .mockRejectedValueOnce({
+          code: 'COMMAND_READ_FILE_RANGE_FAILED',
+          message: 'Unsupported filesystem layout',
+          category: 'internal',
+          recoverable: true,
+        });
 
       const { result } = renderHook(() => useFileViewer('file:range-error'), {
         wrapper: createWrapper(),

@@ -244,7 +244,7 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 },
             )
             .unwrap();
-            let bytes = range.raw_bytes.unwrap();
+            let bytes = range.raw_bytes;
             assert_eq!(bytes, b"Hello World");
             assert_eq!(
                 nested_evidence_service::list_for_parent(

@@ -428,10 +428,10 @@ fn header(
             };
             match measured("fileHeaderRead", measurements, || file_range(connection, root, case, &request)) {
                 Ok(first) => {
-                    let bytes = first.raw_bytes.expect("hex preview bytes");
+                    let bytes = first.raw_bytes;
                     assert_eq!(bytes.len(), request.length as usize);
                     let repeated = measured("fileHeaderRepeat", measurements, || file_range(connection, root, case, &request).unwrap());
-                    assert_eq!(repeated.raw_bytes.as_ref(), Some(&bytes));
+                    assert_eq!(repeated.raw_bytes, bytes);
                     return json!({"status": "verified", "fileId": global, "bytes": bytes.len(),
                         "sha256": hex::encode(Sha256::digest(&bytes)), "candidatesTried": tried,
                         "catalogRecordsScanned": scanned,

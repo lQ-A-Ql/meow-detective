@@ -82,7 +82,6 @@ pub(super) fn read_file(
         )
         .map_err(|error| file_read_error(&request.file_id, error))?
         .raw_bytes
-        .ok_or(McpHostServiceError::MissingBytes)?
     };
     if bytes.len() != expected_length as usize {
         return Err(McpHostServiceError::IncompleteRead);

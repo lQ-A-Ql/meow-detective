@@ -55,7 +55,7 @@ export function RegistryValueDetail({ model }: { model: RegistryBrowserModel }) 
             </TabsContent>
             <TabsContent value="hex" className="registry-browser-detail-content">
               {range ? (
-                <HexViewer lines={[]} rawBytes={range.bytes} baseOffset={range.offset} fileSize={range.totalLength} />
+                <HexViewer rawBytes={range.bytes} baseOffset={range.offset} fileSize={range.totalLength} />
               ) : null}
             </TabsContent>
             <TabsContent value="provenance" className="registry-browser-detail-content">

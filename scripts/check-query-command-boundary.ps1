@@ -60,7 +60,6 @@ $policies = [ordered]@{
   )
   "artifact_commands.rs" = @(
     "get_artifact_families",
-    "get_artifact_rows",
     "get_artifact_rows_request",
     "get_artifact_family_counts",
     "get_artifact_by_id"

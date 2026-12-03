@@ -119,7 +119,7 @@ export function PngCarvingPanel({
       ) : null}
       {model.preview ? (
         <div className="h-40">
-          <HexViewer lines={[]} rawBytes={model.preview.bytes} />
+          <HexViewer rawBytes={model.preview.bytes} />
         </div>
       ) : null}
       {model.exported ? (

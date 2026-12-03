@@ -534,8 +534,7 @@ fn deterministic_handle_reads_real_logical_file_bytes_as_hex() {
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
             assert_eq!(range.kind, "hex");
-            assert!(range.lines.is_empty());
-            assert_eq!(range.raw_bytes.unwrap(), b"12345");
+            assert_eq!(range.raw_bytes, b"12345");
 
             Ok(())
         })
@@ -615,7 +614,7 @@ fn open_file_content_by_id_reads_uuid_backed_logical_file() {
                 },
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            assert_eq!(range.raw_bytes.unwrap(), b"0123");
+            assert_eq!(range.raw_bytes, b"0123");
 
             Ok(())
         })

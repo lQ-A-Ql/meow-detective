@@ -134,7 +134,6 @@ function CandidateDetail({ model }: { model: DeletedRecoveryViewModel }) {
         {model.preview ? (
           <div className="h-64 min-h-64 overflow-hidden border border-forensics-border">
             <HexViewer
-              lines={[]}
               rawBytes={model.preview.bytes}
               baseOffset={model.preview.offset}
               fileSize={model.preview.declaredSize}

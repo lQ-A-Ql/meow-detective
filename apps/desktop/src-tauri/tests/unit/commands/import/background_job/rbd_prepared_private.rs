@@ -40,8 +40,7 @@ fn retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes() {
         },
     )
     .unwrap()
-    .raw_bytes
-    .unwrap();
+    .raw_bytes;
     assert!(expected.windows(5).any(|bytes| bytes == b"root:"));
     let runtime =
         Arc::new(build_derived_rbd_runtime(&case_conn, &root, &case.id, &source.id).unwrap());

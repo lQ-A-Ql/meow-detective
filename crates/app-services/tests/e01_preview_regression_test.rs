@@ -314,8 +314,8 @@ fn preview_large_7z_head_range(
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let second_elapsed = second_start.elapsed();
 
-            let first_bytes = first.raw_bytes.unwrap_or_default();
-            let second_bytes = second.raw_bytes.unwrap_or_default();
+            let first_bytes = first.raw_bytes;
+            let second_bytes = second.raw_bytes;
 
             assert!(
                 !first_bytes.is_empty(),
@@ -393,8 +393,8 @@ fn preview_liuyang_attribute_list_7z(active: &app_services::active_case::ActiveC
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
-            let first_bytes = first.raw_bytes.unwrap_or_default();
-            let middle_bytes = middle.raw_bytes.unwrap_or_default();
+            let first_bytes = first.raw_bytes;
+            let middle_bytes = middle.raw_bytes;
             assert!(
                 !first_bytes.is_empty(),
                 "Liuyang attribute-list first range is empty"
@@ -651,8 +651,8 @@ fn liuyang_seeded_app_services_inode_128026_reads_open_and_ranges() {
                 },
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            let first_bytes = first.raw_bytes.unwrap_or_default();
-            let middle_bytes = middle.raw_bytes.unwrap_or_default();
+            let first_bytes = first.raw_bytes;
+            let middle_bytes = middle.raw_bytes;
             assert!(!first_bytes.is_empty(), "seeded first range is empty");
             assert!(!middle_bytes.is_empty(), "seeded middle range is empty");
             eprintln!(

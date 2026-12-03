@@ -491,7 +491,7 @@ fn assert_source_file_extraction(
             case_id,
             &preview,
         ) {
-            Ok(response) => response.raw_bytes.unwrap_or_default(),
+            Ok(response) => response.raw_bytes,
             Err(error) => {
                 failures.push(error.to_string());
                 continue;

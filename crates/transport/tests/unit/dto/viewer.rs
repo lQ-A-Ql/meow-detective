@@ -15,6 +15,28 @@ fn test_viewer_handle_dto_serialization() {
 }
 
 #[test]
+fn viewer_range_round_trip_preserves_exact_bytes_and_position() {
+    let response = ViewerRangeResponseDto {
+        offset: 17,
+        bytes_read: 3,
+        eof: true,
+        raw_bytes: vec![0, 128, 255],
+    };
+    let value = serde_json::to_value(&response).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "offset": 17, "bytesRead": 3, "eof": true, "rawBytes": [0, 128, 255],
+        })
+    );
+    let decoded: ViewerRangeResponseDto = serde_json::from_value(value).unwrap();
+    assert_eq!(decoded.raw_bytes, response.raw_bytes);
+    assert_eq!(decoded.offset, response.offset);
+    assert_eq!(decoded.bytes_read, response.bytes_read);
+    assert_eq!(decoded.eof, response.eof);
+}
+
+#[test]
 fn test_viewer_handle_dto_no_mime() {
     let dto = ViewerHandleDto {
         handle_id: "file:123".to_string(),

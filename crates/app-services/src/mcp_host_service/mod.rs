@@ -38,8 +38,6 @@ pub enum McpHostServiceError {
         #[source]
         source: crate::file_service::FileServiceError,
     },
-    #[error("读取结果未包含文件字节")]
-    MissingBytes,
     #[error("文件读取不完整，请检查数据源状态")]
     IncompleteRead,
     #[error("该文件的存储格式暂不支持读取")]

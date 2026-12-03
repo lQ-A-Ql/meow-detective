@@ -1,34 +1,15 @@
-import type { HexByteWindowLines, ViewerRangeResponse } from '@/types/models';
+import type { ViewerRangeResponse } from '@/types/models';
 import { clampViewerRangeLength } from '@/lib/preview-limits';
 import { errorMessage, isApiErrorDto } from '@/lib/errors';
 
 /**
- * Chunks retained per open hex viewer. Each entry keeps 64 KiB of raw bytes plus its
- * formatted lines, and the hook's state survives preview-tab switches, so the map needs an
+ * Chunks retained per open hex viewer. The hook's state survives preview-tab switches, so the map needs an
  * explicit bound (chunks furthest from the viewed offset are evicted first).
  */
 export const MAX_RETAINED_HEX_CHUNKS = 8;
 
 export function getHexWindowSize(fileSize: number, maxViewerRangeLength: number, hexChunkBytes: number) {
   return fileSize <= maxViewerRangeLength ? fileSize : hexChunkBytes;
-}
-
-export function getRawBytes(range?: ViewerRangeResponse): number[] {
-  return range?.rawBytes ?? [];
-}
-
-export function createHexByteWindowLines(
-  lines: string[],
-  rawBytes: number[],
-  baseOffset: number,
-  fileSize: number,
-): HexByteWindowLines {
-  const displayGateLines = lines.length > 0 || rawBytes.length === 0 ? lines : [''];
-  const byteWindow: HexByteWindowLines = Object.assign([], displayGateLines);
-  byteWindow.rawBytes = rawBytes;
-  byteWindow.baseOffset = baseOffset;
-  byteWindow.fileSize = fileSize;
-  return byteWindow;
 }
 
 /**
@@ -38,17 +19,6 @@ export function createHexByteWindowLines(
  */
 export function clampRequestedRangeLength(length: number) {
   return clampViewerRangeLength(length);
-}
-
-/**
- * Number of bytes a range response actually carried. Prepared preview sessions return
- * raw bytes; the legacy routed fallback returns formatted lines only, where the
- * requested length is the best available estimate.
- */
-export function readRangeByteLength(range: ViewerRangeResponse | undefined, requestedLength: number) {
-  const rawBytes = range?.rawBytes;
-  if (rawBytes) return rawBytes.length;
-  return requestedLength;
 }
 
 /**

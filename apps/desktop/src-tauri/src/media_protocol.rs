@@ -297,12 +297,7 @@ fn read_media_protocol_bytes(
             )
         }
     })?;
-    response.raw_bytes.ok_or_else(|| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "media backend returned no bytes".to_string(),
-        )
-    })
+    Ok(response.raw_bytes)
 }
 
 fn range_not_satisfiable_response(

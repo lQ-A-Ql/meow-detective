@@ -1593,9 +1593,7 @@ fn assert_preview_range(
             entry.path, offset, length, error
         )
     });
-    let bytes = response
-        .raw_bytes
-        .expect("range preview response should carry raw bytes");
+    let bytes = response.raw_bytes;
     assert!(
         !bytes.is_empty(),
         "preview range for {} at offset {} should return bytes",
@@ -3928,10 +3926,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                     )
                 });
                 assert!(
-                    response
-                        .raw_bytes
-                        .as_ref()
-                        .is_some_and(|bytes| !bytes.is_empty()),
+                    !response.raw_bytes.is_empty(),
                     "PVE host file {} should return preview bytes",
                     path
                 );

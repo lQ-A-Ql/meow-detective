@@ -28,7 +28,7 @@ const recentObjects = [
   {
     id: 'object-mock-001',
     title: 'powershell.exe',
-    detail: 'Windows\System32 · Process artifact',
+    detail: 'Windows\\System32 · Process artifact',
     time: '11:42',
     kind: 'file',
   },
@@ -379,12 +379,6 @@ export async function invoke<T>(command: string, payload?: MockCommandPayload): 
         { family: 'android_package', count: 1 },
         { family: 'android_device', count: 1 },
       ] as T;
-    case 'get_artifact_rows': {
-      const family = typeof payload?.family === 'string' ? payload.family : undefined;
-      return (
-        family ? analysisData.artifacts.filter((row) => row.artifactType === family) : analysisData.artifacts
-      ) as T;
-    }
     case 'get_artifact_rows_request': {
       const request = (payload?.request ?? payload) as { family?: string } | undefined;
       const items = request?.family
@@ -440,33 +434,16 @@ export async function invoke<T>(command: string, payload?: MockCommandPayload): 
       const request = (payload?.request ?? payload) as
         { handleId?: string; offset?: number; length?: number } | undefined;
       const offset = request?.offset ?? 0;
-      const length = Math.min(request?.length ?? 512, 512);
-      const textMode = (request?.handleId ?? '').includes('.txt') || (request?.handleId ?? '').includes('.log');
-      if (textMode) {
-        return {
-          kind: 'text',
-          lines: Array.from(
-            { length: Math.min(length, 24) },
-            (_, i) => '2026-10-10T0' + (i % 10) + ':00:00Z [mock] synthetic evidence line ' + (i + 1),
-          ),
-          rawBytes: length,
-        } as T;
-      }
-      const lines: string[] = [];
-      for (let row = 0; row < Math.min(length, 512) / 16; row += 1) {
-        const base = offset + row * 16;
-        const bytes = Array.from({ length: 16 }, (_, i) =>
-          ((base + i) % 256).toString(16).padStart(2, '0').toUpperCase(),
-        );
-        lines.push(
-          base.toString(16).padStart(8, '0').toUpperCase() +
-            '  ' +
-            bytes.slice(0, 8).join(' ') +
-            '  ' +
-            bytes.slice(8).join(' '),
-        );
-      }
-      return { kind: 'hex', lines, rawBytes: length } as T;
+      const fileId = (request?.handleId ?? '').replace(/^handle-/, '');
+      const file = (tree.files as { id: string; size?: number }[]).find((entry) => entry.id === fileId);
+      const size = file?.size ?? 4096;
+      const length = Math.max(0, Math.min(request?.length ?? 512, size - offset));
+      return {
+        offset,
+        bytesRead: length,
+        eof: offset + length >= size,
+        rawBytes: Array.from({ length }, (_, index) => (offset + index) % 256),
+      } as T;
     }
     case 'get_case_overview_snapshot': {
       return {

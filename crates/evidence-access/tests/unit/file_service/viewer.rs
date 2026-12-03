@@ -1014,8 +1014,7 @@ fn logical_directory_mid_file_range_uses_seek_not_linear_skip() {
     )
     .unwrap();
 
-    assert_eq!(response.raw_bytes.unwrap(), bytes[17..29].to_vec());
-    assert!(response.lines.is_empty());
+    assert_eq!(response.raw_bytes, bytes[17..29].to_vec());
 }
 
 #[test]
@@ -2153,8 +2152,7 @@ fn raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize() {
     )
     .unwrap();
 
-    assert_eq!(response.raw_bytes.unwrap(), vec![b'B'; 9]);
-    assert!(response.lines.is_empty());
+    assert_eq!(response.raw_bytes, vec![b'B'; 9]);
 
     set_native_encryption(&fixture, "file-raw-exfat-large", Some(true));
     let error = read_file_bytes_for_case(

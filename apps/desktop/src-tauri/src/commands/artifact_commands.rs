@@ -9,8 +9,6 @@ use transport::{
 use super::command_support::{get_case_read_connection, require_active_case, snapshot_active_case};
 use crate::state::AppState;
 
-const LEGACY_ARTIFACT_ROWS_LIMIT: u32 = 1_000;
-
 /// Get list of artifact families in the current case.
 #[tauri::command]
 pub async fn get_artifact_families(
@@ -28,34 +26,6 @@ pub async fn get_artifact_families(
             &active.case_root,
             &active.meta.id,
         )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
-}
-
-/// Get artifact rows, optionally filtered by family.
-#[tauri::command]
-pub async fn get_artifact_rows(
-    state: State<'_, AppState>,
-    family: Option<String>,
-) -> Result<Vec<ArtifactRowDto>, CommandError> {
-    let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if snapshot_active_case(&app_state)?.is_none() {
-            return Ok(vec![]);
-        }
-        let active = require_active_case(&app_state)?;
-        let conn = get_case_read_connection(&app_state)?;
-        app_services::artifact_service::get_artifact_rows_page_for_case(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-            family.as_deref(),
-            0,
-            LEGACY_ARTIFACT_ROWS_LIMIT,
-        )
-        .map(|page| page.items)
         .map_err(CommandError::from_typed_service_error)
     })
     .await

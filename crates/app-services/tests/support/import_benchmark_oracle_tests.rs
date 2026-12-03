@@ -304,7 +304,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
                 },
             )
             .unwrap();
-            assert_eq!(range.raw_bytes.unwrap(), fixture::FILE_CONTENT[2..7]);
+            assert_eq!(range.raw_bytes, fixture::FILE_CONTENT[2..7]);
             assert!(file_service::open_file_handle_for_case(
                 case_conn,
                 root,

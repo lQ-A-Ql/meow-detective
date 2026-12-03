@@ -157,7 +157,7 @@ export const HexByteRow = memo(function HexByteRow({
                   {cell.hex}
                 </span>
               ))
-            : line.fallbackHex}
+            : null}
         </div>
       </div>
       <div

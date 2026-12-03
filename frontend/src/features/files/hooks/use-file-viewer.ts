@@ -16,11 +16,8 @@ import { PREVIEW_STALE_TIME } from './preview-constants';
 import {
   MAX_RETAINED_HEX_CHUNKS,
   clampRequestedRangeLength,
-  createHexByteWindowLines,
   getHexWindowSize,
-  getRawBytes,
   isStalePreviewHandleError,
-  readRangeByteLength,
   resolveWindowBaseOffset,
 } from './viewer-range';
 
@@ -71,7 +68,7 @@ export function useFileViewer(fileId?: string, enabled = true, caseId?: string) 
           length: requestedLength,
         });
         await ensurePreviewRequestActive(owner, handle.handleId, signal);
-        return { handle, range, requestedLength };
+        return { handle, range };
       } catch (error) {
         await releasePreviewHandle(owner, handle.handleId);
         throw error;
@@ -83,8 +80,8 @@ export function useFileViewer(fileId?: string, enabled = true, caseId?: string) 
     if (!baseQuery.data) {
       return;
     }
-    const { range, requestedLength } = baseQuery.data;
-    const loadedLength = readRangeByteLength(range, requestedLength);
+    const { range } = baseQuery.data;
+    const loadedLength = range.rawBytes.length;
     // Merge rather than replace: a handle re-open for the same (immutable) evidence
     // produces a new response for offset 0 while later windows stay valid. Replacing
     // would drop them and re-read bytes the investigator already scrolled past.
@@ -149,7 +146,7 @@ export function useFileViewer(fileId?: string, enabled = true, caseId?: string) 
       if (loadedFileIdRef.current !== requestedFileId) {
         return;
       }
-      const bytesRead = readRangeByteLength(range, length);
+      const bytesRead = range.rawBytes.length;
       setLoadedChunks((current) => {
         const next = { ...current, [alignedOffset]: range };
         const offsets = Object.keys(next).map(Number);
@@ -191,8 +188,7 @@ export function useFileViewer(fileId?: string, enabled = true, caseId?: string) 
     const mode = handle.size <= preview.maxViewerRangeLength ? 'full' : 'chunked';
     const baseOffset = mode === 'full' ? 0 : resolveWindowBaseOffset(activeOffset, preview.hexChunkBytes, loadedChunks);
     const activeChunk = loadedChunks[baseOffset] ?? baseQuery.data.range;
-    const rawBytes = getRawBytes(activeChunk);
-    const lines = createHexByteWindowLines(activeChunk?.lines ?? [], rawBytes, baseOffset, handle.size);
+    const rawBytes = activeChunk.rawBytes;
     const isFullyLoaded = loadedRanges.some((range) => range.start === 0 && range.end >= handle.size);
     const firstRange = loadedRanges[0];
     const lastRange = loadedRanges[loadedRanges.length - 1];
@@ -202,7 +198,6 @@ export function useFileViewer(fileId?: string, enabled = true, caseId?: string) 
       mode,
       chunkSize: preview.hexChunkBytes,
       fileSize: handle.size,
-      lines,
       rawBytes,
       baseOffset,
       loadedRanges,

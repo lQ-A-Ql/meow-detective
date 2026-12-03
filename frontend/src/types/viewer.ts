@@ -12,13 +12,10 @@ export interface ViewerRangeRequest {
 }
 
 export interface ViewerRangeResponse {
-  offset?: number;
-  bytesRead?: number;
-  eof?: boolean;
-  kind: 'hex' | 'text';
-  lines: string[];
-  encoding?: string;
-  rawBytes?: number[];
+  offset: number;
+  bytesRead: number;
+  eof: boolean;
+  rawBytes: number[];
 }
 
 export type HexViewerMode = 'full' | 'chunked';
@@ -28,18 +25,11 @@ export interface HexLoadedRange {
   end: number;
 }
 
-export interface HexByteWindowLines extends Array<string> {
-  rawBytes?: number[];
-  baseOffset?: number;
-  fileSize?: number;
-}
-
 export interface FileHexViewerState {
   handle: ViewerHandle;
   mode: HexViewerMode;
   chunkSize: number;
   fileSize: number;
-  lines: HexByteWindowLines;
   rawBytes: number[];
   baseOffset: number;
   loadedRanges: HexLoadedRange[];

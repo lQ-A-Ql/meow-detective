@@ -2,7 +2,6 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   getArtifactById,
   getArtifactFamilies,
-  getArtifactRows,
   getArtifactRowsPage,
   getArtifactFamilyCounts,
 } from '@/lib/api/artifacts';
@@ -17,15 +16,6 @@ export function useArtifactFamilies() {
   return useQuery({
     queryKey: scopeKey(['artifacts', 'families'], currentCase.data?.id),
     queryFn: getArtifactFamilies,
-    enabled: currentCase.isSuccess && Boolean(currentCase.data),
-  });
-}
-
-export function useArtifactRows(family: string) {
-  const currentCase = useCurrentCase();
-  return useQuery({
-    queryKey: scopeKey(['artifacts', 'rows', family], currentCase.data?.id),
-    queryFn: () => getArtifactRows(family),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
   });
 }

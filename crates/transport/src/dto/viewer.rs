@@ -50,22 +50,13 @@ impl ViewerRangeRequestDto {
 #[serde(rename_all = "camelCase")]
 pub struct ViewerRangeResponseDto {
     /// Start offset of the returned bytes.
-    #[serde(default)]
     pub offset: u64,
     /// Number of bytes actually returned. This may be shorter than requested.
-    #[serde(default)]
     pub bytes_read: u32,
     /// True when the response reaches the catalogued end of the file.
-    #[serde(default)]
     pub eof: bool,
-    pub kind: String,
-    /// Compatibility field for older hex viewers. Bytes-only responses leave this empty.
-    pub lines: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub encoding: Option<String>,
     /// Raw bytes for hex preview (single-response payload, currently up to 1MB).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub raw_bytes: Option<Vec<u8>>,
+    pub raw_bytes: Vec<u8>,
 }
 
 /// Text preview DTO

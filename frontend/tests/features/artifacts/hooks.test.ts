@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   getArtifactById: vi.fn(),
   getArtifactFamilies: vi.fn(),
-  getArtifactRows: vi.fn(),
   getArtifactRowsPage: vi.fn(),
   getArtifactFamilyCounts: vi.fn(),
 }));
@@ -15,7 +14,6 @@ const caseState = vi.hoisted(() => ({ id: 'case-1' }));
 vi.mock('@/lib/api/artifacts', () => ({
   getArtifactById: mocks.getArtifactById,
   getArtifactFamilies: mocks.getArtifactFamilies,
-  getArtifactRows: mocks.getArtifactRows,
   getArtifactRowsPage: mocks.getArtifactRowsPage,
   getArtifactFamilyCounts: mocks.getArtifactFamilyCounts,
 }));
@@ -34,7 +32,6 @@ import {
   useArtifactById,
   useArtifactFamilies,
   useArtifactFamilyCounts,
-  useArtifactRows,
   useInfiniteArtifactRows,
 } from '@/features/artifacts/hooks';
 
@@ -52,9 +49,6 @@ describe('artifacts hooks', () => {
     vi.clearAllMocks();
     caseState.id = 'case-1';
     mocks.getArtifactFamilies.mockResolvedValue([{ family: 'Registry', displayName: 'Registry', count: 10 }]);
-    mocks.getArtifactRows.mockResolvedValue([
-      { id: 'a1', family: 'Registry', source: 'SYSTEM', summary: 'Test artifact' },
-    ]);
     mocks.getArtifactRowsPage.mockResolvedValue({
       total: 1,
       items: [{ id: 'a1', family: 'Registry', source: 'SYSTEM', summary: 'Test artifact' }],
@@ -76,16 +70,6 @@ describe('artifacts hooks', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toHaveLength(1);
     expect(mocks.getArtifactFamilies).toHaveBeenCalledTimes(1);
-  });
-
-  it('fetches artifact rows for a given family', async () => {
-    const { result } = renderHook(() => useArtifactRows('Registry'), {
-      wrapper: createWrapper(),
-    });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.getArtifactRows).toHaveBeenCalledWith('Registry');
-    expect(result.current.data).toHaveLength(1);
   });
 
   it('fetches artifact family counts', async () => {

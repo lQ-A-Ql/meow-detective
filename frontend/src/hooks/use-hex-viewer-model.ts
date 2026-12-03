@@ -1,17 +1,10 @@
 import { useMemo, useRef, useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  BYTES_PER_ROW,
-  formatByteWindowLine,
-  formatOffset,
-  parseHexLine,
-  type HexParsedLine,
-} from '@/components/viewers/hex-viewer-model';
-import type { HexByteWindowLines, HexLoadedRange } from '@/types/models';
+import { BYTES_PER_ROW, formatByteWindowLine, formatOffset } from '@/components/viewers/hex-viewer-model';
+import type { HexLoadedRange } from '@/types/models';
 
 interface HexViewerProps {
-  lines: string[] | HexByteWindowLines;
-  rawBytes?: number[];
+  rawBytes: number[];
   baseOffset?: number;
   fileSize?: number;
   lineHeight?: number;
@@ -64,9 +57,8 @@ function visibleRangeFor(
   };
 }
 export function useHexViewerModel({
-  lines,
   rawBytes,
-  baseOffset,
+  baseOffset = 0,
   fileSize,
   lineHeight = 24,
   activeOffset,
@@ -90,41 +82,19 @@ export function useHexViewerModel({
 
   const [selection, setSelection] = useState<ByteSelection>();
 
-  const byteWindow = useMemo(() => {
-    const metadata = lines as HexByteWindowLines;
-    const bytes = rawBytes ?? metadata.rawBytes;
-    return {
-      rawBytes: bytes && bytes.length > 0 ? bytes : undefined,
-      baseOffset: baseOffset ?? metadata.baseOffset ?? 0,
-      fileSize: fileSize ?? metadata.fileSize,
-    };
-  }, [baseOffset, fileSize, lines, rawBytes]);
+  const byteWindow = useMemo(() => ({ rawBytes, baseOffset, fileSize }), [baseOffset, fileSize, rawBytes]);
 
-  const rowCount = byteWindow.rawBytes ? Math.ceil(byteWindow.rawBytes.length / BYTES_PER_ROW) : lines.length;
+  const rowCount = Math.ceil(rawBytes.length / BYTES_PER_ROW);
 
   const selectableRange = useMemo(() => {
-    if (byteWindow.rawBytes?.length) {
+    if (byteWindow.rawBytes.length) {
       return {
         start: byteWindow.baseOffset,
         end: byteWindow.baseOffset + byteWindow.rawBytes.length - 1,
       };
     }
-    let first: HexParsedLine | undefined;
-    let last: HexParsedLine | undefined;
-    for (let index = 0; index < lines.length && !first; index += 1) {
-      const parsed = parseHexLine(lines[index]);
-      if (parsed.bytes.length > 0) first = parsed;
-    }
-    for (let index = lines.length - 1; index >= 0 && !last; index -= 1) {
-      const parsed = parseHexLine(lines[index]);
-      if (parsed.bytes.length > 0) last = parsed;
-    }
-    if (!first || !last) return undefined;
-    return {
-      start: first.offsetValue,
-      end: last.offsetValue + last.bytes.length - 1,
-    };
-  }, [byteWindow.baseOffset, byteWindow.rawBytes, lines]);
+    return undefined;
+  }, [byteWindow.baseOffset, byteWindow.rawBytes]);
 
   const [visibleRange, setVisibleRange] = useState<VisibleRange>(() =>
     visibleRangeFor(0, DEFAULT_CONTAINER_HEIGHT, lineHeight, rowCount),
@@ -178,21 +148,14 @@ export function useHexViewerModel({
   }, [containerHeight, rowCount, updateVisibleRange]);
 
   const visibleLines = useMemo(() => {
-    if (byteWindow.rawBytes) {
-      return Array.from({ length: visibleRange.endIndex - visibleRange.startIndex }, (_, index) => {
-        const lineIndex = visibleRange.startIndex + index;
-        return {
-          parsed: formatByteWindowLine(byteWindow.rawBytes!, lineIndex, byteWindow.baseOffset),
-          lineIndex,
-        };
-      });
-    }
-
-    return lines.slice(visibleRange.startIndex, visibleRange.endIndex).map((line, idx) => ({
-      parsed: parseHexLine(line),
-      lineIndex: visibleRange.startIndex + idx,
-    }));
-  }, [byteWindow, lines, visibleRange.endIndex, visibleRange.startIndex]);
+    return Array.from({ length: visibleRange.endIndex - visibleRange.startIndex }, (_, index) => {
+      const lineIndex = visibleRange.startIndex + index;
+      return {
+        parsed: formatByteWindowLine(byteWindow.rawBytes, lineIndex, byteWindow.baseOffset),
+        lineIndex,
+      };
+    });
+  }, [byteWindow, visibleRange.endIndex, visibleRange.startIndex]);
 
   const handleScroll = useCallback(
     (e: React.UIEvent<HTMLDivElement>) => {
@@ -212,9 +175,7 @@ export function useHexViewerModel({
         }
       } else if (maxScrollTop - nextScrollTop <= lineHeight * (OVERSCAN_ROWS + 2)) {
         const hasMoreAfter =
-          byteWindow.fileSize === undefined ||
-          !byteWindow.rawBytes ||
-          byteWindow.baseOffset + byteWindow.rawBytes.length < byteWindow.fileSize;
+          byteWindow.fileSize === undefined || byteWindow.baseOffset + byteWindow.rawBytes.length < byteWindow.fileSize;
         if (hasMoreAfter) {
           onNeedMoreRange('next');
         }
@@ -329,11 +290,6 @@ export function useHexViewerModel({
     [activeOffset, containerHeight, lineHeight, selectableRange, selection, updateVisibleRange],
   );
 
-  // In byte-window mode `lines` is only a compatibility wrapper and may be
-  // recreated by unrelated view-model state changes. The bytes identify the
-  // actual window whose selection must be retained.
-  const selectionWindowSource = byteWindow.rawBytes ?? lines;
-
   useEffect(() => {
     setSelection(undefined);
   }, [highlightRange?.start, highlightRange?.end]);
@@ -343,15 +299,13 @@ export function useHexViewerModel({
     dragAnchorRef.current = undefined;
     setHoveredOffset(undefined);
     setSelection(undefined);
-  }, [byteWindow.baseOffset, selectionWindowSource]);
+  }, [byteWindow.baseOffset, rawBytes]);
 
   useEffect(() => {
     if (activeOffset === undefined || !containerRef.current) {
       return;
     }
-    const firstVisibleOffset = byteWindow.rawBytes
-      ? byteWindow.baseOffset
-      : Number.parseInt(parseHexLine(lines[0] ?? '').offset || '0', 16) || 0;
+    const firstVisibleOffset = byteWindow.baseOffset;
     const lineIndex = Math.min(
       Math.max(0, rowCount - 1),
       Math.max(0, Math.floor((activeOffset - firstVisibleOffset) / BYTES_PER_ROW)),
@@ -359,20 +313,18 @@ export function useHexViewerModel({
     const nextScrollTop = lineIndex * lineHeight;
     containerRef.current.scrollTop = nextScrollTop;
     updateVisibleRange(nextScrollTop, containerRef.current.clientHeight || containerHeight);
-  }, [activeOffset, byteWindow, containerHeight, lineHeight, lines, rowCount, updateVisibleRange]);
+  }, [activeOffset, byteWindow, containerHeight, lineHeight, rowCount, updateVisibleRange]);
 
   const offsetWidth = useMemo(() => {
     if (rowCount === 0) return 80;
-    const lastOffset = byteWindow.rawBytes
-      ? formatOffset(
-          Math.max(
-            byteWindow.baseOffset + Math.max(0, byteWindow.rawBytes.length - 1),
-            byteWindow.fileSize ? byteWindow.fileSize - 1 : 0,
-          ),
-        )
-      : parseHexLine(lines[lines.length - 1] ?? '').offset || '00000000';
+    const lastOffset = formatOffset(
+      Math.max(
+        byteWindow.baseOffset + Math.max(0, byteWindow.rawBytes.length - 1),
+        byteWindow.fileSize ? byteWindow.fileSize - 1 : 0,
+      ),
+    );
     return Math.max(80, lastOffset.length * 10 + 16);
-  }, [byteWindow, lines, rowCount]);
+  }, [byteWindow, rowCount]);
 
   const selectionStart = selection ? Math.min(selection.anchor, selection.focus) : highlightRange?.start;
 

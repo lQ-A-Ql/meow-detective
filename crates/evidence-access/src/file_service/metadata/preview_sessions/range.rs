@@ -77,10 +77,7 @@ fn empty_viewer_range(offset: u64) -> ViewerRangeResponseDto {
         offset,
         bytes_read: 0,
         eof: true,
-        raw_bytes: Some(Vec::new()),
-        kind: "hex".to_string(),
-        lines: Vec::new(),
-        encoding: None,
+        raw_bytes: Vec::new(),
     }
 }
 
@@ -93,10 +90,7 @@ fn viewer_range_bytes(
         offset,
         bytes_read: bytes.len() as u32,
         eof: offset.saturating_add(bytes.len() as u64) >= session.size(),
-        raw_bytes: Some(bytes),
-        kind: "hex".to_string(),
-        lines: Vec::new(),
-        encoding: None,
+        raw_bytes: bytes,
     }
 }
 
@@ -190,9 +184,7 @@ fn read_preview_session_media_range_internal(
             &range_request,
         )?,
     };
-    let bytes = response
-        .raw_bytes
-        .ok_or_else(|| FileServiceError::other("Preview session returned no bytes"))?;
+    let bytes = response.raw_bytes;
     let bytes_read = bytes.len();
     Ok(MediaRangeResponseDto {
         offset: request.offset,
@@ -218,7 +210,5 @@ pub fn read_preview_session_bytes_for_case(
     };
     let response =
         read_preview_session_range_for_case(registry, case_conn, case_root, case_id, &request)?;
-    response
-        .raw_bytes
-        .ok_or_else(|| FileServiceError::other("Preview session returned no bytes"))
+    Ok(response.raw_bytes)
 }

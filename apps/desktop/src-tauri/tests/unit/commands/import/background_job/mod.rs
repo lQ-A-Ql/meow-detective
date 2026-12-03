@@ -1322,7 +1322,7 @@ fn assert_derived_rbd_sources(
     )
     .expect("read derived RBD preview range");
     assert!(
-        response.raw_bytes.is_some_and(|bytes| !bytes.is_empty()),
+        !response.raw_bytes.is_empty(),
         "derived RBD preview must return bytes"
     );
     assert!(
@@ -1826,7 +1826,7 @@ fn assert_file_preview(
     )
     .unwrap_or_else(|error| panic!("preview {expected_path}: {error}"));
     assert!(
-        response.raw_bytes.is_some_and(|bytes| !bytes.is_empty()),
+        !response.raw_bytes.is_empty(),
         "preview must return bytes for {expected_path}"
     );
 }

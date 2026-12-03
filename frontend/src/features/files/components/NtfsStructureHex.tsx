@@ -47,7 +47,6 @@ export function NtfsStructureHex({ hex, sourceRanges, onDecodedChange }: NtfsStr
       ))}
       <div className="h-56 overflow-auto">
         <HexViewer
-          lines={[]}
           rawBytes={hex.bytes}
           fileSize={hex.bytes.length}
           activeOffset={hex.offset}

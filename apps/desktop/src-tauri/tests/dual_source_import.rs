@@ -398,7 +398,7 @@ fn assert_preview_smoke(
         match app_services::file_service::read_file_range_for_source_case(
             case_conn, case_root, case_id, &request,
         ) {
-            Ok(response) if response.raw_bytes.is_some() || !response.lines.is_empty() => return,
+            Ok(response) if !response.raw_bytes.is_empty() => return,
             Ok(_) => failures.push(format!("{}: empty preview response", local_file_id.0)),
             Err(error) => failures.push(format!("{}: range: {error}", local_file_id.0)),
         }

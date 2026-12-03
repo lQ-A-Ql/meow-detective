@@ -12,10 +12,6 @@ export async function getArtifactFamilies(): Promise<string[]> {
   return apiClient.request(COMMANDS.artifacts.GET_ARTIFACT_FAMILIES);
 }
 
-export async function getArtifactRows(family?: string): Promise<ArtifactRow[]> {
-  return apiClient.request(COMMANDS.artifacts.GET_ARTIFACT_ROWS, { family });
-}
-
 export async function getArtifactRowsPage(
   family: string | undefined,
   cursor: string | undefined,

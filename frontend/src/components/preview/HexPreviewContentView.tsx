@@ -14,7 +14,7 @@ export function HexPreviewContentView({ model }: { model: ReturnType<typeof useH
   if (!viewer) {
     return <div className="text-forensics-muted">{t('viewer.hex.empty')}</div>;
   }
-  if (viewer.rawBytes.length === 0 && viewer.lines.length === 0) {
+  if (viewer.rawBytes.length === 0) {
     return (
       <div className="text-forensics-muted">
         {viewer.fileSize === 0 ? t('viewer.hex.emptyFile') : t('viewer.hex.emptyRange')}
@@ -26,7 +26,6 @@ export function HexPreviewContentView({ model }: { model: ReturnType<typeof useH
       <HexSearchToolbar model={model.toolbar} />
       <div className="min-h-0 flex-1">
         <HexViewer
-          lines={viewer.lines}
           rawBytes={viewer.rawBytes}
           baseOffset={viewer.baseOffset}
           fileSize={viewer.fileSize}

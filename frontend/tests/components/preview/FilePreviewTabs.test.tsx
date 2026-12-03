@@ -41,7 +41,6 @@ function emptyHexState(overrides: Partial<FileHexViewerState>): FileHexViewerSta
     mode: 'full',
     chunkSize: 64 * 1024,
     fileSize: 0,
-    lines: Object.assign([], { rawBytes: [], baseOffset: 0, fileSize: 0 }),
     rawBytes: [],
     baseOffset: 0,
     loadedRanges: [{ start: 0, end: 0 }],

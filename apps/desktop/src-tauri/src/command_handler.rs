@@ -98,7 +98,6 @@ macro_rules! desktop_command_handler {
             get_timeline_projection_status,
             rebuild_timeline_projection,
             get_artifact_families,
-            get_artifact_rows,
             get_artifact_rows_request,
             get_artifact_family_counts,
             get_artifact_by_id,

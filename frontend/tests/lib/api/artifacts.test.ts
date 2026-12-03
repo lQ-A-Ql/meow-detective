@@ -5,7 +5,6 @@ import {
   getArtifactById,
   getArtifactFamilies,
   getArtifactFamilyCounts,
-  getArtifactRows,
   getArtifactRowsPage,
 } from '@/lib/api/artifacts';
 
@@ -27,22 +26,6 @@ describe('artifacts API', () => {
     const result = await getArtifactFamilies();
     expect(requestMock).toHaveBeenCalledWith(COMMANDS.artifacts.GET_ARTIFACT_FAMILIES);
     expect(result).toEqual(['browser', 'registry']);
-  });
-
-  it('getArtifactRows sends family filter when provided', async () => {
-    requestMock.mockResolvedValueOnce([] as never);
-    await getArtifactRows('browser');
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.artifacts.GET_ARTIFACT_ROWS, {
-      family: 'browser',
-    });
-  });
-
-  it('getArtifactRows sends undefined family when omitted', async () => {
-    requestMock.mockResolvedValueOnce([] as never);
-    await getArtifactRows();
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.artifacts.GET_ARTIFACT_ROWS, {
-      family: undefined,
-    });
   });
 
   it('getArtifactRowsPage forwards the opaque cursor without an offset', async () => {
