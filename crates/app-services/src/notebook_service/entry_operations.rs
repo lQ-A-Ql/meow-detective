@@ -40,11 +40,7 @@ pub fn create_entry(
     let repo = NotebookRepo::new(conn);
     repo.create_entry(&entry)?;
 
-    let created = repo
-        .get_entry(&entry.id)?
-        .ok_or_else(|| NotebookError::NotFound("entry not found after creation".to_string()))?;
-
-    Ok(entry_to_dto(&created))
+    Ok(entry_to_dto(&entry))
 }
 
 /// Update an existing notebook entry (partial update) and return its DTO.
