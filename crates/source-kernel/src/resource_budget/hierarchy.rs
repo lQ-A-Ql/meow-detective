@@ -14,12 +14,59 @@ impl ResourcePool {
         if let Some(pool) = self.routed() {
             return pool.bounded_scope(limits, deadline_unix_ms);
         }
-        self.child(
+        let parent = self.acquire(Resources::default(), None)?;
+        Ok(self.child(
             limits.minimum(self.0.limits),
             Resources::default(),
-            None,
+            parent,
             deadline_unix_ms,
-        )
+        ))
+    }
+
+    pub fn try_workspace(
+        &self,
+        reservation_floor: Resources,
+        cancel: &AtomicBool,
+    ) -> Result<Workspace, ResourceError> {
+        if let Some(pool) = self.routed() {
+            return pool.try_workspace(reservation_floor, cancel);
+        }
+        if cancel.load(Ordering::Acquire) {
+            return Err(ResourceError::Cancelled);
+        }
+        let parent = self.acquire(reservation_floor, None)?;
+        Ok(self.child(
+            self.0.limits,
+            reservation_floor,
+            parent,
+            self.0.deadline_unix_ms,
+        ))
+    }
+
+    /// Admit preparation before it allocates work, retaining existing allocations in this scope.
+    pub fn workspace_for(
+        &self,
+        reservation_floor: Resources,
+        cancel: &AtomicBool,
+    ) -> Result<Workspace, ResourceError> {
+        if let Some(pool) = self.routed() {
+            return pool.workspace_for(reservation_floor, cancel);
+        }
+        if let Some(error) = self
+            .snapshot()
+            .0
+            .plus(reservation_floor)
+            .limit_violation(self.0.limits)
+        {
+            return Err(error);
+        }
+        let parent = self.wait_for(reservation_floor, cancel)?;
+        Ok(self.child(
+            self.0.limits,
+            reservation_floor,
+            parent,
+            self.0.deadline_unix_ms,
+        ))
     }
 
     /// Admit the complete import before allocating any phase working sets.
@@ -27,29 +74,39 @@ impl ResourcePool {
         if let Some(pool) = self.routed() {
             return pool.workspace(cancel);
         }
-        self.child(
+        let reservation_floor = Resources {
+            bytes: WORKSPACE_BYTES,
+            ..Default::default()
+        };
+        let parent = if self.0.reservation_floor == Resources::default() {
+            self.wait_for(reservation_floor, cancel)?
+        } else {
+            if let Some(error) = self
+                .snapshot()
+                .0
+                .plus(reservation_floor)
+                .limit_violation(self.0.limits)
+            {
+                return Err(error);
+            }
+            self.acquire(reservation_floor, Some(cancel))?
+        };
+        Ok(self.child(
             self.0.limits,
-            Resources {
-                bytes: WORKSPACE_BYTES,
-                ..Default::default()
-            },
-            Some(cancel),
+            reservation_floor,
+            parent,
             self.0.deadline_unix_ms,
-        )
+        ))
     }
 
     fn child(
         &self,
         limits: Resources,
         reservation_floor: Resources,
-        cancel: Option<&AtomicBool>,
+        parent: super::ResourcePermit,
         deadline_unix_ms: Option<u64>,
-    ) -> Result<Workspace, ResourceError> {
-        let parent = match cancel {
-            Some(cancel) => self.wait_for(reservation_floor, cancel)?,
-            None => self.acquire(reservation_floor, None)?,
-        };
-        Ok(Workspace(Self(Arc::new(Inner {
+    ) -> Workspace {
+        Workspace(Self(Arc::new(Inner {
             limits,
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
@@ -63,7 +120,7 @@ impl ResourcePool {
                 .into_iter()
                 .chain(deadline_unix_ms)
                 .min(),
-        }))))
+        })))
     }
 
     pub fn active(&self) -> bool {

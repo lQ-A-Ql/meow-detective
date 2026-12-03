@@ -72,6 +72,167 @@ fn nested_workspace_accounts_every_dimension_and_keeps_borrowed_permits_until_re
 }
 
 #[test]
+fn activity_floor_reuses_parser_capacity_and_survives_until_completion_release() {
+    for parser_bytes in [384 * MIB, 1024 * MIB] {
+        let limits = Resources {
+            bytes: parser_bytes,
+            ..limits()
+        };
+        let root = ResourcePool::new(limits);
+        let run = root.bounded_scope(limits, None).unwrap();
+        let floor = Resources {
+            bytes: MIB,
+            ..Default::default()
+        };
+        let activity = run
+            .pool()
+            .try_workspace(floor, &AtomicBool::new(false))
+            .unwrap();
+        let pool = activity.pool();
+        assert_eq!(root.snapshot().0, floor);
+        assert_eq!(pool.snapshot().0, Resources::default());
+        let routing = pool.enter();
+        let parser = root
+            .acquire(
+                Resources {
+                    bytes: parser_bytes,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(root.snapshot().0.bytes, parser_bytes);
+        assert_eq!(run.pool().snapshot().0.bytes, parser_bytes);
+        drop(parser);
+        assert_eq!(root.snapshot().0, floor);
+        let retained = pool
+            .acquire(
+                Resources {
+                    bytes: 4096,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+        drop(routing);
+        drop(activity);
+        assert!(!pool.active());
+        assert_eq!(root.snapshot().0.bytes, 4096);
+        drop(retained);
+        assert_eq!(root.snapshot().0, Resources::default());
+    }
+}
+
+#[test]
+fn busy_activity_workspace_releases_its_floor_before_parser_readmission() {
+    let root = ResourcePool::new(limits());
+    let run = root.bounded_scope(limits(), None).unwrap();
+    let cancel = AtomicBool::new(false);
+    let floor = Resources {
+        bytes: MIB,
+        ..Default::default()
+    };
+    let activity = run.pool().try_workspace(floor, &cancel).unwrap();
+    let held = root
+        .acquire(
+            Resources {
+                bytes: GLOBAL_BYTES - WORKSPACE_BYTES,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let retained = activity
+        .pool()
+        .acquire(
+            Resources {
+                bytes: MIB,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert!(matches!(
+        activity.pool().workspace(&cancel),
+        Err(ResourceError::Busy)
+    ));
+    drop(retained);
+    drop(activity);
+    assert_eq!(root.snapshot().0.bytes, GLOBAL_BYTES - WORKSPACE_BYTES);
+    assert_eq!(root.snapshot().0.cpu, 0);
+    drop(held);
+    let activity = run.pool().try_workspace(floor, &cancel).unwrap();
+    let native = activity.pool().workspace(&cancel).unwrap();
+    assert_eq!(root.snapshot().0.bytes, WORKSPACE_BYTES);
+    drop(native);
+    assert_eq!(root.snapshot().0, floor);
+    drop(activity);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
+fn preparation_admission_reuses_its_floor_and_rejects_retained_self_contention() {
+    let capacity = Resources {
+        bytes: 8192,
+        ..limits()
+    };
+    let root = ResourcePool::new(capacity);
+    let run = root.bounded_scope(capacity, None).unwrap();
+    let cancel = AtomicBool::new(false);
+    let preparation = run
+        .pool()
+        .workspace_for(
+            Resources {
+                bytes: 4096,
+                ..Default::default()
+            },
+            &cancel,
+        )
+        .unwrap();
+    let parser = preparation
+        .pool()
+        .acquire(
+            Resources {
+                bytes: 4096,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(root.snapshot().0.bytes, 4096);
+    drop(parser);
+    drop(preparation);
+    let retained = run
+        .pool()
+        .acquire(
+            Resources {
+                bytes: 1024,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert!(matches!(
+        run.pool().workspace_for(
+            Resources {
+                bytes: 8192,
+                ..Default::default()
+            },
+            &cancel,
+        ),
+        Err(ResourceError::Limit {
+            resource: ResourceKind::Bytes,
+            required: 9216,
+            limit: 8192
+        })
+    ));
+    assert_eq!(root.snapshot().0.bytes, 1024);
+    assert_eq!(root.snapshot().0.cpu, 0);
+    drop(retained);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
 fn sibling_run_admission_obeys_the_shared_parent_in_all_dimensions() {
     let root = ResourcePool::new(limits());
     let first = root.bounded_scope(limits(), None).unwrap();

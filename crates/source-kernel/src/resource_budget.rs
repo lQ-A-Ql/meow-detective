@@ -138,6 +138,7 @@ impl transport::ServiceErrorCategory for ResourceError {
 
     fn code(&self) -> Option<&'static str> {
         match self {
+            Self::Busy => Some("RESOURCE_BUSY"),
             Self::Limit { .. } => Some("RESOURCE_LIMIT"),
             _ => None,
         }
