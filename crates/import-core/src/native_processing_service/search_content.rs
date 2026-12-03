@@ -1,5 +1,3 @@
-use std::io::Cursor;
-
 use evidence_access::file_service::SourceReadSession;
 use persistence_source::{
     fjall::{ScanDirection, SourceReadSnapshot},
@@ -9,10 +7,7 @@ use search::{SearchIndex, SearchMetadataWriter};
 use sha2::Digest;
 
 use crate::{
-    import_analysis::{
-        content_budget_for_mode,
-        search_policy::{classify_text_content, mime_hint_for_entry},
-    },
+    import_analysis::{content_budget_for_mode, search_policy::mime_hint_for_entry},
     search_metadata_projection::MetadataProjection,
 };
 
@@ -115,12 +110,8 @@ fn index_content(
                     infrastructure::constants::IMPORT_TEXT_INDEX_FILE_LIMIT_BYTES as usize,
                 )
             })?;
-            if classify_text_content(&bytes, &file, input.platform).is_err() {
-                quota.skipped += 1;
-                continue;
-            }
             let mime = mime_hint_for_entry(&file, input.platform);
-            let text = search::extract_text(Cursor::new(bytes), &file.id.0, mime);
+            let text = search::extract_text_bytes(bytes, &file.id.0, mime);
             if !text.extractable || text.content.is_empty() {
                 quota.skipped += 1;
                 continue;

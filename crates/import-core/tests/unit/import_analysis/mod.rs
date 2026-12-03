@@ -1,5 +1,5 @@
 use super::{
-    search_policy::{classify_text_content, text_candidate, TextCandidate},
+    search_policy::{mime_hint_for_entry, text_candidate, TextCandidate},
     *,
 };
 use crate::{
@@ -687,11 +687,9 @@ fn analysis_text_policy_supports_server_configs_and_bounded_sniffing() {
     file.ext = Some("dat".into());
     file.name = "config.dat".into();
     file.size = Some(64 * 1024);
-    assert_eq!(
-        classify_text_content(b"key: value\n", &file, DataSourcePlatform::Windows).unwrap(),
-        search::TextContentStatus::TextUtf8,
-    );
-    assert!(classify_text_content(&[0, 1, 2, 0, 4], &file, DataSourcePlatform::Windows).is_err());
+    let mime = mime_hint_for_entry(&file, DataSourcePlatform::Windows);
+    assert!(search::extract_text_bytes(b"key: value\n".to_vec(), &file.id.0, mime).extractable);
+    assert!(!search::extract_text_bytes(vec![0, 1, 2, 0, 4], &file.id.0, mime).extractable);
 }
 
 #[test]

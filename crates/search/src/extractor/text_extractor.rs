@@ -98,6 +98,15 @@ pub fn extract_text(reader: impl Read, file_id: &str, mime_hint: Option<&str>) -
         }
     }
 
+    extract_text_bytes(buf, file_id, mime_hint)
+}
+
+pub fn extract_text_bytes(
+    mut buf: Vec<u8>,
+    file_id: &str,
+    mime_hint: Option<&str>,
+) -> ExtractedText {
+    buf.truncate(MAX_TEXT_BYTES as usize);
     let byte_count = buf.len() as u64;
     let status = classify_text_bytes(&buf, mime_hint);
     if matches!(
@@ -116,16 +125,6 @@ pub fn extract_text(reader: impl Read, file_id: &str, mime_hint: Option<&str>) -
             byte_count,
         };
     }
-    if status == TextContentStatus::TextUtf8 && std::str::from_utf8(&buf).is_err() {
-        return ExtractedText {
-            file_id: file_id.to_string(),
-            content: String::new(),
-            encoding: "unsupported_encoding".to_string(),
-            extractable: false,
-            byte_count,
-        };
-    }
-
     if buf.len() >= 2 {
         if status == TextContentStatus::TextUtf16Le {
             return extract_utf16_le(file_id, &buf, byte_count);
@@ -135,7 +134,9 @@ pub fn extract_text(reader: impl Read, file_id: &str, mime_hint: Option<&str>) -
         }
     }
 
-    let content = std::str::from_utf8(&buf).unwrap_or_default().to_string();
+    let Ok(content) = String::from_utf8(buf) else {
+        return invalid_encoding(file_id, byte_count);
+    };
 
     ExtractedText {
         file_id: file_id.to_string(),

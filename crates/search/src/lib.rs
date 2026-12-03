@@ -3,7 +3,8 @@ pub mod highlighter;
 pub mod indexer;
 
 pub use extractor::{
-    classify_text_bytes, extract_text, ExtractedText, TextContentStatus, CONTENT_SNIFF_BYTES,
+    classify_text_bytes, extract_text, extract_text_bytes, ExtractedText, TextContentStatus,
+    CONTENT_SNIFF_BYTES,
 };
 pub use highlighter::highlight;
 pub use indexer::{

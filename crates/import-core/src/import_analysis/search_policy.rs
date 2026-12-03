@@ -53,13 +53,6 @@ pub(super) enum TextCandidate {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TextSkipReason {
-    Binary,
-    Oversized,
-    UnsupportedEncoding,
-}
-
 pub(super) fn text_candidate(file: &FileEntry, platform: DataSourcePlatform) -> TextCandidate {
     let Some(size) = file.size else {
         return TextCandidate::Unknown;
@@ -76,25 +69,6 @@ pub(super) fn text_candidate(file: &FileEntry, platform: DataSourcePlatform) -> 
 
 pub(crate) fn should_read_text_index(file: &FileEntry, platform: DataSourcePlatform) -> bool {
     !matches!(text_candidate(file, platform), TextCandidate::Unknown)
-}
-
-pub(crate) fn classify_text_content(
-    bytes: &[u8],
-    file: &FileEntry,
-    platform: DataSourcePlatform,
-) -> Result<search::TextContentStatus, TextSkipReason> {
-    if matches!(text_candidate(file, platform), TextCandidate::Oversized) {
-        return Err(TextSkipReason::Oversized);
-    }
-    let mime = mime_hint_for_entry(file, platform);
-    let status = search::classify_text_bytes(bytes, mime);
-    match status {
-        search::TextContentStatus::TextUtf8
-        | search::TextContentStatus::TextUtf16Le
-        | search::TextContentStatus::TextUtf16Be => Ok(status),
-        search::TextContentStatus::Binary => Err(TextSkipReason::Binary),
-        search::TextContentStatus::UnsupportedEncoding => Err(TextSkipReason::UnsupportedEncoding),
-    }
 }
 
 pub(crate) fn search_budget_allows_file(
