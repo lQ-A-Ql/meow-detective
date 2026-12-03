@@ -70,6 +70,16 @@ fn replacement_deduplicates_exact_facts_and_accepts_platform_kinds() {
     let facts = repo.list_for_case("case-network").unwrap();
     assert_eq!(facts.len(), 1);
     assert_eq!(facts[0].id, "fact-1");
+    let mut outside = fact("outside", "platform_version");
+    outside.data_source_id = "another-source".into();
+    assert!(repo
+        .replace_for_source(
+            "case-network",
+            "source-network",
+            &[facts[0].clone(), outside],
+        )
+        .is_err());
+    assert_eq!(repo.list_for_case("case-network").unwrap(), facts);
     let mut changed = content;
     changed.metadata_identity = Some("changed-network-source".into());
     changed.metadata_identity_status = domain::structure::DigestVerification::Recorded;

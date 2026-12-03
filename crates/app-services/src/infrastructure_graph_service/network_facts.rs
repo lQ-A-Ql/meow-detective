@@ -83,6 +83,16 @@ pub(super) fn collect_network_facts(
         facts.extend(super::platform_facts::extract(
             case_id, &source, &host_id, &rows,
         ));
+        let entries = match FileRepo::new(&source_conn).find_by_data_source(&source) {
+            Ok(entries) => entries,
+            Err(error) => {
+                diagnostics.push(format!(
+                    "network file catalog unavailable for source {source_id}: {error}"
+                ));
+                all_facts.extend(facts);
+                continue;
+            }
+        };
         extract_cni_facts(
             case_conn,
             case_root,
@@ -90,6 +100,7 @@ pub(super) fn collect_network_facts(
             &source,
             &source_conn,
             &host_id,
+            &entries,
             &mut facts,
             &mut diagnostics,
         );
@@ -100,6 +111,7 @@ pub(super) fn collect_network_facts(
             &source,
             &source_conn,
             &host_id,
+            &entries,
         );
         facts.extend(kubernetes_facts);
         diagnostics.extend(kubernetes_diagnostics);
@@ -116,13 +128,11 @@ fn extract_cni_facts(
     source: &DataSourceId,
     source_conn: &Connection,
     host_id: &str,
+    entries: &[FileEntry],
     facts: &mut Vec<Fact>,
     diagnostics: &mut Vec<String>,
 ) {
-    let Ok(entries) = FileRepo::new(source_conn).find_by_data_source(source) else {
-        return;
-    };
-    let candidates = entries.into_iter().filter(|entry| {
+    let candidates = entries.iter().filter(|entry| {
         let path = entry.path.replace('\\', "/").to_ascii_lowercase();
         path.contains("/etc/cni/net.d/")
             && (path.ends_with(".json") || path.ends_with(".conf") || path.ends_with(".conflist"))
@@ -135,7 +145,7 @@ fn extract_cni_facts(
             source,
             source_conn,
             host_id,
-            &entry,
+            entry,
             facts,
             diagnostics,
         );

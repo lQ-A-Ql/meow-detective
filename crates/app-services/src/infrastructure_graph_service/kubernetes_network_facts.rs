@@ -1,9 +1,6 @@
 use domain::{CaseId, DataSourceId, FileEntry};
-use persistence_source::repositories::{
-    file_repo::FileRepo,
-    infrastructure_network_fact_repo::{
-        InfrastructureNetworkConfigRow as ConfigRow, InfrastructureNetworkFactRecord as Fact,
-    },
+use persistence_source::repositories::infrastructure_network_fact_repo::{
+    InfrastructureNetworkConfigRow as ConfigRow, InfrastructureNetworkFactRecord as Fact,
 };
 use rusqlite::Connection;
 
@@ -18,6 +15,7 @@ const MAX_RESOURCE_FILES: usize = 256;
 const MAX_RESOURCE_BYTES: u64 = 1024 * 1024;
 const PARSER_ID: &str = "kubernetes.network.resources.v1";
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn extract(
     case_conn: &Connection,
     case_root: &std::path::Path,
@@ -25,12 +23,10 @@ pub(super) fn extract(
     source: &DataSourceId,
     source_conn: &Connection,
     host_id: &str,
+    entries: &[FileEntry],
 ) -> (Vec<Fact>, Vec<String>) {
-    let Ok(entries) = FileRepo::new(source_conn).find_by_data_source(source) else {
-        return (Vec::new(), Vec::new());
-    };
     let candidates = entries
-        .into_iter()
+        .iter()
         .filter(|entry| is_resource_candidate(&entry.path))
         .take(MAX_RESOURCE_FILES);
     let mut facts = Vec::new();
@@ -43,7 +39,7 @@ pub(super) fn extract(
             source,
             source_conn,
             host_id,
-            &entry,
+            entry,
             &mut facts,
             &mut diagnostics,
         );

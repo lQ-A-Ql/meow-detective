@@ -55,7 +55,16 @@ impl<'a> InfrastructureNetworkFactRepo<'a> {
                 "network fact source is outside the case".to_string(),
             ));
         }
+        let mut checked_hosts = HashSet::new();
         for fact in facts {
+            if fact.case_id != case_id || fact.data_source_id != data_source_id {
+                return Err(DbError::System(
+                    "network fact is outside the source or host scope".to_string(),
+                ));
+            }
+            if !checked_hosts.insert(fact.environment_object_id.as_str()) {
+                continue;
+            }
             let host_in_case: bool = transaction.query_row(
                 "SELECT COUNT(*) = 1 FROM environment_objects
                  WHERE id = ?1 AND case_id = ?2 AND object_kind = 'os_instance'
@@ -63,7 +72,7 @@ impl<'a> InfrastructureNetworkFactRepo<'a> {
                 params![fact.environment_object_id, case_id, data_source_id],
                 |row| row.get(0),
             )?;
-            if fact.case_id != case_id || fact.data_source_id != data_source_id || !host_in_case {
+            if !host_in_case {
                 return Err(DbError::System(
                     "network fact is outside the source or host scope".to_string(),
                 ));
