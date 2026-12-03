@@ -1193,7 +1193,7 @@ fn liuyang_e01_correlation_snapshot_and_governance() {
 
             // Run governance snapshot
             let gov_start = Instant::now();
-            let governance = v2_governance_service::get_v2_governance_snapshot(conn, &case_id.0)
+            let governance = v2_governance_service::get_v2_governance_snapshot_for_case_read_only(conn, &active.case_root, &case_id.0)
                 .unwrap();
             let gov_elapsed = gov_start.elapsed();
             eprintln!(
@@ -1378,7 +1378,7 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
 
             // Step 7: Run governance snapshot
             let governance =
-                v2_governance_service::get_v2_governance_snapshot(conn, &case_id.0).unwrap();
+                v2_governance_service::get_v2_governance_snapshot_for_case_read_only(conn, &active.case_root, &case_id.0).unwrap();
             eprintln!(
                 "governance: score={}/100 grade={} gates={}/{} correlation_leads={} correlation_families={}/{}",
                 governance.release_scorecard.total_score,

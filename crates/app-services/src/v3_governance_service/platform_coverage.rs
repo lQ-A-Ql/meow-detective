@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use domain::CaseId;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use rusqlite::Connection;
 use transport::dto::{
     PlatformCoverageDto, ReleaseGateEntryDto, ReleaseGateStatusDto, V2GovernanceSnapshotDto,
@@ -24,51 +23,6 @@ pub(super) struct PlatformCoverageAssessment {
 struct PlatformMismatch {
     observed: SourceArtifactFamilyCount,
     expected_platform: ArtifactFamilyPlatform,
-}
-
-pub(super) fn build_platform_coverage(
-    conn: &Connection,
-) -> Result<PlatformCoverageDto, V3GovernanceError> {
-    if persistence_source::detail::source_id(conn)
-        .map_err(|error| V3GovernanceError::Other(error.to_string()))?
-        .is_none()
-    {
-        return Ok(coverage_dto(
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeSet::new(),
-            0,
-        ));
-    }
-    let family_counts = ArtifactRepo::new(conn)
-        .count_by_family()
-        .map_err(|error| V3GovernanceError::Other(error.to_string()))?;
-    let mut windows = BTreeSet::new();
-    let mut linux = BTreeSet::new();
-    let mut cross = BTreeSet::new();
-    let mut unknown = BTreeSet::new();
-    let mut observed = BTreeSet::new();
-
-    for (family, _) in family_counts {
-        observed.insert(family.clone());
-        match classify_artifact_family(&family) {
-            ArtifactFamilyPlatform::Windows => {
-                windows.insert(family);
-            }
-            ArtifactFamilyPlatform::Linux => {
-                linux.insert(family);
-            }
-            ArtifactFamilyPlatform::CrossPlatform => {
-                cross.insert(family);
-            }
-            ArtifactFamilyPlatform::Unknown => {
-                unknown.insert(family);
-            }
-        }
-    }
-
-    Ok(coverage_dto(windows, linux, cross, unknown, observed.len()))
 }
 
 pub(super) fn build_platform_coverage_for_case(

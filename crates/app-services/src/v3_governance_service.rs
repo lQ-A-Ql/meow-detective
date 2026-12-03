@@ -5,8 +5,7 @@
 //!
 //! # Design
 //!
-//! - Reuses `v2_governance_service::get_v2_governance_snapshot` for all V2 fields
-//!   (backward compatibility).
+//! - Reuses the case-scoped V2 governance snapshot for shared fields.
 //! - Adds V3-specific fields: graph statistics, platform coverage, rule pack status,
 //!   batch job breakdown, and notebook statistics.
 //! - All queries are read-only and operate against the active case database.
@@ -25,39 +24,10 @@ use transport::dto::{BatchStatusDto, GraphStatsDto, NotebookStatsDto, V3Governan
 pub use error::V3GovernanceError;
 pub use overview::get_case_overview_snapshot_for_case;
 pub use overview::get_case_overview_snapshot_for_case_read_only;
-use platform_coverage::{
-    apply_platform_integrity_gate, build_platform_coverage, build_platform_coverage_for_case,
-};
+use platform_coverage::{apply_platform_integrity_gate, build_platform_coverage_for_case};
 pub(crate) use rule_pack_status::build_rule_pack_status;
 
 // ── Public API ─────────────────────────────────────────────────────────────
-
-/// Build a V3 governance snapshot for the given case.
-///
-/// Combines the full V2 governance snapshot with V3-specific extensions:
-/// graph statistics, platform coverage, rule pack status, batch job status,
-/// and notebook statistics.
-pub fn get_v3_governance_snapshot(
-    conn: &Connection,
-    case_id: &str,
-) -> Result<V3GovernanceSnapshotDto, V3GovernanceError> {
-    let v2 = crate::v2_governance_service::get_v2_governance_snapshot(conn, case_id)?;
-
-    let graph_statistics = build_graph_stats(conn, case_id)?;
-    let platform_coverage = build_platform_coverage(conn)?;
-    let rule_pack_coverage = build_rule_pack_status();
-    let batch_status = build_batch_status(conn, case_id)?;
-    let notebook_stats = build_notebook_stats(conn, case_id)?;
-
-    Ok(V3GovernanceSnapshotDto {
-        v2,
-        graph_statistics,
-        platform_coverage,
-        rule_pack_coverage,
-        batch_status,
-        notebook_stats,
-    })
-}
 
 pub fn get_v3_governance_snapshot_for_case(
     conn: &Connection,
@@ -86,7 +56,6 @@ pub fn get_v3_governance_snapshot_for_case(
         notebook_stats,
     })
 }
-
 pub fn get_v3_governance_snapshot_for_case_read_only(
     conn: &Connection,
     case_root: &Path,
@@ -116,18 +85,6 @@ pub fn get_v3_governance_snapshot_for_case_read_only(
 }
 
 // ── Graph Statistics ───────────────────────────────────────────────────────
-
-fn build_graph_stats(conn: &Connection, case_id: &str) -> Result<GraphStatsDto, V3GovernanceError> {
-    let graph_snapshot = crate::graph_service::get_graph_snapshot(conn, case_id)?;
-    Ok(GraphStatsDto {
-        node_count_by_type: graph_snapshot.node_count_by_type,
-        edge_count_by_type: graph_snapshot.edge_count_by_type,
-        total_nodes: graph_snapshot.total_nodes,
-        total_edges: graph_snapshot.total_edges,
-        density: graph_snapshot.density,
-        largest_component_size: graph_snapshot.largest_component_size,
-    })
-}
 
 fn build_graph_stats_for_case(
     conn: &Connection,
@@ -201,9 +158,3 @@ fn build_notebook_stats(
         citation_count,
     })
 }
-
-// ── Tests ──────────────────────────────────────────────────────────────────
-
-#[cfg(test)]
-#[path = "../tests/unit/v3_governance_service.rs"]
-mod tests;

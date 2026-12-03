@@ -24,22 +24,6 @@ pub(crate) struct CorrelationRuntimeSnapshot {
     pub(crate) family_coverage: Vec<transport::dto::CorrelationFamilyCoverageDto>,
 }
 
-pub(crate) fn build_runtime_signals(
-    conn: &Connection,
-    case_id: &str,
-) -> Result<GovernanceRuntimeSignalsDto, GovernanceError> {
-    let correlation = correlation_runtime_snapshot(conn)?;
-    build_runtime_signals_with_correlation(conn, case_id, correlation)
-}
-
-pub(crate) fn build_runtime_signals_read_only(
-    conn: &Connection,
-    case_id: &str,
-) -> Result<GovernanceRuntimeSignalsDto, GovernanceError> {
-    let correlation = correlation_runtime_snapshot_read_only(conn)?;
-    build_runtime_signals_with_correlation(conn, case_id, correlation)
-}
-
 pub(crate) fn build_runtime_signals_for_case(
     conn: &Connection,
     case_root: &Path,
@@ -117,72 +101,6 @@ fn build_runtime_signals_with_correlation(
         correlation_high_confidence_family_count: correlation.high_confidence_family_count,
         correlation_family_coverage: correlation.family_coverage,
     })
-}
-
-pub(crate) fn correlation_runtime_snapshot(
-    conn: &Connection,
-) -> Result<CorrelationRuntimeSnapshot, GovernanceError> {
-    let snapshot = crate::correlation::get_correlation_snapshot(conn)
-        .map_err(|e| GovernanceError::Internal(e.to_string()))?;
-    let high_confidence_lead_count = snapshot
-        .leads
-        .iter()
-        .filter(|lead| {
-            matches!(
-                lead.confidence,
-                transport::dto::CorrelationConfidenceDto::Direct
-                    | transport::dto::CorrelationConfidenceDto::Strong
-            )
-        })
-        .count() as u32;
-    let review_lead_count = snapshot
-        .leads
-        .iter()
-        .filter(|lead| {
-            !lead.caveats.is_empty()
-                || matches!(
-                    lead.confidence,
-                    transport::dto::CorrelationConfidenceDto::Weak
-                        | transport::dto::CorrelationConfidenceDto::Heuristic
-                )
-                || lead.provenance.iter().any(|item| {
-                    matches!(
-                        item.guarantee_level,
-                        VerificationGuaranteeLevelDto::Experimental
-                            | VerificationGuaranteeLevelDto::NotGuaranteed
-                    )
-                })
-        })
-        .count() as u32;
-    let family_coverage = snapshot.family_coverage.clone();
-    let covered_family_count = family_coverage
-        .iter()
-        .filter(|item| item.status == CorrelationCoverageStatusDto::Covered)
-        .count() as u32;
-    let high_confidence_family_count = family_coverage
-        .iter()
-        .filter(|item| item.high_confidence_lead_count > 0)
-        .count() as u32;
-
-    Ok(CorrelationRuntimeSnapshot {
-        snapshot_available: true,
-        lead_count: snapshot.lead_count,
-        high_confidence_lead_count,
-        review_lead_count,
-        cluster_count: snapshot.cluster_count,
-        rule_family_count: family_coverage.len() as u32,
-        covered_family_count,
-        high_confidence_family_count,
-        family_coverage,
-    })
-}
-
-pub(crate) fn correlation_runtime_snapshot_read_only(
-    conn: &Connection,
-) -> Result<CorrelationRuntimeSnapshot, GovernanceError> {
-    let snapshot = crate::correlation::get_correlation_snapshot_read_only(conn)
-        .map_err(|error| GovernanceError::Internal(error.to_string()))?;
-    correlation_runtime_from_snapshot(snapshot)
 }
 
 pub(crate) fn correlation_runtime_snapshot_for_case(

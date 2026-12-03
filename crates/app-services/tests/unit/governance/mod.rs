@@ -13,7 +13,7 @@ use transport::dto::{
     BenchmarkRequirementStatusDto, CorrelationCoverageStatusDto, ReleaseGateStatusDto,
 };
 
-use crate::governance::get_v2_governance_snapshot;
+use crate::governance::get_v2_governance_snapshot_for_case_read_only;
 
 #[test]
 fn native_storage_support_facts_preserve_profile_and_composition_limits() {
@@ -144,7 +144,9 @@ fn governance_snapshot_aggregates_runtime_signals() {
         )
         .unwrap();
 
-    let snapshot = get_v2_governance_snapshot(&conn, "case-1").unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let snapshot =
+        get_v2_governance_snapshot_for_case_read_only(&conn, workspace.path(), "case-1").unwrap();
 
     assert_eq!(snapshot.runtime_signals.data_source_count, 2);
     assert_eq!(snapshot.runtime_signals.hashed_data_source_count, 1);
@@ -204,7 +206,7 @@ fn governance_snapshot_aggregates_runtime_signals() {
     assert!(audit_actions.contains(&"mcp.tool.call"));
     assert!(!snapshot.verification_chains.is_empty());
     assert!(!snapshot.support_matrix_entries.is_empty());
-    assert_eq!(snapshot.known_limitations.len(), 64);
+    assert_eq!(snapshot.known_limitations.len(), 65);
     assert_eq!(
         snapshot.support_matrix.documented_limit_count,
         snapshot.known_limitations.len() as u32

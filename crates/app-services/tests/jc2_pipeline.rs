@@ -5,7 +5,7 @@
 use app_services::{
     analysis_service::{extract_registry_candidate, EvidenceCandidate},
     artifact_service, case_service, correlation, datasource_service, file_service, import_analysis,
-    search_service, timeline_service, v2_governance_service,
+    timeline_service, v2_governance_service,
 };
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
@@ -303,15 +303,12 @@ fn jc2_full_pipeline() {
             // Phase 6: Search query
             let t_search = Instant::now();
             let query = "Windows";
-            let search_results = search_service::search_files_real(
-                &tmp.path().join("indexes").join("tantivy"),
-                query,
-                0,
-                20,
-            );
+            let search_results = search::SearchIndex::open(&tmp.path().join("indexes").join("tantivy"))
+                .and_then(|index| index.file_query_session(&search::FileSearchOptions { query: query.into(), ..Default::default() }))
+                .and_then(|session| session.rank_after(None, 20));
             let search_ms = t_search.elapsed().as_millis();
             let rss_after_search = import_analysis::current_rss_mb();
-            let hit_count = search_results.as_ref().map(|r| r.items.len()).unwrap_or(0);
+            let hit_count = search_results.as_ref().map(|r| r.hits.len()).unwrap_or(0);
             println!(
                 "[BENCH-OUTPUT] scenario=search_query dataset_level=large p95_ms={search_ms} rss_mb={rss_after_search} hit_count={hit_count}"
             );
@@ -356,7 +353,7 @@ fn jc2_full_pipeline() {
 
             // Phase 9: Governance
             let t4 = Instant::now();
-            let gov = v2_governance_service::get_v2_governance_snapshot(conn, &case_id.0).unwrap();
+            let gov = v2_governance_service::get_v2_governance_snapshot_for_case_read_only(conn, &active.case_root, &case_id.0).unwrap();
             let gov_ms = t4.elapsed().as_millis();
             println!(
                 "[BENCH-OUTPUT] scenario=governance_snapshot dataset_level=large p95_ms={gov_ms} rss_mb={rss_final} score={} grade={}",
