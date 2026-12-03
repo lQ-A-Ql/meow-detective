@@ -181,51 +181,10 @@ impl<'a> TimelineRepo<'a> {
         time_end: Option<&str>,
         event_type: Option<&str>,
     ) -> DbResult<Vec<TimelineCursorRow>> {
-        self.query_filtered_after_with_snapshot(
-            after, None, limit, time_start, time_end, event_type,
-        )
-    }
-
-    pub fn query_filtered_after_at_snapshot(
-        &self,
-        after: Option<&TimelineSortKey>,
-        snapshot_high_water: i64,
-        limit: u32,
-        time_start: Option<&str>,
-        time_end: Option<&str>,
-        event_type: Option<&str>,
-    ) -> DbResult<Vec<TimelineCursorRow>> {
-        self.query_filtered_after_with_snapshot(
-            after,
-            Some(snapshot_high_water),
-            limit,
-            time_start,
-            time_end,
-            event_type,
-        )
-    }
-
-    fn query_filtered_after_with_snapshot(
-        &self,
-        after: Option<&TimelineSortKey>,
-        _snapshot_high_water: Option<i64>,
-        limit: u32,
-        time_start: Option<&str>,
-        time_end: Option<&str>,
-        event_type: Option<&str>,
-    ) -> DbResult<Vec<TimelineCursorRow>> {
         native::filtered_after(self.conn, after, limit, time_start, time_end, event_type)?
             .ok_or_else(|| {
                 persistence_sqlite::DbError::System("source detail storage is missing".into())
             })
-    }
-
-    pub fn snapshot_high_water(&self) -> DbResult<i64> {
-        i64::try_from(self.cursor_revision()?).map_err(|_| {
-            persistence_sqlite::connection::DbError::System(
-                "timeline revision exceeds cursor range".into(),
-            )
-        })
     }
 
     pub fn cursor_revision(&self) -> DbResult<u64> {
@@ -275,18 +234,6 @@ impl<'a> TimelineRepo<'a> {
     /// Count timeline events with optional filtering.
     pub fn count_filtered(
         &self,
-        time_start: Option<&str>,
-        time_end: Option<&str>,
-        event_type: Option<&str>,
-    ) -> DbResult<u64> {
-        native::count_filtered(self.conn, time_start, time_end, event_type)?.ok_or_else(|| {
-            persistence_sqlite::DbError::System("source detail storage is missing".into())
-        })
-    }
-
-    pub fn count_filtered_at_snapshot(
-        &self,
-        _snapshot_high_water: i64,
         time_start: Option<&str>,
         time_end: Option<&str>,
         event_type: Option<&str>,

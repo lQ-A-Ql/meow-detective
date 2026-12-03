@@ -171,15 +171,14 @@ fn native_artifact_cursor_and_family_count_read_created_indexes() {
         .insert_batch(&[oldest, middle, newest], "case-1", SOURCE)
         .unwrap();
 
-    let snapshot = repository.snapshot_high_water().unwrap();
     assert_eq!(
         repository
-            .count_for_family_at_snapshot(Some("LinuxSystemConfig"), snapshot)
+            .count_for_family(Some("LinuxSystemConfig"))
             .unwrap(),
         3
     );
     let first = repository
-        .list_by_family_after_at_snapshot(Some("LinuxSystemConfig"), None, snapshot, 2)
+        .list_by_family_after(Some("LinuxSystemConfig"), None, 2)
         .unwrap();
     assert_eq!(
         first
@@ -189,10 +188,9 @@ fn native_artifact_cursor_and_family_count_read_created_indexes() {
         vec!["newest", "middle"]
     );
     let second = repository
-        .list_by_family_after_at_snapshot(
+        .list_by_family_after(
             Some("LinuxSystemConfig"),
             Some(&first.last().unwrap().sort_key),
-            snapshot,
             2,
         )
         .unwrap();

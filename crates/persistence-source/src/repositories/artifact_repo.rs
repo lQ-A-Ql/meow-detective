@@ -53,25 +53,6 @@ impl<'a> ArtifactRepo<'a> {
         Ok(artifacts)
     }
 
-    pub fn list_by_family_after_at_snapshot(
-        &self,
-        family: Option<&str>,
-        after: Option<&ArtifactSortKey>,
-        snapshot_high_water: i64,
-        limit: u32,
-    ) -> DbResult<Vec<ArtifactCursorRow>> {
-        self.list_by_family_after_with_snapshot(family, after, Some(snapshot_high_water), limit)
-    }
-
-    pub fn list_by_family_after(
-        &self,
-        family: Option<&str>,
-        after: Option<&ArtifactSortKey>,
-        limit: u32,
-    ) -> DbResult<Vec<ArtifactCursorRow>> {
-        self.list_by_family_after_with_snapshot(family, after, None, limit)
-    }
-
     pub fn list_by_family_created_window(
         &self,
         family: &str,
@@ -112,15 +93,10 @@ impl<'a> ArtifactRepo<'a> {
         }
     }
 
-    pub fn count_for_family(&self, family: Option<&str>) -> DbResult<u64> {
-        self.count_for_family_with_snapshot(family, None)
-    }
-
-    fn list_by_family_after_with_snapshot(
+    pub fn list_by_family_after(
         &self,
         family: Option<&str>,
         after: Option<&ArtifactSortKey>,
-        _snapshot_high_water: Option<i64>,
         limit: u32,
     ) -> DbResult<Vec<ArtifactCursorRow>> {
         if limit > MAX_ARTIFACT_PAGE_SIZE {
@@ -166,14 +142,6 @@ impl<'a> ArtifactRepo<'a> {
         ))
     }
 
-    pub fn snapshot_high_water(&self) -> DbResult<i64> {
-        i64::try_from(self.cursor_revision()?).map_err(|_| {
-            persistence_sqlite::connection::DbError::System(
-                "artifact revision exceeds cursor range".into(),
-            )
-        })
-    }
-
     pub fn cursor_revision(&self) -> DbResult<u64> {
         if let Some(store) = crate::detail::open_store(self.conn)? {
             let repository =
@@ -187,19 +155,7 @@ impl<'a> ArtifactRepo<'a> {
         ))
     }
 
-    pub fn count_for_family_at_snapshot(
-        &self,
-        family: Option<&str>,
-        snapshot_high_water: i64,
-    ) -> DbResult<u64> {
-        self.count_for_family_with_snapshot(family, Some(snapshot_high_water))
-    }
-
-    fn count_for_family_with_snapshot(
-        &self,
-        family: Option<&str>,
-        _snapshot_high_water: Option<i64>,
-    ) -> DbResult<u64> {
+    pub fn count_for_family(&self, family: Option<&str>) -> DbResult<u64> {
         if let Some(store) = crate::detail::open_store(self.conn)? {
             let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
