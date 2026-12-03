@@ -18,15 +18,13 @@ use std::{fs, path::Path};
 pub fn open_case(root: &Path) -> Result<ActiveCase> {
     let started = std::time::Instant::now();
     let (case_from_json, db_path) = validate_case_workspace(root)?;
-    let stored = preflight_case_workspace(root, &db_path, &case_from_json.id)?;
+    let (stored, conn) = preflight_case_workspace(root, &db_path, &case_from_json.id)?;
     let after_preflight = started.elapsed();
-    let active = ActiveCase::new(stored, root.to_path_buf(), open_existing(&db_path)?);
-    let after_db_open = started.elapsed();
+    let active = ActiveCase::new(stored, root.to_path_buf(), conn);
     // Stage timing is the factual basis for case cold-start optimization;
     // keep it at info level so it shows up in the regular log.
     tracing::info!(
         preflight_ms = after_preflight.as_millis(),
-        db_open_ms = (after_db_open - after_preflight).as_millis(),
         source_migration_ms = 0,
         total_ms = started.elapsed().as_millis(),
         "case open stage timing"
@@ -65,7 +63,11 @@ fn validate_case_workspace(root: &Path) -> Result<(CaseMeta, std::path::PathBuf)
     Ok((case_from_json, root.join("app.db")))
 }
 
-fn preflight_case_workspace(root: &Path, db_path: &Path, case_id: &CaseId) -> Result<CaseMeta> {
+fn preflight_case_workspace(
+    root: &Path,
+    db_path: &Path,
+    case_id: &CaseId,
+) -> Result<(CaseMeta, Connection)> {
     ensure_storage_manifest(root, case_id)?;
     let conn = open_existing(db_path)?;
     ensure_current_schema(&conn)?;
@@ -87,7 +89,7 @@ fn preflight_case_workspace(root: &Path, db_path: &Path, case_id: &CaseId) -> Re
     ensure_global_detail_boundary(&conn)?;
     ensure_supported_data_source_platforms_for_case(&conn, case_id)?;
     queue_retired_generation_cleanup(&conn, root, case_id)?;
-    Ok(stored)
+    Ok((stored, conn))
 }
 
 fn queue_retired_generation_cleanup(
