@@ -8,7 +8,7 @@ use evidence_core::EvidenceReader;
 use source_kernel::{
     resource_budget::Resources,
     source_runtime::{
-        leaf_admission::global_leaf_admission,
+        leaf_admission::{global_leaf_admission, LeafAdmissionError},
         leaf_cache::{global_leaf_cache, VerifiedLeafBuffer},
         leaf_schedule::{ConsumerTarget, GoalId, HostIoDomainId, LeafConsumer, LeafReadKey},
     },
@@ -161,7 +161,7 @@ impl LeafContentReader {
                     ..Default::default()
                 },
             )
-            .map_err(io::Error::other)?;
+            .map_err(admission_io)?;
         check()?;
         inner.validate_read_scope()?;
         inner.seek(std::io::SeekFrom::Start(range.start()))?;
@@ -170,7 +170,7 @@ impl LeafContentReader {
         let stored_before = inner.read_metrics().stored_bytes;
         while completed < bytes.len() {
             check()?;
-            permit.check_active().map_err(io::Error::other)?;
+            permit.check_active().map_err(admission_io)?;
             let count =
                 inner.read_with_control(&mut bytes[completed..], read_cancel, read_deadline)?;
             if count == 0 {
@@ -188,12 +188,24 @@ impl LeafContentReader {
             .checked_sub(stored_before)
             .ok_or_else(|| invalid("leaf physical read counters decreased"))?;
         let stored = if stored == 0 { range.length() } else { stored };
-        permit
-            .record_service_bytes(stored)
-            .map_err(io::Error::other)?;
+        permit.record_service_bytes(stored).map_err(admission_io)?;
         inner.validate_read_scope()?;
         check()?;
-        permit.finish(stored).map_err(io::Error::other)?;
+        permit.finish(stored).map_err(admission_io)?;
         Ok(bytes)
     }
 }
+
+fn admission_io(error: LeafAdmissionError) -> io::Error {
+    let kind = match &error {
+        LeafAdmissionError::DeadlineExceeded => io::ErrorKind::TimedOut,
+        LeafAdmissionError::Cancelled => io::ErrorKind::Interrupted,
+        LeafAdmissionError::Resource(resource) => resource.as_ref().into_io().kind(),
+        _ => io::ErrorKind::Other,
+    };
+    io::Error::new(kind, error)
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/leaf_admission_error.rs"]
+mod tests;

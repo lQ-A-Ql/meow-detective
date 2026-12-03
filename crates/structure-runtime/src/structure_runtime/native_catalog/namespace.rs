@@ -1,5 +1,6 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
+use domain::structure::{ResourceKind, TargetFailure};
 use import_core::native_catalog_service::{validate_published_catalog_result, CatalogBuildResult};
 
 use super::super::{NamespaceRunError, RuntimeError};
@@ -21,7 +22,13 @@ pub(super) fn namespace_error(error: NamespaceRunError) -> RuntimeError {
         NamespaceRunError::Storage(error) => RuntimeError::AnalysisStorage(error),
         NamespaceRunError::Io(error) => super::super::proof_state::classify(error),
         NamespaceRunError::Namespace(error) => snapshot_error(error),
-        NamespaceRunError::OutputBytes { .. } => RuntimeError::Capacity,
+        NamespaceRunError::OutputBytes { required, limit } => {
+            RuntimeError::Target(TargetFailure::ResourceLimit {
+                resource: ResourceKind::Bytes,
+                required,
+                limit,
+            })
+        }
         NamespaceRunError::File(super::super::namespace_file_verifier::NamespaceFileVerificationError::UnsupportedSource) => {
             RuntimeError::Target(domain::structure::TargetFailure::UnsupportedFeature {
                 capability: domain::structure::CapabilityKind::FileRange,
@@ -50,9 +57,24 @@ pub(super) fn snapshot_error(
                 capability: domain::structure::CapabilityKind::Namespace,
             })
         }
-        NamespaceSnapshotError::PageBytes { .. } | NamespaceSnapshotError::PageRows { .. } => {
-            RuntimeError::Capacity
+        NamespaceSnapshotError::PageBytes { required, limit } => {
+            RuntimeError::Target(TargetFailure::ResourceLimit {
+                resource: ResourceKind::Bytes,
+                required,
+                limit,
+            })
+        }
+        NamespaceSnapshotError::PageRows { requested, limit } => {
+            RuntimeError::Target(TargetFailure::ResourceLimit {
+                resource: ResourceKind::ActiveWork,
+                required: u64::from(requested),
+                limit: u64::from(limit),
+            })
         }
         error => RuntimeError::Io(std::io::Error::other(error)),
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/native_namespace_errors.rs"]
+mod tests;

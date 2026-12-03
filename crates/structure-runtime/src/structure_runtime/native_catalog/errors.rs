@@ -27,10 +27,23 @@ pub(super) fn catalog_error(error: NativeCatalogError) -> RuntimeError {
 
 fn command_error(error: transport::CommandError) -> RuntimeError {
     if error.code == "RESOURCE_LIMIT" {
-        return match error
-            .details
-            .and_then(|details| serde_json::from_value::<TargetFailure>(*details).ok())
-        {
+        return match error.details.and_then(|details| {
+            let transport::dto::StructureGoalTargetDiagnosticDto::ResourceLimit {
+                resource,
+                required,
+                limit,
+            } = serde_json::from_value(*details).ok()?
+            else {
+                return None;
+            };
+            let failure = TargetFailure::ResourceLimit {
+                resource: serde_json::from_value(serde_json::to_value(resource).ok()?).ok()?,
+                required: required.parse().ok()?,
+                limit: limit.parse().ok()?,
+            };
+            failure.validate().ok()?;
+            Some(failure)
+        }) {
             Some(failure @ TargetFailure::ResourceLimit { .. }) => RuntimeError::Target(failure),
             _ => RuntimeError::InvalidOutput,
         };
@@ -84,3 +97,7 @@ fn unsupported() -> RuntimeError {
         capability: CapabilityKind::Namespace,
     })
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/native_catalog_errors.rs"]
+mod tests;
