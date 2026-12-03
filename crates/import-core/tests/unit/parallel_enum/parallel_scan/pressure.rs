@@ -3,7 +3,10 @@ use evidence_core::reader::{ReaderAllocationScope, ReaderResourceHold};
 use source_kernel::resource_budget::{ResourcePool, Resources, MIB};
 use std::{
     io::{self, Cursor, Read, Seek, SeekFrom},
-    sync::{atomic::AtomicUsize, Arc},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 struct Scope(ResourcePool);
