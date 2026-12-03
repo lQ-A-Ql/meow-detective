@@ -1,7 +1,6 @@
 use std::{path::Path, sync::Arc};
 
 use domain::CaseId;
-use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
 use transport::dto::FileExtractionResultDto;
 
@@ -122,9 +121,6 @@ fn extract_routed_file(
         request.case_id,
         request.file_id,
     )?;
-    let entry = FileRepo::new(&source_conn)
-        .find_by_id(&global_id.local_id)?
-        .ok_or_else(|| FileServiceError::not_found("File not found"))?;
     let mut context = SourceReadContext::new(
         &source_conn,
         request.case_conn,
@@ -153,7 +149,6 @@ fn extract_routed_file(
         crate::file_service::extraction::SourceExtractionRequest {
             global_file_id: request.file_id,
             local_file_id: &global_id.local_id,
-            source_size: entry.size,
             destination_path: request.destination_path,
             overwrite: request.overwrite,
             destination_scope,

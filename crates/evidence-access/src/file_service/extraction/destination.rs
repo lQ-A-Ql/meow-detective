@@ -39,7 +39,6 @@ pub fn extract_file_to_destination(
 pub(crate) struct SourceExtractionRequest<'a, 'progress> {
     pub(crate) global_file_id: &'a str,
     pub(crate) local_file_id: &'a FileEntryId,
-    pub(crate) source_size: Option<u64>,
     pub(crate) destination_path: &'a Path,
     pub(crate) overwrite: bool,
     pub(crate) destination_scope: policy::DestinationScope<'a>,
@@ -50,19 +49,13 @@ pub(crate) fn extract_source_file(
     context: &mut SourceReadContext<'_>,
     request: SourceExtractionRequest<'_, '_>,
 ) -> Result<FileExtractionResultDto, FileServiceError> {
-    validate_source_entry(context, request.local_file_id)?;
+    let plan = context.extraction_plan_by_id(request.local_file_id)?;
     let destination = policy::prepare_destination(
         request.destination_path,
         request.overwrite,
         request.destination_scope,
     )?;
-    let plan = context.extraction_plan_by_id(request.local_file_id)?;
-    if request.source_size.is_some_and(|size| size != plan.size) {
-        return Err(FileServiceError::integrity(
-            "File catalog size changed while preparing extraction",
-        ));
-    }
-    let source_size = request.source_size.or(Some(plan.size));
+    let source_size = Some(plan.size);
     let copied = match plan.mode {
         SourceExtractionMode::Reader(mut reader) => {
             let reader: &mut dyn std::io::Read = match &mut reader {
@@ -78,12 +71,9 @@ pub(crate) fn extract_source_file(
             )?
         }
         SourceExtractionMode::Parallel(readers) => {
-            let size = source_size.ok_or_else(|| {
-                FileServiceError::integrity("Parallel evidence source has no catalog size")
-            })?;
             super::parallel::copy_parallel_readers_to_destination(
                 readers.readers,
-                size,
+                plan.size,
                 readers.chunk_bytes,
                 readers.max_in_flight,
                 &destination,
@@ -91,20 +81,15 @@ pub(crate) fn extract_source_file(
                 request.progress,
             )?
         }
-        SourceExtractionMode::Chunked => {
-            let size = source_size.ok_or_else(|| {
-                FileServiceError::integrity("Chunked evidence source has no catalog size")
-            })?;
-            copy::copy_chunks_to_destination(
-                size,
-                &destination,
-                request.overwrite,
-                request.progress,
-                |offset, length| {
-                    context.read_extraction_chunk_by_id(request.local_file_id, offset, length)
-                },
-            )?
-        }
+        SourceExtractionMode::Chunked => copy::copy_chunks_to_destination(
+            plan.size,
+            &destination,
+            request.overwrite,
+            request.progress,
+            |offset, length| {
+                context.read_extraction_chunk_by_id(request.local_file_id, offset, length)
+            },
+        )?,
     };
     Ok(extraction_result(
         request.global_file_id,
@@ -112,18 +97,6 @@ pub(crate) fn extract_source_file(
         &destination,
         copied,
     ))
-}
-
-fn validate_source_entry(
-    context: &SourceReadContext<'_>,
-    file_id: &FileEntryId,
-) -> Result<(), FileServiceError> {
-    let repo = FileRepo::new(context.source_connection());
-    let entry = repo
-        .find_by_id(file_id)?
-        .ok_or_else(|| FileServiceError::not_found("File not found"))?;
-    crate::file_service::viewer::validate_readable_file_entry(context.source_connection(), &entry)?;
-    Ok(())
 }
 
 fn extraction_result(
