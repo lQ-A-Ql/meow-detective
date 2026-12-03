@@ -13,6 +13,17 @@ use windows::PhysicalFile;
 #[cfg(unix)]
 struct PhysicalFile(std::fs::File);
 
+pub(super) fn file_identity(path: &std::path::Path) -> io::Result<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        windows::file_identity(path)
+    }
+    #[cfg(unix)]
+    {
+        PhysicalFile::open(path)?.identity()
+    }
+}
+
 pub(super) struct PhysicalScope {
     files: Vec<(PhysicalFile, Vec<u8>)>,
     failed: AtomicBool,

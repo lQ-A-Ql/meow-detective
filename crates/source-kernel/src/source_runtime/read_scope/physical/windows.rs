@@ -6,9 +6,20 @@ use std::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
-    GetVolumeInformationByHandleW, BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_ID_INFO,
-    FILE_SHARE_READ,
+    GetVolumeInformationByHandleW, BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_SHARE_READ,
 };
+
+pub(super) fn file_identity(path: &Path) -> io::Result<Vec<u8>> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    match filesystem(&file)?.as_str() {
+        "exFAT" | "FAT" | "FAT32" => locked_identity(&file),
+        _ => change_identity(&file),
+    }
+}
 
 pub(super) struct PhysicalFile {
     file: File,

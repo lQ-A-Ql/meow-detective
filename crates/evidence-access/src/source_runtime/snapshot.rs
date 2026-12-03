@@ -1,9 +1,16 @@
-//! Metadata identity checks for every physical member of an immutable image view.
+//! Native metadata observations for image backing members.
+//!
+//! Content verification relies on the owning read scope. FAT/exFAT metadata has
+//! no persistent change stamp, so equality alone cannot establish absence of
+//! same-size, preserved-mtime rewrites between read windows.
 use sha2::{Digest, Sha256};
+use source_kernel::source_runtime::read_scope::physical_file_identity;
 use std::{io, path::PathBuf, time::SystemTime};
 
+type SnapshotMember = (PathBuf, u64, SystemTime, Option<SystemTime>, Vec<u8>);
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct SourceSnapshot(Vec<(PathBuf, u64, SystemTime, Option<SystemTime>)>);
+pub struct SourceSnapshot(Vec<SnapshotMember>);
 impl SourceSnapshot {
     pub fn paths(&self) -> impl Iterator<Item = &std::path::Path> {
         self.0.iter().map(|(path, ..)| path.as_path())
@@ -14,14 +21,19 @@ impl SourceSnapshot {
     pub fn merged(snapshots: &[Self]) -> Self {
         let mut members = std::collections::BTreeMap::new();
         for snapshot in snapshots {
-            for (path, length, modified, created) in &snapshot.0 {
-                members.insert(path.clone(), (*length, *modified, *created));
+            for (path, length, modified, created, identity) in &snapshot.0 {
+                members.insert(
+                    path.clone(),
+                    (*length, *modified, *created, identity.clone()),
+                );
             }
         }
         Self(
             members
                 .into_iter()
-                .map(|(path, (length, modified, created))| (path, length, modified, created))
+                .map(|(path, (length, modified, created, identity))| {
+                    (path, length, modified, created, identity)
+                })
                 .collect(),
         )
     }
@@ -70,14 +82,18 @@ impl SourceSnapshot {
     }
 
     pub(crate) fn metadata_bytes(&self) -> u64 {
-        (self.0.capacity() * std::mem::size_of::<(PathBuf, u64, SystemTime, Option<SystemTime>)>()
-            + self.0.iter().map(|e| e.0.capacity()).sum::<usize>()) as u64
+        (self.0.capacity() * std::mem::size_of::<SnapshotMember>()
+            + self
+                .0
+                .iter()
+                .map(|member| member.0.capacity() + member.4.capacity())
+                .sum::<usize>()) as u64
     }
     pub fn metadata_identity(&self) -> String {
         let mut digest = Sha256::new();
         let mut members = self.0.iter().collect::<Vec<_>>();
         members.sort_by(|left, right| left.0.cmp(&right.0));
-        for (path, length, modified, created) in members {
+        for (path, length, modified, created, identity) in members {
             let path = path.as_os_str().as_encoded_bytes();
             digest.update((path.len() as u64).to_le_bytes());
             digest.update(path);
@@ -87,8 +103,10 @@ impl SourceSnapshot {
             if let Some(created) = created {
                 hash_time(&mut digest, *created);
             }
+            digest.update((identity.len() as u64).to_le_bytes());
+            digest.update(identity);
         }
-        format!("metadata-v1:{}", hex::encode(digest.finalize()))
+        format!("metadata-v2:{}", hex::encode(digest.finalize()))
     }
     pub fn capture(paths: &[PathBuf]) -> io::Result<Self> {
         paths
@@ -100,17 +118,19 @@ impl SourceSnapshot {
                     metadata.len(),
                     metadata.modified()?,
                     metadata.created().ok(),
+                    physical_file_identity(path)?,
                 ))
             })
             .collect::<io::Result<Vec<_>>>()
             .map(Self)
     }
     pub fn validate(&self) -> io::Result<()> {
-        for (path, length, modified, created) in &self.0 {
+        for (path, length, modified, created, identity) in &self.0 {
             let metadata = std::fs::metadata(path)?;
             if metadata.len() != *length
                 || metadata.modified()? != *modified
                 || metadata.created().ok() != *created
+                || physical_file_identity(path)? != *identity
             {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -135,3 +155,7 @@ fn hash_time(digest: &mut Sha256, time: SystemTime) {
     digest.update(duration.as_secs().to_le_bytes());
     digest.update(duration.subsec_nanos().to_le_bytes());
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/source_snapshot.rs"]
+mod tests;

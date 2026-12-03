@@ -572,7 +572,7 @@ fn metadata_identity(path: &std::path::Path, metadata: &std::fs::Metadata) -> St
     if let Some(created) = created {
         hash_time(&mut digest, created);
     }
-    format!("metadata-v1:{}", hex::encode(digest.finalize()))
+    format!("metadata-v2:{}", hex::encode(digest.finalize()))
 }
 
 fn hash_time(digest: &mut Sha256, value: SystemTime) {

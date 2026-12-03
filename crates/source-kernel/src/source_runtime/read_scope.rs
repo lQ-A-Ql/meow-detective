@@ -17,6 +17,13 @@ use super::lease::SourceReadLease;
 
 pub use reader::ScopedEvidenceReader;
 
+/// Query native metadata without reading contents. Metadata equality is not
+/// content verification across read windows; read scopes own the lock/epoch
+/// needed on hosts without persistent native change stamps.
+pub fn physical_file_identity(path: &Path) -> io::Result<Vec<u8>> {
+    physical::file_identity(path)
+}
+
 #[derive(Clone)]
 pub struct SourceReadScope(Arc<Scope>);
 

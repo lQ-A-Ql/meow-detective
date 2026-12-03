@@ -45,7 +45,7 @@ pub(super) fn capture_physical(
         || !content
             .metadata_identity
             .as_deref()
-            .is_some_and(|value| value.starts_with("metadata-v1:"))
+            .is_some_and(|value| value.starts_with("metadata-v2:"))
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -76,7 +76,7 @@ fn capture_with_policy(
             }
             let physical = matches!(sources.source_kind(&id).map_err(io::Error::other)?,
                 domain::DataSourceKind::Raw | domain::DataSourceKind::E01)
-                && revision.metadata_identity.as_deref().is_some_and(|value| value.starts_with("metadata-v1:"));
+                && revision.metadata_identity.as_deref().is_some_and(|value| value.starts_with("metadata-v2:"));
             let physical_dependency = physical && (physical_content || reference != source);
             if !physical && !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
                 return Err(io::Error::other("source dependency has neither published data nor captured physical metadata"));

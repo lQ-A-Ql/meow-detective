@@ -122,7 +122,7 @@ fn observation(kind: StructureBootstrapSourceKind) -> StructureBootstrapObservat
             Some(format!("source-catalog:{}", "b".repeat(64)))
         }
         StructureBootstrapSourceKind::AndroidSparse => {
-            Some(format!("metadata-v1:{}", "c".repeat(64)))
+            Some(format!("metadata-v2:{}", "c".repeat(64)))
         }
         StructureBootstrapSourceKind::NestedRange => Some("d".repeat(64)),
         _ => panic!("unexpected observation kind"),

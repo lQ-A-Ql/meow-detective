@@ -11,6 +11,7 @@ use std::time::SystemTime;
 mod e01_pipeline;
 mod logical;
 pub(crate) mod volumes;
+pub use volumes::e01_segment_index;
 
 use logical::hash_local_disk;
 

@@ -30,6 +30,16 @@ pub(super) fn source_path(
             if !accepted {
                 return Err(StructureIntakeServiceError::UnsupportedSource { kind });
             }
+            if kind == StructureBootstrapSourceKind::E01File {
+                let name = path.file_name().and_then(|value| value.to_str());
+                let base = path.file_stem().and_then(|value| value.to_str());
+                if name.zip(base).and_then(|(name, base)| {
+                    evidence_access::hash_service::e01_segment_index(name, base)
+                }) != Some(1)
+                {
+                    return Err(StructureIntakeServiceError::InvalidAuthorization);
+                }
+            }
             Ok(path)
         }
     }

@@ -24,7 +24,7 @@ fn metadata_bound_work_reopens_only_with_the_same_member_view() {
         .read(SOURCE_VIEW_KEY)
         .unwrap()
         .unwrap();
-    assert!(identity.starts_with("metadata-v1:"));
+    assert!(identity.starts_with("metadata-v2:"));
     drop(factory);
     let same = open_factory(&path, &DataSourceKind::Raw).unwrap();
     bind_source_view(&conn, &source, same.as_ref(), temp.path(), false).unwrap();

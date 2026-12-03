@@ -75,6 +75,10 @@ fn authorization_reports_busy_without_registering_or_reading_the_input() {
     drop(held);
 }
 
+#[path = "structure_intake_service/acceptance.rs"]
+mod acceptance;
+#[path = "structure_intake_service/change_identity.rs"]
+mod change_identity;
 #[path = "structure_intake_service/observations.rs"]
 mod observations;
 #[path = "structure_intake_service/virtual_images.rs"]
@@ -233,7 +237,7 @@ fn assert_metadata_only_content(content: &SourceRevisionContent) {
         .metadata_identity
         .as_deref()
         .expect("physical observation metadata identity");
-    assert!(metadata_identity.starts_with("metadata-v1:"));
+    assert!(metadata_identity.starts_with("metadata-v2:"));
     assert_eq!(
         content.metadata_identity_status,
         DigestVerification::Recorded
@@ -639,7 +643,7 @@ fn input_changed_after_authorization_records_conflict_before_reading() {
 }
 
 #[test]
-fn same_size_replacement_with_preserved_mtime_remains_metadata_only_and_native_reader_observable() {
+fn same_size_replacement_with_preserved_mtime_is_rejected_before_source_registration() {
     let fixture = Fixture::new();
     let original = b"original bytes!!";
     let replacement = b"changed bytes!!!";
@@ -660,19 +664,24 @@ fn same_size_replacement_with_preserved_mtime_remains_metadata_only_and_native_r
         .unwrap();
     drop(file);
 
-    let result = receipt(
+    assert_failure(
         execute_structure_intake(fixture.execution(
             &definition,
             "metadata-boundary-owner",
             &AtomicBool::new(false),
         ))
         .unwrap(),
+        TargetFailure::Conflicted {
+            reason: ConflictReason::InputChanged,
+        },
     );
-    assert_metadata_only_content(&result.content);
-    assert_eq!(
-        native_range(&path, &DataSourceKind::Raw, 0, replacement.len()),
-        replacement
-    );
+    assert!(SourceRevisionRepo::new(&fixture.connection)
+        .current(&input.case_id, &input.source_id)
+        .is_err());
+    assert!(DataSourceRepo::new(&fixture.connection)
+        .find_storage(&DataSourceId(input.source_id.clone()))
+        .unwrap()
+        .is_none());
 }
 
 #[test]

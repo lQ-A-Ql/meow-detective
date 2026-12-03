@@ -47,7 +47,7 @@ pub(crate) fn discover_e01_segments(path: &Path) -> io::Result<Vec<std::path::Pa
     Ok(indexed.into_iter().map(|(_, path)| path).collect())
 }
 
-fn e01_segment_index(file_name: &str, base: &str) -> Option<u32> {
+pub fn e01_segment_index(file_name: &str, base: &str) -> Option<u32> {
     if !file_name.get(..base.len())?.eq_ignore_ascii_case(base) {
         return None;
     }

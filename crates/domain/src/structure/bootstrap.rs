@@ -394,7 +394,7 @@ fn validate_logical(value: &BootstrapLogicalIdentity) -> Result<(), StructureBoo
 fn validate_physical(value: &BootstrapPhysicalIdentity) -> Result<(), StructureBootstrapError> {
     let snapshot_digest = value
         .metadata_identity
-        .strip_prefix("metadata-v1:")
+        .strip_prefix("metadata-v2:")
         .ok_or(StructureBootstrapError::PhysicalIdentity)?;
     digest(snapshot_digest)?;
     digest(&value.content_manifest_sha256)?;

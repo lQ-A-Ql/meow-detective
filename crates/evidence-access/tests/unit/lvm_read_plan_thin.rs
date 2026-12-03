@@ -59,7 +59,7 @@ fn thin_range_plan_continues_with_the_admitted_metadata_device() {
             source_kind: kind,
             pv_uuid: pool.volume_group().physical_volumes[0].uuid.clone(),
             offset: 0,
-            content,
+            content: content.into(),
         }],
         source_snapshot: SourceSnapshot::capture_images(&[LvmDiscoverySource::new(
             canonical,

@@ -389,7 +389,7 @@ fn metadata_identity(path: &std::path::Path, metadata: &std::fs::Metadata) -> St
     if let Some(created) = created {
         hash_time(&mut digest, created);
     }
-    format!("metadata-v1:{}", hex::encode(digest.finalize()))
+    format!("metadata-v2:{}", hex::encode(digest.finalize()))
 }
 
 fn hash_time(digest: &mut Sha256, value: SystemTime) {
@@ -735,7 +735,7 @@ fn replaced_current_revision_preserves_the_exact_frozen_history() {
         .unwrap();
     let mut changed = content;
     changed.metadata_identity = Some(format!(
-        "metadata-v1:{}",
+        "metadata-v2:{}",
         canonical_identity_digest("changed", &"revision").unwrap()
     ));
     SourceRevisionRepo::new(&fixture.connection)
@@ -778,7 +778,7 @@ fn a_changed_receipt_cannot_substitute_for_the_exact_historical_metadata() {
         .current(&input.case_id, &input.source_id)
         .unwrap();
     replacement.metadata_identity = Some(format!(
-        "metadata-v1:{}",
+        "metadata-v2:{}",
         canonical_identity_digest("replacement", &"different-source-metadata").unwrap()
     ));
     SourceRevisionRepo::new(&fixture.connection)
