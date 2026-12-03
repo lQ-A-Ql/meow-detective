@@ -2458,6 +2458,7 @@ dependencies = [
  "fs-ntfs",
  "headers",
  "hex",
+ "import-core",
  "infrastructure",
  "mimalloc",
  "persistence-source",

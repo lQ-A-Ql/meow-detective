@@ -354,13 +354,28 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                         status.unlocked,
                         "{env_name}: BitLocker partition {partition_index} did not unlock"
                     );
-                    let catalog = app_services::bitlocker_service::import_unlocked_bitlocker_catalog(
-                        case_conn,
-                        &active.case_root,
-                        &case_id,
-                        &source.id,
-                        partition_index,
-                        runtimes,
+                    let tasks = app_services::task_runtime::TaskManager::new();
+                    let scheduled =
+                        app_services::structure_unlocked_import_service::schedule_unlocked_catalog(
+                            app_services::structure_unlocked_import_service::UnlockedCatalogImport {
+                                connection: case_conn,
+                                root: &active.case_root,
+                                case_id: &case_id,
+                                source_id: &source.id,
+                                partition_index,
+                                readers: runtimes,
+                                capabilities: Arc::new(
+                                    app_services::structure_run_capabilities::StructureRunCapabilityPort::with_bitlocker(
+                                        preview_runtime.clone(),
+                                        bitlocker_runtime.clone(),
+                                    ),
+                                ),
+                                tasks: &tasks,
+                            },
+                        )
+                        .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+                    let catalog = app_services::structure_unlocked_import_service::finish_unlocked_catalog(
+                        scheduled, &tasks,
                     )
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
                     assert!(
