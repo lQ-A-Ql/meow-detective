@@ -6,11 +6,20 @@ use std::sync::{
 use super::{Inner, ResourceError, ResourcePool, Resources, State, Workspace, WORKSPACE_BYTES};
 
 impl ResourcePool {
-    pub fn bounded_scope(&self, limits: Resources) -> Result<Workspace, ResourceError> {
+    pub fn bounded_scope(
+        &self,
+        limits: Resources,
+        deadline_unix_ms: Option<u64>,
+    ) -> Result<Workspace, ResourceError> {
         if let Some(pool) = self.routed() {
-            return pool.bounded_scope(limits);
+            return pool.bounded_scope(limits, deadline_unix_ms);
         }
-        self.child(limits.minimum(self.0.limits), Resources::default(), None)
+        self.child(
+            limits.minimum(self.0.limits),
+            Resources::default(),
+            None,
+            deadline_unix_ms,
+        )
     }
 
     /// Admit the complete import before allocating any phase working sets.
@@ -25,6 +34,7 @@ impl ResourcePool {
                 ..Default::default()
             },
             Some(cancel),
+            self.0.deadline_unix_ms,
         )
     }
 
@@ -33,6 +43,7 @@ impl ResourcePool {
         limits: Resources,
         reservation_floor: Resources,
         cancel: Option<&AtomicBool>,
+        deadline_unix_ms: Option<u64>,
     ) -> Result<Workspace, ResourceError> {
         let parent = match cancel {
             Some(cancel) => self.wait_for(reservation_floor, cancel)?,
@@ -46,6 +57,12 @@ impl ResourcePool {
             reservation_floor,
             retired: AtomicBool::new(false),
             host_memory: false,
+            deadline_unix_ms: self
+                .0
+                .deadline_unix_ms
+                .into_iter()
+                .chain(deadline_unix_ms)
+                .min(),
         }))))
     }
 

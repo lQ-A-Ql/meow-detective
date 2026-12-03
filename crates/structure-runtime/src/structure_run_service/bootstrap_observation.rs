@@ -262,6 +262,9 @@ fn require_running(
 
 fn target_failure(error: &StructureRunServiceError) -> Option<TargetFailure> {
     match error {
+        StructureRunServiceError::Bootstrap(StructureIntakeServiceError::Resource(
+            source_kernel::resource_budget::ResourceError::DeadlineExceeded,
+        )) => Some(TargetFailure::DeadlineExceeded),
         StructureRunServiceError::Bootstrap(StructureIntakeServiceError::Input(failure)) => {
             Some(failure.clone())
         }

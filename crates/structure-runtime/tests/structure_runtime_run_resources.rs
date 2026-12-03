@@ -403,7 +403,16 @@ fn one_cpu_activity_performs_actual_leaf_read_then_digest_with_no_nested_cpu_res
     drop(file);
     leaf.finish(actual.len() as u64).unwrap();
     assert_eq!(run.pool().snapshot().0.cpu, 0);
-    let cpu = run.acquire_cpu(1, &cancel).unwrap();
+    let cpu = run
+        .pool()
+        .wait_for(
+            Resources {
+                cpu: 1,
+                ..Default::default()
+            },
+            &cancel,
+        )
+        .unwrap();
     assert_eq!(
         infrastructure::hashing::sha256_bytes(&actual),
         expected_sha256

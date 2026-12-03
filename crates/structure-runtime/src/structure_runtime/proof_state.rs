@@ -76,6 +76,7 @@ pub fn proof_failure(error: &io::Error) -> Option<TargetFailure> {
 pub(super) fn resource_failure(error: &(dyn Error + 'static)) -> Option<TargetFailure> {
     use source_kernel::resource_budget::ResourceError;
     match ResourceError::find(error) {
+        Some(ResourceError::DeadlineExceeded) => Some(TargetFailure::DeadlineExceeded),
         Some(ResourceError::Limit {
             resource,
             required,

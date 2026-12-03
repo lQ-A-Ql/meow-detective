@@ -171,16 +171,19 @@ impl Fixture {
         AnalysisSourceReadRuntime,
     ) {
         let budget = source_kernel::resource_budget::global_pool()
-            .bounded_scope(Resources {
-                bytes: 512 * MIB,
-                metadata: 512 * MIB,
-                readers: 1,
-                handles: 2,
-                workers: 1,
-                cpu: 1,
-                catalogs: 1,
-                io_domains: 1,
-            })
+            .bounded_scope(
+                Resources {
+                    bytes: 512 * MIB,
+                    metadata: 512 * MIB,
+                    readers: 1,
+                    handles: 2,
+                    workers: 1,
+                    cpu: 1,
+                    catalogs: 1,
+                    io_domains: 1,
+                },
+                None,
+            )
             .unwrap();
         let pool = budget.pool();
         let _routing = pool.enter();

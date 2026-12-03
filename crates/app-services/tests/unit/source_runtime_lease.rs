@@ -286,12 +286,15 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
     assert_eq!(root.snapshot().0.bytes, resident);
     let preview_workspace = crate::resource_budget::global_pool()
-        .bounded_scope(Resources {
-            bytes: 64 * MIB,
-            readers: 1,
-            handles: 1,
-            ..Default::default()
-        })
+        .bounded_scope(
+            Resources {
+                bytes: 64 * MIB,
+                readers: 1,
+                handles: 1,
+                ..Default::default()
+            },
+            None,
+        )
         .unwrap();
     let preview_pool = preview_workspace.pool();
     let routing = preview_pool.enter();

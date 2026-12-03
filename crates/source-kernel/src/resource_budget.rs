@@ -2,7 +2,7 @@
 use std::error::Error;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const MIB: u64 = 1024 * 1024;
 pub const GLOBAL_BYTES: u64 = 1536 * MIB;
@@ -82,6 +82,8 @@ pub enum ResourceError {
     Busy,
     #[error("Evidence resource wait cancelled")]
     Cancelled,
+    #[error("Evidence resource wait deadline expired")]
+    DeadlineExceeded,
 }
 impl ResourceError {
     pub fn find<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a Self> {
@@ -118,6 +120,7 @@ impl ResourceError {
         let kind = match self {
             Self::Busy => std::io::ErrorKind::WouldBlock,
             Self::Cancelled => std::io::ErrorKind::Interrupted,
+            Self::DeadlineExceeded => std::io::ErrorKind::TimedOut,
             Self::Limit { .. } => std::io::ErrorKind::OutOfMemory,
         };
         std::io::Error::new(kind, self)
@@ -127,6 +130,7 @@ impl transport::ServiceErrorCategory for ResourceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
             Self::Cancelled => transport::ErrorCategory::Cancelled,
+            Self::DeadlineExceeded => transport::ErrorCategory::Timeout,
             Self::Busy => transport::ErrorCategory::Io,
             Self::Limit { .. } => transport::ErrorCategory::Validation,
         }
@@ -169,6 +173,7 @@ struct Inner {
     reservation_floor: Resources,
     retired: AtomicBool,
     host_memory: bool,
+    deadline_unix_ms: Option<u64>,
 }
 #[derive(Clone)]
 pub struct ResourcePool(Arc<Inner>);
@@ -186,6 +191,7 @@ impl ResourcePool {
             reservation_floor: Resources::default(),
             retired: AtomicBool::new(false),
             host_memory: false,
+            deadline_unix_ms: None,
         }))
     }
     pub fn limits(&self) -> Resources {
@@ -251,6 +257,19 @@ impl ResourcePool {
             if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
                 return Err(ResourceError::Cancelled);
             }
+            let wait = match self.0.deadline_unix_ms {
+                Some(deadline) => {
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .expect("resource admission clock precedes the Unix epoch")
+                        .as_millis();
+                    if now >= u128::from(deadline) {
+                        return Err(ResourceError::DeadlineExceeded);
+                    }
+                    Duration::from_millis((u128::from(deadline) - now).min(50) as u64)
+                }
+                None => Duration::from_millis(50),
+            };
             let next = state.current.plus(request);
             if next.fits(self.limits()) && self.grow_parent(next)? {
                 state.current = next;
@@ -273,7 +292,7 @@ impl ResourcePool {
             state = self
                 .0
                 .changed
-                .wait_timeout(state, Duration::from_millis(50))
+                .wait_timeout(state, wait)
                 .unwrap_or_else(|p| p.into_inner())
                 .0;
         }

@@ -261,6 +261,9 @@ fn cache_io(error: LeafCacheError) -> io::Error {
         LeafCacheError::Io(error) => error.kind(),
         LeafCacheError::Resource(error) => match error.as_ref() {
             source_kernel::resource_budget::ResourceError::Busy => io::ErrorKind::WouldBlock,
+            source_kernel::resource_budget::ResourceError::DeadlineExceeded => {
+                io::ErrorKind::TimedOut
+            }
             _ => io::ErrorKind::OutOfMemory,
         },
         LeafCacheError::UnitTooLarge { .. } | LeafCacheError::EntryLimit { .. } => {

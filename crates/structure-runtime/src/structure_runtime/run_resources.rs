@@ -36,16 +36,19 @@ impl RunResources {
             .validate()
             .map_err(|_| RunResourceError::InvalidPolicy)?;
         Ok(Self {
-            workspace: global_pool().bounded_scope(Resources {
-                bytes: policy.bytes,
-                metadata: policy.bytes,
-                readers: u64::from(policy.readers),
-                handles: u64::from(policy.handles),
-                workers: u64::from(policy.cpu),
-                cpu: u64::from(policy.cpu),
-                catalogs: u64::from(policy.active_work_items),
-                io_domains: u64::from(policy.io_domains),
-            })?,
+            workspace: global_pool().bounded_scope(
+                Resources {
+                    bytes: policy.bytes,
+                    metadata: policy.bytes,
+                    readers: u64::from(policy.readers),
+                    handles: u64::from(policy.handles),
+                    workers: u64::from(policy.cpu),
+                    cpu: u64::from(policy.cpu),
+                    catalogs: u64::from(policy.active_work_items),
+                    io_domains: u64::from(policy.io_domains),
+                },
+                policy.deadline_unix_ms,
+            )?,
             page_bytes: policy.page_bytes,
             deadline_unix_ms: policy.deadline_unix_ms,
         })
@@ -75,20 +78,6 @@ impl RunResources {
                 ..Default::default()
             },
             Some(cancel),
-        )
-    }
-
-    pub fn acquire_cpu(
-        &self,
-        count: u64,
-        cancel: &AtomicBool,
-    ) -> Result<ResourcePermit, ResourceError> {
-        self.pool().wait_for(
-            Resources {
-                cpu: count,
-                ..Default::default()
-            },
-            cancel,
         )
     }
 

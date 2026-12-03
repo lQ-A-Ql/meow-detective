@@ -134,7 +134,7 @@ fn reject_small_budget(fixture: &Fixture, factory: &SharedReaderFactory) {
         (2, 32, ResourceKind::Handles, 33, 32),
     ] {
         let workspace = global_pool()
-            .bounded_scope(limits(readers, handles))
+            .bounded_scope(limits(readers, handles), None)
             .unwrap();
         let pool = workspace.pool();
         let routing = pool.enter();
@@ -160,7 +160,9 @@ fn read_complete(
     expected_bytes: u64,
     expected_sha: &str,
 ) {
-    let workspace = global_pool().bounded_scope(limits(2, handles)).unwrap();
+    let workspace = global_pool()
+        .bounded_scope(limits(2, handles), None)
+        .unwrap();
     let pool = workspace.pool();
     let routing = pool.enter();
     factory.bind_reader_scope(Arc::new(
