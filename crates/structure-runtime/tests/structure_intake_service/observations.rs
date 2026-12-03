@@ -47,6 +47,7 @@ fn directory_observation_registers_authorized_platform_and_profile_without_byte_
     .unwrap();
     assert_eq!(observed.source().kind, DataSourceKind::LogicalDirectory);
     assert_eq!(observed.source().source_path, path.canonicalize().unwrap());
+    assert_eq!(observed.source().provenance.evidence_size, None);
     assert_eq!(observed.acquisition_id(), &input.acquisition_id);
     let storage = DataSourceRepo::new(&fixture.connection)
         .find_storage(&DataSourceId(input.source_id.clone()))

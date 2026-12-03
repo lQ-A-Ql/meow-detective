@@ -16,7 +16,12 @@ impl SourceSnapshot {
         self.0.iter().map(|(path, ..)| path.as_path())
     }
     pub fn contains(&self, path: &std::path::Path) -> bool {
-        self.0.iter().any(|(known, ..)| known == path)
+        self.member_length(path).is_some()
+    }
+    pub fn member_length(&self, path: &std::path::Path) -> Option<u64> {
+        self.0
+            .iter()
+            .find_map(|(known, length, ..)| (known == path).then_some(*length))
     }
     pub fn merged(snapshots: &[Self]) -> Self {
         let mut members = std::collections::BTreeMap::new();

@@ -14,6 +14,24 @@ fn workspace() -> tempfile::TempDir {
 }
 
 #[test]
+fn captured_member_lengths_remain_available_without_opening_the_members() {
+    let root = workspace();
+    let first = root.path().join("first.raw");
+    let empty = root.path().join("empty.raw");
+    std::fs::write(&first, b"member bytes").unwrap();
+    std::fs::write(&empty, []).unwrap();
+    let first = first.canonicalize().unwrap();
+    let empty = empty.canonicalize().unwrap();
+    let snapshot = SourceSnapshot::capture(&[first.clone(), empty.clone()]).unwrap();
+    std::fs::remove_file(&first).unwrap();
+    std::fs::remove_file(&empty).unwrap();
+    assert_eq!(snapshot.member_length(&first), Some(12));
+    assert_eq!(snapshot.member_length(&empty), Some(0));
+    assert_eq!(snapshot.member_length(&root.path().join("unknown")), None);
+    assert!(snapshot.contains(&empty));
+}
+
+#[test]
 fn serialized_snapshot_preserves_native_identity_and_rejects_same_metadata_rewrite() {
     let root = workspace();
     let path = root.path().join("source.raw");

@@ -1,7 +1,7 @@
 use chrono::Utc;
 use domain::{
     structure::{SourceRevisionContent, SourceRevisionRef},
-    CaseId, DataSource, DataSourceId, DataSourceProvenance,
+    CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -140,6 +140,12 @@ pub(super) fn revision_baseline(
 
 fn data_source(locator: &IntakeLocator) -> Result<DataSource, StructureIntakeServiceError> {
     let path = &locator.source_path;
+    let kind = locator.kind();
+    let evidence_size = if kind == DataSourceKind::LogicalDirectory {
+        None
+    } else {
+        locator.snapshot.member_length(path)
+    };
     Ok(DataSource {
         id: DataSourceId(locator.definition.input.source_id.clone()),
         name: path
@@ -147,10 +153,13 @@ fn data_source(locator: &IntakeLocator) -> Result<DataSource, StructureIntakeSer
             .and_then(|value| value.to_str())
             .ok_or(StructureIntakeServiceError::InvalidLocator)?
             .into(),
-        kind: locator.kind(),
+        kind,
         source_path: path.clone(),
         imported_at: Utc::now(),
-        provenance: DataSourceProvenance::unknown(),
+        provenance: DataSourceProvenance {
+            evidence_size,
+            ..DataSourceProvenance::unknown()
+        },
     })
 }
 

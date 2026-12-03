@@ -366,6 +366,10 @@ fn raw_observation_persists_metadata_receipt_and_native_bytes() {
     let source_id = DataSourceId(input.source_id.clone());
     assert_eq!(sources.case_id(&source_id).unwrap(), fixture.case_id);
     assert_eq!(
+        sources.source_evidence_size(&source_id).unwrap(),
+        Some(bytes.len() as u64)
+    );
+    assert_eq!(
         sources.source_kind(&source_id).unwrap(),
         DataSourceKind::Raw
     );
@@ -500,6 +504,12 @@ fn committed_e01_observation_preserves_native_logical_bytes() {
     assert_ne!(
         result.content.logical_size,
         std::fs::metadata(&path).unwrap().len()
+    );
+    assert_eq!(
+        DataSourceRepo::new(&fixture.connection)
+            .source_evidence_size(&DataSourceId(input.source_id.clone()))
+            .unwrap(),
+        Some(std::fs::metadata(&path).unwrap().len())
     );
     let (_, revision) = SourceRevisionRepo::new(&fixture.connection)
         .current(&input.case_id, &input.source_id)
