@@ -1,4 +1,4 @@
-use domain::structure::{CapabilityKind, StructureStage};
+use domain::structure::{CapabilityKind, StructureStage, VersionSelection};
 
 use super::{
     super::{
@@ -33,11 +33,11 @@ impl StructureOperation for PublishedCatalogOperation {
         {
             return Ok(BindingDecision::NotMatched);
         }
-        if matches!(&context.request.version_selection,
-            domain::structure::VersionSelection::Exact { view_id }
-                if view_id != &context.changed.capability.view_id)
-        {
-            return Ok(BindingDecision::NotMatched);
+        match &context.request.version_selection {
+            VersionSelection::Current | VersionSelection::Historical { .. } => {}
+            VersionSelection::Exact { view_id }
+                if view_id == &context.changed.capability.view_id => {}
+            _ => return Ok(BindingDecision::NotMatched),
         }
         let Some(capture) = context.source_capture_for_view(&context.changed.capability.view_id)?
         else {

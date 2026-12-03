@@ -56,7 +56,11 @@ impl StructureOperation for NativeCatalogOperation {
     }
 
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
-        if !needs_catalog(context) {
+        if !matches!(
+            context.request.version_selection,
+            VersionSelection::Current | VersionSelection::Exact { .. }
+        ) || !needs_catalog(context)
+        {
             return Ok(BindingDecision::NotMatched);
         }
         if matches!(&context.request.version_selection, VersionSelection::Exact { view_id }
@@ -168,12 +172,6 @@ pub(super) fn query_operation_id(kind: CapabilityKind) -> &'static str {
 }
 
 pub(super) fn needs_catalog(context: &BindingContext<'_>) -> bool {
-    if !matches!(
-        context.request.version_selection,
-        VersionSelection::Current | VersionSelection::Exact { .. }
-    ) {
-        return false;
-    }
     if !context.request.targets.is_empty()
         && context
             .request

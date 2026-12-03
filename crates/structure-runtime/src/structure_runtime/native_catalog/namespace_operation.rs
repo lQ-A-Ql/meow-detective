@@ -1,5 +1,5 @@
 use domain::structure::{
-    CapabilityKind, StructureGoal, StructureStage, TargetCoverage, TargetSelector, VersionSelection,
+    CapabilityKind, StructureStage, TargetCoverage, TargetSelector, VersionSelection,
 };
 
 use super::{
@@ -28,23 +28,14 @@ impl StructureOperation for NamespaceOperation {
         let TargetCoverage::Namespace(coverage) = &context.changed.capability.coverage else {
             return Err(RuntimeError::InvalidDefinition);
         };
-        if !context.request.goals.iter().any(|goal| {
-            matches!(
-                goal,
-                StructureGoal::Inventory
-                    | StructureGoal::Analyze
-                    | StructureGoal::NamespaceQuery
-                    | StructureGoal::RangeRead
-                    | StructureGoal::DeepVerify
-                    | StructureGoal::Export
-            )
-        }) {
+        if !super::operation::needs_catalog(context) {
             return Ok(BindingDecision::NotMatched);
         }
         match &context.request.version_selection {
             VersionSelection::Current => {}
             VersionSelection::Exact { view_id }
                 if view_id == &context.changed.capability.view_id => {}
+            VersionSelection::Historical { boundary } if boundary == &coverage.context.version => {}
             _ => return Ok(BindingDecision::NotMatched),
         }
         let Some(capture) = context.source_capture_for_view(&context.changed.capability.view_id)?
