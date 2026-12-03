@@ -71,8 +71,8 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .unwrap();
         let (_, catalog) = native_member_catalog::build(
             &connection,
-            &case.meta.id,
             &case.case_root,
+            &case.meta.id,
             config,
             &job,
             &cancel,

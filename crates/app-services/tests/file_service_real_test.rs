@@ -533,7 +533,9 @@ fn deterministic_handle_reads_real_logical_file_bytes_as_hex() {
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
-            assert_eq!(range.kind, "hex");
+            assert_eq!(range.offset, 1);
+            assert_eq!(range.bytes_read, 5);
+            assert!(!range.eof);
             assert_eq!(range.raw_bytes, b"12345");
 
             Ok(())

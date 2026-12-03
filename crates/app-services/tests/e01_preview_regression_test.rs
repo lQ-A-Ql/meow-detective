@@ -325,14 +325,10 @@ fn preview_large_7z_head_range(
                 !second_bytes.is_empty(),
                 "{label}: middle 64KB preview is empty"
             );
-            assert!(
-                first.lines.is_empty(),
-                "{label}: first preview lines should be empty"
-            );
-            assert!(
-                second.lines.is_empty(),
-                "{label}: middle preview lines should be empty"
-            );
+            assert_eq!(first.offset, 0);
+            assert_eq!(second.offset, mid_offset);
+            assert_eq!(first.bytes_read as usize, first_bytes.len());
+            assert_eq!(second.bytes_read as usize, second_bytes.len());
 
             eprintln!(
                 "✅ {label}: {} size={} first64KB={}ms mid64KB={}ms",

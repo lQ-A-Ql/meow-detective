@@ -100,8 +100,8 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
             .unwrap();
         let (_, catalog) = native_member_catalog::build(
             &connection,
-            &case.meta.id,
             &case.case_root,
+            &case.meta.id,
             config,
             &job,
             &cancel,

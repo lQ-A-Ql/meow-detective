@@ -93,8 +93,8 @@ fn exercise(profile: &str, members: usize) {
             .unwrap();
         let (_, catalog) = native_member_catalog::build(
             &connection,
-            &case.meta.id,
             &case.case_root,
+            &case.meta.id,
             config,
             &job,
             &cancel,
