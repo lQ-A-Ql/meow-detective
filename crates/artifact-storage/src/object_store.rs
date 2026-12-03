@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 mod buffered;
 mod cleanup;
 mod location;
+mod writer;
+pub use writer::ArtifactWriter;
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -166,28 +168,9 @@ impl ArtifactStore {
     }
 
     pub fn put_reader<R: Read>(&self, mut reader: R) -> Result<StoredObject, ArtifactStorageError> {
-        let staging_dir = self.objects_root.join(".staging");
-        fs::create_dir_all(&staging_dir)?;
-        let temporary_path =
-            staging_dir.join(format!("{}.{}.tmp", std::process::id(), unique_suffix()));
-        let mut temporary = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary_path)?;
-        let (digest, length) = copy_and_hash(&mut reader, &mut temporary)?;
-        temporary.sync_all()?;
-        drop(temporary);
-
-        let address = ObjectAddress::from_digest(digest);
-        let destination = self.object_path(&address);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let result = self.publish_temporary(&temporary_path, &destination, &address, length);
-        if result.as_ref().map_or(true, |stored| stored.reused) {
-            let _ = fs::remove_file(&temporary_path);
-        }
-        result
+        let mut writer = self.writer()?;
+        io::copy(&mut reader, &mut writer)?;
+        writer.finish()
     }
 
     fn publish_bytes(

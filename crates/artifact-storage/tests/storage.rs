@@ -71,3 +71,28 @@ fn explicit_address_write_rejects_wrong_content() {
     assert!(matches!(error, ArtifactStorageError::DigestMismatch { .. }));
     assert_eq!(store.write(&address, b"expected").unwrap().address, address);
 }
+#[test]
+fn streaming_writer_publishes_once_and_cleans_abandoned_files() {
+    use std::io::Write;
+    let root = tempfile::tempdir().unwrap();
+    let store = artifact_storage::ArtifactStore::new(root.path()).unwrap();
+    let mut writer = store.writer().unwrap();
+    writer.write_all(b"first ").unwrap();
+    writer.write_all(b"second").unwrap();
+    let object = writer.finish().unwrap();
+    assert_eq!(
+        object.address,
+        artifact_storage::content_address(b"first second")
+    );
+    assert_eq!(object.length, 12);
+    assert_eq!(store.read(&object.address).unwrap(), b"first second");
+    let mut abandoned = store.writer().unwrap();
+    abandoned.write_all(b"unpublished").unwrap();
+    drop(abandoned);
+    assert_eq!(
+        std::fs::read_dir(store.objects_root().join(".staging"))
+            .unwrap()
+            .count(),
+        0
+    );
+}

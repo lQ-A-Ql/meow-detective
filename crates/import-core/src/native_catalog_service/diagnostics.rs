@@ -87,30 +87,11 @@ pub(super) fn persist(
     if stats.warnings.is_empty() && stats.diagnostics.is_empty() {
         return Ok(None);
     }
-    let workspace = crate::staging::staging_dir(ctx.case_root, &source.id.0);
-    std::fs::create_dir_all(&workspace)?;
-    let path = workspace.join(format!("catalog-diagnostics-{}.json", ctx.job_id.0));
-    let file = std::fs::File::create(&path)?;
-    let mut writer = BufWriter::new(file);
-    serde_json::to_writer(
-        &mut writer,
-        &DiagnosticDocument {
-            version: 1,
-            source_id: &source.id.0,
-            attempt_id: &ctx.job_id.0,
-            warnings: &stats.warnings,
-            diagnostics: DiagnosticRecords(&stats.diagnostics),
-        },
-    )
-    .map_err(transport::CommandError::from_service_error)?;
-    std::io::Write::flush(&mut writer)?;
-    drop(writer);
     let native = source_kernel::source_db::open_fjall_source_for_build(
         ctx.source_connection()?,
         &source.id,
     )?;
-    let object = native.artifacts().put_file(&path)?;
-    std::fs::remove_file(path)?;
+    let object = write_diagnostics(native.artifacts(), &source.id.0, &ctx.job_id.0, stats)?;
     Ok(Some(CatalogDiagnosticLocator {
         object: object.address,
         bytes: object.length,
@@ -118,3 +99,33 @@ pub(super) fn persist(
         diagnostics: stats.diagnostics.len() as u64,
     }))
 }
+
+fn write_diagnostics(
+    objects: &artifact_storage::ArtifactStore,
+    source_id: &str,
+    attempt_id: &str,
+    stats: &EnumerationStats,
+) -> Result<artifact_storage::StoredObject, NativeCatalogError> {
+    let mut writer = BufWriter::new(objects.writer()?);
+    serde_json::to_writer(
+        &mut writer,
+        &DiagnosticDocument {
+            version: 1,
+            source_id,
+            attempt_id,
+            warnings: &stats.warnings,
+            diagnostics: DiagnosticRecords(&stats.diagnostics),
+        },
+    )
+    .map_err(transport::CommandError::from_service_error)?;
+    std::io::Write::flush(&mut writer)?;
+    let object = writer
+        .into_inner()
+        .map_err(|error| error.into_error())?
+        .finish()?;
+    Ok(object)
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/native_catalog_diagnostics.rs"]
+mod tests;
