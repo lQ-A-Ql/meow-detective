@@ -83,16 +83,7 @@ pub(super) fn collect_network_facts(
         facts.extend(super::platform_facts::extract(
             case_id, &source, &host_id, &rows,
         ));
-        let entries = match FileRepo::new(&source_conn).find_by_data_source(&source) {
-            Ok(entries) => entries,
-            Err(error) => {
-                diagnostics.push(format!(
-                    "network file catalog unavailable for source {source_id}: {error}"
-                ));
-                all_facts.extend(facts);
-                continue;
-            }
-        };
+        let entries = FileRepo::new(&source_conn).find_by_data_source(&source)?;
         extract_cni_facts(
             case_conn,
             case_root,
