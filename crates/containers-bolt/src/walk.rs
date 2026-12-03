@@ -91,6 +91,24 @@ impl<'a> Walker<'a> {
         Ok(())
     }
 
+    pub(crate) fn prefix(
+        &mut self,
+        bucket: BucketImpl<'_, '_>,
+        prefix: &[Vec<u8>],
+        depth: usize,
+    ) -> Result<(), BoltError> {
+        if depth == prefix.len() {
+            return self.bucket(bucket, &mut prefix.to_vec());
+        }
+        match bucket.bucket(&prefix[depth]) {
+            Some(child) => self.prefix(child, prefix, depth + 1),
+            None => {
+                self.report.missing_bucket = Some(depth);
+                Ok(())
+            }
+        }
+    }
+
     pub(crate) fn bucket<'tx>(
         &mut self,
         bucket: BucketImpl<'tx, '_>,

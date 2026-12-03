@@ -31,16 +31,11 @@ pub fn read_bolt(path: &Path, options: &BoltReadOptions) -> Result<BoltReadRepor
             walker.bucket(bucket, &mut path)?;
         }
     } else {
-        for depth in 1..=options.prefix.len() {
-            if tx.bucket_path(&options.prefix[..depth]).is_none() {
-                walker.report.missing_bucket = Some(depth - 1);
-                return Ok(walker.report);
-            }
-        }
-        let bucket = tx
-            .bucket_path(&options.prefix)
-            .ok_or(BoltError::InvalidBucket)?;
-        walker.bucket(bucket, &mut options.prefix.clone())?;
+        let Some(bucket) = tx.bucket(&options.prefix[0]) else {
+            walker.report.missing_bucket = Some(0);
+            return Ok(walker.report);
+        };
+        walker.prefix(bucket, &options.prefix, 1)?;
     }
     Ok(walker.report)
 }
