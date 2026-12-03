@@ -48,9 +48,9 @@ pub struct AnalysisResult {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct StoredPayload {
-    receipt: SnapshotAnalysisReceipt,
-    output: Value,
+struct StoredPayload<R = SnapshotAnalysisReceipt, O = Value> {
+    receipt: R,
+    output: O,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

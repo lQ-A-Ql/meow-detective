@@ -21,10 +21,7 @@ pub(super) fn write(
     receipt: &SnapshotAnalysisReceipt,
     output: &Value,
 ) -> Result<AnalysisResultRef, AnalysisResultError> {
-    let payload = serde_json::to_vec(&StoredPayload {
-        receipt: receipt.clone(),
-        output: output.clone(),
-    })?;
+    let payload = serde_json::to_vec(&StoredPayload { receipt, output })?;
     let payload_sha256 = sha256(&payload);
     let runtime = ReadWriteStorageRuntime::open_with_config(directory, DatabaseConfig::default())?;
     let store = runtime.source();
@@ -85,7 +82,8 @@ fn read_store(
     {
         return Err(AnalysisResultError::EnvelopeMismatch);
     }
-    let StoredPayload { receipt, output } = serde_json::from_slice(&envelope.payload)?;
+    let StoredPayload { receipt, output }: StoredPayload =
+        serde_json::from_slice(&envelope.payload)?;
     receipt.validate()?;
     if receipt.id != receipt_id || receipt.source_revision != *source {
         return Err(AnalysisResultError::EnvelopeMismatch);
