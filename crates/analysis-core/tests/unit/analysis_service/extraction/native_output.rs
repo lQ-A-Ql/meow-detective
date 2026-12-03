@@ -172,6 +172,8 @@ fn analysis_generation_replacement_preserves_previous_source_until_commit() {
 #[test]
 fn rebuild_derived_metrics_without_writes_leaves_derived_counts_unchanged() {
     let (_root, connection, source) = setup();
+    crate::analysis_service::report_summary::rebuild(&source, "source-1", &AtomicBool::new(false))
+        .unwrap();
     let snapshot = source.database().read_snapshot();
     let published_artifacts = ArtifactRecordStore::from_source_store(source.clone())
         .count(&snapshot, Some("source-1"))
@@ -184,9 +186,11 @@ fn rebuild_derived_metrics_without_writes_leaves_derived_counts_unchanged() {
 
     let generation =
         super::begin_streaming(&connection, "source-1", &AtomicBool::new(false), |_| {}).unwrap();
+    let before = generation.store.catalog_update_sequence().unwrap();
     generation
         .rebuild_derived_metrics(&AtomicBool::new(false), |_| {})
         .unwrap();
+    assert_eq!(generation.store.catalog_update_sequence().unwrap(), before);
 
     let snapshot = generation.store.database().read_snapshot();
     let artifacts = ArtifactRecordStore::from_source_store(generation.store.clone());
@@ -215,6 +219,48 @@ fn rebuild_derived_metrics_without_writes_leaves_derived_counts_unchanged() {
     let super::StreamingGeneration { staged, store, .. } = generation;
     drop(store);
     drop(staged);
+}
+
+#[test]
+fn streaming_summary_tracks_relevant_insertions_and_removals() {
+    let (_root, connection, _source) = setup();
+    let cancel = AtomicBool::new(false);
+    let generation = super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
+    generation.rebuild_derived_metrics(&cancel, |_| {}).unwrap();
+    let mut browser = artifact("browser", "history", "browser.history");
+    browser.family = "BrowserHistory".into();
+    generation.write_batch(&[browser], &[]).unwrap();
+    generation.rebuild_derived_metrics(&cancel, |_| {}).unwrap();
+    assert_eq!(read_summary(&generation.store).browsers.record_count, 1);
+    let mut staged = generation.seal(&cancel, |_, _| {}).unwrap();
+    staged.bind(&connection).unwrap();
+    staged.commit();
+
+    let generation = super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
+    generation
+        .complete_replacements(
+            &[AnalysisOutputReplacement {
+                source_object_id: "history".into(),
+                producer: AnalysisOutputProducer::Prefix("browser."),
+            }],
+            &cancel,
+        )
+        .unwrap();
+    generation.rebuild_derived_metrics(&cancel, |_| {}).unwrap();
+    assert_eq!(read_summary(&generation.store).browsers.record_count, 0);
+}
+
+fn read_summary(store: &SourceStore) -> transport::dto::ReportSourceSummaryDto {
+    store
+        .read_envelope(
+            &store.database().read_snapshot(),
+            persistence_source::fjall::KeyspaceName::Meta,
+            &crate::analysis_service::report_summary::summary_key("source-1").unwrap(),
+        )
+        .unwrap()
+        .unwrap()
+        .decode_payload()
+        .unwrap()
 }
 
 #[test]

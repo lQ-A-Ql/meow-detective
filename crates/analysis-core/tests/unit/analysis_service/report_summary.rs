@@ -89,3 +89,21 @@ fn linux_hostname_summary_maps_existing_text_config_fields() {
     overlay.push("LinuxSystemConfig", &serde_json::json!({"attrs": {"configKind": "textConfig", "sourcePath": "etc/hostname", "line": "container-host", "overlayContext": {"containerId": "container-1"}}})).unwrap();
     assert_eq!(overlay.finish().operating_system.record_count, 0);
 }
+
+#[test]
+fn unchanged_summary_is_initialized_once_and_reused_without_writing() {
+    let root = tempfile::tempdir().unwrap();
+    let store = SourceStore::open(root.path().join("source.fjall"), Default::default()).unwrap();
+    let cancel = AtomicBool::new(false);
+    rebuild_if_needed(&store, "source-1", false, &cancel).unwrap();
+    let key = summary_key("source-1").unwrap();
+    let envelope = store
+        .read_envelope(&store.database().read_snapshot(), KeyspaceName::Meta, &key)
+        .unwrap()
+        .unwrap();
+    let summary: ReportSourceSummaryDto = envelope.decode_payload().unwrap();
+    assert_eq!(summary.operating_system.record_count, 0);
+    let before = store.catalog_update_sequence().unwrap();
+    rebuild_if_needed(&store, "source-1", false, &cancel).unwrap();
+    assert_eq!(store.catalog_update_sequence().unwrap(), before);
+}

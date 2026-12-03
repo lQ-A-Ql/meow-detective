@@ -87,6 +87,11 @@ impl StreamingGeneration {
                 .collect::<Vec<_>>();
             count += records.len() as u64;
             if !records.is_empty() {
+                if records.iter().any(|record| {
+                    crate::analysis_service::report_summary::uses_family(&record.artifact_type)
+                }) {
+                    self.report_summary_changed.store(true, Ordering::Relaxed);
+                }
                 if restore {
                     target
                         .upsert_batch_independent(&records, PersistMode::Buffer)

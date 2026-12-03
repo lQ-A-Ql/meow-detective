@@ -14,6 +14,32 @@ pub fn summary_key(source_id: &str) -> Result<Vec<u8>, AnalysisServiceError> {
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))
 }
 
+pub(crate) fn uses_family(family: &str) -> bool {
+    fields::FAMILIES.contains(&family)
+}
+
+pub(crate) fn rebuild_if_needed(
+    store: &SourceStore,
+    source_id: &str,
+    changed: bool,
+    cancel: &AtomicBool,
+) -> Result<(), AnalysisServiceError> {
+    crate::analysis_service::ensure_not_cancelled(cancel)?;
+    if !changed
+        && store
+            .read_envelope(
+                &store.database().read_snapshot(),
+                KeyspaceName::Meta,
+                &summary_key(source_id)?,
+            )
+            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?
+            .is_some()
+    {
+        return Ok(());
+    }
+    rebuild(store, source_id, cancel)
+}
+
 pub(crate) fn rebuild(
     store: &SourceStore,
     source_id: &str,

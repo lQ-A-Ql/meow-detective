@@ -79,6 +79,7 @@ pub(super) struct StreamingGeneration {
     verified_clone: persistence_source::fjall::VerifiedGenerationClone,
     wrote_artifacts: AtomicBool,
     wrote_events: AtomicBool,
+    report_summary_changed: AtomicBool,
 }
 
 pub(super) struct ConcurrentOutputBatch<'a> {
@@ -202,6 +203,11 @@ impl StreamingGeneration {
                 .upsert_batch_independent(&records, PersistMode::Buffer)
                 .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
             self.wrote_artifacts.store(true, Ordering::Relaxed);
+            if artifacts.iter().any(|artifact| {
+                crate::analysis_service::report_summary::uses_family(&artifact.family)
+            }) {
+                self.report_summary_changed.store(true, Ordering::Relaxed);
+            }
         }
         if !events.is_empty() {
             let records = events
@@ -259,7 +265,12 @@ impl StreamingGeneration {
                 .map_err(clone_error)?;
         }
         crate::analysis_service::cancellation::ensure_not_cancelled(cancel)?;
-        crate::analysis_service::report_summary::rebuild(&self.store, &self.source_id, cancel)?;
+        crate::analysis_service::report_summary::rebuild_if_needed(
+            &self.store,
+            &self.source_id,
+            self.report_summary_changed.load(Ordering::Relaxed),
+            cancel,
+        )?;
         Ok(())
     }
 
@@ -329,6 +340,7 @@ pub(super) fn begin_streaming(
         verified_clone,
         wrote_artifacts: AtomicBool::new(false),
         wrote_events: AtomicBool::new(false),
+        report_summary_changed: AtomicBool::new(false),
     })
 }
 
