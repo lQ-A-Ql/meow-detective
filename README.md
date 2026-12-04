@@ -6,7 +6,7 @@
 
 Meow~Detective 面向磁盘镜像、逻辑目录、Android 镜像与 Linux/PVE 证据源的本地离线分析。后端 workspace 当前包含 53 Rust crates。存储按控制面与明细分层：案件级数据库负责案件、数据源注册、任务和审计；每个数据源的 `source.db` 保存控制面、处理阶段与发布回执，分区、文件树、制品、时间线和源内索引以 Fjall 原子 generation 持久化于案件工作区；可重建的案件级跨源关系投影保存于 `indexes/case-graph.db`。
 
-当前工程事实快照包含 12 frontend pages、179 Tauri commands、60 source modules、migration scripts (85)、185 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
+当前工程事实快照包含 12 frontend pages、179 Tauri commands、60 source modules、migration scripts (91)、185 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
 
 RAW/E01 导入采用作业级 SourceRuntime、独立 reader 与共享 E01 OpenPlan，默认 CPU 预算使用全部可用逻辑处理器；实际并发由读取器能力、12 个存储工作线程额度、1536 MiB 内存估算和句柄准入共同约束，导入 RSS 验收上限为 2048 MiB。集合成员准备复用元数据快照，LV目录枚举持有已准备的读取计划。来源元数据身份用于续导绑定和失效检查，证据内容摘要由显式字节校验路径生成。
 
@@ -114,7 +114,7 @@ artifacts 阶段将独立 Linux 候选及可寻址 EVTX 的读取、解析与分
 
 - 全文检索、时间线、实体归并、关联图、Notebook 调查记录、规则包（加载/校验/覆盖度）与批处理计划。批处理执行控制（启动/暂停/恢复/取消）当前返回 typed unsupported，仅创建与查询可用。
 - HTML、CSV、JSON 与证据包报告导出；报告和错误信息遵循脱敏规则。
-- 内置本机 MCP 服务端监听 `http://127.0.0.1:3001/mcp`，设置页管理启停、地址复制及工具开关；支持 tools/resources/prompts 与案件任务查询。HTTP 请求必须不带 `Origin`、`Host` 为 `127.0.0.1` 或 `localhost`，并且存在活动案件；本机客户端无需 Bearer 凭据。目录包含 50 个工具，覆盖案件、数据源、插件结果、文件与注册表浏览、分析摘要、Linux services/Docker、时间线、搜索、内容索引、图查询与溯源、任务取消、运行指标及报告导出；写操作绑定数据源访问范围与幂等键，文件内容每块最多 64 KiB，支持 UTF-8/Base64。外部文件提取限定在数据源对应的受控导出目录，默认拒绝覆盖。工具调用受当前案件会话约束并记录访问审计，原始证据保持只读。
+- 内置本机 MCP 服务端监听 `http://127.0.0.1:3001/mcp`，设置页管理启停、地址复制及工具开关；支持 tools/resources/prompts/tasks 与案件任务查询。服务信任所有连接客户端，无需鉴权；请求绑定当前活动案件。目录包含 51 个工具，覆盖案件、数据源、插件结果、文件与注册表浏览、分析摘要、Linux services/Docker、时间线、搜索、内容索引、图查询与溯源、任务取消、运行指标及报告导出；任务创建支持幂等键，文件内容每块最多 64 KiB，支持 UTF-8/Base64。外部文件提取限定在数据源对应的受控导出目录，默认拒绝覆盖。工具调用受当前案件会话约束并记录访问审计，原始证据保持只读。
 - NTFS WOF 文件压缩支持 XPRESS 4K/8K/16K 与 LZX 32K 的按需解压，适用于预览、导出、流式读取及 MCP；大文件按块定位并限制缓存。外置 WIM 提供器需要关联 WIM 数据源，当前明确返回不支持。
 
 ### 制品查询与分页

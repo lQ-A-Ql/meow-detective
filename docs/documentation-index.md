@@ -56,7 +56,7 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | Tauri commands | 179 |
 | app-services source modules | 60 |
 | SQLite repositories | 77 logical repositories |
-| SQLite migration scripts | 85 |
+| SQLite migration scripts | 91 |
 | frontend test files | 185 |
 
 | 路径 | 数量 |
