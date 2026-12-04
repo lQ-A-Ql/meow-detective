@@ -217,11 +217,6 @@ fn run_source_analysis_extraction_execution_with_progress(
             "use the Android analysis command for Android sources".to_string(),
         ));
     }
-    // If a WeChat key recovery previously produced keys for this case, point
-    // the plugin's injection channel at them for this run; no keys file means
-    // behavior is unchanged (see WeChatKeysEnvGuard for the process-level env
-    // concurrency argument).
-    let _wechat_keys = infrastructure::wechat_keys_env::WeChatKeysEnvGuard::activate(case_root);
     let parallel = (source.platform == domain::DataSourcePlatform::Linux
         || categories.is_empty()
         || categories.contains(&"EventLogs"))

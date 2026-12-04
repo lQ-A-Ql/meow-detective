@@ -62,28 +62,6 @@ pub struct PluginActionDescriptorDto {
     pub input_kind: String,
 }
 
-/// One database key verified against that database's encrypted page 1.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WeChatRecoveredKeyDto {
-    pub database_name: String,
-    pub key_hex: String,
-}
-
-/// Outcome of a WeChat database-key recovery run. `recoveredKeys` is
-/// intentionally returned to the local investigator UI for plaintext display
-/// in the plugin title. It must not be copied into logs, audit details,
-/// artifacts, reports, or generic plugin metadata.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WeChatKeyRecoveryResultDto {
-    pub candidates_seen: u64,
-    pub recovered_count: u64,
-    pub matched_db_names: Vec<String>,
-    pub unmatched_db_names: Vec<String>,
-    pub recovered_keys: Vec<WeChatRecoveredKeyDto>,
-}
-
 #[cfg(test)]
 #[path = "../../tests/unit/dto/analysis_plugin.rs"]
 mod tests;

@@ -37,7 +37,7 @@ pub use crate::dto::analysis_linux::{
 };
 pub use crate::dto::analysis_plugin::{
     PluginActionDescriptorDto, PluginArtifactEntryDto, PluginFamilyCountDto,
-    PluginFamilyEntriesDto, PluginModuleDto, WeChatKeyRecoveryResultDto, WeChatRecoveredKeyDto,
+    PluginFamilyEntriesDto, PluginModuleDto,
 };
 pub use crate::dto::analysis_registry::{
     AmcacheApplicationDto, AmcacheApplicationFileDto, AppCompatLayerDto, CachedCredentialDto,

@@ -1,22 +1,15 @@
 import { createElement } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   usePluginFamilyEntries: vi.fn(),
-  usePluginActions: vi.fn(),
-  useRecoverWeChatKeys: vi.fn(),
   useRunPluginExtraction: vi.fn(),
 }));
 
 vi.mock('@/features/analysis/hooks', () => ({
   usePluginFamilyEntries: mocks.usePluginFamilyEntries,
   useRunPluginExtraction: mocks.useRunPluginExtraction,
-}));
-
-vi.mock('@/features/analysis/plugin-action-hooks', () => ({
-  usePluginActions: mocks.usePluginActions,
-  useRecoverWeChatKeys: mocks.useRecoverWeChatKeys,
 }));
 
 import { PluginModulePanel, deriveDynamicAttrKeys } from '@/features/analysis/containers/PluginModulePanel';
@@ -90,13 +83,6 @@ describe('PluginModulePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.usePluginFamilyEntries.mockReturnValue(queryState([]));
-    mocks.usePluginActions.mockReturnValue({ data: [], isLoading: false });
-    mocks.useRecoverWeChatKeys.mockReturnValue({
-      mutateAsync: vi.fn().mockResolvedValue(undefined),
-      isPending: false,
-      data: undefined,
-      error: null,
-    });
     mocks.useRunPluginExtraction.mockReturnValue({
       mutateAsync: vi.fn().mockResolvedValue(undefined),
       isPending: false,
@@ -285,40 +271,5 @@ describe('PluginModulePanel', () => {
     expect(screen.getByRole('tab', { name: '媒体' })).toBeDefined();
     expect(screen.getByRole('tab', { name: '索引恢复' })).toBeDefined();
     expect(mocks.usePluginFamilyEntries).toHaveBeenCalledTimes(7);
-  });
-
-  it('shows verified plaintext keys in the WeChat plugin title after recovery', async () => {
-    const recovered = {
-      candidatesSeen: 1,
-      recoveredCount: 1,
-      matchedDbNames: ['message_0.db'],
-      unmatchedDbNames: [],
-      recoveredKeys: [{ databaseName: 'message_0.db', keyHex: 'ef'.repeat(32) }],
-    };
-    mocks.usePluginActions.mockReturnValue({
-      data: [{ id: 'recoverKeys', label: '恢复密钥', inputKind: 'file' }],
-      isLoading: false,
-    });
-    mocks.useRecoverWeChatKeys.mockReturnValue({
-      mutateAsync: vi.fn().mockResolvedValue(recovered),
-      isPending: false,
-      data: recovered,
-      error: null,
-    });
-    render(
-      createElement(PluginModulePanel, {
-        dataSourceId: 'ds-1',
-        module: moduleFixture({ pluginId: 'meow.plugin.wechat', displayName: '微信' }),
-      }),
-    );
-    fireEvent.change(screen.getByLabelText('输入文件路径'), {
-      target: { value: 'D:/wechat.raw' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: '运行' }));
-
-    await waitFor(() => {
-      expect(screen.getByText('ef'.repeat(32))).toBeInTheDocument();
-    });
-    expect(screen.getByText(/数据库密钥 message_0\.db/)).toBeInTheDocument();
   });
 });

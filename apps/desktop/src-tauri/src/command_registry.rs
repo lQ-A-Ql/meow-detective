@@ -78,7 +78,7 @@ pub(crate) use crate::commands::{
         add_evidence_citation, create_notebook_entry, get_notebook_thread,
         list_investigation_steps, list_notebook_entries, update_notebook_entry,
     },
-    plugin_action_commands::{list_plugin_actions, recover_wechat_keys},
+    plugin_action_commands::list_plugin_actions,
     registry_browser_commands::{
         close_registry_hive, list_registry_hives, list_registry_subkeys, list_registry_values,
         locate_registry_search_hit, open_registry_hive, read_registry_value_range,

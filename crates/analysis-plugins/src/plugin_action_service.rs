@@ -1,10 +1,4 @@
-//! Generic plugin action channel service (ABI doc §3 optional export).
-//!
-//! Resolves a loaded plugin by id and drives its self-describing JSON
-//! action channel: `list_plugin_actions` powers the
-//! `list_plugin_actions` Tauri command; `call_plugin_action` is the
-//! crate-internal entry used by concrete action consumers (e.g.
-//! `wechat_key_service`).
+//! List a loaded plugin's self-described actions.
 
 use crate::plugin_loader::{self, PluginExtractor};
 use artifacts_core::ArtifactExtractor;
@@ -15,16 +9,10 @@ use transport::{ErrorCategory, ServiceErrorCategory};
 /// Errors of the plugin action channel and its consumers.
 #[derive(Debug, thiserror::Error)]
 pub enum PluginActionError {
-    #[error("database error: {0}")]
-    Db(#[from] persistence_sqlite::DbError),
-    #[error("io error: {0}")]
-    Io(#[from] std::io::Error),
     #[error("{0} not found: {1}")]
     NotFound(&'static str, String),
     #[error("invalid input: {0}")]
     InvalidInput(String),
-    #[error("unsupported: {0}")]
-    Unsupported(String),
     /// The plugin reported a failure through the action channel. The
     /// message is plugin-sourced; action contracts forbid secrets and
     /// sensitive host paths in it.
@@ -35,32 +23,13 @@ pub enum PluginActionError {
 impl ServiceErrorCategory for PluginActionError {
     fn category(&self) -> ErrorCategory {
         match self {
-            Self::Db(_) | Self::Io(_) => ErrorCategory::Io,
             Self::NotFound(_, _) | Self::InvalidInput(_) => ErrorCategory::Validation,
-            Self::Unsupported(_) => ErrorCategory::Unsupported,
             Self::Plugin(_) => ErrorCategory::External,
         }
     }
 
     fn recoverable(&self) -> Option<bool> {
-        matches!(self, Self::Plugin(_) | Self::Unsupported(_)).then_some(true)
-    }
-}
-
-impl From<source_kernel::source_db::ReadySourceError> for PluginActionError {
-    fn from(error: source_kernel::source_db::ReadySourceError) -> Self {
-        match error {
-            source_kernel::source_db::ReadySourceError::Db(error) => Self::Db(error),
-            source_kernel::source_db::ReadySourceError::NotFound { data_source_id, .. } => {
-                Self::NotFound("Data source", data_source_id)
-            }
-            source_kernel::source_db::ReadySourceError::NotReady { .. } => {
-                Self::InvalidInput(error.to_string())
-            }
-            source_kernel::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
-                Self::Unsupported(error.to_string())
-            }
-        }
+        matches!(self, Self::Plugin(_)).then_some(true)
     }
 }
 
@@ -80,24 +49,6 @@ pub fn list_plugin_actions(
         .map_err(PluginActionError::Plugin)?;
     let actions = value.as_array().cloned().unwrap_or_default();
     Ok(actions.iter().filter_map(parse_descriptor).collect())
-}
-
-/// Invoke one action on a loaded plugin (crate-internal consumers only;
-/// Tauri commands never expose a generic action invocation).
-pub fn call_plugin_action(
-    plugin_id: &str,
-    action: &str,
-    params: &Value,
-) -> Result<Value, PluginActionError> {
-    let plugin = find_plugin(plugin_id)?;
-    if !plugin.has_actions() {
-        return Err(PluginActionError::Unsupported(format!(
-            "plugin {plugin_id} does not export the action channel"
-        )));
-    }
-    plugin
-        .call_action(action, params)
-        .map_err(PluginActionError::Plugin)
 }
 
 fn find_plugin(plugin_id: &str) -> Result<PluginExtractor, PluginActionError> {

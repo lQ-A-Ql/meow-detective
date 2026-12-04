@@ -7,4 +7,3 @@ pub mod hashing;
 pub mod logging;
 pub mod paths;
 pub mod text;
-pub mod wechat_keys_env;

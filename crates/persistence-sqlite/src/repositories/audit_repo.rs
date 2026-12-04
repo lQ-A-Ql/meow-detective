@@ -61,7 +61,6 @@ pub enum AuditAction {
     PluginLoad,
     PluginReject,
     PluginExtractFailed,
-    PluginKeyRecovery,
     LineageAssertionPublish,
     LineageAssertionHead,
     LineageExecutionRecord,
@@ -107,7 +106,6 @@ impl AuditAction {
             Self::PluginLoad => "plugin.load",
             Self::PluginReject => "plugin.reject",
             Self::PluginExtractFailed => "plugin.extract_failed",
-            Self::PluginKeyRecovery => "plugin.key_recovery",
             Self::LineageAssertionPublish => "lineage.assertion.publish",
             Self::LineageAssertionHead => "lineage.assertion.head",
             Self::LineageExecutionRecord => "lineage.execution.record",
@@ -142,10 +140,7 @@ impl AuditAction {
             Self::ArtifactView => "artifact",
             Self::TimelineView => "timeline",
             Self::McpToolCall | Self::McpAccessGrant | Self::McpAccessRevoke => "mcp",
-            Self::PluginLoad
-            | Self::PluginReject
-            | Self::PluginExtractFailed
-            | Self::PluginKeyRecovery => "plugin",
+            Self::PluginLoad | Self::PluginReject | Self::PluginExtractFailed => "plugin",
             Self::LineageAssertionPublish
             | Self::LineageAssertionHead
             | Self::LineageExecutionRecord => "evidence_lineage",

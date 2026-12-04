@@ -16,7 +16,7 @@ pub use analysis::{
     ClassifyFilesRequest, GetAnalysisExtractionRequest, GetAnalysisSourceRequest,
     GetAndroidPackagesRequest, GetEvtxEventSummaryRequest, GetLinuxEvidenceEventsRequest,
     GetLinuxEvidenceSetSummaryRequest, GetPluginFamilyEntriesRequest, ListLinuxEvidenceSetsRequest,
-    ListPluginActionsRequest, RecoverWeChatKeysRequest, RunPluginExtractionRequest,
+    ListPluginActionsRequest, RunPluginExtractionRequest,
 };
 pub use artifacts::{GetArtifactByIdRequest, GetArtifactRowsRequest};
 pub use case::{

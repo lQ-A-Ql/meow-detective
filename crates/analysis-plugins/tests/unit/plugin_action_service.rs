@@ -17,15 +17,15 @@ fn unknown_plugin_is_not_found() {
 #[test]
 fn descriptor_parsing_is_tolerant() {
     let valid = serde_json::json!({
-        "id": "recoverKeys",
-        "label": "从内存镜像恢复数据库密钥",
-        "description": "扫描并验证",
+        "id": "inspect",
+        "label": "检查文件",
+        "description": "检查输入文件",
         "inputKind": "file"
     });
     let descriptor = parse_descriptor(&valid).expect("valid descriptor");
-    assert_eq!(descriptor.id, "recoverKeys");
+    assert_eq!(descriptor.id, "inspect");
     assert_eq!(descriptor.input_kind, "file");
-    assert_eq!(descriptor.description.as_deref(), Some("扫描并验证"));
+    assert_eq!(descriptor.description.as_deref(), Some("检查输入文件"));
 
     // inputKind defaults to "none"; missing id/label drops the entry.
     let minimal = serde_json::json!({ "id": "x", "label": "y" });

@@ -42,29 +42,3 @@ export interface PluginFamilyEntriesRequest {
   offset: number;
   limit: number;
 }
-
-/** One self-described plugin action from `list_plugin_actions`. */
-export interface PluginActionDescriptor {
-  id: string;
-  label: string;
-  description?: string;
-  /** Currently "file" | "none". */
-  inputKind: string;
-}
-
-/**
- * A page-1-verified key returned for explicit local investigator display.
- */
-export interface WeChatRecoveredKey {
-  databaseName: string;
-  keyHex: string;
-}
-
-/** Outcome of a WeChat database-key recovery run (`recover_wechat_keys`). */
-export interface WeChatKeyRecoveryResult {
-  candidatesSeen: number;
-  recoveredCount: number;
-  matchedDbNames: string[];
-  unmatchedDbNames: string[];
-  recoveredKeys: WeChatRecoveredKey[];
-}
