@@ -45,7 +45,7 @@ impl StructureRunControlRepo<'_> {
         if !selection.input_source_ids.is_subset(&authorized_inputs) {
             return Err(RunControlError::UnknownTarget);
         }
-        let prior = self.attempt_selection(owner)?;
+        let prior = self.attempt_input_selection(owner)?;
         let mut changed = false;
         match prior.as_ref() {
             Some(prior) if prior.target_ids != selection.target_ids => {
@@ -78,12 +78,27 @@ impl StructureRunControlRepo<'_> {
         &self,
         owner: &RunOwner,
     ) -> RunControlResult<Option<RunAttemptSelection>> {
+        self.read_attempt_selection(owner, true)
+    }
+
+    pub fn attempt_input_selection(
+        &self,
+        owner: &RunOwner,
+    ) -> RunControlResult<Option<RunAttemptSelection>> {
+        self.read_attempt_selection(owner, false)
+    }
+
+    fn read_attempt_selection(
+        &self,
+        owner: &RunOwner,
+        include_work: bool,
+    ) -> RunControlResult<Option<RunAttemptSelection>> {
         let transaction = self
             .conn
             .is_autocommit()
             .then(|| self.conn.unchecked_transaction())
             .transpose()?;
-        self.current(owner)?;
+        self.require_current_owner(owner)?;
         let json: Option<String> = self
             .conn
             .query_row(
@@ -105,7 +120,7 @@ impl StructureRunControlRepo<'_> {
                         .map_err(|_| RunControlError::InvalidRecord)?,
                     ..Default::default()
                 };
-                self.read_selection_members(owner, &mut selection)?;
+                self.read_selection_members(owner, &mut selection, include_work)?;
                 selection.validate()?;
                 Ok(selection)
             })
@@ -120,7 +135,7 @@ impl StructureRunControlRepo<'_> {
         &self,
         owner: &RunOwner,
     ) -> RunControlResult<BTreeSet<String>> {
-        if let Some(selection) = self.attempt_selection(owner)? {
+        if let Some(selection) = self.attempt_input_selection(owner)? {
             return Ok(selection.input_source_ids);
         }
         if self.retry_intent(owner)?.is_some() {
@@ -164,7 +179,7 @@ impl StructureRunControlRepo<'_> {
                     .map_err(|_| RunControlError::InvalidRecord)
             })
             .collect::<RunControlResult<BTreeSet<_>>>()?;
-        if let Some(selection) = self.attempt_selection(owner)? {
+        if let Some(selection) = self.attempt_input_selection(owner)? {
             return Ok(requested
                 .intersection(&selection.target_ids)
                 .cloned()

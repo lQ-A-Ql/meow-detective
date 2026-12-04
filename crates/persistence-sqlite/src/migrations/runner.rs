@@ -234,6 +234,14 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0087_structure_run_attempt_selection",
         include_str!("scripts/0087_structure_run_attempt_selection.sql"),
     ),
+    (
+        "0088_structure_run_capabilities",
+        include_str!("scripts/0088_structure_run_capabilities.sql"),
+    ),
+    (
+        "0089_structure_run_request_capacity",
+        include_str!("scripts/0089_structure_run_request_capacity.sql"),
+    ),
 ];
 
 pub use super::case_graph::{

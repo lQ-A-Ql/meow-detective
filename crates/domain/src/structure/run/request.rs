@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use super::{validate_digest, validate_label, StructureRunError};
 
-pub const MAX_RUN_REQUEST_BYTES: usize = 256 * 1024;
+pub const MAX_RUN_REQUEST_BYTES: usize = 1024 * 1024;
 
 /// The caller validates its request schema and supplies that schema's canonical digest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -4,23 +4,39 @@ use rusqlite::Connection;
 pub(super) struct StorageRebuild<'a> {
     conn: &'a Connection,
     enabled: bool,
+    rename_policy: Option<bool>,
 }
 
 impl<'a> StorageRebuild<'a> {
     pub fn prepare(conn: &'a Connection, name: &str) -> DbResult<Self> {
         let enabled = matches!(
             name,
-            "0072_storage_object_versions" | "0073_structure_core_s01"
+            "0072_storage_object_versions"
+                | "0073_structure_core_s01"
+                | "0089_structure_run_request_capacity"
         );
-        if enabled {
-            if !conn.is_autocommit() {
-                return Err(DbError::Migration(
-                    "storage rebuild requires an independent migration transaction".into(),
-                ));
-            }
-            conn.execute_batch("PRAGMA foreign_keys=OFF")?;
+        let rename_policy = if name == "0089_structure_run_request_capacity" {
+            Some(conn.query_row("PRAGMA legacy_alter_table", [], |row| row.get(0))?)
+        } else {
+            None
+        };
+        if enabled && !conn.is_autocommit() {
+            return Err(DbError::Migration(
+                "storage rebuild requires an independent migration transaction".into(),
+            ));
         }
-        Ok(Self { conn, enabled })
+        let rebuild = Self {
+            conn,
+            enabled,
+            rename_policy,
+        };
+        if enabled {
+            conn.execute_batch("PRAGMA foreign_keys=OFF")?;
+            if rename_policy.is_some() {
+                conn.execute_batch("PRAGMA legacy_alter_table=ON")?;
+            }
+        }
+        Ok(rebuild)
     }
 
     pub fn validate(&self) -> DbResult<()> {
@@ -32,7 +48,7 @@ impl<'a> StorageRebuild<'a> {
             )?;
             if invalid {
                 return Err(DbError::Migration(
-                    "storage object references are invalid".into(),
+                    "rebuilt database references are invalid".into(),
                 ));
             }
         }
@@ -51,6 +67,11 @@ impl Drop for StorageRebuild<'_> {
             self.conn
                 .execute_batch("PRAGMA foreign_keys=ON")
                 .expect("restore migration foreign keys");
+            if let Some(policy) = self.rename_policy {
+                self.conn
+                    .pragma_update(None, "legacy_alter_table", policy)
+                    .expect("restore migration rename policy");
+            }
         }
     }
 }

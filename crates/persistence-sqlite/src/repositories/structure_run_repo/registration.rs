@@ -35,7 +35,7 @@ impl StructureRunRepo<'_> {
             ));
         }
         registration.validate()?;
-        let payload = storage::object(&registration.request.payload)?;
+        let payload = serde_json::to_string(&registration.request.payload)?;
         let owner = &registration.owner;
         if let Some(prior) =
             self.find_by_client_key(&owner.key.case_id, &registration.client_request_key)?

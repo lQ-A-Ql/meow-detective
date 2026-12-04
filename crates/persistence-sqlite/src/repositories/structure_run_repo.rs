@@ -1,7 +1,10 @@
 mod activities;
+mod activity_counts;
 mod activity_query;
 mod availability;
+mod binding_progress;
 mod bootstrap;
+mod capabilities;
 mod checkpoints;
 mod completion;
 mod definitions;
@@ -14,10 +17,14 @@ mod pagination;
 mod processing_query;
 mod records;
 mod registration;
+mod retry_inputs;
 mod source_query;
 mod storage;
 mod targets;
+mod window_outputs;
 
+pub use binding_progress::RunBindingProgress;
+pub use capabilities::RunCapabilityProducer;
 pub use pagination::{RunPage, RunPageCursor, RunPageRequest};
 pub use records::{
     RunActivity, RunActivityRegistration, RunActivityUpdate, RunAttemptRecord, RunCheckpoint,

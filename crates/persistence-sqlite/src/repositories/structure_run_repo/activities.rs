@@ -15,6 +15,18 @@ impl StructureRunRepo<'_> {
         owner: &RunOwner,
         registrations: &[RunActivityRegistration],
     ) -> RunRepoResult<usize> {
+        let transaction = self.write()?;
+        let inserted = self.register_activities_in_transaction(owner, registrations)?;
+        transaction.commit()?;
+        Ok(inserted)
+    }
+
+    pub fn register_activities_in_transaction(
+        &self,
+        owner: &RunOwner,
+        registrations: &[RunActivityRegistration],
+    ) -> RunRepoResult<usize> {
+        self.require_transaction()?;
         owner.validate()?;
         validate_batch(registrations)?;
         let json = registrations
@@ -24,7 +36,6 @@ impl StructureRunRepo<'_> {
         if json.iter().map(String::len).sum::<usize>() > storage::MAX_REGISTRATION_BYTES {
             return Err(RunRepoError::Limit("activity registration bytes"));
         }
-        let transaction = self.write()?;
         self.require_owner(owner, RunState::Running)?;
         let mut new_definitions = BTreeSet::new();
         let mut inserted = 0;
@@ -40,7 +51,6 @@ impl StructureRunRepo<'_> {
                 self.store_dependencies(owner, registration)?;
             }
         }
-        transaction.commit()?;
         Ok(inserted)
     }
 

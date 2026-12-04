@@ -37,6 +37,40 @@ fn register_cases(conn: &Connection) {
 }
 
 fn registration() -> RunRegistration {
+    let submission = domain::structure::StructureSubmission {
+        case_id: "case-a".into(),
+        inputs: vec![domain::structure::StructureInputRef::Registered {
+            capture: domain::structure::SourceCaptureRef::new(
+                domain::structure::SourceRevisionRef {
+                    case_id: "case-a".into(),
+                    source_id: "source-a".into(),
+                    revision: 1,
+                },
+                domain::structure::AcquisitionId::new("capture-a").unwrap(),
+            )
+            .unwrap(),
+        }],
+        targets: vec![],
+        version_selection: domain::structure::VersionSelection::Current,
+        goals: [domain::structure::StructureGoal::Inventory]
+            .into_iter()
+            .collect(),
+        analysis_profiles: BTreeSet::new(),
+        adapter_hints: BTreeSet::new(),
+        import_options: None,
+        resource_policy: domain::structure::StructureResourcePolicy {
+            bytes: 1024 * 1024,
+            readers: 1,
+            handles: 2,
+            cpu: 1,
+            io_domains: 1,
+            priority: domain::structure::ReadPriority::Normal,
+            deadline_unix_ms: None,
+            active_work_items: 16,
+            page_rows: 16,
+            page_bytes: 4096,
+        },
+    };
     RunRegistration {
         owner: RunOwner {
             key: RunKey {
@@ -49,8 +83,8 @@ fn registration() -> RunRegistration {
         client_request_key: "submission-a".into(),
         request: RunRequestEnvelope::from_json(
             "structure-submission-v1",
-            "a".repeat(64),
-            r#"{"caseId":"case-a","targets":[],"goals":["inventory"]}"#,
+            submission.fingerprint().unwrap(),
+            &serde_json::to_string(&submission).unwrap(),
         )
         .unwrap(),
         engine_version: "runtime-v1".into(),
@@ -66,6 +100,74 @@ fn running(conn: &Connection) -> RunOwner {
     repo.transition(&registration.owner, RunState::Queued, RunState::Running)
         .unwrap();
     registration.owner
+}
+
+#[test]
+fn retry_input_query_selects_only_target_ancestors_and_repeated_work_members_are_idempotent() {
+    use persistence_sqlite::repositories::structure_run_control_repo::{
+        RunAttemptSelection, StructureRunControlRepo,
+    };
+
+    let conn = setup();
+    let owner = running(&conn);
+    let mut parent = activity(&owner, "parent", BTreeSet::new());
+    let mut selected = activity(
+        &owner,
+        "selected",
+        BTreeSet::from([parent.activity.work_key.clone()]),
+    );
+    let mut independent = activity(&owner, "independent", BTreeSet::new());
+    for (registration, source) in [
+        (&mut parent, "source-a"),
+        (&mut selected, "source-b"),
+        (&mut independent, "independent-source"),
+    ] {
+        registration.definition["parameters"]["source"] = json!({
+            "caseId": owner.key.case_id,
+            "sourceId": source,
+            "revision": 1,
+        });
+        registration.activity.definition_sha256 =
+            canonical_identity_digest("structure-activity-definition-v1", &registration.definition)
+                .unwrap();
+    }
+    let runs = StructureRunRepo::new(&conn);
+    runs.register_activities(&owner, &[parent.clone(), selected.clone(), independent])
+        .unwrap();
+    assert_eq!(
+        runs.target_input_source_ids(&owner, &selected.activity.target_id)
+            .unwrap(),
+        BTreeSet::from(["source-a".into(), "source-b".into()])
+    );
+    let controls = StructureRunControlRepo::new(&conn);
+    controls
+        .record_attempt_selection(
+            &owner,
+            &RunAttemptSelection {
+                target_ids: BTreeSet::from([selected.activity.target_id]),
+                input_source_ids: BTreeSet::from(["source-a".into()]),
+                work_keys: BTreeSet::new(),
+            },
+        )
+        .unwrap();
+    let keys = BTreeSet::from([parent.activity.work_key, selected.activity.work_key]);
+    let transaction = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).unwrap();
+    let controls = StructureRunControlRepo::new(&transaction);
+    controls
+        .record_work_members_in_transaction(&owner, &keys)
+        .unwrap();
+    controls
+        .record_work_members_in_transaction(&owner, &keys)
+        .unwrap();
+    transaction.commit().unwrap();
+    assert_eq!(
+        StructureRunControlRepo::new(&conn)
+            .attempt_selection(&owner)
+            .unwrap()
+            .unwrap()
+            .work_keys,
+        keys
+    );
 }
 
 fn activity(
@@ -234,6 +336,14 @@ fn cross_case_requests_and_job_bindings_are_rejected() {
     let mut other = original.clone();
     other.owner.key.case_id = "case-b".into();
     other.request.payload["caseId"] = "case-b".into();
+    other.request.payload["inputs"][0]["capture"]["source"]["caseId"] = "case-b".into();
+    other.request.request_sha256 =
+        serde_json::from_value::<domain::structure::StructureSubmission>(
+            other.request.payload.clone(),
+        )
+        .unwrap()
+        .fingerprint()
+        .unwrap();
     repo.create(&other).unwrap();
     assert_ne!(
         repo.get(&original.owner.key).unwrap().unwrap().key(),

@@ -85,6 +85,7 @@ impl StructureRunRepo<'_> {
                 sequence,
             ],
         )?;
+        self.index_capabilities(owner, work_key, &checkpoint.checkpoint_id, sequence, json)?;
         Ok(())
     }
 

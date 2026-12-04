@@ -8,13 +8,36 @@ use super::{
 };
 
 impl StructureRunRepo<'_> {
+    pub fn analysis_input_work(
+        &self,
+        owner: &domain::structure::RunOwner,
+        ordinal: u32,
+        anchor_id: &str,
+    ) -> RunRepoResult<Option<String>> {
+        self.conn
+            .query_row(
+                "SELECT link.work_key FROM structure_run_activity_links AS link
+                 JOIN structure_run_activity_definitions AS definition ON definition.case_id=link.case_id
+                    AND definition.run_id=link.run_id AND definition.work_key=link.work_key
+                 WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3
+                    AND json_extract(definition.definition_json,'$.work.adapterId')='layer-analysis-inputs'
+                    AND json_extract(definition.definition_json,'$.work.operationId')='bind-guest-analysis-inputs'
+                    AND json_extract(definition.definition_json,'$.parameters.guestPage.ordinal')=?4
+                    AND json_extract(definition.definition_json,'$.parameters.input.id')=?5",
+                rusqlite::params![owner.key.case_id, owner.key.run_id, owner.attempt_id, ordinal, anchor_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
     pub fn get_activity(
         &self,
         key: &RunKey,
         attempt_id: &str,
         work_key: &str,
     ) -> RunRepoResult<Option<RunActivity>> {
-        let run = self.get(key)?.ok_or(RunRepoError::NotFound)?;
+        let high_water = self.event_high_water(key)?;
         self.get_attempt(key, attempt_id)?
             .ok_or(RunRepoError::NotFound)?;
         let binding: Option<(String, String)> = self.conn.query_row(
@@ -34,7 +57,7 @@ impl StructureRunRepo<'_> {
                     &activity_run_id,
                     work_key,
                     &json,
-                    run.event_sequence,
+                    high_water,
                 )
             })
             .transpose()

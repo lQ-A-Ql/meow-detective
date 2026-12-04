@@ -7,6 +7,18 @@ use super::{
 };
 
 impl StructureRunRepo<'_> {
+    pub(super) fn event_high_water(&self, key: &RunKey) -> RunRepoResult<u64> {
+        key.validate()?;
+        self.conn
+            .query_row(
+                "SELECT event_sequence FROM structure_runs WHERE case_id=?1 AND run_id=?2",
+                params![key.case_id, key.run_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(RunRepoError::NotFound)
+    }
+
     pub(super) fn append_event(&self, owner: &RunOwner, event: &RunEvent) -> RunRepoResult<u64> {
         let json = serde_json::to_string(event)?;
         if json.len() > 4096 {

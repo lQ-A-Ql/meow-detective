@@ -9,6 +9,7 @@ pub(super) enum QueryKind {
     Targets,
     Activities,
     Events,
+    WindowOutputs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,7 +87,7 @@ impl StructureRunRepo<'_> {
         {
             return Err(RunRepoError::Limit("page budget"));
         }
-        let current = self.get(key)?.ok_or(RunRepoError::NotFound)?;
+        let high_water = self.event_high_water(key)?;
         if let Some(attempt_id) = attempt_id {
             self.get_attempt(key, attempt_id)?
                 .ok_or(RunRepoError::NotFound)?;
@@ -95,13 +96,13 @@ impl StructureRunRepo<'_> {
             key: key.clone(),
             attempt_id: attempt_id.map(str::to_owned),
             kind,
-            high_water: current.event_sequence,
+            high_water,
             after_sequence: 0,
         });
         if cursor.key != *key
             || cursor.attempt_id.as_deref() != attempt_id
             || cursor.kind != kind
-            || cursor.high_water > current.event_sequence
+            || cursor.high_water > high_water
             || cursor.high_water > MAX_RUN_EVENT_SEQUENCE
             || cursor.after_sequence > cursor.high_water
         {

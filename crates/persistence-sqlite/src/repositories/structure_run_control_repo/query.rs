@@ -18,11 +18,11 @@ impl StructureRunControlRepo<'_> {
             .is_autocommit()
             .then(|| self.conn.unchecked_transaction())
             .transpose()?;
-        self.current(owner)?;
+        self.require_current_owner(owner)?;
         let intent = self.retry_intent(owner)?;
         let snapshot = RunControlSnapshot {
             selection: intent.as_ref().map(|intent| intent.scope.clone()),
-            cancellation: self.cancellations(owner)?,
+            cancellation: self.cancellation(owner)?,
             retry_from: intent.map(|intent| intent.previous),
         };
         if let Some(transaction) = transaction {
@@ -33,6 +33,33 @@ impl StructureRunControlRepo<'_> {
 
     pub fn selection(&self, owner: &RunOwner) -> RunControlResult<Option<RunControlScope>> {
         Ok(self.snapshot(owner)?.selection)
+    }
+
+    pub(super) fn require_current_owner(&self, owner: &RunOwner) -> RunControlResult<()> {
+        owner
+            .validate()
+            .map_err(|_| RunControlError::InvalidScope)?;
+        let current: bool = self.conn.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM structure_runs AS run
+                JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
+                    AND attempt.run_id=run.run_id AND attempt.attempt_id=run.current_attempt_id
+                WHERE run.case_id=?1 AND run.run_id=?2 AND run.current_attempt_id=?3
+                    AND run.owner_id=?4 AND attempt.owner_id=?4
+                    AND attempt.state=run.state AND attempt.attempt_number=run.attempt_number
+             )",
+            params![
+                owner.key.case_id,
+                owner.key.run_id,
+                owner.attempt_id,
+                owner.owner_id
+            ],
+            |row| row.get(0),
+        )?;
+        if !current {
+            return Err(RunControlError::LostOwner);
+        }
+        Ok(())
     }
 
     pub fn retry_intent(&self, owner: &RunOwner) -> RunControlResult<Option<RunRetryIntent>> {
@@ -75,7 +102,7 @@ impl StructureRunControlRepo<'_> {
             .transpose()
     }
 
-    fn cancellations(&self, owner: &RunOwner) -> RunControlResult<Option<RunControlScope>> {
+    pub fn cancellation(&self, owner: &RunOwner) -> RunControlResult<Option<RunControlScope>> {
         let mut statement = self.conn.prepare(
             "SELECT target_id,scope_kind FROM structure_run_cancellations
              WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND owner_id=?4
