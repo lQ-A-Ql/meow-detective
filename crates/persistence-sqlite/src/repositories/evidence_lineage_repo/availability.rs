@@ -60,13 +60,18 @@ impl EvidenceLineageRepo<'_> {
                         "SELECT reference.reference_json FROM evidence_support_links AS link
                          JOIN lineage_evidence_refs AS reference ON reference.case_id=link.case_id
                             AND reference.ref_id=link.input_ref_id
-                         WHERE link.case_id=?1 AND link.assertion_version_id=?2 AND link.required=1
-                         ORDER BY link.link_id LIMIT 4097",
+                         WHERE link.case_id=?1 AND link.assertion_version_id=?2
+                            AND link.subject_ref_id=?3 AND link.required=1
+                         ORDER BY link.ledger_sequence,link.link_id LIMIT 4097",
                     )?;
-                    let rows = statement
-                        .query_map(params![identity.case_id(), identity.version_id()], |row| {
-                            row.get::<_, String>(0)
-                        })?;
+                    let rows = statement.query_map(
+                        params![
+                            identity.case_id(),
+                            identity.version_id(),
+                            record.version.definition().subject.canonical_id()?
+                        ],
+                        |row| row.get::<_, String>(0),
+                    )?;
                     for row in rows {
                         edges += 1;
                         if edges > 16384 {
