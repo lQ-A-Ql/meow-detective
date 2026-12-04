@@ -8,7 +8,7 @@ use super::validation::validate_mft_staging_shape;
 use super::writer::{stage_batches, MFT_WRITER_BATCH_RECORDS};
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 use crate::staging;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use transport::dto::import_benchmark::{
     ImportBenchmarkPhaseDto as Phase, ImportBenchmarkStateDto as State,
 };
@@ -18,10 +18,11 @@ pub(in crate::parallel_enum) fn enumerate_ntfs_mft_to_staging(
     partition: &PartitionWork,
     data_source_id: &str,
     cancel_token: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     progress_cb: Option<&dyn Fn(u64, u64)>,
     profile: &mut PhaseRecorder,
 ) -> Result<EnumerationStats, ParallelEnumError> {
-    check_cancelled(cancel_token)?;
+    ParallelEnumError::check_active(cancel_token, deadline_unix_ms)?;
     let mut scan = prepare_mft_scan(partition, profile, cancel_token)?;
     enumerate_scan(
         &mut EnumerationContext {
@@ -32,6 +33,7 @@ pub(in crate::parallel_enum) fn enumerate_ntfs_mft_to_staging(
             factory: partition.reader_factory.as_deref(),
             workers: partition.mft_workers,
             cancel_token,
+            deadline_unix_ms,
             progress_cb,
             profile,
         },
@@ -39,6 +41,7 @@ pub(in crate::parallel_enum) fn enumerate_ntfs_mft_to_staging(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::parallel_enum) fn enumerate_ntfs_reader_to_staging(
     conn: &rusqlite::Connection,
     reader: Box<dyn evidence_core::EvidenceReader>,
@@ -46,9 +49,10 @@ pub(in crate::parallel_enum) fn enumerate_ntfs_reader_to_staging(
     partition_index: usize,
     volume_offset: u64,
     cancel_token: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     progress_cb: Option<&dyn Fn(u64, u64)>,
 ) -> Result<EnumerationStats, ParallelEnumError> {
-    check_cancelled(cancel_token)?;
+    ParallelEnumError::check_active(cancel_token, deadline_unix_ms)?;
     let mut profile = PhaseRecorder::new(None, Some(partition_index));
     let mut scan = mft_scan::prepare_mft_scan_from_reader(reader, volume_offset, &mut profile)?;
     enumerate_scan(
@@ -60,6 +64,7 @@ pub(in crate::parallel_enum) fn enumerate_ntfs_reader_to_staging(
             factory: None,
             workers: 1,
             cancel_token,
+            deadline_unix_ms,
             progress_cb,
             profile: &mut profile,
         },
@@ -75,6 +80,7 @@ struct EnumerationContext<'a> {
     factory: Option<&'a dyn evidence_core::EvidenceReaderFactory>,
     workers: usize,
     cancel_token: &'a AtomicBool,
+    deadline_unix_ms: Option<u64>,
     progress_cb: Option<&'a dyn Fn(u64, u64)>,
     profile: &'a mut PhaseRecorder,
 }
@@ -97,7 +103,9 @@ fn enumerate_scan(
             ctx.data_source_id,
             ctx.partition_index,
         )?;
-        scan_mft_transaction(ctx, scan)
+        let stats = scan_mft_transaction(ctx, scan)?;
+        ParallelEnumError::check_active(ctx.cancel_token, ctx.deadline_unix_ms)?;
+        Ok(stats)
     })();
     let stats = match result {
         Ok(stats) => {
@@ -141,6 +149,7 @@ fn scan_mft_transaction(
         ctx.factory,
         ctx.workers,
         ctx.cancel_token,
+        ctx.deadline_unix_ms,
         ctx.profile,
         |batch, profile| {
             if batch.logical_bytes != batch.scanned_records * scan_record_bytes {
@@ -155,6 +164,7 @@ fn scan_mft_transaction(
                     &batch.records,
                     MFT_WRITER_BATCH_RECORDS,
                     ctx.cancel_token,
+                    ctx.deadline_unix_ms,
                 )
             })?;
             profile.observe_wal(Phase::MftStage, ctx.conn);
@@ -176,7 +186,7 @@ fn scan_mft_transaction(
         },
     )?;
     drop(statement);
-    check_cancelled(ctx.cancel_token)?;
+    ParallelEnumError::check_active(ctx.cancel_token, ctx.deadline_unix_ms)?;
     scan.release_buffer();
     catalog.backfill_directory_indexes(
         ctx.conn,
@@ -185,6 +195,8 @@ fn scan_mft_transaction(
         ctx.partition_index,
         ctx.volume_offset,
         ctx.profile,
+        ctx.cancel_token,
+        ctx.deadline_unix_ms,
     )?;
     materialize_catalog_paths(ctx, &mut catalog)?;
     let stats = catalog.stats();
@@ -193,14 +205,6 @@ fn scan_mft_transaction(
         validate_mft_staging_shape(ctx.conn, ctx.data_source_id, ctx.partition_index)
     })?;
     Ok(stats)
-}
-
-fn check_cancelled(cancel_token: &AtomicBool) -> Result<(), ParallelEnumError> {
-    if cancel_token.load(Ordering::Relaxed) {
-        Err(ParallelEnumError::Cancelled)
-    } else {
-        Ok(())
-    }
 }
 
 fn materialize_catalog_paths(
@@ -213,6 +217,7 @@ fn materialize_catalog_paths(
             ctx.data_source_id,
             ctx.partition_index,
             ctx.cancel_token,
+            ctx.deadline_unix_ms,
         )
     })?;
     ctx.profile.record_duration(

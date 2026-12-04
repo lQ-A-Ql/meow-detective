@@ -19,6 +19,7 @@ pub struct StructureImportJob {
     pub job_id: JobId,
     pub owner: RunOwner,
     pub capabilities: Arc<StructureRunCapabilityPort>,
+    pub cancellation: Option<source_kernel::task_runtime::TaskCancellationScope>,
 }
 
 pub fn execute(
@@ -48,6 +49,7 @@ pub fn execute(
             cancel: &cancel,
             capabilities: job.capabilities.as_ref(),
         },
+        job.cancellation.clone(),
         started,
     )
     .map_err(CommandError::from_typed_service_error)

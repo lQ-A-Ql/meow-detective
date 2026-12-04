@@ -12,10 +12,11 @@ use super::super::super::{
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Parameters {
+pub(in crate::structure_runtime) struct Parameters {
     pub capture: SourceCaptureRef,
     pub input: CapabilityRef,
     pub profiles: BTreeSet<String>,
+    pub guest_page: Option<super::super::super::analysis_pages::GuestInputPage>,
 }
 
 pub(super) fn build(
@@ -23,6 +24,8 @@ pub(super) fn build(
     entry: &CapabilityEntry,
     capture: &SourceCaptureRef,
     profiles: &BTreeSet<String>,
+    previous: Option<String>,
+    guest_page: Option<super::super::super::analysis_pages::GuestInputPage>,
 ) -> Result<ActivityDefinition, RuntimeError> {
     let subject = ActivitySubject::Source {
         capture: capture.clone(),
@@ -39,22 +42,23 @@ pub(super) fn build(
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
             version_witness_sha256: canonical_identity_digest(
                 "layer-analysis-input-v1",
-                &entry.capability,
+                &(&entry.capability, &previous, &guest_page),
             )?,
             scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &entry.scope_id)?,
             ordering: OrderingRequirement::Unordered,
-            policy_version: "layer-analysis-inputs/2".into(),
+            policy_version: "layer-analysis-inputs/4".into(),
         },
         stage: descriptor.stage,
         subject,
         scope_id: entry.scope_id.clone(),
         required_capabilities: BTreeSet::from([entry.capability.kind]),
         requested_coverage: None,
-        dependencies: BTreeSet::new(),
+        dependencies: previous.clone().into_iter().collect(),
         parameters: serde_json::to_value(Parameters {
             capture: capture.clone(),
             input: entry.capability.clone(),
             profiles: profiles.clone(),
+            guest_page,
         })
         .map_err(|_| RuntimeError::InvalidDefinition)?,
     };

@@ -155,15 +155,7 @@ fn classify(
     let incomplete_goals = goal_results
         .iter()
         .any(|result| result.status != TargetStatus::Verified);
-    let failed_work = !report.unavailable_activities.is_empty()
-        || report.activities.iter().any(|activity| {
-            matches!(
-                activity.state,
-                domain::structure::ActivityState::Failed
-                    | domain::structure::ActivityState::Blocked
-                    | domain::structure::ActivityState::Cancelled
-            )
-        });
+    let failed_work = !report.unavailable_activities.is_empty() || report.failed_activity_count > 0;
     let partial = report
         .target_results
         .iter()

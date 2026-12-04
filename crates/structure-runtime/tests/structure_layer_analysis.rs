@@ -1,3 +1,5 @@
+#[path = "support/analysis_page_results.rs"]
+mod analysis_pages;
 #[path = "support/capability_index_test_ext.rs"]
 mod capability_index_test_ext;
 #[path = "support/core_runtime_fixture.rs"]
@@ -151,6 +153,7 @@ fn running_analysis_activity_resumes_with_its_original_owner_and_attempt() {
                 .collect(),
             changed: &seeds[0],
             capabilities: &index,
+            source_queries: None,
         })
         .unwrap()
     else {
@@ -381,6 +384,7 @@ fn namespace_summary_rejects_changed_counts_and_unbound_page_proofs() {
                 .collect(),
             changed: &seed,
             capabilities: &index,
+            source_queries: None,
         })
         .unwrap()
     else {
@@ -452,6 +456,8 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
     );
     let mut request = fixture.request(vec![capture.clone(), control.clone()]);
     request.goals.insert(StructureGoal::Analyze);
+    request.resource_policy.page_rows = 1;
+    request.resource_policy.active_work_items = 4;
     request
         .analysis_profiles
         .extend(["guest-linux-artifacts".into(), "kubernetes-metadata".into()]);
@@ -477,7 +483,19 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
         .unwrap(),
     );
     let mut registry = ExecutableRegistry::new(16).unwrap();
-    register_layer_analysis(&mut registry).unwrap();
+    structure_runtime::structure_runtime::goal_requirements::register_requested_analysis(
+        &mut registry,
+        &request.goals,
+        &request.analysis_profiles,
+        vec![],
+        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+            analysis_mode: Default::default(),
+            max_workers: None,
+            projection_policy: Default::default(),
+        },
+        None,
+    )
+    .unwrap();
     let owner = runs::running(
         &fixture.connection,
         &request,
@@ -499,26 +517,43 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
         vec![],
     )
     .unwrap();
-    assert_eq!(report.activities.len(), 2);
+    assert_eq!(report.activity_count, 5);
     assert!(report
         .activities
         .iter()
         .all(|activity| activity.state == ActivityState::Succeeded));
-    assert_eq!(report.analysis_results.len(), 2);
-    let guest = report
-        .analysis_results
-        .values()
-        .find(|result| result.profile_id == "guest-linux-artifacts")
+    let guests = analysis_pages::read(
+        &fixture.connection,
+        fixture.root.path(),
+        &owner,
+        "guest-linux-artifacts",
+    );
+    assert_eq!(guests.len(), 2);
+    let mut encoded = String::new();
+    for guest in guests {
+        let manifest = serde_json::from_value(guest.output["candidatePages"].clone()).unwrap();
+        structure_runtime::structure_runtime::analysis_pages::visit_analysis_pages(
+            fixture.root.path(),
+            &guest.receipt.source_revision,
+            &manifest,
+            &Arc::new(AtomicBool::new(false)),
+            |value| {
+                encoded.push_str(&serde_json::to_string(&value).unwrap());
+                Ok(())
+            },
+        )
         .unwrap();
-    let encoded = serde_json::to_string(&guest.details).unwrap();
+    }
     assert!(encoded.contains("debian"));
     assert!(encoded.contains("alice"));
-    let control = report
-        .analysis_results
-        .values()
-        .find(|result| result.profile_id == "kubernetes-metadata")
-        .unwrap();
-    assert!(control.details["controlPlaneObserved"].as_bool().unwrap());
+    let control = analysis_pages::read(
+        &fixture.connection,
+        fixture.root.path(),
+        &owner,
+        "kubernetes-metadata",
+    );
+    assert_eq!(control.len(), 1);
+    assert!(control[0].output["controlPlaneObserved"].as_bool().unwrap());
 }
 
 #[test]
@@ -686,6 +721,7 @@ fn a_late_matching_evidence_reference_wakes_only_its_pending_native_analysis_can
                 changed: member,
                 capabilities: index,
                 admitted_captures: &admitted,
+                source_queries: None,
             })
             .unwrap()
     };

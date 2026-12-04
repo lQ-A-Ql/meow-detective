@@ -17,7 +17,7 @@ pub struct TargetConsumers {
     pub(super) discovery: BTreeMap<String, BTreeSet<String>>,
     pub(super) required: BTreeMap<String, BTreeSet<String>>,
     pub(super) aliases: BTreeMap<String, BTreeSet<String>>,
-    pub(super) producers: BTreeMap<String, String>,
+    pub(in crate::structure_runtime) producers: BTreeMap<String, String>,
     pub(super) scope_id: String,
     pub(super) request_id: String,
     pub(super) limit: usize,
@@ -221,6 +221,16 @@ impl TargetConsumers {
 
     pub fn targets(&self) -> &BTreeSet<String> {
         &self.known
+    }
+
+    pub(in crate::structure_runtime) fn retire(&mut self, keys: &BTreeSet<String>) {
+        for relations in [&mut self.roots, &mut self.discovery, &mut self.required] {
+            for values in relations.values_mut() {
+                values.retain(|key| !keys.contains(key));
+            }
+            relations.retain(|_, values| !values.is_empty());
+        }
+        self.producers.retain(|_, key| !keys.contains(key));
     }
 
     pub(super) fn require_target(&self, target: &str) -> TargetControlResult<()> {

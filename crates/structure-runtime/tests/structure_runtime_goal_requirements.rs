@@ -1,3 +1,5 @@
+#[path = "support/analysis_page_results.rs"]
+mod analysis_results;
 #[path = "support/native_catalog_runtime_execution.rs"]
 mod catalog_execution;
 #[path = "support/native_catalog_runtime_input.rs"]
@@ -186,7 +188,7 @@ fn a_published_namespace_cannot_complete_analysis_without_its_registered_produce
     let capture = support::catalog_with_inputs(
         &fixture,
         "missing-producer",
-        domain::DataSourcePlatform::Unknown,
+        domain::DataSourcePlatform::Windows,
         &[("notes.txt", b"actual namespace")],
     );
     let mut request = fixture.request(vec![capture.clone()]);
@@ -209,12 +211,12 @@ fn a_published_namespace_cannot_complete_analysis_without_its_registered_produce
 }
 
 #[test]
-fn analyze_without_targets_uses_actual_unknown_platform_timeline_output() {
+fn analyze_without_targets_uses_actual_windows_timeline_output() {
     let fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
         &fixture,
         "timeline-only",
-        domain::DataSourcePlatform::Unknown,
+        domain::DataSourcePlatform::Windows,
         &[("notes.txt", b"actual timeline input")],
     );
     let mut request = fixture.request(vec![capture.clone()]);
@@ -246,30 +248,44 @@ fn analyze_without_targets_uses_actual_unknown_platform_timeline_output() {
 }
 
 #[test]
-fn an_unknown_guest_cannot_satisfy_the_artifacts_profile() {
+fn unknown_platform_is_rejected_before_a_native_catalog_is_registered() {
+    use domain::{DataSourceKind, DataSourcePlatform};
+    use import_core::import_precheck::{
+        prepare_import_source_config_with_kind, ImportSourceConfigError,
+    };
+
     let fixture = Fixture::new();
-    let capture = support::catalog_with_inputs(
-        &fixture,
-        "unsupported-artifacts",
-        domain::DataSourcePlatform::Unknown,
-        &[("notes.txt", b"catalog remains readable")],
-    );
-    let mut request = fixture.request(vec![capture.clone()]);
-    request.goals = BTreeSet::from([StructureGoal::Analyze]);
-    request.analysis_profiles.insert("native-artifacts".into());
-    let report = execute(&fixture, &request, &capture, true);
-    assert!(!report.goals_complete());
-    assert_eq!(
-        report.goal_results[0].status,
-        TargetStatus::UnsupportedFeature
-    );
-    assert_eq!(
-        report.goal_results[0].error,
-        Some(StructureGoalFailure::UnsupportedPlatform {
-            platform: "unknown".into(),
-        })
-    );
-    assert!(report.analysis_results.is_empty());
+    let path = fixture.root.path().join("unspecified-platform");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("notes.txt"), b"actual catalog input").unwrap();
+    assert!(matches!(
+        prepare_import_source_config_with_kind(
+            path.to_str().unwrap(),
+            DataSourcePlatform::Unknown,
+            None,
+            Some(DataSourceKind::LogicalDirectory),
+        ),
+        Err(ImportSourceConfigError::UnsupportedPlatform)
+    ));
+    assert!(matches!(
+        evidence_access::datasource_service::attach_data_source_with_storage(
+            &fixture.connection,
+            &fixture.case_id,
+            "unspecified-platform",
+            &path,
+            DataSourceKind::LogicalDirectory,
+            DataSourcePlatform::Unknown,
+            None,
+        ),
+        Err(evidence_access::datasource_service::DataSourceError::UnsupportedPlatform(_))
+    ));
+    assert!(persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
+        &fixture.connection,
+    )
+    .find_by_case(&fixture.case_id)
+    .unwrap()
+    .is_empty());
+    assert!(!fixture.root.path().join("sources").exists());
 }
 
 #[test]
@@ -278,7 +294,7 @@ fn a_requested_layer_profile_reuses_real_seed_and_kubernetes_parser_output() {
     let capture = support::catalog_with_inputs(
         &fixture,
         "kubernetes",
-        domain::DataSourcePlatform::Unknown,
+        domain::DataSourcePlatform::Windows,
         &[("etc/kubernetes/manifests/kube-apiserver.yaml",
             b"apiVersion: v1\nkind: Pod\nmetadata:\n  name: kube-apiserver\nspec:\n  containers:\n    - name: apiserver\n      image: registry.k8s.io/kube-apiserver:v1.31.0\n")],
     );
@@ -345,10 +361,9 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
     let fixture = Fixture::new();
     let captures = discovery::images(&fixture, "btrfs-pool/raid1", "member", 2);
     let mut request = fixture.request(captures.clone());
-    request.resource_policy.bytes = 512 * 1024 * 1024;
     request.resource_policy.active_work_items = 256;
     request.resource_policy.readers = 4;
-    request.resource_policy.handles = 16;
+    request.resource_policy.handles = 64;
     request.goals.insert(StructureGoal::Analyze);
     request.analysis_profiles.insert("native-import".into());
     let mut registry = ExecutableRegistry::new(64).unwrap();
@@ -397,19 +412,28 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
         vec![],
     )
     .unwrap();
-    let derived = report
-        .native_results
-        .values()
-        .find_map(|result| match result {
-            structure_runtime::structure_runtime::NativeActivityResult::Derived(result)
-                if result.namespace.is_some() =>
-            {
-                Some(&result.capture)
-            }
-            _ => None,
-        })
+    assert_eq!(report.failed_activity_count, 0, "{:?}", report.goal_results);
+    let derived_source =
+        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection)
+            .find_by_case(&fixture.case_id)
+            .unwrap()
+            .into_iter()
+            .find(|source| source.kind == domain::DataSourceKind::BtrfsPool)
+            .unwrap();
+    let (source, content) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &fixture.connection,
+        )
+        .current(&fixture.case_id.0, &derived_source.id.0)
         .unwrap();
-    let derived_id = canonical_identity("source-capture-v1", derived).unwrap();
+    let derived = SourceCaptureRef::new(source, content.acquisition_id).unwrap();
+    structure_runtime::structure_runtime::validate_namespace_for_processing(
+        fixture.root.path(),
+        &derived.source,
+        &fixture.cancel,
+    )
+    .unwrap();
+    let derived_id = canonical_identity("source-capture-v1", &derived).unwrap();
     let physical = captures
         .iter()
         .map(|capture| canonical_identity("source-capture-v1", capture).unwrap())
@@ -428,10 +452,16 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
         .iter()
         .all(|activity| activity.state == domain::structure::ActivityState::Succeeded));
     assert!(report.goals_complete(), "{:?}", report.goal_results);
-    assert!(report
-        .analysis_results
-        .values()
-        .all(|result| result.source_revision == derived.source));
+    let persisted = analysis_results::read(
+        &fixture.connection,
+        fixture.root.path(),
+        &owner,
+        "native-processing",
+    );
+    assert!(!persisted.is_empty());
+    assert!(persisted
+        .iter()
+        .all(|result| result.receipt.source_revision == derived.source));
 }
 
 #[test]
@@ -650,13 +680,13 @@ fn explicit_analysis_cancellation_keeps_the_other_consumer_and_guards_late_publi
     let first = support::catalog_with_inputs(
         &fixture,
         "cancel-analysis-a",
-        domain::DataSourcePlatform::Unknown,
+        domain::DataSourcePlatform::Windows,
         &[("a.txt", b"first actual namespace")],
     );
     let second = support::catalog_with_inputs(
         &fixture,
         "cancel-analysis-b",
-        domain::DataSourcePlatform::Unknown,
+        domain::DataSourcePlatform::Windows,
         &[("b.txt", b"second actual namespace")],
     );
     let mut request = fixture.request(vec![first.clone(), second.clone()]);
@@ -769,10 +799,10 @@ fn explicit_analysis_cancellation_keeps_the_other_consumer_and_guards_late_publi
 }
 
 #[test]
-fn native_import_dynamically_binds_actual_control_records_without_a_guest() {
+fn native_import_dynamically_binds_actual_control_records_from_a_windows_namespace() {
     let fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture, "default-control-records", domain::DataSourcePlatform::Unknown,
+        &fixture, "default-control-records", domain::DataSourcePlatform::Windows,
         &[("etc/kubernetes/manifests/kube-apiserver.yaml",
             b"apiVersion: v1\nkind: Pod\nmetadata:\n  name: kube-apiserver\nspec:\n  containers:\n    - name: apiserver\n      image: registry.k8s.io/kube-apiserver:v1.31.0\n")],
     );
@@ -826,7 +856,7 @@ fn a_selected_full_namespace_requires_its_actual_control_metadata_analysis() {
     let capture = support::catalog_with_inputs(
         &fixture,
         "selected-control-namespace",
-        domain::DataSourcePlatform::Unknown,
+        domain::DataSourcePlatform::Windows,
         &[(
             "etc/kubernetes/manifests/kube-apiserver.yaml",
             b"apiVersion: v1\nkind: Pod\nmetadata:\n  name: kube-apiserver\nspec:\n  containers:\n    - name: apiserver\n      image: registry.k8s.io/kube-apiserver:v1.31.0\n",
@@ -876,7 +906,7 @@ fn a_declared_control_profile_without_records_preserves_its_named_capability_gap
     let capture = support::catalog_with_inputs(
         &fixture,
         "namespace-without-control-records",
-        domain::DataSourcePlatform::Unknown,
+        domain::DataSourcePlatform::Windows,
         &[("notes.txt", b"actual ordinary namespace content")],
     );
     let mut request = fixture.request(vec![capture.clone()]);
@@ -937,7 +967,7 @@ fn actual_bluestore_metadata_and_an_independent_namespace_complete_their_default
     let independent = support::catalog_with_inputs(
         &fixture,
         "independent-file-namespace",
-        domain::DataSourcePlatform::Unknown,
+        domain::DataSourcePlatform::Windows,
         &[("notes.txt", b"an independent actual namespace")],
     );
     let mut request = fixture.request(vec![capture.clone(), independent.clone()]);

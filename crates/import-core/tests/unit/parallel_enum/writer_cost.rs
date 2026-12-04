@@ -29,6 +29,7 @@ fn writer_batch_tail_empty_invalid_and_cancel_keep_counts_and_transaction_owners
             &input,
             batch,
             &AtomicBool::new(false),
+            None,
         )
         .unwrap();
         assert_eq!(written.rows, input.len() as u64);
@@ -41,6 +42,7 @@ fn writer_batch_tail_empty_invalid_and_cancel_keep_counts_and_transaction_owners
             &[],
             batch,
             &AtomicBool::new(false),
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -52,7 +54,8 @@ fn writer_batch_tail_empty_invalid_and_cancel_keep_counts_and_transaction_owners
             &mut statement,
             &input,
             0,
-            &AtomicBool::new(false)
+            &AtomicBool::new(false),
+            None,
         )
         .is_err());
         assert!(matches!(
@@ -61,7 +64,8 @@ fn writer_batch_tail_empty_invalid_and_cancel_keep_counts_and_transaction_owners
                 &mut statement,
                 &input,
                 batch,
-                &AtomicBool::new(true)
+                &AtomicBool::new(true),
+                None,
             ),
             Err(ParallelEnumError::Cancelled)
         ));
@@ -112,6 +116,7 @@ fn native_writer_batch_cost() {
                 &input,
                 batch,
                 &AtomicBool::new(false),
+                None,
             )
             .unwrap();
             let stage_ns = start.elapsed().as_nanos();

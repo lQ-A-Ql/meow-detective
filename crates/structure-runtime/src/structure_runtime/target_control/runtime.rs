@@ -16,15 +16,18 @@ use super::{
 
 pub(in crate::structure_runtime) struct RuntimeTargetControl {
     owner: RunOwner,
-    pub(super) consumers: TargetConsumers,
+    pub(in crate::structure_runtime) consumers: TargetConsumers,
     pub(in crate::structure_runtime) plan: DemandPlan,
     pub(super) activities: ActivityCancellation,
-    pub(super) resolved: RunAttemptSelection,
+    pub(super) last_control: Option<PersistedTargetControl>,
+    pub(in crate::structure_runtime) demand_changed: bool,
+    pub(in crate::structure_runtime) resolved: RunAttemptSelection,
     retry: bool,
     pub(in crate::structure_runtime) submission: domain::structure::StructureSubmission,
     pub(super) input_aliases: BTreeMap<String, String>,
     pub(in crate::structure_runtime) unavailable: BTreeMap<String, TargetFailure>,
     pub(in crate::structure_runtime) binding_failures: BTreeMap<String, TargetFailure>,
+    pub(in crate::structure_runtime) window: super::super::window::RuntimeWindow,
 }
 
 impl RuntimeTargetControl {
@@ -37,11 +40,17 @@ impl RuntimeTargetControl {
         let control = PersistedTargetControl::load(connection, owner)?;
         let mut consumers = TargetConsumers::new(request)?;
         let resolved = match StructureRunControlRepo::new(connection)
-            .attempt_selection(owner)
+            .attempt_input_selection(owner)
             .map_err(super::TargetControlError::from)?
         {
             Some(selection) => selection,
-            None => super::prepare_attempt_selection(connection, owner, submission)?,
+            None => {
+                let selection = super::prepare_attempt_selection(connection, owner, submission)?;
+                StructureRunControlRepo::new(connection)
+                    .record_attempt_selection(owner, &selection)
+                    .map_err(super::TargetControlError::from)?;
+                selection
+            }
         };
         if !consumers.explicit {
             for root in &resolved.target_ids {
@@ -66,8 +75,11 @@ impl RuntimeTargetControl {
             input_aliases,
             plan: DemandPlan::default(),
             activities: ActivityCancellation::default(),
+            last_control: None,
+            demand_changed: true,
             unavailable: BTreeMap::new(),
             binding_failures: BTreeMap::new(),
+            window: Default::default(),
         })
     }
 
@@ -90,7 +102,7 @@ impl RuntimeTargetControl {
         };
         let cancelled = selected.intersection(&cancelled).cloned().collect();
         let active = selected.difference(&cancelled).cloned().collect();
-        Ok(DemandPlan::build(
+        Ok(DemandPlan::build_validated(
             request,
             dag,
             &self.consumers,
@@ -141,27 +153,5 @@ impl RuntimeTargetControl {
             .iter()
             .any(|key| self.unavailable.contains_key(key))
             .then_some(TargetFailure::RequiredDependencyFailed))
-    }
-
-    pub(super) fn record_selection(
-        &mut self,
-        connection: &Connection,
-        owner: &RunOwner,
-        work_keys: impl IntoIterator<Item = String>,
-    ) -> Result<(), RuntimeError> {
-        let count = self.resolved.work_keys.len();
-        self.resolved.work_keys.extend(work_keys);
-        let repository = StructureRunControlRepo::new(connection);
-        if self.resolved.work_keys.len() != count
-            || repository
-                .attempt_selection(owner)
-                .map_err(super::TargetControlError::from)?
-                .is_none()
-        {
-            repository
-                .record_attempt_selection(owner, &self.resolved)
-                .map_err(super::TargetControlError::from)?;
-        }
-        Ok(())
     }
 }

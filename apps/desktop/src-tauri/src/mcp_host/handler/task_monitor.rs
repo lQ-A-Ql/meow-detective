@@ -1,5 +1,5 @@
+use super::super::context::CaseContext;
 use crate::state::AppState;
-use app_services::mcp_host_service::access::McpPrincipal;
 use rmcp::{
     task_manager::{TaskContext, TaskExit},
     ErrorData,
@@ -9,7 +9,7 @@ use transport::dto::mcp_host::McpHostToolCallResultDto;
 
 pub(super) async fn wait_for_background_task(
     state: &AppState,
-    principal: &McpPrincipal,
+    case: &CaseContext,
     mut result: McpHostToolCallResultDto,
     task_context: &TaskContext,
 ) -> Result<McpHostToolCallResultDto, TaskExit> {
@@ -29,10 +29,10 @@ pub(super) async fn wait_for_background_task(
     };
     loop {
         if task_context.is_cancel_requested() {
-            cancel_background_task(state, principal, &task_id);
+            cancel_background_task(state, case, &task_id);
             return Err(TaskExit::Cancelled);
         }
-        let (status, snapshot) = read_background_task(state, principal, task_key, &task_id)?;
+        let (status, snapshot) = read_background_task(state, case, task_key, &task_id)?;
         if matches!(
             status.as_str(),
             "completed" | "failed" | "cancelled" | "warning"
@@ -50,7 +50,7 @@ pub(super) async fn wait_for_background_task(
         }
         tokio::select! {
             _ = task_context.cancelled() => {
-                cancel_background_task(state, principal, &task_id);
+                cancel_background_task(state, case, &task_id);
                 return Err(TaskExit::Cancelled);
             }
             _ = tokio::time::sleep(Duration::from_millis(250)) => {}
@@ -60,7 +60,7 @@ pub(super) async fn wait_for_background_task(
 
 fn read_background_task(
     state: &AppState,
-    principal: &McpPrincipal,
+    case: &CaseContext,
     task_key: &str,
     task_id: &str,
 ) -> Result<(String, serde_json::Value), TaskExit> {
@@ -71,9 +71,7 @@ fn read_background_task(
     let active = active_guard
         .as_ref()
         .ok_or_else(|| TaskExit::Error(ErrorData::invalid_request("案件上下文已失效", None)))?;
-    if active.meta.id.0 != principal.client.case_id
-        || active.session_id != principal.client.case_session_id
-    {
+    if active.meta.id.0 != case.case_id || active.session_id != case.session_id {
         return Err(TaskExit::Error(ErrorData::invalid_request(
             "案件上下文已失效",
             None,
@@ -101,16 +99,14 @@ fn read_background_task(
     }
 }
 
-fn cancel_background_task(state: &AppState, principal: &McpPrincipal, task_id: &str) {
+fn cancel_background_task(state: &AppState, case: &CaseContext, task_id: &str) {
     let Ok(active) = state.active_case.lock() else {
         return;
     };
     let Some(active) = active.as_ref() else {
         return;
     };
-    if active.meta.id.0 != principal.client.case_id
-        || active.session_id != principal.client.case_session_id
-    {
+    if active.meta.id.0 != case.case_id || active.session_id != case.session_id {
         return;
     }
     if let Ok(connection) = app_services::connection::open_existing_case_db(&active.db_path()) {

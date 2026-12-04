@@ -7,6 +7,15 @@ use sha2::{Digest, Sha256};
 
 use super::{read_scope::SourceReadScope, SourceInvalidated};
 
+pub fn acquire_published_scope(
+    case_root: &Path,
+    source: &SourceRevisionRef,
+) -> io::Result<SourceReadScope> {
+    let scope = SourceReadScope::acquire(case_root, source)?;
+    require_published_generation(case_root, source)?;
+    Ok(scope)
+}
+
 pub struct SnapshotAnalysisSession {
     scope: SourceReadScope,
     target_id: String,
@@ -27,8 +36,7 @@ impl SnapshotAnalysisSession {
         verifier_id: String,
         policy_version: String,
     ) -> io::Result<Self> {
-        let scope = SourceReadScope::acquire(case_root, source)?;
-        require_published_generation(case_root, source)?;
+        let scope = acquire_published_scope(case_root, source)?;
         Self::acquire_for_scope(
             scope,
             target_id,

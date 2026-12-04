@@ -136,13 +136,9 @@ pub(in crate::parallel_enum) fn prepare_mft_scan(
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<MftScan, ParallelEnumError> {
     let reader = profile.measure(Phase::MftReaderOpen, || match &partition.reader_factory {
-        Some(factory) => factory.open_reader_with_cancel(cancel).map_err(|e| {
-            if cancel.load(std::sync::atomic::Ordering::Acquire) {
-                ParallelEnumError::Cancelled
-            } else {
-                ParallelEnumError::Io(e)
-            }
-        }),
+        Some(factory) => factory
+            .open_reader_with_cancel(cancel)
+            .map_err(ParallelEnumError::Io),
         None => open_partition_evidence_reader(partition),
     })?;
     profile.count(
@@ -210,11 +206,11 @@ pub(in crate::parallel_enum) fn read_ntfs_mft_parameters_at(
 ) -> Result<NtfsMftParams, ParallelEnumError> {
     reader
         .seek(SeekFrom::Start(volume_offset))
-        .map_err(|error| format!("Seek NTFS boot sector: {error}"))?;
+        .map_err(ParallelEnumError::Io)?;
     let mut boot = [0; 512];
     reader
         .read_exact(&mut boot)
-        .map_err(|error| format!("Read NTFS boot sector: {error}"))?;
+        .map_err(ParallelEnumError::Io)?;
     validate_boot_sector(&boot)?;
 
     let bytes_per_sector = u16::from_le_bytes([boot[11], boot[12]]);
@@ -271,11 +267,11 @@ fn read_mft_record_zero(
 ) -> Result<Vec<u8>, ParallelEnumError> {
     reader
         .seek(SeekFrom::Start(offset))
-        .map_err(|error| format!("Seek MFT record 0: {error}"))?;
+        .map_err(ParallelEnumError::Io)?;
     let mut record = vec![0; record_size as usize];
     reader
         .read_exact(&mut record)
-        .map_err(|error| format!("Read MFT record 0: {error}"))?;
+        .map_err(ParallelEnumError::Io)?;
     Ok(record)
 }
 

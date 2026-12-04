@@ -1,7 +1,6 @@
 use super::{handler::router, McpHostError};
 use crate::state::AppState;
 use std::{
-    collections::HashMap,
     net::SocketAddr,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -21,7 +20,6 @@ struct RunningServer {
 }
 
 pub struct McpHostRuntime {
-    pub(super) access: Mutex<app_services::mcp_host_service::access::McpAccessRegistry>,
     pub(super) admission: Arc<super::admission::Admission>,
     pub(super) execution_cancel: Mutex<CancellationToken>,
     settings: Mutex<McpHostSettingsDto>,
@@ -32,7 +30,6 @@ pub struct McpHostRuntime {
     pub(super) requests: Arc<Semaphore>,
     pub(super) audit_requests: Arc<Semaphore>,
     pub(super) audit_waiters: Arc<Semaphore>,
-    task_owners: Mutex<HashMap<String, String>>,
     pub(super) task_binding_lock: Mutex<()>,
     active_requests: AtomicU64,
     total_calls: AtomicU64,
@@ -45,7 +42,6 @@ pub struct McpHostRuntime {
 impl Default for McpHostRuntime {
     fn default() -> Self {
         Self {
-            access: Mutex::new(Default::default()),
             admission: Arc::new(Default::default()),
             execution_cancel: Mutex::new(CancellationToken::new()),
             settings: Mutex::new(McpHostSettingsDto::default()),
@@ -56,7 +52,6 @@ impl Default for McpHostRuntime {
             requests: Arc::new(Semaphore::new(2)),
             audit_requests: Arc::new(Semaphore::new(2)),
             audit_waiters: Arc::new(Semaphore::new(16)),
-            task_owners: Mutex::new(HashMap::new()),
             task_binding_lock: Mutex::new(()),
             active_requests: AtomicU64::new(0),
             total_calls: AtomicU64::new(0),
@@ -72,7 +67,7 @@ impl McpHostRuntime {
     pub(super) fn lock_task_bindings(&self) -> std::sync::MutexGuard<'_, ()> {
         self.task_binding_lock
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .expect("MCP task binding lock poisoned")
     }
     pub fn begin_request(&self) {
         self.active_requests.fetch_add(1, Ordering::AcqRel);
@@ -100,11 +95,6 @@ impl McpHostRuntime {
             running: self.live.load(Ordering::Acquire),
             active_requests: self.active_requests.load(Ordering::Acquire) as u32,
             queued_requests: self.admission.pending_total(),
-            task_owner_count: self
-                .task_owners
-                .lock()
-                .map(|owners| owners.len() as u32)
-                .unwrap_or_default(),
             total_calls,
             successful_calls: self.successful_calls.load(Ordering::Acquire),
             failed_calls: self.failed_calls.load(Ordering::Acquire),
@@ -116,31 +106,6 @@ impl McpHostRuntime {
             current_rss_mb: app_services::runtime_resources::current_rss_mb(),
             peak_rss_mb: app_services::runtime_resources::peak_rss_mb(),
         }
-    }
-
-    pub fn register_task_owner(
-        &self,
-        task_id: &str,
-        principal_id: &str,
-    ) -> Result<bool, McpHostError> {
-        let mut owners = self.task_owners.lock().map_err(|_| McpHostError::State)?;
-        if let Some(owner) = owners.get(task_id) {
-            return Ok(owner == principal_id);
-        }
-        if owners.len() >= 128 && !owners.contains_key(task_id) {
-            return Ok(false);
-        }
-        owners.insert(task_id.to_owned(), principal_id.to_owned());
-        Ok(true)
-    }
-
-    pub fn owns_task(&self, task_id: &str, principal_id: &str) -> Result<bool, McpHostError> {
-        Ok(self
-            .task_owners
-            .lock()
-            .map_err(|_| McpHostError::State)?
-            .get(task_id)
-            .is_some_and(|owner| owner == principal_id))
     }
 
     pub fn status(&self) -> Result<McpHostStatusDto, McpHostError> {

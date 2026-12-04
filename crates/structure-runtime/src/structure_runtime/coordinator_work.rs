@@ -20,29 +20,11 @@ impl Coordinator<'_> {
         };
         super::persistence::visit_persisted_activities(&start, |page| {
             for stored in page {
-                match stored.registration.definition.get("kind") {
-                    None => {}
-                    Some(serde_json::Value::String(kind)) if kind == "source_bootstrap" => {
-                        continue;
-                    }
-                    Some(_) => return Err(RuntimeError::InvalidDefinition),
+                if self.dag.node_count() >= self.window_limit() / 2 {
+                    self.drive()?;
+                    self.retire_completed_window()?;
                 }
-                let definition: ActivityDefinition =
-                    serde_json::from_value(stored.registration.definition)
-                        .map_err(|_| RuntimeError::InvalidDefinition)?;
-                let activity = stored.registration.activity;
-                if activity.case_id != self.start.request.case_id
-                    || activity.run_id != self.activity_run_id
-                    || activity.attempt_id != self.start.owner.attempt_id
-                    || activity.owner_id != self.start.owner.owner_id
-                    || definition.key()? != activity.work_key
-                    || definition.definition_digest()? != activity.definition_sha256
-                    || definition.work.input_capability_versions != activity.input_capability_ids
-                    || definition.dependencies != stored.registration.dependencies
-                {
-                    return Err(RuntimeError::InvalidDefinition);
-                }
-                self.insert(vec![definition])?;
+                self.restore_record(stored, &mut Default::default())?;
             }
             Ok(())
         })

@@ -37,12 +37,20 @@ fn run(bytes: &[u8], workers: usize, window: u64, batch: usize) -> (String, u64,
         Some(factory.as_ref()),
         workers,
         &cancel,
+        None,
         &mut profile,
         window,
         |chunk, _| {
             assert_eq!(chunk.start_record, next);
             next += chunk.scanned_records;
-            stage_batches(&mut catalog, &mut stmt, &chunk.records, batch, &cancel)?;
+            stage_batches(
+                &mut catalog,
+                &mut stmt,
+                &chunk.records,
+                batch,
+                &cancel,
+                None,
+            )?;
             Ok(())
         },
     );
@@ -50,7 +58,7 @@ fn run(bytes: &[u8], workers: usize, window: u64, batch: usize) -> (String, u64,
     scan.release_buffer();
     result.unwrap();
     catalog
-        .update_staging_paths(&c, "source", 1, &cancel)
+        .update_staging_paths(&c, "source", 1, &cancel, None)
         .unwrap();
     c.execute_batch("COMMIT").unwrap();
     let mut query = c.prepare("SELECT * FROM file_entries ORDER BY id").unwrap();

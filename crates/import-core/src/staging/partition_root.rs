@@ -27,9 +27,7 @@ pub(super) fn merge_partition_into_main(
         partition.index,
         &partition.name,
     )
-    .map_err(|error| {
-        StagingError::MergeConflict(format!("Merge partition {}: {error}", partition.index))
-    })?;
+    .map_err(StagingError::from)?;
 
     Ok(PartitionMergeStats {
         staging_rows,
@@ -52,9 +50,7 @@ pub(super) fn merge_partition_into_main_in_transaction(
         partition.index,
         &partition.name,
     )
-    .map_err(|error| {
-        StagingError::MergeConflict(format!("Merge partition {}: {error}", partition.index))
-    })?;
+    .map_err(StagingError::from)?;
 
     Ok(PartitionMergeStats {
         staging_rows,

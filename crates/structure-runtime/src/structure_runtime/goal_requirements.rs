@@ -28,3 +28,4 @@ pub(in crate::structure_runtime) use consumers::{analysis_applies, analysis_cons
 pub(in crate::structure_runtime) use native_scope::{
     analysis_for_target, selects_native_namespace,
 };
+pub(in crate::structure_runtime) use outputs::failure_status;

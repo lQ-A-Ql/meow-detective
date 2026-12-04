@@ -2,6 +2,8 @@
 mod capability_index_test_ext;
 #[path = "../support/core_runtime_fixture.rs"]
 mod fixture;
+#[path = "../support/worker_read_trace.rs"]
+mod read_trace;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -91,6 +93,7 @@ fn prepare(fixture: &Fixture, count: usize, source_bytes: usize) -> Prepared {
                     .collect(),
                 changed: &seed,
                 capabilities: &index,
+                source_queries: None,
             })
             .unwrap()
         else {
@@ -220,7 +223,7 @@ fn worker_limits_follow_request_global_capacity_and_activity_count() {
         .unwrap()
     );
     assert_eq!(limits.capacity(), 2);
-    assert_eq!(limits.input_proofs(), 2);
+    assert_eq!(limits.input_proofs(), 3);
     let single = WorkerPoolLimits::for_request(&prepared.request, 1).unwrap();
     assert_eq!(single.workers(), 1);
     assert_eq!(single.capacity(), 1);
@@ -301,6 +304,89 @@ fn fixed_workers_complete_real_raw_ranges_with_original_receipts() {
 }
 
 #[test]
+fn real_worker_read_allows_another_case_connection_to_commit_before_completion() {
+    use persistence_sqlite::repositories::case_repo::CaseRepo;
+
+    let fixture = Fixture::new();
+    let prepared = prepare(&fixture, 1, 4096);
+    let (trace, observed, resume) =
+        read_trace::pause_after_leaf_read(fixture.root.path(), &prepared.request.resource_policy);
+    let batch = batch().with_native_trace(trace).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let writer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    writer.busy_timeout(Duration::ZERO).unwrap();
+    let mut case = CaseRepo::new(&writer)
+        .find_by_id(&fixture.case_id)
+        .unwrap()
+        .unwrap();
+    case.name = "Committed during a real worker read".into();
+    assert!(fixture.connection.is_autocommit());
+    std::thread::scope(|scope| {
+        let mut pool =
+            ActivityWorkerPool::start(scope, context(&fixture, &prepared, &batch, &cancel), 1)
+                .unwrap();
+        pool.try_submit(
+            ActivityWorkItem::new(
+                prepared.definitions[0].clone(),
+                &BTreeMap::new(),
+                (),
+                pool.limits(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let read = observed
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap_or_else(|error| {
+                let outcome = pool
+                    .poll()
+                    .map(|completion| completion.map(|completion| completion.result.err()));
+                panic!("worker read trace was not observed: {error}; completion: {outcome:?}")
+            });
+        assert!(read.thread_name.starts_with("structure-activity-"));
+        assert_eq!(read.bytes_read, 4096);
+        assert_eq!(read.stored_bytes, 4096);
+        assert_eq!(pool.snapshot().running, 1);
+        assert!(fixture.connection.is_autocommit());
+        let transaction =
+            rusqlite::Transaction::new_unchecked(&writer, rusqlite::TransactionBehavior::Immediate)
+                .unwrap();
+        CaseRepo::new(&transaction).update(&case).unwrap();
+        transaction.commit().unwrap();
+        assert_eq!(
+            CaseRepo::new(&fixture.connection)
+                .find_by_id(&fixture.case_id)
+                .unwrap()
+                .unwrap()
+                .name,
+            case.name
+        );
+        assert!(writer.is_autocommit());
+        assert!(pool.poll().unwrap().is_none());
+        assert_eq!(batch.stats().unwrap().verified_bytes, 0);
+        resume.send(()).unwrap();
+        let completion = receive(&mut pool, 1).pop().unwrap();
+        let output = completion.result.unwrap();
+        output.validate(&prepared.definitions[0]).unwrap();
+        let receipt = output.proof.read_receipt().unwrap();
+        assert_eq!(receipt.output_sha256, prepared.digests[&completion.key]);
+        assert_eq!(receipt.bytes_verified, 4096);
+        assert_eq!(receipt.attempt.attempt_id, prepared.owner.attempt_id);
+        assert_eq!(receipt.attempt.owner, prepared.owner.owner_id);
+        let mut trace = crate::structure_runtime::native_read_trace::NativeTraceReader::open(
+            fixture.root.path(),
+            receipt,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(trace.manifest().output_sha256, receipt.output_sha256);
+        assert!(trace.next_page().unwrap().is_some());
+        assert!(pool.drain().unwrap().is_empty());
+    });
+    assert_eq!(batch.stats().unwrap().verified_bytes, 4096);
+}
+
+#[test]
 fn backpressure_duplicate_rejection_and_completion_preserve_resource_ownership() {
     let fixture = Fixture::new();
     let mut prepared = prepare(&fixture, 2, 4096);
@@ -357,9 +443,90 @@ fn backpressure_duplicate_rejection_and_completion_preserve_resource_ownership()
 }
 
 #[test]
+fn busy_real_parser_releases_the_activity_workspace_and_reuses_the_original_work() {
+    use source_kernel::resource_budget::{GLOBAL_BYTES, MIB};
+
+    let fixture = Fixture::new();
+    let prepared = prepare(&fixture, 1, 4096);
+    let batch = batch();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let held = prepared
+        .resources
+        .pool()
+        .acquire(
+            Resources {
+                bytes: GLOBAL_BYTES - 384 * MIB,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    std::thread::scope(|scope| {
+        let mut pool =
+            ActivityWorkerPool::start(scope, context(&fixture, &prepared, &batch, &cancel), 1)
+                .unwrap();
+        let activity = prepared.resources.try_activity(&cancel).unwrap();
+        let activity_pool = activity.pool();
+        pool.try_submit(
+            ActivityWorkItem::new(
+                prepared.definitions[0].clone(),
+                &BTreeMap::new(),
+                activity,
+                pool.limits(),
+            )
+            .unwrap()
+            .with_resource_pool(activity_pool.clone()),
+        )
+        .unwrap();
+        let completion = receive(&mut pool, 1).pop().unwrap();
+        assert_eq!(completion.key, prepared.definitions[0].key().unwrap());
+        assert!(completion
+            .result
+            .as_ref()
+            .is_err_and(crate::structure_runtime::proof_state::is_admission_busy));
+        assert!(!cancel.load(Ordering::Acquire));
+        assert_eq!(batch.stats().unwrap().verified_bytes, 0);
+        assert!(activity_pool.active());
+        let mut after_release = prepared.resources.pool().snapshot().0;
+        after_release.bytes -= prepared.request.resource_policy.page_bytes;
+        drop(completion);
+        assert!(!activity_pool.active());
+        assert_eq!(activity_pool.snapshot().0, Resources::default());
+        assert_eq!(prepared.resources.pool().snapshot().0, after_release);
+        drop(held);
+        let activity = prepared.resources.try_activity(&cancel).unwrap();
+        let activity_pool = activity.pool();
+        pool.try_submit(
+            ActivityWorkItem::new(
+                prepared.definitions[0].clone(),
+                &BTreeMap::new(),
+                activity,
+                pool.limits(),
+            )
+            .unwrap()
+            .with_resource_pool(activity_pool),
+        )
+        .unwrap();
+        let completion = receive(&mut pool, 1).pop().unwrap();
+        let output = completion.result.unwrap();
+        output.validate(&prepared.definitions[0]).unwrap();
+        let receipt = output.proof.read_receipt().unwrap();
+        assert_eq!(receipt.output_sha256, prepared.digests[&completion.key]);
+        assert_eq!(receipt.bytes_verified, 4096);
+        assert_eq!(receipt.attempt.attempt_id, prepared.owner.attempt_id);
+        assert_eq!(receipt.attempt.owner, prepared.owner.owner_id);
+        assert!(pool.drain().unwrap().is_empty());
+    });
+    assert_eq!(batch.stats().unwrap().verified_bytes, 4096);
+    assert!(!cancel.load(Ordering::Acquire));
+}
+
+#[test]
 fn work_item_carries_only_its_real_input_proof_and_completes_the_target() {
     let fixture = Fixture::new();
-    let prepared = prepare(&fixture, 2, 4096);
+    let mut prepared = prepare(&fixture, 2, 4096);
+    prepared.request.resource_policy.cpu = 1;
+    prepared.resources = RunResources::new(&prepared.request.resource_policy).unwrap();
     let batch = batch();
     let cancel = Arc::new(AtomicBool::new(false));
     let completed_reads = std::thread::scope(|scope| {
@@ -380,6 +547,9 @@ fn work_item_carries_only_its_real_input_proof_and_completes_the_target() {
     let mut capabilities = Vec::new();
     for completion in completed_reads {
         let output = completion.result.unwrap();
+        let receipt = output.proof.read_receipt().unwrap();
+        assert_eq!(receipt.bytes_verified, 4096);
+        assert_eq!(receipt.output_sha256, prepared.digests[&completion.key]);
         for capability in output.capabilities {
             proofs.insert(capability.capability.id.clone(), output.proof.clone());
             index.publish(capability.clone()).unwrap();
@@ -407,6 +577,7 @@ fn work_item_carries_only_its_real_input_proof_and_completes_the_target() {
                 .collect(),
             changed: &capabilities[0],
             capabilities: &index,
+            source_queries: None,
         })
         .unwrap()
     else {

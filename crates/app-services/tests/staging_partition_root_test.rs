@@ -26,6 +26,7 @@ fn staging_partition_root_lookup_does_not_collide_on_digit_prefix() {
         &source.storage,
         None,
         None,
+        None,
     )
     .unwrap();
     let records = source.catalog_records();
@@ -63,6 +64,7 @@ fn staging_partition_root_folds_null_parent_synthetic_root() {
         ds_id,
         &single_done_manifest(ds_id, "Partition 0 (NTFS)"),
         &source.storage,
+        None,
         None,
         None,
     )
@@ -113,6 +115,7 @@ fn staging_partition_root_folds_self_referential_root() {
         &source.storage,
         None,
         None,
+        None,
     )
     .unwrap();
     let parent = source
@@ -140,6 +143,7 @@ fn staging_partition_root_folds_slash_root_and_synthesizes_placeholder() {
         ds_id,
         &single_done_manifest(ds_id, "Partition 0 (FAT)"),
         &source.storage,
+        None,
         None,
         None,
     )
@@ -173,6 +177,7 @@ fn staging_partition_root_keeps_real_fat_top_level_entries() {
         ds_id,
         &single_done_manifest(ds_id, "Partition 0 (FAT)"),
         &source.storage,
+        None,
         None,
         None,
     )

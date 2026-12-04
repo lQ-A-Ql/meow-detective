@@ -124,6 +124,7 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
                 job_id: job.clone(),
                 owner: owner.clone(),
                 capabilities: Arc::new(StructureRunCapabilityPort::ordinary()),
+                cancellation: None,
             },
             cancel.clone(),
             || started.set(true),

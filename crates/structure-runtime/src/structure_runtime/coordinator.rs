@@ -25,8 +25,10 @@ pub struct RuntimeReport {
     pub run_id: String,
     pub activities: Vec<ActivityRecord>,
     pub unavailable_activities: BTreeMap<String, TargetFailure>,
-    pub publication_guards:
-        BTreeMap<String, source_kernel::source_runtime::publication_guard::SourcePublicationGuard>,
+    pub publication_guards: BTreeMap<
+        (usize, Option<usize>),
+        source_kernel::source_runtime::publication_guard::SourcePublicationGuard,
+    >,
     pub activity_stages: BTreeMap<String, domain::structure::StructureStage>,
     pub target_results: Vec<TargetResult>,
     pub goal_results: Vec<domain::structure::StructureGoalResult>,
@@ -34,6 +36,19 @@ pub struct RuntimeReport {
     pub native_results: BTreeMap<String, super::NativeActivityResult>,
     pub read_plans: BTreeMap<String, domain::structure::ReadOperationPlan>,
     pub pending_bindings: usize,
+    pub activity_count: u64,
+    pub failed_activity_count: u64,
+    pub resident_window: RuntimeWindowStats,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RuntimeWindowStats {
+    pub peak_activities: usize,
+    pub peak_capabilities: usize,
+    pub peak_proofs: usize,
+    pub peak_receipts: u64,
+    pub retained_receipts: usize,
+    pub retained_publication_guards: usize,
 }
 
 pub struct RuntimeStart<'a> {
@@ -88,6 +103,7 @@ pub(crate) fn run_validated(
         return Err(RuntimeError::InvalidDefinition);
     }
     let limit = start.request.resource_policy.active_work_items as usize;
+    let capability_limit = seeds.len() * 2 + limit * 2;
     let batch = verification_batch(&start)?;
     let target_control = super::target_control::RuntimeTargetControl::new(
         start.connection,
@@ -112,8 +128,8 @@ pub(crate) fn run_validated(
         activity_run_id,
         batch: Arc::new(batch),
         dag: ActivityDag::new(limit, limit * 4)?,
-        capabilities: CapabilityIndex::with_limits(limit, limit * 8)?,
-        frontier: Frontier::new(limit)?,
+        capabilities: CapabilityIndex::with_limits(capability_limit, capability_limit * 8)?,
+        frontier: Frontier::new(capability_limit)?,
         pending: PendingBindings::with_limits(limit, limit * 8)?,
         waiting: BTreeMap::new(),
         proofs: BTreeMap::new(),
@@ -126,6 +142,14 @@ pub(crate) fn run_validated(
         target_control,
         resources,
     };
+    runtime.target_control.window.seeds = seeds
+        .iter()
+        .map(|entry| entry.capability.id.clone())
+        .collect();
+    runtime.target_control.window.seed_views = seeds
+        .iter()
+        .map(|entry| entry.capability.view_id.clone())
+        .collect();
     runtime
         .capabilities
         .prepare_batch(&seeds, &mut runtime.frontier)?
@@ -162,7 +186,7 @@ fn verification_batch(start: &RuntimeStart<'_>) -> Result<VerificationBatch, Run
 
 pub(super) struct Coordinator<'a> {
     pub(super) start: RuntimeStart<'a>,
-    scope_id: String,
+    pub(super) scope_id: String,
     pub(super) activity_run_id: String,
     pub(super) batch: Arc<VerificationBatch>,
     pub(super) dag: ActivityDag,
@@ -191,6 +215,7 @@ impl Coordinator<'_> {
         &mut self,
         definitions: Vec<ActivityDefinition>,
     ) -> Result<(), RuntimeError> {
+        let completed = self.completed_dependencies(&definitions)?;
         for definition in &definitions {
             let handler = self
                 .start
@@ -214,6 +239,9 @@ impl Coordinator<'_> {
                 }
             }
             for id in &definition.work.input_capability_versions {
+                if self.capabilities.get(id)?.is_none() {
+                    self.restore_input(id)?;
+                }
                 let entry = self
                     .capabilities
                     .get(id)?
@@ -223,7 +251,7 @@ impl Coordinator<'_> {
                 }
             }
         }
-        let inserted = self.dag.insert_batch(definitions)?;
+        let inserted = self.dag.insert_with_completed(definitions, &completed)?;
         self.index_control_bindings(&inserted)?;
         self.refresh_target_control()?;
         self.register_demanded()
@@ -356,7 +384,6 @@ impl Coordinator<'_> {
             dag: &self.dag,
             states: &self.states,
             proofs: &self.proofs,
-            capabilities: &self.capabilities,
             results: self.results,
             analysis_results: self.analysis_results,
             native_results: self.native_results,
@@ -366,6 +393,8 @@ impl Coordinator<'_> {
         report
             .activity_stages
             .retain(|key, _| self.states.contains_key(key));
+        report.goal_results =
+            super::window_archive::restore(&self.start, &self.capabilities, &mut report)?;
         for (key, failure) in &self.target_control.unavailable {
             if let Some(result) = self
                 .dag
@@ -408,6 +437,16 @@ impl Coordinator<'_> {
             });
             report.goal_results.push(failure);
         }
+        super::window_availability::refresh(
+            &self.start,
+            &mut self.target_control.window.guards,
+            &mut report,
+        )?;
+        self.target_control
+            .window
+            .finish_report(&mut report, &self.batch.stats().map_err(RuntimeError::Io)?);
+        (report.activity_count, report.failed_activity_count) =
+            StructureRunRepo::new(self.start.connection).activity_counts(self.start.owner)?;
         Ok(report)
     }
 }

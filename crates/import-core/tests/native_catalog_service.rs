@@ -26,6 +26,8 @@ use persistence_sqlite::repositories::{
 
 #[path = "support/native_catalog_cancellation.rs"]
 mod cancellation;
+#[path = "support/native_catalog_control.rs"]
+mod control;
 
 struct Fixture {
     root: tempfile::TempDir,
@@ -100,6 +102,7 @@ impl Fixture {
             import_config: self.config.clone(),
             input_policy: policy,
             cancel: &self.cancel,
+            deadline_unix_ms: None,
             max_workers: Some(1),
             event_sink: None,
             profiler: None,
@@ -243,6 +246,8 @@ fn bootstrap_fixture(path: &Path, kind: DataSourceKind) -> (Fixture, SourceCaptu
         active_case_id: &case_id,
         definition: &definition,
         owner_id: "native-catalog-bootstrap",
+        deadline_unix_ms: None,
+        validate_publication: None,
         cancel: &cancel,
     })
     .unwrap();

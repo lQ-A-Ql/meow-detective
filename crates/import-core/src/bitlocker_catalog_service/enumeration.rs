@@ -36,8 +36,9 @@ pub(super) fn enumerate(
     identity: &BitLockerCatalogIdentity,
     reader: Box<dyn EvidenceReader>,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<EnumerationStats, BitLockerCatalogError> {
-    super::active(cancel)?;
+    super::active(cancel, deadline_unix_ms)?;
     let id = DataSourceId(identity.capture.source.source_id.clone());
     let partition = PartitionQueryRepo::new(connection)
         .find_by_data_source_and_index(&id.0, identity.partition_index as usize)?
@@ -67,6 +68,7 @@ pub(super) fn enumerate(
             &partition.name,
             reader,
             cancel,
+            deadline_unix_ms,
         )?
     } else {
         let reader = open_filesystem(reader, &identity.filesystem)?;
@@ -77,9 +79,10 @@ pub(super) fn enumerate(
             &partition.name,
             None,
             Some(cancel),
+            deadline_unix_ms,
         )?
     };
-    super::active(cancel)?;
+    super::active(cancel, deadline_unix_ms)?;
     if !PartitionQueryRepo::new(connection).mark_catalog_ready(
         &id.0,
         identity.partition_index,

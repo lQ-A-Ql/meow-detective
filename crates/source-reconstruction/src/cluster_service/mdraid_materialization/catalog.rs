@@ -12,6 +12,7 @@ pub(super) fn enumerate_mdraid_catalog(
     source: &DataSource,
     source_conn: &rusqlite::Connection,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<(), MdRaidPlanError> {
     let prepared = Arc::new(mdraid::PreparedMdRaidFilesystem::open(
         &source.source_path,
@@ -25,6 +26,7 @@ pub(super) fn enumerate_mdraid_catalog(
             probe,
             reader_bytes: 0,
             cancel,
+            deadline_unix_ms,
         },
         |candidate| {
             let prepared = Arc::clone(&prepared);

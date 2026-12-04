@@ -52,6 +52,7 @@ impl CatalogInput {
                 projection_policy: Default::default(),
                 event_sink: None,
                 cancel_token: cancel,
+                deadline_unix_ms: None,
                 max_import_workers: Some(1),
                 max_analysis_workers: Some(1),
                 analysis_mode: ImportAnalysisMode::MetadataOnly,

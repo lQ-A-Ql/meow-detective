@@ -267,7 +267,7 @@ fn full_merge_yields_only_partition_roots_no_bare_fs_roots() {
 
     // (B) Run the real merge.
     staging::merge_all_staging_to_main_with_catalog(
-        &main_conn, case_root, DS_ID, &manifest, &storage, None, None,
+        &main_conn, case_root, DS_ID, &manifest, &storage, None, None, None,
     )
     .unwrap();
     publish_source_projection(&main_conn);
@@ -405,13 +405,13 @@ fn repeated_merge_is_idempotent_and_stays_folded() {
         .push(make_done_partition(1, "Partition 1 (FAT)", 1));
 
     staging::merge_all_staging_to_main_with_catalog(
-        &main_conn, case_root, DS_ID, &manifest, &storage, None, None,
+        &main_conn, case_root, DS_ID, &manifest, &storage, None, None, None,
     )
     .unwrap();
     publish_source_projection(&main_conn);
     // Second pass: staging DBs are now marked merged, so this is a no-op merge.
     staging::merge_all_staging_to_main_with_catalog(
-        &main_conn, case_root, DS_ID, &manifest, &storage, None, None,
+        &main_conn, case_root, DS_ID, &manifest, &storage, None, None, None,
     )
     .unwrap();
     publish_source_projection(&main_conn);

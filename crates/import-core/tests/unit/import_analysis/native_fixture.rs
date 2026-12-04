@@ -124,6 +124,7 @@ impl Fixture {
             import_config: config,
             input_policy,
             cancel: &self.cancel,
+            deadline_unix_ms: None,
             max_workers: Some(1),
             event_sink: None,
             profiler: None,

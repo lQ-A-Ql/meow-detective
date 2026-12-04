@@ -1,5 +1,6 @@
 use super::*;
 use persistence_source::fjall::{KeyspaceName, WriteAction};
+use std::sync::atomic::Ordering;
 
 #[test]
 fn native_digest_page_cancellation_preserves_an_existing_generation_manifest() {
@@ -31,6 +32,7 @@ fn native_digest_page_cancellation_preserves_an_existing_generation_manifest() {
             attempt: "first",
             digest: &digest,
             cancel: &AtomicBool::new(false),
+            deadline_unix_ms: None,
         },
         |_| {},
     )
@@ -51,6 +53,7 @@ fn native_digest_page_cancellation_preserves_an_existing_generation_manifest() {
             attempt: "second",
             digest: &digest,
             cancel: &cancel,
+            deadline_unix_ms: None,
         },
         |progress| match progress {
             GenerationProgress::Verifying { records, .. } => {

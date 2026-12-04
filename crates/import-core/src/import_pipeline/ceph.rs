@@ -138,10 +138,11 @@ fn open_bluestore_reader(
         lvm_identity: volume.lvm_identity.clone(),
     };
     if let Some(plan) = &ctx.import_config.collection_plan {
-        let scope = ctx
-            .runtime
-            .as_ref()
-            .and_then(|runtime| runtime.factory().reader_scope());
+        let scope = ctx.runtime.as_ref().and_then(|runtime| {
+            runtime
+                .factory(ctx.options.cancel_token, ctx.options.deadline_unix_ms)
+                .reader_scope()
+        });
         if let Some(identity) = &candidate.lvm_identity {
             return plan
                 .open_verified_lvm_reader(identity, scope, ctx.options.cancel_token)
@@ -152,7 +153,7 @@ fn open_bluestore_reader(
             .as_ref()
             .ok_or_else(|| CommandError::internal("Collection source runtime missing"))?;
         return runtime
-            .open_reader_with_cancel(ctx.options.cancel_token)
+            .open_reader_with_cancel(ctx.options.cancel_token, ctx.options.deadline_unix_ms)
             .map_err(resource_error::command_error);
     }
     if let Some(runtime) = &ctx.runtime {
@@ -160,7 +161,7 @@ fn open_bluestore_reader(
             return evidence_core::EvidenceReaderFactory::open_reader_with_cancel(
                 &crate::native_catalog_service::SourceLocalLvmFactory::new(
                     &ctx.import_config.source_path,
-                    runtime.factory(),
+                    runtime.factory(ctx.options.cancel_token, ctx.options.deadline_unix_ms),
                     &candidate,
                 )
                 .map_err(resource_error::command_error)?,
@@ -169,7 +170,7 @@ fn open_bluestore_reader(
             .map_err(resource_error::command_error);
         }
         return runtime
-            .open_reader_with_cancel(ctx.options.cancel_token)
+            .open_reader_with_cancel(ctx.options.cancel_token, ctx.options.deadline_unix_ms)
             .map_err(resource_error::command_error);
     }
     crate::import_pipeline::partition::open_candidate_reader(
@@ -199,11 +200,11 @@ fn read_label_replicas(
         }
         reader
             .seek(SeekFrom::Start(position))
-            .map_err(CommandError::from_service_error)?;
+            .map_err(resource_error::command_error)?;
         let mut block = vec![0; BDEV_LABEL_BLOCK_SIZE];
         reader
             .read_exact(&mut block)
-            .map_err(CommandError::from_service_error)?;
+            .map_err(resource_error::command_error)?;
         if let Ok(label) = decode_bdev_label_block(&block) {
             replicas.push(LabelReplica { position, label });
         }

@@ -51,6 +51,7 @@ pub struct NativeCatalogRequest<'a> {
     pub import_config: ImportSourceConfig,
     pub input_policy: CatalogInputPolicy,
     pub cancel: &'a Arc<AtomicBool>,
+    pub deadline_unix_ms: Option<u64>,
     pub max_workers: Option<usize>,
     pub event_sink: Option<&'a dyn ImportEventSink>,
     pub profiler: Option<&'a crate::import_pipeline::ImportProfiler>,

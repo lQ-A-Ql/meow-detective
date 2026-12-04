@@ -24,7 +24,7 @@ pub(super) fn partition_factory(
                 .map(|runtime| {
                     crate::native_catalog_service::SourceLocalLvmFactory::new(
                         &ctx.import_config.source_path,
-                        runtime.factory(),
+                        runtime.factory(ctx.options.cancel_token, ctx.options.deadline_unix_ms),
                         candidate,
                     )
                     .map(|factory| {
@@ -37,14 +37,25 @@ pub(super) fn partition_factory(
         let factory = plan
             .logical_volume_factory(candidate)
             .map_err(resource_error::command_error)?;
-        if let Some(scope) = ctx
-            .runtime
-            .as_ref()
-            .and_then(|runtime| runtime.factory().reader_scope())
-        {
+        if let Some(scope) = ctx.runtime.as_ref().and_then(|runtime| {
+            runtime
+                .factory(ctx.options.cancel_token, ctx.options.deadline_unix_ms)
+                .reader_scope()
+        }) {
             factory.bind_reader_scope(scope);
         }
-        return Ok(Some(factory));
+        let runtime = ctx
+            .runtime
+            .as_ref()
+            .ok_or_else(|| CommandError::internal("Collection source runtime is unavailable"))?;
+        return Ok(Some(runtime.factory_for(
+            factory,
+            ctx.options.cancel_token,
+            ctx.options.deadline_unix_ms,
+        )));
     }
-    Ok(ctx.runtime.as_ref().map(|runtime| runtime.factory()))
+    Ok(ctx
+        .runtime
+        .as_ref()
+        .map(|runtime| runtime.factory(ctx.options.cancel_token, ctx.options.deadline_unix_ms)))
 }

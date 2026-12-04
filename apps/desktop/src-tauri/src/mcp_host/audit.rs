@@ -8,16 +8,14 @@ use transport::{dto::mcp_host::McpHostToolCallResultDto, CommandError};
 
 pub(super) fn record_protocol(
     state: &AppState,
-    principal: &app_services::mcp_host_service::access::McpPrincipal,
+    case: &super::context::CaseContext,
     operation: &str,
     success: bool,
 ) {
     let Ok(Some(active)) = snapshot_active_case(state) else {
         return;
     };
-    if active.case_id != principal.client.case_id
-        || active.session_id != principal.client.case_session_id
-    {
+    if active.case_id != case.case_id || active.session_id != case.session_id {
         return;
     }
     let Ok(connection) = app_services::connection::open_existing_case_db(&active.db_path()) else {
@@ -31,7 +29,7 @@ pub(super) fn record_protocol(
     });
     let _ = AuditRepo::new(&connection).log(
         Some(&active.case_id),
-        &principal.client.id,
+        "http",
         &AuditAction::McpToolCall,
         Some(operation),
         &details.to_string(),
@@ -123,7 +121,7 @@ fn persist_event(
     let details = serde_json::json!({
         "serverId":"embedded", "toolName":tool, "success":response.success,
         "requestId":invocation.request_id,
-        "entryPoint":if invocation.principal.is_some() { "http" } else { "desktop" },
+        "entryPoint":if invocation.http { "http" } else { "desktop" },
         "errorCode":error.map(|error| &error.code), "category":error.and_then(|error| error.category.as_deref()),
     });
     AuditRepo::new(&connection)

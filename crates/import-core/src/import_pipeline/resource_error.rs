@@ -10,6 +10,13 @@ where
     if let Some(resource) = ResourceError::find(&error) {
         return CommandError::from_typed_service_error(*resource);
     }
+    if let Some(error) = (&error as &dyn Error).downcast_ref::<std::io::Error>() {
+        match error.kind() {
+            std::io::ErrorKind::TimedOut => return CommandError::timeout(error.to_string()),
+            std::io::ErrorKind::Interrupted => return CommandError::cancelled(error.to_string()),
+            _ => {}
+        }
+    }
     CommandError::from_typed_service_error(error)
 }
 

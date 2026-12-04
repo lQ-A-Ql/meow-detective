@@ -12,12 +12,11 @@ pub fn enumerate_partition_parallel_with_readers(
     root_name: &str,
     progress: Option<&dyn Fn(u32)>,
     cancel: Option<&AtomicBool>,
+    deadline_unix_ms: Option<u64>,
 ) -> DbResult<super::EnumerationStats> {
     let token = AtomicBool::new(false);
     let cancel = cancel.unwrap_or(&token);
-    if cancel.load(std::sync::atomic::Ordering::Acquire) {
-        return Err(DbError::System("Catalog enumeration cancelled".into()));
-    }
+    catalog_walk::check_control(cancel, deadline_unix_ms)?;
     let repo = FileRepo::new(conn);
     let mut root = repo
         .find_by_id(placeholder_id)?
@@ -50,6 +49,7 @@ pub fn enumerate_partition_parallel_with_readers(
             root_path: String::new(),
             workspace,
             cancel,
+            deadline_unix_ms,
             progress: Some(&callback),
         },
         WalkReader::Prepared { readers },

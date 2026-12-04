@@ -36,6 +36,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use transport::{ErrorCategory, ServiceErrorCategory};
 use volume_bitlocker::{unlock_volume_with_recovery_password, Passphrase};
 
 struct FakeFsReader {
@@ -403,6 +404,7 @@ fn recursive_enum_persists_partition_index_for_every_row() {
         partition,
         &AtomicBool::new(false),
         None,
+        None,
     );
 
     assert!(result.error.is_none());
@@ -485,7 +487,7 @@ fn ntfs_mft_updates_paths_and_parent_ids() {
     ];
     let mut catalog = stage_mft_records_for_test(&conn, &records, "ds-mft", 3);
     catalog
-        .update_staging_paths(&conn, "ds-mft", 3, &AtomicBool::new(false))
+        .update_staging_paths(&conn, "ds-mft", 3, &AtomicBool::new(false), None)
         .unwrap();
 
     let (path, parent_id): (String, Option<String>) = conn
@@ -569,6 +571,7 @@ fn ntfs_directory_index_parentage_corrects_existing_misparented_rows() {
         &path_map,
         &deleted_records,
         &AtomicBool::new(false),
+        None,
     )
     .unwrap();
     let (path, parent_id): (String, Option<String>) = conn
@@ -686,6 +689,7 @@ fn ntfs_directory_index_backfill_updates_persisted_mft_name() {
         &path_map,
         &HashSet::new(),
         &AtomicBool::new(false),
+        None,
     )
     .unwrap();
 
@@ -723,6 +727,7 @@ fn mft_large_record_count_uses_sqlite_resolver() {
         &path_map,
         &deleted_records,
         &AtomicBool::new(false),
+        None,
     )
     .unwrap();
 
@@ -759,6 +764,7 @@ fn numeric_mft_key_does_not_conflate_zero_with_another_record() {
         &path_map,
         &deleted_records,
         &AtomicBool::new(false),
+        None,
     )
     .unwrap();
 
@@ -795,7 +801,7 @@ fn ntfs_mft_deleted_orphan_uses_deleted_orphans_path() {
     ];
     let mut catalog = stage_mft_records_for_test(&conn, &records, ds_id, 2);
     catalog
-        .update_staging_paths(&conn, ds_id, 2, &AtomicBool::new(false))
+        .update_staging_paths(&conn, ds_id, 2, &AtomicBool::new(false), None)
         .unwrap();
 
     let (path, parent_id): (String, Option<String>) = conn
@@ -969,6 +975,7 @@ fn real_liuyang_bitlocker_reader_uses_mft_catalog_path() {
         5,
         0,
         &AtomicBool::new(false),
+        None,
     )
     .expect("enumerate Liu Yang NTFS catalog via plaintext reader");
     let elapsed = started.elapsed();
@@ -1353,6 +1360,7 @@ fn parallel_enum_respects_max_workers() {
         partitions,
         1,
         Arc::new(AtomicBool::new(false)),
+        None,
         &|_, _, _| {},
     )
     .unwrap();
@@ -1387,6 +1395,7 @@ fn parallel_enum_serializes_e01_partition_reads() {
         partitions,
         4,
         Arc::new(AtomicBool::new(false)),
+        None,
         &|_, _, _| {},
     )
     .unwrap();
@@ -1431,6 +1440,7 @@ fn parallel_enum_returns_results_in_partition_order() {
         partitions,
         3,
         Arc::new(AtomicBool::new(false)),
+        None,
         &|_, _, _| {},
     )
     .unwrap();
@@ -1470,6 +1480,7 @@ fn parallel_enum_uses_external_cancel_token() {
         partitions,
         1,
         cancel,
+        None,
         &|_, _, _| {},
     )
     .unwrap();
@@ -1477,7 +1488,10 @@ fn parallel_enum_uses_external_cancel_token() {
 
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].file_count, 0);
-    assert_eq!(results[0].error.as_deref(), Some("Cancelled"));
+    assert_eq!(
+        results[0].error.as_ref().unwrap().category(),
+        ErrorCategory::Cancelled
+    );
 }
 
 #[test]
@@ -1510,6 +1524,7 @@ fn parallel_enum_cancel_leaves_unstarted_partitions_without_failure_results() {
         partitions,
         1,
         cancel,
+        None,
         &|_, _, _| {},
     )
     .unwrap();
@@ -1517,7 +1532,10 @@ fn parallel_enum_cancel_leaves_unstarted_partitions_without_failure_results() {
 
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].index, 0);
-    assert_eq!(results[0].error.as_deref(), Some("Cancelled"));
+    assert_eq!(
+        results[0].error.as_ref().unwrap().category(),
+        ErrorCategory::Cancelled
+    );
 }
 
 #[test]
@@ -1534,13 +1552,17 @@ fn recursive_enum_cancel_rolls_back_current_staging_transaction() {
         "ds-cancel-rollback",
         partition,
         &cancel,
+        None,
         Some(&|_, _| {
             progress_seen.fetch_add(1, Ordering::SeqCst);
             cancel.store(true, Ordering::Relaxed);
         }),
     );
 
-    assert_eq!(result.error.as_deref(), Some("Cancelled"));
+    assert_eq!(
+        result.error.as_ref().unwrap().category(),
+        ErrorCategory::Cancelled
+    );
     assert!(progress_seen.load(Ordering::SeqCst) > 0);
     let conn = staging::open_partition_staging(tmp.path(), "ds-cancel-rollback", 0).unwrap();
     assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
@@ -1565,6 +1587,7 @@ fn progress_backpressure_does_not_block_worker() {
         fake_partitions(1, 10_000, Duration::ZERO),
         1,
         Arc::new(AtomicBool::new(false)),
+        None,
         &|_, _, _| {
             progress_events_for_cb.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(Duration::from_millis(2));
@@ -1594,6 +1617,7 @@ fn single_partition_emits_entry_progress() {
         fake_partitions(1, 10_000, Duration::ZERO),
         4,
         Arc::new(AtomicBool::new(false)),
+        None,
         &|_, pct, detail| {
             progress_for_cb
                 .lock()

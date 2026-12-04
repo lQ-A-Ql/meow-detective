@@ -51,6 +51,8 @@ impl StructureIntakeObservation {
             definition: &self.definition,
             owner_id: &self.owner_id,
             cancel,
+            deadline_unix_ms: None,
+            validate_publication: None,
         };
         registration::validate_case_directory(&execution)?;
         execution::require_owner(&execution)?;

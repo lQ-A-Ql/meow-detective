@@ -3,6 +3,7 @@ use domain::DataSourceId;
 crate::native_source_test_support!();
 use evidence_core::{filesystem::root_node, FsNode};
 use std::io::{self, Cursor, Read};
+use std::sync::atomic::Ordering;
 use test_support::NativeSourceFixture;
 
 struct LargeRootFs {
@@ -77,6 +78,7 @@ fn cancellation_keeps_only_committed_catalog_batches() {
         Some("Partition 3 (XFS)"),
         Some(&|_| cancel_token.store(true, Ordering::Relaxed)),
         &cancel_token,
+        None,
     );
     let error = match result {
         Ok(_) => panic!("second batch should observe cancellation"),
@@ -113,6 +115,7 @@ fn batches_catalog_rows_across_directory_boundaries() {
         Some("Partition 3 (XFS)"),
         Some(&|_| cancel_token.store(true, Ordering::Relaxed)),
         &cancel_token,
+        None,
     );
 
     let error = match result {
@@ -139,6 +142,7 @@ fn completed_checkpointed_enumeration_returns_full_stats() {
         Some("Partition 3 (XFS)"),
         None,
         &AtomicBool::new(false),
+        None,
     )
     .expect("enumerate filesystem");
 

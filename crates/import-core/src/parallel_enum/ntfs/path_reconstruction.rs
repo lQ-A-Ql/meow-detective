@@ -61,6 +61,7 @@ impl MftCatalog {
         data_source_id: &str,
         partition_index: usize,
         cancel: &std::sync::atomic::AtomicBool,
+        deadline_unix_ms: Option<u64>,
     ) -> Result<super::numeric_paths::PathMaterializationStats, ParallelEnumError> {
         let invalid = self
             .path_map
@@ -90,6 +91,7 @@ impl MftCatalog {
             &self.path_map,
             &self.deleted_records,
             cancel,
+            deadline_unix_ms,
         )
     }
 

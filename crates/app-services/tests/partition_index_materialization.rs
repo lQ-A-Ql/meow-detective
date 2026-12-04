@@ -105,6 +105,7 @@ fn candidate_without_preseeded_placeholder_materializes_partition_subtree() {
         candidate: &candidate,
         progress_cb: None,
         cancel_token: None,
+        deadline_unix_ms: None,
     })
     .unwrap();
 

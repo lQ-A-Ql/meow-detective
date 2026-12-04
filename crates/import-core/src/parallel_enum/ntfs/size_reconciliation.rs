@@ -19,6 +19,7 @@ impl ExternalFileSizes {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::parallel_enum) fn reconcile(
         &self,
         conn: &Connection,
@@ -26,14 +27,23 @@ impl ExternalFileSizes {
         data_source_id: &str,
         partition_index: usize,
         stats: &mut EnumerationStats,
+        cancel: &std::sync::atomic::AtomicBool,
+        deadline_unix_ms: Option<u64>,
     ) -> Result<(), ParallelEnumError> {
         let mut candidates = self.candidates.iter().collect::<Vec<_>>();
         candidates.sort_by_key(|(inode, _)| **inode);
         for (&inode, &catalog_size) in candidates {
+            ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
             let authoritative_size = match ntfs.file_size_by_inode(inode) {
                 Ok(Some(size)) => size,
                 Ok(None) => continue,
                 Err(error) => {
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
+                    ) {
+                        return Err(ParallelEnumError::Io(error));
+                    }
                     conn.execute(
                         "UPDATE ntfs_entries SET size = NULL WHERE record_num = ?1",
                         [inode],

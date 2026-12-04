@@ -163,6 +163,8 @@ impl Fixture {
             definition,
             owner_id: "native-observation-owner",
             cancel: &self.cancel,
+            deadline_unix_ms: None,
+            validate_publication: None,
         }
     }
 
@@ -207,6 +209,7 @@ impl Fixture {
             import_config: config,
             input_policy: CatalogInputPolicy::Observe(observed.acquisition_id().clone()),
             cancel: &self.cancel,
+            deadline_unix_ms: None,
             max_workers: Some(1),
             event_sink: None,
             profiler: None,

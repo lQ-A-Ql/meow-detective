@@ -1,3 +1,4 @@
+use super::error::ParallelEnumError;
 use domain::{DataSourceId, FileEntry, FileEntryId};
 use evidence_access::file_service::catalog_walk::{with_catalog_walk, WalkReader, WalkSettings};
 use evidence_core::FileSystemReader;
@@ -18,9 +19,10 @@ pub(super) fn enumerate_fs_to_staging(
     data_source_id: &str,
     partition_index: usize,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     progress: Option<&dyn Fn(u64, u64)>,
-) -> Result<EnumerationStats, String> {
-    let root = fs.root().map_err(|error| error.to_string())?;
+) -> Result<EnumerationStats, ParallelEnumError> {
+    let root = fs.root()?;
     enumerate_catalog_to_staging(
         conn,
         WalkReader::Borrowed(fs),
@@ -28,10 +30,12 @@ pub(super) fn enumerate_fs_to_staging(
         data_source_id,
         partition_index,
         cancel,
+        deadline_unix_ms,
         progress,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn enumerate_catalog_to_staging(
     conn: &Connection,
     reader: WalkReader<'_>,
@@ -39,19 +43,18 @@ pub(super) fn enumerate_catalog_to_staging(
     data_source_id: &str,
     partition_index: usize,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     progress: Option<&dyn Fn(u64, u64)>,
-) -> Result<EnumerationStats, String> {
-    let database = conn
-        .path()
-        .ok_or("Partition staging requires a workspace database")?;
+) -> Result<EnumerationStats, ParallelEnumError> {
+    let database = conn.path().ok_or_else(|| {
+        ParallelEnumError::Filesystem("Partition staging requires a workspace database".into())
+    })?;
     let workspace = std::path::Path::new(database)
         .parent()
-        .ok_or("Staging workspace is missing")?;
+        .ok_or_else(|| ParallelEnumError::Filesystem("Staging workspace is missing".into()))?;
     let source = DataSourceId(data_source_id.into());
     let root_id = FileEntryId("staging-root".into());
-    let transaction = conn
-        .unchecked_transaction()
-        .map_err(|error| error.to_string())?;
+    let transaction = conn.unchecked_transaction()?;
     let (_, stats) = with_catalog_walk(
         WalkSettings {
             source: &source,
@@ -59,6 +62,7 @@ pub(super) fn enumerate_catalog_to_staging(
             root_path,
             workspace,
             cancel,
+            deadline_unix_ms,
             progress,
         },
         reader,
@@ -74,21 +78,15 @@ pub(super) fn enumerate_catalog_to_staging(
             }
             Ok(())
         },
-    )
-    .map_err(|error| {
-        if cancel.load(std::sync::atomic::Ordering::Acquire) {
-            "Cancelled".into()
-        } else {
-            error.to_string()
-        }
-    })?;
+    )?;
     if stats.incomplete_catalog_diagnostic_count() != 0 {
-        return Err(format!(
+        return Err(ParallelEnumError::Filesystem(format!(
             "Filesystem catalog is incomplete: {}",
             stats.warnings.join("; ")
-        ));
+        )));
     }
-    transaction.commit().map_err(|error| error.to_string())?;
+    ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
+    transaction.commit()?;
     Ok(EnumerationStats {
         file_count: stats.file_count,
         dir_count: stats.dir_count,

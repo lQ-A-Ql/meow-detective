@@ -1,11 +1,11 @@
 //! Tool catalog and use cases shared by the desktop and embedded MCP server.
-pub mod access;
 mod analysis;
 mod arguments;
 mod catalog;
 mod content_index;
 mod current_case;
 mod data_sources;
+mod export_destination;
 mod files;
 mod list_files;
 mod plugin_modules;
@@ -17,6 +17,7 @@ mod timeline;
 
 pub use analysis::{execute_analysis_tool, McpHostAnalysisQueryContext};
 pub use catalog::{tool_catalog, validate_settings};
+pub use export_destination::resolve_export_destination;
 pub use files::{execute_file_tool, McpHostFileQueryContext};
 pub use queries::{execute_tool, McpHostQueryContext};
 

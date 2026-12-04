@@ -59,11 +59,15 @@ pub(super) fn merge_enumeration_results(
                     );
                 }),
                 Some(ctx.options.cancel_token),
+                ctx.options.deadline_unix_ms,
             )
         },
     )
     .map(|stats| stats.merged_rows)
-    .map_err(CommandError::from_service_error)?;
+    .map_err(|error| match error {
+        staging::StagingError::Projection(error) => error,
+        error => crate::import_pipeline::resource_error::command_error(error),
+    })?;
     report_merge_complete(ctx, data_source, merged, started.elapsed());
 
     Ok(file_service::EnumerationStats {

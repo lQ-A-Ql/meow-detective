@@ -36,6 +36,20 @@ pub(crate) enum ImportContentKind {
 }
 
 impl<'a> ImportJobContext<'a> {
+    pub fn check_active(&self) -> Result<(), transport::CommandError> {
+        evidence_core::reader::check_read_control(
+            self.options.cancel_token,
+            self.options.deadline_unix_ms,
+        )
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::TimedOut => transport::CommandError::timeout(error.to_string()),
+            std::io::ErrorKind::Interrupted => {
+                transport::CommandError::cancelled(error.to_string())
+            }
+            _ => transport::CommandError::from_typed_service_error(error),
+        })
+    }
+
     pub fn cancel_requested(&self) -> bool {
         self.options.cancel_token.load(Ordering::Relaxed)
     }
@@ -55,6 +69,7 @@ impl<'a> ImportJobContext<'a> {
         progress: u32,
         detail: &str,
     ) -> Result<(), transport::CommandError> {
+        self.check_active()?;
         self.job_repo
             .update_progress(self.job_id, progress, detail)
             .map_err(transport::CommandError::from_service_error)?;

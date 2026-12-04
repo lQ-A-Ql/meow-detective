@@ -62,6 +62,7 @@ fn parent(fixture: &Fixture) -> EvidenceTaskPlan {
             source.id.0.clone(),
         )),
         cancel: &Arc::new(AtomicBool::new(false)),
+        deadline_unix_ms: None,
         max_workers: Some(1),
         event_sink: None,
         profiler: None,
@@ -144,6 +145,7 @@ fn execute_published(
             cancel: &Arc::new(AtomicBool::new(cancelled)),
             capabilities: &StructureRunCapabilityPort::ordinary(),
         },
+        None,
         || {},
     )
 }

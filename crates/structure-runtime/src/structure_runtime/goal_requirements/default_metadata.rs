@@ -31,6 +31,7 @@ pub(super) fn has_namespace(
             changed: entry,
             capabilities: context.capabilities,
             admitted_captures: &context.captures,
+            source_queries: None,
         };
         if let Some(capture) = binding.source_capture_for_view(&entry.capability.view_id)? {
             if canonical_identity("source-capture-v1", capture)? == consumer {

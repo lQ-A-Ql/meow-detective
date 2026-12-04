@@ -32,6 +32,7 @@ fn walk(reader: &LogicalFsReader) -> (Vec<FileEntry>, EnumerationStats) {
             root_path: String::new(),
             workspace: &workspace,
             cancel: &AtomicBool::new(false),
+            deadline_unix_ms: None,
             progress: None,
         },
         super::catalog_walk::WalkReader::Borrowed(reader),
@@ -130,6 +131,7 @@ fn cancellation_does_not_consume_more_pending_children_or_change_counts() {
             root_path: String::new(),
             workspace: root.path(),
             cancel: &cancel,
+            deadline_unix_ms: None,
             progress: None,
         },
         super::catalog_walk::WalkReader::Borrowed(&reader),
@@ -209,11 +211,12 @@ fn explicit_catalog_cancellation_preserves_committed_catalog() {
         None,
         Some(&progress),
         Some(&cancel),
+        None,
         &catalog,
     )
     .err()
     .expect("enumeration must be cancelled");
-    assert!(error.to_string().contains("cancelled"));
+    assert!(matches!(error, DbError::ReadCancelled));
     assert!(callbacks.load(Ordering::Acquire) >= 6);
     assert_eq!(
         FileRepo::new(&fixture.connection).count_all().unwrap(),

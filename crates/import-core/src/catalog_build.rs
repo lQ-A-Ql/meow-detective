@@ -4,7 +4,7 @@ use evidence_access::{
     file_service::{self, EnumerationStats},
 };
 use persistence_sqlite::{DbError, DbResult};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 pub(crate) mod admission;
 mod publication;
@@ -18,6 +18,7 @@ pub struct CatalogRequest<'a> {
     pub probe: &'a ImageFilesystemProbe,
     pub reader_bytes: u64,
     pub cancel: &'a AtomicBool,
+    pub deadline_unix_ms: Option<u64>,
 }
 
 pub fn enumerate_catalog(
@@ -49,9 +50,7 @@ pub fn enumerate_catalog(
     )
     .map_err(|error| DbError::System(error.to_string()))?;
     for candidate in candidates {
-        if request.cancel.load(Ordering::Acquire) {
-            return Err(DbError::System("Catalog enumeration cancelled".into()));
-        }
+        evidence_core::reader::check_read_control(request.cancel, request.deadline_unix_ms)?;
         let index = candidate
             .partition_index
             .ok_or_else(|| DbError::System("Filesystem partition identity is missing".into()))?;
@@ -64,11 +63,13 @@ pub fn enumerate_catalog(
             factory(candidate)?,
             request.reader_bytes,
             request.cancel,
+            request.deadline_unix_ms,
         )?;
     }
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn enumerate_partition(
     connection: &rusqlite::Connection,
     source: &DataSource,
@@ -77,6 +78,7 @@ pub fn enumerate_partition(
     factory: FilesystemFactory,
     reader_bytes: u64,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> DbResult<EnumerationStats> {
     let mut admitted = admission::prepare_readers(
         &factory,
@@ -96,6 +98,7 @@ pub fn enumerate_partition(
         name,
         None,
         Some(cancel),
+        deadline_unix_ms,
     )?;
     if stats.incomplete_catalog_diagnostic_count() != 0 {
         return Err(DbError::System("Filesystem catalog is incomplete".into()));

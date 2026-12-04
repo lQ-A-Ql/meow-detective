@@ -82,6 +82,7 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
                     cancel: &cancel,
                     capabilities: &capabilities,
                 },
+                None,
                 || {},
             )
         },

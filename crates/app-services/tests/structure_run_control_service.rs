@@ -3,6 +3,8 @@ mod fixture;
 
 #[path = "structure_run_control_service/cancellation.rs"]
 mod cancellation;
+#[path = "structure_run_control_service/intake_cancellation.rs"]
+mod intake_cancellation;
 #[path = "structure_run_control_service/processing.rs"]
 mod processing;
 #[path = "structure_run_control_service/retry.rs"]

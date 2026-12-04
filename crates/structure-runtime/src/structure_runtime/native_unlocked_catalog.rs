@@ -108,7 +108,15 @@ pub fn catalog_error(error: BitLockerCatalogError) -> RuntimeError {
                 reason: ConflictReason::InputChanged,
             })
         }
-        BitLockerCatalogError::Database(error) => RuntimeError::Database(error),
+        BitLockerCatalogError::Database(error) => {
+            super::native_catalog::catalog_database_error(error)
+        }
+        BitLockerCatalogError::Enumeration(import_core::parallel_enum::ParallelEnumError::Io(
+            error,
+        )) => super::proof_state::classify(error),
+        BitLockerCatalogError::Enumeration(
+            import_core::parallel_enum::ParallelEnumError::Staging(error),
+        ) => super::native_catalog::catalog_database_error(error),
         BitLockerCatalogError::Io(error) => super::proof_state::classify(error),
         BitLockerCatalogError::Publication | BitLockerCatalogError::Encoding(_) => {
             RuntimeError::InvalidOutput

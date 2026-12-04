@@ -35,6 +35,7 @@ struct RbdEnumerationContext<'a> {
     placeholders: &'a HashMap<usize, domain::FileEntryId>,
     catalog_fingerprint: &'a str,
     cancel_token: &'a AtomicBool,
+    deadline_unix_ms: Option<u64>,
 }
 
 struct RbdCandidateContext<'a> {
@@ -46,6 +47,7 @@ struct RbdCandidateContext<'a> {
     candidate: &'a ImageFilesystemCandidate,
     catalog_fingerprint: &'a str,
     cancel_token: &'a AtomicBool,
+    deadline_unix_ms: Option<u64>,
 }
 
 pub(super) fn build_catalog_on_connection(
@@ -112,6 +114,7 @@ pub(super) fn build_catalog_on_connection(
         placeholders: &placeholders,
         catalog_fingerprint: &catalog_fingerprint,
         cancel_token: context.cancel_token,
+        deadline_unix_ms: context.deadline_unix_ms,
     })?;
     ensure_not_cancelled(context.cancel_token)?;
     summarize_source_connection(context.source_conn, context.data_source.clone())
@@ -159,6 +162,7 @@ fn enumerate_rbd_candidates(context: RbdEnumerationContext<'_>) -> DerivedSource
             candidate,
             catalog_fingerprint: context.catalog_fingerprint,
             cancel_token: context.cancel_token,
+            deadline_unix_ms: context.deadline_unix_ms,
         })
         .map_err(|error| {
             if context.cancel_token.load(Ordering::Relaxed) {
@@ -210,6 +214,7 @@ fn enumerate_rbd_candidate(
         Some(context.root_name),
         None,
         context.cancel_token,
+        context.deadline_unix_ms,
     )?;
     let locator_candidate =
         file_service::filesystem_locators::preview_candidate_for_locator(context.candidate)

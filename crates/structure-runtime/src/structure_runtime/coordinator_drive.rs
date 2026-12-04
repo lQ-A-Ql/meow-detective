@@ -1,7 +1,7 @@
-use std::sync::atomic::Ordering;
+use std::{collections::VecDeque, sync::atomic::Ordering};
 
 use domain::structure::{ActivityState, CancellationScope, TargetFailure};
-use source_kernel::resource_budget::{ResourceError, ResourcePermit};
+use source_kernel::resource_budget::{ResourceError, Workspace};
 
 use super::{
     coordinator::Coordinator,
@@ -34,34 +34,60 @@ impl Coordinator<'_> {
                 context,
                 self.start.request.resource_policy.active_work_items as usize,
             )?;
+            let mut retained = VecDeque::with_capacity(workers.limits().workers());
             loop {
                 self.refresh_target_control()?;
                 let mut waiting_for_resources = false;
                 if self.start.cancel.load(Ordering::Acquire) {
                     workers.stop();
                     self.cancel_active()?;
+                    retained.clear();
                 } else {
-                    self.discover_frontier()?;
-                    self.refresh_target_control()?;
-                    self.register_demanded()?;
-                    while let Some(key) = self.readiness.pop_blocked() {
-                        self.fail(
-                            &key,
-                            ActivityState::Blocked,
-                            TargetFailure::RequiredDependencyFailed,
-                        )?;
+                    if let Some(completion) = retained.pop_front() {
+                        let (waiting, completion) = self
+                            .accept_completion(completion, workers.snapshot().outstanding == 0)?;
+                        waiting_for_resources = waiting;
+                        if let Some(completion) = completion {
+                            retained.push_front(completion);
+                        }
                     }
-                    waiting_for_resources = self.submit_ready(&mut workers)?;
+                    if retained.is_empty() {
+                        self.retire_completed_window()?;
+                        self.discover_frontier()?;
+                        self.refresh_target_control()?;
+                        self.register_demanded()?;
+                        while let Some(key) = self.readiness.pop_blocked() {
+                            self.fail(
+                                &key,
+                                ActivityState::Blocked,
+                                TargetFailure::RequiredDependencyFailed,
+                            )?;
+                        }
+                        waiting_for_resources |= self.submit_ready(&mut workers)?;
+                    }
                 }
-                if workers.snapshot().outstanding == 0 {
-                    if waiting_for_resources {
-                        std::thread::park_timeout(MAX_COMPLETION_WAIT);
-                        continue;
-                    }
+                if workers.snapshot().outstanding == 0
+                    && retained.is_empty()
+                    && !waiting_for_resources
+                    && self.frontier.is_empty()
+                {
                     break;
                 }
                 if let Some(completion) = workers.wait(MAX_COMPLETION_WAIT)? {
-                    self.accept_completion(completion)?;
+                    if retained.is_empty() || completion.result.is_err() {
+                        self.refresh_target_control()?;
+                        let (waiting, completion) = self
+                            .accept_completion(completion, workers.snapshot().outstanding == 0)?;
+                        waiting_for_resources |= waiting;
+                        if let Some(completion) = completion {
+                            retained.push_back(completion);
+                        }
+                    } else {
+                        retained.push_back(completion);
+                    }
+                }
+                if waiting_for_resources && workers.snapshot().outstanding == 0 {
+                    std::thread::park_timeout(MAX_COMPLETION_WAIT);
                 }
             }
             workers.drain()?;
@@ -70,7 +96,10 @@ impl Coordinator<'_> {
     }
 
     fn discover_frontier(&mut self) -> Result<(), RuntimeError> {
-        while let Some(id) = self.frontier.pop() {
+        for _ in 0..self.frontier.len() {
+            let Some(id) = self.frontier.pop() else {
+                break;
+            };
             self.discover(&id)?;
         }
         Ok(())
@@ -78,14 +107,24 @@ impl Coordinator<'_> {
 
     fn submit_ready(
         &mut self,
-        workers: &mut ActivityWorkerPool<'_, ResourcePermit>,
+        workers: &mut ActivityWorkerPool<'_, Workspace>,
     ) -> Result<bool, RuntimeError> {
         while workers.snapshot().outstanding < workers.limits().workers() {
             self.refresh_target_control()?;
             let Some(key) = self.readiness.pop_ready() else {
                 break;
             };
-            if !self.target_control.plan.needs(&key) || self.states[&key].is_terminal() {
+            if self.states[&key].is_terminal() {
+                continue;
+            }
+            if !self.target_control.plan.needs(&key) {
+                self.fail(
+                    &key,
+                    ActivityState::Cancelled,
+                    TargetFailure::Cancelled {
+                        scope: CancellationScope::Target,
+                    },
+                )?;
                 continue;
             }
             let cancel = self.target_control.token(&self.dag, &key)?;
@@ -107,8 +146,10 @@ impl Coordinator<'_> {
                     continue;
                 }
             };
+            let pool = permit.pool();
             let definition = self.prepare_activity(&key)?;
             let item = ActivityWorkItem::new(definition, &self.proofs, permit, workers.limits())?
+                .with_resource_pool(pool)
                 .with_cancel(cancel)
                 .with_consumers(self.target_control.consumers(&key)?)?;
             match workers.try_submit(item) {

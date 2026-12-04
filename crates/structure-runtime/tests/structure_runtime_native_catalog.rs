@@ -593,6 +593,7 @@ fn a_pure_block_target_skips_the_catalog_adapter() {
                     changed: &entry,
                     capabilities: &capabilities,
                     admitted_captures: &admitted_captures,
+                    source_queries: None,
                 })
                 .unwrap(),
             BindingDecision::NotMatched
@@ -692,6 +693,7 @@ fn unsupported_file_stream_and_range_selectors_do_not_bind_namespace_activities(
                     changed: &entry,
                     capabilities: &capabilities,
                     admitted_captures: &admitted_captures,
+                    source_queries: None,
                 })
                 .unwrap(),
             BindingDecision::NotMatched
@@ -757,6 +759,7 @@ fn unsupported_file_selectors_preserve_supported_targets_in_the_same_binding_bat
             changed: &entry,
             capabilities: &capabilities,
             admitted_captures: &admitted_captures,
+            source_queries: None,
         })
         .unwrap()
     else {
@@ -1382,6 +1385,67 @@ fn namespace_over_the_previous_total_page_boundary_keeps_every_record_and_real_e
 }
 
 #[test]
+fn namespace_targets_cross_windows_without_retaining_one_source_guard_per_activity() {
+    use structure_runtime::structure_runtime::{
+        native_catalog::{published_source_seed, register_published_catalog},
+        ExecutableRegistry,
+    };
+
+    let fixture = fixture::Fixture::new();
+    let input = fixture.observed_directory_with_files(
+        "namespace-window",
+        &[("evidence.txt", b"actual namespace evidence")],
+    );
+    let (_, namespace, _) = fixture.namespace_targets(&input);
+    let mut request = fixture.request(vec![input.capture.clone()]);
+    request.resource_policy.active_work_items = 4;
+    request.resource_policy.page_rows = 9;
+    request.goals = BTreeSet::from([domain::structure::StructureGoal::NamespaceQuery]);
+    request.targets = (1..=9)
+        .map(|page_size| {
+            let mut target = namespace.clone();
+            let domain::structure::TargetSelector::Namespace { query, .. } = &mut target else {
+                unreachable!()
+            };
+            query.page_size = page_size;
+            target
+        })
+        .collect();
+    let owner = fixture.running_without_job(&request, "namespace-window");
+    let mut registry = ExecutableRegistry::new(8).unwrap();
+    register_published_catalog(&mut registry).unwrap();
+    let seed = published_source_seed(
+        &fixture.connection,
+        &input.capture,
+        &source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
+    let report = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
+            cancel: &fixture.cancel,
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(report.failed_activity_count, 0);
+    assert_eq!(report.target_results.len(), 9);
+    assert!(report.goals_complete(), "{:?}", report.goal_results);
+    assert!(report.resident_window.peak_activities <= 4);
+    assert!(report.resident_window.retained_publication_guards <= 2);
+    for target in report.target_results {
+        assert_eq!(target.status, TargetStatus::Verified);
+        assert!(target.coverage.is_complete().unwrap());
+    }
+}
+
+#[test]
 fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evidence() {
     use domain::structure::{canonical_identity, StructureAttemptRef};
     use persistence_source::analysis_results::{
@@ -1440,6 +1504,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
             changed: &seed,
             capabilities: &capabilities,
             admitted_captures: &admitted,
+            source_queries: None,
         })
         .unwrap()
     else {

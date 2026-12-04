@@ -51,7 +51,12 @@ pub struct StructureIntakeExecution<'a> {
     pub definition: &'a StructureBootstrapDefinition,
     pub owner_id: &'a str,
     pub cancel: &'a AtomicBool,
+    pub deadline_unix_ms: Option<u64>,
+    pub validate_publication: Option<&'a IntakePublicationGuard<'a>>,
 }
+
+pub type IntakePublicationGuard<'a> =
+    dyn Fn(&rusqlite::Connection) -> Result<(), StructureIntakeServiceError> + 'a;
 
 pub struct CapturedStructureIntake {
     definition: StructureBootstrapDefinition,
@@ -69,6 +74,10 @@ pub enum StructureIntakeScan {
 
 #[derive(Debug, thiserror::Error)]
 pub enum StructureIntakeServiceError {
+    #[error(transparent)]
+    RunControl(
+        #[from] persistence_sqlite::repositories::structure_run_control_repo::RunControlError,
+    ),
     #[error("structure intake belongs to another active case")]
     CaseMismatch,
     #[error("structure intake authorization is invalid")]

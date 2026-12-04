@@ -40,7 +40,9 @@ pub(super) fn publish(
         if outcome.is_ok() {
             profiler
                 .check_output()
-                .map_err(CommandError::from_typed_service_error)?;
+                .map_err(CommandError::from_typed_service_error)
+                .map_err(NativeCatalogError::from)
+                .map_err(published_error)?;
         }
     }
     outcome
@@ -53,6 +55,7 @@ fn complete(
     input: &input::PreparedInput,
     validate_publication: Option<&CatalogPublicationGuard<'_>>,
 ) -> Result<CatalogBuildResult, NativeCatalogError> {
+    ctx.check_active()?;
     input.validate(ctx)?;
     source_revision::record_collection_verification(ctx)?;
     let diagnostics = super::finalization::prepare(ctx, source, &catalog.stats)?;
@@ -64,6 +67,7 @@ fn complete(
         &input.acquisition,
         input.expected.as_ref().map(|capture| &capture.source),
         &|connection| {
+            ctx.check_active()?;
             if let Some(validate) = validate_publication {
                 validate(connection)?;
             }
@@ -80,4 +84,17 @@ fn complete(
         input.expected.as_ref(),
         &input.acquisition,
     )
+    .map_err(published_error)
+}
+
+pub(super) fn published_error(error: NativeCatalogError) -> NativeCatalogError {
+    if matches!(&error, NativeCatalogError::Operation(command) if command.code == "RESOURCE_BUSY")
+        || matches!(
+            source_kernel::resource_budget::ResourceError::find(&error),
+            Some(source_kernel::resource_budget::ResourceError::Busy)
+        )
+    {
+        return CommandError::io(error.to_string()).into();
+    }
+    error
 }

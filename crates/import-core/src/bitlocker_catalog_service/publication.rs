@@ -31,7 +31,7 @@ pub(super) fn seal(
     record: &CatalogRecord,
     cancel: &AtomicBool,
 ) -> Result<String, BitLockerCatalogError> {
-    super::active(cancel)?;
+    super::active(cancel, None)?;
     let store = persistence_source::detail::require_source_store(connection)?;
     let receipt = store.write_envelope(
         KeyspaceName::Meta,
@@ -87,7 +87,7 @@ pub(super) fn publish(
     let _case_fence = lease.fence_connection(case);
     let _source_fence = lease.fence_connection(&control);
     let transaction = Transaction::new_unchecked(case, TransactionBehavior::Immediate)?;
-    super::active(cancel)?;
+    super::active(cancel, None)?;
     validate(&transaction)?;
     super::require_capture(&transaction, &record.identity.capture)?;
     let storage =
@@ -116,7 +116,7 @@ pub(super) fn publish(
     )?;
     SourceMetaRepo::new(&source_transaction).write(CURRENT, &encoded)?;
     SourceMetaRepo::new(&source_transaction).write(&partition_key(&record.identity)?, &encoded)?;
-    super::active(cancel)?;
+    super::active(cancel, None)?;
     validate(&transaction)?;
     lease.validate()?;
     source_transaction.commit()?;
@@ -165,7 +165,7 @@ fn read_publication(
     key: &str,
     cancel: &AtomicBool,
 ) -> Result<Option<BitLockerCatalogResult>, BitLockerCatalogError> {
-    super::active(cancel)?;
+    super::active(cancel, None)?;
     super::require_capture(case, capture)?;
     let control = source_kernel::source_db::open_registered_source_db_read_only(
         case,
@@ -193,7 +193,7 @@ pub fn validate_bitlocker_catalog(
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), BitLockerCatalogError> {
-    super::active(cancel)?;
+    super::active(cancel, None)?;
     result.identity.validate()?;
     let capture = &result.identity.capture;
     super::require_capture(case, capture)?;
@@ -239,7 +239,7 @@ pub fn validate_bitlocker_catalog(
         .open(root)
         .map_err(|error| BitLockerCatalogError::Io(std::io::Error::other(error)))?
         .validate_current()?;
-    super::active(cancel)
+    super::active(cancel, None)
 }
 
 fn validate_record(

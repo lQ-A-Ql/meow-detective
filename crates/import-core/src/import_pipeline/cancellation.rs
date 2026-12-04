@@ -45,3 +45,36 @@ pub(crate) fn mark_import_cancelling(job_repo: &JobRepo<'_>, job_id: &domain::Jo
         tracing::warn!("Failed to mark job {} as cancelling: {}", job_id.0, error);
     }
 }
+
+pub(crate) fn reject_cancelled_before_analysis(
+    ctx: &super::context::ImportJobContext<'_>,
+    data_source: &domain::DataSource,
+) -> Result<(), transport::CommandError> {
+    if !ctx.cancel_requested() {
+        return ctx.check_active();
+    }
+    mark_import_cancelling(
+        &ctx.job_repo,
+        ctx.job_id,
+        "Cancellation acknowledged before post-import analysis",
+    );
+    emit_import_cancellation_state(
+        ctx.event_sink(),
+        ctx.job_id,
+        transport::dto::CancellationStateDto::Acknowledged,
+        false,
+        "Cancellation acknowledged before post-import analysis",
+    );
+    super::profile::emit_import_profile_progress(
+        ctx.event_sink(),
+        ctx.job_id,
+        ctx.case_id,
+        Some(&data_source.id),
+        70,
+        "Cancellation acknowledged: phase=enumeration",
+        true,
+    );
+    Err(transport::CommandError::cancelled(
+        "Import cancelled by user",
+    ))
+}

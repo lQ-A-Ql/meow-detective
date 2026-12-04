@@ -69,6 +69,7 @@ fn a_real_probe_revision_conflict_preserves_its_consumers_and_independent_receip
         changed: &seeds[0],
         capabilities: &index,
         admitted_captures: &captures,
+        source_queries: None,
     };
     let BindingDecision::Bound(probes) = registry
         .get("native-probe-physical", "probe-native-source")

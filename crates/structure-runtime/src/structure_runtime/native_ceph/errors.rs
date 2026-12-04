@@ -19,10 +19,7 @@ pub(super) fn native(error: impl std::error::Error + Send + Sync + 'static) -> R
 }
 
 pub(super) fn database(error: persistence_sqlite::DbError) -> RuntimeError {
-    match error {
-        persistence_sqlite::DbError::SourceRevisionChanged => changed(),
-        error => RuntimeError::Database(error),
-    }
+    super::super::native_catalog::catalog_database_error(error)
 }
 
 pub(super) fn cephfs(

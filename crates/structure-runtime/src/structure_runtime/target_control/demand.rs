@@ -34,6 +34,16 @@ impl DemandPlan {
         {
             return Err(TargetControlError::ScopeMismatch);
         }
+        Self::build_validated(request, dag, consumers, active_targets, cancelled_targets)
+    }
+
+    pub fn build_validated(
+        request: &StructureRequest,
+        dag: &ActivityDag,
+        consumers: &TargetConsumers,
+        active_targets: BTreeSet<String>,
+        cancelled_targets: BTreeSet<String>,
+    ) -> TargetControlResult<Self> {
         let mut plan = Self {
             active_targets,
             cancelled_targets,
@@ -42,28 +52,35 @@ impl DemandPlan {
         for target in &plan.cancelled_targets {
             consumers.require_target(target)?;
         }
-        let mut allocation_bytes = 0u64;
+        let mut root_consumers = BTreeMap::<String, BTreeSet<String>>::new();
         for target in &plan.active_targets {
             consumers.require_target(target)?;
             let roots = consumers.target_roots(target)?;
             if roots.is_empty() {
                 plan.unresolved_targets.insert(target.clone());
             }
-            for key in closure(dag, consumers, roots)? {
-                let estimate = (key.len() as u64)
-                    .checked_add(target.len() as u64)
-                    .and_then(|bytes| bytes.checked_add(128))
-                    .ok_or(TargetControlError::Capacity)?;
-                allocation_bytes = allocation_bytes
-                    .checked_add(estimate)
-                    .ok_or(TargetControlError::Capacity)?;
-                if allocation_bytes > request.resource_policy.bytes {
-                    return Err(TargetControlError::Capacity);
-                }
-                plan.work_consumers
-                    .entry(key)
+            for root in roots {
+                root_consumers
+                    .entry(root)
                     .or_default()
                     .insert(target.clone());
+            }
+        }
+        let mut allocation_bytes = 0u64;
+        for (root, targets) in root_consumers {
+            for key in closure(dag, consumers, BTreeSet::from([root]))? {
+                for target in &targets {
+                    allocation_bytes = allocation_bytes
+                        .checked_add((key.len() + target.len() + 128) as u64)
+                        .ok_or(TargetControlError::Capacity)?;
+                    plan.work_consumers
+                        .entry(key.clone())
+                        .or_default()
+                        .insert(target.clone());
+                }
+            }
+            if allocation_bytes > request.resource_policy.bytes {
+                return Err(TargetControlError::Capacity);
             }
         }
         Ok(plan)
@@ -116,6 +133,9 @@ pub(super) fn closure(
     let mut visited = BTreeSet::new();
     let mut pending = roots.into_iter().collect::<Vec<_>>();
     while let Some(key) = pending.pop() {
+        if dag.get(&key).is_none() && dag.has_dependency(&key) {
+            continue;
+        }
         if visited.insert(key.clone()) {
             if visited.len() > consumers.limit {
                 return Err(TargetControlError::Capacity);

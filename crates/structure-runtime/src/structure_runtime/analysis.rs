@@ -1,5 +1,6 @@
 mod ceph;
-mod file_inputs;
+pub(in crate::structure_runtime) mod file_inputs;
+mod guest_binding;
 mod guest_linux;
 mod kubernetes;
 mod planning;
@@ -20,6 +21,7 @@ use super::{
 };
 
 pub(in crate::structure_runtime) use kubernetes::seed_available as kubernetes_seed_available;
+pub(in crate::structure_runtime) use planning::generation_identity;
 pub use planning::{analysis_source_seeds, LayerAnalysisProfile};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,7 +64,11 @@ impl StructureOperation for LayerAnalysisOperation {
     fn descriptor(&self) -> ExecutableDescriptor {
         ExecutableDescriptor {
             adapter_id: self.profile.id().into(),
-            adapter_version: "layer-analysis-v1".into(),
+            adapter_version: if self.profile == LayerAnalysisProfile::GuestLinuxArtifacts {
+                "layer-analysis-v2".into()
+            } else {
+                "layer-analysis-v1".into()
+            },
             operation_id: "analyze-published-native-state".into(),
             stage: StructureStage::InvestigationAnalysis,
             input_kind: self.profile.input_kind(),
@@ -86,9 +92,11 @@ impl StructureOperation for LayerAnalysisOperation {
             .subject
             .identity()
             .map_err(|_| RuntimeError::InvalidDefinition)?;
-        let session = SnapshotAnalysisSession::acquire(
-            context.case_root,
-            &parameters.source,
+        let session = SnapshotAnalysisSession::acquire_for_scope(
+            context
+                .resources
+                .analysis_scope(context.case_root, &parameters.source)
+                .map_err(super::proof_state::classify)?,
             target_id.clone(),
             activity.work.input_capability_versions.clone(),
             StructureAttemptRef {
@@ -96,18 +104,10 @@ impl StructureOperation for LayerAnalysisOperation {
                 owner: context.owner.owner_id.clone(),
             },
             self.profile.id().into(),
-            "layer-analysis-v1".into(),
+            activity.work.policy_version.clone(),
         )
         .map_err(super::proof_state::classify)?;
-        if planning::generation_identity(context.connection, context.case_root, &parameters.source)?
-            != parameters.generation_identity
-        {
-            return Err(RuntimeError::Target(
-                domain::structure::TargetFailure::Conflicted {
-                    reason: domain::structure::ConflictReason::InputChanged,
-                },
-            ));
-        }
+        source::validate_generation(context, &parameters.source, &parameters.generation_identity)?;
         let details = match self.profile {
             LayerAnalysisProfile::CephOsdMetadata => {
                 ceph::analyze_osd(context, &parameters.source)?
@@ -119,7 +119,11 @@ impl StructureOperation for LayerAnalysisOperation {
                 kubernetes::analyze(context, &parameters.source)?
             }
             LayerAnalysisProfile::GuestLinuxArtifacts => {
-                guest_linux::analyze(context, &parameters.source)?
+                let page = parameters
+                    .guest_page
+                    .as_ref()
+                    .ok_or(RuntimeError::InvalidDefinition)?;
+                guest_linux::analyze(context, &parameters.source, page)?
             }
         };
         validate_output_budget(&details, context.request.resource_policy.page_bytes)?;

@@ -138,6 +138,7 @@ fn skew_pause_cancel_and_read_or_sink_failure_join_workers_and_return_window_byt
             Some(&factory),
             4,
             &cancel,
+            None,
             &mut profile,
             256 * MIB,
             |batch, _| {

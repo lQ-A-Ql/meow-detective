@@ -3,7 +3,7 @@ use super::path_reconstruction::PathMap;
 use persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo;
 use rusqlite::{params, Connection};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 pub(in crate::parallel_enum) struct PathMaterializationStats {
@@ -23,6 +23,7 @@ pub(in crate::parallel_enum) fn update_mft_staging_paths_via_sqlite(
     path_map: &PathMap,
     deleted_records: &HashSet<u64>,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<PathMaterializationStats, ParallelEnumError> {
     let compute_started = Instant::now();
     let needed: HashSet<_> = path_map
@@ -44,7 +45,7 @@ pub(in crate::parallel_enum) fn update_mft_staging_paths_via_sqlite(
     let materialized_rows = NtfsStagingRepo::write_paths(conn, |statement| {
         let mut rows = 0u64;
         for record in records {
-            check_cancel(cancel)?;
+            ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
             let started = Instant::now();
             let path = resolve_mft_path(
                 record,
@@ -53,6 +54,7 @@ pub(in crate::parallel_enum) fn update_mft_staging_paths_via_sqlite(
                 &mut resolved,
                 &mut budget,
                 cancel,
+                deadline_unix_ms,
             )?;
             resolving_elapsed += started.elapsed();
             let (parent, name, _) = &path_map[&record];
@@ -131,8 +133,9 @@ fn resolve_mft_path(
     resolved: &mut HashMap<u64, String>,
     budget: &mut PathBudget,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<String, ParallelEnumError> {
-    check_cancel(cancel)?;
+    ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
     if let Some(path) = resolved.get(&record) {
         return Ok(path.clone());
     }
@@ -140,7 +143,7 @@ fn resolve_mft_path(
     let mut current = record;
     let mut seen = HashSet::from([current]);
     let base = loop {
-        check_cancel(cancel)?;
+        ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
         if chain.len() >= 65_536 {
             return Err(ParallelEnumError::MftResourceLimit("path ancestor chain"));
         }
@@ -178,7 +181,7 @@ fn resolve_mft_path(
     };
     let mut path = base;
     for id in chain.into_iter().rev() {
-        check_cancel(cancel)?;
+        ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
         let name = &path_map[&id].1;
         path = if path.is_empty() {
             name.clone()
@@ -188,11 +191,4 @@ fn resolve_mft_path(
         budget.store(resolved, id, &path)?;
     }
     Ok(path)
-}
-fn check_cancel(cancel: &AtomicBool) -> Result<(), ParallelEnumError> {
-    if cancel.load(Ordering::Relaxed) {
-        Err(ParallelEnumError::Cancelled)
-    } else {
-        Ok(())
-    }
 }

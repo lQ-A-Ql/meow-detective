@@ -6,8 +6,8 @@ use domain::structure::{
     StructureGoal, StructureStage, TargetCoverage, TargetFailure, TargetSelector, VersionSelection,
 };
 use evidence_access::structure_access::{
-    plan_registered_read_operations, verify_registered_access, verify_registered_access_with_plan,
-    RegisteredAccessRequest, TargetAccessError,
+    plan_registered_read_operations, verify_registered_access_with_scope, RegisteredAccessRequest,
+    TargetAccessError,
 };
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
@@ -35,15 +35,28 @@ impl StructureOperation for RegisteredRangeOperation {
     }
 
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
+        Ok(self.bind_page(context, 0, usize::MAX)?.decision)
+    }
+
+    fn bind_page(
+        &self,
+        context: &BindingContext<'_>,
+        position: u32,
+        limit: usize,
+    ) -> Result<super::super::BindingPage, RuntimeError> {
+        let not_matched = || super::super::BindingPage {
+            decision: BindingDecision::NotMatched,
+            next_position: None,
+        };
         if !requires_range(context.request) {
-            return Ok(BindingDecision::NotMatched);
+            return Ok(not_matched());
         }
         let entry = context.changed;
         match &context.request.version_selection {
             VersionSelection::Current => {}
             VersionSelection::Exact { view_id } if view_id == &entry.capability.view_id => {}
-            VersionSelection::Exact { .. } => return Ok(BindingDecision::NotMatched),
-            VersionSelection::Historical { .. } => return Ok(BindingDecision::NotMatched),
+            VersionSelection::Exact { .. } => return Ok(not_matched()),
+            VersionSelection::Historical { .. } => return Ok(not_matched()),
         }
         let source = context
             .admitted_captures
@@ -53,7 +66,7 @@ impl StructureOperation for RegisteredRangeOperation {
                     .is_ok_and(|id| id == entry.capability.view_id)
             })
             .ok_or(RuntimeError::InvalidDefinition)?;
-        bind_targets(context, self.descriptor(), source)
+        bind_target_page(context, self.descriptor(), source, position, limit)
     }
 
     fn execute(
@@ -139,42 +152,64 @@ pub(super) fn bind_targets(
     descriptor: ExecutableDescriptor,
     source: &SourceCaptureRef,
 ) -> Result<BindingDecision, RuntimeError> {
+    Ok(bind_target_page(context, descriptor, source, 0, usize::MAX)?.decision)
+}
+
+pub(super) fn bind_target_page(
+    context: &BindingContext<'_>,
+    descriptor: ExecutableDescriptor,
+    source: &SourceCaptureRef,
+    position: u32,
+    limit: usize,
+) -> Result<super::super::BindingPage, RuntimeError> {
     let entry = context.changed;
     let TargetCoverage::Bytes(coverage) = &entry.capability.coverage else {
         return Err(RuntimeError::InvalidDefinition);
     };
-    let mut targets = context.request.targets.iter().filter(|target| {
-        matches!(target, TargetSelector::Block { view_id, .. } if view_id == &entry.capability.view_id)
-    }).cloned().collect::<Vec<_>>();
-    if targets.is_empty() && context.request.goals.contains(&StructureGoal::Inventory) {
-        targets.push(TargetSelector::Block {
+    let targets = context.request.targets.iter().filter(|target| {
+        context.target_selected(target)
+            && matches!(target, TargetSelector::Block { view_id, .. } if view_id == &entry.capability.view_id)
+    }).cloned();
+    let default = if context.request.targets.is_empty()
+        && context.request.goals.contains(&StructureGoal::Inventory)
+    {
+        Some(TargetSelector::Block {
             view_id: entry.capability.view_id.clone(),
             range: ByteRange::new(0, coverage.target_size.min(4096))
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
+        })
+    } else {
+        None
+    };
+    let definitions = targets
+        .chain(default)
+        .skip(position as usize)
+        .map(|target| {
+            let TargetSelector::Block { range, .. } = target else {
+                unreachable!()
+            };
+            range
+                .validate(coverage.target_size)
+                .map_err(|_| RuntimeError::InvalidDefinition)?;
+            let parameters = RegisteredParameters {
+                source: source.source.clone(),
+                target_size: coverage.target_size,
+            };
+            definition(
+                descriptor.clone(),
+                entry,
+                target,
+                requested_coverage(coverage.target_size, range),
+                serde_json::to_value(parameters).map_err(|_| RuntimeError::InvalidDefinition)?,
+                &context.request.goals,
+            )
         });
-    }
-    let mut definitions = Vec::new();
-    for target in targets {
-        let TargetSelector::Block { range, .. } = target else {
-            unreachable!()
-        };
-        range
-            .validate(coverage.target_size)
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
-        let parameters = RegisteredParameters {
-            source: source.source.clone(),
-            target_size: coverage.target_size,
-        };
-        definitions.push(definition(
-            descriptor.clone(),
-            entry,
-            target,
-            requested_coverage(coverage.target_size, range),
-            serde_json::to_value(parameters).map_err(|_| RuntimeError::InvalidDefinition)?,
-            &context.request.goals,
-        )?);
-    }
-    Ok(BindingDecision::Bound(definitions))
+    super::super::BindingPage::definitions(
+        definitions,
+        position,
+        limit,
+        context.request.resource_policy.page_bytes,
+    )
 }
 
 pub(super) fn verify_range(
@@ -223,38 +258,31 @@ pub(super) fn verify_range(
         demand,
         file_id: None,
     };
-    let proof = match selected {
-        Some(selected) => verify_registered_access_with_plan(
+    if selected.is_none() {
+        let kind = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
             context.connection,
-            context.case_root,
-            request,
-            selected,
-            context.batch,
-            adapter_version,
-            expected,
-            false,
-            context.cancel,
-        ),
-        None => {
-            let kind = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-                context.connection,
-            )
-            .source_kind(&domain::DataSourceId(parameters.source.source_id.clone()))?;
-            if kind != domain::DataSourceKind::CephRbd {
-                return Err(RuntimeError::InvalidDefinition);
-            }
-            verify_registered_access(
-                context.connection,
-                context.case_root,
-                request,
-                context.batch,
-                adapter_version,
-                expected,
-                false,
-                context.cancel,
-            )
+        )
+        .source_kind(&domain::DataSourceId(parameters.source.source_id.clone()))?;
+        if kind != domain::DataSourceKind::CephRbd {
+            return Err(RuntimeError::InvalidDefinition);
         }
     }
+    let scope = context
+        .resources
+        .source_scope(context.connection, context.case_root, &parameters.source)
+        .map_err(target_error)?;
+    let proof = verify_registered_access_with_scope(
+        context.connection,
+        context.case_root,
+        request,
+        selected,
+        scope,
+        context.batch,
+        adapter_version,
+        expected,
+        false,
+        context.cancel,
+    )
     .map_err(target_error)?;
     Ok(proof)
 }

@@ -10,6 +10,7 @@ pub(super) fn enumerate_lvm_catalog(
     source: &DataSource,
     source_conn: &rusqlite::Connection,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<(), LvmPlanError> {
     let prepared = Arc::new(lvm::PreparedLvmFilesystem::open(
         &source.source_path,
@@ -23,6 +24,7 @@ pub(super) fn enumerate_lvm_catalog(
             probe: &probe,
             reader_bytes: 0,
             cancel,
+            deadline_unix_ms,
         },
         |candidate| {
             let prepared = Arc::clone(&prepared);

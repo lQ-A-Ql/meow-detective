@@ -21,8 +21,7 @@ mod failure_state;
 pub(crate) mod fjall_projection;
 pub use fjall_projection::begin_partition_projection;
 pub(crate) use fjall_projection::{
-    mark_catalog_projection_seeded, mirror_catalog_records_from_connection,
-    mirror_partition_data_for_import,
+    mark_catalog_projection_seeded, mirror_partition_data_for_import,
 };
 pub mod options;
 pub mod partition;

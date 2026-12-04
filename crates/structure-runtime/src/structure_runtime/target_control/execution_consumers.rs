@@ -100,16 +100,9 @@ impl ActivityConsumers {
         if matches!(control.cancellation, Some(RunControlScope::Run)) {
             return Err(cancelled(CancellationScope::Run));
         }
-        let mut aliases = self.aliases.clone();
-        for (input, source) in repository
-            .bootstrap_aliases(owner)
-            .map_err(TargetControlError::from)?
-        {
-            aliases.entry(input).or_default().insert(source);
-        }
-        let selected = self.resolve(control.selection.as_ref(), &aliases)?;
+        let selected = self.resolve(control.selection.as_ref(), &self.aliases)?;
         let cancelled_ids = match control.cancellation.as_ref() {
-            Some(scope) => self.resolve(Some(scope), &aliases)?,
+            Some(scope) => self.resolve(Some(scope), &self.aliases)?,
             None => BTreeSet::new(),
         };
         if self

@@ -24,7 +24,6 @@ const metrics: McpHostMetrics = {
   running: true,
   activeRequests: 1,
   queuedRequests: 0,
-  taskOwnerCount: 1,
   totalCalls: 12,
   successfulCalls: 11,
   failedCalls: 1,

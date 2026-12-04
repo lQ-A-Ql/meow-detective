@@ -12,6 +12,7 @@ use std::collections::{HashSet, VecDeque};
 use transport::dto::import_benchmark::ImportBenchmarkPhaseDto as Phase;
 
 impl MftCatalog {
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::parallel_enum) fn backfill_directory_indexes(
         &mut self,
         conn: &Connection,
@@ -20,16 +21,14 @@ impl MftCatalog {
         partition_index: usize,
         volume_offset: u64,
         profile: &mut PhaseRecorder,
+        cancel: &std::sync::atomic::AtomicBool,
+        deadline_unix_ms: Option<u64>,
     ) -> Result<(), ParallelEnumError> {
         let ntfs = profile
             .measure(Phase::MftDirReaderBuild, || {
                 NtfsReader::open(evidence_reader, volume_offset)
             })
-            .map_err(|error| {
-                ParallelEnumError::MftParams(format!(
-                    "Open NTFS reader for directory indexes: {error}"
-                ))
-            })?;
+            .map_err(ParallelEnumError::Io)?;
         profile.count(
             Phase::MftDirReaderBuild,
             Counters {
@@ -44,10 +43,19 @@ impl MftCatalog {
                 data_source_id,
                 partition_index,
                 &mut self.stats,
+                cancel,
+                deadline_unix_ms,
             )
         })?;
         profile.measure(Phase::MftDirBackfill, || {
-            self.backfill_prepared(conn, data_source_id, &ntfs, partition_index)
+            self.backfill_prepared(
+                conn,
+                data_source_id,
+                &ntfs,
+                partition_index,
+                cancel,
+                deadline_unix_ms,
+            )
         })
     }
 
@@ -57,17 +65,26 @@ impl MftCatalog {
         data_source_id: &str,
         ntfs: &NtfsReader,
         partition_index: usize,
+        cancel: &std::sync::atomic::AtomicBool,
+        deadline_unix_ms: Option<u64>,
     ) -> Result<(), ParallelEnumError> {
         let mut statement = prepare_ntfs_index_insert(conn)?;
         let mut queue = VecDeque::from([5]);
         let mut visited = HashSet::new();
         while let Some(directory_ref) = queue.pop_front() {
+            ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
             if !visited.insert(directory_ref) {
                 continue;
             }
             let entries = match ntfs.list_directory_entries_with_sequence_by_inode(directory_ref) {
                 Ok(entries) => entries,
                 Err(error) => {
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
+                    ) {
+                        return Err(ParallelEnumError::Io(error));
+                    }
                     self.stats.directory_index_failures =
                         self.stats.directory_index_failures.saturating_add(1);
                     tracing::warn!(
@@ -97,6 +114,7 @@ impl MftCatalog {
                 entries,
             );
             for action in actions {
+                ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
                 self.insert_backfill_action(
                     &mut statement,
                     data_source_id,

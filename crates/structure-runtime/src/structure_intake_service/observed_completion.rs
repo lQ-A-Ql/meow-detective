@@ -68,6 +68,11 @@ pub fn complete_structure_intake_observation(
             rusqlite::TransactionBehavior::Immediate,
         )
         .map_err(persistence_sqlite::DbError::from)?;
+        evidence_core::reader::check_read_control(execution.cancel, execution.deadline_unix_ms)
+            .map_err(super::capture::input_io)?;
+        if let Some(validate) = execution.validate_publication {
+            validate(&transaction)?;
+        }
         execution::require_owner(&execution)?;
         observed.validate(&execution)?;
         revision.require_current(&capture.source)?;

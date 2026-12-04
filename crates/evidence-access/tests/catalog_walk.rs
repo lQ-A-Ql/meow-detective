@@ -26,6 +26,7 @@ fn serial_and_parallel_walks_preserve_the_same_real_directory_metadata() {
                 root_path: String::new(),
                 workspace: root.path(),
                 cancel: &cancel,
+                deadline_unix_ms: None,
                 progress: None,
             },
             input,
@@ -71,6 +72,7 @@ fn cancelled_walk_rejects_prepared_directory_readers() {
             root_path: String::new(),
             workspace: root.path(),
             cancel: &cancel,
+            deadline_unix_ms: None,
             progress: None,
         },
         WalkReader::Prepared {

@@ -38,7 +38,6 @@ pub(super) fn metrics_schema() -> Value {
             "running":{"type":"boolean"},
             "activeRequests":{"type":"integer","minimum":0},
             "queuedRequests":{"type":"integer","minimum":0},
-            "taskOwnerCount":{"type":"integer","minimum":0},
             "totalCalls":{"type":"integer","minimum":0},
             "successfulCalls":{"type":"integer","minimum":0},
             "failedCalls":{"type":"integer","minimum":0},
@@ -48,7 +47,7 @@ pub(super) fn metrics_schema() -> Value {
             "currentRssMb":{"type":"integer","minimum":0},
             "peakRssMb":{"type":"integer","minimum":0}
         },
-        "required":["running","activeRequests","queuedRequests","taskOwnerCount","totalCalls","successfulCalls","failedCalls","cancelledCalls","totalDurationMs","averageDurationMs","currentRssMb","peakRssMb"]
+        "required":["running","activeRequests","queuedRequests","totalCalls","successfulCalls","failedCalls","cancelledCalls","totalDurationMs","averageDurationMs","currentRssMb","peakRssMb"]
     })
 }
 

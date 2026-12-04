@@ -13,8 +13,11 @@ pub(super) fn current_capture(
         .validate()
         .map_err(|_| RuntimeError::InvalidDefinition)?;
     let repo = SourceRevisionRepo::new(connection);
-    repo.require_current(&capture.source)?;
-    let (_, content) = repo.current(&capture.source.case_id, &capture.source.source_id)?;
+    repo.require_current(&capture.source)
+        .map_err(super::super::native_catalog::catalog_database_error)?;
+    let (_, content) = repo
+        .current(&capture.source.case_id, &capture.source.source_id)
+        .map_err(super::super::native_catalog::catalog_database_error)?;
     if content.acquisition_id != capture.acquisition_id {
         return Err(conflict());
     }
@@ -71,7 +74,9 @@ pub(super) fn access_error(
         evidence_access::structure_access::TargetAccessError::Io(error) => {
             super::super::proof_state::classify(error)
         }
-        evidence_access::structure_access::TargetAccessError::Database(error) => error.into(),
+        evidence_access::structure_access::TargetAccessError::Database(error) => {
+            super::super::native_catalog::catalog_database_error(error)
+        }
         error => native_error(error),
     }
 }
@@ -85,6 +90,7 @@ pub(super) fn collection_error(
             super::super::proof_state::classify(error)
         }
         CollectionPlanError::Cancelled => cancelled(),
+        CollectionPlanError::Content(error) => super::inputs::identity_error(error),
         CollectionPlanError::MdRaid(error) => md_error(error.into()),
         CollectionPlanError::Btrfs(error) => btrfs_error(error),
         CollectionPlanError::MemberMismatch | CollectionPlanError::DuplicateIdentity => conflict(),
@@ -96,6 +102,9 @@ pub(super) fn md_error(error: evidence_access::mdraid::MdRaidPlanError) -> Runti
     use evidence_access::mdraid::MdRaidPlanError;
     match error {
         MdRaidPlanError::Io(error) => super::super::proof_state::classify(error),
+        MdRaidPlanError::Database(error) => {
+            super::super::native_catalog::catalog_database_error(error)
+        }
         MdRaidPlanError::Cancelled => cancelled(),
         MdRaidPlanError::SourceContentChanged | MdRaidPlanError::InvalidContentIdentity => {
             conflict()
@@ -116,6 +125,9 @@ pub(super) fn lvm_error(error: evidence_access::lvm::LvmPlanError) -> RuntimeErr
     use evidence_access::lvm::LvmPlanError;
     match error {
         LvmPlanError::Io(error) => super::super::proof_state::classify(error),
+        LvmPlanError::Database(error) => {
+            super::super::native_catalog::catalog_database_error(error)
+        }
         LvmPlanError::Cancelled => cancelled(),
         LvmPlanError::SourceContentChanged | LvmPlanError::InvalidContentIdentity => conflict(),
         error => native_error(error),
@@ -135,6 +147,9 @@ pub(super) fn btrfs_error(error: evidence_access::btrfs_pool::BtrfsSourceError) 
         }
         BtrfsSourceError::Cancelled => cancelled(),
         BtrfsSourceError::Io(error) => super::super::proof_state::classify(error),
+        BtrfsSourceError::Database(error) => {
+            super::super::native_catalog::catalog_database_error(error)
+        }
         error => native_error(error),
     }
 }

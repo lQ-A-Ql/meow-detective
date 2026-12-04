@@ -1,3 +1,4 @@
+use super::error::ParallelEnumError;
 use super::partition_work::enumerate_single_partition_profiled;
 use super::partition_work::{enumerate_single_partition, PartitionResult, PartitionWork};
 use super::progress::{heartbeat_percent, PROGRESS_CHANNEL_CAPACITY};
@@ -13,6 +14,7 @@ use std::time::Duration;
 #[derive(Clone)]
 struct WorkerExecution {
     cancel_token: Arc<AtomicBool>,
+    deadline_unix_ms: Option<u64>,
     profiler: Option<ImportProfiler>,
 }
 
@@ -50,28 +52,32 @@ pub fn enumerate_partitions_parallel(
     partitions: Vec<PartitionWork>,
     max_workers: usize,
     cancel_token: Arc<AtomicBool>,
+    deadline_unix_ms: Option<u64>,
     progress_cb: &dyn Fn(usize, u32, &str),
-) -> Result<Vec<PartitionResult>, String> {
+) -> Result<Vec<PartitionResult>, ParallelEnumError> {
     enumerate_partitions_profiled(
         case_root,
         data_source_id,
         partitions,
         max_workers,
         cancel_token,
+        deadline_unix_ms,
         None,
         progress_cb,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn enumerate_partitions_profiled(
     case_root: &Path,
     data_source_id: &DataSourceId,
     mut partitions: Vec<PartitionWork>,
     max_workers: usize,
     cancel_token: Arc<AtomicBool>,
+    deadline_unix_ms: Option<u64>,
     profiler: Option<ImportProfiler>,
     progress_cb: &dyn Fn(usize, u32, &str),
-) -> Result<Vec<PartitionResult>, String> {
+) -> Result<Vec<PartitionResult>, ParallelEnumError> {
     if partitions.is_empty() {
         return Ok(Vec::new());
     }
@@ -81,7 +87,13 @@ pub(crate) fn enumerate_partitions_profiled(
         partition.mft_workers = (max_workers.max(1) / worker_count).max(1);
     }
     let channels = Channels::new(partitions.len(), worker_count);
-    let submitted = submit_work(partitions, &channels.work_tx, &cancel_token, progress_cb)?;
+    let submitted = submit_work(
+        partitions,
+        &channels.work_tx,
+        &cancel_token,
+        deadline_unix_ms,
+        progress_cb,
+    )?;
     if submitted == 0 {
         return Ok(Vec::new());
     }
@@ -92,7 +104,8 @@ pub(crate) fn enumerate_partitions_profiled(
         data_source_id,
         &channels,
         WorkerExecution {
-            cancel_token,
+            cancel_token: Arc::clone(&cancel_token),
+            deadline_unix_ms,
             profiler,
         },
     )?;
@@ -100,13 +113,18 @@ pub(crate) fn enumerate_partitions_profiled(
     drop(channels.result_tx);
     drop(channels.progress_tx);
 
-    let mut results = collect_results(
+    let results = collect_results(
         submitted,
         &channels.result_rx,
         &channels.progress_rx,
+        &cancel_token,
+        deadline_unix_ms,
         progress_cb,
     );
+    drop(channels.result_rx);
+    drop(channels.progress_rx);
     join_workers(handles)?;
+    let mut results = results?;
     results.sort_by_key(|result| result.index);
     Ok(results)
 }
@@ -131,17 +149,19 @@ fn submit_work(
     partitions: Vec<PartitionWork>,
     sender: &Sender<PartitionWork>,
     cancel_token: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     progress_cb: &dyn Fn(usize, u32, &str),
-) -> Result<usize, String> {
+) -> Result<usize, ParallelEnumError> {
     let mut submitted = 0;
     for partition in partitions {
         if cancel_token.load(Ordering::Relaxed) {
             break;
         }
+        ParallelEnumError::check_active(cancel_token, deadline_unix_ms)?;
         progress_cb(partition.index, 0, &format!("Starting {}", partition.name));
-        sender
-            .send(partition)
-            .map_err(|error| format!("Failed to queue partition work: {error}"))?;
+        sender.send(partition).map_err(|error| {
+            ParallelEnumError::Filesystem(format!("Failed to queue partition work: {error}"))
+        })?;
         submitted += 1;
     }
     Ok(submitted)
@@ -153,7 +173,7 @@ fn spawn_workers(
     data_source_id: &DataSourceId,
     channels: &Channels,
     execution: WorkerExecution,
-) -> Result<Vec<JoinHandle<()>>, String> {
+) -> Result<Vec<JoinHandle<()>>, ParallelEnumError> {
     let mut handles = Vec::with_capacity(worker_count);
     for worker_index in 0..worker_count {
         handles.push(spawn_worker(
@@ -177,7 +197,7 @@ fn spawn_worker(
     result_tx: Sender<PartitionResult>,
     progress_tx: Sender<ProgressMessage>,
     execution: WorkerExecution,
-) -> Result<JoinHandle<()>, String> {
+) -> Result<JoinHandle<()>, ParallelEnumError> {
     let pool = source_kernel::resource_budget::current_pool();
     std::thread::Builder::new()
         .name(format!("enum-worker-{worker_index}"))
@@ -199,6 +219,7 @@ fn spawn_worker(
                         &data_source_id,
                         partition,
                         &cancel_token,
+                        execution.deadline_unix_ms,
                         Some(&progress),
                         Some(profiler.clone()),
                     )
@@ -208,26 +229,34 @@ fn spawn_worker(
                         &data_source_id,
                         partition,
                         &cancel_token,
+                        execution.deadline_unix_ms,
                         Some(&progress),
                     )
                 };
-                let _ = result_tx.send(result);
+                if result_tx.send(result).is_err() {
+                    break;
+                }
                 if cancel_token.load(Ordering::Relaxed) {
                     break;
                 }
             }
         })
-        .map_err(|error| format!("Failed to spawn thread: {error}"))
+        .map_err(ParallelEnumError::Io)
 }
 
 fn collect_results(
     submitted: usize,
     result_rx: &Receiver<PartitionResult>,
     progress_rx: &Receiver<ProgressMessage>,
+    cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     progress_cb: &dyn Fn(usize, u32, &str),
-) -> Vec<PartitionResult> {
+) -> Result<Vec<PartitionResult>, ParallelEnumError> {
     let mut results = Vec::with_capacity(submitted);
     while results.len() < submitted {
+        if !cancel.load(Ordering::Acquire) {
+            ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
+        }
         drain_progress(progress_rx, results.len(), submitted, progress_cb);
         match result_rx.recv_timeout(Duration::from_millis(25)) {
             Ok(result) => {
@@ -239,7 +268,7 @@ fn collect_results(
         }
     }
     drain_progress(progress_rx, results.len(), submitted, progress_cb);
-    results
+    Ok(results)
 }
 
 fn drain_progress(
@@ -271,7 +300,7 @@ fn report_completion(result: &PartitionResult, progress_cb: &dyn Fn(usize, u32, 
     );
 }
 
-fn join_workers(handles: Vec<JoinHandle<()>>) -> Result<(), String> {
+fn join_workers(handles: Vec<JoinHandle<()>>) -> Result<(), ParallelEnumError> {
     let mut panicked = false;
     for handle in handles {
         if let Err(error) = handle.join() {
@@ -280,7 +309,9 @@ fn join_workers(handles: Vec<JoinHandle<()>>) -> Result<(), String> {
         }
     }
     if panicked {
-        Err("Enumeration worker panicked".to_string())
+        Err(ParallelEnumError::Filesystem(
+            "Enumeration worker panicked".into(),
+        ))
     } else {
         Ok(())
     }

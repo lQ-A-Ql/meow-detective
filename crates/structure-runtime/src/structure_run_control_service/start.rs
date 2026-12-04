@@ -93,6 +93,7 @@ fn schedule_validated_run(
         case_id: case_id.clone(),
         owner: owner.clone(),
         capabilities,
+        cancellation: tasks.cancellation_scope(&job.0, &owner.attempt_id),
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = Arc::clone(&cancel);

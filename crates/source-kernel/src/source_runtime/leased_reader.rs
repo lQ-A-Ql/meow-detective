@@ -1,6 +1,6 @@
 use std::{
     io::{self, Read, Seek, SeekFrom},
-    sync::Arc,
+    sync::{atomic::AtomicBool, Arc},
 };
 
 use super::SourcePublicationLease;
@@ -12,22 +12,34 @@ use evidence_core::{
 pub struct LeasedReader {
     inner: Box<dyn EvidenceReader>,
     lease: SourcePublicationLease,
+    cancel: Arc<AtomicBool>,
+    deadline_unix_ms: Option<u64>,
 }
 
 impl LeasedReader {
     pub fn wrap(
         inner: Box<dyn EvidenceReader>,
         lease: SourcePublicationLease,
+        cancel: Arc<AtomicBool>,
+        deadline_unix_ms: Option<u64>,
     ) -> io::Result<Box<dyn EvidenceReader>> {
+        evidence_core::reader::check_read_control(&cancel, deadline_unix_ms)?;
         lease.validate_epoch()?;
-        Ok(Box::new(Self { inner, lease }))
+        Ok(Box::new(Self {
+            inner,
+            lease,
+            cancel,
+            deadline_unix_ms,
+        }))
     }
 }
 
 impl Read for LeasedReader {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         self.lease.validate_epoch()?;
-        let count = self.inner.read(bytes)?;
+        let count = self
+            .inner
+            .read_with_control(bytes, &self.cancel, self.deadline_unix_ms)?;
         if let Err(error) = self.lease.validate_epoch() {
             bytes[..count].fill(0);
             return Err(error);
@@ -37,8 +49,10 @@ impl Read for LeasedReader {
 }
 impl Seek for LeasedReader {
     fn seek(&mut self, target: SeekFrom) -> io::Result<u64> {
+        evidence_core::reader::check_read_control(&self.cancel, self.deadline_unix_ms)?;
         self.lease.validate_epoch()?;
         let position = self.inner.seek(target)?;
+        evidence_core::reader::check_read_control(&self.cancel, self.deadline_unix_ms)?;
         self.lease.validate_epoch()?;
         Ok(position)
     }

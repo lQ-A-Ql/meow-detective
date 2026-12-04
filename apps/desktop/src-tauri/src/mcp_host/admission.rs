@@ -1,19 +1,15 @@
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use transport::CommandError;
 
 #[derive(Default)]
 pub(super) struct Admission {
-    pending: Mutex<HashMap<String, usize>>,
+    pending: Mutex<u32>,
 }
 
 struct Waiting {
     admission: Arc<Admission>,
-    principal_id: String,
 }
 
 impl Drop for Waiting {
@@ -23,30 +19,19 @@ impl Drop for Waiting {
             .pending
             .lock()
             .expect("MCP admission lock poisoned");
-        let count = pending
-            .get_mut(&self.principal_id)
-            .expect("MCP pending entry must exist");
-        *count -= 1;
-        if *count == 0 {
-            pending.remove(&self.principal_id);
-        }
+        *pending -= 1;
     }
 }
 
 impl Admission {
     pub(super) fn pending_total(&self) -> u32 {
-        self.pending
-            .lock()
-            .map(|pending| pending.values().sum::<usize>() as u32)
-            .unwrap_or_default()
+        *self.pending.lock().expect("MCP admission lock poisoned")
     }
 
     pub(super) async fn acquire(
         self: &Arc<Self>,
         requests: Arc<Semaphore>,
-        principal_id: &str,
         cancel: &CancellationToken,
-        desktop: bool,
     ) -> Result<OwnedSemaphorePermit, CommandError> {
         if cancel.is_cancelled() {
             return Err(CommandError::cancelled("MCP 请求已取消"));
@@ -59,14 +44,12 @@ impl Admission {
                 .pending
                 .lock()
                 .map_err(|_| CommandError::internal("MCP 队列不可用"))?;
-            let count = pending.get(principal_id).copied().unwrap_or(0);
-            if pending.values().sum::<usize>() >= 16 || count >= if desktop { 16 } else { 4 } {
+            if *pending >= 16 {
                 return Err(CommandError::conflict("MCP 请求队列已满"));
             }
-            pending.insert(principal_id.into(), count + 1);
+            *pending += 1;
             Waiting {
                 admission: self.clone(),
-                principal_id: principal_id.into(),
             }
         };
         let permit = tokio::select! {

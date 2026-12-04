@@ -87,6 +87,8 @@ fn bootstrap_snapshot_does_not_expose_input_result_after_its_event_high_water() 
         definition: &definition.bootstrap,
         owner_id: &owner.owner_id,
         cancel: &AtomicBool::new(false),
+        deadline_unix_ms: None,
+        validate_publication: None,
     })
     .unwrap();
     assert!(result.capture().is_some());

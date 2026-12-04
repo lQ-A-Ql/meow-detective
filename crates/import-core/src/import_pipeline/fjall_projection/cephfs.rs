@@ -13,10 +13,14 @@ pub(super) fn mirror_namespace_locators(
     connection: &Connection,
     source: &ReadWriteSourceStorageHandle,
     source_id: &str,
+    cancel: &std::sync::atomic::AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<(), CommandError> {
-    let payloads = collect_namespace_locator_payloads(connection, source_id)?;
+    let payloads =
+        collect_namespace_locator_payloads(connection, source_id, cancel, deadline_unix_ms)?;
     let mut batch = Vec::with_capacity(BATCH_SIZE);
     for (entry_id, payload) in payloads {
+        super::generation::check_active(cancel, deadline_unix_ms)?;
         let payload = Value::Object(payload);
         batch.push(persistence_source::fjall::ParserRecord {
             id: format!("namespace-locator:{entry_id}"),
@@ -45,6 +49,8 @@ pub(super) fn mirror_namespace_locators(
 fn collect_namespace_locator_payloads(
     connection: &Connection,
     source_id: &str,
+    cancel: &std::sync::atomic::AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<BTreeMap<String, Map<String, Value>>, CommandError> {
     let mut statement = match connection.prepare(
         "SELECT manifest.filesystem_identity, manifest.filesystem_id, manifest.fsmap_epoch,
@@ -114,6 +120,7 @@ fn collect_namespace_locator_payloads(
         })
         .map_err(|error| CommandError::internal(error.to_string()))?;
     for row in rows {
+        super::generation::check_active(cancel, deadline_unix_ms)?;
         let (entry_id, payload, sparse) =
             row.map_err(|error| CommandError::internal(error.to_string()))?;
         let payload = payload

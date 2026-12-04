@@ -16,6 +16,7 @@ fn run(
         partition,
         0,
         cancel,
+        None,
         progress,
     )
 }
@@ -97,5 +98,50 @@ fn controlled_disk_full_rolls_back_then_allows_retry() {
     assert_source(&c, "old", 1, 82);
     c.execute_batch("PRAGMA max_page_count=1000000").unwrap();
     run(&c, &small, "retry", 3, &cancel, None).unwrap();
+    assert_source(&c, "retry", 3, 82);
+}
+
+#[test]
+fn deadline_after_a_real_mft_batch_restores_the_previous_catalog_without_cancellation() {
+    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/ntfs-deadline");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let directory = tempfile::Builder::new().tempdir_in(workspace).unwrap();
+    let c = staging::open_partition_staging(directory.path(), "deadline", 1).unwrap();
+    let path = directory.path().join("catalog.raw");
+    std::fs::write(&path, ntfs_fixture::image(96)).unwrap();
+    let cancel = AtomicBool::new(false);
+    run(&c, &path, "old", 1, &cancel, None).unwrap();
+    let deadline = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        + Duration::from_secs(2);
+    let deadline_unix_ms = u64::try_from(deadline.as_millis()).unwrap();
+    let progressed = AtomicBool::new(false);
+    let result = crate::parallel_enum::ntfs::enumerate_ntfs_reader_to_staging(
+        &c,
+        Box::new(evidence_core::RawImageReader::open(&path).unwrap()),
+        "expired",
+        2,
+        0,
+        &cancel,
+        Some(deadline_unix_ms),
+        Some(&|_, _| {
+            progressed.store(true, Ordering::Release);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap();
+            std::thread::sleep(deadline.saturating_sub(now) + Duration::from_millis(2));
+        }),
+    );
+    assert!(matches!(
+        result,
+        Err(ParallelEnumError::Io(error)) if error.kind() == io::ErrorKind::TimedOut
+    ));
+    assert!(progressed.load(Ordering::Acquire));
+    assert!(!cancel.load(Ordering::Acquire));
+    assert!(c.is_autocommit());
+    assert_source(&c, "old", 1, 82);
+    run(&c, &path, "retry", 3, &cancel, None).unwrap();
     assert_source(&c, "retry", 3, 82);
 }

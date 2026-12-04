@@ -50,6 +50,7 @@ impl Fixture {
             import_config: config.clone(),
             input_policy: CatalogInputPolicy::Observe(AcquisitionId(source.id.0.clone())),
             cancel: &self.cancel,
+            deadline_unix_ms: None,
             max_workers: Some(1),
             event_sink: None,
             profiler: None,

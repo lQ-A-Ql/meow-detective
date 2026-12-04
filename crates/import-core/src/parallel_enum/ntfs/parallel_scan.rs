@@ -5,7 +5,7 @@ use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 use crate::parallel_enum::error::ParallelEnumError;
 use evidence_core::EvidenceReaderFactory;
 use rayon::prelude::*;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 use transport::dto::import_benchmark::{
     ImportBenchmarkPhaseDto as Phase, ImportBenchmarkStateDto as State,
@@ -16,6 +16,7 @@ pub(super) fn collect_batches(
     factory: Option<&dyn EvidenceReaderFactory>,
     requested: usize,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     profile: &mut PhaseRecorder,
     mut consume: impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
 ) -> Result<(), ParallelEnumError> {
@@ -33,17 +34,20 @@ pub(super) fn collect_batches(
         factory,
         requested,
         cancel,
+        deadline_unix_ms,
         profile,
         window_bytes,
         &mut consume,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn collect_batches_with_budget(
     scan: &mut MftScan,
     factory: Option<&dyn EvidenceReaderFactory>,
     requested: usize,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     profile: &mut PhaseRecorder,
     window_bytes: u64,
     mut consume: impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
@@ -56,7 +60,14 @@ pub(super) fn collect_batches_with_budget(
             1
         }
     });
-    let (budget_workers, reserved) = reserve_wave(scan, factory, desired, window_bytes, cancel)?;
+    let (budget_workers, reserved) = reserve_wave(
+        scan,
+        factory,
+        desired,
+        window_bytes,
+        cancel,
+        deadline_unix_ms,
+    )?;
     scan.resource_hold = Some(reserved);
     let chunk_records = scan.chunk_records;
     let total = scan.total_records();
@@ -80,9 +91,7 @@ pub(super) fn collect_batches_with_budget(
     let pool = source_kernel::resource_budget::current_pool();
     let mut start = 0;
     while start < total {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(ParallelEnumError::Cancelled);
-        }
+        ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
         // Each wave contains at most `workers` chunks, including out-of-order results.
         // Reuse independent readers and their buffers across waves.
         let wave_started = profile.start();
@@ -92,7 +101,8 @@ pub(super) fn collect_batches_with_budget(
             .filter_map(|(slot, (scan, recorder))| {
                 let _resource_scope = pool.enter();
                 let offset = start + slot as u64 * chunk_records;
-                (offset < total).then(|| read_batch(scan, offset, cancel, recorder))
+                (offset < total)
+                    .then(|| read_batch(scan, offset, cancel, deadline_unix_ms, recorder))
             })
             .collect();
         record_wave(profile, wave_started, &results);
@@ -108,9 +118,7 @@ pub(super) fn collect_batches_with_budget(
                 .map_err(|_| ParallelEnumError::MftParams("invalid MFT batch".into()))?;
         }
         while let Some(batch) = window.take_next() {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(ParallelEnumError::Cancelled);
-            }
+            ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
             start += batch.scanned_records;
             let writer_started = profile.start();
             let result = consume(&batch, profile);
@@ -139,6 +147,7 @@ fn reserve_wave(
     requested: usize,
     limit: u64,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<WaveReservation, ParallelEnumError> {
     use source_kernel::resource_budget::{global_pool, Resources};
     let scope = factory.and_then(|f| f.reader_scope());
@@ -146,9 +155,7 @@ fn reserve_wave(
         |bytes,
          workers|
          -> std::io::Result<std::sync::Arc<dyn evidence_core::reader::ReaderResourceHold>> {
-            if cancel.load(Ordering::Acquire) {
-                return Err(source_kernel::resource_budget::ResourceError::Cancelled.into_io());
-            }
+            evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
             if let Some(scope) = &scope {
                 return scope.acquire_work(bytes, workers);
             }
@@ -184,26 +191,14 @@ fn reserve_wave(
             match acquire(bytes, workers as u64) {
                 Ok(permit) => return Ok((workers, permit)),
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(error) => {
-                    return Err(if cancel.load(Ordering::Acquire) {
-                        ParallelEnumError::Cancelled
-                    } else {
-                        ParallelEnumError::Io(error)
-                    })
-                }
+                Err(error) => return Err(ParallelEnumError::Io(error)),
             }
         }
         workers -= 1;
     }
     acquire(wave_bytes(scan, 1), 1)
         .map(|permit| (1, permit))
-        .map_err(|error| {
-            if cancel.load(Ordering::Acquire) {
-                ParallelEnumError::Cancelled
-            } else {
-                ParallelEnumError::Io(error)
-            }
-        })
+        .map_err(ParallelEnumError::Io)
 }
 
 fn open_extra_readers(
@@ -292,12 +287,12 @@ fn read_batch(
     scan: &mut MftScan,
     start: u64,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     profile: &mut PhaseRecorder,
 ) -> Result<MftBatch, ParallelEnumError> {
-    if cancel.load(Ordering::Relaxed) {
-        return Err(ParallelEnumError::Cancelled);
-    }
+    ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
     let (records, scanned_records) = scan.read_chunk(start, profile)?;
+    ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
     Ok(MftBatch {
         start_record: start,
         scanned_records,

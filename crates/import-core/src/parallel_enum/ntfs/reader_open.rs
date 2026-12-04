@@ -10,15 +10,15 @@ pub(in crate::parallel_enum) fn open_partition_evidence_reader(
     }
     if partition.source_kind == domain::DataSourceKind::E01 {
         return Ok(Box::new(
-            E01Reader::open(&partition.source_path).map_err(|error| error.to_string())?,
+            E01Reader::open(&partition.source_path).map_err(ParallelEnumError::Io)?,
         ));
     }
     if partition.source_kind == domain::DataSourceKind::LocalDisk {
         return Ok(Box::new(
-            LocalDiskReader::open(&partition.source_path).map_err(|error| error.to_string())?,
+            LocalDiskReader::open(&partition.source_path).map_err(ParallelEnumError::Io)?,
         ));
     }
     Ok(Box::new(
-        RawImageReader::open(&partition.source_path).map_err(|error| error.to_string())?,
+        RawImageReader::open(&partition.source_path).map_err(ParallelEnumError::Io)?,
     ))
 }

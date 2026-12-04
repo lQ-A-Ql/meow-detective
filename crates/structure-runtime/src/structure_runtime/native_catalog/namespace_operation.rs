@@ -4,8 +4,8 @@ use domain::structure::{
 
 use super::{
     super::{
-        ActivityDefinition, ActivityOutput, BindingContext, BindingDecision, ExecutableDescriptor,
-        ExecutionContext, RuntimeError, StructureOperation,
+        ActivityDefinition, ActivityOutput, BindingContext, BindingDecision, BindingPage,
+        ExecutableDescriptor, ExecutionContext, RuntimeError, StructureOperation,
     },
     NATIVE_CATALOG_NAMESPACE_ROLE, NATIVE_CATALOG_VERSION,
 };
@@ -25,29 +25,43 @@ impl StructureOperation for NamespaceOperation {
     }
 
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
+        Ok(self.bind_page(context, 0, usize::MAX)?.decision)
+    }
+
+    fn bind_page(
+        &self,
+        context: &BindingContext<'_>,
+        position: u32,
+        limit: usize,
+    ) -> Result<BindingPage, RuntimeError> {
+        let not_matched = || BindingPage {
+            decision: BindingDecision::NotMatched,
+            next_position: None,
+        };
         let TargetCoverage::Namespace(coverage) = &context.changed.capability.coverage else {
             return Err(RuntimeError::InvalidDefinition);
         };
         if !super::operation::needs_catalog(context) {
-            return Ok(BindingDecision::NotMatched);
+            return Ok(not_matched());
         }
         match &context.request.version_selection {
             VersionSelection::Current => {}
             VersionSelection::Exact { view_id }
                 if view_id == &context.changed.capability.view_id => {}
             VersionSelection::Historical { boundary } if boundary == &coverage.context.version => {}
-            _ => return Ok(BindingDecision::NotMatched),
+            _ => return Ok(not_matched()),
         }
         let Some(capture) = context.source_capture_for_view(&context.changed.capability.view_id)?
         else {
             return Err(RuntimeError::InvalidDefinition);
         };
-        let mut targets = context
+        let targets = context
             .request
             .targets
             .iter()
             .filter(|target| {
-                target.view_id() == context.changed.capability.view_id
+                context.target_selected(target)
+                    && target.view_id() == context.changed.capability.view_id
                     && match target {
                         TargetSelector::Namespace {
                             namespace_snapshot, ..
@@ -61,10 +75,9 @@ impl StructureOperation for NamespaceOperation {
                         _ => false,
                     }
             })
-            .cloned()
-            .collect::<Vec<_>>();
-        if context.request.targets.is_empty() {
-            targets.push(TargetSelector::Namespace {
+            .cloned();
+        let default = if context.request.targets.is_empty() {
+            Some(TargetSelector::Namespace {
                 view_id: context.changed.capability.view_id.clone(),
                 namespace_snapshot: coverage.context.version.native_value.clone(),
                 root_id: coverage.root_id.clone(),
@@ -79,10 +92,13 @@ impl StructureOperation for NamespaceOperation {
                     page_size: context.request.resource_policy.page_rows,
                     cursor: None,
                 },
-            });
-        }
+            })
+        } else {
+            None
+        };
         let activities = targets
-            .into_iter()
+            .chain(default)
+            .skip(position as usize)
             .map(|target| {
                 super::namespace_definition::definition(
                     context.request,
@@ -90,12 +106,13 @@ impl StructureOperation for NamespaceOperation {
                     context.changed,
                     target,
                 )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        if activities.is_empty() {
-            return Ok(BindingDecision::NotMatched);
-        }
-        Ok(BindingDecision::Bound(activities))
+            });
+        BindingPage::definitions(
+            activities,
+            position,
+            limit,
+            context.request.resource_policy.page_bytes,
+        )
     }
 
     fn execute(

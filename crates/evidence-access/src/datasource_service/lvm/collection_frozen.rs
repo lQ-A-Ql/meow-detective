@@ -17,7 +17,9 @@ use super::{
 use crate::{
     datasource_service::{ImageFilesystemProbe, LvmDiscoverySource},
     source_runtime::{
-        collection_input::{CollectionInput, MappedCollectionInput},
+        collection_input::{
+            CollectionInput, MappedCollectionInput, MappedFactory, READ_RANGE_BYTES,
+        },
         content::SourceContent,
         snapshot::SourceSnapshot,
     },
@@ -174,6 +176,42 @@ impl FrozenCollectionSource {
         self.reads
             .as_ref()
             .map_or_else(Default::default, |reads| reads.metrics())
+    }
+
+    pub fn with_read_tracking(
+        mut self,
+        scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+        cancel: &AtomicBool,
+    ) -> Result<Self, CollectionPlanError> {
+        let reservation = source_kernel::resource_budget::current_pool()
+            .acquire(
+                source_kernel::resource_budget::Resources {
+                    bytes: READ_RANGE_BYTES,
+                    metadata: READ_RANGE_BYTES,
+                    ..Default::default()
+                },
+                Some(cancel),
+            )
+            .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+        let (factory, reads) = MappedFactory::wrap(
+            self.factory,
+            scope,
+            Arc::new((self.permit.clone(), reservation)),
+        );
+        self.factory = factory;
+        self.reads = Some(reads);
+        Ok(self)
+    }
+
+    pub fn read_ranges(
+        &self,
+    ) -> Result<Option<domain::structure::ByteRangeSet>, CollectionPlanError> {
+        match &self.reads {
+            Some(reads) => reads
+                .ranges(self.content.logical_size())
+                .map_err(CollectionPlanError::from),
+            None => Ok(None),
+        }
     }
 
     pub fn verify_read_ranges(

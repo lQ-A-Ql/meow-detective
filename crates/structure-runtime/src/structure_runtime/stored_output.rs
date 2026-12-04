@@ -186,11 +186,14 @@ impl StoredOutput {
         start: &super::RuntimeStart<'_>,
         definition: &ActivityDefinition,
         batch: &source_kernel::source_runtime::verification::VerificationBatch,
+        resources: &super::run_resources::RunResources,
         receipt_id: &str,
     ) -> Result<ActivityOutput, RuntimeError> {
         match self {
-            Self::Range(output) => output.restore(start, definition, batch, receipt_id),
-            Self::Snapshot(output) => output.restore(start, definition, start.owner, receipt_id),
+            Self::Range(output) => output.restore(start, definition, batch, resources, receipt_id),
+            Self::Snapshot(output) => {
+                output.restore(start, definition, start.owner, resources, receipt_id)
+            }
         }
     }
 }
@@ -201,6 +204,7 @@ impl RangeOutput {
         start: &super::RuntimeStart<'_>,
         definition: &ActivityDefinition,
         batch: &source_kernel::source_runtime::verification::VerificationBatch,
+        resources: &super::run_resources::RunResources,
         receipt_id: &str,
     ) -> Result<ActivityOutput, RuntimeError> {
         let receipt = StructureReceiptRepo::new(start.connection)
@@ -212,12 +216,9 @@ impl RangeOutput {
         let source = receipt.source_revision.clone();
         let proof = batch
             .restore(receipt, start.cancel, || {
-                evidence_access::structure_access::acquire_registered_scope(
-                    start.connection,
-                    start.case_root,
-                    &source,
-                )
-                .map_err(std::io::Error::other)
+                resources
+                    .source_scope(start.connection, start.case_root, &source)
+                    .map_err(std::io::Error::other)
             })
             .map_err(super::proof_state::classify)?;
         let mut output = ActivityOutput {
@@ -245,6 +246,7 @@ impl SnapshotOutput {
         start: &super::RuntimeStart<'_>,
         definition: &ActivityDefinition,
         owner: &domain::structure::RunOwner,
+        resources: &super::run_resources::RunResources,
         receipt_id: &str,
     ) -> Result<ActivityOutput, RuntimeError> {
         let receipt = StructureReceiptRepo::new(start.connection)
@@ -279,7 +281,7 @@ impl SnapshotOutput {
         {
             return Err(RuntimeError::InvalidOutput);
         }
-        let proof = restore_proof(start, &receipt, native.as_ref(), &stored.output)?;
+        let proof = restore_proof(start, &receipt, native.as_ref(), &stored.output, resources)?;
         if proof.receipt() != &receipt {
             return Err(RuntimeError::InvalidOutput);
         }
@@ -324,19 +326,16 @@ fn restore_proof(
     receipt: &SnapshotAnalysisReceipt,
     native: Option<&NativeActivityResult>,
     payload: &serde_json::Value,
+    resources: &super::run_resources::RunResources,
 ) -> Result<SnapshotAnalysisProof, RuntimeError> {
     let scope = if native.is_some_and(NativeActivityResult::requires_registered_scope) {
-        evidence_access::structure_access::acquire_registered_scope(
-            start.connection,
-            start.case_root,
-            &receipt.source_revision,
-        )
-        .map_err(super::registered::target_error)?
+        resources
+            .source_scope(start.connection, start.case_root, &receipt.source_revision)
+            .map_err(super::registered::target_error)?
     } else {
-        source_kernel::source_runtime::read_scope::SourceReadScope::acquire(
-            start.case_root,
-            &receipt.source_revision,
-        )?
+        resources
+            .analysis_scope(start.case_root, &receipt.source_revision)
+            .map_err(super::proof_state::classify)?
     };
     Ok(SnapshotAnalysisSession::acquire_for_scope(
         scope,

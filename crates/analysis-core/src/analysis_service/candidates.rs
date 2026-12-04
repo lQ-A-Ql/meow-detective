@@ -16,6 +16,8 @@ mod windows;
 
 pub use common::{
     collect_file_entries, discover_evidence_candidates, evidence_candidates_for_categories,
+    linux_evidence_candidate_page, LinuxCandidatePage,
+    linux_evidence_candidate,
     normalize_evidence_path, EvidenceCandidate, EvidenceCategoryDef,
 };
 pub(crate) use common::{

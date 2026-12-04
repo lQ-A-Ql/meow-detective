@@ -15,6 +15,7 @@ pub(super) struct CatalogBuild<'a> {
     pub fingerprint: &'a str,
     pub attempt: &'a CatalogAttempt,
     pub cancel: &'a AtomicBool,
+    pub deadline_unix_ms: Option<u64>,
     pub validator: &'a dyn StructurePublicationValidator,
 }
 
@@ -39,6 +40,7 @@ pub(super) fn build_and_publish(request: CatalogBuild<'_>) -> Result<(), MdRaidP
                 request.source,
                 connection,
                 request.cancel,
+                request.deadline_unix_ms,
             )?;
             drop(open_mdraid_reader(request.plan, request.cancel)?);
             Ok(())

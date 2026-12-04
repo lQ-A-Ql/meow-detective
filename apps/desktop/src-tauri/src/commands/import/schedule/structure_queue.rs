@@ -83,6 +83,7 @@ pub(super) fn schedule(
                 request.capabilities
             };
             let background = super::super::structure_background::StructureImportJob {
+                cancellation: Some(request.tasks.cancellation_scope(&job.0, &owner.attempt_id)),
                 database,
                 case_root,
                 case_id: case_id.clone(),

@@ -26,6 +26,7 @@ pub(super) struct CatalogBuildRequest<'a> {
     pub(super) lineage_fingerprint: &'a str,
     pub(super) catalog_attempt: &'a ProcessingPhaseAttempt,
     pub(super) cancel_token: &'a AtomicBool,
+    pub(super) deadline_unix_ms: Option<u64>,
 }
 
 pub(super) struct RbdCatalogBuildContext<'a> {
@@ -38,6 +39,7 @@ pub(super) struct RbdCatalogBuildContext<'a> {
     pub(super) descriptor: &'a RbdImageDescriptor,
     pub(super) lineage_fingerprint: &'a str,
     pub(super) cancel_token: &'a AtomicBool,
+    pub(super) deadline_unix_ms: Option<u64>,
 }
 
 pub(super) fn build_and_enumerate_source(
@@ -62,6 +64,7 @@ pub(super) fn build_and_enumerate_source(
         descriptor: request.descriptor,
         lineage_fingerprint: request.lineage_fingerprint,
         cancel_token: request.cancel_token,
+        deadline_unix_ms: request.deadline_unix_ms,
     }) {
         Ok(summary) => summary,
         Err(error) => {

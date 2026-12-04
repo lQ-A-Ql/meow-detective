@@ -144,7 +144,7 @@ pub(super) fn save(
     } else {
         repo.write(RESULT_KEY, &encoded)?;
     }
-    check_active(ctx.options.cancel_token)?;
+    ctx.check_active()?;
     scope.validate()?;
     transaction
         .commit()

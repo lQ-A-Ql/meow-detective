@@ -23,6 +23,7 @@ fn staging_merge_honors_cancellation_before_writing() {
         &source.storage,
         None,
         Some(&cancelled),
+        None,
     ) {
         Ok(_) => panic!("cancelled merge unexpectedly succeeded"),
         Err(error) => error,
@@ -69,6 +70,7 @@ fn staging_merge_combines_two_partitions_and_reports_progress() {
         &manifest,
         &source.storage,
         Some(&callback),
+        None,
         None,
     )
     .unwrap();
@@ -126,6 +128,7 @@ fn staging_merge_projects_fjall_before_committing_sqlite_projection() {
         &source.storage,
         None,
         None,
+        None,
     )
     .unwrap();
 
@@ -171,6 +174,7 @@ fn staging_merge_preserves_encrypted_file_flag() {
         &source.storage,
         None,
         None,
+        None,
     )
     .unwrap();
 
@@ -209,6 +213,7 @@ fn staging_merge_is_idempotent_after_merged_marker() {
             &source.storage,
             None,
             None,
+            None,
         )
         .unwrap()
         .merged_rows,
@@ -221,6 +226,7 @@ fn staging_merge_is_idempotent_after_merged_marker() {
             ds_id,
             &manifest,
             &source.storage,
+            None,
             None,
             None,
         )
@@ -284,9 +290,10 @@ fn staging_merge_conflict_is_visible_and_rolls_back() {
         &source.storage,
         None,
         None,
+        None,
     )
     .unwrap_err();
-    assert!(error.to_string().contains("Merge partition 0"));
+    assert!(matches!(error, StagingError::Persistence(_)));
     let record = source
         .catalog_records()
         .into_iter()
@@ -327,6 +334,7 @@ fn staging_merge_failure_rolls_back_and_detaches_database() {
         &foreign_source.storage,
         None,
         None,
+        None,
     )
     .expect_err("an app-db-shaped target must be rejected before reading staging");
     assert!(
@@ -359,6 +367,7 @@ fn staging_merge_skips_previously_merged_and_empty_databases() {
             ds_id,
             &manifest,
             &source.storage,
+            None,
             None,
             None,
         )

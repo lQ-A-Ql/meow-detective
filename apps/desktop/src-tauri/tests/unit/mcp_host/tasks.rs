@@ -1,0 +1,86 @@
+use super::{call, request, server};
+use serde_json::{json, Value};
+
+#[tokio::test]
+async fn report_requests_share_idempotency_across_connections() {
+    let (state, endpoint, temporary) = server().await;
+    *state.active_case.lock().unwrap() = Some(
+        app_services::case_service::create_case(temporary.path(), "Report requests", None).unwrap(),
+    );
+    let arguments =
+        json!({"templateId":"report-summary","format":"json","idempotencyKey":"report-1"});
+    let first = call(
+        &endpoint,
+        "forensics.start_report_export",
+        arguments.clone(),
+    )
+    .await;
+    assert_eq!(first["isError"], false, "{first}");
+    let job_id = first["structuredContent"]["jobId"].as_str().unwrap();
+    let second = call(&endpoint, "forensics.start_report_export", arguments).await;
+    assert_eq!(second["isError"], false, "{second}");
+    assert_eq!(second["structuredContent"]["id"], job_id);
+    let conflict = call(
+        &endpoint,
+        "forensics.start_report_export",
+        json!({"templateId":"report-summary","format":"html","idempotencyKey":"report-1"}),
+    )
+    .await;
+    assert_eq!(conflict["structuredContent"]["error"]["code"], "CONFLICT");
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let result = call(&endpoint, "forensics.get_job", json!({"jobId":job_id})).await;
+            match result["structuredContent"]["status"].as_str().unwrap() {
+                "completed" => break,
+                "failed" | "cancelled" => panic!("{result}"),
+                _ => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let history = call(&endpoint, "forensics.get_report_history", json!({})).await;
+    assert_eq!(history["structuredContent"].as_array().unwrap().len(), 1);
+    state.mcp_host.shutdown();
+}
+
+#[tokio::test]
+async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session() {
+    let (state, endpoint, temporary) = server().await;
+    let active =
+        app_services::case_service::create_case(temporary.path(), "Protocol task", None).unwrap();
+    let case_root = active.case_root.clone();
+    *state.active_case.lock().unwrap() = Some(active);
+    let started: Value = request(&endpoint, json!({
+        "jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+            "name":"forensics.start_report_export",
+            "arguments":{"templateId":"report-summary","format":"json"},
+            "_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}
+        }
+    })).await.json().await.unwrap();
+    assert_eq!(started["result"]["resultType"], "task", "{started}");
+    let task_id = started["result"]["taskId"].as_str().unwrap();
+    let query = json!({"jsonrpc":"2.0","id":2,"method":"tasks/get","params":{"taskId":task_id}});
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let response: Value = request(&endpoint, query.clone())
+                .await
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(response["result"]["taskId"], task_id, "{response}");
+            match response["result"]["status"].as_str().unwrap() {
+                "completed" => break,
+                "failed" | "cancelled" => panic!("{response}"),
+                _ => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+            }
+        }
+    })
+    .await
+    .unwrap();
+    *state.active_case.lock().unwrap() =
+        Some(app_services::case_service::open_case(&case_root).unwrap());
+    let stale: Value = request(&endpoint, query).await.json().await.unwrap();
+    assert!(stale["error"].is_object(), "{stale}");
+    state.mcp_host.shutdown();
+}

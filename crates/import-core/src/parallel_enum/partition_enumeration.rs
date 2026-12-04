@@ -4,19 +4,18 @@ use super::ntfs::enumerate_ntfs_mft_to_staging;
 use super::{PartitionEnumStrategy, PartitionWork};
 use crate::import_pipeline::profile::PhaseRecorder;
 use evidence_access::file_service::catalog_walk::{FilesystemFactory, WalkReader};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 pub(super) fn enumerate_partition(
     conn: &rusqlite::Connection,
     partition: &PartitionWork,
     data_source_id: &str,
     cancel_token: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     progress_cb: Option<&dyn Fn(u64, u64)>,
     profile: &mut PhaseRecorder,
 ) -> Result<EnumerationStats, ParallelEnumError> {
-    if cancel_token.load(Ordering::Acquire) {
-        return Err(ParallelEnumError::Cancelled);
-    }
+    ParallelEnumError::check_active(cancel_token, deadline_unix_ms)?;
     match &partition.strategy {
         PartitionEnumStrategy::NtfsDeferred(plan) => {
             plan.validate(partition)?;
@@ -25,6 +24,7 @@ pub(super) fn enumerate_partition(
                 partition,
                 data_source_id,
                 cancel_token,
+                deadline_unix_ms,
                 progress_cb,
                 profile,
             )
@@ -35,17 +35,16 @@ pub(super) fn enumerate_partition(
             data_source_id,
             partition.index,
             cancel_token,
+            deadline_unix_ms,
             progress_cb,
-        )
-        .map_err(|message| {
-            ParallelEnumError::recursive(message, cancel_token.load(Ordering::Acquire))
-        }),
+        ),
         PartitionEnumStrategy::Factory(factory) => enumerate_factory(
             conn,
             partition,
             factory,
             data_source_id,
             cancel_token,
+            deadline_unix_ms,
             progress_cb,
         ),
     }
@@ -57,6 +56,7 @@ fn enumerate_factory(
     factory: &FilesystemFactory,
     data_source_id: &str,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
     progress: Option<&dyn Fn(u64, u64)>,
 ) -> Result<EnumerationStats, ParallelEnumError> {
     let evidence = partition
@@ -91,7 +91,7 @@ fn enumerate_factory(
         data_source_id,
         partition.index,
         cancel,
+        deadline_unix_ms,
         progress,
     )
-    .map_err(|message| ParallelEnumError::recursive(message, cancel.load(Ordering::Acquire)))
 }

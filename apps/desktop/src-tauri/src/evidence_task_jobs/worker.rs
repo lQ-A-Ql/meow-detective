@@ -253,6 +253,7 @@ fn execute_nested(
             cancel,
             capabilities: ctx.capabilities.as_ref(),
         },
+        None,
         || {},
     )
     .map_err(CommandError::from_typed_service_error)?;

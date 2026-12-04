@@ -1,9 +1,10 @@
 use domain::structure::{TargetFailure, TargetStatus};
 
-use super::{coordinator::Coordinator, BindingContext, BindingDecision, RuntimeError};
+use super::{coordinator::Coordinator, BindingDecision, RuntimeError};
 
 impl Coordinator<'_> {
     pub(super) fn discover(&mut self, id: &str) -> Result<(), RuntimeError> {
+        self.target_control.window.anchor = Some(id.into());
         let changed = self
             .capabilities
             .get(id)?
@@ -40,34 +41,13 @@ impl Coordinator<'_> {
             {
                 continue;
             }
-            let handler = self
-                .start
-                .registry
-                .get(&adapter, &operation)
-                .ok_or(RuntimeError::MissingOperation)?;
-            let anchor_entry = self
-                .capabilities
-                .get(&anchor)?
-                .ok_or(RuntimeError::InvalidDefinition)?;
-            let decision = handler.bind(&BindingContext {
-                request: self.start.request,
-                changed: anchor_entry,
-                capabilities: &self.capabilities,
-                admitted_captures: &self.authorized_captures,
-            });
-            let decision = match decision {
-                Ok(decision) => decision,
-                Err(RuntimeError::Target(failure)) => {
-                    self.binding_failure(&anchor, pending_id.as_deref(), failure)?
-                }
-                Err(error) => return Err(error),
-            };
-            self.apply_binding(decision, adapter, operation, anchor, pending_id)?;
+            self.bind_operation(adapter, operation, anchor, pending_id)?;
         }
+        self.target_control.window.anchor = None;
         Ok(())
     }
 
-    fn binding_failure(
+    pub(super) fn binding_failure(
         &mut self,
         anchor: &str,
         pending_id: Option<&str>,
@@ -108,7 +88,7 @@ impl Coordinator<'_> {
         Ok(BindingDecision::Rejected(vec![result]))
     }
 
-    fn apply_binding(
+    pub(super) fn apply_binding(
         &mut self,
         decision: BindingDecision,
         adapter: String,
@@ -122,6 +102,7 @@ impl Coordinator<'_> {
         }
         match decision {
             BindingDecision::NotMatched => {}
+            BindingDecision::Deferred => return Err(RuntimeError::InvalidDefinition),
             BindingDecision::Rejected(results) => {
                 for result in results {
                     result.validate().map_err(|_| RuntimeError::InvalidOutput)?;

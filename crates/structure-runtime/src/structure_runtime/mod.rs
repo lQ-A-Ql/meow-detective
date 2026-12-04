@@ -1,8 +1,11 @@
 mod activity;
 mod analysis;
 pub mod analysis_inputs;
+pub mod analysis_pages;
 mod analysis_result;
+mod binding_window;
 mod capability_port;
+mod completed_dependencies;
 mod completion_fence;
 mod coordinator;
 mod coordinator_discovery;
@@ -30,6 +33,7 @@ mod proof;
 mod proof_state;
 mod read_plan_proof;
 mod readiness;
+mod recovery_inputs;
 mod registered;
 mod registry;
 mod report;
@@ -38,6 +42,9 @@ mod report_targets;
 pub mod run_resources;
 mod stored_output;
 pub mod target_control;
+mod window;
+mod window_archive;
+mod window_availability;
 pub mod workers;
 
 pub use activity::{source_scope_id, ActivityDefinition, RuntimeError};
@@ -50,7 +57,7 @@ pub use analysis_inputs::{
 };
 pub use capability_port::RuntimeCapabilityPort;
 pub(crate) use coordinator::run_validated;
-pub use coordinator::{run, RuntimeReport, RuntimeStart};
+pub use coordinator::{run, RuntimeReport, RuntimeStart, RuntimeWindowStats};
 pub use dag::ActivityDag;
 pub use domain::structure::ActivitySubject;
 pub use execution::{ActivityOutput, ExecutionContext};
@@ -64,5 +71,6 @@ pub use proof_state::proof_failure as classify_input_error;
 pub use readiness::Readiness;
 pub use registered::{registered_registry, registered_source_seed};
 pub use registry::{
-    BindingContext, BindingDecision, ExecutableDescriptor, ExecutableRegistry, StructureOperation,
+    BindingContext, BindingDecision, BindingPage, ExecutableDescriptor, ExecutableRegistry,
+    SourceBindingQueries, StructureOperation,
 };

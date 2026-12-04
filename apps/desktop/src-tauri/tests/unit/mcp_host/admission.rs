@@ -1,17 +1,14 @@
 use super::*;
 use crate::{
-    mcp_host::{execution::call_tool_as, invocation::Invocation},
+    mcp_host::{context::CaseContext, execution::call_tool_as, invocation::Invocation},
     state::AppState,
 };
 use serde_json::json;
 use transport::dto::mcp_host::McpHostToolCallRequestDto;
 
-async fn wait_pending(admission: &Admission, expected: usize) {
+async fn wait_pending(admission: &Admission, expected: u32) {
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        loop {
-            if admission.pending.lock().unwrap().values().sum::<usize>() == expected {
-                break;
-            }
+        while admission.pending_total() != expected {
             tokio::task::yield_now().await;
         }
     })
@@ -20,23 +17,19 @@ async fn wait_pending(admission: &Admission, expected: usize) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn rejected_requests_return_typed_errors_and_audit_only_safe_metadata() {
+async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState {
         mcp_host_settings_path: temporary.path().join("mcp-host.json"),
         ..Default::default()
     };
-    *state.active_case.lock().unwrap() = Some(
-        app_services::case_service::create_case(temporary.path(), "Request audit", None).unwrap(),
-    );
-    let created = crate::mcp_host::tests::grant(&state, false);
-    let principal = state
-        .mcp_host
-        .access
-        .lock()
-        .unwrap()
-        .authenticate(&created.token)
-        .unwrap();
+    let active =
+        app_services::case_service::create_case(temporary.path(), "Request audit", None).unwrap();
+    let case = CaseContext {
+        case_id: active.meta.id.0.clone(),
+        session_id: active.session_id.clone(),
+    };
+    *state.active_case.lock().unwrap() = Some(active);
     let occupied = state
         .mcp_host
         .requests
@@ -49,19 +42,19 @@ async fn rejected_requests_return_typed_errors_and_audit_only_safe_metadata() {
         arguments: json!({}),
     };
     let mut waiting = Vec::new();
-    for _ in 0..4 {
-        let (state, request, principal) = (state.clone(), request.clone(), principal.clone());
+    for _ in 0..16 {
+        let (state, request, case) = (state.clone(), request.clone(), case.clone());
         waiting.push(tokio::spawn(async move {
-            call_tool_as(state, request, Some(principal), CancellationToken::new())
+            call_tool_as(state, request, Some(case), CancellationToken::new())
                 .await
                 .unwrap()
         }));
     }
-    wait_pending(&state.mcp_host.admission, 4).await;
+    wait_pending(&state.mcp_host.admission, 16).await;
     let full = call_tool_as(
         state.clone(),
         request.clone(),
-        Some(principal.clone()),
+        Some(case.clone()),
         CancellationToken::new(),
     )
     .await
@@ -70,8 +63,7 @@ async fn rejected_requests_return_typed_errors_and_audit_only_safe_metadata() {
     assert_eq!(error.code, "MCP_QUEUE_FULL");
     assert!(error.recoverable);
     for waiter in waiting {
-        let response = waiter.await.unwrap();
-        let error = response.error_details.unwrap();
+        let error = waiter.await.unwrap().error_details.unwrap();
         assert_eq!(error.code, "MCP_QUEUE_TIMEOUT");
         assert_eq!(error.category.as_deref(), Some("timeout"));
     }
@@ -81,7 +73,7 @@ async fn rejected_requests_return_typed_errors_and_audit_only_safe_metadata() {
             name: "private-input-must-not-enter-audit".into(),
             arguments: json!({"secret":"hidden"}),
         },
-        Some(principal.clone()),
+        Some(case.clone()),
         CancellationToken::new(),
     )
     .await
@@ -89,17 +81,22 @@ async fn rejected_requests_return_typed_errors_and_audit_only_safe_metadata() {
     assert_eq!(unknown.error_details.unwrap().code, "MCP_UNKNOWN_TOOL");
     let cancel = CancellationToken::new();
     cancel.cancel();
-    let cancelled = call_tool_as(state.clone(), request, Some(principal), cancel)
-        .await
-        .unwrap();
-    assert_eq!(cancelled.error_details.unwrap().code, "CANCELLED");
+    assert_eq!(
+        call_tool_as(state.clone(), request, Some(case), cancel)
+            .await
+            .unwrap()
+            .error_details
+            .unwrap()
+            .code,
+        "CANCELLED"
+    );
     let connection = state.get_connection().unwrap();
     let events = persistence_sqlite::repositories::audit_repo::AuditRepo::new(&connection)
-        .query(None, Some("mcp.tool.call"), 20, 0)
+        .query(None, Some("mcp.tool.call"), 30, 0)
         .unwrap();
-    assert_eq!(events.len(), 7);
+    assert_eq!(events.len(), 19);
     for event in events {
-        assert_eq!(event.user_id, created.client.id);
+        assert_eq!(event.user_id, "http");
         assert!(!event.details.contains("private-input"));
         assert!(!event.details.contains("hidden"));
         let details: serde_json::Value = serde_json::from_str(&event.details).unwrap();
@@ -137,35 +134,16 @@ async fn waiting_is_bounded_and_cancelled_waiters_release_capacity() {
     let occupied = permits.clone().acquire_many_owned(2).await.unwrap();
     let cancel = CancellationToken::new();
     let mut tasks = Vec::new();
-    for index in 0..4 {
+    for _ in 0..16 {
         let (admission, permits, cancel) = (admission.clone(), permits.clone(), cancel.clone());
         tasks.push(tokio::spawn(async move {
-            admission
-                .acquire(permits, &format!("client-{}", index / 4), &cancel, false)
-                .await
-        }));
-    }
-    wait_pending(&admission, 4).await;
-    assert_eq!(
-        admission
-            .acquire(permits.clone(), "client-0", &cancel, false)
-            .await
-            .unwrap_err()
-            .code,
-        "CONFLICT"
-    );
-    for index in 4..16 {
-        let (admission, permits, cancel) = (admission.clone(), permits.clone(), cancel.clone());
-        tasks.push(tokio::spawn(async move {
-            admission
-                .acquire(permits, &format!("client-{}", index / 4), &cancel, false)
-                .await
+            admission.acquire(permits, &cancel).await
         }));
     }
     wait_pending(&admission, 16).await;
     assert_eq!(
         admission
-            .acquire(permits.clone(), "overflow", &cancel, false)
+            .acquire(permits.clone(), &cancel)
             .await
             .unwrap_err()
             .code,
@@ -175,21 +153,22 @@ async fn waiting_is_bounded_and_cancelled_waiters_release_capacity() {
     for task in tasks {
         assert_eq!(task.await.unwrap().unwrap_err().code, "CANCELLED");
     }
-    assert!(admission.pending.lock().unwrap().is_empty());
+    assert_eq!(admission.pending_total(), 0);
     drop(occupied);
     assert_eq!(permits.available_permits(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn queued_calls_cannot_follow_a_case_switch_or_a_revoked_grant() {
+async fn queued_calls_cannot_follow_a_case_switch() {
     let temporary = tempfile::tempdir().unwrap();
-    let state = AppState {
-        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
-        ..Default::default()
+    let state = AppState::default();
+    let active =
+        app_services::case_service::create_case(temporary.path(), "Queued case", None).unwrap();
+    let case = CaseContext {
+        case_id: active.meta.id.0.clone(),
+        session_id: active.session_id.clone(),
     };
-    *state.active_case.lock().unwrap() = Some(
-        app_services::case_service::create_case(temporary.path(), "Queued case", None).unwrap(),
-    );
+    *state.active_case.lock().unwrap() = Some(active);
     let occupied = state
         .mcp_host
         .requests
@@ -205,7 +184,7 @@ async fn queued_calls_cannot_follow_a_case_switch_or_a_revoked_grant() {
                 name: "forensics.get_current_case".into(),
                 arguments: json!({}),
             },
-            None,
+            Some(case),
             CancellationToken::new(),
         )
         .await
@@ -218,52 +197,12 @@ async fn queued_calls_cannot_follow_a_case_switch_or_a_revoked_grant() {
     drop(occupied);
     let result = task.await.unwrap();
     assert!(!result.success);
-    assert!(result.error.unwrap().contains("失效"));
-    let created = crate::mcp_host::tests::grant(&state, false);
-    let principal = state
-        .mcp_host
-        .access
-        .lock()
-        .unwrap()
-        .authenticate(&created.token)
-        .unwrap();
-    let occupied = state
-        .mcp_host
-        .requests
-        .clone()
-        .acquire_many_owned(2)
-        .await
-        .unwrap();
-    let queued_state = state.clone();
-    let task = tokio::spawn(async move {
-        call_tool_as(
-            queued_state,
-            McpHostToolCallRequestDto {
-                name: "forensics.get_current_case".into(),
-                arguments: json!({}),
-            },
-            Some(principal),
-            CancellationToken::new(),
-        )
-        .await
-        .unwrap()
-    });
-    wait_pending(&state.mcp_host.admission, 1).await;
-    state
-        .mcp_host
-        .revoke_client(&state, &created.client.id)
-        .unwrap();
-    let result = tokio::time::timeout(std::time::Duration::from_secs(2), task)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(!result.success);
-    assert!(state.mcp_host.admission.pending.lock().unwrap().is_empty());
-    drop(occupied);
+    assert_eq!(result.error_details.unwrap().code, "MCP_CASE_CHANGED");
+    assert_eq!(state.mcp_host.admission.pending_total(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn cancellation_interrupts_sql_and_retains_execution_until_completion() {
+async fn cancellation_interrupts_sql() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::default();
     *state.active_case.lock().unwrap() = Some(

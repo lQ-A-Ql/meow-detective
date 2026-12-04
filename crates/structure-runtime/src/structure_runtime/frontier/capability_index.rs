@@ -162,6 +162,23 @@ impl CapabilityIndex {
         self.entries.is_empty()
     }
 
+    pub(in crate::structure_runtime) fn remove(&mut self, id: &str) {
+        let Some(entry) = self.entries.remove(id) else {
+            return;
+        };
+        for prerequisite in entry.prerequisites() {
+            let ids = self
+                .by_prerequisite
+                .get_mut(&prerequisite)
+                .expect("capability prerequisite index is absent");
+            assert!(ids.remove(id), "capability prerequisite index diverged");
+            if ids.is_empty() {
+                self.by_prerequisite.remove(&prerequisite);
+            }
+        }
+        self.role_count -= entry.native_roles.len();
+    }
+
     pub(in crate::structure_runtime) fn entries(&self) -> impl Iterator<Item = &CapabilityEntry> {
         self.entries.values()
     }

@@ -10,12 +10,22 @@ pub(super) fn enumerate_logical_source(
 ) -> Result<file_service::EnumerationStats, CommandError> {
     let fs: Box<dyn FileSystemReader> = match ctx.import_config.kind {
         domain::DataSourceKind::LogicalDirectory => Box::new(
-            LogicalFsReader::open(&ctx.import_config.source_path, &data_source.name)
-                .map_err(CommandError::from_service_error)?,
+            LogicalFsReader::open_with_control(
+                &ctx.import_config.source_path,
+                &data_source.name,
+                std::sync::Arc::clone(ctx.options.cancel_token),
+                ctx.options.deadline_unix_ms,
+            )
+            .map_err(crate::import_pipeline::resource_error::command_error)?,
         ),
         domain::DataSourceKind::LogicalArchive => Box::new(
-            ArchiveFsReader::open(&ctx.import_config.source_path, &data_source.name)
-                .map_err(CommandError::from_service_error)?,
+            ArchiveFsReader::open_with_control(
+                &ctx.import_config.source_path,
+                &data_source.name,
+                std::sync::Arc::clone(ctx.options.cancel_token),
+                ctx.options.deadline_unix_ms,
+            )
+            .map_err(crate::import_pipeline::resource_error::command_error)?,
         ),
         _ => return Err(CommandError::unsupported("unsupported logical source kind")),
     };
@@ -51,6 +61,7 @@ pub(super) fn enumerate_logical_source(
         None,
         Some(&progress),
         Some(ctx.options.cancel_token),
+        ctx.options.deadline_unix_ms,
         &catalog,
     );
     if ctx.cancel_requested() {
@@ -58,5 +69,10 @@ pub(super) fn enumerate_logical_source(
             "Logical source enumeration cancelled",
         ));
     }
-    result.map_err(CommandError::from_service_error)
+    result.map_err(|error| {
+        if let Some(resource) = source_kernel::resource_budget::ResourceError::find(&error) {
+            return CommandError::from_typed_service_error(*resource);
+        }
+        source_kernel::connection::command_error_from_db(error)
+    })
 }

@@ -4,6 +4,8 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+use source_kernel::resource_budget::ResourcePool;
+
 use super::super::{
     target_control::ActivityConsumers, ActivityDefinition, ActivityOutput, ActivityProof,
     ExecutableRegistry, RuntimeError,
@@ -16,6 +18,7 @@ pub struct ActivityWorkItem<P = ()> {
     pub(super) input_proofs: BTreeMap<String, Arc<ActivityProof>>,
     pub(super) cancel: Option<Arc<AtomicBool>>,
     pub(super) consumers: ActivityConsumers,
+    pub(super) resource_pool: Option<ResourcePool>,
     pub(super) permit: P,
 }
 
@@ -45,6 +48,7 @@ impl<P> ActivityWorkItem<P> {
             input_proofs,
             cancel: None,
             consumers,
+            resource_pool: None,
             permit,
         })
     }
@@ -61,6 +65,11 @@ impl<P> ActivityWorkItem<P> {
     /// Without an override the work item inherits the worker context's run token.
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = Some(cancel);
+        self
+    }
+
+    pub fn with_resource_pool(mut self, pool: ResourcePool) -> Self {
+        self.resource_pool = Some(pool);
         self
     }
 

@@ -1,6 +1,8 @@
 use super::{DirectoryResult, DirectoryWork};
 use crossbeam_channel::{Receiver, Sender};
-use evidence_core::{FileSystemDiagnostic, FileSystemDiagnosticKind, FileSystemReader};
+use evidence_core::{
+    reader::check_read_control, FileSystemDiagnostic, FileSystemDiagnosticKind, FileSystemReader,
+};
 use persistence_sqlite::{DbError, DbResult};
 use std::{
     io,
@@ -13,8 +15,13 @@ use std::{
 pub(super) fn read_directory(
     reader: &dyn FileSystemReader,
     work: DirectoryWork,
+    cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> DbResult<DirectoryResult> {
-    let (children, unreadable) = match reader.list_children(&work.path) {
+    check_control(cancel, deadline_unix_ms)?;
+    let outcome = reader.list_children(&work.path);
+    check_control(cancel, deadline_unix_ms)?;
+    let (children, unreadable) = match outcome {
         Ok(children) => (children, None),
         Err(error) if is_directory_access_denied(&error) => (
             Vec::new(),
@@ -58,13 +65,15 @@ pub(super) fn spawn<'scope, 'env>(
     result: Sender<DbResult<DirectoryResult>>,
     reader: Box<dyn FileSystemReader + Send>,
     stop: Arc<AtomicBool>,
+    cancel: &'env AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) {
     scope.spawn(move || {
         while let Ok(directory) = work.recv() {
             if stop.load(Ordering::Acquire) {
                 return;
             }
-            let outcome = read_directory(reader.as_ref(), directory);
+            let outcome = read_directory(reader.as_ref(), directory, cancel, deadline_unix_ms);
             let failed = outcome.is_err();
             if result.send(outcome).is_err() || failed {
                 return;
@@ -73,10 +82,10 @@ pub(super) fn spawn<'scope, 'env>(
     });
 }
 
-pub(super) fn cancelled(cancel: &AtomicBool) -> DbResult<()> {
-    if cancel.load(Ordering::Acquire) {
-        Err(DbError::System("Enumeration cancelled".into()))
-    } else {
-        Ok(())
-    }
+pub(crate) fn check_control(cancel: &AtomicBool, deadline_unix_ms: Option<u64>) -> DbResult<()> {
+    check_read_control(cancel, deadline_unix_ms).map_err(|error| match error.kind() {
+        io::ErrorKind::Interrupted => DbError::ReadCancelled,
+        io::ErrorKind::TimedOut => DbError::ReadTimedOut,
+        _ => DbError::Io(error),
+    })
 }

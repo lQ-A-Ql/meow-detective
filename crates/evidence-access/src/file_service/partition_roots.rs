@@ -76,6 +76,7 @@ pub fn replace_placeholder_root_with_real(
         root_name_override,
         progress_fn,
         None,
+        None,
     )
 }
 
@@ -86,17 +87,16 @@ pub fn replace_placeholder_root_with_real_and_cancel(
     root_name_override: Option<&str>,
     progress_fn: Option<&dyn Fn(u32)>,
     cancel_token: Option<&AtomicBool>,
+    deadline_unix_ms: Option<u64>,
 ) -> DbResult<super::EnumerationStats> {
-    let root = fs.root().map_err(|e| {
-        persistence_sqlite::DbError::System(format!("Failed to read filesystem root: {}", e))
-    })?;
+    let root = fs.root()?;
     replace_placeholder_native(
         conn,
         placeholder_id,
         fs,
         root_name_override,
         progress_fn,
-        cancel_token,
+        (cancel_token, deadline_unix_ms),
         &root,
     )
 }
@@ -107,9 +107,10 @@ fn replace_placeholder_native(
     fs: &dyn evidence_core::FileSystemReader,
     root_name_override: Option<&str>,
     progress_fn: Option<&dyn Fn(u32)>,
-    cancel_token: Option<&AtomicBool>,
+    control: (Option<&AtomicBool>, Option<u64>),
     root: &FsNode,
 ) -> DbResult<super::EnumerationStats> {
+    let (cancel_token, deadline_unix_ms) = control;
     let source_id = persistence_source::detail::source_id(conn)?
         .ok_or_else(|| persistence_sqlite::DbError::System("source identity is missing".into()))?;
     let source = persistence_source::detail::require_source_store(conn)?;
@@ -156,6 +157,7 @@ fn replace_placeholder_native(
             root_path: root.path.clone(),
             workspace,
             cancel: cancel_token.unwrap_or(&cancel),
+            deadline_unix_ms,
             progress: Some(&callback),
         },
         super::catalog_walk::WalkReader::Borrowed(fs),

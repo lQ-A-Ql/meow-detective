@@ -29,6 +29,7 @@ pub(super) struct ScheduledRun {
     pub case_id: CaseId,
     pub owner: RunOwner,
     pub capabilities: Arc<dyn RuntimeCapabilityPort>,
+    pub cancellation: source_kernel::task_runtime::TaskCancellationScope,
 }
 
 pub(super) fn execute(job: ScheduledRun, cancel: Arc<AtomicBool>) -> Result<()> {
@@ -42,6 +43,7 @@ pub(super) fn execute(job: ScheduledRun, cancel: Arc<AtomicBool>) -> Result<()> 
             cancel: &cancel,
             capabilities: job.capabilities.as_ref(),
         },
+        Some(job.cancellation),
         || {},
     )?;
     Ok(())
@@ -49,16 +51,18 @@ pub(super) fn execute(job: ScheduledRun, cancel: Arc<AtomicBool>) -> Result<()> 
 
 pub fn execute_and_publish(
     execution: StructureRunExecution<'_>,
+    cancellation: Option<source_kernel::task_runtime::TaskCancellationScope>,
     started: impl FnOnce(),
 ) -> Result<RunState> {
     if execution.owner.key.case_id != execution.active_case_id.0 {
         return Err(StructureRunControlError::Unavailable);
     }
-    let run = metadata::run(
+    let mut run = metadata::run(
         execution.connection,
         execution.active_case_id,
         &execution.owner.key.run_id,
     )?;
+    run.cancellation = cancellation;
     execute_validated_and_publish(execution, &run, started)
 }
 

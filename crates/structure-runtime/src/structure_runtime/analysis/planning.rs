@@ -11,8 +11,8 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use serde::{Deserialize, Serialize};
 
 use super::super::{
-    frontier::CapabilityEntry, ActivityDefinition, BindingContext, BindingDecision,
-    ExecutableDescriptor, RuntimeError,
+    analysis_pages::GuestInputPage, frontier::CapabilityEntry, ActivityDefinition, BindingContext,
+    BindingDecision, ExecutableDescriptor, RuntimeError,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,9 +36,8 @@ impl LayerAnalysisProfile {
     pub(in crate::structure_runtime) fn input_kind(self) -> CapabilityKind {
         match self {
             Self::CephOsdMetadata => CapabilityKind::MemberMetadata,
-            Self::CephFsNamespace => CapabilityKind::Namespace,
+            Self::CephFsNamespace | Self::GuestLinuxArtifacts => CapabilityKind::Namespace,
             Self::KubernetesMetadata => CapabilityKind::ResourceRecords,
-            Self::GuestLinuxArtifacts => CapabilityKind::Namespace,
         }
     }
 
@@ -47,30 +46,13 @@ impl LayerAnalysisProfile {
     }
 
     pub(super) fn requirements(self, view_id: &str) -> Vec<super::super::AnalysisInputRequirement> {
-        let kinds = match self {
-            Self::CephOsdMetadata => {
-                vec![CapabilityKind::MemberMetadata, CapabilityKind::KvInventory]
-            }
-            Self::GuestLinuxArtifacts => vec![CapabilityKind::Namespace, CapabilityKind::FileRange],
-            _ => vec![self.input_kind()],
-        };
-        kinds
+        self.required_capability_kinds()
             .into_iter()
             .map(|kind| super::super::AnalysisInputRequirement {
                 kind,
                 native_role: format!("{}:{view_id}", self.role()),
                 minimum_integrity: super::super::MinimumIntegrity::Observed,
             })
-            .collect()
-    }
-
-    pub(in crate::structure_runtime) fn required_capabilities(
-        self,
-        view_id: &str,
-    ) -> BTreeSet<CapabilityKind> {
-        self.requirements(view_id)
-            .iter()
-            .map(|requirement| requirement.kind)
             .collect()
     }
 
@@ -95,6 +77,7 @@ pub(super) struct AnalysisParameters {
     pub source: SourceRevisionRef,
     pub native_id: String,
     pub generation_identity: String,
+    pub guest_page: Option<GuestInputPage>,
 }
 
 pub fn analysis_source_seeds(
@@ -133,39 +116,9 @@ pub fn analysis_source_seeds(
     let mut entries = Vec::new();
     for requirement in profile.requirements(&view_id) {
         if requirement.kind == CapabilityKind::FileRange {
-            entries.extend(super::file_inputs::seeds(
-                connection, root, capture, scope_id, &context,
-            )?);
             continue;
         }
-        let coverage = if requirement.kind == CapabilityKind::KvInventory {
-            let range = NativeKeyRange {
-                lower: KeyBoundary::UnboundedStart,
-                upper: KeyBoundary::UnboundedEnd,
-            };
-            TargetCoverage::Keys(KeyCoverage {
-                context: context.clone(),
-                ordering: KeyOrdering {
-                    comparator_id: "published-native-kv-inventory".into(),
-                    sort_key_encoding_id: "native-sort-key-witness".into(),
-                    witness_sha256: context.version.witness_sha256.clone(),
-                },
-                requested: vec![range.clone()],
-                verified: vec![],
-                tombstones: vec![],
-                unknown: vec![range],
-                unreadable: vec![],
-            })
-        } else {
-            TargetCoverage::Namespace(NamespaceCoverage {
-                manifest: None,
-                context: context.clone(),
-                root_id: native_id.into(),
-                query_sha256: identity_digest("analysis-query-v1", profile.id())?,
-                ordering_id: "analysis-summary-v1".into(),
-                pages: vec![],
-            })
-        };
+        let coverage = seed_coverage(requirement.kind, &context, native_id, profile)?;
         entries.push(CapabilityEntry {
             capability: CapabilityRef::new(
                 target
@@ -189,7 +142,42 @@ pub fn analysis_source_seeds(
     Ok(entries)
 }
 
-pub(super) fn generation_identity(
+fn seed_coverage(
+    kind: CapabilityKind,
+    context: &CoverageContext,
+    native_id: &str,
+    profile: LayerAnalysisProfile,
+) -> Result<TargetCoverage, RuntimeError> {
+    if kind == CapabilityKind::KvInventory {
+        let range = NativeKeyRange {
+            lower: KeyBoundary::UnboundedStart,
+            upper: KeyBoundary::UnboundedEnd,
+        };
+        return Ok(TargetCoverage::Keys(KeyCoverage {
+            context: context.clone(),
+            ordering: KeyOrdering {
+                comparator_id: "published-native-kv-inventory".into(),
+                sort_key_encoding_id: "native-sort-key-witness".into(),
+                witness_sha256: context.version.witness_sha256.clone(),
+            },
+            requested: vec![range.clone()],
+            verified: vec![],
+            tombstones: vec![],
+            unknown: vec![range],
+            unreadable: vec![],
+        }));
+    }
+    Ok(TargetCoverage::Namespace(NamespaceCoverage {
+        manifest: None,
+        context: context.clone(),
+        root_id: native_id.into(),
+        query_sha256: identity_digest("analysis-query-v1", profile.id())?,
+        ordering_id: "analysis-summary-v1".into(),
+        pages: vec![],
+    }))
+}
+
+pub(in crate::structure_runtime) fn generation_identity(
     connection: &rusqlite::Connection,
     root: &std::path::Path,
     source: &SourceRevisionRef,
@@ -229,8 +217,16 @@ pub(super) fn bind(
     {
         return Ok(BindingDecision::NotMatched);
     }
+    if profile == LayerAnalysisProfile::GuestLinuxArtifacts {
+        return super::guest_binding::bind(descriptor, context);
+    }
     let entry = context.changed;
-    let inputs = match_profile_inputs(profile, context)?;
+    let inputs = super::super::match_inputs(
+        &entry.scope_id,
+        &profile.requirements(&entry.capability.view_id),
+        context.capabilities,
+    )
+    .map_err(|_| RuntimeError::InvalidDefinition)?;
     let TargetCoverage::Namespace(coverage) = &entry.capability.coverage else {
         return Err(RuntimeError::InvalidDefinition);
     };
@@ -264,7 +260,7 @@ pub(super) fn bind(
             adapter_id: descriptor.adapter_id,
             adapter_version: descriptor.adapter_version,
             goal_id: profile.id().into(),
-            input_capability_versions: inputs.capability_ids.clone(),
+            input_capability_versions: inputs.capability_ids,
             selector_sha256: identity_digest("target-selector-v1", &target)?,
             version_witness_sha256: identity_digest("analysis-capability-v1", &entry.capability)?,
             scope_witness_sha256: identity_digest("analysis-scope-v1", &entry.scope_id)?,
@@ -274,26 +270,21 @@ pub(super) fn bind(
         stage: descriptor.stage,
         subject: ActivitySubject::Target { selector: target },
         scope_id: entry.scope_id.clone(),
-        required_capabilities: profile.required_capabilities(&entry.capability.view_id),
+        required_capabilities: profile.required_capability_kinds(),
         requested_coverage: Some(TargetCoverage::Namespace(output_coverage)),
         dependencies: BTreeSet::new(),
         parameters: serde_json::to_value(AnalysisParameters {
             source: capture.source.clone(),
             native_id: coverage.root_id.clone(),
             generation_identity: coverage.context.version.native_value.clone(),
+            guest_page: None,
         })
         .map_err(|_| RuntimeError::InvalidDefinition)?,
     };
     if !inputs.missing.is_empty() {
-        let missing = inputs
-            .missing
-            .iter()
-            .map(|prerequisite| prerequisite.kind)
-            .collect();
+        let capabilities = inputs.missing.iter().map(|input| input.kind).collect();
         let result = definition
-            .failure_result(domain::structure::TargetFailure::MissingCapabilities {
-                capabilities: missing,
-            })?
+            .failure_result(domain::structure::TargetFailure::MissingCapabilities { capabilities })?
             .ok_or(RuntimeError::InvalidDefinition)?;
         return Ok(BindingDecision::RequiresEvidence {
             candidate_id: canonical_identity(
@@ -307,7 +298,7 @@ pub(super) fn bind(
     Ok(BindingDecision::Bound(vec![definition]))
 }
 
-fn selected(
+pub(super) fn selected(
     context: &BindingContext<'_>,
     capture: &SourceCaptureRef,
     target: &TargetSelector,
@@ -328,23 +319,11 @@ fn selected(
     };
     Ok(version
         && (context.request.targets.is_empty()
-            || context.request.targets.contains(target)
+            || context.request.targets.contains(target) && context.target_selected(target)
             || namespace))
 }
 
-fn match_profile_inputs(
-    profile: LayerAnalysisProfile,
-    context: &BindingContext<'_>,
-) -> Result<super::super::AnalysisInputMatch, RuntimeError> {
-    super::super::match_inputs(
-        &context.changed.scope_id,
-        &profile.requirements(&context.changed.capability.view_id),
-        context.capabilities,
-    )
-    .map_err(|_| RuntimeError::InvalidDefinition)
-}
-
-fn selector(context: &CoverageContext, native_id: &str) -> TargetSelector {
+pub(super) fn selector(context: &CoverageContext, native_id: &str) -> TargetSelector {
     TargetSelector::Namespace {
         view_id: context.view_id.clone(),
         namespace_snapshot: context.version.native_value.clone(),

@@ -51,6 +51,7 @@ fn probe(
             changed: &seed,
             capabilities: &capabilities,
             admitted_captures: &admitted,
+            source_queries: None,
         })
         .unwrap()
     else {

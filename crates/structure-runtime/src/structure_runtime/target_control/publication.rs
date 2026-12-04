@@ -23,7 +23,12 @@ impl RuntimeTargetControl {
             return Err(RuntimeError::InvalidDefinition);
         }
         let control = PersistedTargetControl::load(connection, owner)?;
-        let plan = self.demand(&control, request, dag)?;
+        let changed = if self.demand_changed || self.last_control.as_ref() != Some(&control) {
+            Some(self.demand(&control, request, dag)?)
+        } else {
+            None
+        };
+        let plan = changed.as_ref().unwrap_or(&self.plan);
         if !plan.needs(key) {
             return Err(RuntimeError::Target(TargetFailure::Cancelled {
                 scope: if control.is_run_cancelled() {

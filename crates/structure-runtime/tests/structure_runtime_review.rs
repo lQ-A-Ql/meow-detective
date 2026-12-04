@@ -292,6 +292,7 @@ fn bound_source_activities(
                         .collect(),
                     changed: seed,
                     capabilities: &capabilities,
+                    source_queries: None,
                 })
                 .unwrap()
             else {

@@ -20,13 +20,13 @@ fn setup() -> rusqlite::Connection {
 }
 
 #[test]
-fn binding_is_idempotent_and_ownership_is_case_session_scoped() {
+fn binding_is_idempotent_and_scoped_to_the_case_and_entry_point() {
     let connection = setup();
     let repo = McpTaskBindingRepo::new(&connection);
     let binding = McpTaskBinding {
         case_id: "case-1".into(),
         case_session_id: "session-1".into(),
-        principal_id: "client-1".into(),
+        principal_id: "http".into(),
         operation: "start_content_index".into(),
         idempotency_key: "request-1".into(),
         arguments_sha256: "hash-1".into(),
@@ -35,10 +35,17 @@ fn binding_is_idempotent_and_ownership_is_case_session_scoped() {
 
     assert_eq!(repo.insert_or_get(&binding).unwrap(), binding);
     assert_eq!(repo.insert_or_get(&binding).unwrap(), binding);
+    assert_eq!(
+        repo.find("case-1", "http", "start_content_index", "request-1")
+            .unwrap(),
+        Some(binding)
+    );
     assert!(repo
-        .find_owned_task("case-1", "session-1", "client-1", "job-1")
-        .unwrap());
-    assert!(!repo
-        .find_owned_task("case-1", "session-2", "client-1", "job-1")
-        .unwrap());
+        .find("case-1", "desktop", "start_content_index", "request-1")
+        .unwrap()
+        .is_none());
+    assert!(repo
+        .find("case-2", "http", "start_content_index", "request-1")
+        .unwrap()
+        .is_none());
 }

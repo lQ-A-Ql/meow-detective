@@ -98,6 +98,7 @@ fn activity(request: &StructureRequest, seed: &CapabilityEntry) -> ActivityDefin
                 .collect(),
             changed: seed,
             capabilities: &inputs,
+            source_queries: None,
         })
         .unwrap()
     else {

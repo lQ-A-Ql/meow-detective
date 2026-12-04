@@ -124,6 +124,7 @@ fn persist(
         &activity_run_id,
         dag,
         keys,
+        None,
     )
     .map(|_| ())
 }
