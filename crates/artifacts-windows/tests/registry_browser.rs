@@ -63,8 +63,12 @@ fn segmented_ranges_equal_source_across_boundaries_and_eof() {
     let key = h.resolve("CurrentVersion").unwrap();
     let p = h.values(&key, 0, 1).unwrap();
     let v = p.items[0].1.as_ref().unwrap();
+    let metadata = h.value_metadata(v.offset).unwrap();
+    assert!(metadata.preview.is_empty());
+    assert!(metadata.data_error.is_none());
+    assert_eq!(metadata.byte_length, bytes.len() as u32);
     for (at, len) in [(0, 65536), (16340, 20), (65536, 65536), (90000, 32)] {
-        let r = h.value_range(v, at, len).unwrap();
+        let r = h.value_range(&metadata, at, len).unwrap();
         assert_eq!(
             r.bytes,
             bytes[at as usize..(at as usize + len).min(bytes.len())]

@@ -63,7 +63,8 @@ impl HiveSnapshot {
         Ok(value)
     }
 
-    pub(crate) fn value_metadata(&self, offset: u32) -> Result<BrowserValue, BrowserError> {
+    /// Read a value's identity and layout without generating its preview.
+    pub fn value_metadata(&self, offset: u32) -> Result<BrowserValue, BrowserError> {
         let cell = self.cell(offset)?;
         if cell.len() < 20 || cell.get(..2) != Some(b"vk") {
             return Err(BrowserError::Corrupt);

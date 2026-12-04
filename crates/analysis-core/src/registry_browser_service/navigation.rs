@@ -113,7 +113,7 @@ pub fn read_value_range(
         if parent != key.offset {
             return Err(RegistryBrowserError::InvalidRequest);
         }
-        let value = s.hive.value(offset)?;
+        let value = s.hive.value_metadata(offset)?;
         let range = s
             .hive
             .value_range(&value, request.offset, request.length as usize)?;
