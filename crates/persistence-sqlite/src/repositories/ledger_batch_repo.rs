@@ -84,11 +84,28 @@ impl<'a> LedgerRepo<'a> {
     }
 
     pub fn verify_batches(&self, case_id: Option<&str>) -> DbResult<LedgerBatchVerification> {
-        ensure_batches_table(self.conn)?;
-        let scope_key = LedgerScope::Case.key(case_id);
+        self.verified_batches(case_id)
+            .map(|(_, verification)| verification)
+    }
+
+    pub fn verified_batches(
+        &self,
+        case_id: Option<&str>,
+    ) -> DbResult<(Vec<LedgerBatch>, LedgerBatchVerification)> {
         let batches = self.list_batches(case_id)?;
+        let verification = self.verify_batch_rows(case_id, &batches, |_, _| {})?;
+        Ok((batches, verification))
+    }
+
+    fn verify_batch_rows(
+        &self,
+        case_id: Option<&str>,
+        batches: &[LedgerBatch],
+        mut verified: impl FnMut(&LedgerBatch, Vec<LedgerEntry>),
+    ) -> DbResult<LedgerBatchVerification> {
+        let scope_key = LedgerScope::Case.key(case_id);
         let mut expected_start = 1u64;
-        for batch in &batches {
+        for batch in batches {
             if batch.start_sequence != expected_start {
                 return Ok(invalid_batch_verification(
                     batches.len() as u64,
@@ -137,6 +154,7 @@ impl<'a> LedgerRepo<'a> {
                 ));
             }
             expected_start = batch.end_sequence.saturating_add(1);
+            verified(batch, entries);
         }
         Ok(LedgerBatchVerification {
             valid: true,
@@ -151,18 +169,23 @@ impl<'a> LedgerRepo<'a> {
         batch_id: &str,
         sequence: u64,
     ) -> DbResult<Option<LedgerProof>> {
-        ensure_batches_table(self.conn)?;
-        let scope_key = LedgerScope::Case.key(case_id);
-        let batch = self
-            .conn
-            .query_row(
-                "SELECT id, scope_key, case_id, start_sequence, end_sequence, entry_count,
-                        merkle_root, head_hash, created_at
-                 FROM forensic_ledger_batches WHERE id = ?1 AND scope_key = ?2",
-                params![batch_id, scope_key],
-                row_to_batch,
-            )
-            .optional()?;
+        let transaction = self.conn.unchecked_transaction()?;
+        let proof = LedgerRepo::new(&transaction).proof_in_snapshot(case_id, batch_id, sequence)?;
+        transaction.commit()?;
+        Ok(proof)
+    }
+
+    fn proof_in_snapshot(
+        &self,
+        case_id: Option<&str>,
+        batch_id: &str,
+        sequence: u64,
+    ) -> DbResult<Option<LedgerProof>> {
+        let batch_rows = self.list_batches(case_id)?;
+        let batch = batch_rows
+            .iter()
+            .find(|batch| batch.id == batch_id)
+            .cloned();
         let Some(batch) = batch else {
             return Ok(None);
         };
@@ -175,7 +198,12 @@ impl<'a> LedgerRepo<'a> {
                     .unwrap_or_else(|| "integrity verification failed".to_string())
             )));
         }
-        let batches = self.verify_batches(case_id)?;
+        let mut target_entries = None;
+        let batches = self.verify_batch_rows(case_id, &batch_rows, |batch, entries| {
+            if batch.id == batch_id {
+                target_entries = Some(entries);
+            }
+        })?;
         if !batches.valid {
             return Err(DbError::System(format!(
                 "cannot generate a proof for invalid batches: {}",
@@ -184,21 +212,10 @@ impl<'a> LedgerRepo<'a> {
                     .unwrap_or_else(|| "batch verification failed".to_string())
             )));
         }
-        if batch.entry_count > LEDGER_BATCH_ENTRY_LIMIT {
-            return Err(DbError::System(
-                "ledger batch exceeds the supported entry limit".to_string(),
-            ));
-        }
         if sequence < batch.start_sequence || sequence > batch.end_sequence {
             return Ok(None);
         }
-        let entries = load_entries_range(
-            self.conn,
-            &batch.scope_key,
-            batch.start_sequence,
-            batch.end_sequence,
-        )?;
-        validate_contiguous_entries(&entries, batch.start_sequence)?;
+        let entries = target_entries.expect("verified target batch entries exist");
         let index = usize::try_from(sequence - batch.start_sequence)
             .map_err(|_| DbError::System("ledger proof index overflow".to_string()))?;
         let hashes = entries

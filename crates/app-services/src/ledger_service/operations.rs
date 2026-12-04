@@ -20,22 +20,25 @@ pub fn get_snapshot(
             "ledger page size must be between 1 and {MAX_LEDGER_PAGE_SIZE}"
         )));
     }
-    let repo = LedgerRepo::new(conn);
+    let transaction = conn
+        .unchecked_transaction()
+        .map_err(persistence_sqlite::DbError::from)?;
+    let repo = LedgerRepo::new(&transaction);
     let verification = repo.verify(Some(case_id))?;
-    let batches = repo.verify_batches(Some(case_id))?;
-    Ok(LedgerSnapshotDto {
+    let (batch_rows, batches) = repo.verified_batches(Some(case_id))?;
+    let snapshot = LedgerSnapshotDto {
         entries: repo
             .list_entries(Some(case_id), limit, request.offset.unwrap_or(0))?
             .into_iter()
             .map(entry_to_dto)
             .collect(),
-        batches: repo
-            .list_batches(Some(case_id))?
-            .into_iter()
-            .map(batch_to_dto)
-            .collect(),
+        batches: batch_rows.into_iter().map(batch_to_dto).collect(),
         verification: verification_to_dto(verification, batches),
-    })
+    };
+    transaction
+        .commit()
+        .map_err(persistence_sqlite::DbError::from)?;
+    Ok(snapshot)
 }
 
 pub fn seal_next_batch(

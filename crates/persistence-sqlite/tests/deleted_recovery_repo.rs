@@ -182,7 +182,12 @@ fn searches_complete_recoveries_by_indexed_hash_across_partitions() {
         Some("da39a3ee5e6b4b0d3255bfef95601890afd80709".to_string());
     complete.recoveries[0].content_sha256 =
         Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string());
-    complete.recoveries[0].ranges.clear();
+    let mut second = complete.recoveries[0].clone();
+    second.id = "candidate-85".into();
+    second.inode = "85".into();
+    second.ranges[0].source_offset = 16_384;
+    complete.recoveries.push(second);
+    complete.scan.candidate_count = 2;
     repo.replace_scan(&complete).unwrap();
 
     let matches = repo
@@ -193,9 +198,16 @@ fn searches_complete_recoveries_by_indexed_hash_across_partitions() {
             100,
         )
         .unwrap();
-    assert_eq!(matches.len(), 1);
-    assert_eq!(matches[0].0.partition_index, 3);
-    assert_eq!(matches[0].1.id, "candidate-84");
+    assert_eq!(matches.len(), 2);
+    for (index, (scan, recovery)) in matches.into_iter().enumerate() {
+        assert_eq!(scan, complete.scan);
+        assert_eq!(recovery, complete.recoveries[index]);
+    }
+    assert!(repo.search_by_hash(
+        "other-source",
+        persistence_sqlite::repositories::deleted_recovery_repo::DeletedRecoveryHashAlgorithm::Md5,
+        "d41d8cd98f00b204e9800998ecf8427e", 100,
+    ).unwrap().is_empty());
 }
 
 #[test]

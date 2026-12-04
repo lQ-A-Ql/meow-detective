@@ -137,7 +137,7 @@ fn find_scan(
     Ok(Some(scan_from_row(row)?))
 }
 
-fn scan_from_row(row: &Row<'_>) -> rusqlite::Result<RecoveryScanRecord> {
+pub(super) fn scan_from_row(row: &Row<'_>) -> rusqlite::Result<RecoveryScanRecord> {
     Ok(RecoveryScanRecord {
         id: row.get(0)?,
         data_source_id: row.get(1)?,
@@ -211,8 +211,8 @@ fn recovery_from_row(
     RecoveryRowValues::from_row(row)?.into_record(ranges)
 }
 
-struct RecoveryRowValues {
-    id: String,
+pub(super) struct RecoveryRowValues {
+    pub(super) id: String,
     inode: String,
     original_path: Option<String>,
     entry_type: Option<String>,
@@ -236,31 +236,38 @@ struct RecoveryRowValues {
 
 impl RecoveryRowValues {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Self::from_row_at(row, 0)
+    }
+
+    pub(super) fn from_row_at(row: &Row<'_>, start: usize) -> rusqlite::Result<Self> {
         Ok(Self {
-            id: row.get(0)?,
-            inode: row.get(1)?,
-            original_path: row.get(2)?,
-            entry_type: row.get(3)?,
-            mode: row.get(4)?,
-            mft_sequence: row.get(5)?,
-            deleted_at_unix: row.get(6)?,
-            declared_size: row.get(7)?,
-            recoverable_bytes: row.get(8)?,
-            completeness: row.get(9)?,
-            recovery_method: row.get(10)?,
-            confidence: row.get(11)?,
-            allocation_state: row.get(12)?,
-            transaction_id: row.get(13)?,
-            log_sequence: row.get(14)?,
-            log_cycle: row.get(15)?,
-            content_md5: row.get(16)?,
-            content_sha1: row.get(17)?,
-            content_sha256: row.get(18)?,
-            warnings_json: row.get(19)?,
+            id: row.get(start)?,
+            inode: row.get(start + 1)?,
+            original_path: row.get(start + 2)?,
+            entry_type: row.get(start + 3)?,
+            mode: row.get(start + 4)?,
+            mft_sequence: row.get(start + 5)?,
+            deleted_at_unix: row.get(start + 6)?,
+            declared_size: row.get(start + 7)?,
+            recoverable_bytes: row.get(start + 8)?,
+            completeness: row.get(start + 9)?,
+            recovery_method: row.get(start + 10)?,
+            confidence: row.get(start + 11)?,
+            allocation_state: row.get(start + 12)?,
+            transaction_id: row.get(start + 13)?,
+            log_sequence: row.get(start + 14)?,
+            log_cycle: row.get(start + 15)?,
+            content_md5: row.get(start + 16)?,
+            content_sha1: row.get(start + 17)?,
+            content_sha256: row.get(start + 18)?,
+            warnings_json: row.get(start + 19)?,
         })
     }
 
-    fn into_record(self, ranges: Vec<RecoveryRangeRecord>) -> DbResult<DeletedRecoveryRecord> {
+    pub(super) fn into_record(
+        self,
+        ranges: Vec<RecoveryRangeRecord>,
+    ) -> DbResult<DeletedRecoveryRecord> {
         Ok(DeletedRecoveryRecord {
             id: self.id,
             inode: self.inode,
@@ -313,20 +320,7 @@ fn list_ranges_for_recovery(
     let mut rows = statement.query(params![scan_id, recovery_id])?;
     let mut ranges = Vec::new();
     while let Some(row) = rows.next()? {
-        ranges.push(RecoveryRangeRecord {
-            ordinal: row.get(0)?,
-            range_role: row.get(1)?,
-            source_kind: row.get(2)?,
-            logical_offset: record_u64("logical offset", row.get(3)?)?,
-            source_offset: record_u64("source offset", row.get(4)?)?,
-            physical_offset: row
-                .get::<_, Option<i64>>(5)?
-                .map(|value| record_u64("physical offset", value))
-                .transpose()?,
-            length: record_u64("range length", row.get(6)?)?,
-            allocation_state: row.get(7)?,
-            sha256: row.get(8)?,
-        });
+        ranges.push(range_from_row(row, 0)?);
     }
     Ok(ranges)
 }
@@ -360,44 +354,29 @@ fn list_ranges(
     };
     let mut ranges = HashMap::<String, Vec<RecoveryRangeRecord>>::new();
     while let Some(row) = rows.next()? {
-        let (
-            id,
-            ordinal,
-            role,
-            source,
-            logical,
-            source_offset,
-            physical,
-            length,
-            allocation,
-            sha256,
-        ) = (
-            row.get::<_, String>(0)?,
-            row.get::<_, u32>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, i64>(4)?,
-            row.get::<_, i64>(5)?,
-            row.get::<_, Option<i64>>(6)?,
-            row.get::<_, i64>(7)?,
-            row.get::<_, String>(8)?,
-            row.get::<_, Option<String>>(9)?,
-        );
-        ranges.entry(id).or_default().push(RecoveryRangeRecord {
-            ordinal,
-            range_role: role,
-            source_kind: source,
-            logical_offset: record_u64("logical offset", logical)?,
-            source_offset: record_u64("source offset", source_offset)?,
-            physical_offset: physical
-                .map(|value| record_u64("physical offset", value))
-                .transpose()?,
-            length: record_u64("range length", length)?,
-            allocation_state: allocation,
-            sha256,
-        });
+        ranges
+            .entry(row.get(0)?)
+            .or_default()
+            .push(range_from_row(row, 1)?);
     }
     Ok(ranges)
+}
+
+pub(super) fn range_from_row(row: &Row<'_>, start: usize) -> DbResult<RecoveryRangeRecord> {
+    Ok(RecoveryRangeRecord {
+        ordinal: row.get(start)?,
+        range_role: row.get(start + 1)?,
+        source_kind: row.get(start + 2)?,
+        logical_offset: record_u64("logical offset", row.get(start + 3)?)?,
+        source_offset: record_u64("source offset", row.get(start + 4)?)?,
+        physical_offset: row
+            .get::<_, Option<i64>>(start + 5)?
+            .map(|value| record_u64("physical offset", value))
+            .transpose()?,
+        length: record_u64("range length", row.get(start + 6)?)?,
+        allocation_state: row.get(start + 7)?,
+        sha256: row.get(start + 8)?,
+    })
 }
 
 fn list_issues(conn: &Connection, scan_id: &str) -> DbResult<Vec<RecoveryIssueRecord>> {
