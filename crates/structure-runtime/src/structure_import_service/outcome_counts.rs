@@ -54,6 +54,28 @@ pub(crate) struct OutcomeReport {
     receipts: BTreeSet<String>,
 }
 
+impl OutcomeReport {
+    pub(crate) fn terminal(submission: &StructureSubmission) -> Self {
+        let mut sources = BTreeMap::new();
+        for input in &submission.inputs {
+            let source = match input {
+                StructureInputRef::Registered { capture } => SourceOutcome {
+                    capture: Some(capture.clone()),
+                    ..Default::default()
+                },
+                StructureInputRef::Intake { .. } => SourceOutcome::default(),
+            };
+            sources.insert(input.source_id().into(), source);
+        }
+        Self {
+            counts: JobOutcomeCounts::default(),
+            sources,
+            catalog_identities: BTreeSet::new(),
+            receipts: BTreeSet::new(),
+        }
+    }
+}
+
 pub(crate) fn collect(
     connection: &rusqlite::Connection,
     case_root: &Path,

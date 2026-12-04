@@ -9,6 +9,7 @@ use crate::import_pipeline::{
     context::ImportContentKind, setup, source_revision, ImportJobOptions, JobOutcomeCounts,
 };
 use crate::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
+use crate::native_catalog_service::{CatalogContent, CatalogCounts, CatalogHandoff};
 
 pub(super) struct Fixture {
     pub root: tempfile::TempDir,
@@ -89,6 +90,29 @@ pub(super) fn publish_catalog(
         cancel,
         &mut counts,
     );
+    let handoff = CatalogHandoff {
+        case_id: publication.case_id.0.clone(),
+        source_id: publication.source_id.0.clone(),
+        acquisition_id: publication.acquisition.0.clone(),
+        content: CatalogContent::Filesystem,
+        counts: CatalogCounts {
+            files: 0,
+            directories: 0,
+            total_bytes: 0,
+            warnings: 0,
+            skipped: 0,
+            failed: 0,
+            incomplete_diagnostics: 0,
+        },
+        diagnostics: None,
+        operation_id: crate::import_pipeline::source_import_operation_id(
+            &publication.source_id,
+            &publication.job_id,
+        ),
+        attempt_id: publication.job_id.0.clone(),
+        batch_receipt: publication.digest.clone(),
+    };
+    let handoff_json = serde_json::to_string(&handoff).unwrap();
     super::publish_catalog_projection(
         &context,
         &publication.source,
@@ -96,6 +120,9 @@ pub(super) fn publish_catalog(
         &publication.digest,
         &publication.acquisition,
         Some(reference),
+        &handoff,
+        &handoff_json,
+        &infrastructure::hashing::sha256_bytes(handoff_json.as_bytes()),
         &|connection| {
             SourceRevisionRepo::new(connection)
                 .require_current(reference)

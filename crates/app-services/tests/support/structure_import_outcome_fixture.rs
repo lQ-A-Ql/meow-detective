@@ -115,6 +115,7 @@ impl Fixture {
             case_root: runtime.root.path(),
             case_id: &runtime.case_id,
             job_id: &job,
+            client_request_key: job.0.as_str(),
             sources,
             evidence_set: plan.as_ref(),
             max_import_workers: Some(1),

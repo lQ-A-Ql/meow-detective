@@ -1,7 +1,4 @@
-use domain::{
-    structure::{RunKey, StructureInputRef, StructureSubmission},
-    JobId,
-};
+use domain::structure::{RunKey, StructureInputRef, StructureSubmission};
 use persistence_sqlite::repositories::{
     structure_lifecycle_repo::StructureLifecycleRepo,
     structure_run_repo::{RunCreation, StructureRunRepo},
@@ -14,9 +11,27 @@ use crate::structure_intake_service::{prepare_structure_intake, PrepareStructure
 use super::{preparation, StructureImportError, StructureImportRequest, StructureImportResult};
 
 pub fn submit_structure_import(request: StructureImportRequest<'_>) -> StructureImportResult {
+    submit_with_evidence_task(request, None)
+}
+
+pub fn submit_structure_import_for_task(
+    request: StructureImportRequest<'_>,
+    task_id: &str,
+) -> StructureImportResult {
+    submit_with_evidence_task(request, Some(task_id))
+}
+
+fn submit_with_evidence_task(
+    request: StructureImportRequest<'_>,
+    evidence_task_id: Option<&str>,
+) -> StructureImportResult {
     let client_key = format!("source-import:{}", request.client_request_key);
     let submission = preparation::prepare(&request)?;
     if let Some(existing) = resume_existing(&request, &client_key, &submission)? {
+        if let Some(task_id) = evidence_task_id {
+            StructureLifecycleRepo::new(request.connection)
+                .bind_evidence_task(&existing.run.registration.owner, task_id)?;
+        }
         return Ok(existing);
     }
 
@@ -58,6 +73,10 @@ pub fn submit_structure_import(request: StructureImportRequest<'_>) -> Structure
         &request.job_id.0,
         &creation.run.registration.request.request_sha256,
     )?;
+    if let Some(task_id) = evidence_task_id {
+        StructureLifecycleRepo::new(&transaction)
+            .bind_evidence_task(&creation.run.registration.owner, task_id)?;
+    }
     if let (Some(plan), Some((_, payload))) = (request.evidence_set, &manifest) {
         StructureLifecycleRepo::new(&transaction).insert_manifest(
             &request.case_id.0,
@@ -78,10 +97,8 @@ pub fn submit_structure_import(request: StructureImportRequest<'_>) -> Structure
             &import_set_id,
             &payload,
         ) {
-            Ok(_) => StructureLifecycleRepo::new(request.connection).mark_manifest_written(
-                &request.case_id.0,
-                run_id,
-            )?,
+            Ok(_) => StructureLifecycleRepo::new(request.connection)
+                .mark_manifest_written(&request.case_id.0, run_id)?,
             Err(error) => {
                 StructureLifecycleRepo::new(request.connection).mark_manifest_failed(
                     &request.case_id.0,
@@ -100,10 +117,8 @@ fn resume_existing(
     client_key: &str,
     submission: &StructureSubmission,
 ) -> Result<Option<RunCreation>, StructureImportError> {
-    let Some(binding) = StructureLifecycleRepo::new(request.connection).find_request(
-        &request.case_id.0,
-        request.client_request_key,
-    )?
+    let Some(binding) = StructureLifecycleRepo::new(request.connection)
+        .find_request(&request.case_id.0, request.client_request_key)?
     else {
         return Ok(None);
     };
@@ -141,7 +156,9 @@ fn resume_existing(
     }))
 }
 
-fn manifest_import_set_id(run: &persistence_sqlite::repositories::structure_run_repo::RunRecord) -> Result<&str, StructureImportError> {
+fn manifest_import_set_id(
+    run: &persistence_sqlite::repositories::structure_run_repo::RunRecord,
+) -> Result<&str, StructureImportError> {
     run.registration
         .request
         .payload

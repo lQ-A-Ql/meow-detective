@@ -113,6 +113,7 @@ pub fn execute_terminal(
         case_root,
         case_id,
         job_id,
+        client_request_key: job_id.0.as_str(),
         sources: vec![config],
         evidence_set: None,
         max_import_workers: settings.max_import_workers,

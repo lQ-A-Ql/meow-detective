@@ -146,6 +146,11 @@ fn confirmed_processing_states_remain_independent_of_catalog_and_timeline() {
                     detail: None,
                     error_code: None,
                     derived: 0,
+                    result_source_revision: None,
+                    result_attempt_id: None,
+                    result_owner_id: None,
+                    result_receipt_id: None,
+                    result_sha256: None,
                     updated_at: chrono::Utc::now().to_rfc3339(),
                 })?;
             }

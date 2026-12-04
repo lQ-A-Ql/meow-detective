@@ -36,6 +36,7 @@ pub(super) fn run(
     })();
     match super::finish_case_projection_job(&conn, job, result)? {
         CaseProjectionJobOutcome::Completed(detail) => {
+            complete_followups(&conn, case_id)?;
             emit(
                 runtime,
                 case_id,
@@ -69,6 +70,26 @@ pub(super) fn run(
             Err(std::io::Error::other("case projection build failed").into())
         }
     }
+}
+
+fn complete_followups(
+    connection: &rusqlite::Connection,
+    case_id: &str,
+) -> Result<(), CaseProjectionScheduleError> {
+    let repo =
+        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
+            connection,
+        );
+    for followup in repo.list_pending_followups(case_id, 256)? {
+        repo.mark_followup_completed(
+            case_id,
+            &followup.run_id,
+            &followup.attempt_id,
+            &followup.projection_kind,
+            followup.requested_version,
+        )?;
+    }
+    Ok(())
 }
 
 fn build_latest(

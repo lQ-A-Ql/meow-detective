@@ -7,6 +7,7 @@ use domain::structure::{
 use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
     storage_control_repo::{StorageControlRepo, StorageOperationState},
+    structure_lifecycle_repo::StructureLifecycleRepo,
 };
 use source_kernel::source_runtime::namespace_snapshot::{
     FileNamespaceSnapshot, FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
@@ -70,6 +71,20 @@ pub struct CatalogBuildResult {
     pub publication: CatalogPublication,
     pub namespace: Option<CatalogNamespaceLocator>,
     pub diagnostics: Option<CatalogDiagnosticLocator>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CatalogHandoff {
+    pub case_id: String,
+    pub source_id: String,
+    pub acquisition_id: String,
+    pub content: CatalogContent,
+    pub counts: CatalogCounts,
+    pub diagnostics: Option<CatalogDiagnosticLocator>,
+    pub operation_id: String,
+    pub attempt_id: String,
+    pub batch_receipt: String,
 }
 
 impl CatalogNamespaceLocator {
@@ -172,6 +187,11 @@ pub(super) fn published_result(
         diagnostics,
     };
     super::published::save(ctx, &result)?;
+    StructureLifecycleRepo::new(ctx.conn).mark_source_catalog_handoff_published(
+        &source.id.0,
+        &result.publication.operation_id,
+        &result.publication.attempt_id,
+    )?;
     Ok(result)
 }
 

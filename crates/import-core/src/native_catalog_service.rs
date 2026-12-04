@@ -25,9 +25,11 @@ pub use diagnostics::CatalogDiagnosticLocator;
 pub use execution::build_native_catalog;
 pub use failure::record_catalog_failure_in_transaction;
 pub(crate) use local_lvm::SourceLocalLvmFactory;
-pub use published::{published_catalog_result, validate_published_catalog_result};
+pub use published::{
+    published_catalog_result, recover_catalog_handoffs, validate_published_catalog_result,
+};
 pub use result::{
-    published_namespace_locator, CatalogBuildResult, CatalogContent, CatalogCounts,
+    published_namespace_locator, CatalogBuildResult, CatalogContent, CatalogCounts, CatalogHandoff,
     CatalogNamespaceLocator, CatalogPublication,
 };
 

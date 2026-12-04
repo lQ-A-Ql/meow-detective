@@ -82,6 +82,7 @@ pub fn directory_sources(fixture: &Fixture, names: &[&str]) -> Imported {
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
+        client_request_key: job.0.as_str(),
         sources: configs,
         evidence_set: None,
         max_import_workers: Some(1),

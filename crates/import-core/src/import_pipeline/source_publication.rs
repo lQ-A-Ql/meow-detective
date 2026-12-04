@@ -16,6 +16,7 @@ use persistence_sqlite::{
     repositories::{
         source_revision_repo::SourceRevisionRepo,
         storage_control_repo::{StorageControlRepo, StorageOperationState},
+        structure_lifecycle_repo::StructureLifecycleRepo,
     },
     DbError,
 };
@@ -40,6 +41,9 @@ pub(crate) fn publish_catalog_projection(
     digest: &str,
     acquisition: &AcquisitionId,
     expected: Option<&SourceRevisionRef>,
+    handoff: &crate::native_catalog_service::CatalogHandoff,
+    handoff_json: &str,
+    handoff_sha256: &str,
     validate_observation: &dyn Fn(&Connection) -> Result<(), CommandError>,
 ) -> Result<(), CommandError> {
     let prepared = PreparedImportPublication {
@@ -63,6 +67,9 @@ pub(crate) fn publish_catalog_projection(
             state,
             deadline_unix_ms: ctx.options.deadline_unix_ms,
             validate_observation,
+            handoff,
+            handoff_json,
+            handoff_sha256,
         },
     )
 }
@@ -72,6 +79,9 @@ struct CatalogPublication<'a> {
     state: &'static str,
     deadline_unix_ms: Option<u64>,
     validate_observation: &'a dyn Fn(&Connection) -> Result<(), CommandError>,
+    handoff: &'a crate::native_catalog_service::CatalogHandoff,
+    handoff_json: &'a str,
+    handoff_sha256: &'a str,
 }
 
 impl PreparedImportPublication {
@@ -111,6 +121,16 @@ impl PreparedImportPublication {
                 .map_err(observation_error)?;
         }
         self.mark_committed(&transaction)?;
+        StructureLifecycleRepo::new(&transaction)
+            .upsert_source_catalog_handoff(
+                &publication.handoff.case_id,
+                &publication.handoff.source_id,
+                &publication.handoff.operation_id,
+                &publication.handoff.attempt_id,
+                publication.handoff_json,
+                publication.handoff_sha256,
+            )
+            .map_err(|error| database_error("prepare_catalog_handoff", error))?;
         persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&transaction)
             .update_import_state(&self.source_id, publication.state, None)
             .map_err(|error| database_error("publish_catalog_state", error))?;

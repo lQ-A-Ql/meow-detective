@@ -2,8 +2,10 @@ mod cancellation;
 mod error;
 mod metadata;
 mod planning;
-mod publication;
+pub(crate) mod publication;
+mod recovery;
 mod retry;
+mod source_retirement;
 mod start;
 mod worker;
 
@@ -18,8 +20,10 @@ use transport::dto::{
 use crate::structure_runtime::RuntimeCapabilityPort;
 
 pub use error::StructureRunControlError;
+pub use recovery::recover_case_runs;
+pub use source_retirement::cancel_source_runs;
 pub use start::{registration_failed, schedule_owned_run};
-pub use worker::{execute_and_publish, publish as publish_job_outcome};
+pub use worker::{execute_and_publish, publish as publish_job_outcome, publish_terminal};
 
 type Result<T> = std::result::Result<T, StructureRunControlError>;
 
@@ -65,6 +69,15 @@ impl StructureRunControlService {
         active: &ActiveCase,
         request: &StructureRunRetryRequestDto,
     ) -> Result<StructureRunSubmissionResultDto> {
-        retry::retry(self, active, request)
+        self.retry_with_capabilities(active, request, Arc::clone(&self.capabilities))
+    }
+
+    pub fn retry_with_capabilities(
+        &self,
+        active: &ActiveCase,
+        request: &StructureRunRetryRequestDto,
+        capabilities: Arc<dyn RuntimeCapabilityPort>,
+    ) -> Result<StructureRunSubmissionResultDto> {
+        retry::retry(self, active, request, capabilities)
     }
 }

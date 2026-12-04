@@ -10,7 +10,8 @@ use crate::import_pipeline::{
 };
 
 use super::{
-    build::BuiltCatalog, input, CatalogBuildResult, CatalogPublicationGuard, NativeCatalogError,
+    build::BuiltCatalog, input, CatalogBuildResult, CatalogCounts, CatalogHandoff,
+    CatalogPublicationGuard, NativeCatalogError,
 };
 
 pub(super) fn publish(
@@ -59,6 +60,27 @@ fn complete(
     input.validate(ctx)?;
     source_revision::record_collection_verification(ctx)?;
     let diagnostics = super::finalization::prepare(ctx, source, &catalog.stats)?;
+    let handoff = CatalogHandoff {
+        case_id: ctx.case_id.0.clone(),
+        source_id: source.id.0.clone(),
+        acquisition_id: input.acquisition.0.clone(),
+        content: catalog.content,
+        counts: CatalogCounts {
+            files: catalog.stats.file_count,
+            directories: catalog.stats.dir_count,
+            total_bytes: catalog.stats.total_size,
+            warnings: ctx.counts.warning_count,
+            skipped: ctx.counts.skipped_count,
+            failed: ctx.counts.failed_count,
+            incomplete_diagnostics: catalog.stats.incomplete_catalog_diagnostic_count() as u64,
+        },
+        diagnostics: diagnostics.clone(),
+        operation_id: crate::import_pipeline::source_import_operation_id(&source.id, ctx.job_id),
+        attempt_id: ctx.job_id.0.clone(),
+        batch_receipt: catalog.projection_digest.clone(),
+    };
+    let handoff_json =
+        serde_json::to_string(&handoff).map_err(NativeCatalogError::ResultEncoding)?;
     source_publication::publish_catalog_projection(
         ctx,
         source,
@@ -66,6 +88,9 @@ fn complete(
         &catalog.projection_digest,
         &input.acquisition,
         input.expected.as_ref().map(|capture| &capture.source),
+        &handoff,
+        &handoff_json,
+        &infrastructure::hashing::sha256_bytes(handoff_json.as_bytes()),
         &|connection| {
             ctx.check_active()?;
             if let Some(validate) = validate_publication {

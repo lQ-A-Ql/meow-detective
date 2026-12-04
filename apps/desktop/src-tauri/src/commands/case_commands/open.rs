@@ -37,6 +37,31 @@ pub async fn open_case(
     restore_enabled_bitlocker_volumes(&app_state, &root, &dto, _lifecycle.clone()).await;
     transition.commit(&app_state);
     recover_interrupted_jobs(&app_state);
+    let mut pending_projection = false;
+    if let Ok(conn) = app_state.get_transition_connection() {
+        if let Err(error) = structure_runtime::structure_run_control_service::recover_case_runs(
+            &conn, &root, &dto.id,
+        ) {
+            tracing::warn!(%error, case_id = %dto.id, "Structure run recovery failed");
+        }
+        match persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
+            &conn,
+        )
+        .list_pending_followups(&dto.id, 1)
+        {
+            Ok(pending) => pending_projection = !pending.is_empty(),
+            Err(error) => {
+                tracing::warn!(%error, case_id = %dto.id, "Pending projection lookup failed");
+            }
+        }
+    }
+    if pending_projection {
+        if let Err(error) =
+            crate::case_projection_jobs::schedule(&app_state.task_manager, &app, &dto.id, &root)
+        {
+            tracing::warn!(%error, case_id = %dto.id, "Pending projection could not be scheduled");
+        }
+    }
     crate::post_import_scheduler::enqueue_case_pending(&app_state, Some(&app), &dto.id, &root)?;
     event_bridge::emit_case_opened(&app, &dto.id, &dto.name);
     Ok(dto)

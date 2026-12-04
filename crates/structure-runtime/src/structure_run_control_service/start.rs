@@ -23,6 +23,15 @@ pub(super) fn start(
     active: &ActiveCase,
     request: &StructureRunRequestDto,
 ) -> Result<StructureRunSubmissionResultDto> {
+    start_with_capabilities(service, active, request, Arc::clone(&service.capabilities))
+}
+
+pub(super) fn start_with_capabilities(
+    service: &StructureRunControlService,
+    active: &ActiveCase,
+    request: &StructureRunRequestDto,
+    capabilities: Arc<dyn RuntimeCapabilityPort>,
+) -> Result<StructureRunSubmissionResultDto> {
     request
         .validate()
         .map_err(|_| StructureRunControlError::InvalidRequest)?;
@@ -38,7 +47,7 @@ pub(super) fn start(
         &record,
         &job,
         &service.tasks,
-        Arc::clone(&service.capabilities),
+        capabilities,
     )
 }
 

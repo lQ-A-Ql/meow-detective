@@ -20,7 +20,7 @@ pub(crate) use outcome::publish_validated_import_outcome;
 pub(crate) use outcome_counts::collect as collect_outcome;
 pub(crate) use outcome_counts::OutcomeReport;
 pub use processing::{submit_structure_processing, StructureProcessingRequest};
-pub use submission::submit_structure_import;
+pub use submission::{submit_structure_import, submit_structure_import_for_task};
 
 pub struct StructureImportRequest<'a> {
     pub connection: &'a rusqlite::Connection,

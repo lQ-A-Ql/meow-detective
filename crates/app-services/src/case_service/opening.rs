@@ -73,6 +73,15 @@ fn preflight_case_workspace(
     ensure_current_schema(&conn)?;
     let stored = load_case_record(&conn, case_id)?;
     ensure_current_source_schemas(&conn, db_path, case_id)?;
+    import_core::native_catalog_service::recover_catalog_handoffs(
+        &conn,
+        root,
+        &case_id.0,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .map_err(|error| {
+        CaseServiceError::InvalidCaseDir(format!("catalog handoff recovery failed: {error}"))
+    })?;
     let recovery =
         crate::storage_recovery_service::scan_case(&conn, root, &case_id.0).map_err(|error| {
             CaseServiceError::InvalidCaseDir(format!("storage recovery scan failed: {error}"))
@@ -161,10 +170,18 @@ fn ensure_current_source_schemas(
             continue;
         }
         if storage.schema_version.as_deref() != Some(expected) {
-            return Err(CaseServiceError::InvalidCaseDir(format!(
-                "data source '{}' uses an obsolete source DB schema; re-import is required",
-                source.id.0
-            )));
+            let source_path = crate::source_db::registered_source_db_path(conn, root, &source.id)?;
+            let source_conn =
+                persistence_source::control::opening::open_existing_source_database(&source_path)?;
+            persistence_sqlite::migrations::runner::migrate_source_if_supported(&source_conn)
+                .map_err(|error| {
+                    CaseServiceError::InvalidCaseDir(format!(
+                        "data source '{}' source DB migration failed: {error}",
+                        source.id.0
+                    ))
+                })?;
+            drop(source_conn);
+            repo.update_schema_version(&source.id, expected)?;
         }
         let source_path = crate::source_db::registered_source_db_path(conn, root, &source.id)?;
         let source_conn =
@@ -182,10 +199,13 @@ fn ensure_current_source_schemas(
 }
 
 fn ensure_current_schema(conn: &Connection) -> Result<()> {
+    runner::migrate_case_if_supported(conn).map_err(|error| {
+        CaseServiceError::InvalidCaseDir(format!("case schema migration failed: {error}"))
+    })?;
     let current = runner::current_version(conn)?;
     if current.as_deref() != Some(runner::latest_version()) {
         return Err(CaseServiceError::InvalidCaseDir(format!(
-            "Case schema is incompatible with this development version (found {}, expected {}); re-import is required",
+            "Case schema is incompatible with this development version (found {}, expected {})",
             current.as_deref().unwrap_or("unversioned"),
             runner::latest_version()
         )));

@@ -38,7 +38,20 @@ pub struct EvidenceTaskBinding {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceCatalogHandoff {
+    pub data_source_id: String,
+    pub case_id: String,
+    pub operation_id: String,
+    pub attempt_id: String,
+    pub handoff_json: String,
+    pub handoff_sha256: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FollowupProjection {
+    pub run_id: String,
+    pub attempt_id: String,
     pub projection_kind: String,
     pub requested_version: u64,
     pub completed_version: u64,
@@ -90,13 +103,7 @@ impl<'a> StructureLifecycleRepo<'a> {
             "INSERT INTO structure_request_bindings(
                 case_id,client_request_key,run_id,job_id,request_sha256
              ) VALUES(?1,?2,?3,?4,?5)",
-            params![
-                case_id,
-                client_request_key,
-                run_id,
-                job_id,
-                request_sha256
-            ],
+            params![case_id, client_request_key, run_id, job_id, request_sha256],
         )?;
         Ok(())
     }
@@ -155,12 +162,7 @@ impl<'a> StructureLifecycleRepo<'a> {
         Ok(())
     }
 
-    pub fn mark_manifest_failed(
-        &self,
-        case_id: &str,
-        run_id: &str,
-        message: &str,
-    ) -> DbResult<()> {
+    pub fn mark_manifest_failed(&self, case_id: &str, run_id: &str, message: &str) -> DbResult<()> {
         self.conn.execute(
             "UPDATE structure_import_manifest_handoffs
              SET status='failed',error_message=?3,updated_at=datetime('now')
@@ -170,10 +172,98 @@ impl<'a> StructureLifecycleRepo<'a> {
         Ok(())
     }
 
-    pub fn get_outcome(
+    pub fn upsert_source_catalog_handoff(
         &self,
-        owner: &RunOwner,
-    ) -> DbResult<Option<AttemptOutcome>> {
+        case_id: &str,
+        data_source_id: &str,
+        operation_id: &str,
+        attempt_id: &str,
+        handoff_json: &str,
+        handoff_sha256: &str,
+    ) -> DbResult<()> {
+        self.conn.execute(
+            "INSERT INTO structure_source_catalog_handoffs(
+                data_source_id,case_id,operation_id,attempt_id,handoff_json,handoff_sha256,status
+             ) VALUES(?1,?2,?3,?4,?5,?6,'prepared')
+             ON CONFLICT(data_source_id) DO UPDATE SET
+                case_id=excluded.case_id,operation_id=excluded.operation_id,
+                attempt_id=excluded.attempt_id,handoff_json=excluded.handoff_json,
+                handoff_sha256=excluded.handoff_sha256,status='prepared',
+                error_message=NULL,updated_at=datetime('now')",
+            params![
+                data_source_id,
+                case_id,
+                operation_id,
+                attempt_id,
+                handoff_json,
+                handoff_sha256
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn mark_source_catalog_handoff_published(
+        &self,
+        data_source_id: &str,
+        operation_id: &str,
+        attempt_id: &str,
+    ) -> DbResult<()> {
+        let updated = self.conn.execute(
+            "UPDATE structure_source_catalog_handoffs
+             SET status='published',error_message=NULL,updated_at=datetime('now')
+             WHERE data_source_id=?1 AND operation_id=?2 AND attempt_id=?3
+               AND status='prepared'",
+            params![data_source_id, operation_id, attempt_id],
+        )?;
+        if updated != 1 {
+            return Err(DbError::System(
+                "source catalog handoff was not prepared".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn list_prepared_source_catalog_handoffs(
+        &self,
+        case_id: &str,
+        limit: u16,
+    ) -> DbResult<Vec<SourceCatalogHandoff>> {
+        let mut statement = self.conn.prepare(
+            "SELECT data_source_id,case_id,operation_id,attempt_id,
+                    handoff_json,handoff_sha256,status
+             FROM structure_source_catalog_handoffs
+             WHERE case_id=?1 AND status='prepared'
+             ORDER BY updated_at,data_source_id LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![case_id, limit], |row| {
+            Ok(SourceCatalogHandoff {
+                data_source_id: row.get(0)?,
+                case_id: row.get(1)?,
+                operation_id: row.get(2)?,
+                attempt_id: row.get(3)?,
+                handoff_json: row.get(4)?,
+                handoff_sha256: row.get(5)?,
+                status: row.get(6)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn mark_source_catalog_handoff_failed(
+        &self,
+        data_source_id: &str,
+        message: &str,
+    ) -> DbResult<()> {
+        self.conn.execute(
+            "UPDATE structure_source_catalog_handoffs
+             SET status='failed',error_message=?2,updated_at=datetime('now')
+             WHERE data_source_id=?1",
+            params![data_source_id, message],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_outcome(&self, owner: &RunOwner) -> DbResult<Option<AttemptOutcome>> {
         self.conn
             .query_row(
                 "SELECT state,summary_schema,summary_json,summary_sha256
@@ -219,10 +309,7 @@ impl<'a> StructureLifecycleRepo<'a> {
         Ok(())
     }
 
-    pub fn get_publication(
-        &self,
-        owner: &RunOwner,
-    ) -> DbResult<Option<AttemptPublication>> {
+    pub fn get_publication(&self, owner: &RunOwner) -> DbResult<Option<AttemptPublication>> {
         self.conn
             .query_row(
                 "SELECT state,summary_sha256,status
@@ -365,6 +452,27 @@ impl<'a> StructureLifecycleRepo<'a> {
             .map_err(Into::into)
     }
 
+    pub fn find_evidence_task_for_run(
+        &self,
+        case_id: &str,
+        run_id: &str,
+    ) -> DbResult<Option<EvidenceTaskBinding>> {
+        self.conn
+            .query_row(
+                "SELECT task_id FROM structure_run_evidence_tasks
+                 WHERE case_id=?1 AND run_id=?2
+                 ORDER BY created_at DESC LIMIT 1",
+                params![case_id, run_id],
+                |row| {
+                    Ok(EvidenceTaskBinding {
+                        task_id: row.get(0)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
     pub fn enqueue_followup(
         &self,
         owner: &RunOwner,
@@ -389,20 +497,26 @@ impl<'a> StructureLifecycleRepo<'a> {
         Ok(())
     }
 
-    pub fn list_pending_followups(&self, case_id: &str, limit: u16) -> DbResult<Vec<FollowupProjection>> {
+    pub fn list_pending_followups(
+        &self,
+        case_id: &str,
+        limit: u16,
+    ) -> DbResult<Vec<FollowupProjection>> {
         let mut statement = self.conn.prepare(
-            "SELECT projection_kind,requested_version,completed_version,status,last_error
+            "SELECT run_id,attempt_id,projection_kind,requested_version,completed_version,status,last_error
              FROM structure_followup_projections
              WHERE case_id=?1 AND status='pending'
              ORDER BY updated_at,run_id,projection_kind LIMIT ?2",
         )?;
         let rows = statement.query_map(params![case_id, limit], |row| {
             Ok(FollowupProjection {
-                projection_kind: row.get(0)?,
-                requested_version: row.get(1)?,
-                completed_version: row.get(2)?,
-                status: row.get(3)?,
-                last_error: row.get(4)?,
+                run_id: row.get(0)?,
+                attempt_id: row.get(1)?,
+                projection_kind: row.get(2)?,
+                requested_version: row.get(3)?,
+                completed_version: row.get(4)?,
+                status: row.get(5)?,
+                last_error: row.get(6)?,
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)

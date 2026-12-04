@@ -109,6 +109,7 @@ pub(crate) fn record_source_failure(
             state,
             Some(&error.message),
             Some(&error.code),
+            None,
         )?;
     }
     Ok(())

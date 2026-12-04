@@ -219,6 +219,7 @@ fn finalization_journal_failure_prevents_ready_and_successful_outcome() {
                 case_root: &active.case_root,
                 sources: vec![config],
                 job_id: &job,
+                client_request_key: job.0.as_str(),
                 evidence_set: None,
                 max_import_workers: Some(1),
                 max_analysis_workers: Some(1),

@@ -18,6 +18,11 @@ pub struct SourceCapabilityRow {
     pub detail: Option<String>,
     pub error_code: Option<String>,
     pub derived: i64,
+    pub result_source_revision: Option<i64>,
+    pub result_attempt_id: Option<String>,
+    pub result_owner_id: Option<String>,
+    pub result_receipt_id: Option<String>,
+    pub result_sha256: Option<String>,
     pub updated_at: String,
 }
 
@@ -31,8 +36,9 @@ impl<'a> SourceCapabilityRepo<'a> {
             "INSERT INTO source_capability (
                 case_id, data_source_id, capability, state, revision,
                 progress_done, progress_total, phase, detail, error_code,
-                derived, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                derived, result_source_revision, result_attempt_id, result_owner_id,
+                result_receipt_id, result_sha256, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT(case_id, data_source_id, capability) DO UPDATE SET
                 state = excluded.state,
                 revision = excluded.revision,
@@ -42,6 +48,11 @@ impl<'a> SourceCapabilityRepo<'a> {
                 detail = excluded.detail,
                 error_code = excluded.error_code,
                 derived = excluded.derived,
+                result_source_revision = excluded.result_source_revision,
+                result_attempt_id = excluded.result_attempt_id,
+                result_owner_id = excluded.result_owner_id,
+                result_receipt_id = excluded.result_receipt_id,
+                result_sha256 = excluded.result_sha256,
                 updated_at = excluded.updated_at",
             params![
                 row.case_id,
@@ -55,6 +66,11 @@ impl<'a> SourceCapabilityRepo<'a> {
                 row.detail,
                 row.error_code,
                 row.derived,
+                row.result_source_revision,
+                row.result_attempt_id,
+                row.result_owner_id,
+                row.result_receipt_id,
+                row.result_sha256,
                 row.updated_at,
             ],
         )?;
@@ -68,8 +84,9 @@ impl<'a> SourceCapabilityRepo<'a> {
             "INSERT OR IGNORE INTO source_capability (
                 case_id, data_source_id, capability, state, revision,
                 progress_done, progress_total, phase, detail, error_code,
-                derived, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                derived, result_source_revision, result_attempt_id, result_owner_id,
+                result_receipt_id, result_sha256, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 row.case_id,
                 row.data_source_id,
@@ -82,6 +99,11 @@ impl<'a> SourceCapabilityRepo<'a> {
                 row.detail,
                 row.error_code,
                 row.derived,
+                row.result_source_revision,
+                row.result_attempt_id,
+                row.result_owner_id,
+                row.result_receipt_id,
+                row.result_sha256,
                 row.updated_at,
             ],
         )?;
@@ -97,7 +119,8 @@ impl<'a> SourceCapabilityRepo<'a> {
         let result = self.conn.query_row(
             "SELECT case_id, data_source_id, capability, state, revision,
                     progress_done, progress_total, phase, detail, error_code,
-                    derived, updated_at
+                    derived, result_source_revision, result_attempt_id, result_owner_id,
+                    result_receipt_id, result_sha256, updated_at
              FROM source_capability
              WHERE case_id = ?1 AND data_source_id = ?2 AND capability = ?3",
             params![case_id, data_source_id, capability],
@@ -114,7 +137,8 @@ impl<'a> SourceCapabilityRepo<'a> {
         let mut statement = self.conn.prepare(
             "SELECT case_id, data_source_id, capability, state, revision,
                     progress_done, progress_total, phase, detail, error_code,
-                    derived, updated_at
+                    derived, result_source_revision, result_attempt_id, result_owner_id,
+                    result_receipt_id, result_sha256, updated_at
              FROM source_capability
              WHERE case_id = ?1
              ORDER BY data_source_id ASC, capability ASC",
@@ -128,7 +152,8 @@ impl<'a> SourceCapabilityRepo<'a> {
         let mut statement = self.conn.prepare(
             "SELECT case_id, data_source_id, capability, state, revision,
                     progress_done, progress_total, phase, detail, error_code,
-                    derived, updated_at
+                    derived, result_source_revision, result_attempt_id, result_owner_id,
+                    result_receipt_id, result_sha256, updated_at
              FROM source_capability
              WHERE case_id = ?1 AND state IN ('queued', 'pending')
              ORDER BY data_source_id ASC, capability ASC",
@@ -151,6 +176,11 @@ fn read_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SourceCapabilityRow> {
         detail: row.get(8)?,
         error_code: row.get(9)?,
         derived: row.get(10)?,
-        updated_at: row.get(11)?,
+        result_source_revision: row.get(11)?,
+        result_attempt_id: row.get(12)?,
+        result_owner_id: row.get(13)?,
+        result_receipt_id: row.get(14)?,
+        result_sha256: row.get(15)?,
+        updated_at: row.get(16)?,
     })
 }

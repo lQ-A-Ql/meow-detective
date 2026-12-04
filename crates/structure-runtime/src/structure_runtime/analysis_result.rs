@@ -13,6 +13,7 @@ impl LayerAnalysisResult {
             import_core::native_processing_service::publish_processing_capability(
                 transaction,
                 &result,
+                Some(&self.receipt),
             )
             .map_err(RuntimeError::ProcessingPublication)?;
         }

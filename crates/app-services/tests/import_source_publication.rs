@@ -97,6 +97,7 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
                 case_root: &active.case_root,
                 case_id: &active.meta.id,
                 job_id: &job,
+                client_request_key: job.0.as_str(),
                 sources: vec![config],
                 evidence_set: None,
                 max_import_workers: Some(2),

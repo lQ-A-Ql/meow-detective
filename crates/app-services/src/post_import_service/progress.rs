@@ -55,6 +55,17 @@ impl CapabilityProgress {
         self.emit(EventTopic::CapabilityProgress, payload);
     }
 
+    fn emit(&self, topic: EventTopic, payload: serde_json::Value) {
+        let mut error = self.error.lock().unwrap();
+        if error.is_some() {
+            return;
+        }
+        if let Err(cause) = publish_application_event(self.events.as_deref(), topic, payload) {
+            *error = Some(cause);
+            self.cancel.store(true, Ordering::Release);
+        }
+    }
+
     fn active(&self) {
         let result =
             source_kernel::connection::open_existing_case_db(&self.work.root.join("app.db"))
@@ -66,17 +77,6 @@ impl CapabilityProgress {
                 *error = Some(std::io::Error::other(cause.to_string()));
                 self.cancel.store(true, Ordering::Release);
             }
-        }
-    }
-
-    fn emit(&self, topic: EventTopic, payload: serde_json::Value) {
-        let mut error = self.error.lock().unwrap();
-        if error.is_some() {
-            return;
-        }
-        if let Err(cause) = publish_application_event(self.events.as_deref(), topic, payload) {
-            *error = Some(cause);
-            self.cancel.store(true, Ordering::Release);
         }
     }
 }

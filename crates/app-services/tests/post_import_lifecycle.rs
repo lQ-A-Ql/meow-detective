@@ -749,7 +749,7 @@ fn rejected_registration_cannot_leave_a_retry_queued() {
     .is_err());
     assert_eq!(
         state(&fixture, CapabilityKindDto::Artifacts),
-        CapabilityStateDto::Failed
+        CapabilityStateDto::Ready
     );
     assert_eq!(
         processing_run(
