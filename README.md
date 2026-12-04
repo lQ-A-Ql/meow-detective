@@ -4,7 +4,7 @@
 
 ## 项目介绍
 
-Meow~Detective 面向磁盘镜像、逻辑目录、Android 镜像与 Linux/PVE 证据源的本地离线分析。后端 workspace 当前包含 53 Rust crates。存储按控制面与明细分层：案件级数据库负责案件、数据源注册、任务和审计；每个数据源的 `source.db` 保存控制面、处理阶段与发布回执，分区、文件树、制品、时间线和源内索引以 Fjall 原子 generation 持久化于案件工作区；可重建的案件级跨源关系投影保存于 `indexes/case-graph.db`。
+Meow~Detective 面向磁盘镜像、逻辑目录、Android 镜像与 Linux/PVE 证据源的本地离线分析。后端 workspace 当前包含 54 Rust crates。存储按控制面与明细分层：案件级数据库负责案件、数据源注册、任务和审计；每个数据源的 `source.db` 保存控制面、处理阶段与发布回执，分区、文件树、制品、时间线和源内索引以 Fjall 原子 generation 持久化于案件工作区；可重建的案件级跨源关系投影保存于 `indexes/case-graph.db`。
 
 当前工程事实快照包含 12 frontend pages、179 Tauri commands、60 source modules、migration scripts (91)、185 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
 

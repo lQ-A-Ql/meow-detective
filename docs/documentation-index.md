@@ -52,7 +52,7 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 
 | 事实 | 当前值 |
 |---|---:|
-| Rust workspace crate | 53 |
+| Rust workspace crate | 54 |
 | Tauri commands | 179 |
 | app-services source modules | 60 |
 | SQLite repositories | 77 logical repositories |
