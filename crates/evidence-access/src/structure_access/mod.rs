@@ -13,8 +13,9 @@ mod registered;
 mod source_binding;
 pub use registered::{
     acquire_registered_scope, plan_registered_access, plan_registered_access_with_plan,
-    verify_registered_access, verify_registered_access_with_plan, RegisteredAccessRequest,
-    BTRFS_FILE_TARGET_PREFIX, CEPHFS_FILE_TARGET_PREFIX, REGISTERED_READ_POLICY,
+    verify_registered_access, verify_registered_access_with_plan,
+    verify_registered_access_with_scope, RegisteredAccessRequest, BTRFS_FILE_TARGET_PREFIX,
+    CEPHFS_FILE_TARGET_PREFIX, REGISTERED_READ_POLICY,
 };
 
 pub use block_mapping::{

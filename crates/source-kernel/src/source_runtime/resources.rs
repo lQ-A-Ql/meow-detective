@@ -255,11 +255,9 @@ impl EvidenceReader for BudgetedReader {
     }
 }
 pub fn raw_parse(cancel: Option<&AtomicBool>) -> io::Result<ResourcePermit> {
-    let admitted = match cancel {
-        Some(cancel) => global_pool().wait_for(raw_parse_request(), cancel),
-        None => global_pool().acquire(raw_parse_request(), None),
-    };
-    admitted.map_err(ResourceError::into_io)
+    global_pool()
+        .acquire(raw_parse_request(), cancel)
+        .map_err(ResourceError::into_io)
 }
 
 pub fn raw_parse_request() -> Resources {

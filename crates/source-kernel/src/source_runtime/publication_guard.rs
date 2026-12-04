@@ -17,6 +17,15 @@ pub struct SourcePublicationGuard {
 }
 
 impl SourcePublicationGuard {
+    pub fn window_identity(&self) -> (usize, Option<usize>) {
+        (
+            self.scope.identity(),
+            self.failed
+                .as_ref()
+                .map(|failed| Arc::as_ptr(failed) as usize),
+        )
+    }
+
     pub(crate) fn verified(scope: SourceReadScope, failed: Arc<AtomicBool>) -> Self {
         Self {
             scope,

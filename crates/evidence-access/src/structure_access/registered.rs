@@ -20,7 +20,10 @@ use source_kernel::source_runtime::{
 use super::{TargetAccessError, TargetAccessPlan};
 
 mod selection;
-pub use selection::{plan_registered_access_with_plan, verify_registered_access_with_plan};
+pub use selection::{
+    plan_registered_access_with_plan, verify_registered_access_with_plan,
+    verify_registered_access_with_scope,
+};
 
 pub const CEPHFS_FILE_TARGET_PREFIX: &str = "cephfs-file-v1:";
 pub const BTRFS_FILE_TARGET_PREFIX: &str = "btrfs-file-v1:";

@@ -43,6 +43,14 @@ impl ReceiptEntry {
         }
     }
 
+    pub(super) fn is_unused(&self) -> io::Result<bool> {
+        Ok(match &*self.state.lock().map_err(lock_error)? {
+            ReceiptState::Ready(receipt) => Arc::strong_count(receipt) == 1,
+            ReceiptState::Reading => false,
+            ReceiptState::Pending | ReceiptState::Failed => true,
+        })
+    }
+
     pub(super) fn acquire(
         self: &Arc<Self>,
         cancel: &AtomicBool,

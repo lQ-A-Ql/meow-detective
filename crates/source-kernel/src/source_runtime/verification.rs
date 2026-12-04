@@ -82,6 +82,7 @@ pub struct VerificationBatch {
     failures: Mutex<BTreeMap<String, Arc<AtomicBool>>>,
     verified_bytes: AtomicU64,
     reused_receipts: AtomicU64,
+    peak_retained_receipts: AtomicU64,
     deep: bool,
     trace: Option<Arc<dyn evidence_core::reader::NativeReadTraceFactory>>,
 }
@@ -91,6 +92,8 @@ pub struct VerificationBatchStats {
     pub verified_bytes: u64,
     pub reused_receipts: u64,
     pub source_scopes: usize,
+    pub retained_receipts: usize,
+    pub peak_retained_receipts: u64,
 }
 
 pub struct VerificationRequest<'request> {
@@ -120,6 +123,7 @@ impl VerificationBatch {
             failures: Mutex::new(BTreeMap::new()),
             verified_bytes: AtomicU64::new(0),
             reused_receipts: AtomicU64::new(0),
+            peak_retained_receipts: AtomicU64::new(0),
             deep: false,
             trace: None,
         })
@@ -154,7 +158,14 @@ impl VerificationBatch {
             verified_bytes: self.verified_bytes.load(Ordering::Acquire),
             reused_receipts: self.reused_receipts.load(Ordering::Acquire),
             source_scopes: self.failures.lock().map_err(lock_error)?.len(),
+            retained_receipts: self.entries.lock().map_err(lock_error)?.len(),
+            peak_retained_receipts: self.peak_retained_receipts.load(Ordering::Acquire),
         })
+    }
+
+    pub fn release_unused(&self) -> io::Result<()> {
+        let mut entries = self.entries.lock().map_err(lock_error)?;
+        release_unused(&mut entries)
     }
 
     pub fn restore(
@@ -173,19 +184,7 @@ impl VerificationBatch {
                 "restored verification receipt belongs to another owner",
             ));
         }
-        let entry = {
-            let mut entries = self.entries.lock().map_err(lock_error)?;
-            if entries.len() >= MAX_RECEIPTS && !entries.contains_key(&receipt.id) {
-                return Err(io::Error::new(
-                    io::ErrorKind::OutOfMemory,
-                    "verification receipt bound exceeded",
-                ));
-            }
-            entries
-                .entry(receipt.id.clone())
-                .or_insert_with(|| Arc::new(receipt::ReceiptEntry::new()))
-                .clone()
-        };
+        let entry = self.entry(&receipt.id)?;
         let build = match entry.acquire(cancel, None, false)? {
             receipt::ReceiptAccess::Ready(restored) => {
                 if restored.receipt() != &receipt {
@@ -218,19 +217,7 @@ impl VerificationBatch {
         {
             return Err(io::Error::other(super::lease::SourceInvalidated));
         }
-        let failed = {
-            let mut failures = self.failures.lock().map_err(lock_error)?;
-            if failures.len() >= MAX_RECEIPTS && !failures.contains_key(scope.fingerprint()) {
-                return Err(io::Error::new(
-                    io::ErrorKind::OutOfMemory,
-                    "verification scope bound exceeded",
-                ));
-            }
-            failures
-                .entry(scope.fingerprint().into())
-                .or_default()
-                .clone()
-        };
+        let failed = self.failure_window(&scope)?;
         let reservation = crate::resource_budget::global_pool()
             .acquire(
                 crate::resource_budget::Resources {
@@ -266,19 +253,7 @@ impl VerificationBatch {
             ));
         }
         scope.validate()?;
-        let failed = {
-            let mut failures = self.failures.lock().map_err(lock_error)?;
-            if failures.len() >= MAX_RECEIPTS && !failures.contains_key(scope.fingerprint()) {
-                return Err(io::Error::new(
-                    io::ErrorKind::OutOfMemory,
-                    "verification scope bound exceeded",
-                ));
-            }
-            failures
-                .entry(scope.fingerprint().into())
-                .or_default()
-                .clone()
-        };
+        let failed = self.failure_window(&scope)?;
         if failed.load(Ordering::Acquire) {
             return Err(io::Error::other("verification window failed"));
         }
@@ -297,19 +272,7 @@ impl VerificationBatch {
             ));
         }
         let key = key(&scope, &request, &self.attempt)?;
-        let entry = {
-            let mut entries = self.entries.lock().map_err(lock_error)?;
-            if entries.len() >= MAX_RECEIPTS && !entries.contains_key(&key) {
-                return Err(io::Error::new(
-                    io::ErrorKind::OutOfMemory,
-                    "verification receipt bound exceeded",
-                ));
-            }
-            entries
-                .entry(key.clone())
-                .or_insert_with(|| Arc::new(receipt::ReceiptEntry::new()))
-                .clone()
-        };
+        let entry = self.entry(&key)?;
         let build = match entry.acquire(cancel, request.demand.deadline_unix_ms, request.fresh)? {
             receipt::ReceiptAccess::Ready(receipt) => {
                 self.reused_receipts.fetch_add(1, Ordering::AcqRel);
@@ -330,6 +293,53 @@ impl VerificationBatch {
         build.finish(&result)?;
         result
     }
+
+    fn entry(&self, key: &str) -> io::Result<Entry> {
+        let mut entries = self.entries.lock().map_err(lock_error)?;
+        if entries.len() >= MAX_RECEIPTS && !entries.contains_key(key) {
+            release_unused(&mut entries)?;
+        }
+        if entries.len() >= MAX_RECEIPTS && !entries.contains_key(key) {
+            return Err(io::Error::new(
+                io::ErrorKind::OutOfMemory,
+                "verification receipt bound exceeded",
+            ));
+        }
+        let entry = entries
+            .entry(key.into())
+            .or_insert_with(|| Arc::new(receipt::ReceiptEntry::new()))
+            .clone();
+        self.peak_retained_receipts
+            .fetch_max(entries.len() as u64, Ordering::AcqRel);
+        Ok(entry)
+    }
+
+    fn failure_window(&self, scope: &SourceReadScope) -> io::Result<Arc<AtomicBool>> {
+        let mut failures = self.failures.lock().map_err(lock_error)?;
+        if failures.len() >= MAX_RECEIPTS && !failures.contains_key(scope.fingerprint()) {
+            return Err(io::Error::new(
+                io::ErrorKind::OutOfMemory,
+                "verification scope bound exceeded",
+            ));
+        }
+        Ok(failures
+            .entry(scope.fingerprint().into())
+            .or_default()
+            .clone())
+    }
+}
+
+fn release_unused(entries: &mut BTreeMap<String, Entry>) -> io::Result<()> {
+    let mut retired = Vec::new();
+    for (key, entry) in entries.iter() {
+        if Arc::strong_count(entry) == 1 && entry.is_unused()? {
+            retired.push(key.clone());
+        }
+    }
+    for key in retired {
+        entries.remove(&key);
+    }
+    Ok(())
 }
 
 fn read_digest(

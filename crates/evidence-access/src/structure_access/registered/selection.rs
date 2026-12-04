@@ -8,6 +8,7 @@ use domain::{
     DataSourceKind,
 };
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use source_kernel::source_runtime::read_scope::SourceReadScope;
 use source_kernel::source_runtime::verification::{ValidatedReceipt, VerificationBatch};
 
 use super::{RegisteredAccessRequest, TargetAccessError, TargetAccessPlan};
@@ -92,6 +93,37 @@ pub(super) fn verify(
         request.demand.deadline_unix_ms,
     )?;
     let scope = super::acquire_registered_scope(conn, root, &request.demand.source_revision)?;
+    verify_registered_access_with_scope(
+        conn,
+        root,
+        request,
+        selected,
+        scope,
+        batch,
+        adapter_version,
+        expected_sha256,
+        fresh,
+        cancel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn verify_registered_access_with_scope(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    request: RegisteredAccessRequest,
+    selected: Option<&ReadOperationPlan>,
+    scope: SourceReadScope,
+    batch: &VerificationBatch,
+    adapter_version: &str,
+    expected_sha256: Option<&str>,
+    fresh: bool,
+    cancel: &AtomicBool,
+) -> Result<Arc<ValidatedReceipt>, TargetAccessError> {
+    source_kernel::source_runtime::range_view::check_active(
+        cancel,
+        request.demand.deadline_unix_ms,
+    )?;
     let open_scope = scope.clone();
     super::validate_target(conn, &request)?;
     let prepared = prepare(conn, root, &request, selected, cancel)?;

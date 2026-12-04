@@ -144,11 +144,11 @@ impl SourceReadScope {
     pub fn source(&self) -> &SourceRevisionRef {
         &self.0.source
     }
+    pub(crate) fn identity(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
     pub fn dependencies(&self) -> &[SourceRevisionRef] {
         &self.0.dependencies
-    }
-    pub fn revocation_witnesses(&self) -> Vec<SourceReadLease> {
-        self.0.leases.clone()
     }
     pub fn fingerprint(&self) -> &str {
         &self.0.fingerprint
