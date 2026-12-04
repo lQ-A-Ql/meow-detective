@@ -24,17 +24,14 @@ pub fn prepare_mount_session(
     partition_index: usize,
     policy: MountReadPolicy,
 ) -> Result<MountSession, MountServiceError> {
-    let fingerprint = mount_source_binding(
-        data_source_id,
-        DataSourceRepo::new(case_conn).source_fingerprint(data_source_id)?,
-    );
-    let source_path = DataSourceRepo::new(case_conn).source_path(data_source_id)?;
-    let source_kind = DataSourceRepo::new(case_conn).source_kind(data_source_id)?;
+    let source = DataSourceRepo::new(case_conn)
+        .find_by_id(case_id, data_source_id)?
+        .ok_or_else(|| MountServiceError::NotFound("data source".to_string()))?;
+    let fingerprint = mount_source_binding(data_source_id, source.provenance.source_hash_sha256);
+    let source_path = source.source_path;
+    let source_kind = source.kind;
     validate_source_kind(&source_kind)?;
-    validate_source_identity(
-        Path::new(&source_path),
-        DataSourceRepo::new(case_conn).source_evidence_size(data_source_id)?,
-    )?;
+    validate_source_identity(&source_path, source.provenance.evidence_size)?;
     let ready = open_ready_source_read_only_by_id(case_conn, case_root, case_id, data_source_id)
         .map_err(map_ready_error)?;
     let partition = PartitionRepo::new(&ready.connection)

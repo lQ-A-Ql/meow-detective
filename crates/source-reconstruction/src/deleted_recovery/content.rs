@@ -67,6 +67,12 @@ pub(super) struct VerifiedContentRead {
     pub verified_range_ordinals: Vec<u32>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct VerifiedContentRange<'a> {
+    pub record: &'a RecoveryRangeRecord,
+    pub sha256: &'a str,
+}
+
 pub(super) fn read_verified_content<R: Read + Seek + ?Sized>(
     reader: &mut R,
     recovery: &DeletedRecoveryRecord,
@@ -76,7 +82,7 @@ pub(super) fn read_verified_content<R: Read + Seek + ?Sized>(
     let end = requested_end(recovery, offset, length)?;
     let ranges = covering_ranges(recovery, offset, end)?;
     let verification_bytes = ranges.iter().try_fold(0u64, |total, range| {
-        total.checked_add(range.length).ok_or_else(|| {
+        total.checked_add(range.record.length).ok_or_else(|| {
             DeletedRecoveryError::InvalidState("verification byte count overflows".to_string())
         })
     })?;
@@ -93,7 +99,7 @@ pub(super) fn read_verified_content<R: Read + Seek + ?Sized>(
     let mut verified_range_ordinals = Vec::with_capacity(ranges.len());
     for range in ranges {
         verify_and_collect_range(reader, range, offset, end, &mut bytes)?;
-        verified_range_ordinals.push(range.ordinal);
+        verified_range_ordinals.push(range.record.ordinal);
     }
     if bytes.len() != capacity {
         return Err(DeletedRecoveryError::Integrity(
@@ -117,11 +123,6 @@ fn requested_end(
             "the candidate contains verified metadata only".to_string(),
         ));
     }
-    if length == 0 || length > MAX_RECOVERY_READ_LENGTH {
-        return Err(DeletedRecoveryError::InvalidRange(format!(
-            "length must be between 1 and {MAX_RECOVERY_READ_LENGTH} bytes"
-        )));
-    }
     if offset >= recovery.declared_size {
         return Err(DeletedRecoveryError::InvalidRange(
             "offset is outside the recovered file".to_string(),
@@ -137,7 +138,7 @@ fn covering_ranges(
     recovery: &DeletedRecoveryRecord,
     offset: u64,
     end: u64,
-) -> Result<Vec<&RecoveryRangeRecord>, DeletedRecoveryError> {
+) -> Result<Vec<VerifiedContentRange<'_>>, DeletedRecoveryError> {
     let mut ranges = recovery
         .ranges
         .iter()
@@ -160,8 +161,7 @@ fn covering_ranges(
         if range.logical_offset > covered_until {
             break;
         }
-        require_verified_content_range(range)?;
-        selected.push(range);
+        selected.push(require_verified_content_range(range)?);
         covered_until = range_end;
         if covered_until >= end {
             break;
@@ -177,7 +177,7 @@ fn covering_ranges(
 
 pub(super) fn require_verified_content_range(
     range: &RecoveryRangeRecord,
-) -> Result<&str, DeletedRecoveryError> {
+) -> Result<VerifiedContentRange<'_>, DeletedRecoveryError> {
     if range.range_role != "content"
         || range.source_kind != "filesystem"
         || range.allocation_state != "free"
@@ -186,21 +186,26 @@ pub(super) fn require_verified_content_range(
             "stored recovery content range is not allocation-verified filesystem data".to_string(),
         ));
     }
-    range.sha256.as_deref().ok_or_else(|| {
+    let sha256 = range.sha256.as_deref().ok_or_else(|| {
         DeletedRecoveryError::Integrity(
             "stored recovery content range has no SHA-256 digest".to_string(),
         )
+    })?;
+    Ok(VerifiedContentRange {
+        record: range,
+        sha256,
     })
 }
 
 fn verify_and_collect_range<R: Read + Seek + ?Sized>(
     reader: &mut R,
-    range: &RecoveryRangeRecord,
+    verified: VerifiedContentRange<'_>,
     request_start: u64,
     request_end: u64,
     output: &mut Vec<u8>,
 ) -> Result<(), DeletedRecoveryError> {
-    let expected_hash = require_verified_content_range(range)?;
+    let range = verified.record;
+    let expected_hash = verified.sha256;
     reader.seek(SeekFrom::Start(range.source_offset))?;
     let mut remaining = range.length;
     let mut range_position = 0u64;

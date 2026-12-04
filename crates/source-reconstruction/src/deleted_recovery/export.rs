@@ -2,15 +2,13 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::deleted_recovery_repo::{
-    DeletedRecoveryRecord, RecoveryRangeRecord,
-};
+use persistence_sqlite::repositories::deleted_recovery_repo::DeletedRecoveryRecord;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use transport::dto::DeletedRecoveryExportDto;
 
 use super::access::open_recovery_content_source;
-use super::content::require_verified_content_range;
+use super::content::{require_verified_content_range, VerifiedContentRange};
 use super::{DeletedRecoveryContext, DeletedRecoveryError};
 
 const EXPORT_BUFFER_BYTES: usize = 1024 * 1024;
@@ -116,7 +114,7 @@ fn export_complete_content<R: Read + Seek + ?Sized>(
 
 fn complete_content_ranges(
     recovery: &DeletedRecoveryRecord,
-) -> Result<Vec<&RecoveryRangeRecord>, DeletedRecoveryError> {
+) -> Result<Vec<VerifiedContentRange<'_>>, DeletedRecoveryError> {
     if recovery.completeness != "complete" {
         return Err(DeletedRecoveryError::ContentUnavailable(
             "only complete recovery candidates can be exported as files; partial candidates must be inspected through verified ranges"
@@ -130,8 +128,9 @@ fn complete_content_ranges(
         .collect::<Vec<_>>();
     ranges.sort_by_key(|range| (range.logical_offset, range.ordinal));
     let mut expected_offset = 0u64;
-    for range in &ranges {
-        require_verified_content_range(range)?;
+    let mut verified = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        let checked = require_verified_content_range(range)?;
         if range.logical_offset != expected_offset {
             return Err(DeletedRecoveryError::Integrity(
                 "complete recovery content ranges are not contiguous".to_string(),
@@ -140,22 +139,24 @@ fn complete_content_ranges(
         expected_offset = expected_offset.checked_add(range.length).ok_or_else(|| {
             DeletedRecoveryError::Integrity("complete recovery coverage overflows".to_string())
         })?;
+        verified.push(checked);
     }
     if expected_offset != recovery.declared_size {
         return Err(DeletedRecoveryError::Integrity(
             "complete recovery ranges do not cover the declared file size".to_string(),
         ));
     }
-    Ok(ranges)
+    Ok(verified)
 }
 
 fn copy_verified_range<R: Read + Seek + ?Sized, W: Write>(
     reader: &mut R,
     output: &mut W,
-    range: &RecoveryRangeRecord,
+    verified: VerifiedContentRange<'_>,
     content_hasher: &mut Sha256,
 ) -> Result<u64, DeletedRecoveryError> {
-    let expected = require_verified_content_range(range)?;
+    let range = verified.record;
+    let expected = verified.sha256;
     reader.seek(SeekFrom::Start(range.source_offset))?;
     let mut range_hasher = Sha256::new();
     let mut remaining = range.length;
