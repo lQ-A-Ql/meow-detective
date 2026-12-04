@@ -12,7 +12,7 @@ pub(crate) fn get_android_device_info(
 ) -> Result<AndroidDeviceInfoDto, AnalysisServiceError> {
     let mut stored = Vec::new();
     super::visit_current_kind(case_root, data_source_id, "system_fact", |record| {
-        stored.push(records::read_fact(record, data_source_id)?);
+        stored.push(records::read_fact(record.payload)?);
         Ok(())
     })?;
     stored.sort_by(|a, b| {

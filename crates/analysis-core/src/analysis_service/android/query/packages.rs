@@ -11,7 +11,7 @@ pub(crate) fn get_android_package_summary(
 ) -> Result<AndroidPackageSummaryDto, AnalysisServiceError> {
     let mut packages = Vec::new();
     super::visit_current_kind(case_root, data_source_id, "package", |record| {
-        packages.push(records::read_package(record, data_source_id)?);
+        packages.push(records::read_package(record.payload)?);
         Ok(())
     })?;
     packages.sort_by(|a, b| {

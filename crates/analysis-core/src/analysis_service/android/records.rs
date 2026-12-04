@@ -91,12 +91,8 @@ fn record(
     })
 }
 
-pub(super) fn read_fact(
-    record: ParserRecord,
-    source: &DataSourceId,
-) -> Result<StoredFact, AnalysisServiceError> {
-    validate_record(&record, source, "system_fact")?;
-    let result: StoredFact = serde_json::from_value(record.payload).map_err(|error| {
+pub(super) fn read_fact(payload: serde_json::Value) -> Result<StoredFact, AnalysisServiceError> {
+    let result: StoredFact = serde_json::from_value(payload).map_err(|error| {
         AnalysisServiceError::Extraction(format!("invalid Android fact payload: {error}"))
     })?;
     if result.source_rank < 0
@@ -112,11 +108,9 @@ pub(super) fn read_fact(
 }
 
 pub(super) fn read_package(
-    record: ParserRecord,
-    source: &DataSourceId,
+    payload: serde_json::Value,
 ) -> Result<AndroidPackageDto, AnalysisServiceError> {
-    validate_record(&record, source, "package")?;
-    let result: AndroidPackageDto = serde_json::from_value(record.payload).map_err(|error| {
+    let result: AndroidPackageDto = serde_json::from_value(payload).map_err(|error| {
         AnalysisServiceError::Extraction(format!("invalid Android package payload: {error}"))
     })?;
     if result.package_name.is_empty() || result.source_file_id.is_empty() || result.parser != PARSER
@@ -126,21 +120,4 @@ pub(super) fn read_package(
         ));
     }
     Ok(result)
-}
-
-fn validate_record(
-    record: &ParserRecord,
-    source: &DataSourceId,
-    kind: &str,
-) -> Result<(), AnalysisServiceError> {
-    if record.data_source_id != source.0
-        || record.family != FAMILY
-        || record.kind != kind
-        || record.status != "ready"
-    {
-        return Err(AnalysisServiceError::Extraction(
-            "Android parser record ownership or kind is invalid".into(),
-        ));
-    }
-    Ok(())
 }

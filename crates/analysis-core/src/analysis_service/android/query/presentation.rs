@@ -7,6 +7,7 @@ use domain::FileEntry;
 use rusqlite::Connection;
 use transport::dto::{AndroidPackageDto, AndroidPackageSummaryDto};
 
+use super::presentation_catalog::PresentationCatalog;
 use crate::analysis_service::AnalysisServiceError;
 use evidence_access::file_service::{RangeContentReader, SourceReadContext};
 
@@ -19,12 +20,13 @@ pub(crate) fn hydrate_package_presentations(
     source_reader: &mut SourceReadContext<'_>,
     summary: &mut AndroidPackageSummaryDto,
 ) -> Result<(), AnalysisServiceError> {
-    hydrate_package_restrictions(connection, source_reader, summary)?;
+    let catalog = PresentationCatalog::load(connection)?;
+    hydrate_package_restrictions(&catalog.restrictions, source_reader, summary)?;
     for package in &mut summary.packages {
         let Some(code_path) = package.code_path.as_deref() else {
             continue;
         };
-        let Some(apk) = find_apk_file(connection, code_path)? else {
+        let Some(apk) = catalog.apk(code_path) else {
             append_package_warning(
                 package,
                 "APK codePath was not present in the imported file catalog".to_string(),
@@ -62,12 +64,12 @@ pub(crate) fn hydrate_package_presentations(
 }
 
 fn hydrate_package_restrictions(
-    connection: &Connection,
+    entries: &[FileEntry],
     source_reader: &mut SourceReadContext<'_>,
     summary: &mut AndroidPackageSummaryDto,
 ) -> Result<(), AnalysisServiceError> {
     let mut restrictions = BTreeMap::new();
-    for entry in find_restriction_files(connection)? {
+    for entry in entries {
         if entry.encrypted
             || entry
                 .size
@@ -96,32 +98,6 @@ fn hydrate_package_restrictions(
         package.user_state = restriction_state(restriction).map(str::to_string);
     }
     Ok(())
-}
-
-fn find_restriction_files(connection: &Connection) -> Result<Vec<FileEntry>, AnalysisServiceError> {
-    let mut entries = Vec::new();
-    persistence_source::repositories::file_repo::FileRepo::new(connection).visit_all(
-        None,
-        |entry| {
-            if !entry.deleted
-                && !entry.is_directory()
-                && entry
-                    .path
-                    .replace('\\', "/")
-                    .to_ascii_lowercase()
-                    .ends_with("package-restrictions.xml")
-            {
-                entries.push(entry);
-            }
-            Ok(())
-        },
-    )?;
-    entries.sort_by(|left, right| {
-        left.path
-            .to_ascii_lowercase()
-            .cmp(&right.path.to_ascii_lowercase())
-    });
-    Ok(entries)
 }
 
 fn insert_restriction(
@@ -194,100 +170,4 @@ fn append_package_warning(package: &mut AndroidPackageDto, warning: String) {
         Some(existing) => Some(format!("{existing}; {warning}")),
         None => Some(warning),
     };
-}
-
-fn find_apk_file(
-    connection: &Connection,
-    code_path: &str,
-) -> Result<Option<FileEntry>, AnalysisServiceError> {
-    let path = code_path.trim_end_matches('/');
-    for variant in code_path_variants(path) {
-        if variant.ends_with(".apk") {
-            if let Some(apk) = find_exact_apk_file(connection, &variant)? {
-                return Ok(Some(apk));
-            }
-            continue;
-        }
-        if let Some(base_apk) = find_exact_apk_file(connection, &format!("{variant}/base.apk"))? {
-            return Ok(Some(base_apk));
-        }
-        if let Some(apk) = find_directory_apk_file(connection, &variant)? {
-            return Ok(Some(apk));
-        }
-    }
-    if let Some(leaf) = path.rsplit('/').next().filter(|leaf| !leaf.is_empty()) {
-        if let Some(apk) = find_exact_apk_file(connection, &format!("{leaf}/base.apk"))? {
-            return Ok(Some(apk));
-        }
-        if let Some(apk) = find_directory_apk_file(connection, leaf)? {
-            return Ok(Some(apk));
-        }
-    }
-    Ok(None)
-}
-
-fn code_path_variants(path: &str) -> Vec<String> {
-    let normalized = path.trim_start_matches('/').to_ascii_lowercase();
-    let mut variants = vec![normalized.clone()];
-    if let Some(data_relative) = normalized.strip_prefix("data/") {
-        variants.push(data_relative.to_string());
-    }
-    variants
-}
-
-fn find_exact_apk_file(
-    connection: &Connection,
-    path: &str,
-) -> Result<Option<FileEntry>, AnalysisServiceError> {
-    let expected = path
-        .trim_start_matches('/')
-        .replace('\\', "/")
-        .to_ascii_lowercase();
-    let mut found = None;
-    persistence_source::repositories::file_repo::FileRepo::new(connection).visit_all(
-        None,
-        |entry| {
-            let actual = entry
-                .path
-                .trim_start_matches('/')
-                .replace('\\', "/")
-                .to_ascii_lowercase();
-            if found.is_none()
-                && !entry.deleted
-                && !entry.is_directory()
-                && actual.ends_with(&expected)
-            {
-                found = Some(entry);
-            }
-            Ok(())
-        },
-    )?;
-    Ok(found)
-}
-
-fn find_directory_apk_file(
-    connection: &Connection,
-    directory: &str,
-) -> Result<Option<FileEntry>, AnalysisServiceError> {
-    let expected = directory
-        .trim_start_matches('/')
-        .replace('\\', "/")
-        .to_ascii_lowercase();
-    let mut found = None;
-    persistence_source::repositories::file_repo::FileRepo::new(connection).visit_all(
-        None,
-        |entry| {
-            let actual = entry.path.replace('\\', "/").to_ascii_lowercase();
-            if found.is_none()
-                && !entry.deleted
-                && !entry.is_directory()
-                && entry.name.to_ascii_lowercase().ends_with(".apk")
-                && actual.starts_with(&format!("{expected}/"))
-            {
-                found = Some(entry);
-            }
-            Ok(())
-        },
-    )?;
-    Ok(found)
 }

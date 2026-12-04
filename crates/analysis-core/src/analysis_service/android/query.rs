@@ -1,6 +1,7 @@
 mod device;
 mod packages;
 mod presentation;
+mod presentation_catalog;
 
 use crate::analysis_service::AnalysisServiceError;
 use domain::DataSourceId;
