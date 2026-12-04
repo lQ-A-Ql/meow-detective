@@ -209,6 +209,11 @@ fn replace_placeholder_rolls_back_root_update_and_children_on_insert_failure() {
 fn replace_placeholder_materializes_partition_index_for_entire_subtree() {
     let data_source_id = DataSourceId("ds-materialized".to_string());
     let fixture = NativeSourceFixture::new(&data_source_id.0, "case-materialized");
+    let evidence = fixture.source_dir.parent().unwrap().join("evidence");
+    std::fs::create_dir_all(evidence.join("nested")).unwrap();
+    std::fs::write(evidence.join("first.txt"), b"first evidence file").unwrap();
+    std::fs::write(evidence.join("nested/second.txt"), b"second evidence file").unwrap();
+    let filesystem = evidence_core::LogicalFsReader::open(&evidence, "evidence").unwrap();
     let placeholder = insert_partition_placeholder_root(
         &fixture.connection,
         &data_source_id,
@@ -222,22 +227,37 @@ fn replace_placeholder_materializes_partition_index_for_entire_subtree() {
     replace_placeholder_root_with_real(
         &fixture.connection,
         &placeholder,
-        &TwoFileFs,
-        Some("Partition 7 (XFS)"),
+        &filesystem,
+        Some("Partition 7"),
         None,
     )
     .unwrap();
 
-    let mut ids = Vec::new();
+    let mut entries = Vec::new();
     FileRepo::new(&fixture.connection)
         .visit_all(None, |entry| {
-            ids.push(entry.id);
+            entries.push(entry);
             Ok(())
         })
         .unwrap();
-    assert!(ids.iter().all(|id| {
+    assert_eq!(entries.len(), 4);
+    let root = entries
+        .iter()
+        .find(|entry| entry.id == placeholder)
+        .unwrap();
+    assert_eq!(root.name, "Partition 7");
+    assert_eq!(root.path, "");
+    assert_eq!(root.parent_id, None);
+    assert!(entries.iter().any(|entry| entry.name == "first.txt"
+        && entry.size == Some(19)
+        && entry.parent_id.as_ref() == Some(&placeholder)));
+    let nested = entries.iter().find(|entry| entry.name == "nested").unwrap();
+    assert!(entries.iter().any(|entry| entry.name == "second.txt"
+        && entry.size == Some(20)
+        && entry.parent_id.as_ref() == Some(&nested.id)));
+    assert!(entries.iter().all(|entry| {
         FileRepo::new(&fixture.connection)
-            .find_partition_index_by_id(id)
+            .find_partition_index_by_id(&entry.id)
             .unwrap()
             == Some(7)
     }));

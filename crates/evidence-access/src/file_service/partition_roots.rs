@@ -116,10 +116,8 @@ fn replace_placeholder_native(
     let manifest = persistence_source::fjall::read_source_generation_manifest(&source, &source_id)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let repository = CatalogRecordStore::from_source_store((*source).clone());
-    let mut root_entry = repository
-        .get(&repository.read_snapshot(), &source_id, &placeholder_id.0)
-        .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
-        .map(persistence_source::detail::file_entry)
+    let mut root_entry = FileRepo::new(conn)
+        .find_by_id(placeholder_id)?
         .ok_or_else(|| {
             persistence_sqlite::DbError::System("Partition placeholder root not found".to_string())
         })?;
