@@ -20,6 +20,7 @@ use rusqlite::{params, Transaction, TransactionBehavior};
 use crate::structure_runtime::RuntimeCapabilityPort;
 
 use crate::structure_run_service::{execute_validated_run, StructureRunExecution, ValidatedRun};
+use import_core::import_job_coordinator::{ImportGroupGateError, ImportGroupLease};
 
 use super::{metadata, Result, StructureRunControlError};
 
@@ -76,6 +77,7 @@ pub(super) fn execute_validated_and_publish(
     let root = execution.case_root;
     run.require_queued(owner)
         .map_err(|_| StructureRunControlError::Unavailable)?;
+    let _import_group = acquire_import_group(connection, root, owner, run, execution.cancel)?;
     let job = begin_job(&execution, run)?;
     started();
     match execute_validated_run(execution, run) {
@@ -94,6 +96,47 @@ pub(super) fn execute_validated_and_publish(
             Err(error.into())
         }
     }
+}
+
+fn acquire_import_group(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    owner: &RunOwner,
+    run: &ValidatedRun,
+    cancel: &Arc<AtomicBool>,
+) -> Result<Option<ImportGroupLease>> {
+    if run.submission.import_options.is_none() {
+        return Ok(None);
+    }
+    match import_core::import_job_coordinator::acquire_import_group_slot(&owner.key.case_id, cancel) {
+        Ok(lease) => Ok(Some(lease)),
+        Err(ImportGroupGateError::Cancelled) => {
+            settle_queued(connection, root, owner, run, RunState::Cancelled)?;
+            Err(StructureRunControlError::Cancelled)
+        }
+        Err(ImportGroupGateError::TimedOut) => {
+            settle_queued(connection, root, owner, run, RunState::Failed)?;
+            Err(StructureRunControlError::ImportAdmissionTimeout)
+        }
+    }
+}
+
+fn settle_queued(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    owner: &RunOwner,
+    run: &ValidatedRun,
+    state: RunState,
+) -> Result<()> {
+    StructureRunRepo::new(connection).transition(owner, RunState::Queued, state)?;
+    let job = JobId(
+        run.record
+            .registration
+            .job_id
+            .clone()
+            .ok_or(StructureRunControlError::JobBinding)?,
+    );
+    publish(connection, root, owner, &job, state)
 }
 
 fn begin_job(execution: &StructureRunExecution<'_>, run: &ValidatedRun) -> Result<JobId> {

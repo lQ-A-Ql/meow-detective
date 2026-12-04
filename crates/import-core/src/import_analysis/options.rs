@@ -27,7 +27,8 @@ impl ImportAnalysisMode {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JobOutcomeCounts {
     pub warning_count: u32,
     pub skipped_count: u32,

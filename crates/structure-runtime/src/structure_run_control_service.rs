@@ -2,6 +2,7 @@ mod cancellation;
 mod error;
 mod metadata;
 mod planning;
+mod publication;
 mod retry;
 mod start;
 mod worker;

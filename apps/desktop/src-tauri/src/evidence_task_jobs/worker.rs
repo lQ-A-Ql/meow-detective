@@ -236,6 +236,7 @@ fn execute_nested(
             case_root: &ctx.root,
             case_id: &ctx.case,
             job_id: &job,
+            client_request_key: &job.0,
             sources: vec![config],
             evidence_set: None,
             max_import_workers: Some(1),

@@ -28,7 +28,7 @@ use persistence_sqlite::repositories::{
     structure_run_input_repo::StructureRunInputRepo,
     structure_run_repo::{RunActivity, RunPageRequest, StructureRunRepo},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::StructureImportError;
 use crate::structure_run_service::StructureRunServiceError;
@@ -36,22 +36,25 @@ use crate::structure_run_service::StructureRunServiceError;
 type Result<T> = std::result::Result<T, StructureImportError>;
 const CATALOG_RESULT_KEY: &str = "native-catalog:publication-result:v1";
 
-#[derive(Default)]
-pub(super) struct SourceOutcome {
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SourceOutcome {
     pub capture: Option<SourceCaptureRef>,
     pub failure: Option<TargetFailure>,
     pub published: Option<CatalogBuildResult>,
     pub catalog_unavailability: Option<TargetFailure>,
 }
 
-pub(super) struct OutcomeReport {
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OutcomeReport {
     pub counts: JobOutcomeCounts,
     pub sources: BTreeMap<String, SourceOutcome>,
     catalog_identities: BTreeSet<(String, String, String)>,
     receipts: BTreeSet<String>,
 }
 
-pub(super) fn collect(
+pub(crate) fn collect(
     connection: &rusqlite::Connection,
     case_root: &Path,
     owner: &RunOwner,

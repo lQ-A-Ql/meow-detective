@@ -123,6 +123,43 @@ impl<'a> JobRepo<'a> {
         require_transition(updated == 1)
     }
 
+    pub fn publish_run_outcome(
+        &self,
+        id: &JobId,
+        status: &str,
+        detail: &str,
+        warning_count: u32,
+        skipped_count: u32,
+        failed_count: u32,
+        partial: bool,
+    ) -> DbResult<()> {
+        if !matches!(
+            status,
+            "completed" | "failed" | "cancelled"
+        ) {
+            return Err(DbError::System("invalid published job state".into()));
+        }
+        let updated = self.conn.execute(
+            "UPDATE jobs SET status=?2,progress=CASE WHEN ?2='completed' THEN 100 ELSE progress END,
+                detail=?3,warning_count=?4,skipped_count=?5,failed_count=?6,partial=?7,
+                finished_at=COALESCE(finished_at,datetime('now'))
+             WHERE id=?1",
+            params![
+                id.0,
+                status,
+                detail,
+                warning_count,
+                skipped_count,
+                failed_count,
+                if partial { 1 } else { 0 }
+            ],
+        )?;
+        if updated != 1 {
+            return Err(DbError::System("published job outcome was not found".into()));
+        }
+        Ok(())
+    }
+
     pub fn complete_if_active(&self, id: &JobId, detail: &str) -> DbResult<bool> {
         let updated = self.conn.execute(
             "UPDATE jobs

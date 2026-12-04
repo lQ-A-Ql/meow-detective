@@ -246,6 +246,10 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0090_lineage_projection_execution",
         include_str!("scripts/0090_lineage_projection_execution.sql"),
     ),
+    (
+        "0091_lifecycle_integrity",
+        include_str!("scripts/0091_lifecycle_integrity.sql"),
+    ),
 ];
 
 pub use super::case_graph::{

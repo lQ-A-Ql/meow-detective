@@ -88,10 +88,11 @@ impl ImportGroupGate {
                 self.inner.changed.notify_all();
                 return Err(ImportGroupGateError::TimedOut);
             }
+            let wait_slice = remaining.min(std::time::Duration::from_millis(100));
             state = self
                 .inner
                 .changed
-                .wait_timeout(state, remaining)
+                .wait_timeout(state, wait_slice)
                 .unwrap_or_else(|error| error.into_inner())
                 .0;
         }

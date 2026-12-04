@@ -63,6 +63,7 @@ pub mod storage_object_repo;
 pub mod storage_recovery_repo;
 pub mod structure_activity_repo;
 pub mod structure_intake_repo;
+pub mod structure_lifecycle_repo;
 pub mod structure_namespace_checkpoint_repo;
 pub mod structure_observation_repo;
 pub mod structure_receipt_repo;

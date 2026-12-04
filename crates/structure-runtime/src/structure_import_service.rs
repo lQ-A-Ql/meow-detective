@@ -17,6 +17,8 @@ use crate::structure_intake_service::StructureIntakeServiceError;
 pub use crate::structure_runtime::native_processing::NativeProcessingSelection;
 pub use outcome::publish_import_outcome;
 pub(crate) use outcome::publish_validated_import_outcome;
+pub(crate) use outcome_counts::collect as collect_outcome;
+pub(crate) use outcome_counts::OutcomeReport;
 pub use processing::{submit_structure_processing, StructureProcessingRequest};
 pub use submission::submit_structure_import;
 
@@ -25,6 +27,7 @@ pub struct StructureImportRequest<'a> {
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
     pub job_id: &'a JobId,
+    pub client_request_key: &'a str,
     pub sources: Vec<ImportSourceConfig>,
     pub evidence_set: Option<&'a LinuxEvidenceSetImportPlan>,
     pub max_import_workers: Option<usize>,

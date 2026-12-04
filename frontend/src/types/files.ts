@@ -189,6 +189,7 @@ export type ImportTargetPlatform = 'windows' | 'linux' | 'android';
 export type ImportSourceKind = 'auto' | 'linuxEvidenceSet' | 'localDisk';
 
 export interface ImportDataSourceRequest {
+  clientRequestKey?: string;
   sourcePath: string;
   sourceKind?: ImportSourceKind;
   platform: ImportTargetPlatform;

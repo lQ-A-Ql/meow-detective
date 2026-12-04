@@ -14,12 +14,16 @@ pub enum StructureRunControlError {
     SessionUnavailable,
     #[error("structure run has no owned original job")]
     JobBinding,
+    #[error("import group admission timed out")]
+    ImportAdmissionTimeout,
     #[error("structure run worker must drain before retry")]
     WorkerActive,
     #[error("structure run worker is unavailable; recovery is required")]
     WorkerUnavailable,
     #[error("structure cancellation is still draining")]
     CancellationPending,
+    #[error("structure run was cancelled while waiting for admission")]
+    Cancelled,
     #[error("structure run background execution was interrupted")]
     BackgroundFailure,
     #[error(transparent)]
@@ -66,7 +70,8 @@ impl ServiceErrorCategory for StructureRunControlError {
             Self::Unavailable | Self::Control(RunControlError::LostOwner) => {
                 ErrorCategory::Security
             }
-            Self::CancellationPending => ErrorCategory::Timeout,
+            Self::CancellationPending | Self::ImportAdmissionTimeout => ErrorCategory::Timeout,
+            Self::Cancelled => ErrorCategory::Cancelled,
             Self::Execution(error) => error.category(),
             Self::Query(error) => error.category(),
             Self::Import(error) => error.category(),

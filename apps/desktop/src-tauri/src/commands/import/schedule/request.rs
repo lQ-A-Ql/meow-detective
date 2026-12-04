@@ -56,7 +56,9 @@ pub async fn import_data_source(
                 (vec![import_config], None)
             }
         };
+        let client_request_key = request.client_request_key.clone();
         schedule(StructureImportSchedule {
+            client_request_key,
             active,
             sources,
             evidence_set,
