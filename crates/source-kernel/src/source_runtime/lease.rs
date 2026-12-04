@@ -235,12 +235,7 @@ enum PublicationHook {
         lease: SourcePublicationLease,
         rollback: fn(&SourcePublicationLease) -> bool,
     },
-    ReadScope(super::read_scope::SourceReadScope),
-    ReadScopes(Vec<super::read_scope::SourceReadScope>),
-    VerifiedScope {
-        scope: super::read_scope::SourceReadScope,
-        failed: Arc<std::sync::atomic::AtomicBool>,
-    },
+    Guards(Vec<super::publication_guard::SourcePublicationGuard>),
 }
 
 /// SQLite keeps one commit hook per connection. rusqlite 0.41 requires
@@ -249,7 +244,7 @@ enum PublicationHook {
 /// the hook is registered directly. The fence owns the boxed hook and clears
 /// the registration before freeing it.
 // SAFETY: `data` is a live `Box<PublicationHook>` installed by
-// `SourcePublicationFence::install`; SQLite invokes the callback on the
+// `SourcePublicationFence::install_hook`; SQLite invokes the callback on the
 // connection's thread while the fence is alive.
 unsafe extern "C" fn commit_hook_callback(data: *mut std::ffi::c_void) -> std::ffi::c_int {
     // SAFETY: installation keeps this pointer valid for the hook lifetime.
@@ -258,12 +253,8 @@ unsafe extern "C" fn commit_hook_callback(data: *mut std::ffi::c_void) -> std::f
     // fallback if the predicate panics.
     let rollback = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match hook {
         PublicationHook::Publication { lease, rollback } => rollback(lease),
-        PublicationHook::ReadScope(scope) => scope.validate_epoch().is_err(),
-        PublicationHook::ReadScopes(scopes) => {
-            scopes.iter().any(|scope| scope.validate_epoch().is_err())
-        }
-        PublicationHook::VerifiedScope { scope, failed } => {
-            failed.load(Ordering::Acquire) || scope.validate_epoch().is_err()
+        PublicationHook::Guards(guards) => {
+            guards.iter().any(|guard| guard.validate_epoch().is_err())
         }
     }))
     .unwrap_or(true);
@@ -276,29 +267,29 @@ pub struct SourcePublicationFence<'a> {
 }
 
 impl<'a> SourcePublicationFence<'a> {
-    pub fn for_read_scopes(
+    pub fn for_guards(
         connection: &'a rusqlite::Connection,
-        scopes: &[super::read_scope::SourceReadScope],
+        guards: Vec<super::publication_guard::SourcePublicationGuard>,
     ) -> io::Result<Self> {
-        if scopes.is_empty() || scopes.len() > 1024 {
+        if guards.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "publication requires a bounded nonempty input scope set",
+                "publication requires input guards",
             ));
         }
-        let case_id = &scopes[0].source().case_id;
-        for scope in scopes {
-            if &scope.source().case_id != case_id {
+        let case_id = &guards[0].source().case_id;
+        for guard in &guards {
+            if &guard.source().case_id != case_id {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "publication scopes belong to different cases",
+                    "publication guards belong to different cases",
                 ));
             }
-            scope.validate()?;
+            guard.validate()?;
         }
         Ok(Self::install_hook(
             connection,
-            PublicationHook::ReadScopes(scopes.to_vec()),
+            PublicationHook::Guards(guards),
         ))
     }
 
@@ -314,7 +305,7 @@ impl<'a> SourcePublicationFence<'a> {
         connection: &'a rusqlite::Connection,
         scope: super::read_scope::SourceReadScope,
     ) -> Self {
-        Self::install_hook(connection, PublicationHook::ReadScope(scope))
+        Self::install_hook(connection, PublicationHook::Guards(vec![scope.into()]))
     }
 
     pub(crate) fn install_verified_scope(
@@ -322,7 +313,12 @@ impl<'a> SourcePublicationFence<'a> {
         scope: super::read_scope::SourceReadScope,
         failed: Arc<std::sync::atomic::AtomicBool>,
     ) -> Self {
-        Self::install_hook(connection, PublicationHook::VerifiedScope { scope, failed })
+        Self::install_hook(
+            connection,
+            PublicationHook::Guards(vec![
+                super::publication_guard::SourcePublicationGuard::verified(scope, failed),
+            ]),
+        )
     }
 
     fn install_hook(connection: &'a rusqlite::Connection, validation: PublicationHook) -> Self {

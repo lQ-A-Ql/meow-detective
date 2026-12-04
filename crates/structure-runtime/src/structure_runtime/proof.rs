@@ -12,12 +12,12 @@ pub enum ActivityProof {
 }
 
 impl ActivityProof {
-    pub fn revocation_witnesses(
+    pub fn publication_guard(
         &self,
-    ) -> Vec<source_kernel::source_runtime::lease::SourceReadLease> {
+    ) -> source_kernel::source_runtime::publication_guard::SourcePublicationGuard {
         match self {
-            Self::Range(proof) => proof.revocation_witnesses(),
-            Self::Snapshot(proof) => proof.revocation_witnesses(),
+            Self::Range(proof) => proof.publication_guard(),
+            Self::Snapshot(proof) => proof.publication_guard(),
         }
     }
 

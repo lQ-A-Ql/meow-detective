@@ -104,7 +104,7 @@ fn retained(
         .checked_add(native)
         .and_then(|bytes| bytes.checked_mul(2))
         .and_then(|bytes| bytes.checked_add(4096))
-        .ok_or(RegisteredMappingError::Limit)? as u64;
+        .ok_or(RegisteredMappingError::Overflow)? as u64;
     let metadata = source_kernel::resource_budget::current_pool()
         .acquire(
             source_kernel::resource_budget::Resources {
@@ -158,7 +158,11 @@ impl PreparedReadPlan {
             .find(|node| node.id == self.plan.root_operation_id)
             .ok_or(RegisteredMappingError::MissingInput)?;
         if range.length() > NATIVE_OPERATION_PAGE_BYTES {
-            return Err(RegisteredMappingError::Limit);
+            return Err(RegisteredMappingError::limit(
+                domain::structure::ResourceKind::Bytes,
+                range.length(),
+                NATIVE_OPERATION_PAGE_BYTES,
+            ));
         }
         if range.start() < selected_root.output_range.start()
             || range.end() > selected_root.output_range.end()
@@ -249,7 +253,11 @@ pub fn expand_registered_read_operations(
         return Err(RegisteredMappingError::Changed);
     }
     if length > NATIVE_OPERATION_PAGE_BYTES {
-        return Err(RegisteredMappingError::Limit);
+        return Err(RegisteredMappingError::limit(
+            domain::structure::ResourceKind::Bytes,
+            length,
+            NATIVE_OPERATION_PAGE_BYTES,
+        ));
     }
     let prepared = accept(connection, root, &capture.source, selected, cancel)?;
     let scope =

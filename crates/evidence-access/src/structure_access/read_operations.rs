@@ -104,7 +104,11 @@ impl Projection<'_> {
         operation.validate()?;
         let id = canonical_identity("native-read-operation-v1", &(view, range, &operation))?;
         if self.operations.len() >= 4096 && !self.operations.contains_key(&id) {
-            return Err(RegisteredMappingError::Limit);
+            return Err(RegisteredMappingError::limit(
+                domain::structure::ResourceKind::ReadOperations,
+                self.operations.len() as u64 + 1,
+                4096,
+            ));
         }
         let output_space = if matches!(operation, ReadOperation::ReadBackingRange { .. }) {
             AddressSpace::PhysicalByte

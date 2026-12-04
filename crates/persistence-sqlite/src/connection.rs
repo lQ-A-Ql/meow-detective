@@ -12,6 +12,12 @@ pub enum DbError {
     ReadTimedOut,
     #[error("source revision is no longer current")]
     SourceRevisionChanged,
+    #[error("source dependency {resource:?} count {required} exceeds {limit}")]
+    SourceDependencyLimit {
+        resource: domain::structure::ResourceKind,
+        required: u64,
+        limit: u64,
+    },
     #[error("SQLite error: {0}")]
     Sqlite(#[from] rusqlite::Error),
     #[error("IO error: {0}")]
@@ -36,7 +42,9 @@ impl DbError {
             Self::ReadCancelled => DbErrorCategory::Cancelled,
             Self::ReadTimedOut => DbErrorCategory::Timeout,
             Self::Sqlite(_) | Self::Io(_) | Self::SourceRevisionChanged => DbErrorCategory::Io,
-            Self::Migration(_) | Self::System(_) => DbErrorCategory::Internal,
+            Self::Migration(_) | Self::System(_) | Self::SourceDependencyLimit { .. } => {
+                DbErrorCategory::Internal
+            }
         }
     }
 

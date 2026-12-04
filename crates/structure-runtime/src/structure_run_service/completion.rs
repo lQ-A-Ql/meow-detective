@@ -34,25 +34,24 @@ pub(super) fn finish_outcome(
 
 pub(super) fn commit_report(
     connection: &rusqlite::Connection,
-    root: &std::path::Path,
     owner: &RunOwner,
     submission: &StructureSubmission,
     report: &RuntimeReport,
     cancelled: bool,
 ) -> Result<RunState, StructureRunServiceError> {
-    let scopes = super::completion_scopes::acquire(connection, root, owner, report)?;
+    let scopes = super::completion_scopes::selected(report);
     let _fence = if scopes.is_empty() {
         None
     } else {
-        Some(SourcePublicationFence::for_read_scopes(
-            connection, &scopes,
+        Some(SourcePublicationFence::for_guards(
+            connection,
+            scopes.clone(),
         )?)
     };
     let transaction =
         rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(persistence_sqlite::DbError::from)?;
     let revisions = SourceRevisionRepo::new(&transaction);
-    super::completion_scopes::validate_epochs(report)?;
     for scope in &scopes {
         scope.validate()?;
         revisions.require_current(scope.source())?;
@@ -95,7 +94,6 @@ pub(super) fn commit_report(
                 .contains(&domain::structure::StructureGoal::Inventory),
     )?;
     repository.transition_in_transaction(owner, RunState::Running, state)?;
-    super::completion_scopes::validate_epochs(report)?;
     for scope in &scopes {
         scope.validate()?;
     }

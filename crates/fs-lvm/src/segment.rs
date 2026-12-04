@@ -425,8 +425,8 @@ fn reader_error(error: NativeLvReadPlanError, volume: &LvMeta) -> LvmError {
 fn validation_error(error: NativeLvReadPlanError) -> LvmError {
     match error {
         NativeLvReadPlanError::Native(error) => error,
-        NativeLvReadPlanError::TraversalLimit => LvmError::MappingTraversalLimit,
-        NativeLvReadPlanError::SpanLimit => LvmError::MappingSpanLimit,
+        NativeLvReadPlanError::TraversalLimit { .. } => LvmError::MappingTraversalLimit,
+        NativeLvReadPlanError::SpanLimit { .. } => LvmError::MappingSpanLimit,
         error => metadata_error(&error.to_string()),
     }
 }

@@ -335,7 +335,7 @@ fn metadata_reads_and_expanded_chunks_share_bounded_plan_limits() {
                 max_spans: 65536
             }
         ),
-        Err(NativeLvReadPlanError::TraversalLimit),
+        Err(NativeLvReadPlanError::TraversalLimit { required, limit: 32 }) if required > 32
     ));
     assert!(matches!(
         pool.plan_volume_read_with_limits(
@@ -346,7 +346,10 @@ fn metadata_reads_and_expanded_chunks_share_bounded_plan_limits() {
                 max_spans: 1
             }
         ),
-        Err(NativeLvReadPlanError::SpanLimit),
+        Err(NativeLvReadPlanError::SpanLimit {
+            required: 2,
+            limit: 1
+        }),
     ));
     assert!(matches!(
         pool.plan_volume_read_with_limits(

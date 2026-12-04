@@ -119,9 +119,26 @@ impl Coordinator<'_> {
         Ok(())
     }
 
-    fn block_unavailable_inputs(&mut self, keys: &BTreeSet<String>) -> Result<(), RuntimeError> {
+    pub(in crate::structure_runtime) fn block_unavailable_inputs(
+        &mut self,
+        keys: &BTreeSet<String>,
+    ) -> Result<(), RuntimeError> {
         for key in keys {
             if self.states[key].is_terminal() {
+                continue;
+            }
+            let definition = self.dag.get(key).ok_or(RuntimeError::InvalidDefinition)?;
+            if definition
+                .work
+                .input_capability_versions
+                .iter()
+                .any(|id| self.target_control.binding_failures.contains_key(id))
+            {
+                self.fail(
+                    key,
+                    ActivityState::Blocked,
+                    TargetFailure::RequiredDependencyFailed,
+                )?;
                 continue;
             }
             if let Some(failure) = self.target_control.unavailable_dependency(&self.dag, key)? {

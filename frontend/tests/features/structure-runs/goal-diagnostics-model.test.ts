@@ -72,6 +72,23 @@ describe('saved goal diagnostic projection', () => {
       { kind: 'target', failure: { kind: 'conflicted', reason: 'input_changed' } },
       { kind: 'target', failure: { kind: 'cancelled', scope: 'target' } },
       { kind: 'target', failure: { kind: 'resource_limit', resource: 'cpu', required: '4', limit: '1' } },
+      {
+        kind: 'target',
+        failure: { kind: 'resource_limit', resource: 'mapping_nodes', required: '4097', limit: '4096' },
+      },
+      {
+        kind: 'target',
+        failure: {
+          kind: 'resource_limit',
+          resource: 'read_operations',
+          required: '18446744073709551615',
+          limit: '4096',
+        },
+      },
+      {
+        kind: 'target',
+        failure: { kind: 'resource_limit', resource: 'dependency_edges', required: '4097', limit: '4096' },
+      },
       { kind: 'target', failure: { kind: 'io_unavailable' } },
       { kind: 'target', failure: { kind: 'deadline_exceeded' } },
       { kind: 'target', failure: { kind: 'required_dependency_failed' } },

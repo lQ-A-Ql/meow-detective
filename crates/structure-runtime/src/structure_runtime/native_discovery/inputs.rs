@@ -43,6 +43,7 @@ pub(super) fn bind_plan(
     }
     Ok(NativePlanReference {
         fingerprint: plan.fingerprint()?,
+        import_set_id: inputs[0].import_set_id.clone(),
         plan,
         parents,
     })
@@ -53,6 +54,11 @@ pub(super) fn validate_plan_parents(
     reference: &NativePlanReference,
 ) -> Result<(), RuntimeError> {
     super::collection_scope::require_same(connection, &reference.parents)?;
+    if super::collection_scope::import_set(connection, &reference.parents[0].capture)?
+        != reference.import_set_id
+    {
+        return Err(RuntimeError::InvalidOutput);
+    }
     if reference.fingerprint != reference.plan.fingerprint()? {
         return Err(RuntimeError::InvalidOutput);
     }

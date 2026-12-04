@@ -324,9 +324,11 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 fn mapping_io(error: RegisteredMappingError) -> io::Error {
+    if let Some(resource) = source_kernel::resource_budget::ResourceError::find(&error) {
+        return (*resource).into_io();
+    }
     match error {
         RegisteredMappingError::Io(error) => error,
-        RegisteredMappingError::Limit => io::Error::new(io::ErrorKind::OutOfMemory, error),
         RegisteredMappingError::Unsupported => io::Error::new(io::ErrorKind::Unsupported, error),
         error => io::Error::new(io::ErrorKind::InvalidData, error),
     }

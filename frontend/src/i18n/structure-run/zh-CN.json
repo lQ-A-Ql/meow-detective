@@ -275,7 +275,10 @@
       "catalogs": "目录额度",
       "io_domains": "输入输出域额度",
       "active_work": "活动并发额度",
-      "dependency_depth": "依赖深度"
+      "dependency_depth": "依赖深度",
+      "mapping_nodes": "映射节点数量",
+      "read_operations": "读取操作数量",
+      "dependency_edges": "依赖关系数量"
     }
   },
   "coverage": {

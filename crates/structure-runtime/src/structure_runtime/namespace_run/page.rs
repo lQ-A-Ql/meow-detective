@@ -79,7 +79,14 @@ pub(super) fn advance(
         cancel,
         run.request.policy.deadline_unix_ms,
     )?;
-    let _fence = proof.fence_connection(connection);
+    let guards = proofs
+        .iter()
+        .map(|file| file.publication_guard())
+        .chain(std::iter::once(proof.publication_guard()))
+        .collect();
+    let _fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+        connection, guards,
+    )?;
     let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
         .map_err(persistence_sqlite::DbError::from)?;
     SourceRevisionRepo::new(&transaction).require_current(&run.request.source)?;

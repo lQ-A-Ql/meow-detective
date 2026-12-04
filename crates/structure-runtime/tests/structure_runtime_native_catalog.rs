@@ -52,6 +52,73 @@ fn seed(
 }
 
 #[test]
+fn an_actual_empty_directory_retains_a_valid_namespace_eof() {
+    use structure_runtime::structure_runtime::native_catalog::{
+        published_source_seed, register_published_catalog,
+    };
+
+    let fixture = fixture::Fixture::new();
+    let input = fixture.observed_directory_with_files("empty-directory", &[]);
+    let request = fixture.request(vec![input.capture.clone()]);
+    let owner = fixture.running(&request, "empty-directory");
+    let mut registry = structure_runtime::structure_runtime::ExecutableRegistry::new(8).unwrap();
+    register_published_catalog(&mut registry).unwrap();
+    let seed = published_source_seed(
+        &fixture.connection,
+        &input.capture,
+        &source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
+    let report = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
+            cancel: &fixture.cancel,
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap();
+    assert!(report
+        .activities
+        .iter()
+        .all(|activity| activity.state == ActivityState::Succeeded));
+    assert_eq!(report.target_results.len(), 1);
+    assert_eq!(report.target_results[0].status, TargetStatus::Verified);
+    let namespace = report
+        .native_results
+        .values()
+        .find_map(|native| match native {
+            NativeActivityResult::Namespace(result) => Some(result),
+            _ => None,
+        })
+        .unwrap();
+    assert!(namespace.checkpoint.eof);
+    assert!(namespace
+        .coverage
+        .manifest
+        .as_ref()
+        .unwrap()
+        .eof_witness_sha256
+        .is_some());
+    let mut pages = namespace
+        .pages(fixture.root.path(), &fixture.cancel)
+        .unwrap();
+    while let Some(page) = pages.next_page().unwrap() {
+        assert!(page
+            .page
+            .entries
+            .iter()
+            .all(|entry| entry.entry_type == domain::EntryType::Directory));
+    }
+    pages.finish().unwrap();
+}
+
+#[test]
 fn real_raw_bootstrap_catalog_runs_on_worker_reader_and_namespace_reaches_eof() {
     let fixture = fixture::Fixture::new();
     let input = fixture.input("source");
@@ -1455,11 +1522,12 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
             &RunCheckpoint {
                 checkpoint_id: proof.receipt().id.clone(),
                 payload: serde_json::json!({
+                    "kind":"snapshot",
                     "reference":reference, "nativeKind":"observation", "sourceComplete":null,
                     "processingComplete":null, "analysisProfile":null,
                     "capabilities":output.capabilities, "targetResults":output.target_results,
                     "suppressedTargetResults":[], "readPlan":output.read_plan,
-                    "scope":AnalysisResultScope::VerifiedPhysical, "lineage":checkpoint,
+                    "scope":AnalysisResultScope::VerifiedPhysical,
                 }),
             },
         )

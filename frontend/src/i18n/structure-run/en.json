@@ -275,7 +275,10 @@
       "catalogs": "Catalog allowance",
       "io_domains": "I/O domain allowance",
       "active_work": "Active activity allowance",
-      "dependency_depth": "Dependency depth"
+      "dependency_depth": "Dependency depth",
+      "mapping_nodes": "Mapping node count",
+      "read_operations": "Read operation count",
+      "dependency_edges": "Dependency edge count"
     }
   },
   "coverage": {

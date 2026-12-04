@@ -7,6 +7,13 @@ use persistence_sqlite::repositories::{
 
 use super::{super::RuntimeError, NativeInputBinding};
 
+pub(super) fn role(import_set_id: &Option<String>) -> Result<String, RuntimeError> {
+    Ok(domain::structure::canonical_identity(
+        "native-collection-scope-v1",
+        import_set_id,
+    )?)
+}
+
 pub(in crate::structure_runtime) fn import_set(
     connection: &rusqlite::Connection,
     capture: &SourceCaptureRef,
@@ -14,7 +21,10 @@ pub(in crate::structure_runtime) fn import_set(
     let revisions = SourceRevisionRepo::new(connection);
     let members = LinuxImportSetRepo::new(connection);
     let mut sets = BTreeSet::new();
-    for reference in revisions.dependency_revisions(&capture.source)? {
+    for reference in revisions
+        .dependency_revisions(&capture.source)
+        .map_err(super::super::native_catalog::catalog_database_error)?
+    {
         match members.find_member_by_source(&reference.source_id)? {
             Some(member) => {
                 if members.find_member_source_id(

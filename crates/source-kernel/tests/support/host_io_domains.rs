@@ -186,6 +186,7 @@ pub(super) fn verify_shared_domain(first: &Source, second: &Source, known_limit:
             &cancel,
             None,
             request,
+            || Ok(()),
         )
         .unwrap();
     assert_eq!(first_permit.domain(), &first.domain);
@@ -206,6 +207,7 @@ pub(super) fn verify_shared_domain(first: &Source, second: &Source, known_limit:
                     cancel,
                     None,
                     request,
+                    || Ok(()),
                 )
                 .unwrap();
             let (bytes, stored) = second.read(range);

@@ -6,7 +6,7 @@ use transport::dto::StructureGoalResourceKindDto;
 
 use super::super::RuntimeError;
 
-pub(super) fn catalog_error(error: NativeCatalogError) -> RuntimeError {
+pub(crate) fn catalog_error(error: NativeCatalogError) -> RuntimeError {
     match error {
         NativeCatalogError::Io(error) => super::super::proof_state::classify(error),
         NativeCatalogError::Database(persistence_sqlite::DbError::SourceRevisionChanged)
@@ -27,6 +27,12 @@ pub(super) fn catalog_error(error: NativeCatalogError) -> RuntimeError {
 }
 
 fn command_error(error: transport::CommandError) -> RuntimeError {
+    if error.code == "RESOURCE_BUSY" {
+        return super::super::run_resources::RunResourceError::Admission(
+            source_kernel::resource_budget::ResourceError::Busy,
+        )
+        .into();
+    }
     if error.code == "RESOURCE_LIMIT" {
         return match error.details.and_then(|details| {
             let transport::dto::StructureGoalTargetDiagnosticDto::ResourceLimit {
@@ -49,6 +55,9 @@ fn command_error(error: transport::CommandError) -> RuntimeError {
                     StructureGoalResourceKindDto::IoDomains => ResourceKind::IoDomains,
                     StructureGoalResourceKindDto::ActiveWork => ResourceKind::ActiveWork,
                     StructureGoalResourceKindDto::DependencyDepth => ResourceKind::DependencyDepth,
+                    StructureGoalResourceKindDto::MappingNodes => ResourceKind::MappingNodes,
+                    StructureGoalResourceKindDto::ReadOperations => ResourceKind::ReadOperations,
+                    StructureGoalResourceKindDto::DependencyEdges => ResourceKind::DependencyEdges,
                 },
                 required: required.parse().ok()?,
                 limit: limit.parse().ok()?,
@@ -65,6 +74,11 @@ fn command_error(error: transport::CommandError) -> RuntimeError {
             scope: CancellationScope::Target,
         }),
         "timeout" => RuntimeError::Target(TargetFailure::DeadlineExceeded),
+        "io" if error.code == "SOURCE_REVISION_CHANGED" => {
+            RuntimeError::Target(TargetFailure::Conflicted {
+                reason: ConflictReason::InputChanged,
+            })
+        }
         "io" => RuntimeError::Target(TargetFailure::IoUnavailable),
         "parser" => RuntimeError::Target(TargetFailure::CorruptMetadata {
             reason: MetadataFailure::InvalidStructure,
@@ -74,10 +88,29 @@ fn command_error(error: transport::CommandError) -> RuntimeError {
     }
 }
 
+pub(super) fn published_io_error(error: std::io::Error) -> RuntimeError {
+    if matches!(
+        source_kernel::resource_budget::ResourceError::find(&error),
+        Some(source_kernel::resource_budget::ResourceError::Busy)
+    ) {
+        return RuntimeError::Target(TargetFailure::IoUnavailable);
+    }
+    super::super::proof_state::classify(error)
+}
+
 pub(in crate::structure_runtime) fn database_error(
     error: persistence_sqlite::DbError,
 ) -> RuntimeError {
     match error {
+        persistence_sqlite::DbError::SourceDependencyLimit {
+            resource,
+            required,
+            limit,
+        } => RuntimeError::Target(TargetFailure::ResourceLimit {
+            resource,
+            required,
+            limit,
+        }),
         persistence_sqlite::DbError::SourceRevisionChanged => {
             RuntimeError::Target(TargetFailure::Conflicted {
                 reason: ConflictReason::InputChanged,

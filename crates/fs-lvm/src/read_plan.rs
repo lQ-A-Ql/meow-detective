@@ -172,10 +172,12 @@ pub enum NativeLvReadPlanError {
     RangeOverflow,
     #[error("logical volume read range exceeds the selected volume")]
     OutOfBounds,
-    #[error("logical volume read plan exceeds its bounded span count")]
-    SpanLimit,
-    #[error("logical volume mapping exceeds its traversal budget")]
-    TraversalLimit,
+    #[error("logical volume read plan span count {required} exceeds {limit}")]
+    SpanLimit { required: u64, limit: u64 },
+    #[error("logical volume mapping work {required} exceeds {limit}")]
+    TraversalLimit { required: u64, limit: u64 },
+    #[error("logical volume metadata read {required} bytes exceeds {limit}")]
+    ReadBytesLimit { required: u64, limit: u64 },
     #[error("logical volume mapping limits must be nonzero")]
     InvalidLimits,
     #[error("thin mapping requires the actual admitted thin metadata")]
@@ -194,15 +196,17 @@ pub enum NativeLvReadPlanError {
 
 pub(crate) struct MappingBudget {
     visits: u64,
-    spans: usize,
+    spans: u64,
+    limits: NativeLvReadPlanLimits,
 }
 
 impl MappingBudget {
     pub(crate) fn new(limits: NativeLvReadPlanLimits) -> Result<Self, NativeLvReadPlanError> {
         limits.validate()?;
         Ok(Self {
-            visits: limits.max_visits,
-            spans: limits.max_spans,
+            visits: 0,
+            spans: 0,
+            limits,
         })
     }
 
@@ -213,18 +217,24 @@ impl MappingBudget {
     pub(crate) fn charge(&mut self, count: u64) -> Result<(), NativeLvReadPlanError> {
         self.visits = self
             .visits
-            .checked_sub(count)
-            .ok_or(NativeLvReadPlanError::TraversalLimit)?;
+            .checked_add(count)
+            .ok_or(NativeLvReadPlanError::RangeOverflow)?;
+        if self.visits > self.limits.max_visits {
+            return Err(NativeLvReadPlanError::TraversalLimit {
+                required: self.visits,
+                limit: self.limits.max_visits,
+            });
+        }
         Ok(())
     }
 
     pub(crate) fn metadata_entries(&mut self, count: usize) -> Result<(), NativeLvReadPlanError> {
-        let count = u64::try_from(count).map_err(|_| NativeLvReadPlanError::TraversalLimit)?;
+        let count = u64::try_from(count).map_err(|_| NativeLvReadPlanError::RangeOverflow)?;
         let levels = u64::from(u64::BITS - count.leading_zeros()).max(1);
         self.charge(
             count
                 .checked_mul(levels)
-                .ok_or(NativeLvReadPlanError::TraversalLimit)?,
+                .ok_or(NativeLvReadPlanError::RangeOverflow)?,
         )
     }
 
@@ -232,8 +242,14 @@ impl MappingBudget {
         self.visit()?;
         self.spans = self
             .spans
-            .checked_sub(1)
-            .ok_or(NativeLvReadPlanError::SpanLimit)?;
+            .checked_add(1)
+            .ok_or(NativeLvReadPlanError::RangeOverflow)?;
+        if self.spans > self.limits.max_spans as u64 {
+            return Err(NativeLvReadPlanError::SpanLimit {
+                required: self.spans,
+                limit: self.limits.max_spans as u64,
+            });
+        }
         Ok(())
     }
 }

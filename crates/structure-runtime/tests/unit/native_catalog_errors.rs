@@ -5,6 +5,19 @@ use source_kernel::resource_budget::ResourceError;
 use super::{catalog_error, RuntimeError};
 
 #[test]
+fn admission_busy_keeps_its_type_and_published_busy_cannot_request_readmission() {
+    let command = transport::CommandError::from_typed_service_error(ResourceError::Busy);
+    assert_eq!(command.code, "RESOURCE_BUSY");
+    assert!(crate::structure_runtime::proof_state::is_admission_busy(
+        &catalog_error(NativeCatalogError::Operation(command))
+    ));
+    assert!(matches!(
+        super::published_io_error(ResourceError::Busy.into_io()),
+        RuntimeError::Target(TargetFailure::IoUnavailable)
+    ));
+}
+
+#[test]
 fn actual_resource_errors_restore_exact_domain_limits_from_public_decimal_details() {
     for resource in [
         ResourceKind::Bytes,
@@ -17,6 +30,9 @@ fn actual_resource_errors_restore_exact_domain_limits_from_public_decimal_detail
         ResourceKind::IoDomains,
         ResourceKind::ActiveWork,
         ResourceKind::DependencyDepth,
+        ResourceKind::MappingNodes,
+        ResourceKind::ReadOperations,
+        ResourceKind::DependencyEdges,
     ] {
         let required = u64::MAX;
         let limit = 9_007_199_254_740_993;

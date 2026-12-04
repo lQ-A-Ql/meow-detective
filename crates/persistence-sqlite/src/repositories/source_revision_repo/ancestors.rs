@@ -1,4 +1,5 @@
 use super::{require_case, DbError, DbResult, SourceRevisionRef, SourceRevisionRepo};
+use domain::structure::ResourceKind;
 use std::collections::{BTreeMap, VecDeque};
 
 const MAX_NODES: usize = 1024;
@@ -48,7 +49,11 @@ fn validated_graph(
             continue;
         }
         if graph.len() >= MAX_NODES {
-            return Err(limit_error());
+            return Err(limit_error(
+                ResourceKind::MappingNodes,
+                graph.len() + 1,
+                MAX_NODES,
+            ));
         }
         let inputs = match proposed_inputs.filter(|_| source == root) {
             Some(inputs) => inputs.to_vec(),
@@ -59,7 +64,7 @@ fn validated_graph(
         }
         edges += inputs.len();
         if edges > MAX_EDGES {
-            return Err(limit_error());
+            return Err(limit_error(ResourceKind::DependencyEdges, edges, MAX_EDGES));
         }
         let mut parents = Vec::with_capacity(inputs.len());
         for input in inputs {
@@ -96,7 +101,11 @@ fn bounded_inputs(
         })?
         .collect::<Result<Vec<_>, _>>()?;
     if records.len() > remaining {
-        return Err(limit_error());
+        return Err(limit_error(
+            ResourceKind::DependencyEdges,
+            MAX_EDGES + 1,
+            MAX_EDGES,
+        ));
     }
     Ok(records)
 }
@@ -124,7 +133,11 @@ fn validate_topology(graph: &Graph, root: &str) -> DbResult<()> {
         let next_depth = depths[source] + 1;
         for parent in &graph[source] {
             if next_depth > MAX_DEPTH {
-                return Err(limit_error());
+                return Err(limit_error(
+                    ResourceKind::DependencyDepth,
+                    next_depth,
+                    MAX_DEPTH,
+                ));
             }
             let parent = parent.as_str();
             let depth = depths.entry(parent).or_default();
@@ -146,6 +159,10 @@ fn cycle_error() -> DbError {
     DbError::System("structure view dependency cycle".into())
 }
 
-fn limit_error() -> DbError {
-    DbError::System("structure dependency graph exceeds validation limits".into())
+fn limit_error(resource: ResourceKind, required: usize, limit: usize) -> DbError {
+    DbError::SourceDependencyLimit {
+        resource,
+        required: required as u64,
+        limit: limit as u64,
+    }
 }

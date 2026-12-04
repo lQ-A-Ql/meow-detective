@@ -216,7 +216,11 @@ fn path_range(step: &NativeLvPathStep) -> Result<ByteRange, RegisteredMappingErr
 
 fn validate_path(span: &LvmMappedSpan) -> Result<(), RegisteredMappingError> {
     if span.lv_path.len() > 64 {
-        return Err(RegisteredMappingError::Limit);
+        return Err(RegisteredMappingError::limit(
+            domain::structure::ResourceKind::DependencyDepth,
+            span.lv_path.len() as u64,
+            64,
+        ));
     }
     let mut layers = BTreeSet::new();
     for (index, step) in span.lv_path.iter().enumerate() {

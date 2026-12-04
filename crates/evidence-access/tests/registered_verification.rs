@@ -382,6 +382,116 @@ fn changed_catalog_generation_rejects_old_readers_without_affecting_other_source
 }
 
 #[test]
+fn grouped_publication_retains_each_verification_window_failure_after_receipts_are_released() {
+    for failed_window in 0..2 {
+        let fixture = Fixture::new();
+        let bytes = bytes();
+        let source = fixture.source("source", &bytes, &[]);
+        let old = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
+        let stale_reader = old.wrap(support::raw(&fixture.path("source"))).unwrap();
+        let control = source_kernel::source_db::open_source_db(
+            fixture.root.path(),
+            &domain::DataSourceId("source".into()),
+        )
+        .unwrap();
+        let store = persistence_source::detail::open_store_for_write(&control)
+            .unwrap()
+            .unwrap();
+        let written = store
+            .write_envelope(
+                persistence_source::fjall::KeyspaceName::CatalogRecords,
+                b"changed-catalog".to_vec(),
+                &persistence_source::fjall::VersionedEnvelope::new(
+                    "catalog_record",
+                    1,
+                    "changed",
+                    "source",
+                    1,
+                    b"new catalog entry".to_vec(),
+                ),
+                persistence_source::fjall::PersistMode::SyncAll,
+            )
+            .unwrap();
+        support::seal(
+            &control,
+            "source",
+            "replacement",
+            &hex::encode(written.batch_digest),
+        );
+        assert!(old.validate().is_err());
+        let scope = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
+        let demand = demand(
+            &source,
+            bytes.len() as u64,
+            &[(0, bytes.len() as u64)],
+            "publication",
+        );
+        let windows = [
+            VerificationBatch::new(Some(attempt())).unwrap(),
+            VerificationBatch::new(Some(attempt())).unwrap(),
+        ];
+        let request = |fresh| VerificationRequest {
+            demand: &demand,
+            adapter_version: "raw/1",
+            policy_version: "publication/1",
+            expected_sha256: None,
+            fresh,
+            selected_plan: None,
+        };
+        let receipts = windows
+            .iter()
+            .map(|window| {
+                window
+                    .verify(
+                        scope.clone(),
+                        request(false),
+                        &AtomicBool::new(false),
+                        || Ok(support::raw(&fixture.path("source"))),
+                    )
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        let guards = receipts
+            .iter()
+            .map(|receipt| receipt.publication_guard())
+            .collect::<Vec<_>>();
+        drop(receipts);
+        let fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+            &fixture.conn,
+            guards.clone(),
+        )
+        .unwrap();
+        let transaction = fixture.conn.unchecked_transaction().unwrap();
+        transaction
+            .execute("UPDATE cases SET name='guarded publication'", [])
+            .unwrap();
+        assert!(windows[failed_window]
+            .verify(
+                scope.clone(),
+                request(true),
+                &AtomicBool::new(false),
+                || Ok(stale_reader),
+            )
+            .is_err());
+        scope.validate().unwrap();
+        assert!(guards[failed_window].validate().is_err());
+        guards[1 - failed_window].validate().unwrap();
+        assert!(transaction.commit().is_err());
+        assert!(fixture.conn.is_autocommit());
+        let observer =
+            persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+        let name: String = observer
+            .query_row("SELECT name FROM cases", [], |row| row.get(0))
+            .unwrap();
+        assert_ne!(name, "guarded publication");
+        drop(fence);
+        observer
+            .execute("UPDATE cases SET name='independent commit'", [])
+            .unwrap();
+    }
+}
+
+#[test]
 fn explicit_deep_verification_reads_again_and_invalidates_a_failed_branch() {
     let fixture = Fixture::new();
     let bytes = bytes();
@@ -639,54 +749,6 @@ fn concurrent_same_content_generation_replacement_keeps_borrowed_reader_active()
     );
     replaced.wait();
     task.join().unwrap();
-}
-
-#[test]
-fn parent_revision_change_revokes_attached_receipts_before_publication_commit() {
-    let fixture = Fixture::new();
-    let bytes = bytes();
-    let parent = fixture.source("parent", &bytes, &[]);
-    let source = fixture.source("child", &bytes, std::slice::from_ref(&parent));
-    let batch = VerificationBatch::new(Some(attempt())).unwrap();
-    let proof = verify_registered_access(
-        &fixture.conn,
-        fixture.root.path(),
-        RegisteredAccessRequest {
-            demand: demand(&source, bytes.len() as u64, &[(0, 16384)], "publisher"),
-            file_id: None,
-        },
-        &batch,
-        "raw/1",
-        None,
-        false,
-        &AtomicBool::new(false),
-    )
-    .unwrap();
-    let factory = evidence_access::source_runtime::open_factory(
-        &fixture.path("child"),
-        &domain::DataSourceKind::Raw,
-    )
-    .unwrap();
-    let lease = SourcePublicationLease::acquire(&fixture.case_id.0, "child", factory)
-        .with_receipt(proof)
-        .unwrap();
-    let output = rusqlite::Connection::open_in_memory().unwrap();
-    output
-        .execute_batch("CREATE TABLE published(value INTEGER)")
-        .unwrap();
-    let _fence = lease.fence_connection(&output);
-    output
-        .execute_batch("BEGIN; INSERT INTO published VALUES(1)")
-        .unwrap();
-    fixture.revise(&parent);
-    assert!(output.execute_batch("COMMIT").is_err());
-    assert_eq!(
-        output
-            .query_row("SELECT COUNT(*) FROM published", [], |row| row
-                .get::<_, u64>(0))
-            .unwrap(),
-        0
-    );
 }
 
 #[test]

@@ -302,7 +302,17 @@ fn native_published_range_returns_complete_plan_on_a_read_only_connection() {
 fn typed_errors_preserve_categories_and_hide_internal_paths() {
     for (mapping, expected) in [
         (RegisteredMappingError::Unsupported, "unsupported"),
-        (RegisteredMappingError::Limit, "validation"),
+        (
+            RegisteredMappingError::Resource(
+                source_kernel::resource_budget::ResourceError::Limit {
+                    resource: domain::structure::ResourceKind::MappingNodes,
+                    required: 4097,
+                    limit: 4096,
+                },
+            ),
+            "validation",
+        ),
+        (RegisteredMappingError::Overflow, "internal"),
         (RegisteredMappingError::Changed, "parser"),
         (RegisteredMappingError::Cycle, "parser"),
         (

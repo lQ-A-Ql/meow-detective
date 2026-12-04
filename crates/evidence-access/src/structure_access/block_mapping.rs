@@ -4,7 +4,7 @@ use std::{
 };
 
 use domain::{
-    structure::{canonical_identity, ByteRange, SourceRevisionRef},
+    structure::{canonical_identity, ByteRange, ResourceKind, SourceRevisionRef},
     DataSourceId, DataSourceKind,
 };
 use persistence_sqlite::repositories::{
@@ -74,7 +74,7 @@ pub fn plan_registered_block_mapping(
         cancel,
         nodes: BTreeMap::new(),
         active: BTreeSet::new(),
-        remaining_units: 16384,
+        used_units: 0,
     };
     let root_id = builder.expand(source, requested)?;
     Ok(RegisteredBlockMapping {
@@ -88,7 +88,7 @@ struct Builder<'a> {
     cancel: &'a AtomicBool,
     nodes: BTreeMap<String, BlockMappingNode>,
     active: BTreeSet<(String, String, u64)>,
-    remaining_units: usize,
+    used_units: usize,
 }
 
 impl Builder<'_> {
@@ -108,8 +108,19 @@ impl Builder<'_> {
             source.source_id.clone(),
             source.revision,
         );
-        if self.active.len() >= 64 || self.nodes.len() + self.active.len() >= 4096 {
-            return Err(RegisteredMappingError::Limit);
+        if self.active.len() >= 64 {
+            return Err(RegisteredMappingError::limit(
+                ResourceKind::DependencyDepth,
+                self.active.len() as u64 + 1,
+                64,
+            ));
+        }
+        if self.nodes.len() + self.active.len() >= 4096 {
+            return Err(RegisteredMappingError::limit(
+                ResourceKind::MappingNodes,
+                (self.nodes.len() + self.active.len()) as u64 + 1,
+                4096,
+            ));
         }
         if !self.active.insert(key.clone()) {
             return Err(RegisteredMappingError::Cycle);
@@ -130,10 +141,17 @@ impl Builder<'_> {
                     + 1
             }
         };
-        self.remaining_units = self
-            .remaining_units
-            .checked_sub(units)
-            .ok_or(RegisteredMappingError::Limit)?;
+        self.used_units = self
+            .used_units
+            .checked_add(units)
+            .ok_or(RegisteredMappingError::Overflow)?;
+        if self.used_units > 16384 {
+            return Err(RegisteredMappingError::limit(
+                ResourceKind::ReadOperations,
+                self.used_units as u64,
+                16384,
+            ));
+        }
         let inputs = dependencies(&mapping);
         let mut references = Vec::with_capacity(inputs.len());
         for (input, range) in inputs {

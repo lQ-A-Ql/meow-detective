@@ -51,6 +51,7 @@ impl LayerAnalysisProfile {
             Self::CephOsdMetadata => {
                 vec![CapabilityKind::MemberMetadata, CapabilityKind::KvInventory]
             }
+            Self::GuestLinuxArtifacts => vec![CapabilityKind::Namespace, CapabilityKind::FileRange],
             _ => vec![self.input_kind()],
         };
         kinds
@@ -67,15 +68,10 @@ impl LayerAnalysisProfile {
         self,
         view_id: &str,
     ) -> BTreeSet<CapabilityKind> {
-        let mut kinds = self
-            .requirements(view_id)
+        self.requirements(view_id)
             .iter()
             .map(|requirement| requirement.kind)
-            .collect::<BTreeSet<_>>();
-        if self == Self::GuestLinuxArtifacts {
-            kinds.insert(CapabilityKind::FileRange);
-        }
-        kinds
+            .collect()
     }
 
     pub(in crate::structure_runtime) fn required_capability_kinds(
@@ -136,6 +132,12 @@ pub fn analysis_source_seeds(
     let target = selector(&context, native_id);
     let mut entries = Vec::new();
     for requirement in profile.requirements(&view_id) {
+        if requirement.kind == CapabilityKind::FileRange {
+            entries.extend(super::file_inputs::seeds(
+                connection, root, capture, scope_id, &context,
+            )?);
+            continue;
+        }
         let coverage = if requirement.kind == CapabilityKind::KvInventory {
             let range = NativeKeyRange {
                 lower: KeyBoundary::UnboundedStart,

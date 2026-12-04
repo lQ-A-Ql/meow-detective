@@ -24,6 +24,29 @@ use native::NativeDerived;
 use trace::TraceObserver;
 
 #[test]
+fn actual_full_md_expansion_reports_its_read_operation_budget() {
+    let native = NativeDerived::md();
+    let error = evidence_access::structure_access::plan_registered_block_mapping(
+        &native.case.connection,
+        &native.capture().source,
+        ByteRange::new(0, native.size).unwrap(),
+        &AtomicBool::new(false),
+    )
+    .unwrap_err();
+    let RegisteredMappingError::Resource(source_kernel::resource_budget::ResourceError::Limit {
+        resource,
+        required,
+        limit,
+    }) = error
+    else {
+        panic!("expected typed mapping budget: {error:?}");
+    };
+    assert_eq!(resource, domain::structure::ResourceKind::ReadOperations);
+    assert_eq!(required, 4097);
+    assert_eq!(limit, 4096);
+}
+
+#[test]
 fn selected_large_native_plan_stays_bounded_and_actual_pages_retain_its_root_identity() {
     for build in [NativeDerived::md, NativeDerived::lv] {
         let native = build();
@@ -195,7 +218,13 @@ fn native_continuation_binds_selected_plan_position_budget_and_current_version()
             NATIVE_OPERATION_PAGE_BYTES + 1,
             &cancel,
         ),
-        Err(RegisteredMappingError::Limit)
+        Err(RegisteredMappingError::Resource(
+            source_kernel::resource_budget::ResourceError::Limit {
+                resource: domain::structure::ResourceKind::Bytes,
+                required,
+                limit,
+            }
+        )) if required == NATIVE_OPERATION_PAGE_BYTES + 1 && limit == NATIVE_OPERATION_PAGE_BYTES
     ));
     let parent = &native.parents[0];
     let repo = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(

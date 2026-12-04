@@ -45,6 +45,7 @@ impl NativeStoragePlan {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativePlanReference {
     pub fingerprint: String,
+    pub import_set_id: Option<String>,
     pub parents: Vec<NativeInputBinding>,
     pub plan: NativeStoragePlan,
 }

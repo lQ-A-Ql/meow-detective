@@ -109,6 +109,12 @@ impl Fixture {
         if !parents.is_empty() {
             revisions.bind_inputs(&self.case_id.0, id, parents).unwrap();
         }
+        let content = evidence_access::source_runtime::content::capture(
+            &source.source_path,
+            &source.kind,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
         let reference = revisions
             .bind(
                 &self.case_id.0,
@@ -116,18 +122,12 @@ impl Fixture {
                 &SourceRevisionContent::captured(
                     AcquisitionId(format!("capture:{id}")),
                     bytes.len() as u64,
-                    None,
+                    Some(content.metadata_identity()),
                     hex::encode(Sha256::digest(bytes)),
                 ),
                 true,
             )
             .unwrap();
-        let content = evidence_access::source_runtime::content::capture(
-            &source.source_path,
-            &source.kind,
-            &std::sync::atomic::AtomicBool::new(false),
-        )
-        .unwrap();
         evidence_access::source_runtime::content::persist_registered_content(
             &control, &reference, &content,
         )

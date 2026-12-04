@@ -49,6 +49,9 @@ pub fn native_source_seed(
     let mut entry = super::super::registered_source_seed(connection, capture, scope_id)?;
     if kind != domain::DataSourceKind::CephRbd {
         entry.native_roles.insert(super::NATIVE_SOURCE_ROLE.into());
+        entry.native_roles.insert(super::collection_scope::role(
+            &super::collection_scope::import_set(connection, capture)?,
+        )?);
     }
     Ok(entry)
 }
@@ -141,7 +144,7 @@ impl StructureOperation for ProbeOperation {
         {
             return Err(RuntimeError::InvalidOutput);
         }
-        self.store(activity, output, frozen, context.connection)
+        self.store(activity, output, frozen)
     }
 }
 
@@ -151,7 +154,6 @@ impl ProbeOperation {
         activity: &ActivityDefinition,
         output: &ActivityOutput,
         frozen: FrozenCollectionSource,
-        connection: &rusqlite::Connection,
     ) -> Result<(), RuntimeError> {
         let Some(NativeActivityResult::Observation(result)) = &output.native else {
             return Err(RuntimeError::InvalidOutput);
@@ -175,14 +177,8 @@ impl ProbeOperation {
                     frozen,
                     scope_id: activity.scope_id.clone(),
                     producer: activity.key()?,
-                    import_set_id: super::collection_scope::import_set(
-                        connection,
-                        &result.capture,
-                    )?,
-                    case_database: connection
-                        .path()
-                        .ok_or(RuntimeError::InvalidDefinition)?
-                        .into(),
+                    import_set_id: serde_json::from_value(result.probe["importSetId"].clone())
+                        .map_err(|_| RuntimeError::InvalidOutput)?,
                     groups: result_groups(result)?,
                     lvm_members: serde_json::from_value(result.probe["lvmMembers"].clone())
                         .map_err(|_| RuntimeError::InvalidOutput)?,
@@ -222,6 +218,10 @@ pub(super) fn expected_capabilities(
         witness_sha256: canonical_identity_digest("native-source-observation-v1", result)?,
     };
     let mut roles = BTreeSet::from(["native-probed-source".into()]);
+    roles.insert(super::collection_scope::role(
+        &serde_json::from_value(result.probe["importSetId"].clone())
+            .map_err(|_| RuntimeError::InvalidOutput)?,
+    )?);
     if !groups.is_empty() {
         roles.insert(super::STORAGE_MEMBER_ROLE.into());
     }

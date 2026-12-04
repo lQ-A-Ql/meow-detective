@@ -13,7 +13,7 @@ use evidence_access::{
 };
 use evidence_core::{EvidenceReader, SharedReaderFactory};
 use sha2::{Digest, Sha256};
-use source_kernel::resource_budget::{global_pool, ResourceError, ResourcePool, Resources};
+use source_kernel::resource_budget::{global_pool, ResourceError, Resources};
 
 enum Plan {
     Md(MdRaidArrayPlan),
@@ -179,7 +179,7 @@ fn read_complete(
         .unwrap();
     let cancel = AtomicBool::new(false);
     let error = factory.try_open_reader_with_cancel(&cancel).err().unwrap();
-    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock, "{error:?}");
     assert_eq!(pool.snapshot().0.readers, 1);
     assert_eq!(pool.snapshot().0.handles, 0);
     drop(occupied);

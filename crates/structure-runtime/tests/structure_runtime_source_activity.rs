@@ -4,7 +4,7 @@ mod fixture;
 mod runs;
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, Ordering},
     Arc,
 };
 
@@ -16,10 +16,7 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
-use rusqlite::{
-    functions::FunctionFlags,
-    hooks::{AuthAction, AuthContext, Authorization},
-};
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use structure_runtime::structure_runtime::{
     native_discovery::{native_source_seed, register_native_discovery},
     registered_registry, run, source_scope_id, ActivityDefinition, ActivitySubject,
@@ -143,7 +140,7 @@ fn native_observation_persists_a_source_activity_and_snapshot_without_a_target_r
 fn a_missing_native_source_records_its_failure_and_preserves_an_independent_target() {
     let fixture = Fixture::new();
     let missing = fixture.source("missing-native", &[0; 64 * 1024]);
-    let truncated = fixture.source("truncated-native", &[1; 64 * 1024]);
+    let truncated = fixture.source("truncated-native", b"NTFS");
     let intact = native_source(&fixture, "intact-native");
     let request = fixture.request(vec![missing.clone(), truncated.clone(), intact.clone()]);
     let scope = source_scope_id(&request).unwrap();
@@ -193,7 +190,10 @@ fn a_missing_native_source_records_its_failure_and_preserves_an_independent_targ
     let truncated_activity = report
         .activities
         .iter()
-        .find(|record| record.target_id == truncated_subject.identity().unwrap())
+        .find(|record| {
+            record.target_id == truncated_subject.identity().unwrap()
+                && !report.native_results.contains_key(&record.work_key)
+        })
         .unwrap();
     assert_eq!(truncated_activity.state, ActivityState::Failed);
     assert_eq!(
@@ -281,32 +281,10 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
         "attempt",
         "owner",
     );
-    let completed = Arc::new(AtomicUsize::new(0));
-    let observed = Arc::clone(&completed);
-    fixture
-        .connection
-        .create_scalar_function(
-            "count_completed_source_work",
-            0,
-            FunctionFlags::SQLITE_UTF8,
-            move |_| {
-                observed.fetch_add(1, Ordering::AcqRel);
-                Ok(0i64)
-            },
-        )
-        .unwrap();
-    fixture
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER count_completed_source_work
-             AFTER UPDATE OF state ON structure_activities WHEN NEW.state='succeeded'
-             BEGIN SELECT count_completed_source_work(); END;",
-        )
-        .unwrap();
     let revocation = Arc::new(AtomicBool::new(false));
     let fired = Arc::clone(&revocation);
     let source = revoked.source.clone();
-    let observed = Arc::clone(&completed);
+    let query = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
     fixture
         .connection
         .authorizer(Some(move |context: AuthContext<'_>| {
@@ -316,7 +294,14 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
                     table_name: "structure_activities",
                     column_name: "output_receipt",
                 }
-            ) && observed.load(Ordering::Acquire) == 6
+            ) && query
+                .query_row(
+                    "SELECT COUNT(*) FROM structure_activities WHERE state='succeeded'",
+                    [],
+                    |row| row.get::<_, u64>(0),
+                )
+                .unwrap()
+                == 6
                 && !fired.swap(true, Ordering::AcqRel)
             {
                 source_kernel::source_runtime::invalidate_source(
@@ -349,11 +334,9 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
     let report = outcome.unwrap();
     assert!(
         revocation.load(Ordering::Acquire),
-        "the report receipt read must revoke after six committed successes; completed={}; activities={:#?}",
-        completed.load(Ordering::Acquire),
+        "the report receipt read must revoke after the real activities complete; activities={:#?}",
         report.activities,
     );
-    assert_eq!(completed.load(Ordering::Acquire), 6);
     assert_eq!(report.activities.len(), 6);
     assert!(report.activities.iter().all(|activity| {
         activity.state == ActivityState::Succeeded
@@ -422,7 +405,12 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
     };
     assert_eq!(receipt.source_revision, revoked.source);
     let checkpoint = repository
-        .latest_checkpoint(&owner.key, &owner.attempt_id, &activity.work_key)
+        .get_checkpoint(
+            &owner.key,
+            &owner.attempt_id,
+            &activity.work_key,
+            receipt_id,
+        )
         .unwrap()
         .unwrap();
     assert_eq!(checkpoint.checkpoint_id, receipt_id);

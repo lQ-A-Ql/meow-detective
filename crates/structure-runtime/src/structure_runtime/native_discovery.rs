@@ -31,7 +31,7 @@ pub const NATIVE_SOURCE_ROLE: &str = "native-source";
 pub const STORAGE_MEMBER_ROLE: &str = "storage-member";
 pub const FILESYSTEM_CANDIDATE_ROLE: &str = "native-filesystem-candidate";
 pub const BLUESTORE_CANDIDATE_ROLE: &str = "native-bluestore-candidate";
-pub const NATIVE_ADAPTER_VERSION: &str = "native-discovery/1";
+pub const NATIVE_ADAPTER_VERSION: &str = "native-discovery/2";
 
 #[derive(Clone)]
 struct PreparedInput {
@@ -40,7 +40,6 @@ struct PreparedInput {
     scope_id: String,
     producer: String,
     import_set_id: Option<String>,
-    case_database: std::path::PathBuf,
     groups: std::collections::BTreeSet<String>,
     lvm_members: std::collections::BTreeSet<String>,
     lvm_groups: BTreeMap<String, std::collections::BTreeSet<String>>,

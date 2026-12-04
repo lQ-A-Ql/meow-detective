@@ -43,7 +43,7 @@ pub(super) fn build(
             )?,
             scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &entry.scope_id)?,
             ordering: OrderingRequirement::Unordered,
-            policy_version: "layer-analysis-inputs/1".into(),
+            policy_version: "layer-analysis-inputs/2".into(),
         },
         stage: descriptor.stage,
         subject,

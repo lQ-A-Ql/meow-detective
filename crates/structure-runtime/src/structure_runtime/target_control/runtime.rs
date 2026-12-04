@@ -24,6 +24,7 @@ pub(in crate::structure_runtime) struct RuntimeTargetControl {
     pub(in crate::structure_runtime) submission: domain::structure::StructureSubmission,
     pub(super) input_aliases: BTreeMap<String, String>,
     pub(in crate::structure_runtime) unavailable: BTreeMap<String, TargetFailure>,
+    pub(in crate::structure_runtime) binding_failures: BTreeMap<String, TargetFailure>,
 }
 
 impl RuntimeTargetControl {
@@ -42,7 +43,7 @@ impl RuntimeTargetControl {
             Some(selection) => selection,
             None => super::prepare_attempt_selection(connection, owner, submission)?,
         };
-        if control.retry_from.is_some() && !consumers.explicit {
+        if !consumers.explicit {
             for root in &resolved.target_ids {
                 consumers.admit_result(root)?;
             }
@@ -66,6 +67,7 @@ impl RuntimeTargetControl {
             plan: DemandPlan::default(),
             activities: ActivityCancellation::default(),
             unavailable: BTreeMap::new(),
+            binding_failures: BTreeMap::new(),
         })
     }
 

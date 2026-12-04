@@ -111,7 +111,7 @@ pub enum RuntimeError {
     #[error(transparent)]
     Frontier(#[from] super::frontier::FrontierError),
     #[error(transparent)]
-    Database(#[from] persistence_sqlite::DbError),
+    Database(persistence_sqlite::DbError),
     #[error(transparent)]
     RunStorage(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
     #[error(transparent)]
@@ -146,4 +146,21 @@ pub enum RuntimeError {
     Target(TargetFailure),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl From<persistence_sqlite::DbError> for RuntimeError {
+    fn from(error: persistence_sqlite::DbError) -> Self {
+        match error {
+            persistence_sqlite::DbError::SourceDependencyLimit {
+                resource,
+                required,
+                limit,
+            } => Self::Target(TargetFailure::ResourceLimit {
+                resource,
+                required,
+                limit,
+            }),
+            error => Self::Database(error),
+        }
+    }
 }

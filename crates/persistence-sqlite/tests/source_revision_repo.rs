@@ -329,8 +329,16 @@ fn ancestor_depth_limit_counts_longest_real_path_in_shared_dag() {
         .unwrap();
     let repo = SourceRevisionRepo::new(&transaction);
     repo.require_current_inputs("case-a", "node-002").unwrap();
-    assert!(repo.require_current_inputs("case-a", "node-001").is_err());
-    assert!(repo.require_current_inputs("case-a", "node-000").is_err());
+    for source in ["node-001", "node-000"] {
+        assert!(matches!(
+            repo.require_current_inputs("case-a", source),
+            Err(persistence_sqlite::DbError::SourceDependencyLimit {
+                resource: domain::structure::ResourceKind::DependencyDepth,
+                required: 65,
+                limit: 64,
+            })
+        ));
+    }
 }
 
 #[test]
@@ -348,9 +356,14 @@ fn ancestor_graph_rejects_excess_unique_nodes_and_edges() {
             )
             .unwrap();
     }
-    assert!(SourceRevisionRepo::new(&transaction)
-        .require_current_inputs("case-a", "wide-root")
-        .is_err());
+    assert!(matches!(
+        SourceRevisionRepo::new(&transaction).require_current_inputs("case-a", "wide-root"),
+        Err(persistence_sqlite::DbError::SourceDependencyLimit {
+            resource: domain::structure::ResourceKind::MappingNodes,
+            required: 1025,
+            limit: 1024,
+        })
+    ));
     transaction
         .execute("DELETE FROM structure_view_inputs WHERE derived_source_id='wide-root' AND parent_source_id='wide-1023'", [])
         .unwrap();
@@ -379,9 +392,14 @@ fn ancestor_graph_rejects_excess_unique_nodes_and_edges() {
                 .unwrap();
         }
     }
-    assert!(SourceRevisionRepo::new(&transaction)
-        .require_current_inputs("case-a", "edge-root")
-        .is_err());
+    assert!(matches!(
+        SourceRevisionRepo::new(&transaction).require_current_inputs("case-a", "edge-root"),
+        Err(persistence_sqlite::DbError::SourceDependencyLimit {
+            resource: domain::structure::ResourceKind::DependencyEdges,
+            required: 4097,
+            limit: 4096,
+        })
+    ));
     transaction
         .execute("DELETE FROM structure_view_inputs WHERE derived_source_id='edge-root' AND parent_source_id >= 'edge-branch-62'", [])
         .unwrap();

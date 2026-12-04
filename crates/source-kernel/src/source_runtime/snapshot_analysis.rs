@@ -130,8 +130,8 @@ impl std::fmt::Debug for SnapshotAnalysisProof {
 }
 
 impl SnapshotAnalysisProof {
-    pub fn revocation_witnesses(&self) -> Vec<super::lease::SourceReadLease> {
-        self.scope.revocation_witnesses()
+    pub fn publication_guard(&self) -> super::publication_guard::SourcePublicationGuard {
+        self.scope.clone().into()
     }
 
     pub fn fence_connection<'a>(

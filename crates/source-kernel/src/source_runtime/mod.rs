@@ -5,6 +5,7 @@ pub mod leaf_schedule;
 pub mod lease;
 pub mod leased_reader;
 pub mod namespace_snapshot;
+pub mod publication_guard;
 pub mod range_view;
 pub mod read_scope;
 pub mod resources;

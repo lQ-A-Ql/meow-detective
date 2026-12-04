@@ -106,6 +106,9 @@ fn resource_diagnostics_preserve_u64_text_and_original_numeric_error_json() {
         "io_domains",
         "active_work",
         "dependency_depth",
+        "mapping_nodes",
+        "read_operations",
+        "dependency_edges",
     ] {
         let error = format!(
             r#"{{"kind":"target","failure":{{"kind":"resource_limit","resource":"{resource}","required":18446744073709551615,"limit":9007199254740993}}}}"#

@@ -349,7 +349,8 @@ fn native_plans_reject_overflow_outside_ranges_and_excessive_expansion_without_i
         array
             .reader
             .plan_range(0, (MAX_MD_READ_PLAN_STEPS as u64 + 1) * 4096),
-        Err(MdReadPlanError::StepLimit(MAX_MD_READ_PLAN_STEPS))
+        Err(MdReadPlanError::StepLimit { required, limit })
+            if required == MAX_MD_READ_PLAN_STEPS + 1 && limit == MAX_MD_READ_PLAN_STEPS
     ));
     assert!(array.events.lock().unwrap().is_empty());
     check_range(
@@ -378,7 +379,8 @@ fn native_parity_input_budget_accepts_the_boundary_and_rejects_the_next_step() {
     );
     assert!(matches!(
         array.reader.plan_range(0, length + first.chunk_bytes),
-        Err(MdReadPlanError::InputLimit(MAX_MD_READ_PLAN_INPUTS))
+        Err(MdReadPlanError::InputLimit { required, limit })
+            if required == (steps + 1) * inputs_per_step && limit == MAX_MD_READ_PLAN_INPUTS
     ));
     assert!(array.events.lock().unwrap().is_empty());
 }

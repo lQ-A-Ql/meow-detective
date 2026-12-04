@@ -67,6 +67,8 @@ pub enum LeafAdmissionError {
     Schedule(Arc<LeafScheduleError>),
     #[error(transparent)]
     Resource(Arc<ResourceError>),
+    #[error("leaf input control failed: {0}")]
+    Control(#[source] Arc<std::io::Error>),
 }
 
 impl From<LeafScheduleError> for LeafAdmissionError {

@@ -99,6 +99,7 @@ impl Fixture {
             cancel,
             Some(deadline(4000)),
             resources(),
+            || Ok(()),
         )
     }
 
@@ -117,6 +118,7 @@ impl Fixture {
             cancel,
             Some(deadline(4000)),
             resources(),
+            || Ok(()),
         )
     }
 }
@@ -341,6 +343,49 @@ fn resource_busy_refunds_then_admits_after_actual_pool_release() {
 }
 
 #[test]
+fn resource_wait_rechecks_consumer_control_without_holding_the_scheduler_lock() {
+    let fixture = Fixture::new();
+    let pool = pool(1);
+    let held = pool.acquire(resources(), None).unwrap();
+    let admission = admission(pool.clone(), 1);
+    let consumer_cancel = AtomicBool::new(false);
+    let shared_cancel = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            admission.acquire(
+                fixture.key.clone(),
+                range(0),
+                consumer("cancel-during-admission"),
+                HostIoDomainId::unknown(),
+                &shared_cancel,
+                Some(deadline(4000)),
+                resources(),
+                || {
+                    assert_eq!(admission.snapshot().active, 0);
+                    if consumer_cancel.load(Ordering::Acquire) {
+                        Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+        });
+        wait_until(|| admission.snapshot().resource_busy_requeues > 0);
+        consumer_cancel.store(true, Ordering::Release);
+        assert!(matches!(
+            worker.join().unwrap(),
+            Err(LeafAdmissionError::Control(error))
+                if error.kind() == std::io::ErrorKind::Interrupted
+        ));
+    });
+    assert!(!shared_cancel.load(Ordering::Acquire));
+    assert_eq!(admission.snapshot().callers, 0);
+    assert_eq!(pool.snapshot().0, resources());
+    drop(held);
+    assert_eq!(pool.snapshot().0, Resources::default());
+}
+
+#[test]
 fn deadlines_remove_queued_and_resource_waiting_consumers_without_leaking_tickets() {
     let fixture = Fixture::new();
     let pool = pool(1);
@@ -357,7 +402,8 @@ fn deadlines_remove_queued_and_resource_waiting_consumers_without_leaking_ticket
             HostIoDomainId::unknown(),
             &cancel,
             Some(deadline(1000)),
-            resources()
+            resources(),
+            || Ok(()),
         ),
         Err(LeafAdmissionError::DeadlineExceeded)
     ));
@@ -372,7 +418,8 @@ fn deadlines_remove_queued_and_resource_waiting_consumers_without_leaking_ticket
             HostIoDomainId::unknown(),
             &cancel,
             Some(deadline(25)),
-            resources()
+            resources(),
+            || Ok(()),
         ),
         Err(LeafAdmissionError::DeadlineExceeded)
     ));
@@ -470,6 +517,7 @@ fn invalid_vectors_and_pre_cancelled_calls_do_not_enter_the_queue() {
         &cancel,
         None,
         oversized,
+        || Ok(()),
     );
     assert!(matches!(result, Err(LeafAdmissionError::Resource(error))
     if matches!(*error, ResourceError::Limit {

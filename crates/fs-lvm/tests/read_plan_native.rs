@@ -817,7 +817,7 @@ fn mathematical_mapping_limits_refuse_traversal_output_and_invalid_limits() {
                 max_spans: 2
             },
         ),
-        Err(NativeLvReadPlanError::TraversalLimit)
+        Err(NativeLvReadPlanError::TraversalLimit { required, limit: 1 }) if required > 1
     ));
     assert!(matches!(
         plan_mapped_volume_read_with_limits(
@@ -830,7 +830,10 @@ fn mathematical_mapping_limits_refuse_traversal_output_and_invalid_limits() {
                 max_spans: 1
             },
         ),
-        Err(NativeLvReadPlanError::SpanLimit)
+        Err(NativeLvReadPlanError::SpanLimit {
+            required: 2,
+            limit: 1
+        })
     ));
     for limits in [
         NativeLvReadPlanLimits {
@@ -870,7 +873,7 @@ fn mathematical_metadata_sorting_and_nested_range_checks_share_the_budget() {
                 max_spans: 1,
             },
         ),
-        Err(NativeLvReadPlanError::TraversalLimit)
+        Err(NativeLvReadPlanError::TraversalLimit { required, limit: 64 }) if required > 64
     ));
     let mut group = group();
     group.logical_volumes = vec![lv("inner", SegmentType::Linear, vec![pv("pv0", 0)], 1)];

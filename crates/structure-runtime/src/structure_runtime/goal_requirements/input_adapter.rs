@@ -50,7 +50,7 @@ impl StructureOperation for InputOperation {
     fn descriptor(&self) -> ExecutableDescriptor {
         ExecutableDescriptor {
             adapter_id: ADAPTER.into(),
-            adapter_version: "layer-analysis-inputs/1".into(),
+            adapter_version: "layer-analysis-inputs/2".into(),
             operation_id: self.operation.into(),
             stage: StructureStage::IdentityBinding,
             input_kind: self.kind,

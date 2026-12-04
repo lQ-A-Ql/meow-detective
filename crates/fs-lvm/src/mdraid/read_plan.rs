@@ -118,10 +118,10 @@ pub enum MdReadPlanError {
     MissingMember(u32),
     #[error("MD read plan mapping is inconsistent with admitted metadata")]
     InvalidMapping,
-    #[error("MD read plan step limit exceeded: {0}")]
-    StepLimit(usize),
-    #[error("MD read plan input limit exceeded: {0}")]
-    InputLimit(usize),
+    #[error("MD read plan step count {required} exceeds {limit}")]
+    StepLimit { required: usize, limit: usize },
+    #[error("MD read plan input count {required} exceeds {limit}")]
+    InputLimit { required: usize, limit: usize },
     #[error("MD read plan feature is unsupported: {0}")]
     Unsupported(&'static str),
 }
@@ -130,7 +130,7 @@ impl From<MdReadPlanError> for std::io::Error {
     fn from(error: MdReadPlanError) -> Self {
         let kind = match error {
             MdReadPlanError::Unsupported(_) => std::io::ErrorKind::Unsupported,
-            MdReadPlanError::StepLimit(_) | MdReadPlanError::InputLimit(_) => {
+            MdReadPlanError::StepLimit { .. } | MdReadPlanError::InputLimit { .. } => {
                 std::io::ErrorKind::OutOfMemory
             }
             _ => std::io::ErrorKind::InvalidData,
@@ -154,7 +154,10 @@ impl MdRaidReader {
         let mut inputs = 0usize;
         while position < end {
             if steps.len() >= MAX_MD_READ_PLAN_STEPS {
-                return Err(MdReadPlanError::StepLimit(MAX_MD_READ_PLAN_STEPS));
+                return Err(MdReadPlanError::StepLimit {
+                    required: steps.len() + 1,
+                    limit: MAX_MD_READ_PLAN_STEPS,
+                });
             }
             let step = self.map_piece(position, end - position)?;
             if step.logical_start != position || step.length == 0 || step.length > end - position {
@@ -167,10 +170,13 @@ impl MdRaidReader {
                     usize::from(target.is_some()) + recovery.helpers.len()
                 }
             };
-            inputs = inputs
-                .checked_add(count)
-                .filter(|count| *count <= MAX_MD_READ_PLAN_INPUTS)
-                .ok_or(MdReadPlanError::InputLimit(MAX_MD_READ_PLAN_INPUTS))?;
+            inputs = inputs.checked_add(count).ok_or(MdReadPlanError::Overflow)?;
+            if inputs > MAX_MD_READ_PLAN_INPUTS {
+                return Err(MdReadPlanError::InputLimit {
+                    required: inputs,
+                    limit: MAX_MD_READ_PLAN_INPUTS,
+                });
+            }
             position = position
                 .checked_add(step.length)
                 .ok_or(MdReadPlanError::Overflow)?;

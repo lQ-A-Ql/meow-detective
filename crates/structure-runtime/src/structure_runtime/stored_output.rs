@@ -1,16 +1,15 @@
 use std::sync::Arc;
 
 use domain::structure::{
-    ActivityState, ReadOperationPlan, SnapshotAnalysisReceipt, StructureAttemptRef, TargetResult,
+    ReadOperationPlan, SnapshotAnalysisReceipt, StructureAttemptRef, TargetResult,
 };
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, write_analysis_result_with_scope, AnalysisResultRef,
     AnalysisResultScope,
 };
 use persistence_sqlite::repositories::{
-    structure_activity_repo::StructureActivityRepo,
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunCheckpoint, StructureRunRepo},
+    structure_run_repo::RunCheckpoint,
 };
 use serde::{Deserialize, Serialize};
 use source_kernel::source_runtime::snapshot_analysis::{
@@ -18,13 +17,29 @@ use source_kernel::source_runtime::snapshot_analysis::{
 };
 
 use super::{
-    coordinator::Coordinator, frontier::CapabilityEntry, ActivityDefinition, ActivityOutput,
-    ActivityProof, NativeActivityResult, RuntimeError,
+    frontier::CapabilityEntry, ActivityDefinition, ActivityOutput, ActivityProof,
+    NativeActivityResult, RuntimeError,
 };
 
 #[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum StoredOutput {
+    Range(RangeOutput),
+    Snapshot(SnapshotOutput),
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct StoredOutput {
+pub(super) struct RangeOutput {
+    capabilities: Vec<CapabilityEntry>,
+    target_results: Vec<TargetResult>,
+    suppressed_target_results: Vec<TargetResult>,
+    read_plan: Option<ReadOperationPlan>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SnapshotOutput {
     reference: AnalysisResultRef,
     native_kind: Option<String>,
     source_complete: Option<bool>,
@@ -40,7 +55,29 @@ pub(super) struct StoredOutput {
 pub(super) fn prepare(
     start: &super::RuntimeStart<'_>,
     output: &ActivityOutput,
-) -> Result<Option<RunCheckpoint>, RuntimeError> {
+) -> Result<RunCheckpoint, RuntimeError> {
+    let stored = match output.proof.as_ref() {
+        ActivityProof::Range(_) if output.native.is_none() && output.analysis.is_none() => {
+            StoredOutput::Range(RangeOutput {
+                capabilities: output.capabilities.clone(),
+                target_results: output.target_results.clone(),
+                suppressed_target_results: Vec::new(),
+                read_plan: output.read_plan.clone(),
+            })
+        }
+        ActivityProof::Snapshot(_) => StoredOutput::Snapshot(prepare_snapshot(start, output)?),
+        _ => return Err(RuntimeError::InvalidOutput),
+    };
+    Ok(RunCheckpoint {
+        checkpoint_id: output.proof.id().into(),
+        payload: serde_json::to_value(stored).map_err(|_| RuntimeError::InvalidOutput)?,
+    })
+}
+
+fn prepare_snapshot(
+    start: &super::RuntimeStart<'_>,
+    output: &ActivityOutput,
+) -> Result<SnapshotOutput, RuntimeError> {
     let (reference, native_kind, analysis_profile, scope) = match (&output.native, &output.analysis)
     {
         (Some(native), None) => {
@@ -76,10 +113,9 @@ pub(super) fn prepare(
             Some(analysis.profile_id.clone()),
             AnalysisResultScope::PublishedGeneration,
         ),
-        (None, None) => return Ok(None),
         _ => return Err(RuntimeError::InvalidOutput),
     };
-    let stored = StoredOutput {
+    Ok(SnapshotOutput {
         reference,
         native_kind,
         source_complete: output
@@ -98,11 +134,7 @@ pub(super) fn prepare(
         suppressed_target_results: Vec::new(),
         read_plan: output.read_plan.clone(),
         scope,
-    };
-    Ok(Some(RunCheckpoint {
-        checkpoint_id: output.proof.id().into(),
-        payload: serde_json::to_value(stored).map_err(|_| RuntimeError::InvalidOutput)?,
-    }))
+    })
 }
 
 /// Adjusts only reference metadata after the native body has already been sealed.
@@ -112,129 +144,104 @@ pub(in crate::structure_runtime) fn with_target_results(
 ) -> Result<RunCheckpoint, RuntimeError> {
     let mut stored: StoredOutput = serde_json::from_value(checkpoint.payload.clone())
         .map_err(|_| RuntimeError::InvalidOutput)?;
+    let (target_results, suppressed) = match &mut stored {
+        StoredOutput::Range(value) => (
+            &mut value.target_results,
+            &mut value.suppressed_target_results,
+        ),
+        StoredOutput::Snapshot(value) => (
+            &mut value.target_results,
+            &mut value.suppressed_target_results,
+        ),
+    };
     if results
         .iter()
-        .any(|result| !stored.target_results.contains(result))
+        .any(|result| !target_results.contains(result))
     {
         return Err(RuntimeError::InvalidOutput);
     }
-    stored.suppressed_target_results.extend(
-        stored
-            .target_results
+    suppressed.extend(
+        target_results
             .iter()
             .filter(|result| !results.contains(result))
             .cloned(),
     );
-    stored.target_results = results.to_vec();
+    *target_results = results.to_vec();
     Ok(RunCheckpoint {
         checkpoint_id: checkpoint.checkpoint_id.clone(),
         payload: serde_json::to_value(stored).map_err(|_| RuntimeError::InvalidOutput)?,
     })
 }
 
-impl Coordinator<'_> {
-    pub(super) fn restore_outputs(
-        &mut self,
-        keys: &std::collections::BTreeSet<String>,
-    ) -> Result<(), RuntimeError> {
-        let owner = self.start.owner;
-        for key in super::persistence::registration_order(&self.dag, keys)? {
-            if self.states[&key] != ActivityState::Succeeded {
-                continue;
-            }
-            let repository = StructureRunRepo::new(self.start.connection);
-            let activity = StructureActivityRepo::new(self.start.connection)
-                .get(&owner.key.case_id, &self.activity_run_id, &key)?
-                .ok_or(RuntimeError::LostOwner)?;
-            let receipt_id = activity
-                .output_receipt
-                .as_deref()
-                .ok_or(RuntimeError::InvalidOutput)?;
-            let checkpoint =
-                repository.get_checkpoint(&owner.key, &owner.attempt_id, &key, receipt_id)?;
-            if let Some(failure) =
-                repository.activity_unavailability(&owner.key, &owner.attempt_id, &key)?
-            {
-                self.target_control.record_unavailable(&key, failure);
-                if let Some(checkpoint) = checkpoint {
-                    let stored: StoredOutput = serde_json::from_value(checkpoint.payload)
-                        .map_err(|_| RuntimeError::InvalidOutput)?;
-                    self.record_control_capabilities(&key, &stored.capabilities)?;
-                }
-                continue;
-            }
-            let Some(checkpoint) = checkpoint else {
-                continue;
-            };
-            let stored: StoredOutput = serde_json::from_value(checkpoint.payload)
-                .map_err(|_| RuntimeError::InvalidOutput)?;
-            let definition = self
-                .dag
-                .get(&key)
-                .ok_or(RuntimeError::InvalidDefinition)?
-                .clone();
-            if let Some(failure) = self
-                .target_control
-                .unavailable_dependency(&self.dag, &key)?
-            {
-                self.record_control_capabilities(&key, &stored.capabilities)?;
-                self.target_control.record_unavailable(&key, failure);
-                continue;
-            }
-            let output =
-                stored.restore(&self.start, &definition, owner, &checkpoint.checkpoint_id)?;
-            self.validate_inputs(&definition, &output)?;
-            if let Some(native) = &output.native {
-                native.validate_stored(
-                    self.start.connection,
-                    self.start.case_root,
-                    self.start.cancel,
-                )?;
-            }
-            let prepared = self
-                .capabilities
-                .prepare_batch(&output.capabilities, &mut self.frontier)
-                .map_err(super::completion_fence::publication_error)?;
-            let restored = self
-                .start
-                .registry
-                .get(&definition.work.adapter_id, &definition.work.operation_id)
-                .ok_or(RuntimeError::MissingOperation)?
-                .restore(
-                    &definition,
-                    &output,
-                    &super::ExecutionContext {
-                        connection: self.start.connection,
-                        case_root: self.start.case_root,
-                        request: self.start.request,
-                        owner,
-                        batch: &self.batch,
-                        input_proofs: &self.proofs,
-                        cancel: self.start.cancel,
-                        resources: &self.resources,
-                        consumers: &self.target_control.consumers(&key)?,
-                    },
-                );
-            match restored {
-                Ok(()) => {}
-                Err(RuntimeError::Target(failure)) => {
-                    drop(prepared);
-                    self.record_control_capabilities(&key, &output.capabilities)?;
-                    self.target_control.record_unavailable(&key, failure);
-                    continue;
-                }
-                Err(error) => return Err(error),
-            }
-            let ids = prepared.publish();
-            self.publish_output(&key, output, ids)?;
+impl StoredOutput {
+    pub(super) fn capabilities(&self) -> &[CapabilityEntry] {
+        match self {
+            Self::Range(output) => &output.capabilities,
+            Self::Snapshot(output) => &output.capabilities,
         }
-        Ok(())
+    }
+
+    pub(super) fn restore(
+        &self,
+        start: &super::RuntimeStart<'_>,
+        definition: &ActivityDefinition,
+        batch: &source_kernel::source_runtime::verification::VerificationBatch,
+        receipt_id: &str,
+    ) -> Result<ActivityOutput, RuntimeError> {
+        match self {
+            Self::Range(output) => output.restore(start, definition, batch, receipt_id),
+            Self::Snapshot(output) => output.restore(start, definition, start.owner, receipt_id),
+        }
     }
 }
 
-impl StoredOutput {
+impl RangeOutput {
     fn restore(
-        self,
+        &self,
+        start: &super::RuntimeStart<'_>,
+        definition: &ActivityDefinition,
+        batch: &source_kernel::source_runtime::verification::VerificationBatch,
+        receipt_id: &str,
+    ) -> Result<ActivityOutput, RuntimeError> {
+        let receipt = StructureReceiptRepo::new(start.connection)
+            .get_for_run(start.owner, receipt_id)?
+            .ok_or(RuntimeError::InvalidOutput)?;
+        let StoredStructureReceipt::Range(receipt) = receipt else {
+            return Err(RuntimeError::InvalidOutput);
+        };
+        let source = receipt.source_revision.clone();
+        let proof = batch
+            .restore(receipt, start.cancel, || {
+                evidence_access::structure_access::acquire_registered_scope(
+                    start.connection,
+                    start.case_root,
+                    &source,
+                )
+                .map_err(std::io::Error::other)
+            })
+            .map_err(super::proof_state::classify)?;
+        let mut output = ActivityOutput {
+            proof: Arc::new(ActivityProof::Range(proof)),
+            capabilities: self.capabilities.clone(),
+            target_results: self
+                .target_results
+                .iter()
+                .chain(&self.suppressed_target_results)
+                .cloned()
+                .collect(),
+            analysis: None,
+            native: None,
+            read_plan: self.read_plan.clone(),
+        };
+        output.validate_binding(definition)?;
+        output.target_results.clone_from(&self.target_results);
+        Ok(output)
+    }
+}
+
+impl SnapshotOutput {
+    fn restore(
+        &self,
         start: &super::RuntimeStart<'_>,
         definition: &ActivityDefinition,
         owner: &domain::structure::RunOwner,
@@ -257,6 +264,7 @@ impl StoredOutput {
         }
         let native = self
             .native_kind
+            .as_ref()
             .map(|kind| {
                 serde_json::from_value::<NativeActivityResult>(
                     serde_json::json!({"kind":kind,"result":stored.output.clone()}),
@@ -275,15 +283,16 @@ impl StoredOutput {
         if proof.receipt() != &receipt {
             return Err(RuntimeError::InvalidOutput);
         }
-        let analysis = self
-            .analysis_profile
-            .map(|profile_id| super::LayerAnalysisResult {
-                profile_id,
-                source_revision: receipt.source_revision.clone(),
-                details: stored.output,
-                receipt: receipt.clone(),
-                storage: self.reference,
-            });
+        let analysis =
+            self.analysis_profile
+                .as_ref()
+                .map(|profile_id| super::LayerAnalysisResult {
+                    profile_id: profile_id.clone(),
+                    source_revision: receipt.source_revision.clone(),
+                    details: stored.output,
+                    receipt: receipt.clone(),
+                    storage: self.reference.clone(),
+                });
         if self.processing_complete
             != analysis
                 .as_ref()
@@ -293,16 +302,16 @@ impl StoredOutput {
         {
             return Err(RuntimeError::InvalidOutput);
         }
-        let published = self.target_results;
+        let published = self.target_results.clone();
         let mut full_results = published.clone();
-        full_results.extend(self.suppressed_target_results);
+        full_results.extend(self.suppressed_target_results.clone());
         let mut output = ActivityOutput {
             proof: Arc::new(ActivityProof::Snapshot(Box::new(proof))),
-            capabilities: self.capabilities,
+            capabilities: self.capabilities.clone(),
             target_results: full_results,
             analysis,
             native,
-            read_plan: self.read_plan,
+            read_plan: self.read_plan.clone(),
         };
         output.validate_binding(definition)?;
         output.target_results = published;

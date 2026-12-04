@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     collections::BTreeSet,
     path::Path,
     sync::{Arc, Mutex},
@@ -94,6 +95,22 @@ impl StructureOperation for MaterializeOperation {
         let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
         context.require_running_activity(&writer, activity)?;
         super::inputs::validate_plan_parents(&writer, &plan)?;
+        let guards = activity
+            .work
+            .input_capability_versions
+            .iter()
+            .map(|id| {
+                context
+                    .input_proofs
+                    .get(id)
+                    .map(|proof| proof.publication_guard())
+                    .ok_or(RuntimeError::InvalidDefinition)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let _fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+            &writer, guards,
+        )
+        .map_err(super::super::proof_state::classify)?;
         let source = materialize(&writer, &plan, activity, context)?;
         context.require_running_activity(&writer, activity)?;
         let result = published_result(&writer, context, &source, plan)?;
@@ -105,6 +122,11 @@ impl StructureOperation for MaterializeOperation {
             &capture.source,
         )
         .map_err(super::validation::access_error)?;
+        let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
+        super::super::analysis::validate_output_budget(
+            &payload,
+            context.request.resource_policy.page_bytes,
+        )?;
         let proof = SnapshotAnalysisSession::acquire_for_scope(
             scope,
             activity
@@ -119,7 +141,7 @@ impl StructureOperation for MaterializeOperation {
             activity.work.adapter_id.clone(),
             activity.work.policy_version.clone(),
         )?
-        .seal(&serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?)?;
+        .seal(&payload)?;
         let capabilities = super::materialization_capabilities::expected_capabilities(
             &result,
             &activity.scope_id,
@@ -179,13 +201,19 @@ fn materialize(
         .map(|parent| parent.capture.source.clone())
         .collect::<Vec<_>>();
     let case = domain::CaseId(context.request.case_id.clone());
+    let publication_error = RefCell::new(None);
     let guard = |connection: &rusqlite::Connection| {
         context
             .require_running_activity(connection, activity)
             .map(|_| ())
-            .map_err(|error| persistence_source::publication::catalog_publication::StructurePublicationError::Validation(error.to_string()))
+            .map_err(|error| {
+                *publication_error.borrow_mut() = Some(error);
+                persistence_source::publication::catalog_publication::StructurePublicationError::Validation(
+                    "Structure publication authorization changed".into(),
+                )
+            })
     };
-    match &plan.plan {
+    let outcome = match &plan.plan {
         NativeStoragePlan::Md(native) => {
             source_reconstruction::cluster_service::materialize_mdraid_array_with_guard(
                 writer,
@@ -195,6 +223,7 @@ fn materialize(
                 &inputs,
                 context.cancel,
                 Some(&guard),
+                context.request.resource_policy.deadline_unix_ms,
             )
             .map_err(super::validation::md_error)
         }
@@ -207,6 +236,7 @@ fn materialize(
                 &inputs,
                 context.cancel,
                 Some(&guard),
+                context.request.resource_policy.deadline_unix_ms,
             )
             .map_err(super::validation::lvm_error)
         }
@@ -219,10 +249,15 @@ fn materialize(
                 &inputs,
                 context.cancel,
                 Some(&guard),
+                context.request.resource_policy.deadline_unix_ms,
             )
             .map_err(super::validation::btrfs_error)
         }
+    };
+    if let Some(error) = publication_error.into_inner() {
+        return Err(error);
     }
+    outcome
 }
 
 fn published_result(

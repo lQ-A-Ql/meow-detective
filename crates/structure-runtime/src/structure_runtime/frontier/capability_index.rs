@@ -60,6 +60,24 @@ impl CapabilityIndex {
         entries: &[CapabilityEntry],
         frontier: &'a mut Frontier,
     ) -> Result<PreparedCapabilityBatch<'a>, FrontierError> {
+        self.prepare(entries, frontier, true)
+    }
+
+    pub(in crate::structure_runtime) fn restore_metadata(
+        &mut self,
+        entries: &[CapabilityEntry],
+        frontier: &mut Frontier,
+    ) -> Result<(), FrontierError> {
+        self.prepare(entries, frontier, false)?.publish();
+        Ok(())
+    }
+
+    fn prepare<'a>(
+        &'a mut self,
+        entries: &[CapabilityEntry],
+        frontier: &'a mut Frontier,
+        discover: bool,
+    ) -> Result<PreparedCapabilityBatch<'a>, FrontierError> {
         let mut staged = BTreeMap::<&str, &CapabilityEntry>::new();
         let mut added = Vec::new();
         let mut entry_count = self.entries.len();
@@ -91,7 +109,7 @@ impl CapabilityIndex {
                 self.role_limit,
                 FrontierResource::CapabilityRoles,
             )?;
-            let enqueue = !frontier.queued.contains(&entry.capability.id);
+            let enqueue = discover && !frontier.queued.contains(&entry.capability.id);
             if enqueue {
                 require_capacity(
                     queued_count,

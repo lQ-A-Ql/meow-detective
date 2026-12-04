@@ -1,4 +1,5 @@
 mod ceph;
+mod file_inputs;
 mod guest_linux;
 mod kubernetes;
 mod planning;

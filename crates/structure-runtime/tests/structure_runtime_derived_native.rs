@@ -206,7 +206,7 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
                     .output_range,
                 *range
             );
-            let parents = plan
+            let mut parents = plan
                 .operations
                 .iter()
                 .filter_map(|node| {
@@ -227,6 +227,20 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
                 .iter()
                 .map(|parent| parent.source_id.clone())
                 .collect();
+            if parents.is_empty() {
+                assert!(plan.operations.iter().any(|node| matches!(
+                    &node.operation,
+                    domain::structure::ReadOperation::NativeRange { capture, .. }
+                        if capture == &native.capture()
+                )));
+                parents.extend(
+                    receipt
+                        .dependency_revisions
+                        .iter()
+                        .filter(|parent| native.parents.contains(parent))
+                        .map(|parent| parent.source_id.clone()),
+                );
+            }
             assert!(!parents.is_empty());
             assert!(parents.is_subset(&all_parents));
             observed_parents.extend(parents);
@@ -253,6 +267,18 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
         );
         receipts
     };
+    request.targets = vec![
+        request.targets.first().unwrap().clone(),
+        request.targets.last().unwrap().clone(),
+    ];
+    let receipts = receipts
+        .into_iter()
+        .filter(|receipt| {
+            request.targets.iter().any(|target|
+        matches!(target, TargetSelector::Block { range, .. } if receipt.ranges.ranges() == [*range])
+    )
+        })
+        .collect::<Vec<_>>();
     let owner = runs::running(
         &native.case.connection,
         &request,
@@ -275,23 +301,77 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
     )
     .unwrap();
     assert_eq!(report.activities.len(), receipts.len() * 2);
-    assert!(report
-        .activities
-        .iter()
-        .all(|record| record.state == ActivityState::Succeeded
-            && record.owner_id == attempt.owner
-            && record.attempt_id == attempt.attempt_id
-            && receipts
-                .iter()
-                .any(|receipt| record.output_receipt.as_deref() == Some(receipt.id.as_str()))));
+    let repository =
+        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
+            &native.case.connection,
+        );
+    let mut published_receipts = BTreeSet::new();
+    let mut traced_parents = BTreeSet::new();
+    for record in &report.activities {
+        assert_eq!(record.state, ActivityState::Succeeded);
+        assert_eq!(record.owner_id, attempt.owner);
+        assert_eq!(record.attempt_id, attempt.attempt_id);
+        let id = record.output_receipt.as_ref().unwrap();
+        if !published_receipts.insert(id.clone()) {
+            continue;
+        }
+        let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
+            actual,
+        ) = repository.get_for_run(&owner, id).unwrap().unwrap()
+        else {
+            panic!("range activity receipt");
+        };
+        actual.validate().unwrap();
+        let expected = receipts
+            .iter()
+            .find(|receipt| receipt.ranges == actual.ranges)
+            .unwrap();
+        assert_eq!(actual.source_revision, expected.source_revision);
+        assert_eq!(actual.dependency_revisions, expected.dependency_revisions);
+        assert_eq!(actual.scope_fingerprint, expected.scope_fingerprint);
+        assert_eq!(actual.generation_identity, expected.generation_identity);
+        assert_eq!(actual.target_fingerprint, expected.target_fingerprint);
+        assert_eq!(actual.bytes_verified, expected.bytes_verified);
+        assert_eq!(actual.output_sha256, expected.output_sha256);
+        assert_eq!(actual.adapter_version, expected.adapter_version);
+        assert_eq!(actual.policy_version, expected.policy_version);
+        assert_eq!(actual.verification, expected.verification);
+        assert_eq!(actual.expected_sha256, expected.expected_sha256);
+        assert_eq!(actual.attempt, expected.attempt);
+        let mut trace =
+            structure_runtime::structure_runtime::native_read_trace::NativeTraceReader::open(
+                native.case.root.path(),
+                &actual,
+            )
+            .unwrap()
+            .unwrap();
+        while let Some(page) = trace.next_page().unwrap() {
+            for event in &page.records {
+                if let Some(backing) = &event.attempt.backing {
+                    assert!(actual
+                        .dependency_revisions
+                        .contains(&backing.capture.source));
+                    traced_parents.insert(backing.capture.source.source_id.clone());
+                }
+            }
+        }
+    }
+    assert_eq!(published_receipts.len(), receipts.len());
+    assert_eq!(
+        traced_parents,
+        native
+            .parents
+            .iter()
+            .map(|parent| parent.source_id.clone())
+            .collect()
+    );
     assert_eq!(report.target_results.len(), receipts.len());
     assert!(report
         .target_results
         .iter()
         .all(|result| result.status == TargetStatus::Verified
-            && receipts
-                .iter()
-                .any(|receipt| result.evidence_ids == BTreeSet::from([receipt.id.clone()]))));
+            && result.evidence_ids.len() == 1
+            && result.evidence_ids.is_subset(&published_receipts)));
     assert_eq!(report.read_plans.len(), receipts.len());
     for plan in report.read_plans.values() {
         plan.validate().unwrap();
@@ -335,9 +415,313 @@ fn native_multi_pv_lv_deep_verify_counts_every_physical_ancestor_once() {
 }
 
 #[test]
+fn traced_lvm_deep_verification_reads_a_real_cross_pv_input_with_published_parent_metadata() {
+    let native = NativeDerived::lv();
+    let (request, seed) = request(&native, StructureGoal::DeepVerify);
+    let definition = activity(&request, &seed);
+    let owner = runs::running(
+        &native.case.connection,
+        &request,
+        "traced-parent",
+        "attempt",
+        "owner",
+    );
+    let batch = VerificationBatch::new_deep(Some(StructureAttemptRef {
+        attempt_id: owner.attempt_id.clone(),
+        owner: owner.owner_id.clone(),
+    }))
+    .unwrap()
+    .with_native_trace(Arc::new(
+        structure_runtime::structure_runtime::native_read_trace::NativeTraceFactory::new(
+            native.case.root.path(),
+            &request.resource_policy,
+        )
+        .unwrap(),
+    ))
+    .unwrap();
+    let resources = RunResources::new(&request.resource_policy).unwrap();
+    let _resource_scope = resources.enter();
+    let consumers = ActivityConsumers::direct(&definition).unwrap();
+    let registry = registered_registry().unwrap();
+    let output = registry
+        .get("registered-source", "verify-derived-range")
+        .unwrap()
+        .execute(
+            &definition,
+            &ExecutionContext {
+                connection: &native.case.connection,
+                case_root: native.case.root.path(),
+                request: &request,
+                owner: &owner,
+                batch: &batch,
+                input_proofs: &BTreeMap::new(),
+                cancel: &Arc::new(AtomicBool::new(false)),
+                resources: &resources,
+                consumers: &consumers,
+            },
+        )
+        .unwrap();
+    output.validate(&definition).unwrap();
+    let receipt = output.proof.read_receipt().unwrap();
+    assert_eq!(receipt.bytes_verified, 4 * 1024 * 1024);
+    assert!(native
+        .parents
+        .iter()
+        .all(|parent| receipt.dependency_revisions.contains(parent)));
+    assert!(
+        structure_runtime::structure_runtime::native_read_trace::NativeTraceReader::open(
+            native.case.root.path(),
+            receipt,
+        )
+        .unwrap()
+        .is_some()
+    );
+    assert_eq!(
+        batch.stats().unwrap().verified_bytes,
+        native.parent_bytes() + receipt.bytes_verified
+    );
+    let mut concurrent = request.clone();
+    concurrent.targets.push(TargetSelector::Block {
+        view_id: seed.capability.view_id.clone(),
+        range: ByteRange::new(4 * 1024 * 1024, 4 * 1024 * 1024).unwrap(),
+    });
+    let mut second = concurrent.clone();
+    second.targets = vec![concurrent.targets[1].clone()];
+    let second_definition = activity(&second, &seed);
+    let second_consumers = ActivityConsumers::direct(&second_definition).unwrap();
+    registry
+        .get("registered-source", "verify-derived-range")
+        .unwrap()
+        .execute(
+            &second_definition,
+            &ExecutionContext {
+                connection: &native.case.connection,
+                case_root: native.case.root.path(),
+                request: &second,
+                owner: &owner,
+                batch: &batch,
+                input_proofs: &BTreeMap::new(),
+                cancel: &Arc::new(AtomicBool::new(false)),
+                resources: &resources,
+                consumers: &second_consumers,
+            },
+        )
+        .unwrap();
+    drop(output);
+    drop(batch);
+    drop(_resource_scope);
+    drop(resources);
+    let concurrent_owner = runs::running(
+        &native.case.connection,
+        &concurrent,
+        "traced-two-ranges",
+        "attempt",
+        "owner",
+    );
+    let report = run(
+        RuntimeStart {
+            connection: &native.case.connection,
+            case_root: native.case.root.path(),
+            request: &concurrent,
+            registry: &registry,
+            owner: &concurrent_owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&concurrent)
+                .unwrap(),
+            cancel: &Arc::new(AtomicBool::new(false)),
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(report.target_results.len(), 2);
+    assert!(report
+        .target_results
+        .iter()
+        .all(|result| result.status == TargetStatus::Verified));
+}
+
+#[test]
+fn a_real_md_parent_revision_change_revokes_an_attached_publication_guard() {
+    let native = NativeDerived::md();
+    let (mut request, seed) = request(&native, StructureGoal::RangeRead);
+    request.resource_policy.readers = 4;
+    let definition = activity(&request, &seed);
+    let owner = runs::running(
+        &native.case.connection,
+        &request,
+        "parent-fence",
+        "attempt",
+        "owner",
+    );
+    let batch = VerificationBatch::new(Some(StructureAttemptRef {
+        attempt_id: owner.attempt_id.clone(),
+        owner: owner.owner_id.clone(),
+    }))
+    .unwrap();
+    let resources = RunResources::new(&request.resource_policy).unwrap();
+    let _resource_scope = resources.enter();
+    let consumers = ActivityConsumers::direct(&definition).unwrap();
+    let registry = registered_registry().unwrap();
+    let output = registry
+        .get("registered-source", "verify-derived-range")
+        .unwrap()
+        .execute(
+            &definition,
+            &ExecutionContext {
+                connection: &native.case.connection,
+                case_root: native.case.root.path(),
+                request: &request,
+                owner: &owner,
+                batch: &batch,
+                input_proofs: &BTreeMap::new(),
+                cancel: &Arc::new(AtomicBool::new(false)),
+                resources: &resources,
+                consumers: &consumers,
+            },
+        )
+        .unwrap();
+    output.validate(&definition).unwrap();
+    let receipt = output.proof.read_receipt().unwrap();
+    assert!(receipt.bytes_verified > 0);
+    assert!(native
+        .parents
+        .iter()
+        .all(|parent| receipt.dependency_revisions.contains(parent)));
+    let publication = rusqlite::Connection::open_in_memory().unwrap();
+    publication
+        .execute_batch("CREATE TABLE published(value INTEGER)")
+        .unwrap();
+    let fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+        &publication,
+        vec![output.proof.publication_guard()],
+    )
+    .unwrap();
+    publication
+        .execute_batch("BEGIN; INSERT INTO published VALUES(1)")
+        .unwrap();
+    let parent = &native.parents[1];
+    let revisions = SourceRevisionRepo::new(&native.case.connection);
+    let (_, mut content) = revisions
+        .current(&parent.case_id, &parent.source_id)
+        .unwrap();
+    content.metadata_identity = Some("replaced-native-parent-metadata".into());
+    content.metadata_identity_status = domain::structure::DigestVerification::Recorded;
+    revisions
+        .bind(&parent.case_id, &parent.source_id, &content, true)
+        .unwrap();
+    assert!(output.proof.validate().is_err());
+    assert!(publication.execute_batch("COMMIT").is_err());
+    let published: u64 = publication
+        .query_row("SELECT COUNT(*) FROM published", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(published, 0);
+    assert!(publication.is_autocommit());
+    drop(fence);
+    publication
+        .execute("INSERT INTO published VALUES(2)", [])
+        .unwrap();
+}
+
+#[test]
+fn binding_an_unadmitted_real_derived_source_rejects_its_target_and_keeps_the_independent_run() {
+    let native = NativeDerived::md();
+    let independent = native
+        .case
+        .source("independent-binding", b"independent binding bytes");
+    let mut request = native.case.request(vec![independent.clone()]);
+    request.goals = [StructureGoal::RangeRead].into_iter().collect();
+    let scope = source_scope_id(&request).unwrap();
+    let excluded =
+        registered_source_seed(&native.case.connection, &native.capture(), &scope).unwrap();
+    let accepted = registered_source_seed(&native.case.connection, &independent, &scope).unwrap();
+    request.targets = [&excluded, &accepted]
+        .into_iter()
+        .map(|entry| TargetSelector::Block {
+            view_id: entry.capability.view_id.clone(),
+            range: ByteRange::new(0, 16).unwrap(),
+        })
+        .collect();
+    let owner = runs::running(
+        &native.case.connection,
+        &request,
+        "bind-rejected",
+        "attempt",
+        "owner",
+    );
+    let registry = registered_registry().unwrap();
+    let report = run(
+        RuntimeStart {
+            connection: &native.case.connection,
+            case_root: native.case.root.path(),
+            request: &request,
+            registry: &registry,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
+            cancel: &Arc::new(AtomicBool::new(false)),
+        },
+        vec![excluded, accepted],
+        vec![],
+    )
+    .unwrap();
+    let failed = report
+        .target_results
+        .iter()
+        .find(|target| target.target_id == request.targets[0].identity().unwrap())
+        .unwrap();
+    assert_eq!(failed.status, TargetStatus::Conflicted);
+    assert_eq!(
+        failed.error,
+        Some(TargetFailure::Conflicted {
+            reason: ConflictReason::MemberIdentity
+        })
+    );
+    assert!(failed.evidence_ids.is_empty());
+    let verified = report
+        .target_results
+        .iter()
+        .find(|target| target.target_id == request.targets[1].identity().unwrap())
+        .unwrap();
+    assert_eq!(verified.status, TargetStatus::Verified);
+    assert_eq!(report.activities.len(), 2);
+    assert!(report
+        .activities
+        .iter()
+        .all(|activity| activity.state == ActivityState::Succeeded));
+    assert!(report
+        .publication_guards
+        .values()
+        .all(|guard| guard.source() == &independent.source));
+    let repository = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+        &native.case.connection,
+    );
+    for target in &report.target_results {
+        repository.record_target(&owner, target).unwrap();
+        assert_eq!(
+            repository
+                .get_target(&owner.key, &owner.attempt_id, &target.target_id)
+                .unwrap()
+                .as_ref(),
+            Some(target)
+        );
+    }
+}
+
+#[test]
 fn a_parent_revision_replacement_fails_the_derived_target_without_successful_bytes() {
     let native = NativeDerived::md();
-    let (request, seed) = request(&native, StructureGoal::RangeRead);
+    let (mut request, _) = request(&native, StructureGoal::RangeRead);
+    let independent = native
+        .case
+        .source("independent-parent-failure", b"independent actual bytes");
+    request.source_scope.push(independent.clone());
+    request.version_selection = VersionSelection::Current;
+    let scope = source_scope_id(&request).unwrap();
+    let seed = registered_source_seed(&native.case.connection, &native.capture(), &scope).unwrap();
+    let other = registered_source_seed(&native.case.connection, &independent, &scope).unwrap();
+    request.targets.push(TargetSelector::Block {
+        view_id: other.capability.view_id.clone(),
+        range: ByteRange::new(0, 24).unwrap(),
+    });
     let parent = &native.parents[0];
     let revisions = SourceRevisionRepo::new(&native.case.connection);
     let (_, mut content) = revisions
@@ -365,19 +749,48 @@ fn a_parent_revision_replacement_fails_the_derived_target_without_successful_byt
             submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &Arc::new(AtomicBool::new(false)),
         },
-        vec![seed],
+        vec![seed, other],
         vec![],
     )
     .unwrap();
-    assert_eq!(report.activities.len(), 1);
-    assert_eq!(report.target_results[0].status, TargetStatus::Conflicted);
+    assert_eq!(report.activities.len(), 3);
+    let failed = report
+        .target_results
+        .iter()
+        .find(|result| result.target_id == request.targets[0].identity().unwrap())
+        .unwrap();
+    assert_eq!(failed.status, TargetStatus::Conflicted);
     assert_eq!(
-        report.target_results[0].error,
+        failed.error,
         Some(TargetFailure::Conflicted {
             reason: ConflictReason::InputChanged,
         })
     );
-    assert!(report.target_results[0].evidence_ids.is_empty());
+    assert!(failed.evidence_ids.is_empty());
+    let verified = report
+        .target_results
+        .iter()
+        .find(|result| result.target_id == request.targets[1].identity().unwrap())
+        .unwrap();
+    assert_eq!(verified.status, TargetStatus::Verified);
+    let stored =
+        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
+            &native.case.connection,
+        )
+        .get_for_run(&owner, verified.evidence_ids.iter().next().unwrap())
+        .unwrap()
+        .unwrap();
+    let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
+        receipt,
+    ) = stored
+    else {
+        panic!("actual independent bytes");
+    };
+    assert_eq!(
+        receipt.output_sha256,
+        infrastructure::hashing::sha256_bytes(b"independent actual bytes")
+    );
+    assert_eq!(receipt.bytes_verified, 24);
 }
 
 #[test]

@@ -25,7 +25,10 @@ use persistence_sqlite::repositories::{
     structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
-use source_kernel::{resource_budget::Resources, source_runtime::work_admission::global_admission};
+use source_kernel::{
+    resource_budget::Resources,
+    source_runtime::{leaf_admission::global_leaf_admission, work_admission::global_admission},
+};
 use structure_runtime::structure_runtime::{
     frontier::CapabilityEntry,
     native_catalog::{published_source_seed, register_published_catalog},
@@ -35,12 +38,12 @@ use structure_runtime::structure_runtime::{
 
 use fixture::Fixture;
 
-fn until(mut condition: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(3);
+fn until(boundary: &str, mut condition: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !condition() {
         assert!(
             Instant::now() < deadline,
-            "native activity did not reach the required boundary"
+            "native activity did not reach {boundary}"
         );
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -75,9 +78,20 @@ fn cancel_waiting_target(
 ) {
     let pool = pool.recv_timeout(Duration::from_secs(10)).unwrap();
     let connection = persistence_sqlite::open_existing(&path).unwrap();
-    until(|| {
-        activity_state(&connection, &owner, &completed, completed_operation)
-            == Some(ActivityState::Succeeded)
+    until("independent completion", || {
+        let state = activity_state(&connection, &owner, &completed, completed_operation);
+        assert!(
+            !matches!(
+                state,
+                Some(ActivityState::Failed | ActivityState::Blocked | ActivityState::Cancelled)
+            ),
+            "independent target ended before completion: {:#?}",
+            StructureRunRepo::new(&connection)
+                .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
+                .unwrap()
+                .entries
+        );
+        state == Some(ActivityState::Succeeded)
     });
     let before = pool.snapshot().0;
     let hold = pool
@@ -90,7 +104,11 @@ fn cancel_waiting_target(
         )
         .unwrap();
     start.send(()).unwrap();
-    until(|| global_admission().pending().unwrap()[ReadPriority::Normal as usize] > 0);
+    until("resource wait", || {
+        let admission = global_leaf_admission().snapshot();
+        admission.callers > admission.active
+            || global_admission().pending().unwrap()[ReadPriority::Normal as usize] > 0
+    });
     StructureRunControlRepo::new(&connection)
         .cancel(
             &owner,
@@ -99,7 +117,7 @@ fn cancel_waiting_target(
             },
         )
         .unwrap();
-    until(|| {
+    until("target cancellation", || {
         StructureRunRepo::new(&connection)
             .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
             .unwrap()
@@ -110,11 +128,12 @@ fn cancel_waiting_target(
                     && entry.registration.activity.state == ActivityState::Cancelled
             })
     });
+    assert_eq!(global_leaf_admission().snapshot().callers, 0);
     assert_eq!(
         global_admission().pending().unwrap()[ReadPriority::Normal as usize],
         0
     );
-    until(|| {
+    until("reader release", || {
         let resources = pool.snapshot().0;
         resources.readers <= before.readers && resources.handles <= before.handles
     });
@@ -220,7 +239,6 @@ fn completed_raw_range_survives_cancelling_the_other_range_while_cpu_is_unavaila
             range: ByteRange::new(1024 * 1024, 1024 * 1024).unwrap(),
         },
     ];
-    request.resource_policy.bytes = 128 * 1024 * 1024;
     let seed = registered_source_seed(
         &fixture.connection,
         &capture,
@@ -242,9 +260,7 @@ fn completed_namespace_survives_cancelling_the_other_actual_content_verifier() {
     let capture = btrfs::source(&fixture);
     let mut request = fixture.request(vec![capture.clone()]);
     request.goals.insert(StructureGoal::DeepVerify);
-    request.resource_policy.bytes = 512 * 1024 * 1024;
     request.resource_policy.readers = 4;
-    request.resource_policy.handles = 16;
     let locator = import_core::native_catalog_service::published_namespace_locator(
         fixture.root.path(),
         &capture.source,

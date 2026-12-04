@@ -6,8 +6,7 @@ use domain::structure::{ByteRange, StructureResourcePolicy};
 use evidence_core::reader::ReaderAllocationScope;
 use source_kernel::{
     resource_budget::{
-        global_pool, ResourceError, ResourcePermit, ResourcePool, ResourceScope, Resources,
-        Workspace,
+        global_pool, ResourceError, ResourcePool, ResourceScope, Resources, Workspace,
     },
     source_runtime::{
         leaf_admission::{global_leaf_admission, LeafAdmissionError, LeafIoPermit},
@@ -69,15 +68,15 @@ impl RunResources {
         })
     }
 
-    /// The coordinator retains the output page permit through the completion message.
+    /// The coordinator retains the output page floor through the completion message.
     /// CPU and readers are acquired by their actual inner operations.
-    pub fn try_activity(&self, cancel: &AtomicBool) -> Result<ResourcePermit, ResourceError> {
-        self.pool().acquire(
+    pub fn try_activity(&self, cancel: &AtomicBool) -> Result<Workspace, ResourceError> {
+        self.pool().try_workspace(
             Resources {
                 bytes: self.page_bytes,
                 ..Default::default()
             },
-            Some(cancel),
+            cancel,
         )
     }
 
@@ -100,6 +99,7 @@ impl RunResources {
             cancel,
             self.deadline_unix_ms,
             resources,
+            || Ok(()),
         )
     }
 }

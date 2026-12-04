@@ -125,7 +125,7 @@ fn a_new_raw_input_freezes_and_reads_through_one_persistent_run() {
 }
 
 #[test]
-fn an_unavailable_new_input_preserves_the_independent_frozen_source_and_content_target() {
+fn an_unavailable_new_input_preserves_the_independent_observation_and_content_target() {
     let fixture = Fixture::new();
     let submission = submission(&fixture, 2);
     let first = fixture.root.path().join("unavailable.raw");
@@ -172,8 +172,13 @@ fn an_unavailable_new_input_preserves_the_independent_frozen_source_and_content_
         .current_attempt_statistics(owner)
         .unwrap();
     assert_eq!(
-        (statistics.frozen, statistics.failed, statistics.unrecorded),
-        (1, 1, 0)
+        (
+            statistics.frozen,
+            statistics.observed,
+            statistics.failed,
+            statistics.unrecorded
+        ),
+        (0, 1, 1, 0)
     );
     let targets = StructureRunRepo::new(&fixture.connection)
         .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
@@ -231,4 +236,77 @@ fn all_input_failures_finish_the_run_without_creating_content_receipts() {
             .failed,
         1
     );
+}
+
+#[test]
+fn bootstrap_resource_and_deadline_failures_are_persisted_before_opening_source_storage() {
+    use domain::structure::{ResourceKind, StructureBootstrapResult, TargetFailure};
+    use source_kernel::resource_budget::MIB;
+
+    for deadline in [false, true] {
+        let fixture = Fixture::new();
+        let mut submission = submission(&fixture, 1);
+        let expected = if deadline {
+            submission.resource_policy.deadline_unix_ms = Some(1);
+            TargetFailure::DeadlineExceeded
+        } else {
+            submission.resource_policy.bytes = 64 * MIB;
+            TargetFailure::ResourceLimit {
+                resource: ResourceKind::Bytes,
+                required: 384 * MIB,
+                limit: 64 * MIB,
+            }
+        };
+        let path = fixture.root.path().join("admission.raw");
+        std::fs::write(&path, [0x62; 4096]).unwrap();
+        prepare(
+            &fixture,
+            &submission,
+            0,
+            &path,
+            StructureBootstrapSourceKind::RawFile,
+        );
+        let creation = submit_structure_run(
+            &fixture.connection,
+            &fixture.case_id,
+            &submission,
+            "bootstrap-admission",
+            None,
+        )
+        .unwrap();
+        let owner = &creation.run.registration.owner;
+        let cancel = Arc::new(AtomicBool::new(false));
+        assert_eq!(
+            execute_structure_run(StructureRunExecution {
+                connection: &fixture.connection,
+                case_root: fixture.root.path(),
+                active_case_id: &fixture.case_id,
+                owner,
+                cancel: &cancel,
+                capabilities: &StructureRunCapabilityPort::ordinary(),
+            })
+            .unwrap(),
+            RunState::Failed
+        );
+        let input = StructureRunInputRepo::new(&fixture.connection)
+            .find(owner, "ticket-0")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            input.result,
+            StructureBootstrapResult::Failed { failure, .. } if failure == expected
+        ));
+        let activities = StructureRunRepo::new(&fixture.connection)
+            .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
+            .unwrap();
+        assert_eq!(activities.entries.len(), 1);
+        let activity = &activities.entries[0].registration.activity;
+        assert_eq!(activity.state, ActivityState::Failed);
+        assert_eq!(activity.failure.as_ref(), Some(&expected));
+        assert!(activity.output_receipt.is_none());
+        assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
+        let source = domain::DataSourceId("frozen-source-0".into());
+        assert!(!source_kernel::source_db::source_db_path(fixture.root.path(), &source).exists());
+        assert!(fixture.connection.is_autocommit());
+    }
 }

@@ -38,7 +38,7 @@ pub(super) fn execute(
         case_id: &domain::CaseId(context.request.case_id.clone()),
         source_id: &domain::DataSourceId(parameters.capture.source.source_id.clone()),
         cancel: Arc::clone(context.cancel),
-        run_budget: context.resources.pool(),
+        run_budget: source_kernel::resource_budget::current_pool(),
         kind: operation.kind,
         analysis_mode: parameters.settings.analysis_mode,
         projection_policy: parameters.settings.projection_policy,
@@ -54,7 +54,10 @@ pub(super) fn execute(
     }
     let platform = result.platform;
     let details = serde_json::to_value(result).map_err(|_| RuntimeError::InvalidOutput)?;
-    control::output_budget(&details, context)?;
+    super::super::analysis::validate_output_budget(
+        &details,
+        context.request.resource_policy.page_bytes,
+    )?;
     let proof = session
         .seal(&details)
         .map_err(super::super::proof_state::classify)?;

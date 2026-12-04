@@ -128,10 +128,14 @@ impl StructureOperation for CephRbdOperation {
                     .ok_or(RuntimeError::InvalidDefinition)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let _fences = input_proofs
+        let guards = input_proofs
             .iter()
-            .map(|proof| proof.fence_connection(&writer))
+            .map(|proof| proof.publication_guard())
             .collect::<Vec<_>>();
+        let _fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+            &writer, guards,
+        )
+        .map_err(super::super::proof_state::classify)?;
         super::scope::register(&writer, activity, context, &plan)?;
         let source = materialize(&writer, activity, context, &plan)?;
         context.require_running_activity(&writer, activity)?;
@@ -221,6 +225,7 @@ fn materialize(
         coverage: &plan.coverage,
         guard: &guard,
         cancel: context.cancel,
+        deadline_unix_ms: context.request.resource_policy.deadline_unix_ms,
     })
     .map_err(super::errors::derived)
 }

@@ -77,7 +77,10 @@ pub(super) fn expected_capabilities(
                 format!("native-platform-{}", platform.as_storage_str()),
             ])
         } else {
-            BTreeSet::from([super::NATIVE_SOURCE_ROLE.into()])
+            BTreeSet::from([
+                super::NATIVE_SOURCE_ROLE.into(),
+                super::collection_scope::role(&result.plan.import_set_id)?,
+            ])
         },
     }];
     if !is_namespace {

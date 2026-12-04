@@ -5,6 +5,7 @@ use persistence_sqlite::repositories::{
     structure_run_repo::{RunActivityUpdate, StructureRunRepo},
 };
 use rusqlite::{Transaction, TransactionBehavior};
+use source_kernel::resource_budget::{ResourceError, Resources, Workspace};
 
 use super::{
     coordinator::Coordinator, frontier::FrontierError, proof_state, ActivityDefinition,
@@ -17,7 +18,22 @@ impl Coordinator<'_> {
         key: &str,
         definition: &ActivityDefinition,
         mut output: ActivityOutput,
-    ) -> Result<(), RuntimeError> {
+        permit: &Workspace,
+        workers_idle: bool,
+    ) -> Result<Option<ActivityOutput>, RuntimeError> {
+        source_kernel::source_runtime::range_view::check_active(
+            self.start.cancel,
+            self.start.request.resource_policy.deadline_unix_ms,
+        )
+        .map_err(proof_state::classify)?;
+        let publication = match self.completion_workspace(&output, permit, workers_idle) {
+            Ok(publication) => publication,
+            Err(error) if proof_state::is_admission_busy(&error) => return Ok(Some(output)),
+            Err(error) => return Err(error),
+        };
+        let _resources = publication
+            .as_ref()
+            .map(|workspace| workspace.pool().enter());
         require_owner(&self.start, &output)?;
         output
             .validate_binding(definition)
@@ -77,7 +93,7 @@ impl Coordinator<'_> {
             expected,
             &mut output,
             &inputs,
-            checkpoint.as_ref(),
+            &checkpoint,
             lineage.as_ref(),
         )?;
         let unavailable = match super::lineage_completion::drain(&self.start, lineage) {
@@ -90,7 +106,50 @@ impl Coordinator<'_> {
         if let Some(failure) = unavailable {
             self.target_control.record_unavailable(key, failure);
         }
-        Ok(())
+        Ok(None)
+    }
+
+    fn completion_workspace(
+        &self,
+        output: &ActivityOutput,
+        permit: &Workspace,
+        workers_idle: bool,
+    ) -> Result<Option<Workspace>, RuntimeError> {
+        if matches!(output.proof.as_ref(), ActivityProof::Snapshot(_))
+            && output.native.is_none()
+            && output.analysis.is_none()
+        {
+            return Ok(None);
+        }
+        let page_bytes = self.start.request.resource_policy.page_bytes;
+        let bytes = page_bytes.checked_mul(2).ok_or(RuntimeError::Capacity)?;
+        let pool = self.resources.pool();
+        let retained = if workers_idle {
+            pool.snapshot().0.bytes
+        } else {
+            permit.pool().snapshot().0.bytes.max(page_bytes)
+        };
+        let required = retained.checked_add(bytes).ok_or(RuntimeError::Capacity)?;
+        let limit = pool.limits().bytes;
+        if required > limit {
+            return Err(proof_state::classify(
+                ResourceError::Limit {
+                    resource: ResourceKind::Bytes,
+                    required,
+                    limit,
+                }
+                .into_io(),
+            ));
+        }
+        pool.try_workspace(
+            Resources {
+                bytes,
+                ..Default::default()
+            },
+            self.start.cancel,
+        )
+        .map(Some)
+        .map_err(|error| proof_state::classify(error.into_io()))
     }
 
     pub(super) fn publish_output(
@@ -233,6 +292,11 @@ impl Coordinator<'_> {
                     .work
                     .input_capability_versions
                     .contains(&parent.capability.id)
+                || (native.is_derived_source()
+                    && self
+                        .proofs
+                        .get(&parent.capability.id)
+                        .is_none_or(|proof| proof.source_revision() != &parent.capture.source))
             {
                 return Err(RuntimeError::InvalidOutput);
             }
@@ -250,14 +314,19 @@ fn commit_success(
     expected: ActivityState,
     output: &mut ActivityOutput,
     inputs: &[std::sync::Arc<super::ActivityProof>],
-    checkpoint: Option<&persistence_sqlite::repositories::structure_run_repo::RunCheckpoint>,
+    checkpoint: &persistence_sqlite::repositories::structure_run_repo::RunCheckpoint,
     lineage: Option<&crate::evidence_lineage::PreparedLineage>,
 ) -> Result<(), RuntimeError> {
-    let _inputs = inputs
+    let guards = inputs
         .iter()
-        .map(|proof| proof.fence_connection(start.connection))
+        .chain(std::iter::once(&output.proof))
+        .map(|proof| proof.publication_guard())
         .collect::<Vec<_>>();
-    let _fence = output.proof.fence_connection(start.connection);
+    let _fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+        start.connection,
+        guards.clone(),
+    )
+    .map_err(proof_state::classify)?;
     let transaction = Transaction::new_unchecked(start.connection, TransactionBehavior::Immediate)
         .map_err(persistence_sqlite::DbError::from)?;
     require_owner(start, output)?;
@@ -275,16 +344,9 @@ fn commit_success(
         key,
         &mut output.target_results,
     )?;
-    let checkpoint = checkpoint
-        .map(|checkpoint| {
-            super::stored_output::with_target_results(checkpoint, &output.target_results)
-        })
-        .transpose()?;
+    let checkpoint = super::stored_output::with_target_results(checkpoint, &output.target_results)?;
     persist_receipt(&transaction, owner, &output.proof)?;
-    if let Some(checkpoint) = &checkpoint {
-        StructureRunRepo::new(&transaction)
-            .save_checkpoint_in_transaction(owner, key, checkpoint)?;
-    }
+    StructureRunRepo::new(&transaction).save_checkpoint_in_transaction(owner, key, &checkpoint)?;
     super::lineage_completion::save_checkpoint(start, &transaction, key, lineage)?;
     StructureRunRepo::new(&transaction).transition_activity_in_transaction(
         owner,
@@ -307,9 +369,16 @@ fn commit_success(
         analysis.publish_processing(&transaction)?;
     }
     require_owner(start, output)?;
+    source_kernel::source_runtime::range_view::check_active(
+        start.cancel,
+        start.request.resource_policy.deadline_unix_ms,
+    )
+    .map_err(proof_state::classify)?;
     output.proof.validate().map_err(proof_state::classify)?;
     if let Err(error) = transaction.commit() {
-        output.proof.validate().map_err(proof_state::classify)?;
+        for guard in &guards {
+            guard.validate().map_err(proof_state::classify)?;
+        }
         return Err(persistence_sqlite::DbError::from(error).into());
     }
     Ok(())

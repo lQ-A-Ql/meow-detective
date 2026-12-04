@@ -116,7 +116,7 @@ fn window_range(
         .ok_or(NativeLvReadPlanError::OutOfBounds)?;
     let needed_sectors = LvReader::MAX_WINDOW_BYTES / NATIVE_SECTOR_BYTES + 1;
     let span_limit =
-        u64::try_from(limits.max_spans).map_err(|_| NativeLvReadPlanError::SpanLimit)?;
+        u64::try_from(limits.max_spans).map_err(|_| NativeLvReadPlanError::RangeOverflow)?;
     let maximum =
         span_limit.min(needed_sectors) * NATIVE_SECTOR_BYTES - position % NATIVE_SECTOR_BYTES;
     NativeLvRange::new(
@@ -128,8 +128,8 @@ fn window_range(
 pub(super) fn mapping_error(error: NativeLvReadPlanError, lv_name: &str) -> LvmError {
     match error {
         NativeLvReadPlanError::Native(error) => error,
-        NativeLvReadPlanError::TraversalLimit => LvmError::MappingTraversalLimit,
-        NativeLvReadPlanError::SpanLimit => LvmError::MappingSpanLimit,
+        NativeLvReadPlanError::TraversalLimit { .. } => LvmError::MappingTraversalLimit,
+        NativeLvReadPlanError::SpanLimit { .. } => LvmError::MappingSpanLimit,
         NativeLvReadPlanError::Unsupported { feature, .. } => LvmError::UnsupportedSegment {
             lv_name: lv_name.into(),
             seg_type: feature,
@@ -148,9 +148,9 @@ pub(super) fn mapping_error(error: NativeLvReadPlanError, lv_name: &str) -> LvmE
 
 fn plan_io_error(error: NativeLvReadPlanError) -> io::Error {
     let kind = match &error {
-        NativeLvReadPlanError::TraversalLimit | NativeLvReadPlanError::SpanLimit => {
-            io::ErrorKind::OutOfMemory
-        }
+        NativeLvReadPlanError::TraversalLimit { .. }
+        | NativeLvReadPlanError::SpanLimit { .. }
+        | NativeLvReadPlanError::ReadBytesLimit { .. } => io::ErrorKind::OutOfMemory,
         NativeLvReadPlanError::Unsupported { .. }
         | NativeLvReadPlanError::ThinMetadataRequired
         | NativeLvReadPlanError::MetadataReadRequired { .. } => io::ErrorKind::Unsupported,

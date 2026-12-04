@@ -94,7 +94,7 @@ fn a_verified_physical_probe_remains_valid_after_its_real_catalog_publication() 
                 owner: owner.owner_id.clone()
             },
             "native-probe-physical".into(),
-            "native-discovery/1".into(),
+            structure_runtime::structure_runtime::native_discovery::NATIVE_ADAPTER_VERSION.into(),
         )
         .is_err()
     );

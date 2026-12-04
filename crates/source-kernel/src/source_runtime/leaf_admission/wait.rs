@@ -42,6 +42,7 @@ impl LeafAdmission {
         cancel: &'cancel AtomicBool,
         deadline_unix_ms: Option<u64>,
         mut resources: Resources,
+        check: impl Fn() -> std::io::Result<()>,
     ) -> Result<LeafIoPermit<'cancel>, LeafAdmissionError> {
         let deadline = consumer
             .deadline_unix_ms
@@ -83,7 +84,7 @@ impl LeafAdmission {
         };
         self.inner.changed.notify_all();
         loop {
-            let ticket = self.await_selection(id, cancel, deadline)?;
+            let ticket = self.await_selection(id, cancel, deadline, &check)?;
             // No admission state lock is held while acquiring the real pool.
             match pool.acquire(ticket.resources, None) {
                 Ok(resource) => {
@@ -113,13 +114,15 @@ impl LeafAdmission {
         id: Subscription,
         cancel: &AtomicBool,
         deadline: Option<u64>,
+        check: &impl Fn() -> std::io::Result<()>,
     ) -> Result<ReadyTicket, LeafAdmissionError> {
-        let mut state = self
-            .inner
-            .state
-            .lock()
-            .expect("leaf admission state poisoned");
         loop {
+            check().map_err(|error| LeafAdmissionError::Control(std::sync::Arc::new(error)))?;
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .expect("leaf admission state poisoned");
             let now = unix_ms()?;
             check_active(cancel, deadline, now)?;
             state.expire(now);
@@ -140,12 +143,13 @@ impl LeafAdmission {
                 .map_or(self.inner.limits.wait_interval, |remaining| {
                     remaining.min(self.inner.limits.wait_interval)
                 });
-            state = self
-                .inner
-                .changed
-                .wait_timeout(state, duration)
-                .expect("leaf admission state poisoned")
-                .0;
+            drop(
+                self.inner
+                    .changed
+                    .wait_timeout(state, duration)
+                    .expect("leaf admission state poisoned")
+                    .0,
+            );
         }
     }
 

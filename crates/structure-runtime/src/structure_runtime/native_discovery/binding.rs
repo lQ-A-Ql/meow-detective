@@ -114,7 +114,7 @@ fn collection_is_probed(
         .inputs
         .get(&context.changed.capability.id)
         .ok_or(RuntimeError::InvalidDefinition)?;
-    let connection = persistence_sqlite::open_existing_case_read_only(&changed.case_database)?;
+    let collection_role = super::collection_scope::role(&changed.import_set_id)?;
     let probed_views = context
         .capabilities
         .matching(&BindingPrerequisite {
@@ -131,15 +131,12 @@ fn collection_is_probed(
             kind,
             native_role: super::NATIVE_SOURCE_ROLE.into(),
         })? {
-            if probed_views.contains(&entry.capability.view_id) {
+            if !entry.native_roles.contains(&collection_role)
+                || probed_views.contains(&entry.capability.view_id)
+            {
                 continue;
             }
-            let capture = context
-                .source_capture_for_view(&entry.capability.view_id)?
-                .ok_or(RuntimeError::InvalidDefinition)?;
-            if super::collection_scope::import_set(&connection, capture)? == changed.import_set_id {
-                return Ok(false);
-            }
+            return Ok(false);
         }
     }
     Ok(true)

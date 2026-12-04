@@ -56,7 +56,10 @@ impl ThinPlanState {
         let mut state = self.lock()?;
         if !state.reads.contains(&(start, length)) {
             if state.reads.len() >= self.max_reads {
-                return Err(NativeLvReadPlanError::SpanLimit);
+                return Err(NativeLvReadPlanError::SpanLimit {
+                    required: state.reads.len() as u64 + 1,
+                    limit: self.max_reads as u64,
+                });
             }
             state.reads.insert((start, length));
         }
@@ -89,7 +92,10 @@ impl Read for ThinPlanReader {
             .with_budget(MappingBudget::visit)
             .map_err(plan_io)?;
         if bytes.len() > 4096 {
-            return Err(plan_io(NativeLvReadPlanError::TraversalLimit));
+            return Err(plan_io(NativeLvReadPlanError::ReadBytesLimit {
+                required: bytes.len() as u64,
+                limit: 4096,
+            }));
         }
         let count = self.inner.read(bytes)?;
         if count != 0 {
@@ -132,9 +138,9 @@ impl EvidenceReader for ThinPlanReader {
 
 fn plan_io(error: NativeLvReadPlanError) -> io::Error {
     let kind = match error {
-        NativeLvReadPlanError::TraversalLimit | NativeLvReadPlanError::SpanLimit => {
-            io::ErrorKind::OutOfMemory
-        }
+        NativeLvReadPlanError::TraversalLimit { .. }
+        | NativeLvReadPlanError::SpanLimit { .. }
+        | NativeLvReadPlanError::ReadBytesLimit { .. } => io::ErrorKind::OutOfMemory,
         _ => io::ErrorKind::InvalidData,
     };
     io::Error::new(kind, error)
@@ -147,10 +153,24 @@ pub(crate) fn plan_error(error: crate::LvmError) -> NativeLvReadPlanError {
             .and_then(|inner| inner.downcast_ref::<NativeLvReadPlanError>())
         {
             match error {
-                NativeLvReadPlanError::TraversalLimit => {
-                    return NativeLvReadPlanError::TraversalLimit;
+                NativeLvReadPlanError::TraversalLimit { required, limit } => {
+                    return NativeLvReadPlanError::TraversalLimit {
+                        required: *required,
+                        limit: *limit,
+                    };
                 }
-                NativeLvReadPlanError::SpanLimit => return NativeLvReadPlanError::SpanLimit,
+                NativeLvReadPlanError::SpanLimit { required, limit } => {
+                    return NativeLvReadPlanError::SpanLimit {
+                        required: *required,
+                        limit: *limit,
+                    }
+                }
+                NativeLvReadPlanError::ReadBytesLimit { required, limit } => {
+                    return NativeLvReadPlanError::ReadBytesLimit {
+                        required: *required,
+                        limit: *limit,
+                    }
+                }
                 NativeLvReadPlanError::RangeOverflow => {
                     return NativeLvReadPlanError::RangeOverflow
                 }

@@ -16,7 +16,7 @@ use evidence_core::EvidenceReader;
 use source_kernel::{
     resource_budget::{global_pool, ResourceError, Resources, GLOBAL_BYTES, MIB},
     source_runtime::leaf_schedule::{
-        ConsumerTarget, GoalId, HostIoDomainId, LeafConsumer, LeafReadIdentity, LeafReadKey,
+        ConsumerTarget, GoalId, LeafConsumer, LeafReadIdentity, LeafReadKey,
     },
 };
 use structure_runtime::structure_runtime::run_resources::RunResources;
@@ -331,6 +331,48 @@ fn explicit_memory_policy_rejects_the_real_raw_parser_before_any_reservation_is_
 }
 
 #[test]
+fn activity_floor_is_reused_by_actual_raw_and_e01_parser_admission() {
+    let _gate = GATE.lock().unwrap();
+    let (_raw_root, raw_path, expected) = input();
+    let (_e01_root, e01_path, _) = e01_input();
+    let cancel = Arc::new(AtomicBool::new(false));
+    for (path, kind, parser_bytes) in [
+        (raw_path, domain::DataSourceKind::Raw, 384 * MIB),
+        (e01_path, domain::DataSourceKind::E01, 1024 * MIB),
+    ] {
+        let mut policy = policy();
+        policy.bytes = parser_bytes;
+        let run = RunResources::new(&policy).unwrap();
+        let activity = run.try_activity(&cancel).unwrap();
+        let pool = activity.pool();
+        assert_eq!(run.pool().snapshot().0.bytes, policy.page_bytes);
+        assert_eq!(pool.snapshot().0.cpu, 0);
+        let routing = pool.enter();
+        let factory =
+            evidence_access::source_runtime::open_factory_with_cancel(&path, &kind, &cancel)
+                .unwrap();
+        let mut reader = factory.open_reader_with_cancel(&cancel).unwrap();
+        let mut actual = Vec::new();
+        reader.read_to_end(&mut actual).unwrap();
+        match kind {
+            domain::DataSourceKind::Raw => assert_eq!(actual, expected),
+            domain::DataSourceKind::E01 => {
+                assert_eq!(actual.len(), 8 * 512);
+                assert_eq!(&actual[..12], b"FWB-TINY-E01");
+            }
+            _ => unreachable!(),
+        }
+        drop(reader);
+        drop(factory);
+        assert_eq!(pool.snapshot().0, Resources::default());
+        assert_eq!(run.pool().snapshot().0.bytes, policy.page_bytes);
+        drop(routing);
+        drop(activity);
+        assert_eq!(run.pool().snapshot().0, Resources::default());
+    }
+}
+
+#[test]
 fn one_cpu_activity_performs_actual_leaf_read_then_digest_with_no_nested_cpu_reservation() {
     let _gate = GATE.lock().unwrap();
     let (_root, path, bytes) = input();
@@ -382,7 +424,8 @@ fn one_cpu_activity_performs_actual_leaf_read_then_digest_with_no_nested_cpu_res
             key,
             range,
             consumer,
-            HostIoDomainId::unknown(),
+            source_kernel::source_runtime::host_io_domain::identify([&File::open(&path).unwrap()])
+                .unwrap(),
             Resources {
                 cpu: 1,
                 readers: 1,
@@ -419,5 +462,234 @@ fn one_cpu_activity_performs_actual_leaf_read_then_digest_with_no_nested_cpu_res
     );
     drop(cpu);
     drop(activity);
+    assert_eq!(run.pool().snapshot().0, Resources::default());
+}
+
+#[test]
+fn actual_raw_handle_limit_waits_and_resumes_after_the_last_borrowed_reader_releases() {
+    let _gate = GATE.lock().unwrap();
+    let (_root, path, expected) = input();
+    let mut policy = policy();
+    policy.readers = 2;
+    policy.handles = 32;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let run = RunResources::new(&policy).unwrap();
+    let pool = run.pool();
+    let factory = factory(&run, &path, &cancel);
+    let first = factory.open_reader().unwrap();
+    let handles = pool
+        .acquire(
+            Resources {
+                handles: 31,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let files = (0..31)
+        .map(|_| File::open(&path).unwrap())
+        .collect::<Vec<_>>();
+    let (started, waiting) = std::sync::mpsc::sync_channel(0);
+    let (finished, completed) = std::sync::mpsc::sync_channel(0);
+    std::thread::scope(|scope| {
+        let factory = factory.clone();
+        let token = cancel.clone();
+        let expected = &expected;
+        scope.spawn(move || {
+            assert!(matches!(
+                factory.open_reader(),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+            ));
+            started.send(()).unwrap();
+            let mut reader = factory.open_reader_with_cancel(&token).unwrap();
+            let mut actual = Vec::new();
+            reader.read_to_end(&mut actual).unwrap();
+            assert_eq!(&actual, expected);
+            finished.send(()).unwrap();
+        });
+        waiting
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert!(completed.try_recv().is_err());
+        assert_eq!(pool.snapshot().0.handles, 32);
+        assert_eq!(pool.snapshot().0.readers, 1);
+        drop(first);
+        completed
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+    });
+    assert_eq!(pool.snapshot().1.handles, 32);
+    drop(files);
+    drop(handles);
+    drop(factory);
+    drop(run);
+    assert_eq!(pool.snapshot().0, Resources::default());
+    assert!(!cancel.load(Ordering::Acquire));
+}
+
+#[test]
+fn a_waiting_actual_raw_reader_expires_without_changing_cancel_or_retaining_resources() {
+    let _gate = GATE.lock().unwrap();
+    let (_root, path, _) = input();
+    let mut policy = policy();
+    policy.deadline_unix_ms = Some(chrono::Utc::now().timestamp_millis() as u64 + 750);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let run = RunResources::new(&policy).unwrap();
+    let pool = run.pool();
+    let factory = factory(&run, &path, &cancel);
+    let first = factory.open_reader().unwrap();
+    let error = factory.open_reader_with_cancel(&cancel).err().unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert_eq!(
+        structure_runtime::structure_runtime::classify_input_error(&error),
+        Some(TargetFailure::DeadlineExceeded)
+    );
+    assert_eq!(pool.snapshot().0.readers, 1);
+    assert_eq!(pool.snapshot().1.readers, 1);
+    assert!(!cancel.load(Ordering::Acquire));
+    drop(first);
+    drop(factory);
+    drop(run);
+    assert_eq!(pool.snapshot().0, Resources::default());
+}
+
+#[test]
+fn an_activity_larger_than_the_process_limit_fails_without_waiting() {
+    let _gate = GATE.lock().unwrap();
+    let mut policy = policy();
+    policy.bytes = GLOBAL_BYTES + 1;
+    policy.page_bytes = policy.bytes;
+    let run = RunResources::new(&policy).unwrap();
+    let error = run.try_activity(&AtomicBool::new(false)).err().unwrap();
+    assert!(matches!(
+        error,
+        ResourceError::Limit {
+            resource: ResourceKind::Bytes,
+            required,
+            limit,
+        } if required == policy.page_bytes && limit == GLOBAL_BYTES
+    ));
+    assert_eq!(run.pool().snapshot().0, Resources::default());
+}
+
+#[test]
+fn actual_leaf_readers_wait_for_the_run_io_domain_budget_and_release_it() {
+    use source_kernel::source_runtime::{
+        host_io_domain::identify, leaf_admission::global_leaf_admission,
+    };
+    use std::time::{Duration, Instant};
+
+    let _gate = GATE.lock().unwrap();
+    let (_first_root, first_path, expected) = input();
+    let (_second_root, second_path, _) = input();
+    let first_file = File::open(&first_path).unwrap();
+    let second_file = File::open(&second_path).unwrap();
+    let domain = identify([&first_file]).unwrap();
+    assert!(domain.as_known().is_some());
+    assert_eq!(domain, identify([&second_file]).unwrap());
+    let mut policy = policy();
+    policy.cpu = 2;
+    policy.readers = 2;
+    policy.io_domains = domain.device_keys().len() as u32;
+    let run = RunResources::new(&policy).unwrap();
+    let cancel = AtomicBool::new(false);
+    let range = ByteRange::new(0, expected.len() as u64).unwrap();
+    let request = Resources {
+        bytes: range.length(),
+        readers: 1,
+        handles: 1,
+        cpu: 1,
+        ..Default::default()
+    };
+    let consumer = |id: &str| LeafConsumer {
+        target: ConsumerTarget::new(GoalId::new("actual-domain-read").unwrap(), id, id).unwrap(),
+        priority: ReadPriority::Normal,
+        deadline_unix_ms: None,
+    };
+    let key = |path: &std::path::Path| {
+        let source = SourceRevisionRef {
+            case_id: "domain-budget".into(),
+            source_id: path.to_string_lossy().into_owned(),
+            revision: 1,
+        };
+        let digest = infrastructure::hashing::sha256_bytes(&expected);
+        LeafReadKey::new(LeafReadIdentity {
+            case_id: domain::CaseId(source.case_id.clone()),
+            backing: BackingVersionRef::new(
+                SourceCaptureRef::new(source.clone(), AcquisitionId::new("actual-raw").unwrap())
+                    .unwrap(),
+                path.to_string_lossy().into_owned(),
+                Some(digest.clone()),
+                digest.clone(),
+            )
+            .unwrap(),
+            source_revision: source,
+            file_version: None,
+            space: AddressSpace::PhysicalByte,
+            transform_identity: "identity".into(),
+            verification_unit: "io-domain-budget".into(),
+            version_witness_sha256: digest,
+            policy_version: "run-resources/1".into(),
+        })
+        .unwrap()
+    };
+    let mut first = run
+        .acquire_leaf(
+            key(&first_path),
+            range,
+            consumer("first"),
+            domain.clone(),
+            request,
+            &cancel,
+        )
+        .unwrap();
+    let before = global_leaf_admission().snapshot().resource_busy_requeues;
+    std::thread::scope(|threads| {
+        let (finished, completed) = std::sync::mpsc::sync_channel(1);
+        let second_key = key(&second_path);
+        let expected = &expected;
+        let run = &run;
+        let cancel = &cancel;
+        threads.spawn(move || {
+            let mut permit = run
+                .acquire_leaf(
+                    second_key,
+                    range,
+                    consumer("second"),
+                    domain,
+                    request,
+                    cancel,
+                )
+                .unwrap();
+            let mut file = second_file;
+            let mut bytes = vec![0; expected.len()];
+            file.read_exact(&mut bytes).unwrap();
+            assert_eq!(&bytes, expected);
+            permit.record_service_bytes(bytes.len() as u64).unwrap();
+            permit.finish(bytes.len() as u64).unwrap();
+            finished.send(()).unwrap();
+        });
+        let waiting = Instant::now();
+        while global_leaf_admission().snapshot().resource_busy_requeues == before {
+            assert!(waiting.elapsed() < Duration::from_secs(5));
+            std::thread::yield_now();
+        }
+        assert!(completed.try_recv().is_err());
+        assert_eq!(
+            run.pool().snapshot().0.io_domains,
+            u64::from(policy.io_domains)
+        );
+        let mut file = first_file;
+        let mut bytes = vec![0; expected.len()];
+        file.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, expected);
+        first.record_service_bytes(bytes.len() as u64).unwrap();
+        first.finish(bytes.len() as u64).unwrap();
+        completed.recv_timeout(Duration::from_secs(5)).unwrap();
+    });
+    assert_eq!(
+        run.pool().snapshot().1.io_domains,
+        u64::from(policy.io_domains)
+    );
     assert_eq!(run.pool().snapshot().0, Resources::default());
 }

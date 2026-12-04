@@ -47,6 +47,59 @@ const ATTEMPT: &str = "publication-attempt";
 const OWNER: &str = "publication-owner";
 const RANGE_OPERATION: &str = "verify-captured-range";
 
+#[test]
+fn one_commit_guard_checks_each_real_input_after_its_receipt_is_released() {
+    for revoked in ["first", "second"] {
+        let fixture = Fixture::new();
+        let first = fixture.source("first", b"first verified physical input");
+        let second = fixture.source("second", b"second verified physical input");
+        let output =
+            layers::logical_source(&fixture, "output", &[("report.txt", b"output metadata")]);
+        let (_, _, first_output) = range_output(&fixture, &first);
+        let (_, _, second_output) = range_output(&fixture, &second);
+        let snapshot = validate_namespace_for_processing(
+            fixture.root.path(),
+            &output.source,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let guards = vec![
+            first_output.proof.publication_guard(),
+            second_output.proof.publication_guard(),
+            snapshot.publication_guard(),
+        ];
+        drop(first_output);
+        drop(second_output);
+        let fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+            &fixture.connection,
+            guards,
+        )
+        .unwrap();
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &fixture.connection,
+            TransactionBehavior::Immediate,
+        )
+        .unwrap();
+        transaction
+            .execute("UPDATE cases SET notes='guarded publication'", [])
+            .unwrap();
+        source_kernel::source_runtime::invalidate_source(&fixture.case_id.0, revoked);
+        snapshot.validate().unwrap();
+        assert_commit_hook_rejection(transaction.commit().unwrap_err());
+        assert!(fixture.connection.is_autocommit());
+        let observer =
+            persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+        let notes: Option<String> = observer
+            .query_row("SELECT notes FROM cases", [], |row| row.get(0))
+            .unwrap();
+        assert!(notes.is_none());
+        drop(fence);
+        observer
+            .execute("UPDATE cases SET notes='independent commit'", [])
+            .unwrap();
+    }
+}
+
 fn range_output(
     fixture: &Fixture,
     capture: &SourceCaptureRef,

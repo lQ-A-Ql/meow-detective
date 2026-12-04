@@ -41,8 +41,11 @@ impl std::fmt::Debug for ValidatedReceipt {
 }
 
 impl ValidatedReceipt {
-    pub fn revocation_witnesses(&self) -> Vec<super::lease::SourceReadLease> {
-        self.scope.revocation_witnesses()
+    pub fn publication_guard(&self) -> super::publication_guard::SourcePublicationGuard {
+        super::publication_guard::SourcePublicationGuard::verified(
+            self.scope.clone(),
+            self.failed.clone(),
+        )
     }
 
     pub fn receipt(&self) -> &VerificationReceipt {
@@ -152,6 +155,100 @@ impl VerificationBatch {
             reused_receipts: self.reused_receipts.load(Ordering::Acquire),
             source_scopes: self.failures.lock().map_err(lock_error)?.len(),
         })
+    }
+
+    pub fn restore(
+        &self,
+        receipt: VerificationReceipt,
+        cancel: &AtomicBool,
+        acquire_scope: impl FnOnce() -> io::Result<SourceReadScope>,
+    ) -> io::Result<Arc<ValidatedReceipt>> {
+        check_active(cancel, None)?;
+        receipt
+            .validate()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if receipt.attempt != self.attempt {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "restored verification receipt belongs to another owner",
+            ));
+        }
+        let entry = {
+            let mut entries = self.entries.lock().map_err(lock_error)?;
+            if entries.len() >= MAX_RECEIPTS && !entries.contains_key(&receipt.id) {
+                return Err(io::Error::new(
+                    io::ErrorKind::OutOfMemory,
+                    "verification receipt bound exceeded",
+                ));
+            }
+            entries
+                .entry(receipt.id.clone())
+                .or_insert_with(|| Arc::new(receipt::ReceiptEntry::new()))
+                .clone()
+        };
+        let build = match entry.acquire(cancel, None, false)? {
+            receipt::ReceiptAccess::Ready(restored) => {
+                if restored.receipt() != &receipt {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "restored verification receipt differs from its stored identity",
+                    ));
+                }
+                self.reused_receipts.fetch_add(1, Ordering::AcqRel);
+                return Ok(restored);
+            }
+            receipt::ReceiptAccess::Build(build) => build,
+        };
+        let result = self.restore_in_scope(receipt, acquire_scope()?, cancel);
+        build.finish(&result)?;
+        result
+    }
+
+    fn restore_in_scope(
+        &self,
+        receipt: VerificationReceipt,
+        scope: SourceReadScope,
+        cancel: &AtomicBool,
+    ) -> io::Result<Arc<ValidatedReceipt>> {
+        scope.validate()?;
+        if receipt.source_revision != *scope.source()
+            || receipt.dependency_revisions != scope.dependencies()
+            || receipt.scope_fingerprint != scope.fingerprint()
+            || receipt.generation_identity != scope.generation_identity()
+        {
+            return Err(io::Error::other(super::lease::SourceInvalidated));
+        }
+        let failed = {
+            let mut failures = self.failures.lock().map_err(lock_error)?;
+            if failures.len() >= MAX_RECEIPTS && !failures.contains_key(scope.fingerprint()) {
+                return Err(io::Error::new(
+                    io::ErrorKind::OutOfMemory,
+                    "verification scope bound exceeded",
+                ));
+            }
+            failures
+                .entry(scope.fingerprint().into())
+                .or_default()
+                .clone()
+        };
+        let reservation = crate::resource_budget::global_pool()
+            .acquire(
+                crate::resource_budget::Resources {
+                    bytes: 4096 + scope.dependencies().len() as u64 * 256,
+                    ..Default::default()
+                },
+                Some(cancel),
+            )
+            .map_err(crate::resource_budget::ResourceError::into_io)?;
+        let restored = Arc::new(ValidatedReceipt {
+            receipt,
+            scope,
+            _reservation: Some(Arc::new(reservation)),
+            failed,
+        });
+        restored.validate_epoch()?;
+        self.reused_receipts.fetch_add(1, Ordering::AcqRel);
+        Ok(restored)
     }
 
     pub fn verify(

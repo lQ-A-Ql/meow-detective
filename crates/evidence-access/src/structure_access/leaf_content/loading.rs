@@ -163,6 +163,7 @@ impl LeafContentReader {
                     cpu: 1,
                     ..Default::default()
                 },
+                &check,
             )
             .map_err(admission_io)?;
         check()?;
@@ -204,6 +205,7 @@ fn admission_io(error: LeafAdmissionError) -> io::Error {
         LeafAdmissionError::DeadlineExceeded => io::ErrorKind::TimedOut,
         LeafAdmissionError::Cancelled => io::ErrorKind::Interrupted,
         LeafAdmissionError::Resource(resource) => resource.as_ref().into_io().kind(),
+        LeafAdmissionError::Control(error) => error.kind(),
         _ => io::ErrorKind::Other,
     };
     io::Error::new(kind, error)

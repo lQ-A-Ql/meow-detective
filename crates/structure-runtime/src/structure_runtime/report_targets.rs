@@ -116,7 +116,7 @@ fn missing_namespace_version(target: &TargetSelector, capabilities: &CapabilityI
     known
 }
 
-fn required_capability(target: &TargetSelector) -> CapabilityKind {
+pub(super) fn required_capability(target: &TargetSelector) -> CapabilityKind {
     match target {
         TargetSelector::Block { .. } => CapabilityKind::BlockRange,
         TargetSelector::File { .. } => CapabilityKind::FileRange,

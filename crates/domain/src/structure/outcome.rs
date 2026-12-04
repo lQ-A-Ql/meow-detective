@@ -110,6 +110,9 @@ pub enum ResourceKind {
     IoDomains,
     ActiveWork,
     DependencyDepth,
+    MappingNodes,
+    ReadOperations,
+    DependencyEdges,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

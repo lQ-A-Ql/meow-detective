@@ -1,4 +1,4 @@
-use domain::structure::{ResourceKind, TargetFailure};
+use domain::structure::TargetFailure;
 use import_core::native_processing_service::NativeProcessingError;
 
 use super::super::{ExecutionContext, RuntimeError};
@@ -9,24 +9,6 @@ pub(super) fn check_active(context: &ExecutionContext<'_>) -> Result<(), Runtime
         context.request.resource_policy.deadline_unix_ms,
     )
     .map_err(super::super::proof_state::classify)
-}
-
-pub(super) fn output_budget(
-    details: &serde_json::Value,
-    context: &ExecutionContext<'_>,
-) -> Result<(), RuntimeError> {
-    let required = serde_json::to_vec(details)
-        .map_err(|_| RuntimeError::InvalidOutput)?
-        .len() as u64;
-    let limit = context.request.resource_policy.page_bytes;
-    if required > limit {
-        return Err(RuntimeError::Target(TargetFailure::ResourceLimit {
-            resource: ResourceKind::Bytes,
-            required,
-            limit,
-        }));
-    }
-    Ok(())
 }
 
 pub(super) fn processing_error(error: NativeProcessingError) -> RuntimeError {

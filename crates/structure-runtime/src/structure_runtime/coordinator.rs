@@ -17,16 +17,16 @@ use source_kernel::source_runtime::verification::VerificationBatch;
 
 use super::{
     frontier::{CapabilityEntry, CapabilityIndex, Frontier, PendingBindings},
-    source_scope_id, ActivityDag, ActivityDefinition, ActivityProof, BindingContext,
-    BindingDecision, ExecutableRegistry, RuntimeError,
+    source_scope_id, ActivityDag, ActivityDefinition, ActivityProof, ExecutableRegistry,
+    RuntimeError,
 };
 
 pub struct RuntimeReport {
     pub run_id: String,
     pub activities: Vec<ActivityRecord>,
     pub unavailable_activities: BTreeMap<String, TargetFailure>,
-    pub revocation_witnesses:
-        BTreeMap<String, Vec<source_kernel::source_runtime::lease::SourceReadLease>>,
+    pub publication_guards:
+        BTreeMap<String, source_kernel::source_runtime::publication_guard::SourcePublicationGuard>,
     pub activity_stages: BTreeMap<String, domain::structure::StructureStage>,
     pub target_results: Vec<TargetResult>,
     pub goal_results: Vec<domain::structure::StructureGoalResult>,
@@ -59,13 +59,17 @@ pub fn run(
         &start.request.goals,
         &start.request.analysis_profiles,
     )?;
-    run_validated(start, seeds, initial)
+    let resources = Arc::new(super::run_resources::RunResources::new(
+        &start.request.resource_policy,
+    )?);
+    run_validated(start, seeds, initial, resources)
 }
 
 pub(crate) fn run_validated(
     start: RuntimeStart<'_>,
     seeds: Vec<CapabilityEntry>,
     initial: Vec<ActivityDefinition>,
+    resources: Arc<super::run_resources::RunResources>,
 ) -> Result<RuntimeReport, RuntimeError> {
     if !start.connection.is_autocommit() {
         return Err(RuntimeError::InvalidDefinition);
@@ -75,9 +79,6 @@ pub(crate) fn run_validated(
         .owner
         .activity_run_id()
         .map_err(|_| RuntimeError::InvalidDefinition)?;
-    let resources = Arc::new(super::run_resources::RunResources::new(
-        &start.request.resource_policy,
-    )?);
     let _resource_scope = resources.enter();
     if !start.cancel.load(std::sync::atomic::Ordering::Acquire) {
         super::lineage_completion::recover(&start)?;
@@ -107,6 +108,7 @@ pub(crate) fn run_validated(
             })
             .collect::<Result<_, RuntimeError>>()?,
         start,
+        scope_id,
         activity_run_id,
         batch: Arc::new(batch),
         dag: ActivityDag::new(limit, limit * 4)?,
@@ -128,6 +130,7 @@ pub(crate) fn run_validated(
         .capabilities
         .prepare_batch(&seeds, &mut runtime.frontier)?
         .publish();
+    runtime.restore_persisted()?;
     runtime.insert(initial)?;
     runtime.drive()?;
     runtime.report()
@@ -159,13 +162,14 @@ fn verification_batch(start: &RuntimeStart<'_>) -> Result<VerificationBatch, Run
 
 pub(super) struct Coordinator<'a> {
     pub(super) start: RuntimeStart<'a>,
+    scope_id: String,
     pub(super) activity_run_id: String,
     pub(super) batch: Arc<VerificationBatch>,
     pub(super) dag: ActivityDag,
     pub(super) capabilities: CapabilityIndex,
     pub(super) frontier: Frontier,
-    pending: PendingBindings,
-    waiting: BTreeMap<String, (String, String, String)>,
+    pub(super) pending: PendingBindings,
+    pub(super) waiting: BTreeMap<String, (String, String, String, String)>,
     pub(super) proofs: BTreeMap<String, Arc<ActivityProof>>,
     pub(super) states: BTreeMap<String, ActivityState>,
     pub(super) results: BTreeMap<String, TargetResult>,
@@ -178,8 +182,15 @@ pub(super) struct Coordinator<'a> {
     pub(super) resources: Arc<super::run_resources::RunResources>,
 }
 
+#[cfg(test)]
+#[path = "../../tests/unit/structure_runtime_discovery.rs"]
+mod tests;
+
 impl Coordinator<'_> {
-    fn insert(&mut self, definitions: Vec<ActivityDefinition>) -> Result<(), RuntimeError> {
+    pub(super) fn insert(
+        &mut self,
+        definitions: Vec<ActivityDefinition>,
+    ) -> Result<(), RuntimeError> {
         for definition in &definitions {
             let handler = self
                 .start
@@ -189,7 +200,7 @@ impl Coordinator<'_> {
             let descriptor = handler.descriptor();
             if descriptor.adapter_version != definition.work.adapter_version
                 || descriptor.stage != definition.stage
-                || definition.scope_id != source_scope_id(self.start.request)?
+                || definition.scope_id != self.scope_id
             {
                 return Err(RuntimeError::InvalidDefinition);
             }
@@ -237,116 +248,6 @@ impl Coordinator<'_> {
         Ok(())
     }
 
-    pub(super) fn discover(&mut self, id: &str) -> Result<(), RuntimeError> {
-        let changed = self
-            .capabilities
-            .get(id)?
-            .ok_or(RuntimeError::InvalidOutput)?
-            .clone();
-        let mut operations = self
-            .start
-            .registry
-            .matching(&changed)
-            .into_iter()
-            .map(|handler| {
-                let descriptor = handler.descriptor();
-                (
-                    descriptor.adapter_id,
-                    descriptor.operation_id,
-                    id.to_owned(),
-                    None,
-                )
-            })
-            .collect::<Vec<_>>();
-        for candidate in self.pending.on_publish(&changed)? {
-            let (adapter, operation, anchor) = self
-                .waiting
-                .get(&candidate)
-                .ok_or(RuntimeError::InvalidDefinition)?
-                .clone();
-            operations.push((adapter, operation, anchor, Some(candidate)));
-        }
-        for (adapter, operation, anchor, pending_id) in operations {
-            if !self.start.request.adapter_hints.is_empty()
-                && !self.start.request.adapter_hints.contains(&adapter)
-            {
-                continue;
-            }
-            let handler = self
-                .start
-                .registry
-                .get(&adapter, &operation)
-                .ok_or(RuntimeError::MissingOperation)?;
-            let anchor_entry = self
-                .capabilities
-                .get(&anchor)?
-                .ok_or(RuntimeError::InvalidDefinition)?;
-            let decision = handler.bind(&BindingContext {
-                request: self.start.request,
-                changed: anchor_entry,
-                capabilities: &self.capabilities,
-                admitted_captures: &self.authorized_captures,
-            })?;
-            self.apply_binding(decision, adapter, operation, anchor, pending_id)?;
-        }
-        Ok(())
-    }
-
-    fn apply_binding(
-        &mut self,
-        decision: BindingDecision,
-        adapter: String,
-        operation: String,
-        anchor: String,
-        pending_id: Option<String>,
-    ) -> Result<(), RuntimeError> {
-        if let Some(id) = &pending_id {
-            self.pending.remove(id)?;
-            self.waiting.remove(id);
-        }
-        match decision {
-            BindingDecision::NotMatched => {}
-            BindingDecision::Rejected(results) => {
-                for result in results {
-                    result.validate().map_err(|_| RuntimeError::InvalidOutput)?;
-                    if result.status == domain::structure::TargetStatus::Verified {
-                        return Err(RuntimeError::InvalidOutput);
-                    }
-                    if !self.accept_control_result(&result.target_id, &anchor)? {
-                        continue;
-                    }
-                    self.results.insert(result.target_id.clone(), result);
-                }
-            }
-            BindingDecision::Bound(definitions) => self.insert(definitions)?,
-            BindingDecision::RequiresEvidence {
-                candidate_id,
-                prerequisites,
-                result,
-            } => {
-                let result = *result;
-                result.validate().map_err(|_| RuntimeError::InvalidOutput)?;
-                if result.status != domain::structure::TargetStatus::NeedsEvidence {
-                    return Err(RuntimeError::InvalidOutput);
-                }
-                if let Some(existing) = self.waiting.get(&candidate_id) {
-                    if existing != &(adapter.clone(), operation.clone(), anchor.clone()) {
-                        return Err(RuntimeError::ConflictingWork);
-                    }
-                }
-                self.pending.register(candidate_id.clone(), prerequisites)?;
-                if !self.accept_control_result(&result.target_id, &anchor)? {
-                    self.pending.remove(&candidate_id)?;
-                    return Ok(());
-                }
-                self.waiting
-                    .insert(candidate_id, (adapter, operation, anchor));
-                self.results.insert(result.target_id.clone(), result);
-            }
-        }
-        Ok(())
-    }
-
     pub(super) fn fail(
         &mut self,
         key: &str,
@@ -360,7 +261,42 @@ impl Coordinator<'_> {
             .failure_result(failure.clone())?;
         self.transition(key, state, None, Some(&failure))?;
         if let Some(result) = result {
-            self.results.insert(result.target_id.clone(), result);
+            if failure != TargetFailure::RequiredDependencyFailed
+                || !self.results.contains_key(&result.target_id)
+            {
+                self.results.insert(result.target_id.clone(), result);
+            }
+        } else {
+            for target in &self.start.request.targets {
+                let id = target
+                    .identity()
+                    .map_err(|_| RuntimeError::InvalidDefinition)?;
+                if self
+                    .dag
+                    .definitions()
+                    .any(|(_, definition)| definition.subject.target() == Some(target))
+                {
+                    continue;
+                }
+                if self
+                    .target_control
+                    .plan
+                    .work_consumers
+                    .get(key)
+                    .is_some_and(|consumers| consumers.contains(&id))
+                    && self.results.get(&id).is_none_or(|result| {
+                        matches!(
+                            result.error,
+                            Some(TargetFailure::MissingCapabilities { .. })
+                                | Some(TargetFailure::MissingEvidence { .. })
+                        )
+                    })
+                {
+                    let result =
+                        super::target_control::failure::target_result(target, failure.clone())?;
+                    self.results.insert(id, result);
+                }
+            }
         }
         Ok(())
     }
@@ -395,6 +331,7 @@ impl Coordinator<'_> {
     }
 
     fn report(mut self) -> Result<RuntimeReport, RuntimeError> {
+        let binding_failures = self.binding_goal_results()?;
         self.refresh_target_control()?;
         let control = super::target_control::PersistedTargetControl::load(
             self.start.connection,
@@ -436,10 +373,17 @@ impl Coordinator<'_> {
                 .ok_or(RuntimeError::InvalidDefinition)?
                 .failure_result(failure.clone())?
             {
-                report
+                match report
                     .target_results
-                    .retain(|prior| prior.target_id != result.target_id);
-                report.target_results.push(result);
+                    .iter_mut()
+                    .find(|prior| prior.target_id == result.target_id)
+                {
+                    Some(prior)
+                        if *failure == TargetFailure::RequiredDependencyFailed
+                            && prior.error.is_some() => {}
+                    Some(prior) => *prior = result,
+                    None => report.target_results.push(result),
+                }
             }
             report
                 .unavailable_activities
@@ -456,6 +400,14 @@ impl Coordinator<'_> {
             &report,
             &self.target_control.submission,
         )?;
+        for failure in binding_failures {
+            report.goal_results.retain(|result| {
+                !(result.consumer_id == failure.consumer_id
+                    && result.goal == failure.goal
+                    && result.profile_id == failure.profile_id)
+            });
+            report.goal_results.push(failure);
+        }
         Ok(report)
     }
 }

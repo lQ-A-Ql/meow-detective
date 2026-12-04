@@ -615,3 +615,126 @@ fn member_metadata_waits_for_its_own_view_kv_evidence_and_preserves_an_independe
         "kubernetes-metadata"
     );
 }
+
+#[test]
+fn a_late_matching_evidence_reference_wakes_only_its_pending_native_analysis_candidate() {
+    use domain::structure::{canonical_identity, CapabilityKind};
+    use std::collections::BTreeMap;
+    use structure_runtime::structure_runtime::frontier::PendingBindings;
+
+    let fixture = Fixture::new();
+    let capture = layers::logical_source(
+        &fixture,
+        "member-reference",
+        &[("note.txt", b"member scope")],
+    );
+    let other =
+        layers::logical_source(&fixture, "other-reference", &[("note.txt", b"other scope")]);
+    let mut request = fixture.request(vec![capture.clone(), other.clone()]);
+    request.goals.insert(StructureGoal::Analyze);
+    request.analysis_profiles.insert("ceph-osd-metadata".into());
+    let scope = source_scope_id(&request).unwrap();
+    let references = analysis_source_seeds(
+        &fixture.connection,
+        fixture.root.path(),
+        &capture,
+        &scope,
+        LayerAnalysisProfile::CephOsdMetadata,
+        "osd-metadata",
+    )
+    .unwrap();
+    let member = references
+        .iter()
+        .find(|entry| entry.capability.kind == CapabilityKind::MemberMetadata)
+        .unwrap();
+    let kv = references
+        .iter()
+        .find(|entry| entry.capability.kind == CapabilityKind::KvInventory)
+        .unwrap();
+    let unrelated = analysis_source_seeds(
+        &fixture.connection,
+        fixture.root.path(),
+        &other,
+        &scope,
+        LayerAnalysisProfile::CephOsdMetadata,
+        "osd-metadata",
+    )
+    .unwrap()
+    .into_iter()
+    .find(|entry| entry.capability.kind == CapabilityKind::KvInventory)
+    .unwrap();
+    let admitted = [&capture, &other]
+        .into_iter()
+        .map(|capture| {
+            (
+                canonical_identity("source-capture-v1", capture).unwrap(),
+                capture.clone(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut index = CapabilityIndex::with_limits(8, 32).unwrap();
+    index.publish(member.clone()).unwrap();
+    let mut registry = ExecutableRegistry::new(8).unwrap();
+    register_layer_analysis(&mut registry).unwrap();
+    let handler = registry
+        .get("ceph-osd-metadata", "analyze-published-native-state")
+        .unwrap();
+    let bind = |index: &CapabilityIndex| {
+        handler
+            .bind(&BindingContext {
+                request: &request,
+                changed: member,
+                capabilities: index,
+                admitted_captures: &admitted,
+            })
+            .unwrap()
+    };
+    let BindingDecision::RequiresEvidence {
+        candidate_id,
+        prerequisites,
+        result,
+    } = bind(&index)
+    else {
+        panic!("the member reference requires its own KV reference");
+    };
+    assert_eq!(result.status, TargetStatus::NeedsEvidence);
+    let target_id = result.target_id;
+    let mut pending = PendingBindings::new(8).unwrap();
+    pending
+        .register(candidate_id.clone(), prerequisites)
+        .unwrap();
+    index.publish(unrelated.clone()).unwrap();
+    assert!(pending.on_publish(&unrelated).unwrap().is_empty());
+    assert!(matches!(
+        bind(&index),
+        BindingDecision::RequiresEvidence { .. }
+    ));
+    index.publish(kv.clone()).unwrap();
+    assert_eq!(
+        pending.on_publish(kv).unwrap(),
+        [candidate_id.clone()].into_iter().collect()
+    );
+    let BindingDecision::Bound(definitions) = bind(&index) else {
+        panic!("the exact evidence reference must bind the candidate");
+    };
+    assert_eq!(definitions.len(), 1);
+    assert_eq!(definitions[0].subject.identity().unwrap(), target_id);
+    assert_eq!(
+        definitions[0].work.input_capability_versions,
+        references
+            .iter()
+            .map(|entry| entry.capability.id.clone())
+            .collect()
+    );
+    let first = definitions[0].key().unwrap();
+    let BindingDecision::Bound(repeated) = bind(&index) else {
+        unreachable!()
+    };
+    assert_eq!(repeated[0].key().unwrap(), first);
+    assert_eq!(
+        repeated[0].definition_digest().unwrap(),
+        definitions[0].definition_digest().unwrap()
+    );
+    pending.remove(&candidate_id).unwrap();
+    assert!(pending.on_publish(kv).unwrap().is_empty());
+}

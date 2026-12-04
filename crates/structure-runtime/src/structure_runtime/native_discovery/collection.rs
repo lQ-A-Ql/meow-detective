@@ -37,7 +37,7 @@ impl StructureOperation for CollectionOperation {
             operation_id: "bind-native-members".into(),
             stage: StructureStage::IdentityBinding,
             input_kind: CapabilityKind::MemberMetadata,
-            input_role: super::STORAGE_MEMBER_ROLE.into(),
+            input_role: "native-probed-source".into(),
         }
     }
 
@@ -118,6 +118,11 @@ impl StructureOperation for CollectionOperation {
         )
         .map_err(super::validation::collection_error)?;
         let result = collection_result(&native, &prepared, parameters, capture, context.cancel)?;
+        let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
+        super::super::analysis::validate_output_budget(
+            &payload,
+            context.request.resource_policy.page_bytes,
+        )?;
         let proof = SnapshotAnalysisSession::acquire_for_scope(
             scope,
             activity
@@ -132,7 +137,7 @@ impl StructureOperation for CollectionOperation {
             activity.work.adapter_id.clone(),
             activity.work.policy_version.clone(),
         )?
-        .seal(&serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?)?;
+        .seal(&payload)?;
         let (capabilities, _) =
             expected_capabilities(&result, &activity.subject, &activity.scope_id)?;
         let output = ActivityOutput {

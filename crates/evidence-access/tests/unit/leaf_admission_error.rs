@@ -7,6 +7,12 @@ fn leaf_admission_preserves_timeout_cancel_and_resource_causes() {
     for (error, expected) in [
         (LeafAdmissionError::DeadlineExceeded, ErrorKind::TimedOut),
         (LeafAdmissionError::Cancelled, ErrorKind::Interrupted),
+        (
+            LeafAdmissionError::Control(std::sync::Arc::new(std::io::Error::from(
+                ErrorKind::Interrupted,
+            ))),
+            ErrorKind::Interrupted,
+        ),
         (ResourceError::DeadlineExceeded.into(), ErrorKind::TimedOut),
         (ResourceError::Cancelled.into(), ErrorKind::Interrupted),
         (ResourceError::Busy.into(), ErrorKind::WouldBlock),

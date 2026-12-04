@@ -1,7 +1,9 @@
 #[derive(Debug, thiserror::Error)]
 pub enum RegisteredMappingError {
-    #[error("native mapping expansion exceeds its bounded node or depth budget")]
-    Limit,
+    #[error(transparent)]
+    Resource(#[from] source_kernel::resource_budget::ResourceError),
+    #[error("native mapping size calculation overflowed")]
+    Overflow,
     #[error("native mapping expansion contains a source dependency cycle")]
     Cycle,
     #[error("native range mapping is unsupported for this source")]
@@ -17,11 +19,11 @@ pub enum RegisteredMappingError {
     #[error(transparent)]
     Lvm(#[from] crate::lvm::LvmPlanError),
     #[error(transparent)]
-    Mapping(#[from] crate::lvm::LvmRangePlanError),
+    Mapping(crate::lvm::LvmRangePlanError),
     #[error(transparent)]
     Md(#[from] crate::mdraid::MdRaidPlanError),
     #[error(transparent)]
-    MdRange(#[from] fs_lvm::mdraid::read_plan::MdReadPlanError),
+    MdRange(fs_lvm::mdraid::read_plan::MdReadPlanError),
     #[error(transparent)]
     Access(#[from] super::TargetAccessError),
     #[error(transparent)]
@@ -36,4 +38,70 @@ pub enum RegisteredMappingError {
     View(#[from] domain::structure::ViewModelError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl From<crate::lvm::LvmRangePlanError> for RegisteredMappingError {
+    fn from(error: crate::lvm::LvmRangePlanError) -> Self {
+        use crate::lvm::LvmRangePlanError;
+        use fs_lvm::read_plan::NativeLvReadPlanError;
+        match error {
+            LvmRangePlanError::Mapping(
+                NativeLvReadPlanError::TraversalLimit { required, limit }
+                | NativeLvReadPlanError::SpanLimit { required, limit },
+            ) => Self::limit(
+                domain::structure::ResourceKind::ReadOperations,
+                required,
+                limit,
+            ),
+            LvmRangePlanError::Mapping(NativeLvReadPlanError::ReadBytesLimit {
+                required,
+                limit,
+            }) => Self::limit(domain::structure::ResourceKind::Bytes, required, limit),
+            LvmRangePlanError::Mapping(NativeLvReadPlanError::RangeOverflow) => Self::Overflow,
+            LvmRangePlanError::Mapping(NativeLvReadPlanError::Unsupported { .. }) => {
+                Self::Unsupported
+            }
+            LvmRangePlanError::Mapping(
+                NativeLvReadPlanError::ThinMetadataRequired
+                | NativeLvReadPlanError::MetadataReadRequired { .. },
+            ) => Self::MissingInput,
+            LvmRangePlanError::Mapping(NativeLvReadPlanError::ThinContinuationChanged) => {
+                Self::Changed
+            }
+            error => Self::Mapping(error),
+        }
+    }
+}
+
+impl From<fs_lvm::mdraid::read_plan::MdReadPlanError> for RegisteredMappingError {
+    fn from(error: fs_lvm::mdraid::read_plan::MdReadPlanError) -> Self {
+        use fs_lvm::mdraid::read_plan::MdReadPlanError;
+        match error {
+            MdReadPlanError::StepLimit { required, limit }
+            | MdReadPlanError::InputLimit { required, limit } => Self::limit(
+                domain::structure::ResourceKind::ReadOperations,
+                required as u64,
+                limit as u64,
+            ),
+            MdReadPlanError::Overflow => Self::Overflow,
+            MdReadPlanError::Unsupported(_) => Self::Unsupported,
+            MdReadPlanError::MissingMember(_) => Self::MissingInput,
+            error => Self::MdRange(error),
+        }
+    }
+}
+
+impl RegisteredMappingError {
+    pub(super) fn limit(
+        resource: domain::structure::ResourceKind,
+        required: u64,
+        limit: u64,
+    ) -> Self {
+        source_kernel::resource_budget::ResourceError::Limit {
+            resource,
+            required,
+            limit,
+        }
+        .into()
+    }
 }

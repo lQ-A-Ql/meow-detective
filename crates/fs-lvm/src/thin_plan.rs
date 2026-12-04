@@ -177,7 +177,7 @@ fn selection<'a>(
         budget.charge(3)?;
         budget.charge(
             u64::try_from(volume.segments.len())
-                .map_err(|_| NativeLvReadPlanError::TraversalLimit)?,
+                .map_err(|_| NativeLvReadPlanError::RangeOverflow)?,
         )?;
     }
     select_thin_volume(volumes, index).map_err(|error| native_error(error, &volume.uuid))
@@ -204,7 +204,7 @@ fn append_data(
         state.with_budget(|budget| {
             budget.charge(
                 u64::try_from(span.lv_path.len())
-                    .map_err(|_| NativeLvReadPlanError::TraversalLimit)?,
+                    .map_err(|_| NativeLvReadPlanError::RangeOverflow)?,
             )
         })?;
         let relative = span

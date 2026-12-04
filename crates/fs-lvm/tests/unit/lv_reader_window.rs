@@ -92,8 +92,18 @@ fn empty_eof_and_invalid_window_requests_have_exact_mathematical_results() {
 #[test]
 fn mapping_budget_failures_keep_their_typed_payload_and_resource_category() {
     for failure in [
-        NativeLvReadPlanError::TraversalLimit,
-        NativeLvReadPlanError::SpanLimit,
+        NativeLvReadPlanError::TraversalLimit {
+            required: 65,
+            limit: 64,
+        },
+        NativeLvReadPlanError::SpanLimit {
+            required: 2,
+            limit: 1,
+        },
+        NativeLvReadPlanError::ReadBytesLimit {
+            required: 4097,
+            limit: 4096,
+        },
     ] {
         let error = plan_io_error(failure);
         assert_eq!(error.kind(), std::io::ErrorKind::OutOfMemory);
@@ -102,7 +112,11 @@ fn mapping_budget_failures_keep_their_typed_payload_and_resource_category() {
                 .get_ref()
                 .unwrap()
                 .downcast_ref::<NativeLvReadPlanError>(),
-            Some(NativeLvReadPlanError::TraversalLimit | NativeLvReadPlanError::SpanLimit)
+            Some(
+                NativeLvReadPlanError::TraversalLimit { .. }
+                    | NativeLvReadPlanError::SpanLimit { .. }
+                    | NativeLvReadPlanError::ReadBytesLimit { .. }
+            )
         ));
     }
 }

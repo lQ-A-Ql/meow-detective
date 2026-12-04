@@ -23,7 +23,6 @@ pub(super) struct ReportContext<'a> {
 
 pub(super) fn collect(mut context: ReportContext<'_>) -> Result<RuntimeReport, RuntimeError> {
     let mut unavailable_activities = BTreeMap::new();
-    super::report_availability::refresh(&mut context, &mut unavailable_activities)?;
     let repository = StructureActivityRepo::new(context.start.connection);
     let activities = context
         .states
@@ -43,7 +42,7 @@ pub(super) fn collect(mut context: ReportContext<'_>) -> Result<RuntimeReport, R
         .collect::<Result<Vec<_>, RuntimeError>>()?;
     super::report_availability::refresh(&mut context, &mut unavailable_activities)?;
     super::report_targets::complete(context.start, context.capabilities, &mut context.results)?;
-    let revocation_witnesses = context
+    let publication_guards = context
         .states
         .iter()
         .filter(|(_, state)| **state == ActivityState::Succeeded)
@@ -51,14 +50,14 @@ pub(super) fn collect(mut context: ReportContext<'_>) -> Result<RuntimeReport, R
             context
                 .proofs
                 .get(key)
-                .map(|proof| (key.clone(), proof.revocation_witnesses()))
+                .map(|proof| (key.clone(), proof.publication_guard()))
         })
         .collect();
     Ok(RuntimeReport {
         run_id: context.activity_run_id.into(),
         activities,
         unavailable_activities,
-        revocation_witnesses,
+        publication_guards,
         activity_stages: context
             .dag
             .definitions()

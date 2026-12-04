@@ -50,25 +50,46 @@ pub(super) fn build(
 }
 
 pub(super) fn mapping_error(error: RegisteredMappingError) -> RuntimeError {
+    if let Some(resource) = source_kernel::resource_budget::ResourceError::find(&error) {
+        return super::super::proof_state::classify(resource.into_io());
+    }
     match error {
         RegisteredMappingError::Changed => super::derived::conflict(ConflictReason::InputChanged),
         RegisteredMappingError::MissingVersion => {
             super::derived::conflict(ConflictReason::NativeVersion)
         }
-        RegisteredMappingError::MissingInput | RegisteredMappingError::Cycle => {
-            super::derived::conflict(ConflictReason::MemberIdentity)
+        RegisteredMappingError::Cycle => super::derived::conflict(ConflictReason::MemberIdentity),
+        RegisteredMappingError::MissingInput => {
+            RuntimeError::Target(TargetFailure::MissingEvidence {
+                requirement: domain::structure::EvidenceRequirement::BackingVersion,
+            })
         }
         RegisteredMappingError::Unsupported => super::derived::unsupported(),
         RegisteredMappingError::Access(error) => super::range::target_error(error),
-        RegisteredMappingError::Database(error) => RuntimeError::Database(error),
+        RegisteredMappingError::Database(error) => {
+            super::super::native_catalog::catalog_database_error(error)
+        }
+        RegisteredMappingError::Lvm(evidence_access::lvm::LvmPlanError::Io(error))
+        | RegisteredMappingError::Mapping(evidence_access::lvm::LvmRangePlanError::Plan(
+            evidence_access::lvm::LvmPlanError::Io(error),
+        ))
+        | RegisteredMappingError::Md(evidence_access::mdraid::MdRaidPlanError::Io(error)) => {
+            super::super::proof_state::classify(error)
+        }
+        RegisteredMappingError::Lvm(
+            evidence_access::lvm::LvmPlanError::SourceContentChanged
+            | evidence_access::lvm::LvmPlanError::InvalidContentIdentity,
+        )
+        | RegisteredMappingError::Mapping(evidence_access::lvm::LvmRangePlanError::Plan(
+            evidence_access::lvm::LvmPlanError::SourceContentChanged
+            | evidence_access::lvm::LvmPlanError::InvalidContentIdentity,
+        ))
+        | RegisteredMappingError::Md(
+            evidence_access::mdraid::MdRaidPlanError::SourceContentChanged
+            | evidence_access::mdraid::MdRaidPlanError::InvalidContentIdentity,
+        ) => super::derived::conflict(ConflictReason::InputChanged),
         RegisteredMappingError::Io(error) => super::super::proof_state::classify(error),
-        error @ RegisteredMappingError::Limit => {
-            RuntimeError::Io(std::io::Error::new(std::io::ErrorKind::OutOfMemory, error))
-        }
-        RegisteredMappingError::MdRange(error) => RuntimeError::Io(error.into()),
-        error @ RegisteredMappingError::Mapping(_) => {
-            RuntimeError::Io(std::io::Error::other(error))
-        }
+        RegisteredMappingError::Overflow => RuntimeError::Capacity,
         _ => RuntimeError::Target(TargetFailure::CorruptMetadata {
             reason: MetadataFailure::InvalidStructure,
         }),

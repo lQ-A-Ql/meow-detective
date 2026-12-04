@@ -116,7 +116,10 @@ export type StructureGoalTargetFailure =
         | 'catalogs'
         | 'io_domains'
         | 'active_work'
-        | 'dependency_depth';
+        | 'dependency_depth'
+        | 'mapping_nodes'
+        | 'read_operations'
+        | 'dependency_edges';
       required: number;
       limit: number;
     }

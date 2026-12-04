@@ -148,13 +148,10 @@ pub(super) fn seal(
             .map_err(super::super::proof_state::classify)?
     };
     let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
-    if serde_json::to_vec(&payload)
-        .map_err(|_| RuntimeError::InvalidOutput)?
-        .len() as u64
-        > context.request.resource_policy.page_bytes
-    {
-        return Err(RuntimeError::Capacity);
-    }
+    super::super::analysis::validate_output_budget(
+        &payload,
+        context.request.resource_policy.page_bytes,
+    )?;
     let proof = SnapshotAnalysisSession::acquire_for_scope(
         scope,
         activity

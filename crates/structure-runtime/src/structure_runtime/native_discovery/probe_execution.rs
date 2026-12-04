@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use domain::structure::{SourceCaptureRef, StructureAttemptRef};
-use evidence_access::datasource_service::{FrozenCollectionSource, ImageCollectionPlan};
+use evidence_access::{
+    datasource_service::{FrozenCollectionSource, ImageCollectionPlan},
+    source_runtime::collection_input::CollectionInput,
+};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 use source_kernel::source_runtime::verification::VerificationBatch;
@@ -29,11 +32,14 @@ pub(super) fn execute(
         std::slice::from_ref(&input),
         &activity.work.input_capability_versions,
     )?;
-    let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
-    context.require_running_activity(&writer, activity)?;
-    let scope = super::probe::observation_scope(&writer, context.case_root, capture)?;
-    let frozen = load_input(&writer, &input, activity, context)?;
-    let (probe, observations) = observe(&frozen, &writer, context)?;
+    let connection = context.connection;
+    context.require_running_activity(connection, activity)?;
+    let scope = super::probe::observation_scope(connection, context.case_root, capture)?;
+    let frozen = load_input(connection, &input, activity, context, &scope)?;
+    let (mut probe, observations) = observe(&frozen, connection, context)?;
+    probe["importSetId"] =
+        serde_json::to_value(super::collection_scope::import_set(connection, capture)?)
+            .map_err(|_| RuntimeError::InvalidOutput)?;
     let result = NativeObservationResult {
         kind: NativeObservationKind::Probe,
         capture: capture.clone(),
@@ -42,6 +48,11 @@ pub(super) fn execute(
         observations,
         plans: vec![],
     };
+    let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
+    super::super::analysis::validate_output_budget(
+        &payload,
+        context.request.resource_policy.page_bytes,
+    )?;
     let proof = SnapshotAnalysisSession::acquire_for_scope(
         scope,
         activity
@@ -56,10 +67,10 @@ pub(super) fn execute(
         activity.work.adapter_id.clone(),
         activity.work.policy_version.clone(),
     )?
-    .seal(&serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?)?;
+    .seal(&payload)?;
     let capabilities =
         super::probe::expected_capabilities(&result, &activity.subject, &activity.scope_id)?;
-    context.require_running_activity(&writer, activity)?;
+    context.require_running_activity(connection, activity)?;
     let output = ActivityOutput {
         proof: Arc::new(ActivityProof::Snapshot(Box::new(proof))),
         capabilities,
@@ -68,7 +79,7 @@ pub(super) fn execute(
         read_plan: None,
         native: Some(NativeActivityResult::Observation(result)),
     };
-    operation.store(activity, &output, frozen, &writer)?;
+    operation.store(activity, &output, frozen)?;
     Ok(output)
 }
 
@@ -80,6 +91,12 @@ fn observe(
     let native = ImageCollectionPlan::probe_frozen(frozen.clone(), context.cancel)
         .map_err(super::validation::collection_error)?;
     let mut probe = super::probe::project_probe(&native);
+    probe["readRanges"] = serde_json::to_value(
+        frozen
+            .read_ranges()
+            .map_err(super::validation::collection_error)?,
+    )
+    .map_err(|_| RuntimeError::InvalidOutput)?;
     let metrics = frozen.read_metrics();
     probe["mappedReadMetrics"] = serde_json::json!({
         "storedReads": metrics.stored_reads, "storedBytes": metrics.stored_bytes,
@@ -91,17 +108,19 @@ fn observe(
         .into();
     probe["collectionInput"] =
         serde_json::to_value(frozen.identity()).map_err(|_| RuntimeError::InvalidOutput)?;
-    let batch = VerificationBatch::new(Some(StructureAttemptRef {
-        attempt_id: context.owner.attempt_id.clone(),
-        owner: context.owner.owner_id.clone(),
-    }))?;
-    if let Some(receipt) = frozen
-        .verify_read_ranges(connection, context.case_root, &batch, context.cancel)
-        .map_err(super::validation::collection_error)?
-    {
-        receipt.validate()?;
-        probe["mappedReadReceipt"] =
-            serde_json::to_value(receipt.receipt()).map_err(|_| RuntimeError::InvalidOutput)?;
+    if matches!(frozen.identity(), CollectionInput::MappedVersion(_)) {
+        let batch = VerificationBatch::new(Some(StructureAttemptRef {
+            attempt_id: context.owner.attempt_id.clone(),
+            owner: context.owner.owner_id.clone(),
+        }))?;
+        if let Some(receipt) = frozen
+            .verify_read_ranges(connection, context.case_root, &batch, context.cancel)
+            .map_err(super::validation::collection_error)?
+        {
+            receipt.validate()?;
+            probe["mappedReadReceipt"] =
+                serde_json::to_value(receipt.receipt()).map_err(|_| RuntimeError::InvalidOutput)?;
+        }
     }
     Ok((probe, native.observations))
 }
@@ -111,6 +130,7 @@ fn load_input(
     input: &NativeInputBinding,
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
+    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<FrozenCollectionSource, RuntimeError> {
     let capture = &input.capture;
     let kind = DataSourceRepo::new(connection)
@@ -124,6 +144,7 @@ fn load_input(
                 capture,
                 context.cancel,
             )
+            .and_then(|frozen| frozen.with_read_tracking(scope.clone(), context.cancel))
         }
         domain::DataSourceKind::MdRaid | domain::DataSourceKind::LvmLogicalVolume => {
             if !context.request.source_scope.contains(capture) {
@@ -157,12 +178,25 @@ pub(super) fn validate_input_result(
     connection: &rusqlite::Connection,
     root: &std::path::Path,
 ) -> Result<(), RuntimeError> {
-    use evidence_access::source_runtime::collection_input::CollectionInput;
+    let import_set_id: Option<String> = serde_json::from_value(result.probe["importSetId"].clone())
+        .map_err(|_| RuntimeError::InvalidOutput)?;
+    if import_set_id != super::collection_scope::import_set(connection, &result.capture)? {
+        return Err(RuntimeError::InvalidOutput);
+    }
     let identity: CollectionInput = serde_json::from_value(result.probe["collectionInput"].clone())
         .map_err(|_| RuntimeError::InvalidOutput)?;
     identity
         .validate_revision(connection, &result.capture.source)
         .map_err(super::inputs::identity_error)?;
+    let ranges: Option<domain::structure::ByteRangeSet> =
+        serde_json::from_value(result.probe["readRanges"].clone())
+            .map_err(|_| RuntimeError::InvalidOutput)?;
+    if ranges
+        .as_ref()
+        .is_some_and(|ranges| ranges.target_size() != identity.logical_size())
+    {
+        return Err(RuntimeError::InvalidOutput);
+    }
     if result.probe["collectionInputIdentitySha256"].as_str()
         != Some(
             identity

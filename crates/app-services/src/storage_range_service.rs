@@ -153,6 +153,12 @@ fn check_cancel(cancel: &AtomicBool) -> Result<(), StorageRangeServiceError> {
 }
 
 fn database_category(error: &persistence_sqlite::DbError) -> ErrorCategory {
+    if matches!(
+        error,
+        persistence_sqlite::DbError::SourceDependencyLimit { .. }
+    ) {
+        return ErrorCategory::Validation;
+    }
     use persistence_sqlite::DbErrorCategory;
     match error.category() {
         DbErrorCategory::Io => ErrorCategory::Io,
@@ -185,9 +191,11 @@ fn access_category(error: &TargetAccessError) -> ErrorCategory {
 
 fn mapping_category(error: &RegisteredMappingError) -> ErrorCategory {
     match error {
-        RegisteredMappingError::Limit
-        | RegisteredMappingError::Range(_)
-        | RegisteredMappingError::Ranges(_) => ErrorCategory::Validation,
+        RegisteredMappingError::Resource(error) => transport::ServiceErrorCategory::category(error),
+        RegisteredMappingError::Overflow => ErrorCategory::Internal,
+        RegisteredMappingError::Range(_) | RegisteredMappingError::Ranges(_) => {
+            ErrorCategory::Validation
+        }
         RegisteredMappingError::Unsupported => ErrorCategory::Unsupported,
         RegisteredMappingError::Database(error) => database_category(error),
         RegisteredMappingError::Lvm(error) => error.category(),

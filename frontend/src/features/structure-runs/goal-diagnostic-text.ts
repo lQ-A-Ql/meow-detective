@@ -67,6 +67,9 @@ const vocabulary = {
     'io_domains',
     'active_work',
     'dependency_depth',
+    'mapping_nodes',
+    'read_operations',
+    'dependency_edges',
   ],
 } satisfies Record<string, readonly string[]>;
 

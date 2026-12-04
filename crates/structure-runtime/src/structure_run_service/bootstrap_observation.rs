@@ -3,8 +3,8 @@ use std::{cell::RefCell, error::Error};
 use domain::{
     structure::{
         ActivityState, BootstrapActivityDefinition, CancellationScope, CapabilityKind,
-        ConflictReason, MetadataFailure, RunState, SourceCaptureRef, StructureBootstrapResult,
-        StructureInputRef, StructureSubmission, TargetFailure,
+        ConflictReason, RunState, SourceCaptureRef, StructureBootstrapResult, StructureInputRef,
+        StructureSubmission, TargetFailure,
     },
     JobId,
 };
@@ -41,13 +41,14 @@ pub(super) fn execute(
     run: &ValidatedRun,
     intake_execution: StructureIntakeExecution<'_>,
 ) -> Result<StructureBootstrapResult, StructureRunServiceError> {
+    if !definition.bootstrap.source_kind.requires_observation() {
+        return Ok(execute_structure_intake(intake_execution)?);
+    }
     let input = &definition.bootstrap.input;
     let intake = StructureIntakeRepo::new(execution.connection)
         .find(&input.case_id, &input.ticket_id)?
         .ok_or(StructureRunServiceError::InvalidRequest)?;
-    if !definition.bootstrap.source_kind.requires_observation()
-        || intake.state != StructureIntakeState::Pending
-    {
+    if intake.state != StructureIntakeState::Pending {
         return Ok(execute_structure_intake(intake_execution)?);
     }
     if intake_execution.definition != &definition.bootstrap
@@ -83,7 +84,14 @@ fn observe(
     job: &JobId,
 ) -> Result<StructureBootstrapResult, StructureRunServiceError> {
     let observed = begin_structure_intake_observation(intake_execution)?;
-    let catalog = catalog(execution, definition, run, &observed, job)?;
+    let catalog = catalog(
+        execution,
+        definition,
+        run,
+        &observed,
+        job,
+        intake_execution.validate_publication,
+    )?;
     require_running(execution.connection, execution, definition, run)?;
     Ok(complete_structure_intake_observation(
         intake_execution,
@@ -98,6 +106,7 @@ fn catalog(
     run: &ValidatedRun,
     observed: &StructureIntakeObservation,
     job: &JobId,
+    validate_intake: Option<&crate::structure_intake_service::IntakePublicationGuard<'_>>,
 ) -> Result<CatalogBuildResult, StructureRunServiceError> {
     let submission = &run.submission;
     let source = observed.source();
@@ -140,7 +149,15 @@ fn catalog(
         return Ok(result);
     }
     let config = super::production_registry::import_config(source, settings)?;
-    build_catalog(execution, definition, run, observed, job, config)
+    build_catalog(
+        execution,
+        definition,
+        run,
+        observed,
+        job,
+        config,
+        validate_intake,
+    )
 }
 
 fn build_catalog(
@@ -150,6 +167,7 @@ fn build_catalog(
     observed: &StructureIntakeObservation,
     job: &JobId,
     config: ImportSourceConfig,
+    validate_intake: Option<&crate::structure_intake_service::IntakePublicationGuard<'_>>,
 ) -> Result<CatalogBuildResult, StructureRunServiceError> {
     let submission = &run.submission;
     let publication_error = RefCell::new(None);
@@ -158,6 +176,9 @@ fn build_catalog(
             require_running(connection, execution, definition, run).and_then(|current_job| {
                 if current_job != *job {
                     return Err(StructureRunServiceError::InvalidRequest);
+                }
+                if let Some(validate) = validate_intake {
+                    validate(connection)?;
                 }
                 Ok(observed.validate_publication(connection, execution.cancel)?)
             });
@@ -182,6 +203,7 @@ fn build_catalog(
         import_config: config,
         input_policy: CatalogInputPolicy::Observe(observed.acquisition_id().clone()),
         cancel: execution.cancel,
+        deadline_unix_ms: submission.resource_policy.deadline_unix_ms,
         max_workers: Some(import_workers(submission)),
         event_sink: events
             .as_deref()
@@ -260,8 +282,15 @@ fn require_running(
     Ok(job)
 }
 
-fn target_failure(error: &StructureRunServiceError) -> Option<TargetFailure> {
+pub(super) fn target_failure(error: &StructureRunServiceError) -> Option<TargetFailure> {
     match error {
+        StructureRunServiceError::Runtime(crate::structure_runtime::RuntimeError::Resources(
+            crate::structure_runtime::run_resources::RunResourceError::Admission(resource),
+        )) => match resource {
+            source_kernel::resource_budget::ResourceError::Busy => None,
+            source_kernel::resource_budget::ResourceError::Cancelled => Some(cancelled()),
+            resource => crate::structure_runtime::classify_input_error(&resource.into_io()),
+        },
         StructureRunServiceError::Bootstrap(StructureIntakeServiceError::Resource(
             source_kernel::resource_budget::ResourceError::DeadlineExceeded,
         )) => Some(TargetFailure::DeadlineExceeded),
@@ -286,17 +315,14 @@ fn target_failure(error: &StructureRunServiceError) -> Option<TargetFailure> {
             NativeCatalogError::ObservationRequired | NativeCatalogError::DerivedSource => {
                 Some(unsupported())
             }
-            NativeCatalogError::Operation(error) => match error.category.as_str() {
-                "cancelled" => Some(cancelled()),
-                "timeout" => Some(TargetFailure::DeadlineExceeded),
-                "unsupported" => Some(unsupported()),
-                "parser" => Some(TargetFailure::CorruptMetadata {
-                    reason: MetadataFailure::InvalidStructure,
-                }),
-                "io" if error.code == "SOURCE_REVISION_CHANGED" => Some(changed()),
-                "io" => Some(TargetFailure::IoUnavailable),
-                _ => None,
-            },
+            NativeCatalogError::Operation(error) => {
+                match crate::structure_runtime::native_catalog::catalog_error(
+                    NativeCatalogError::Operation(error.clone()),
+                ) {
+                    crate::structure_runtime::RuntimeError::Target(failure) => Some(failure),
+                    _ => None,
+                }
+            }
             NativeCatalogError::Database(error) => database_failure(error),
             _ => causes(error),
         },
@@ -310,6 +336,15 @@ fn target_failure(error: &StructureRunServiceError) -> Option<TargetFailure> {
 
 fn database_failure(error: &DbError) -> Option<TargetFailure> {
     match error {
+        DbError::SourceDependencyLimit {
+            resource,
+            required,
+            limit,
+        } => Some(TargetFailure::ResourceLimit {
+            resource: *resource,
+            required: *required,
+            limit: *limit,
+        }),
         DbError::SourceRevisionChanged => Some(changed()),
         DbError::ReadCancelled => Some(cancelled()),
         DbError::ReadTimedOut => Some(TargetFailure::DeadlineExceeded),
@@ -319,6 +354,13 @@ fn database_failure(error: &DbError) -> Option<TargetFailure> {
 }
 
 fn causes(mut error: &(dyn Error + 'static)) -> Option<TargetFailure> {
+    if let Some(resource) = source_kernel::resource_budget::ResourceError::find(error) {
+        return match resource {
+            source_kernel::resource_budget::ResourceError::Busy => None,
+            source_kernel::resource_budget::ResourceError::Cancelled => Some(cancelled()),
+            resource => crate::structure_runtime::classify_input_error(&resource.into_io()),
+        };
+    }
     loop {
         if let Some(failure) = error.downcast_ref::<DbError>().and_then(database_failure) {
             return Some(failure);

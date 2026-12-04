@@ -115,4 +115,7 @@ pub enum StructureGoalResourceKindDto {
     IoDomains,
     ActiveWork,
     DependencyDepth,
+    MappingNodes,
+    ReadOperations,
+    DependencyEdges,
 }

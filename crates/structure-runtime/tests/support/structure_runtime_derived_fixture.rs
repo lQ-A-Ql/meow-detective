@@ -7,7 +7,8 @@ use domain::{
 };
 use evidence_access::source_runtime::collection_input::CollectionInput;
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
+    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    source_revision_repo::SourceRevisionRepo,
 };
 
 use super::fixture::Fixture;
@@ -155,8 +156,10 @@ fn register_inputs(case: &Fixture, contents: &[CollectionInput]) -> Vec<SourceRe
                 imported_at: Utc::now(),
                 provenance: DataSourceProvenance::unknown(),
             };
+            let mut storage = DataSourceStorage::source_db(&source.id.0, None, None);
+            storage.import_state = "ready_metadata".into();
             DataSourceRepo::new(&case.connection)
-                .insert(&case.case_id, &source)
+                .insert_with_storage(&case.case_id, &source, &storage)
                 .unwrap();
             let reference = SourceRevisionRepo::new(&case.connection)
                 .bind(
@@ -172,6 +175,9 @@ fn register_inputs(case: &Fixture, contents: &[CollectionInput]) -> Vec<SourceRe
                 .unwrap();
             let control =
                 source_kernel::source_db::open_source_db(case.root.path(), &source.id).unwrap();
+            DataSourceRepo::new(&control)
+                .upsert_source_local_metadata(&case.case_id, &source)
+                .unwrap();
             evidence_access::source_runtime::content::persist_registered_content(
                 &control, &reference, content,
             )

@@ -1047,6 +1047,9 @@ fn target_failures_roundtrip_all_typed_reasons_without_arbitrary_error_text() {
         ResourceKind::IoDomains,
         ResourceKind::ActiveWork,
         ResourceKind::DependencyDepth,
+        ResourceKind::MappingNodes,
+        ResourceKind::ReadOperations,
+        ResourceKind::DependencyEdges,
     ] {
         let failure = TargetFailure::ResourceLimit {
             resource,

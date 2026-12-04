@@ -255,12 +255,19 @@ fn open_inputs(
                     "LVM declared PV UUID is empty",
                 ));
             }
-            let mut reader = match verified_opener {
-                Some(open) => open(content, scope.clone())?,
-                None => content
-                    .open_verified(cancel, scope.clone())
-                    .map_err(io::Error::other)?,
-            };
+            let mut reader =
+                match verified_opener {
+                    Some(open) => open(content, scope.clone())?,
+                    None => content
+                        .open_verified(cancel, scope.clone())
+                        .map_err(|error| match error {
+                            crate::source_runtime::content::ContentError::Io(error) => error,
+                            crate::source_runtime::content::ContentError::Cancelled => {
+                                io::Error::new(io::ErrorKind::Interrupted, error)
+                            }
+                            error => io::Error::other(error),
+                        })?,
+                };
             if offset
                 .checked_add(4 * 512)
                 .is_none_or(|end| end > reader.info().size)

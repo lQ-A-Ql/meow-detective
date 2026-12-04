@@ -61,18 +61,10 @@ pub(super) fn execute(
     context.require_running_activity(&writer, activity)?;
     super::namespace_result::require_checkpoint(&result, &writer)?;
     let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
-    let required = serde_json::to_vec(&payload)
-        .map_err(|_| RuntimeError::InvalidOutput)?
-        .len() as u64;
-    if required > context.request.resource_policy.page_bytes {
-        return Err(RuntimeError::Target(
-            domain::structure::TargetFailure::ResourceLimit {
-                resource: domain::structure::ResourceKind::Bytes,
-                required,
-                limit: context.request.resource_policy.page_bytes,
-            },
-        ));
-    }
+    super::super::analysis::validate_output_budget(
+        &payload,
+        context.request.resource_policy.page_bytes,
+    )?;
     let proof = SnapshotAnalysisSession::acquire(
         context.case_root,
         &result.capture.source,

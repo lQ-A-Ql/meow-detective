@@ -68,13 +68,10 @@ pub(super) fn execute(
         return Err(RuntimeError::InvalidOutput);
     }
     let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
-    if serde_json::to_vec(&payload)
-        .map_err(|_| RuntimeError::InvalidOutput)?
-        .len() as u64
-        > context.request.resource_policy.page_bytes
-    {
-        return Err(RuntimeError::Capacity);
-    }
+    super::super::analysis::validate_output_budget(
+        &payload,
+        context.request.resource_policy.page_bytes,
+    )?;
     let proof = SnapshotAnalysisSession::acquire(
         context.case_root,
         &result.capture.source,
@@ -90,9 +87,9 @@ pub(super) fn execute(
         activity.work.adapter_id.clone(),
         activity.work.policy_version.clone(),
     )
-    .map_err(super::super::proof_state::classify)?
+    .map_err(super::errors::published_io_error)?
     .seal(&payload)
-    .map_err(super::super::proof_state::classify)?;
+    .map_err(super::errors::published_io_error)?;
     let capabilities = catalog_capabilities(&result, &activity.scope_id, &proof)?;
     let proof = Arc::new(ActivityProof::Snapshot(Box::new(proof)));
     Ok(ActivityOutput {
@@ -158,6 +155,7 @@ fn catalog(
             _ => CatalogInputPolicy::Observe(input.capture.acquisition_id.clone()),
         },
         cancel: context.cancel,
+        deadline_unix_ms: context.request.resource_policy.deadline_unix_ms,
         max_workers: Some(
             import_core::import_scheduler::resolve_import_worker_count(
                 parameters

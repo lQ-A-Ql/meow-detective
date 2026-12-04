@@ -1,5 +1,6 @@
 use std::{fs::File, io::Read, sync::atomic::AtomicBool};
 
+use evidence_core::EvidenceReader;
 use source_kernel::source_runtime::{
     host_io_domain::identify, leaf_admission::global_leaf_admission,
 };
@@ -28,7 +29,7 @@ fn verify_registered_host_domain(e01: bool) {
     );
     assert_eq!(actual, identify([&File::open(path).unwrap()]).unwrap());
     let cancel = AtomicBool::new(false);
-    let mut access = evidence_access::structure_access::plan_registered_access(
+    let access = evidence_access::structure_access::plan_registered_access(
         &fixture.conn,
         fixture.root.path(),
         evidence_access::structure_access::RegisteredAccessRequest {
@@ -43,13 +44,15 @@ fn verify_registered_host_domain(e01: bool) {
         &cancel,
     )
     .unwrap();
-    access.reader.configure_fresh_read();
+    let mut reader =
+        evidence_access::structure_access::open_verified_view(access, &cancel).unwrap();
+    reader.configure_fresh_read();
     let before = global_leaf_admission().snapshot();
     let mut content = Vec::new();
-    access.reader.read_to_end(&mut content).unwrap();
+    reader.read_to_end(&mut content).unwrap();
     let after = global_leaf_admission().snapshot();
     assert_eq!(content, expected);
-    let stored = access.reader.read_metrics().stored_bytes;
+    let stored = reader.read_metrics().stored_bytes;
     assert!(stored > 0);
     assert_eq!(
         after.completed_known_service_bytes - before.completed_known_service_bytes,
