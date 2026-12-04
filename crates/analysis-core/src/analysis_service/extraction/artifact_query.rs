@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use transport::dto::AnalysisParseStatusDto;
 mod selection;
 
-use selection::{count, host_config, select, Order};
+use selection::{host_config, select, select_counted, Order};
 
 #[derive(Clone)]
 pub(super) struct AnalysisArtifactRow {
@@ -24,7 +24,10 @@ pub(super) fn count_artifacts_by_type(
     conn: &Connection,
     artifact_type: &str,
 ) -> Result<u64, AnalysisServiceError> {
-    sum_type_counts(conn, |family| family == artifact_type)
+    Ok(
+        persistence_source::repositories::artifact_repo::ArtifactRepo::new(conn)
+            .count_for_family(Some(artifact_type))?,
+    )
 }
 
 pub(super) fn count_artifacts_by_family_prefix(
@@ -85,52 +88,13 @@ pub(super) fn query_evtx_artifact_rows(
     select(conn, families, |_| true, Order::Event, offset, limit)
 }
 
-pub(super) fn query_evtx_artifact_rows_by_kinds(
-    conn: &Connection,
-    artifact_type: &str,
-    kinds: &[&str],
-    offset: u64,
-    limit: u32,
-) -> Result<Vec<AnalysisArtifactRow>, AnalysisServiceError> {
-    select(
-        conn,
-        &[artifact_type],
-        |artifact| {
-            artifact
-                .attrs
-                .get("kind")
-                .and_then(Value::as_str)
-                .is_some_and(|kind| kinds.contains(&kind))
-        },
-        Order::Event,
-        offset,
-        limit,
-    )
-}
-
-pub(super) fn count_linux_system_config_by_kind(
-    conn: &Connection,
-    config_kind: &str,
-) -> Result<u64, AnalysisServiceError> {
-    count(conn, Some(&["LinuxSystemConfig"]), |artifact| {
-        host_config(artifact, config_kind)
-    })
-}
-
-pub(super) fn count_linux_system_config_by_kind_paged(
-    conn: &Connection,
-    config_kind: &str,
-) -> Result<u64, AnalysisServiceError> {
-    count_linux_system_config_by_kind(conn, config_kind)
-}
-
 pub(super) fn query_linux_system_config_by_kind_paged(
     conn: &Connection,
     config_kind: &str,
     offset: u64,
     limit: u32,
-) -> Result<Vec<AnalysisArtifactRow>, AnalysisServiceError> {
-    select(
+) -> Result<(u64, Vec<AnalysisArtifactRow>), AnalysisServiceError> {
+    select_counted(
         conn,
         &["LinuxSystemConfig"],
         |artifact| host_config(artifact, config_kind),
@@ -138,6 +102,34 @@ pub(super) fn query_linux_system_config_by_kind_paged(
         offset,
         limit,
     )
+}
+
+pub(super) fn query_evtx_artifact_page(
+    conn: &Connection,
+    family: &str,
+    kinds: Option<&[&str]>,
+    offset: u64,
+    limit: u32,
+    mut observe: impl FnMut(&domain::Artifact),
+) -> Result<Vec<AnalysisArtifactRow>, AnalysisServiceError> {
+    select_counted(
+        conn,
+        &[family],
+        |artifact| {
+            observe(artifact);
+            kinds.is_none_or(|kinds| {
+                artifact
+                    .attrs
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .is_some_and(|kind| kinds.contains(&kind))
+            })
+        },
+        Order::Event,
+        offset,
+        limit,
+    )
+    .map(|(_, rows)| rows)
 }
 
 pub(super) fn status_from_total(total: u64) -> AnalysisParseStatusDto {

@@ -1,13 +1,12 @@
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::extraction::artifact_query::{
-    count_artifacts_by_type, query_evtx_artifact_rows, query_evtx_artifact_rows_by_kinds,
-    status_from_total, AnalysisArtifactRow,
+    count_artifacts_by_type, query_evtx_artifact_page, query_evtx_artifact_rows, status_from_total,
+    AnalysisArtifactRow,
 };
 use crate::analysis_service::extraction::attr_mapping::{
     details_attr, optional_string_attr, optional_u64_attr, string_attr, u32_attr,
 };
 use chrono::Utc;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use rusqlite::Connection;
 use transport::dto::{
     EvtxApplicationEventDto, EvtxBootEventDto, EvtxEventSummaryDto, EvtxEventViewDto,
@@ -21,7 +20,7 @@ pub fn get_evtx_event_summary(
     limit: u32,
 ) -> Result<EvtxEventSummaryDto, AnalysisServiceError> {
     let counts = EvtxCounts::load(conn)?;
-    let metrics = EvtxMetrics::load(conn, &counts)?;
+    let mut metrics = EvtxMetrics::default();
     let boot_events = if view.is_none() || view == Some(EvtxEventViewDto::Boot) {
         map_boot_events(query_evtx_artifact_rows(
             conn,
@@ -32,17 +31,27 @@ pub fn get_evtx_event_summary(
     } else {
         Vec::new()
     };
-    let security_events = query_security_view(conn, view, offset, limit)?;
-    let application_events = if view.is_none() || view == Some(EvtxEventViewDto::Application) {
-        map_application_events(query_evtx_artifact_rows(
-            conn,
-            &["EvtxApplicationEvent"],
-            offset,
-            limit,
-        )?)
-    } else {
-        Vec::new()
-    };
+    let security_events = map_security_events(query_evtx_artifact_page(
+        conn,
+        "EvtxSecurityEvent",
+        security_kinds(view),
+        offset,
+        limit,
+        |artifact| metrics.observe(artifact),
+    )?);
+    let application_events = map_application_events(query_evtx_artifact_page(
+        conn,
+        "EvtxApplicationEvent",
+        None,
+        offset,
+        if view.is_none() || view == Some(EvtxEventViewDto::Application) {
+            limit
+        } else {
+            0
+        },
+        |artifact| metrics.observe(artifact),
+    )?);
+    metrics.finish(&counts);
     let page_total = match view {
         Some(EvtxEventViewDto::Boot) => counts.boot_shutdown,
         Some(EvtxEventViewDto::Logon) => metrics.logon_logoff + metrics.privilege_escalation,
@@ -72,13 +81,8 @@ pub fn get_evtx_event_summary(
     })
 }
 
-fn query_security_view(
-    conn: &Connection,
-    view: Option<EvtxEventViewDto>,
-    offset: u64,
-    limit: u32,
-) -> Result<Vec<EvtxSecurityEventDto>, AnalysisServiceError> {
-    let kinds: Option<&[&str]> = match view {
+fn security_kinds(view: Option<EvtxEventViewDto>) -> Option<&'static [&'static str]> {
+    match view {
         Some(EvtxEventViewDto::Logon) => {
             Some(&["logonSuccess", "logonFailure", "explicitCredentials"])
         }
@@ -90,15 +94,8 @@ fn query_security_view(
             "groupMemberAdded",
         ]),
         None => None,
-        Some(EvtxEventViewDto::Boot | EvtxEventViewDto::Application) => return Ok(Vec::new()),
-    };
-    let rows = match kinds {
-        Some(kinds) => {
-            query_evtx_artifact_rows_by_kinds(conn, "EvtxSecurityEvent", kinds, offset, limit)?
-        }
-        None => query_evtx_artifact_rows(conn, &["EvtxSecurityEvent"], offset, limit)?,
-    };
-    Ok(map_security_events(rows))
+        Some(EvtxEventViewDto::Boot | EvtxEventViewDto::Application) => Some(&[]),
+    }
 }
 
 struct EvtxCounts {
@@ -134,32 +131,28 @@ struct EvtxMetrics {
 }
 
 impl EvtxMetrics {
-    fn load(conn: &Connection, counts: &EvtxCounts) -> Result<Self, AnalysisServiceError> {
-        let mut metrics = Self::default();
-        for artifact_type in ["EvtxSecurityEvent", "EvtxApplicationEvent"] {
-            ArtifactRepo::new(conn).visit_by_family(Some(artifact_type), |artifact| {
-                let kind = artifact
-                    .attrs
-                    .get("kind")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default();
-                metrics.add_kind_count(artifact_type, kind, 1);
-                Ok(())
-            })?;
-        }
+    fn observe(&mut self, artifact: &domain::Artifact) {
+        let kind = artifact
+            .attrs
+            .get("kind")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        self.add_kind_count(&artifact.family, kind, 1);
+    }
+
+    fn finish(&mut self, counts: &EvtxCounts) {
         let other = counts
             .security
-            .saturating_sub(metrics.logon_logoff)
-            .saturating_sub(metrics.privilege_escalation)
-            .saturating_sub(metrics.process_execution)
-            .saturating_sub(metrics.account_management)
-            .saturating_sub(metrics.scheduled_task)
+            .saturating_sub(self.logon_logoff)
+            .saturating_sub(self.privilege_escalation)
+            .saturating_sub(self.process_execution)
+            .saturating_sub(self.account_management)
+            .saturating_sub(self.scheduled_task)
             + counts
                 .application
-                .saturating_sub(metrics.application_crash)
-                .saturating_sub(metrics.software_installation);
-        metrics.other = other;
-        Ok(metrics)
+                .saturating_sub(self.application_crash)
+                .saturating_sub(self.software_installation);
+        self.other = other;
     }
 
     fn add_kind_count(&mut self, artifact_type: &str, kind: &str, count: u64) {

@@ -243,7 +243,11 @@ fn evtx_summary_pages_the_requested_view_and_counts_the_full_dataset() {
         .insert_batch(&artifacts, "case-analysis", &data_source_id.0)
         .unwrap();
 
+    persistence_source::fjall::instrumentation::enable();
+    persistence_source::fjall::instrumentation::reset();
     let first_page = get_evtx_event_summary(&conn, Some(EvtxEventViewDto::Process), 0, 1).unwrap();
+    let reads = persistence_source::fjall::instrumentation::snapshot();
+    assert_eq!(reads.scan_entries, 3);
     let second_page = get_evtx_event_summary(&conn, Some(EvtxEventViewDto::Process), 1, 1).unwrap();
     let third_page = get_evtx_event_summary(&conn, Some(EvtxEventViewDto::Process), 2, 1).unwrap();
 

@@ -9,9 +9,7 @@ use self::mapping::{LinuxCounts, LinuxEntries};
 use self::system_info::derive_linux_system_info;
 use crate::analysis_service::candidates::collect_linux_artifact_catalog;
 use crate::analysis_service::error::AnalysisServiceError;
-use crate::analysis_service::extraction::artifact_query::{
-    count_linux_system_config_by_kind_paged, query_linux_system_config_by_kind_paged,
-};
+use crate::analysis_service::extraction::artifact_query::query_linux_system_config_by_kind_paged;
 use crate::analysis_service::extraction::observability::{
     linux_summary_observability, linux_summary_status, LinuxSummaryObservability,
 };
@@ -85,13 +83,8 @@ pub fn get_linux_system_config_page(
     offset: u64,
     limit: u32,
 ) -> Result<LinuxSystemConfigPageDto, AnalysisServiceError> {
-    let total = count_linux_system_config_by_kind_paged(conn, config_kind)?;
-    let rows = mapping::map_system_configs(query_linux_system_config_by_kind_paged(
-        conn,
-        config_kind,
-        offset,
-        limit,
-    )?);
+    let (total, rows) = query_linux_system_config_by_kind_paged(conn, config_kind, offset, limit)?;
+    let rows = mapping::map_system_configs(rows);
     Ok(LinuxSystemConfigPageDto {
         has_more: offset.saturating_add(rows.len() as u64) < total,
         rows,

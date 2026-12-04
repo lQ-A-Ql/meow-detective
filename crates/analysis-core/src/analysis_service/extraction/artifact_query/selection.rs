@@ -60,21 +60,6 @@ pub(super) fn visit(
     Ok(())
 }
 
-pub(super) fn count(
-    conn: &Connection,
-    families: Option<&[&str]>,
-    filter: impl Fn(&Artifact) -> bool,
-) -> Result<u64, AnalysisServiceError> {
-    let mut total = 0u64;
-    visit(conn, families, |artifact| {
-        if filter(&artifact) {
-            total += 1;
-        }
-        Ok(())
-    })?;
-    Ok(total)
-}
-
 pub(super) fn select(
     conn: &Connection,
     families: &[&str],
@@ -86,6 +71,17 @@ pub(super) fn select(
     if limit == 0 {
         return Ok(Vec::new());
     }
+    select_counted(conn, families, filter, order, offset, limit).map(|(_, rows)| rows)
+}
+
+pub(super) fn select_counted(
+    conn: &Connection,
+    families: &[&str],
+    mut filter: impl FnMut(&Artifact) -> bool,
+    order: Order,
+    offset: u64,
+    limit: u32,
+) -> Result<(u64, Vec<AnalysisArtifactRow>), AnalysisServiceError> {
     let window = offset
         .checked_add(u64::from(limit))
         .and_then(|value| usize::try_from(value).ok())
@@ -93,8 +89,13 @@ pub(super) fn select(
             AnalysisServiceError::InvalidInput("artifact page range exceeds platform limits".into())
         })?;
     let mut ranked = BinaryHeap::new();
+    let mut total = 0;
     visit(conn, Some(families), |artifact| {
         if filter(&artifact) {
+            total += 1;
+            if limit == 0 {
+                return Ok(());
+            }
             let candidate = Ranked {
                 key: key(&artifact, order),
                 artifact,
@@ -108,14 +109,15 @@ pub(super) fn select(
         }
         Ok(())
     })?;
-    Ok(ranked
+    let rows = ranked
         .into_sorted_vec()
         .into_iter()
         .skip(usize::try_from(offset).map_err(|_| {
             AnalysisServiceError::InvalidInput("artifact offset exceeds platform limits".into())
         })?)
         .map(|item| row(item.artifact))
-        .collect())
+        .collect();
+    Ok((total, rows))
 }
 
 fn key(artifact: &Artifact, order: Order) -> Key {

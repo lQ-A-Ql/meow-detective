@@ -110,10 +110,17 @@ fn evtx_pagination_matches_sqlite_timestamp_sequence_oracle() {
     let mut actual = Vec::new();
     for offset in [0, 2, 4] {
         actual.extend(
-            query_evtx_artifact_rows_by_kinds(&conn, "EvtxSecurityEvent", &["logon"], offset, 2)
-                .unwrap()
-                .into_iter()
-                .map(|row| row.id),
+            query_evtx_artifact_page(
+                &conn,
+                "EvtxSecurityEvent",
+                Some(&["logon"]),
+                offset,
+                2,
+                |_| {},
+            )
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id),
         );
     }
     assert_eq!(actual, expected);
@@ -163,10 +170,16 @@ fn linux_system_config_page_preserves_host_filtering() {
     ArtifactRepo::new(&conn)
         .insert_batch(&records, "case", "source")
         .unwrap();
+    persistence_source::fjall::instrumentation::enable();
+    persistence_source::fjall::instrumentation::reset();
+    let (total, rows) =
+        query_linux_system_config_by_kind_paged(&conn, "passwdAccount", 1, 1).unwrap();
     assert_eq!(
-        query_linux_system_config_by_kind_paged(&conn, "passwdAccount", 1, 1).unwrap()[0].id,
-        "user"
+        persistence_source::fjall::instrumentation::snapshot().scan_entries,
+        7
     );
+    assert_eq!(total, 2);
+    assert_eq!(rows[0].id, "user");
 }
 
 #[test]
@@ -216,7 +229,9 @@ fn unconditional_counts_read_only_persisted_counts() {
     let counters = instrumentation::snapshot();
     assert_eq!(counters.scan_entries, 0);
     assert_eq!(counters.point_reads, 1);
+    instrumentation::reset();
     assert_eq!(count_artifacts_by_type(&conn, "RegistryHive").unwrap(), 2);
+    assert_eq!(instrumentation::snapshot().scan_entries, 0);
     assert_eq!(count_artifacts_by_type(&conn, "missing").unwrap(), 0);
     assert_eq!(
         count_artifacts_by_family_prefix(&conn, "LiNuX").unwrap(),

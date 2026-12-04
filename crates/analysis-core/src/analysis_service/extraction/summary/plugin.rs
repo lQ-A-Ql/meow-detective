@@ -67,8 +67,8 @@ pub fn get_plugin_family_entries(
             plugin.plugin_id, family
         )));
     }
-    let total_count = count_plugin_family_artifacts(conn, &plugin.plugin_id, family)?;
-    let entries = query_plugin_family_entries(conn, &plugin.plugin_id, family, offset, limit)?;
+    let (total_count, entries) =
+        query_plugin_family_entries(conn, &plugin.plugin_id, family, offset, limit)?;
     let truncated = offset.saturating_add(entries.len() as u64) < total_count;
     Ok(PluginFamilyEntriesDto {
         plugin_id: plugin.plugin_id.clone(),
@@ -100,7 +100,7 @@ fn query_plugin_family_entries(
     family: &str,
     offset: u64,
     limit: u32,
-) -> Result<Vec<PluginArtifactEntryDto>, AnalysisServiceError> {
+) -> Result<(u64, Vec<PluginArtifactEntryDto>), AnalysisServiceError> {
     let window = offset
         .checked_add(u64::from(limit))
         .and_then(|value| usize::try_from(value).ok())
@@ -108,10 +108,12 @@ fn query_plugin_family_entries(
             AnalysisServiceError::InvalidInput("plugin page range exceeds platform limits".into())
         })?;
     let mut candidates = Vec::new();
+    let mut total_count = 0;
     ArtifactRepo::new(conn).visit_by_family(Some(family), |artifact| {
         if artifact.extractor_id.as_deref() != Some(plugin_id) {
             return Ok(());
         }
+        total_count += 1;
         candidates.push(artifact);
         if candidates.len() > window {
             candidates.sort_by(|left, right| plugin_artifact_cmp(left, right, plugin_id, family));
@@ -120,14 +122,15 @@ fn query_plugin_family_entries(
         Ok(())
     })?;
     candidates.sort_by(|left, right| plugin_artifact_cmp(left, right, plugin_id, family));
-    Ok(candidates
+    let entries = candidates
         .into_iter()
         .skip(usize::try_from(offset).map_err(|_| {
             AnalysisServiceError::InvalidInput("plugin offset exceeds platform limits".into())
         })?)
         .take(limit as usize)
         .map(to_plugin_entry)
-        .collect())
+        .collect();
+    Ok((total_count, entries))
 }
 
 fn to_plugin_entry(artifact: Artifact) -> PluginArtifactEntryDto {
