@@ -20,7 +20,7 @@ pub(super) fn write(
     directory: &Path,
     receipt: &SnapshotAnalysisReceipt,
     output: &Value,
-) -> Result<AnalysisResultRef, AnalysisResultError> {
+) -> Result<(), AnalysisResultError> {
     let payload = serde_json::to_vec(&StoredPayload { receipt, output })?;
     let payload_sha256 = sha256(&payload);
     let runtime = ReadWriteStorageRuntime::open_with_config(directory, DatabaseConfig::default())?;
@@ -47,7 +47,7 @@ pub(super) fn write(
         &AtomicBool::new(false),
         |_, _| {},
     )?;
-    Ok(read(directory, &receipt.source_revision, &receipt.id)?.reference)
+    Ok(())
 }
 
 pub(super) fn read(
