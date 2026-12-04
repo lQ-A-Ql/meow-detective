@@ -247,7 +247,12 @@ pub fn open_ready_source_connections(
     case_root: &std::path::Path,
     case_id: &CaseId,
 ) -> Result<Vec<(DataSourceId, Connection)>, ReadySourceError> {
-    open_ready_source_connections_with(case_conn, case_root, case_id, open_ready_source_by_id)
+    open_ready_source_connections_with(
+        case_conn,
+        case_root,
+        case_id,
+        super::opening::open_registered_source_db_with_storage,
+    )
 }
 
 /// Read-only variant of [`open_ready_source_connections`] for pure query
@@ -262,7 +267,7 @@ pub fn open_ready_source_connections_read_only(
         case_conn,
         case_root,
         case_id,
-        open_ready_source_read_only_by_id,
+        super::opening::open_registered_source_db_read_only_with_storage,
     )
 }
 
@@ -270,18 +275,17 @@ fn open_ready_source_connections_with(
     case_conn: &Connection,
     case_root: &std::path::Path,
     case_id: &CaseId,
-    open: fn(
-        &Connection,
-        &std::path::Path,
-        &CaseId,
-        &DataSourceId,
-    ) -> Result<ReadySourceConnection, ReadySourceError>,
+    open: fn(&std::path::Path, &DataSourceId, &DataSourceStorage) -> Result<Connection, DbError>,
 ) -> Result<Vec<(DataSourceId, Connection)>, ReadySourceError> {
     let sources = super::ready_data_sources(case_conn, case_id)?;
     let mut connections = Vec::with_capacity(sources.len());
-    for (source, _) in sources {
-        let ready = open(case_conn, case_root, case_id, &source.id)?;
-        connections.push((ready.data_source_id, ready.connection));
+    for (source, storage) in sources {
+        persistence_source::publication::catalog_publication::verify_registered_catalog(
+            case_conn, case_root, case_id, &source.id,
+        )
+        .map_err(|error| DbError::System(error.to_string()))?;
+        let connection = open(case_root, &source.id, &storage)?;
+        connections.push((source.id, connection));
     }
     Ok(connections)
 }

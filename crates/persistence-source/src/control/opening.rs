@@ -6,7 +6,10 @@ use super::path_safety::{
 };
 use super::paths::{canonical_source_db_rel_path, source_db_path};
 use domain::DataSourceId;
-use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, DbError, DbResult};
+use persistence_sqlite::{
+    repositories::datasource_repo::{DataSourceRepo, DataSourceStorage},
+    DbError, DbResult,
+};
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
@@ -55,10 +58,18 @@ pub fn open_registered_source_db(
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) -> DbResult<Connection> {
-    let db_path = registered_source_db_path(case_conn, case_root, data_source_id)?;
     let storage = DataSourceRepo::new(case_conn)
         .find_storage(data_source_id)?
         .ok_or_else(|| DbError::System(format!("Data source '{}' not found", data_source_id.0)))?;
+    open_registered_source_db_with_storage(case_root, data_source_id, &storage)
+}
+
+pub fn open_registered_source_db_with_storage(
+    case_root: &Path,
+    data_source_id: &DataSourceId,
+    storage: &DataSourceStorage,
+) -> DbResult<Connection> {
+    let db_path = registered_source_db_path_with_storage(case_root, data_source_id, storage)?;
     let expected_schema_version = persistence_sqlite::migrations::runner::latest_source_version();
     if storage.schema_version.as_deref() != Some(expected_schema_version) {
         return Err(DbError::System(format!(
@@ -84,10 +95,18 @@ pub fn open_registered_source_db_read_only(
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) -> DbResult<Connection> {
-    let expected = persistence_sqlite::migrations::runner::latest_source_version();
     let storage = DataSourceRepo::new(case_conn)
         .find_storage(data_source_id)?
         .ok_or_else(|| DbError::System(format!("Data source '{}' not found", data_source_id.0)))?;
+    open_registered_source_db_read_only_with_storage(case_root, data_source_id, &storage)
+}
+
+pub fn open_registered_source_db_read_only_with_storage(
+    case_root: &Path,
+    data_source_id: &DataSourceId,
+    storage: &DataSourceStorage,
+) -> DbResult<Connection> {
+    let expected = persistence_sqlite::migrations::runner::latest_source_version();
     let registered_schema_version = storage.schema_version.as_deref().ok_or_else(|| {
         DbError::System(format!(
             "Data source '{}' is missing source DB schema version",
@@ -100,7 +119,7 @@ pub fn open_registered_source_db_read_only(
             data_source_id.0
         )));
     }
-    let db_path = registered_source_db_path(case_conn, case_root, data_source_id)?;
+    let db_path = registered_source_db_path_with_storage(case_root, data_source_id, storage)?;
     let connection = open_source_database_read_only(&db_path)?;
     let actual_schema_version =
         persistence_sqlite::migrations::runner::current_version(&connection)?;
@@ -133,6 +152,14 @@ pub fn registered_source_db_path(
     let storage = DataSourceRepo::new(case_conn)
         .find_storage(data_source_id)?
         .ok_or_else(|| DbError::System(format!("Data source '{}' not found", data_source_id.0)))?;
+    registered_source_db_path_with_storage(case_root, data_source_id, &storage)
+}
+
+fn registered_source_db_path_with_storage(
+    case_root: &Path,
+    data_source_id: &DataSourceId,
+    storage: &DataSourceStorage,
+) -> DbResult<PathBuf> {
     if storage.storage_model != "source_db" {
         return Err(DbError::System(format!(
             "Data source '{}' uses unsupported storage model '{}'",
@@ -145,7 +172,7 @@ pub fn registered_source_db_path(
             data_source_id.0
         )));
     }
-    let rel_path = storage.source_db_rel_path.ok_or_else(|| {
+    let rel_path = storage.source_db_rel_path.as_deref().ok_or_else(|| {
         DbError::System(format!(
             "Data source '{}' is missing source DB path; re-import is required",
             data_source_id.0
@@ -157,7 +184,7 @@ pub fn registered_source_db_path(
             data_source_id.0
         )));
     }
-    let db_path = safe_case_relative_path(case_root, &rel_path)?;
+    let db_path = safe_case_relative_path(case_root, rel_path)?;
     if !db_path.exists() {
         return Err(DbError::Io(std::io::Error::new(
             std::io::ErrorKind::NotFound,
