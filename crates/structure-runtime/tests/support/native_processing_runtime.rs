@@ -50,6 +50,7 @@ pub fn seed(
             changed: &input,
             capabilities: &capabilities,
             admitted_captures: &admitted,
+            source_queries: None,
         })
         .unwrap()
     else {
@@ -117,6 +118,7 @@ pub fn try_bind(
             changed: entry,
             capabilities: &capabilities,
             admitted_captures: &captures,
+            source_queries: None,
         })
 }
 
@@ -160,13 +162,6 @@ pub fn catalog_with_inputs(
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, bytes).unwrap();
     }
-    let config = import_core::import_precheck::prepare_import_source_config_with_kind(
-        path.to_str().unwrap(),
-        platform,
-        None,
-        Some(domain::DataSourceKind::LogicalDirectory),
-    )
-    .unwrap();
     let source = evidence_access::datasource_service::attach_data_source_with_storage(
         &fixture.connection,
         &fixture.case_id,
@@ -177,6 +172,9 @@ pub fn catalog_with_inputs(
         None,
     )
     .unwrap();
+    let config =
+        import_core::import_precheck::ImportSourceConfig::from_registered(&source, platform, None)
+            .unwrap();
     import_core::native_catalog_service::build_native_catalog(
         import_core::native_catalog_service::NativeCatalogRequest {
             connection: &fixture.connection,
@@ -189,6 +187,7 @@ pub fn catalog_with_inputs(
                 domain::structure::AcquisitionId(source.id.0.clone()),
             ),
             cancel: &fixture.cancel,
+            deadline_unix_ms: None,
             max_workers: Some(1),
             event_sink: None,
             profiler: None,
