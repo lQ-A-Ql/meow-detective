@@ -73,6 +73,38 @@ impl SourceStore {
         snapshot.get(keyspace, key)
     }
 
+    pub fn write_immutable_envelopes(
+        &self,
+        keyspace: KeyspaceName,
+        entries: &[(Vec<u8>, VersionedEnvelope)],
+        mode: PersistMode,
+    ) -> Result<WriteBatchReceipt> {
+        let encoded = entries
+            .iter()
+            .map(|(key, envelope)| Ok((key, envelope.encode()?)))
+            .collect::<Result<Vec<_>>>()?;
+        self.database.write_transaction(mode, |snapshot| {
+            let mut actions = Vec::new();
+            for (key, value) in &encoded {
+                match snapshot.get(keyspace, key)? {
+                    Some(prior) if prior != *value => {
+                        return Err(crate::FjallStorageError::ImmutableRecordConflict);
+                    }
+                    Some(_) => {}
+                    None => actions.push(WriteAction::Put {
+                        keyspace,
+                        key: (*key).clone(),
+                        value: value.clone(),
+                    }),
+                }
+            }
+            if !actions.is_empty() && actions.len() != entries.len() {
+                return Err(crate::FjallStorageError::ImmutableRecordConflict);
+            }
+            Ok(actions)
+        })
+    }
+
     pub fn write_raw(
         &self,
         keyspace: KeyspaceName,

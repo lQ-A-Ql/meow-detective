@@ -43,6 +43,7 @@ pub(super) struct Spool<'a> {
     native: SourcePageStorage,
     source: SourceRevisionRef,
     trace_id: String,
+    binding_sha256: String,
     pub events: u64,
     remaining: u64,
     pub page_rows: u32,
@@ -72,16 +73,12 @@ impl<'a> Spool<'a> {
         } else {
             AnalysisResultScope::PublishedGeneration
         };
-        let native = SourcePageStorage::open(
-            root,
-            &receipt.source_revision,
-            &page_storage::binding_digest(prepared)?,
-            scope,
-        )?;
+        let native = SourcePageStorage::open(root, &receipt.source_revision, scope)?;
         native.require_range_inputs(receipt)?;
         Ok(Self {
             native,
             source: receipt.source_revision.clone(),
+            binding_sha256: page_storage::binding_digest(prepared)?,
             trace_id: receipt
                 .native_trace
                 .as_ref()
@@ -242,7 +239,7 @@ impl<'a> Spool<'a> {
     }
 
     fn key(&self, kind: &str, indices: &[u64]) -> LineagePublicationResult<Vec<u8>> {
-        let mut parts = vec![KeyPart::Text(self.trace_id.clone())];
+        let mut parts = vec![KeyPart::Text(self.binding_sha256.clone())];
         parts.extend(indices.iter().copied().map(KeyPart::U64));
         Ok(encode_key(kind, &parts)?)
     }

@@ -59,7 +59,6 @@ impl NativeTraceReader {
         let source = ReadOnlySourcePageStorage::open(
             root,
             &receipt.source_revision,
-            &reference.storage_identity_sha256,
             storage::scope(root, &receipt.source_revision)?,
         )?;
         source.require_range_inputs(receipt)?;

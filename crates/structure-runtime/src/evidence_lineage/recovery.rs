@@ -54,12 +54,8 @@ pub fn recover(
     }
     let permit = reserve(policy, cancel)?;
     let scope = manifest.origin.scope();
-    let native = ReadOnlySourcePageStorage::open(
-        root,
-        reference.generation().source_revision(),
-        &page_storage::binding_digest(&manifest.binding)?,
-        scope,
-    )?;
+    let native =
+        ReadOnlySourcePageStorage::open(root, reference.generation().source_revision(), scope)?;
     if let StoredStructureReceipt::Range(receipt) = &original {
         native.require_range_inputs(receipt)?;
     }

@@ -4,6 +4,8 @@ use std::path::PathBuf;
 pub enum FjallStorageError {
     #[error("concurrent transaction changed a record read by this operation")]
     WriteConflict,
+    #[error("immutable record already contains different bytes")]
+    ImmutableRecordConflict,
     #[error("a native write session is already active")]
     WriteSessionBusy,
     #[error("native write session failed; this generation cannot be published")]

@@ -42,7 +42,6 @@ impl PreparedLineage {
                 .receipt
                 .generation()
                 .source_revision(),
-            &binding,
             self.pages.manifest.origin.scope(),
         )?;
         self.pages.native.validate()?;

@@ -14,11 +14,10 @@ impl ReadOnlySourcePageStorage {
     pub fn open(
         case_root: &Path,
         source: &SourceRevisionRef,
-        identity_sha256: &str,
         scope: AnalysisResultScope,
     ) -> Result<Self, AnalysisResultError> {
         let source = AnalysisSource::acquire(case_root, source, scope)?;
-        let directory = source.page_directory(identity_sha256, false)?;
+        let directory = source.page_directory(false)?;
         let store = ReadOnlyStorageRuntime::open(directory)?.source();
         source.validate()?;
         Ok(Self { source, store })

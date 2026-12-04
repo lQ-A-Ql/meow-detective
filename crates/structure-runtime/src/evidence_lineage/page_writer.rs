@@ -46,7 +46,6 @@ impl PageWriter {
         let native = SourcePageStorage::open(
             root,
             binding.receipt.generation().source_revision(),
-            &page_storage::binding_digest(&binding)?,
             origin.scope(),
         )?;
         let page = StoredPage {

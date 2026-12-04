@@ -56,7 +56,6 @@ impl WriterState {
             self.native = Some(SourcePageStorage::open(
                 &writer.configuration.root,
                 &writer.binding.source_revision,
-                &writer.storage_identity,
                 storage::scope(&writer.configuration.root, &writer.binding.source_revision)?,
             )?);
         }

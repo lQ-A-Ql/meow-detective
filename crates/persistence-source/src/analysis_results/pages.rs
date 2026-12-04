@@ -17,30 +17,10 @@ impl SourcePageStorage {
     pub fn open(
         case_root: &Path,
         source: &SourceRevisionRef,
-        identity_sha256: &str,
         scope: AnalysisResultScope,
-    ) -> Result<Self, AnalysisResultError> {
-        Self::open_storage(case_root, source, identity_sha256, scope, true)
-    }
-
-    pub fn open_existing(
-        case_root: &Path,
-        source: &SourceRevisionRef,
-        identity_sha256: &str,
-        scope: AnalysisResultScope,
-    ) -> Result<Self, AnalysisResultError> {
-        Self::open_storage(case_root, source, identity_sha256, scope, false)
-    }
-
-    fn open_storage(
-        case_root: &Path,
-        source: &SourceRevisionRef,
-        identity_sha256: &str,
-        scope: AnalysisResultScope,
-        create: bool,
     ) -> Result<Self, AnalysisResultError> {
         let source = AnalysisSource::acquire(case_root, source, scope)?;
-        let directory = source.page_directory(identity_sha256, create)?;
+        let directory = source.page_directory(true)?;
         let store = ReadWriteStorageRuntime::open(directory)?.source();
         source.validate()?;
         Ok(Self { source, store })

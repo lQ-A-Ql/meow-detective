@@ -13,9 +13,7 @@ use persistence_sqlite::repositories::{
 };
 use rusqlite::Connection;
 
-use super::{
-    validate_receipt_id, AnalysisResultError, AnalysisResultScope, BUILD_PREFIX, DIRECTORY_NAME,
-};
+use super::{AnalysisResultError, AnalysisResultScope, DIRECTORY_NAME};
 
 pub(super) struct AnalysisSource {
     case: Connection,
@@ -137,59 +135,9 @@ impl AnalysisSource {
         Ok(())
     }
 
-    pub fn result_directory(
-        &self,
-        receipt_id: &str,
-        create: bool,
-    ) -> Result<(PathBuf, bool), AnalysisResultError> {
-        let path = self.result_path(receipt_id, create)?;
-        let created = create && create_directory_if_absent(&path)?;
-        require_local_directory(&path)?;
-        Ok((path, created))
-    }
-
-    pub fn result_path(
-        &self,
-        receipt_id: &str,
-        create_parent: bool,
-    ) -> Result<PathBuf, AnalysisResultError> {
-        validate_receipt_id(receipt_id)?;
+    pub(super) fn page_directory(&self, create: bool) -> Result<PathBuf, AnalysisResultError> {
         self.validate()?;
-        Ok(self.analysis_parent(create_parent)?.join(receipt_id))
-    }
-
-    pub fn build_path(
-        &self,
-        receipt_id: &str,
-        create_parent: bool,
-    ) -> Result<PathBuf, AnalysisResultError> {
-        validate_receipt_id(receipt_id)?;
-        self.validate()?;
-        Ok(self
-            .analysis_parent(create_parent)?
-            .join(format!("{BUILD_PREFIX}{receipt_id}")))
-    }
-
-    pub fn lock_path(&self, receipt_id: &str) -> Result<PathBuf, AnalysisResultError> {
-        validate_receipt_id(receipt_id)?;
-        self.validate()?;
-        Ok(self
-            .analysis_parent(true)?
-            .join(format!(".analysis-result-lock-{receipt_id}")))
-    }
-
-    pub(super) fn page_directory(
-        &self,
-        identity_sha256: &str,
-        create: bool,
-    ) -> Result<PathBuf, AnalysisResultError> {
-        if !super::valid_sha256(identity_sha256) {
-            return Err(AnalysisResultError::InvalidReceiptId);
-        }
-        self.validate()?;
-        let path = self
-            .analysis_parent(create)?
-            .join(format!("publication-pages-{identity_sha256}"));
+        let path = self.analysis_parent(create)?.join("publication-pages");
         if create {
             create_directory_if_absent(&path)?;
         }
