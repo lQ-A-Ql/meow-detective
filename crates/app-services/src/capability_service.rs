@@ -7,12 +7,12 @@ use persistence_sqlite::repositories::source_capability_repo::{
     SourceCapabilityRepo, SourceCapabilityRow,
 };
 use rusqlite::Connection;
+use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
 use transport::dto::{
     CapabilityKindDto, CapabilityMatrixDto, CapabilityProgressDto, CapabilityStateDto,
     SourceCapabilityDto, TimelineProjectionSourceStatusDto, TimelineProjectionStateDto,
-    TimelineProjectionStatusDto,
 };
 
 #[derive(Debug, Error)]
@@ -53,8 +53,15 @@ pub fn derive_capability_matrix(
 ) -> Result<CapabilityMatrixDto, CapabilityServiceError> {
     let repo = DataSourceRepo::new(conn);
     let sources = repo.find_by_case(case_id)?;
-    let timeline = timeline_service::get_timeline_projection_status(conn, case_root, case_id)?;
-    let cap_repo = SourceCapabilityRepo::new(conn);
+    let mut capabilities = HashMap::<String, HashMap<String, SourceCapabilityRow>>::new();
+    for row in SourceCapabilityRepo::new(conn).list_for_case(&case_id.0)? {
+        if row.derived == 0 {
+            capabilities
+                .entry(row.data_source_id.clone())
+                .or_default()
+                .insert(row.capability.clone(), row);
+        }
+    }
     let mut out = Vec::with_capacity(sources.len() * 6);
     for source in &sources {
         let Some(storage) = repo.find_storage(&source.id)? else {
@@ -68,13 +75,14 @@ pub fn derive_capability_matrix(
             platform,
             DataSourcePlatform::Windows | DataSourcePlatform::Linux | DataSourcePlatform::Android
         );
+        let timeline = timeline_service::read_source_status(case_root, &source.id)?;
+        let mut confirmed = capabilities.remove(&source.id.0).unwrap_or_default();
         push_source_rows(
             &mut out,
             source.id.0.as_str(),
             (import_ready, metadata_only, supported),
-            &timeline,
-            &cap_repo,
-            &case_id.0,
+            timeline.as_ref(),
+            &mut confirmed,
         )?;
     }
     Ok(CapabilityMatrixDto { sources: out })
@@ -85,9 +93,8 @@ fn push_source_rows(
     out: &mut Vec<SourceCapabilityDto>,
     source_id: &str,
     facts: (bool, bool, bool),
-    timeline: &TimelineProjectionStatusDto,
-    cap_repo: &SourceCapabilityRepo,
-    case_id: &str,
+    timeline: Option<&TimelineProjectionSourceStatusDto>,
+    confirmed: &mut HashMap<String, SourceCapabilityRow>,
 ) -> Result<(), CapabilityServiceError> {
     let (import_ready, metadata_only, supported) = facts;
     let now = &chrono::Utc::now().to_rfc3339();
@@ -111,19 +118,24 @@ fn push_source_rows(
         CapabilityKindDto::Graph,
         CapabilityKindDto::PlatformFacts,
     ] {
-        out.push(processing_dto(cap_repo, case_id, source_id, kind, now)?);
+        out.push(processing_dto(
+            confirmed.remove(kind_wire(kind)),
+            source_id,
+            kind,
+            now,
+        )?);
     }
 
-    let entry = timeline
-        .sources
-        .iter()
-        .find(|entry| entry.data_source_id == source_id);
-    out.push(timeline_dto(cap_repo, case_id, source_id, entry, now)?);
+    out.push(timeline_dto(
+        confirmed.remove("timeline"),
+        source_id,
+        timeline,
+        now,
+    )?);
 
     out.push(artifact_dto(
-        cap_repo,
+        confirmed.remove("artifacts"),
         source_id,
-        case_id,
         supported,
         metadata_only,
         now,
@@ -132,16 +144,12 @@ fn push_source_rows(
 }
 
 fn processing_dto(
-    repo: &SourceCapabilityRepo<'_>,
-    case: &str,
+    confirmed: Option<SourceCapabilityRow>,
     source: &str,
     kind: CapabilityKindDto,
     now: &str,
 ) -> Result<SourceCapabilityDto, CapabilityServiceError> {
-    if let Some(row) = repo
-        .get(case, source, kind_wire(kind))?
-        .filter(|row| row.derived == 0)
-    {
+    if let Some(row) = confirmed {
         return row_dto(kind, row);
     }
     Ok(base_dto(
@@ -157,15 +165,11 @@ fn processing_dto(
 }
 
 fn timeline_dto(
-    repo: &SourceCapabilityRepo<'_>,
-    case: &str,
+    confirmed: Option<SourceCapabilityRow>,
     source: &str,
     marker: Option<&TimelineProjectionSourceStatusDto>,
     now: &str,
 ) -> Result<SourceCapabilityDto, CapabilityServiceError> {
-    let confirmed = repo
-        .get(case, source, "timeline")?
-        .filter(|row| row.derived == 0);
     Ok(if let Some(row) = confirmed {
         row_dto(CapabilityKindDto::Timeline, row)?
     } else {
@@ -209,17 +213,14 @@ fn timeline_mapping(
 }
 
 fn artifact_dto(
-    cap_repo: &SourceCapabilityRepo,
+    confirmed: Option<SourceCapabilityRow>,
     source_id: &str,
-    case_id: &str,
     supported: bool,
     metadata_only: bool,
     now: &str,
 ) -> Result<SourceCapabilityDto, CapabilityServiceError> {
-    if let Some(row) = cap_repo.get(case_id, source_id, kind_wire(CapabilityKindDto::Artifacts))? {
-        if row.derived == 0 {
-            return row_dto(CapabilityKindDto::Artifacts, row);
-        }
+    if let Some(row) = confirmed {
+        return row_dto(CapabilityKindDto::Artifacts, row);
     }
     let state = if metadata_only || !supported {
         CapabilityStateDto::NotApplicable

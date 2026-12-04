@@ -39,7 +39,7 @@ pub fn get_timeline_projection_status(
     })
 }
 
-fn read_source_status(
+pub(crate) fn read_source_status(
     case_root: &Path,
     source_id: &DataSourceId,
 ) -> Result<Option<TimelineProjectionSourceStatusDto>, TimelineServiceError> {

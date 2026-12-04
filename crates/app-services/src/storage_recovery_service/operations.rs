@@ -55,11 +55,20 @@ fn scan_operation(
             detail: "source Fjall build and published directories are unavailable".to_owned(),
         });
     };
+    let published_receipt_verified = operation.operation_kind == "source_import"
+        && storage.handle.is_some()
+        && matches!(storage.receipt, BatchReceiptState::Present { .. })
+        && storage
+            .layout
+            .published_path()
+            .join(SOURCE_GENERATION_MANIFEST_FILE)
+            .is_file();
     let mut report = scan_consistency(&storage);
     publish_sealed_generation(case_root, &operation, &source_id, &mut storage, &mut report)?;
-    let generation_validation = if report
-        .as_ref()
-        .is_ok_and(|report| report.state == RecoveryState::Published)
+    let generation_validation = if !published_receipt_verified
+        && report
+            .as_ref()
+            .is_ok_and(|report| report.state == RecoveryState::Published)
     {
         validate_published_generation(&storage, &operation, &source_id)
             .map_err(|error| error.to_string())

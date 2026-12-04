@@ -3,7 +3,10 @@ use transport::dto::{RulePackInfoDto, RulePackStatusDto};
 pub(crate) fn build_rule_pack_status() -> RulePackStatusDto {
     use crate::rule_pack::parser;
 
-    build_rule_pack_status_from(parser::V2_STANDARD_TOML)
+    static STATUS: std::sync::OnceLock<RulePackStatusDto> = std::sync::OnceLock::new();
+    STATUS
+        .get_or_init(|| build_rule_pack_status_from(parser::V2_STANDARD_TOML))
+        .clone()
 }
 
 pub(crate) fn build_rule_pack_status_from(source: &str) -> RulePackStatusDto {
