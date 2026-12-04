@@ -208,6 +208,49 @@ impl CatalogRecordStore {
         self.page_from_index(snapshot, &prefix, cursor, direction, limit)
     }
 
+    pub fn list_all_bounded(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        cursor: Option<&[u8]>,
+        direction: ScanDirection,
+        limit: usize,
+        max_bytes: usize,
+    ) -> Result<CatalogPage> {
+        let prefix = encode_key(RECORD_FAMILY, &[KeyPart::Text(source_id.to_owned())])?;
+        let mut page = snapshot.keyset_bounded(
+            KeyspaceName::CatalogRecords,
+            &prefix,
+            cursor,
+            direction,
+            limit,
+            max_bytes,
+        )?;
+        if let Some(next) = &page.next_cursor {
+            if snapshot
+                .keyset(
+                    KeyspaceName::CatalogRecords,
+                    &prefix,
+                    Some(next),
+                    direction,
+                    1,
+                )?
+                .is_empty()
+            {
+                page.next_cursor = None;
+            }
+        }
+        let records = page
+            .entries
+            .into_iter()
+            .map(|entry| decode_record(VersionedEnvelope::decode(&entry.value)?))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(CatalogPage {
+            records,
+            next_cursor: page.next_cursor,
+        })
+    }
+
     pub fn list_all(
         &self,
         snapshot: &SourceReadSnapshot,

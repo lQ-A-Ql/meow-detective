@@ -37,6 +37,52 @@ fn record(
 }
 
 #[test]
+fn bounded_catalog_pages_keep_real_cursors_and_full_page_eof() {
+    let root = tempfile::tempdir().unwrap();
+    let store = CatalogRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
+    let records = (0..6)
+        .map(|index| {
+            let id = format!("file-{index}");
+            record("source", &id, None, &id, &format!("/etc/{id}"))
+        })
+        .collect::<Vec<_>>();
+    store.upsert_batch(&records, PersistMode::SyncAll).unwrap();
+    let snapshot = store.read_snapshot();
+    for (direction, expected) in [
+        (ScanDirection::Forward, records.clone()),
+        (
+            ScanDirection::Reverse,
+            records.iter().rev().cloned().collect(),
+        ),
+    ] {
+        let mut cursor = None;
+        let mut actual = Vec::new();
+        for page_index in 0..3 {
+            let page = store
+                .list_all_bounded(
+                    &snapshot,
+                    "source",
+                    cursor.as_deref(),
+                    direction,
+                    2,
+                    16 * 1024,
+                )
+                .unwrap();
+            assert_eq!(page.records.len(), 2);
+            assert_eq!(page.next_cursor.is_none(), page_index == 2);
+            assert_ne!(page.next_cursor, cursor);
+            actual.extend(page.records);
+            cursor = page.next_cursor;
+        }
+        assert_eq!(actual, expected);
+    }
+    assert!(matches!(
+        store.list_all_bounded(&snapshot, "source", None, ScanDirection::Forward, 2, 1),
+        Err(persistence_fjall::FjallStorageError::ReadPageLimit { limit: 1, .. })
+    ));
+}
+
+#[test]
 fn parallel_catalog_batches_account_for_encoded_records_and_all_indexes() {
     let root = tempfile::tempdir().unwrap();
     let store = CatalogRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
