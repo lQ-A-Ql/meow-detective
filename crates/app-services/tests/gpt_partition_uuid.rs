@@ -91,14 +91,11 @@ fn gpt_unique_uuid_survives_probe_and_source_partition_storage() {
         |_, _| {},
     )
     .unwrap();
-    let identities = PartitionQueryRepo::new(&connection)
-        .identities_for_data_source("source")
-        .unwrap();
-    assert_eq!(identities.gpt_disk_guid, probe.gpt_disk_guid);
     let partition_record = PartitionQueryRepo::new(&connection)
         .find_by_data_source_and_index("source", 1)
         .unwrap()
         .unwrap();
+    assert_eq!(partition_record.gpt_disk_guid, probe.gpt_disk_guid);
     assert_eq!(partition_record.filesystem_uuid, partition.filesystem_uuid);
     assert_eq!(
         partition_record.gpt_partition_uuid.as_deref(),

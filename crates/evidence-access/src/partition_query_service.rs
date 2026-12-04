@@ -11,11 +11,6 @@ pub struct PartitionQueryRepo<'a> {
     connection: &'a Connection,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SourcePartitionIdentities {
-    pub gpt_disk_guid: Option<String>,
-}
-
 impl<'a> PartitionQueryRepo<'a> {
     pub fn new(connection: &'a Connection) -> Self {
         Self { connection }
@@ -44,18 +39,6 @@ impl<'a> PartitionQueryRepo<'a> {
             DbError::System(format!(
                 "Fjall partition records are unavailable for data source '{data_source_id}'"
             ))
-        })
-    }
-
-    pub fn identities_for_data_source(
-        &self,
-        data_source_id: &str,
-    ) -> DbResult<SourcePartitionIdentities> {
-        Ok(SourcePartitionIdentities {
-            gpt_disk_guid: self
-                .find_by_data_source(data_source_id)?
-                .into_iter()
-                .find_map(|partition| partition.gpt_disk_guid),
         })
     }
 

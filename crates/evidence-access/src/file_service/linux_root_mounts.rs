@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use transport::dto::{DataSourcePartitionDto, LinuxRootMountDto};
 
 use super::FileServiceError;
-use crate::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use crate::partition_query_service::PartitionRecord;
 
 const MAX_FSTAB_BYTES: usize = 64 * 1024;
 const MAX_PARTITIONS: usize = 64;
@@ -14,10 +14,10 @@ pub(super) fn collect(
     conn: &Connection,
     source: &DataSourceId,
     partitions: &[DataSourcePartitionDto],
+    records: &[PartitionRecord],
     mut read: impl FnMut(&FileEntryId, u32) -> Result<Vec<u8>, FileServiceError>,
 ) -> Result<Vec<LinuxRootMountDto>, FileServiceError> {
     let repo = FileRepo::new(conn);
-    let records = PartitionRepo::new(conn).find_by_data_source(&source.0)?;
     let mut results = Vec::new();
     for partition in partitions
         .iter()

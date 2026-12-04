@@ -126,11 +126,15 @@ fn insert_fstab(conn: &Connection, source: &str, index: u32, path: &str, text: &
 }
 
 fn resolve(conn: &Connection, text: &str) -> Vec<LinuxRootMountDto> {
-    let (partitions, _) = super::super::partition_identity::summaries(conn, "source").unwrap();
+    let records = crate::partition_query_service::PartitionQueryRepo::new(conn)
+        .find_by_data_source("source")
+        .unwrap();
+    let (partitions, _) = super::super::partition_identity::summaries(&records);
     collect(
         conn,
         &DataSourceId("source".into()),
         &partitions,
+        &records,
         |id, _| {
             assert_eq!(id.0, "source-1");
             Ok(text.as_bytes().to_vec())
@@ -171,8 +175,10 @@ fn duplicate_uuid_or_conflicting_root_lines_never_confirm_a_target() {
             format!("UUID={FS_UUID} / ext4 defaults 0 1\n/dev/sda2 / ext4 defaults 0 1\n")
         };
         insert_fstab(&conn, "source", 1, "etc/fstab", &text);
-        let (mut partitions, _) =
-            super::super::partition_identity::summaries(&conn, "source").unwrap();
+        let records = crate::partition_query_service::PartitionQueryRepo::new(&conn)
+            .find_by_data_source("source")
+            .unwrap();
+        let (mut partitions, _) = super::super::partition_identity::summaries(&records);
         if duplicate_uuid {
             partitions[1].filesystem_uuid = Some(FS_UUID.into());
         }
@@ -180,6 +186,7 @@ fn duplicate_uuid_or_conflicting_root_lines_never_confirm_a_target() {
             &conn,
             &DataSourceId("source".into()),
             &partitions,
+            &records,
             |_, _| Ok(text.as_bytes().to_vec()),
         )
         .unwrap();

@@ -152,14 +152,16 @@ fn source_inventory(
     let file_count = FileRepo::new(&source_conn)
         .count_by_data_source(&source.id)
         .ok();
-    let (partitions, disk_guid) =
-        crate::file_service::partition_identity::summaries(&source_conn, &source.id.0)?;
+    let records = crate::partition_query_service::PartitionQueryRepo::new(&source_conn)
+        .find_by_data_source(&source.id.0)?;
+    let (partitions, disk_guid) = crate::file_service::partition_identity::summaries(&records);
     let roots = if platform == "linux" {
         let mut context = scoped_context(&source_conn, case_conn, case_root, case_id, &source.id);
         crate::file_service::linux_root_mounts::collect(
             &source_conn,
             &source.id,
             &partitions,
+            &records,
             |id, length| crate::file_service::read_file_bytes_for_case(&mut context, id, 0, length),
         )?
     } else {
