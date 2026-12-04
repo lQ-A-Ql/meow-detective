@@ -1,6 +1,6 @@
 use analysis_core::analysis_service::{
-    evidence_candidates_for_categories, extract_linux_candidate, AnalysisServiceError,
-    EvidenceCandidate, ExtractionOutcome, MAX_ANALYSIS_SOURCE_BYTES,
+    extract_linux_candidate, linux_evidence_candidate, AnalysisServiceError, EvidenceCandidate,
+    ExtractionOutcome, MAX_ANALYSIS_SOURCE_BYTES,
 };
 use domain::{
     structure::{
@@ -16,30 +16,20 @@ use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use serde_json::{json, Value};
 
-use crate::structure_runtime::{ExecutionContext, RuntimeError};
+use crate::structure_runtime::{analysis_pages::GuestInputPage, ExecutionContext, RuntimeError};
 
 use super::{database_error, serialized_bytes};
 
 pub(super) fn analyze(
     context: &ExecutionContext<'_>,
     source: &SourceRevisionRef,
+    page: &GuestInputPage,
 ) -> Result<Value, RuntimeError> {
     super::source::validate(context, source)?;
     check_active(context)?;
     let source_id = DataSourceId(source.source_id.clone());
     let case_id = CaseId(source.case_id.clone());
     let control = open_linux_control(context, &source_id)?;
-    let candidates = evidence_candidates_for_categories(&control, &["LinuxArtifacts"])
-        .map_err(analysis_error)?;
-    check_active(context)?;
-    if candidates.is_empty() {
-        return Err(missing_file_range());
-    }
-    check_limit(
-        candidates.len() as u64,
-        u64::from(context.request.resource_policy.page_rows),
-        ResourceKind::ActiveWork,
-    )?;
     let mut reader = SourceReadContext::new(
         &control,
         context.connection,
@@ -47,26 +37,31 @@ pub(super) fn analyze(
         &case_id,
         &source_id,
     );
-    let mut candidates_output = Vec::with_capacity(candidates.len());
+    let mut writer =
+        super::super::analysis_pages::PageWriter::new(context, source, "guest-linux-results/1")?;
     let mut rows = 0u64;
-    let mut output_bytes = 0u64;
-    for candidate in &candidates {
-        let (value, records) = analyze_candidate(context, source, &mut reader, candidate)?;
-        rows = rows.checked_add(records).ok_or(RuntimeError::Capacity)?;
-        check_limit(
-            rows,
-            u64::from(context.request.resource_policy.page_rows),
-            ResourceKind::ActiveWork,
-        )?;
-        output_bytes = output_bytes
-            .checked_add(serialized_bytes(&value)?)
-            .ok_or(RuntimeError::Capacity)?;
-        check_limit(
-            output_bytes,
-            context.request.resource_policy.page_bytes,
-            ResourceKind::Bytes,
-        )?;
-        candidates_output.push(value);
+    for input in &page.candidates.entries {
+        let domain::structure::TargetSelector::File { file_entry_id, .. } = &input.selector else {
+            return Err(RuntimeError::InvalidDefinition);
+        };
+        let proof = context
+            .input_proofs
+            .get(&input.entry.capability.id)
+            .ok_or(RuntimeError::InvalidOutput)?;
+        proof
+            .validate()
+            .map_err(super::super::proof_state::classify)?;
+        let candidate = linux_evidence_candidate(&control, file_entry_id)
+            .map_err(analysis_error)?
+            .ok_or_else(missing_file_range)?;
+        let (value, records) = analyze_candidate(context, source, &mut reader, &candidate)?;
+        rows += records;
+        writer.push(value)?;
+    }
+    let manifest = writer.finish()?;
+    let count = page.candidates.entries.len() as u64;
+    if page.candidates.next_cursor.is_none() && page.previous_candidates + count == 0 {
+        return Err(missing_file_range());
     }
     super::source::validate(context, source)?;
     check_active(context)?;
@@ -74,9 +69,13 @@ pub(super) fn analyze(
         "analysis": "guest-linux",
         "sourceRevision": source,
         "platform": "linux",
-        "candidateCount": candidates.len(),
+        "candidateCount": count,
         "recordCount": rows,
-        "candidates": candidates_output,
+        "candidatePages": manifest,
+        "inputOrdinal": page.ordinal,
+        "inputCursor": page.input_cursor,
+        "nextCursor": page.candidates.next_cursor,
+        "sourceComplete": page.candidates.next_cursor.is_none(),
         "diagnostics": [],
     });
     check_limit(
@@ -154,11 +153,6 @@ fn analyze_candidate(
         .len()
         .checked_add(outcome.timeline_events.len())
         .ok_or(RuntimeError::Capacity)? as u64;
-    check_limit(
-        rows,
-        u64::from(context.request.resource_policy.page_rows),
-        ResourceKind::ActiveWork,
-    )?;
     Ok((
         json!({
             "sourceId": candidate.data_source_id,

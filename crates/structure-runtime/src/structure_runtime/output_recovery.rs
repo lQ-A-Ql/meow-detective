@@ -47,7 +47,13 @@ impl Coordinator<'_> {
             .ok_or(RuntimeError::InvalidDefinition)?
             .clone();
         let output = stored
-            .restore(&self.start, &definition, &self.batch, receipt_id)
+            .restore(
+                &self.start,
+                &definition,
+                &self.batch,
+                &self.resources,
+                receipt_id,
+            )
             .and_then(|output| {
                 self.validate_restored_output(key, &definition, &output)?;
                 Ok(output)

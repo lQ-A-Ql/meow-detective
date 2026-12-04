@@ -1,4 +1,4 @@
-use std::sync::atomic::Ordering;
+use std::sync::{atomic::Ordering, Arc};
 
 use crate::structure_runtime::{
     frontier::CapabilityEntry, run_validated, source_scope_id, ExecutableRegistry, RuntimeStart,
@@ -52,6 +52,7 @@ pub(super) fn execute(
     execution: &StructureRunExecution<'_>,
     content: PreparedContent,
     run: &ValidatedRun,
+    resources: Arc<crate::structure_runtime::run_resources::RunResources>,
 ) -> Result<RunState, StructureRunServiceError> {
     let report = run_validated(
         RuntimeStart {
@@ -65,10 +66,10 @@ pub(super) fn execute(
         },
         content.seeds,
         vec![],
+        resources,
     )?;
     super::completion::commit_report(
         execution.connection,
-        execution.case_root,
         execution.owner,
         &run.submission,
         &report,

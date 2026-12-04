@@ -38,18 +38,25 @@ impl TargetConsumers {
     }
 
     pub(super) fn target_roots(&self, target: &str) -> TargetControlResult<BTreeSet<String>> {
-        let selected = self.resolve(Some(&RunControlScope::Targets {
-            target_ids: BTreeSet::from([target.into()]),
-        }))?;
-        let mut roots = BTreeSet::new();
-        for subject in selected {
-            let mut required = self.roots.get(&subject).cloned().unwrap_or_default();
-            if required.is_empty() {
-                required.extend(self.discovery.get(&subject).into_iter().flatten().cloned());
+        self.require_target(target)?;
+        let mut roots = self.direct_roots(target);
+        if self.aliases.contains_key(target) {
+            let subjects = self.resolve(Some(&RunControlScope::Targets {
+                target_ids: BTreeSet::from([target.into()]),
+            }))?;
+            for subject in &subjects {
+                roots.extend(self.direct_roots(subject));
             }
-            required.extend(self.required.get(&subject).into_iter().flatten().cloned());
-            roots.extend(required);
         }
         Ok(roots)
+    }
+
+    fn direct_roots(&self, subject: &str) -> BTreeSet<String> {
+        let mut roots = self.roots.get(subject).cloned().unwrap_or_default();
+        if roots.is_empty() {
+            roots.extend(self.discovery.get(subject).into_iter().flatten().cloned());
+        }
+        roots.extend(self.required.get(subject).into_iter().flatten().cloned());
+        roots
     }
 }

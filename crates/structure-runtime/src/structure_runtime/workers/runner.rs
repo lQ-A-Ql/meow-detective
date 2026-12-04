@@ -41,7 +41,10 @@ pub(super) fn run<P: Send>(
                 execute(&context, &shared, &mut connection, &item)
             };
         match &result {
-            Err(error) if !matches!(error, RuntimeError::Target(_)) => {
+            Err(error)
+                if !matches!(error, RuntimeError::Target(_))
+                    && !super::super::proof_state::is_admission_busy(error) =>
+            {
                 tracing::error!(
                     work_key = %item.key,
                     adapter = %item.definition.work.adapter_id,
@@ -75,7 +78,10 @@ fn execute<P>(
     item: &ActivityWorkItem<P>,
 ) -> Result<ActivityOutput, RuntimeError> {
     let _running = Running::enter(shared);
-    let _resource_scope = context.resources.enter();
+    let _resource_scope = item.resource_pool.as_ref().map_or_else(
+        || context.resources.enter(),
+        source_kernel::resource_budget::ResourcePool::enter,
+    );
     if connection.is_none() {
         *connection = Some(persistence_sqlite::open_existing_case_read_only(
             &context.case_root.join("app.db"),

@@ -87,7 +87,7 @@ pub(super) fn finish(mut result: StructureGoalResult) -> Result<StructureGoalRes
     Ok(result)
 }
 
-pub(super) fn failure_status(failure: &TargetFailure) -> TargetStatus {
+pub(in crate::structure_runtime) fn failure_status(failure: &TargetFailure) -> TargetStatus {
     match failure {
         TargetFailure::Cancelled { .. } => TargetStatus::Cancelled,
         TargetFailure::UnsupportedFeature { .. } => TargetStatus::UnsupportedFeature,

@@ -1,5 +1,8 @@
 use crate::migrations::runner::{run_migrations, MIGRATIONS};
 
+#[path = "structure_run_capacity_migration.rs"]
+mod request_capacity;
+
 #[test]
 fn migration_preserves_existing_storage_relations() {
     let conn = crate::open_in_memory().unwrap();

@@ -40,17 +40,6 @@ impl TargetConsumers {
         Ok(())
     }
 
-    pub(super) fn admit_history(
-        &mut self,
-        definition: &ActivityDefinition,
-    ) -> TargetControlResult<()> {
-        definition.validate()?;
-        if self.explicit {
-            return Ok(());
-        }
-        self.admit_subject(&definition.subject)
-    }
-
     fn admit_subject(&mut self, subject: &ActivitySubject) -> TargetControlResult<()> {
         let id = subject
             .identity()
@@ -95,6 +84,7 @@ impl TargetConsumers {
                     changed: entry,
                     capabilities,
                     admitted_captures: captures,
+                    source_queries: None,
                 })
                 .source_capture_for_view(&entry.capability.view_id)?
                 {

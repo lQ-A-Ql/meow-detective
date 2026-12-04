@@ -1,4 +1,4 @@
-use std::sync::atomic::Ordering;
+use std::sync::{atomic::Ordering, Arc};
 
 use domain::structure::{RunState, StructureInputRef, StructureSubmission};
 use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
@@ -44,9 +44,10 @@ pub(crate) fn execute_validated_run(
             Ok(RunState::Cancelled),
         );
     }
-    let resources =
+    let resources = Arc::new(
         crate::structure_runtime::run_resources::RunResources::new(&submission.resource_policy)
-            .map_err(crate::structure_runtime::RuntimeError::from)?;
+            .map_err(crate::structure_runtime::RuntimeError::from)?,
+    );
     let _resource_scope = resources.enter();
     let content = if submission
         .inputs
@@ -64,8 +65,8 @@ pub(crate) fn execute_validated_run(
     repository.transition(owner, RunState::Queued, RunState::Running)?;
     let started = std::time::Instant::now();
     let outcome = match content {
-        Some(content) => super::content::execute(&execution, content, run),
-        None => execute_submission(&execution, run),
+        Some(content) => super::content::execute(&execution, content, run, Arc::clone(&resources)),
+        None => execute_submission(&execution, run, Arc::clone(&resources)),
     };
     let outcome = super::completion::finish_outcome(execution.connection, owner, outcome);
     super::import_recording::finish(
@@ -80,6 +81,7 @@ pub(crate) fn execute_validated_run(
 fn execute_submission(
     execution: &StructureRunExecution<'_>,
     run: &ValidatedRun,
+    resources: Arc<crate::structure_runtime::run_resources::RunResources>,
 ) -> Result<RunState, StructureRunServiceError> {
     let submission = &run.submission;
     let captures = super::bootstrap::execute_inputs(execution, run)?;
@@ -88,7 +90,7 @@ fn execute_submission(
     }
     let request = super::content::request(submission, captures);
     let content = super::content::prepare(execution, request, run)?;
-    super::content::execute(execution, content, run)
+    super::content::execute(execution, content, run, resources)
 }
 
 fn finish_bootstrap(

@@ -9,6 +9,8 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 
 pub(super) mod catalog;
+mod linux_page;
+pub use linux_page::{linux_evidence_candidate, linux_evidence_candidate_page, LinuxCandidatePage};
 mod path_matching;
 pub(crate) use super::identity::candidate_content_identity;
 use super::PreparationCatalog;

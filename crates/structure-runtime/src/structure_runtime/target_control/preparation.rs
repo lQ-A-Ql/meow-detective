@@ -1,18 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{RunOwner, StructureSubmission};
-use persistence_sqlite::repositories::structure_run_control_repo::{
-    RunAttemptSelection, RunControlScope, StructureRunControlRepo,
+use persistence_sqlite::repositories::{
+    structure_run_control_repo::{RunAttemptSelection, RunControlScope, StructureRunControlRepo},
+    structure_run_repo::StructureRunRepo,
 };
 use rusqlite::Connection;
 
-use super::{
-    super::{ActivityDag, RuntimeError},
-    history::RetryHistory,
-    TargetConsumers, TargetControlError,
-};
+use super::{super::RuntimeError, TargetConsumers, TargetControlError};
 
-/// Resolves immutable target roots and necessary original inputs without opening evidence.
 pub fn prepare_attempt_selection(
     connection: &Connection,
     owner: &RunOwner,
@@ -45,66 +41,56 @@ pub(crate) fn prepare_attempt_selection_for_run(
     if run.record.registration.owner != *owner {
         return Err(RuntimeError::InvalidDefinition);
     }
+    let aliases = repository
+        .bootstrap_aliases(owner)
+        .map_err(TargetControlError::from)?;
     if let Some(selection) = repository
-        .attempt_selection(owner)
+        .attempt_input_selection(owner)
         .map_err(TargetControlError::from)?
     {
         return Ok(selection);
     }
-    let mut consumers = TargetConsumers::for_submission(submission)?;
-    let mut dag = ActivityDag::new(consumers.limit, consumers.limit * 4)?;
-    let (roots, sources, aliases) = if let Some(previous) = snapshot.retry_from {
-        let aliases = repository
-            .bootstrap_aliases(owner)
-            .map_err(TargetControlError::from)?;
-        let history = RetryHistory::load(
+    let consumers = TargetConsumers::for_submission(submission)?;
+    let roots = match &snapshot.retry_from {
+        Some(previous) => retry_roots(
             connection,
-            &previous,
-            submission.resource_policy.active_work_items as usize,
-            &mut consumers,
-        )?;
-        dag.insert_batch(history.definitions.values().cloned().collect())?;
-        if let Some((_, definition)) = dag.definitions().next() {
-            consumers.scope_id = definition.scope_id.clone();
-            consumers.observe(&dag)?;
-        }
-        for (key, capabilities) in &history.capabilities {
-            consumers.record_capabilities(&dag, key, capabilities)?;
-        }
-        let roots = retry_roots(
+            previous,
             snapshot.selection.as_ref(),
-            &history,
-            &dag,
+            submission,
             &consumers,
             &aliases,
-        )?;
-        (roots, history.sources, aliases)
-    } else {
-        (
-            consumers.targets().clone(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-        )
+        )?,
+        None => consumers.targets().clone(),
     };
-    let mut inputs = BTreeSet::new();
-    for root in &roots {
-        inputs.extend(super::preparation_inputs::required_inputs(
-            root, submission, &sources, &aliases, &dag, &consumers,
-        )?);
-    }
-    Ok(RunAttemptSelection {
+    let authorized = submission
+        .inputs
+        .iter()
+        .map(|input| input.source_id().to_owned())
+        .collect::<BTreeSet<_>>();
+    let mut selection = RunAttemptSelection {
         target_ids: roots,
-        input_source_ids: inputs,
+        input_source_ids: authorized,
         work_keys: BTreeSet::new(),
-    })
+    };
+    let input_consumers = super::preparation_inputs::bootstrap_consumers(
+        connection,
+        owner,
+        snapshot.retry_from.as_ref(),
+        submission,
+        &selection,
+        &aliases,
+    )?;
+    selection.input_source_ids = input_consumers.keys().cloned().collect();
+    Ok(selection)
 }
 
 fn retry_roots(
+    connection: &Connection,
+    previous: &RunOwner,
     scope: Option<&RunControlScope>,
-    history: &RetryHistory,
-    dag: &ActivityDag,
+    submission: &StructureSubmission,
     consumers: &TargetConsumers,
-    aliases: &std::collections::BTreeMap<String, String>,
+    aliases: &BTreeMap<String, String>,
 ) -> Result<BTreeSet<String>, RuntimeError> {
     let scope = scope.ok_or(RuntimeError::InvalidDefinition)?;
     if let RunControlScope::Targets { target_ids } = scope {
@@ -113,37 +99,27 @@ fn retry_roots(
             .map(|id| aliases.get(id).unwrap_or(id).clone())
             .collect());
     }
-    let empty = BTreeSet::new();
-    let plan = super::plan_retry(
-        dag,
+    let candidates = super::history::retry_candidates(
+        connection,
+        previous,
         consumers,
-        scope,
-        super::RetryState {
-            attempt_state: history.attempt_state,
-            targets: &history.targets,
-            activities: &history.activities,
-            unavailable_work: &history.unavailable,
-            incomplete_work: &history.incomplete,
-            reusable_work: &empty,
-            goal_results: &history.goal_results,
-        },
-    );
-    let mut roots = match plan {
-        Ok(plan) => plan.targets,
-        Err(TargetControlError::EmptyRetry) => BTreeSet::new(),
-        Err(error) => return Err(error.into()),
-    };
-    roots.extend(
-        history
-            .selected
-            .iter()
-            .filter(|id| consumers.requested.contains(*id))
-            .cloned(),
-    );
-    let roots = roots
-        .into_iter()
-        .map(|id| aliases.get(&id).cloned().unwrap_or(id))
-        .collect::<BTreeSet<_>>();
+        &submission.resource_policy,
+    )?;
+    let mut roots = BTreeSet::new();
+    for target in candidates {
+        if consumers.requested.contains(&target) {
+            roots.insert(aliases.get(&target).unwrap_or(&target).clone());
+        } else if submission.targets.is_empty() {
+            let sources =
+                StructureRunRepo::new(connection).target_input_source_ids(previous, &target)?;
+            for input in &submission.inputs {
+                if sources.contains(input.source_id()) {
+                    let id = super::preparation_inputs::input_consumer_id(input)?;
+                    roots.insert(aliases.get(&id).unwrap_or(&id).clone());
+                }
+            }
+        }
+    }
     if roots.is_empty() {
         return Err(TargetControlError::EmptyRetry.into());
     }

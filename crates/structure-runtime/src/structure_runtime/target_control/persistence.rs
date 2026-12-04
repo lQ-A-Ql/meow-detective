@@ -6,7 +6,7 @@ use rusqlite::Connection;
 
 use super::{DemandPlan, TargetConsumers, TargetControlResult};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersistedTargetControl {
     pub selection: Option<RunControlScope>,
     pub cancellation: Option<RunControlScope>,

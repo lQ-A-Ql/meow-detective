@@ -1,6 +1,10 @@
 mod reader;
+mod source_scope;
 
-use std::sync::{atomic::AtomicBool, Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{atomic::AtomicBool, Arc, Mutex},
+};
 
 use domain::structure::{ByteRange, StructureResourcePolicy};
 use evidence_core::reader::ReaderAllocationScope;
@@ -27,6 +31,12 @@ pub struct RunResources {
     workspace: Workspace,
     page_bytes: u64,
     deadline_unix_ms: Option<u64>,
+    source_scopes: Mutex<
+        BTreeMap<(String, String, u64), source_kernel::source_runtime::read_scope::SourceReadScope>,
+    >,
+    analysis_scopes: Mutex<
+        BTreeMap<(String, String, u64), source_kernel::source_runtime::read_scope::SourceReadScope>,
+    >,
 }
 
 impl RunResources {
@@ -50,6 +60,8 @@ impl RunResources {
             )?,
             page_bytes: policy.page_bytes,
             deadline_unix_ms: policy.deadline_unix_ms,
+            source_scopes: Mutex::default(),
+            analysis_scopes: Mutex::default(),
         })
     }
 

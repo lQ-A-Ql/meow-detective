@@ -19,6 +19,16 @@ impl Readiness {
         dag: &ActivityDag,
         states: &BTreeMap<String, ActivityState>,
     ) -> Result<(), RuntimeError> {
+        self.register_with_completed(keys, dag, states, &BTreeMap::new())
+    }
+
+    pub(in crate::structure_runtime) fn register_with_completed(
+        &mut self,
+        keys: &BTreeSet<String>,
+        dag: &ActivityDag,
+        states: &BTreeMap<String, ActivityState>,
+        completed: &BTreeMap<String, ActivityState>,
+    ) -> Result<(), RuntimeError> {
         for key in keys {
             let definition = dag.get(key).ok_or(RuntimeError::MissingDependency)?;
             if states.get(key).is_some_and(|state| state.is_terminal()) {
@@ -29,6 +39,7 @@ impl Readiness {
             for dependency in &definition.dependencies {
                 let state = states
                     .get(dependency)
+                    .or_else(|| completed.get(dependency))
                     .ok_or(RuntimeError::MissingDependency)?;
                 match state {
                     ActivityState::Succeeded => {}

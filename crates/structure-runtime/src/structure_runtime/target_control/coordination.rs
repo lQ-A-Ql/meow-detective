@@ -12,6 +12,7 @@ impl Coordinator<'_> {
         &mut self,
         keys: &BTreeSet<String>,
     ) -> Result<(), RuntimeError> {
+        self.target_control.demand_changed |= !keys.is_empty();
         self.target_control.consumers.bind_definitions(
             self.start.request,
             &self.dag,
@@ -34,9 +35,17 @@ impl Coordinator<'_> {
         &mut self,
     ) -> Result<(), RuntimeError> {
         let control = PersistedTargetControl::load(self.start.connection, self.start.owner)?;
+        if !self.target_control.demand_changed
+            && self.target_control.last_control.as_ref() == Some(&control)
+            && !self.start.cancel.load(Ordering::Acquire)
+        {
+            return Ok(());
+        }
         let plan = self
             .target_control
             .demand(&control, self.start.request, &self.dag)?;
+        self.target_control.last_control = Some(control.clone());
+        self.target_control.demand_changed = false;
         if control.is_run_cancelled() || self.start.cancel.load(Ordering::Acquire) {
             self.target_control.plan = plan;
             self.start.cancel.store(true, Ordering::Release);
@@ -76,19 +85,20 @@ impl Coordinator<'_> {
             .filter(|key| !self.states.contains_key(*key))
             .cloned()
             .collect::<BTreeSet<_>>();
-        self.target_control.record_selection(
-            self.start.connection,
-            self.start.owner,
-            keys.iter().cloned(),
-        )?;
         let states = super::super::persistence::register(
             &self.start,
             &self.activity_run_id,
             &self.dag,
             &keys,
+            self.target_control.window.binding.as_ref(),
         )?;
         self.states.extend(states);
-        self.readiness.register(&keys, &self.dag, &self.states)?;
+        self.readiness.register_with_completed(
+            &keys,
+            &self.dag,
+            &self.states,
+            &self.target_control.window.completed_dependencies,
+        )?;
         if self.start.cancel.load(Ordering::Acquire) {
             return Ok(());
         }
@@ -102,6 +112,7 @@ impl Coordinator<'_> {
         key: &str,
         capabilities: &[CapabilityEntry],
     ) -> Result<(), RuntimeError> {
+        self.target_control.demand_changed |= !capabilities.is_empty();
         self.target_control
             .consumers
             .record_capabilities(&self.dag, key, capabilities)?;
@@ -113,6 +124,7 @@ impl Coordinator<'_> {
         key: &str,
         capabilities: &[CapabilityEntry],
     ) -> Result<(), RuntimeError> {
+        self.target_control.demand_changed |= !capabilities.is_empty();
         self.target_control
             .consumers
             .record_validated_capabilities(&self.dag, key, capabilities)?;
@@ -128,6 +140,17 @@ impl Coordinator<'_> {
                 continue;
             }
             let definition = self.dag.get(key).ok_or(RuntimeError::InvalidDefinition)?;
+            if !definition
+                .dependencies
+                .is_disjoint(&self.target_control.window.unavailable_dependencies)
+            {
+                self.fail(
+                    key,
+                    ActivityState::Blocked,
+                    TargetFailure::RequiredDependencyFailed,
+                )?;
+                continue;
+            }
             if definition
                 .work
                 .input_capability_versions
@@ -154,6 +177,7 @@ impl Coordinator<'_> {
         anchor: &str,
     ) -> Result<bool, RuntimeError> {
         self.target_control.consumers.admit_result(target_id)?;
+        self.target_control.demand_changed = true;
         if self.start.request.targets.is_empty() {
             let entry = self
                 .capabilities
@@ -164,6 +188,7 @@ impl Coordinator<'_> {
                 changed: entry,
                 capabilities: &self.capabilities,
                 admitted_captures: &self.authorized_captures,
+                source_queries: None,
             })
             .source_capture_for_view(&entry.capability.view_id)?
             {

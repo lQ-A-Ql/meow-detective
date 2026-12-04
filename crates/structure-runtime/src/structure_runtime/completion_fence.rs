@@ -159,6 +159,7 @@ impl Coordinator<'_> {
         ids: Vec<String>,
     ) -> Result<(), RuntimeError> {
         self.record_published_capabilities(key, &output.capabilities)?;
+        self.frontier.prioritize(&ids);
         self.states.insert(key.into(), ActivityState::Succeeded);
         self.readiness.completed(key, ActivityState::Succeeded);
         for id in ids {
@@ -180,6 +181,7 @@ impl Coordinator<'_> {
             self.results.insert(result.target_id.clone(), result);
         }
         self.proofs.insert(key.into(), output.proof);
+        self.sample_window();
         Ok(())
     }
 }

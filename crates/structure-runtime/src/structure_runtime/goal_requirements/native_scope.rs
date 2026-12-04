@@ -22,6 +22,7 @@ pub(super) fn namespace_capture(
             changed: entry,
             capabilities,
             admitted_captures: captures,
+            source_queries: None,
         };
         if let Some(capture) = binding.source_capture_for_view(&entry.capability.view_id)? {
             return Ok(Some(capture.clone()));
@@ -38,6 +39,9 @@ pub(in crate::structure_runtime) fn selects_native_namespace(
         return Ok(false);
     }
     for target in &context.request.targets {
+        if !context.target_selected(target) {
+            continue;
+        }
         if namespace_capture(
             context.request,
             target,
@@ -119,6 +123,7 @@ pub(super) fn consumer_capture(
             changed: entry,
             capabilities: context.capabilities,
             admitted_captures: &context.captures,
+            source_queries: None,
         };
         if let Some(capture) = binding.source_capture_for_view(&entry.capability.view_id)? {
             return Ok(Some(capture.clone()));

@@ -51,9 +51,13 @@ pub(in crate::structure_runtime) fn collect(
         capabilities,
         plan,
         report,
-        request_consumer_id: submission
-            .identity()
-            .map_err(|_| RuntimeError::InvalidDefinition)?,
+        request_consumer_id: if request.goals.contains(&StructureGoal::Analyze) {
+            submission
+                .identity()
+                .map_err(|_| RuntimeError::InvalidDefinition)?
+        } else {
+            String::new()
+        },
         captures,
     };
     let mut results = Vec::new();
@@ -95,6 +99,9 @@ pub(in crate::structure_runtime) fn collect(
             }
         }
     }
+    for archived in &report.goal_results {
+        super::super::window_archive::merge_goal(&mut results, archived.clone());
+    }
     Ok(results)
 }
 
@@ -117,18 +124,12 @@ fn append(
 
 fn consumers(context: &GoalContext<'_>) -> Result<BTreeSet<String>, RuntimeError> {
     if !context.request.targets.is_empty() {
-        let mut selected = BTreeSet::new();
-        for target in &context.request.targets {
-            let id = target
-                .identity()
-                .map_err(|_| RuntimeError::InvalidDefinition)?;
-            if context.plan.active_targets.contains(&id)
-                || context.plan.cancelled_targets.contains(&id)
-            {
-                selected.insert(id);
-            }
-        }
-        return Ok(selected);
+        return Ok(context
+            .plan
+            .active_targets
+            .union(&context.plan.cancelled_targets)
+            .cloned()
+            .collect());
     }
     let mut sources = BTreeSet::new();
     for capture in context.request.source_scope.iter().chain(

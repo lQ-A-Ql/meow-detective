@@ -15,7 +15,17 @@ pub(super) fn analysis_consumers(
     {
         return Ok(consumers.clone());
     }
-    let mut applicable = BTreeSet::new();
+    let mut applicable = context
+        .report
+        .goal_results
+        .iter()
+        .filter(|result| {
+            result.goal == StructureGoal::Analyze
+                && result.profile_id.as_deref() == Some(profile)
+                && consumers.contains(&result.consumer_id)
+        })
+        .map(|result| result.consumer_id.clone())
+        .collect::<BTreeSet<_>>();
     for consumer in consumers {
         if profile == "native-import"
             && !super::default_metadata::applicable(context, consumer)?.is_empty()
@@ -36,6 +46,7 @@ pub(super) fn analysis_consumers(
                     changed: entry,
                     capabilities: context.capabilities,
                     admitted_captures: &context.captures,
+                    source_queries: None,
                 };
                 let capture = binding.source_capture_for_view(&entry.capability.view_id)?;
                 if capture.is_some_and(|capture| {

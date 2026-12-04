@@ -1,21 +1,25 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
-use domain::structure::{SourceCaptureRef, StructureAttemptRef};
+use domain::structure::{
+    canonical_identity, canonical_identity_digest, CapabilityIntegrity, CapabilityKind,
+    CapabilityRef, SourceCaptureRef, StructureAttemptRef, TargetCoverage,
+};
 use serde::{Deserialize, Serialize};
 use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 
 use super::super::super::{
-    frontier::CapabilityEntry, ActivityDefinition, ActivityOutput, ActivityProof, ExecutionContext,
-    LayerAnalysisResult, RuntimeError,
+    analysis_pages::GuestInputPage, frontier::CapabilityEntry, ActivityDefinition, ActivityOutput,
+    ActivityProof, ExecutionContext, LayerAnalysisResult, RuntimeError,
 };
 use super::definition::Parameters;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Payload {
-    capture: SourceCaptureRef,
-    input: domain::structure::CapabilityRef,
-    entries: Vec<CapabilityEntry>,
+pub(in crate::structure_runtime) struct Payload {
+    pub capture: SourceCaptureRef,
+    pub input: CapabilityRef,
+    pub entries: Vec<CapabilityEntry>,
+    pub guest_page: Option<GuestInputPage>,
 }
 
 pub(super) fn execute(
@@ -24,16 +28,23 @@ pub(super) fn execute(
 ) -> Result<ActivityOutput, RuntimeError> {
     let parameters = parameters(activity, context)?;
     context.require_running_activity(context.connection, activity)?;
-    let entries = entries(context, &parameters)?;
+    let entries = entries(activity, context, &parameters)?;
     let payload = serde_json::to_value(Payload {
         capture: parameters.capture.clone(),
         input: parameters.input,
         entries: entries.clone(),
+        guest_page: parameters.guest_page,
     })
     .map_err(|_| RuntimeError::InvalidOutput)?;
-    let proof = SnapshotAnalysisSession::acquire(
-        context.case_root,
-        &parameters.capture.source,
+    super::super::super::analysis::validate_output_budget(
+        &payload,
+        context.request.resource_policy.page_bytes,
+    )?;
+    let proof = SnapshotAnalysisSession::acquire_for_scope(
+        context
+            .resources
+            .analysis_scope(context.case_root, &parameters.capture.source)
+            .map_err(super::super::super::proof_state::classify)?,
         activity
             .subject
             .identity()
@@ -83,17 +94,22 @@ pub(in crate::structure_runtime) fn validate_output(
     if activity.subject.source() != Some(&payload.capture)
         || payload.capture != parameters.capture
         || payload.input != parameters.input
+        || payload.guest_page != parameters.guest_page
         || capabilities != payload.entries
         || analysis.source_revision != payload.capture.source
-        || activity.work.input_capability_versions
-            != std::collections::BTreeSet::from([payload.input.id])
+        || activity.work.input_capability_versions != BTreeSet::from([payload.input.id])
     {
         return Err(RuntimeError::InvalidOutput);
+    }
+    if let Some(page) = &parameters.guest_page {
+        if capabilities != guest_entries(activity, &parameters, page)? {
+            return Err(RuntimeError::InvalidOutput);
+        }
     }
     for entry in capabilities {
         if entry.scope_id != activity.scope_id
             || entry.capability.revision != payload.capture.source.revision
-            || entry.capability.integrity != domain::structure::CapabilityIntegrity::Observed
+            || entry.capability.integrity != CapabilityIntegrity::Observed
         {
             return Err(RuntimeError::InvalidOutput);
         }
@@ -125,7 +141,7 @@ pub(super) fn restore(
     context: &ExecutionContext<'_>,
 ) -> Result<(), RuntimeError> {
     let parameters = parameters(activity, context)?;
-    if entries(context, &parameters)? != output.capabilities {
+    if entries(activity, context, &parameters)? != output.capabilities {
         return Err(RuntimeError::InvalidOutput);
     }
     validate_output(
@@ -150,23 +166,43 @@ fn parameters(
     {
         return Err(RuntimeError::InvalidDefinition);
     }
-    let proof = context
-        .input_proofs
-        .get(&parameters.input.id)
-        .ok_or(RuntimeError::InvalidOutput)?;
-    proof
-        .validate()
-        .map_err(super::super::super::proof_state::classify)?;
-    if proof.source_revision() != &parameters.capture.source {
-        return Err(RuntimeError::InvalidOutput);
+    match context.input_proofs.get(&parameters.input.id) {
+        Some(proof) => {
+            proof
+                .validate()
+                .map_err(super::super::super::proof_state::classify)?;
+            if proof.source_revision() != &parameters.capture.source {
+                return Err(RuntimeError::InvalidOutput);
+            }
+        }
+        None => {
+            let TargetCoverage::Namespace(coverage) = &parameters.input.coverage else {
+                return Err(RuntimeError::InvalidOutput);
+            };
+            if !context.request.source_scope.contains(&parameters.capture)
+                || parameters.input.integrity != CapabilityIntegrity::Observed
+                || coverage.context.version.native_value
+                    != super::super::super::analysis::generation_identity(
+                        context.connection,
+                        context.case_root,
+                        &parameters.capture.source,
+                    )?
+            {
+                return Err(RuntimeError::InvalidOutput);
+            }
+        }
     }
     Ok(parameters)
 }
 
 fn entries(
+    activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
     parameters: &Parameters,
 ) -> Result<Vec<CapabilityEntry>, RuntimeError> {
+    if let Some(page) = &parameters.guest_page {
+        return guest_entries(activity, parameters, page);
+    }
     let plan =
         super::super::validate_analysis_profiles(&context.request.goals, &parameters.profiles)?;
     super::super::seeds::seeds_for_capture(
@@ -177,4 +213,41 @@ fn entries(
         &plan.layers,
         Some(&parameters.input),
     )
+}
+
+fn guest_entries(
+    activity: &ActivityDefinition,
+    parameters: &Parameters,
+    page: &GuestInputPage,
+) -> Result<Vec<CapabilityEntry>, RuntimeError> {
+    let TargetCoverage::Namespace(mut coverage) = parameters.input.coverage.clone() else {
+        return Err(RuntimeError::InvalidDefinition);
+    };
+    coverage.query_sha256 = canonical_identity_digest("guest-linux-input-page-v1", page)?;
+    let namespace = CapabilityEntry {
+        capability: CapabilityRef::new(
+            parameters.input.target_id.clone(),
+            parameters.input.view_id.clone(),
+            CapabilityKind::Namespace,
+            parameters.capture.source.revision,
+            CapabilityIntegrity::Observed,
+            TargetCoverage::Namespace(coverage),
+        )
+        .map_err(|_| RuntimeError::InvalidOutput)?,
+        scope_id: activity.scope_id.clone(),
+        native_roles: BTreeSet::from([
+            "guest-linux-artifacts".into(),
+            format!("guest-linux-artifacts:{}", parameters.input.view_id),
+            super::GUEST_PAGE_ROLE.into(),
+            canonical_identity("registered-derived-capture-v1", &parameters.capture)?,
+        ]),
+    };
+    Ok(std::iter::once(namespace)
+        .chain(
+            page.candidates
+                .entries
+                .iter()
+                .map(|input| input.entry.clone()),
+        )
+        .collect())
 }

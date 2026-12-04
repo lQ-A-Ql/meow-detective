@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
-
 use domain::structure::{
-    canonical_identity, CapabilityKind, SourceCaptureRef, StructureRequest, StructureStage,
+    canonical_identity, CapabilityKind, RunOwner, SourceCaptureRef, StructureRequest,
+    StructureStage,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     frontier::{BindingPrerequisite, CapabilityEntry, CapabilityIndex},
@@ -41,6 +41,35 @@ pub struct BindingContext<'a> {
     pub changed: &'a CapabilityEntry,
     pub capabilities: &'a CapabilityIndex,
     pub admitted_captures: &'a BTreeMap<String, SourceCaptureRef>,
+    pub source_queries: Option<&'a SourceBindingQueries<'a>>,
+}
+
+pub struct SourceBindingQueries<'a> {
+    pub connection: &'a rusqlite::Connection,
+    pub case_root: &'a std::path::Path,
+    pub owner: &'a RunOwner,
+    pub cancel: &'a std::sync::atomic::AtomicBool,
+    pub target_ids: &'a std::collections::BTreeSet<String>,
+}
+
+impl BindingContext<'_> {
+    pub(in crate::structure_runtime) fn target_selected(
+        &self,
+        target: &domain::structure::TargetSelector,
+    ) -> bool {
+        self.request.targets.is_empty()
+            || self.source_queries.is_none_or(|queries| {
+                target
+                    .identity()
+                    .is_ok_and(|id| queries.target_ids.contains(&id))
+            })
+    }
+
+    pub(in crate::structure_runtime) fn source_queries(
+        &self,
+    ) -> Result<&SourceBindingQueries<'_>, RuntimeError> {
+        self.source_queries.ok_or(RuntimeError::InvalidDefinition)
+    }
 }
 
 impl BindingContext<'_> {
@@ -66,6 +95,7 @@ impl BindingContext<'_> {
 
 pub enum BindingDecision {
     NotMatched,
+    Deferred,
     Rejected(Vec<domain::structure::TargetResult>),
     RequiresEvidence {
         candidate_id: String,
@@ -75,9 +105,82 @@ pub enum BindingDecision {
     Bound(Vec<ActivityDefinition>),
 }
 
+pub struct BindingPage {
+    pub decision: BindingDecision,
+    pub next_position: Option<u32>,
+}
+
+impl BindingPage {
+    pub(in crate::structure_runtime) fn definitions(
+        definitions: impl IntoIterator<Item = Result<ActivityDefinition, RuntimeError>>,
+        position: u32,
+        limit: usize,
+        byte_limit: u64,
+    ) -> Result<Self, RuntimeError> {
+        let mut definitions = definitions.into_iter().peekable();
+        let mut page = Vec::new();
+        let mut bytes = 0u64;
+        while page.len() < limit {
+            let Some(definition) = definitions.next() else {
+                break;
+            };
+            let definition = definition?;
+            let required = bytes
+                + serde_json::to_vec(&definition)
+                    .map_err(|_| RuntimeError::InvalidDefinition)?
+                    .len() as u64;
+            if required > byte_limit {
+                if page.is_empty() {
+                    return Err(RuntimeError::Target(
+                        domain::structure::TargetFailure::ResourceLimit {
+                            resource: domain::structure::ResourceKind::Bytes,
+                            required,
+                            limit: byte_limit,
+                        },
+                    ));
+                }
+                return Ok(Self {
+                    next_position: Some(position + page.len() as u32),
+                    decision: BindingDecision::Bound(page),
+                });
+            }
+            bytes = required;
+            page.push(definition);
+        }
+        let next_position = definitions.peek().map(|_| position + page.len() as u32);
+        Ok(Self {
+            decision: BindingDecision::Bound(page),
+            next_position,
+        })
+    }
+}
+
 pub trait StructureOperation: Send + Sync {
     fn descriptor(&self) -> ExecutableDescriptor;
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError>;
+    fn bind_page(
+        &self,
+        context: &BindingContext<'_>,
+        position: u32,
+        limit: usize,
+    ) -> Result<BindingPage, RuntimeError> {
+        let decision = self.bind(context)?;
+        if let BindingDecision::Bound(definitions) = decision {
+            return BindingPage::definitions(
+                definitions.into_iter().skip(position as usize).map(Ok),
+                position,
+                limit,
+                context.request.resource_policy.page_bytes,
+            );
+        }
+        if position != 0 {
+            return Err(RuntimeError::InvalidDefinition);
+        }
+        Ok(BindingPage {
+            decision,
+            next_position: None,
+        })
+    }
     fn execute(
         &self,
         activity: &ActivityDefinition,
@@ -111,6 +214,15 @@ impl StructureOperation for RegisteredOperation {
 
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
         self.operation.bind(context)
+    }
+
+    fn bind_page(
+        &self,
+        context: &BindingContext<'_>,
+        position: u32,
+        limit: usize,
+    ) -> Result<BindingPage, RuntimeError> {
+        self.operation.bind_page(context, position, limit)
     }
 
     fn execute(

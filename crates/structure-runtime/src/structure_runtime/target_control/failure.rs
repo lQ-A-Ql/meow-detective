@@ -37,6 +37,7 @@ impl super::super::coordinator::Coordinator<'_> {
                 changed: entry,
                 capabilities: &self.capabilities,
                 admitted_captures: &self.authorized_captures,
+                source_queries: None,
             };
             let capture = context
                 .source_capture_for_view(&entry.capability.view_id)?

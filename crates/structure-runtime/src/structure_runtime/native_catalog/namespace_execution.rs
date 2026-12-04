@@ -65,9 +65,11 @@ pub(super) fn execute(
         &payload,
         context.request.resource_policy.page_bytes,
     )?;
-    let proof = SnapshotAnalysisSession::acquire(
-        context.case_root,
-        &result.capture.source,
+    let proof = SnapshotAnalysisSession::acquire_for_scope(
+        context
+            .resources
+            .analysis_scope(context.case_root, &result.capture.source)
+            .map_err(super::super::proof_state::classify)?,
         activity
             .subject
             .identity()

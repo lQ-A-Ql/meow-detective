@@ -4,13 +4,38 @@ use domain::structure::{ActivityState, RunOwner};
 use persistence_sqlite::repositories::{
     structure_activity_repo::{ActivityRecord, StructureActivityRepo},
     structure_run_repo::{
-        RunActivityRegistration, RunRepoError, StructureRunRepo, MAX_DEPENDENCIES,
-        MAX_RECORD_BYTES, MAX_REGISTRATION_BATCH, MAX_REGISTRATION_BYTES,
+        RunActivity, RunActivityRegistration, RunPageRequest, RunRepoError, StructureRunRepo,
+        MAX_DEPENDENCIES, MAX_RECORD_BYTES, MAX_REGISTRATION_BATCH, MAX_REGISTRATION_BYTES,
         MAX_REGISTRATION_DEPENDENCIES,
     },
 };
 
 use super::{ActivityDag, ActivityDefinition, ExecutionContext, RuntimeError, RuntimeStart};
+
+pub(super) fn visit_persisted_activities(
+    start: &RuntimeStart<'_>,
+    mut visit: impl FnMut(Vec<RunActivity>) -> Result<(), RuntimeError>,
+) -> Result<(), RuntimeError> {
+    let repository = StructureRunRepo::new(start.connection);
+    let policy = &start.request.resource_policy;
+    let mut request = RunPageRequest {
+        limit: policy.page_rows.min(policy.active_work_items).min(512) as u16,
+        max_bytes: policy.page_bytes.min(4 * 1024 * 1024) as u32,
+        cursor: None,
+    };
+    loop {
+        let page = repository.list_activities(
+            &start.owner.key,
+            &start.owner.attempt_id,
+            request.clone(),
+        )?;
+        visit(page.entries)?;
+        request.cursor = page.next_cursor;
+        if request.cursor.is_none() {
+            return Ok(());
+        }
+    }
+}
 
 pub(super) fn require_running_owner(start: &RuntimeStart<'_>) -> Result<(), RuntimeError> {
     let owner = start.owner;
@@ -96,8 +121,31 @@ pub(super) fn register(
     activity_run_id: &str,
     dag: &ActivityDag,
     keys: &BTreeSet<String>,
+    binding: Option<&(
+        String,
+        String,
+        String,
+        persistence_sqlite::repositories::structure_run_repo::RunBindingProgress,
+    )>,
 ) -> Result<BTreeMap<String, ActivityState>, RuntimeError> {
     if keys.is_empty() {
+        if let Some((adapter, operation, anchor, progress)) = binding {
+            let transaction = rusqlite::Transaction::new_unchecked(
+                start.connection,
+                rusqlite::TransactionBehavior::Immediate,
+            )
+            .map_err(persistence_sqlite::DbError::from)?;
+            StructureRunRepo::new(&transaction).save_binding_progress_in_transaction(
+                start.owner,
+                adapter,
+                operation,
+                anchor,
+                *progress,
+            )?;
+            transaction
+                .commit()
+                .map_err(persistence_sqlite::DbError::from)?;
+        }
         return Ok(BTreeMap::new());
     }
     let ordered = registration_order(dag, keys)?;
@@ -128,7 +176,29 @@ pub(super) fn register(
             })
         })
         .collect::<Result<Vec<_>, RuntimeError>>()?;
+    let transaction = rusqlite::Transaction::new_unchecked(
+        start.connection,
+        rusqlite::TransactionBehavior::Immediate,
+    )
+    .map_err(persistence_sqlite::DbError::from)?;
     register_batches(start, start.owner, &definitions)?;
+    persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+        &transaction,
+    )
+    .record_work_members_in_transaction(start.owner, keys)
+    .map_err(super::target_control::TargetControlError::from)?;
+    if let Some((adapter, operation, anchor, progress)) = binding {
+        StructureRunRepo::new(&transaction).save_binding_progress_in_transaction(
+            start.owner,
+            adapter,
+            operation,
+            anchor,
+            *progress,
+        )?;
+    }
+    transaction
+        .commit()
+        .map_err(persistence_sqlite::DbError::from)?;
     let repository = StructureActivityRepo::new(start.connection);
     keys.iter()
         .map(|key| {
@@ -155,7 +225,7 @@ pub(super) fn registration_order(
         let definition = dag.get(key).ok_or(RuntimeError::InvalidDefinition)?;
         let mut count = 0;
         for dependency in &definition.dependencies {
-            if dag.get(dependency).is_none() {
+            if !dag.has_dependency(dependency) {
                 return Err(RuntimeError::MissingDependency);
             }
             if let Some(dependency) = keys.get(dependency) {
@@ -222,7 +292,7 @@ fn register_batches(
             || bytes + sizes[index] > MAX_REGISTRATION_BYTES
             || dependencies + count > MAX_REGISTRATION_DEPENDENCIES
         {
-            repository.register_activities(owner, &definitions[first..index])?;
+            repository.register_activities_in_transaction(owner, &definitions[first..index])?;
             first = index;
             bytes = 0;
             dependencies = 0;
@@ -231,7 +301,7 @@ fn register_batches(
         dependencies += count;
     }
     if first < definitions.len() {
-        repository.register_activities(owner, &definitions[first..])?;
+        repository.register_activities_in_transaction(owner, &definitions[first..])?;
     }
     Ok(())
 }

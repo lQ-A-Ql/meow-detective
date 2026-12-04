@@ -3,6 +3,21 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
 use super::super::{ExecutionContext, RuntimeError};
 
+pub(super) fn validate_generation(
+    context: &ExecutionContext<'_>,
+    source: &SourceRevisionRef,
+    expected: &str,
+) -> Result<(), RuntimeError> {
+    if super::planning::generation_identity(context.connection, context.case_root, source)?
+        != expected
+    {
+        return Err(RuntimeError::Target(TargetFailure::Conflicted {
+            reason: ConflictReason::InputChanged,
+        }));
+    }
+    Ok(())
+}
+
 pub(super) fn validate(
     context: &ExecutionContext<'_>,
     source: &SourceRevisionRef,

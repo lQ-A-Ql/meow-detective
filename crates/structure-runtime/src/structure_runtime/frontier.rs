@@ -90,6 +90,10 @@ impl Frontier {
         self.queue.is_empty()
     }
 
+    pub(in crate::structure_runtime) fn is_queued(&self, id: &str) -> bool {
+        self.queued.contains(id)
+    }
+
     fn prepare_push(&self, capability: &CapabilityRef) -> Result<bool, FrontierError> {
         capability.validate()?;
         if self.queued.contains(&capability.id) {
@@ -107,6 +111,16 @@ impl Frontier {
     fn enqueue(&mut self, id: String) {
         assert!(self.queued.insert(id.clone()), "duplicate frontier entry");
         self.queue.push_back(id);
+    }
+
+    pub(in crate::structure_runtime) fn prioritize(&mut self, ids: &[String]) {
+        let selected = ids.iter().collect::<BTreeSet<_>>();
+        self.queue.retain(|id| !selected.contains(id));
+        for id in ids.iter().rev() {
+            if self.queued.contains(id) {
+                self.queue.push_front(id.clone());
+            }
+        }
     }
 }
 

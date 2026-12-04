@@ -43,7 +43,7 @@ impl WorkerPoolLimits {
         Ok(Self {
             workers,
             capacity,
-            input_proofs: policy.active_work_items as usize,
+            input_proofs: policy.active_work_items as usize + 1,
         })
     }
 

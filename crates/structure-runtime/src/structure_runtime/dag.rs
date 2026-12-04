@@ -15,6 +15,7 @@ pub struct ActivityDag {
     definitions: BTreeMap<String, ActivityDefinition>,
     graph: Acyclic<StableDiGraph<String, ()>>,
     indices: BTreeMap<String, NodeIndex>,
+    completed_dependencies: BTreeSet<String>,
 }
 
 impl ActivityDag {
@@ -28,12 +29,21 @@ impl ActivityDag {
             definitions: BTreeMap::new(),
             graph: Acyclic::new(),
             indices: BTreeMap::new(),
+            completed_dependencies: BTreeSet::new(),
         })
     }
 
     pub fn insert_batch(
         &mut self,
         activities: Vec<ActivityDefinition>,
+    ) -> Result<BTreeSet<String>, RuntimeError> {
+        self.insert_with_completed(activities, &BTreeSet::new())
+    }
+
+    pub(in crate::structure_runtime) fn insert_with_completed(
+        &mut self,
+        activities: Vec<ActivityDefinition>,
+        completed: &BTreeSet<String>,
     ) -> Result<BTreeSet<String>, RuntimeError> {
         let mut additions = BTreeMap::new();
         for activity in activities {
@@ -59,7 +69,9 @@ impl ActivityDag {
                 .filter(|count| *count <= self.edge_limit)
                 .ok_or(RuntimeError::Capacity)?;
             if definition.dependencies.iter().any(|dependency| {
-                !self.indices.contains_key(dependency) && !additions.contains_key(dependency)
+                !self.has_dependency(dependency)
+                    && !completed.contains(dependency)
+                    && !additions.contains_key(dependency)
             }) {
                 return Err(RuntimeError::MissingDependency);
             }
@@ -71,20 +83,28 @@ impl ActivityDag {
         }
         for (key, definition) in &additions {
             for dependency in &definition.dependencies {
-                graph
-                    .try_add_edge(indices[dependency], indices[key], ())
-                    .map_err(|_| RuntimeError::DependencyCycle)?;
+                if let Some(parent) = indices.get(dependency) {
+                    graph
+                        .try_add_edge(*parent, indices[key], ())
+                        .map_err(|_| RuntimeError::DependencyCycle)?;
+                }
             }
         }
         let inserted = additions.keys().cloned().collect();
         self.graph = graph;
         self.indices = indices;
         self.definitions.extend(additions);
+        self.completed_dependencies
+            .extend(completed.iter().cloned());
         Ok(inserted)
     }
 
     pub fn get(&self, key: &str) -> Option<&ActivityDefinition> {
         self.definitions.get(key)
+    }
+
+    pub(in crate::structure_runtime) fn has_dependency(&self, key: &str) -> bool {
+        self.indices.contains_key(key) || self.completed_dependencies.contains(key)
     }
 
     pub fn definitions(&self) -> impl Iterator<Item = (&String, &ActivityDefinition)> {
@@ -97,5 +117,28 @@ impl ActivityDag {
 
     pub fn edge_count(&self) -> usize {
         self.graph.inner().edge_count()
+    }
+
+    pub(in crate::structure_runtime) fn retire_completed(
+        &mut self,
+        keys: &BTreeSet<String>,
+    ) -> Result<(), RuntimeError> {
+        self.completed_dependencies.extend(keys.iter().cloned());
+        for key in keys {
+            let index = self
+                .indices
+                .remove(key)
+                .ok_or(RuntimeError::InvalidDefinition)?;
+            self.graph.remove_node(index);
+            self.definitions.remove(key);
+        }
+        let needed = self
+            .definitions
+            .values()
+            .flat_map(|definition| definition.dependencies.iter().cloned())
+            .collect::<BTreeSet<_>>();
+        self.completed_dependencies
+            .retain(|key| needed.contains(key));
+        Ok(())
     }
 }
