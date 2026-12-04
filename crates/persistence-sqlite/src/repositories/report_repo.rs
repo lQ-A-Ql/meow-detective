@@ -55,6 +55,16 @@ impl<'a> ReportRepo<'a> {
         Ok(())
     }
 
+    pub fn count_by_case(&self, case_id: &str) -> DbResult<u32> {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM reports WHERE case_id = ?1",
+                [case_id],
+                |row| row.get(0),
+            )
+            .map_err(Into::into)
+    }
+
     pub fn list_by_case(&self, case_id: &str) -> DbResult<Vec<ReportRecord>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, case_id, template_id, file_name, created_by, status, progress, created_at, request_json, error_code, error_message, file_size, sha256

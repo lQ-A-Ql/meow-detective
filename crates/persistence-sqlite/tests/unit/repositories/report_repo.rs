@@ -24,6 +24,8 @@ fn completed_report_preserves_size_hash_and_case_scope() {
     repo.update_status("report-1", "running", Some(50)).unwrap();
     repo.complete("report-1", 123, &"a".repeat(64)).unwrap();
     let saved = repo.find_by_id("case-1", "report-1").unwrap().unwrap();
+    assert_eq!(repo.count_by_case("case-1").unwrap(), 1);
+    assert_eq!(repo.count_by_case("other-case").unwrap(), 0);
     assert_eq!(saved.status, "completed");
     assert_eq!(saved.progress, Some(100));
     assert_eq!(saved.file_size, Some(123));

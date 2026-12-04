@@ -87,28 +87,18 @@ pub fn list_entries(
 
 /// Retrieve the full conversation thread for a notebook entry.
 ///
-/// Walks up to find the root entry, then uses a recursive CTE to fetch
-/// the entire thread (root + all descendants in depth-first order).
+/// Resolves the root and fetches the entire thread in one repository query.
 pub fn get_thread(
     conn: &Connection,
     entry_id: &str,
 ) -> Result<Vec<NotebookEntryDto>, NotebookError> {
     let repo = NotebookRepo::new(conn);
-    let root_id = find_root_id(&repo, entry_id)?;
-    let entries = repo.get_thread(&root_id)?;
+    let entries = repo.get_thread(entry_id)?;
+    if entries.is_empty() {
+        return Err(NotebookError::NotFound(format!(
+            "entry not found: {entry_id}"
+        )));
+    }
 
     Ok(entries.iter().map(entry_to_dto).collect())
-}
-
-fn find_root_id(repo: &NotebookRepo, entry_id: &str) -> Result<String, NotebookError> {
-    let mut current = entry_id.to_string();
-    loop {
-        let entry = repo
-            .get_entry(&current)?
-            .ok_or_else(|| NotebookError::NotFound(format!("entry not found: {current}")))?;
-        match entry.parent_id {
-            Some(parent_id) => current = parent_id,
-            None => return Ok(current),
-        }
-    }
 }

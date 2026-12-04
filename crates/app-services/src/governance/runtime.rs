@@ -59,7 +59,7 @@ fn build_runtime_signals_with_correlation(
         DataSourceRepo::new(conn).find_by_case(&domain::CaseId(case_id.to_string()))?;
     let jobs = crate::job_service::get_jobs_from_db(conn)
         .map_err(|e| GovernanceError::Internal(e.to_string()))?;
-    let report_count = ReportRepo::new(conn).list_by_case(case_id)?.len() as u32;
+    let report_count = ReportRepo::new(conn).count_by_case(case_id)?;
 
     let hashed_data_source_count = data_sources
         .iter()

@@ -197,14 +197,19 @@ impl<'a> NotebookRepo<'a> {
         Ok(entries)
     }
 
-    /// Retrieve a thread of notebook entries starting from a root id, using a recursive CTE.
+    /// Retrieve a complete thread from any entry, using a recursive CTE.
     /// Returns entries in depth-first order (parent before children).
-    pub fn get_thread(&self, root_id: &str) -> DbResult<Vec<NotebookEntry>> {
+    pub fn get_thread(&self, entry_id: &str) -> DbResult<Vec<NotebookEntry>> {
         let sql = format!(
-            "WITH RECURSIVE thread AS (
+            "WITH RECURSIVE ancestors(id, parent_id) AS (
+                SELECT id, parent_id FROM notebook_entries WHERE id = ?1
+                UNION
+                SELECT ne.id, ne.parent_id FROM notebook_entries ne
+                JOIN ancestors ON ne.id = ancestors.parent_id
+            ), thread AS (
                 SELECT {NOTEBOOK_ENTRY_COLUMNS}, 0 AS depth
                 FROM notebook_entries
-                WHERE id = ?1
+                WHERE id IN (SELECT id FROM ancestors WHERE parent_id IS NULL)
                 UNION ALL
                 SELECT ne.{cols}, t.depth + 1
                 FROM notebook_entries ne
@@ -216,7 +221,7 @@ impl<'a> NotebookRepo<'a> {
             cols = NOTEBOOK_ENTRY_COLUMNS.replace(", ", ", ne."),
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params![root_id], row_to_notebook_entry)?;
+        let rows = stmt.query_map(params![entry_id], row_to_notebook_entry)?;
         let mut entries = Vec::new();
         for row in rows {
             entries.push(row?);

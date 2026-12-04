@@ -121,11 +121,22 @@ fn list_batch_jobs_returns_for_case() {
             max_threads: None,
         },
     };
-    create_and_persist_batch(&conn, "case-1", "batch A", plan).unwrap();
+    let first = create_and_persist_batch(&conn, "case-1", "batch A", plan.clone()).unwrap();
+    let second = create_and_persist_batch(&conn, "case-1", "batch B", plan).unwrap();
+    BatchRepo::new(&conn)
+        .upsert_phase(&second.id, "Export", "running", 0.5, 1, "[\"warning\"]")
+        .unwrap();
 
     let jobs = list_batch_jobs(&conn, "case-1").unwrap();
-    assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0].label, "batch A");
+    assert_eq!(jobs.len(), 2);
+    let first = jobs.iter().find(|job| job.id == first.id).unwrap();
+    assert_eq!(first.label, "batch A");
+    assert_eq!(first.phases[0].state, "queued");
+    let second = jobs.iter().find(|job| job.id == second.id).unwrap();
+    assert_eq!(second.phases.len(), 1);
+    assert_eq!(second.phases[0].state, "running");
+    assert_eq!(second.phases[0].warnings, ["warning"]);
+    assert!(list_batch_jobs(&conn, "other-case").unwrap().is_empty());
 }
 
 #[test]

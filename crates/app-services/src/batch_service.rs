@@ -6,7 +6,7 @@
 //! `BatchServiceError::Unsupported` until V3 scheduling lands.
 
 use domain::batch::{BatchPlan, BatchResourceLimits, PhaseKind};
-use persistence_sqlite::repositories::batch_repo::BatchRepo;
+use persistence_sqlite::repositories::batch_repo::{BatchJobRow, BatchPhaseRow, BatchRepo};
 use rusqlite::Connection;
 use thiserror::Error;
 use transport::dto::batch::{
@@ -100,11 +100,16 @@ pub fn get_batch_status(
         .get_job(batch_id)?
         .ok_or_else(|| BatchServiceError::NotFound(format!("Batch job not found: {batch_id}")))?;
 
+    batch_to_dto(job_row, repo.get_phases(batch_id)?)
+}
+
+fn batch_to_dto(
+    job_row: BatchJobRow,
+    phase_rows: Vec<BatchPhaseRow>,
+) -> Result<BatchJobDto, BatchServiceError> {
     let plan: BatchPlan = serde_json::from_str(&job_row.plan_json).map_err(|e| {
         BatchServiceError::Serialization(format!("Failed to deserialize plan: {e}"))
     })?;
-
-    let phase_rows = repo.get_phases(batch_id)?;
 
     let phases: Vec<BatchPhaseDto> = phase_rows
         .into_iter()
@@ -149,8 +154,18 @@ pub fn list_batch_jobs(
 ) -> Result<Vec<BatchJobDto>, BatchServiceError> {
     let repo = BatchRepo::new(conn);
     let rows = repo.list_jobs(case_id)?;
+    let mut phases = std::collections::HashMap::<_, Vec<_>>::new();
+    for phase in repo.list_phases_for_case(case_id)? {
+        phases
+            .entry(phase.batch_id.clone())
+            .or_default()
+            .push(phase);
+    }
     rows.into_iter()
-        .map(|row| get_batch_status(conn, &row.id))
+        .map(|row| {
+            let phases = phases.remove(&row.id).unwrap_or_default();
+            batch_to_dto(row, phases)
+        })
         .collect()
 }
 

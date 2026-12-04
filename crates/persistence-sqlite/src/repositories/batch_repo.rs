@@ -186,24 +186,24 @@ impl<'a> BatchRepo<'a> {
              WHERE batch_id = ?1
              ORDER BY id",
         )?;
-        let rows = stmt.query_map(params![batch_id], |row| {
-            Ok(BatchPhaseRow {
-                id: row.get(0)?,
-                batch_id: row.get(1)?,
-                kind: row.get(2)?,
-                state: row.get(3)?,
-                progress: row.get(4)?,
-                started_at: row.get(5)?,
-                completed_at: row.get(6)?,
-                error_count: row.get(7)?,
-                warnings_json: row.get(8)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![batch_id], phase_from_row)?;
         let mut result = Vec::new();
         for r in rows {
             result.push(r?);
         }
         Ok(result)
+    }
+
+    pub fn list_phases_for_case(&self, case_id: &str) -> DbResult<Vec<BatchPhaseRow>> {
+        let mut statement = self.conn.prepare(
+            "SELECT phase.id, phase.batch_id, phase.kind, phase.state, phase.progress,
+                    phase.started_at, phase.completed_at, phase.error_count, phase.warnings_json
+             FROM batch_phases AS phase
+             JOIN batch_jobs AS job ON job.id = phase.batch_id
+             WHERE job.case_id = ?1 ORDER BY phase.id",
+        )?;
+        let rows = statement.query_map([case_id], phase_from_row)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     pub fn write_checkpoint(
@@ -242,6 +242,20 @@ impl<'a> BatchRepo<'a> {
             None => Ok(None),
         }
     }
+}
+
+fn phase_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BatchPhaseRow> {
+    Ok(BatchPhaseRow {
+        id: row.get(0)?,
+        batch_id: row.get(1)?,
+        kind: row.get(2)?,
+        state: row.get(3)?,
+        progress: row.get(4)?,
+        started_at: row.get(5)?,
+        completed_at: row.get(6)?,
+        error_count: row.get(7)?,
+        warnings_json: row.get(8)?,
+    })
 }
 
 #[cfg(test)]
