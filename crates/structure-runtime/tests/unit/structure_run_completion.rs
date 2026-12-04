@@ -1,6 +1,9 @@
 #[path = "../support/structure_runtime_fixture.rs"]
 mod fixture;
 
+#[path = "structure_window_availability.rs"]
+mod window_availability;
+
 use std::sync::{atomic::AtomicBool, Arc};
 
 use domain::structure::{RunOwner, RunState, StructureRequest, StructureSubmission, TargetStatus};
@@ -69,7 +72,7 @@ fn a_revoked_input_prevents_atomic_report_publication_and_preserves_retry_state(
     let (owner, report) = execute_report(&fixture, &request, "atomic-report");
     let repository = StructureRunRepo::new(&fixture.connection);
     assert_eq!(report.target_results.len(), 2);
-    assert_eq!(report.publication_guards.len(), 4);
+    assert_eq!(report.publication_guards.len(), 2);
     assert!(report
         .publication_guards
         .values()

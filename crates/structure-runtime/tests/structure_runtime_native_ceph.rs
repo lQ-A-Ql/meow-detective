@@ -79,6 +79,7 @@ fn published_query(
             changed: &entry,
             capabilities: &capabilities,
             admitted_captures: &admitted,
+            source_queries: None,
         })
         .unwrap()
     else {
@@ -189,6 +190,7 @@ fn ceph_binding_rejects_a_capture_outside_the_admitted_runtime_set() {
                 changed: &candidate,
                 capabilities: &capabilities,
                 admitted_captures: &admitted_captures,
+                source_queries: None,
             })
             .unwrap(),
         BindingDecision::NotMatched
@@ -225,6 +227,7 @@ fn range_read_goal_does_not_bind_ceph_import_work() {
                 changed: &candidate,
                 capabilities: &capabilities,
                 admitted_captures: &admitted_captures,
+                source_queries: None,
             })
             .unwrap(),
         BindingDecision::NotMatched

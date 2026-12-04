@@ -1,3 +1,5 @@
+#[path = "../support/analysis_page_results.rs"]
+mod analysis_results;
 #[path = "structure_runtime_blocked_source.rs"]
 mod blocked_source;
 #[path = "../support/core_runtime_fixture.rs"]
@@ -252,6 +254,8 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
     request
         .analysis_profiles
         .extend(["guest-linux-artifacts".into(), "kubernetes-metadata".into()]);
+    request.resource_policy.page_rows = 1;
+    request.resource_policy.active_work_items = 4;
     let scope = source_scope_id(&request).unwrap();
     let references = analysis_source_seeds(
         &fixture.connection,
@@ -267,10 +271,6 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
         .find(|entry| entry.capability.kind == CapabilityKind::Namespace)
         .unwrap()
         .clone();
-    let file = references
-        .iter()
-        .find(|entry| entry.capability.kind == CapabilityKind::FileRange)
-        .unwrap();
     let control = analysis_source_seeds(
         &fixture.connection,
         fixture.root.path(),
@@ -369,6 +369,7 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
             changed: &namespace,
             capabilities: &runtime.capabilities,
             admitted_captures: &runtime.authorized_captures,
+            source_queries: None,
         })
         .unwrap()
     else {
@@ -416,64 +417,70 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
     runtime.drive().unwrap();
     assert!(runtime.pending.is_empty());
     assert!(!runtime.waiting.contains_key(&candidate_id));
-    assert!(runtime
-        .capabilities
-        .get(&file.capability.id)
-        .unwrap()
-        .is_some());
     let report = runtime.report().unwrap();
     assert_eq!(report.pending_bindings, 0);
+    drop(_resource_scope);
+    let linux = analysis_results::read(
+        &fixture.connection,
+        fixture.root.path(),
+        &owner,
+        "guest-linux-artifacts",
+    );
+    assert_eq!(linux.len(), 2);
     assert_eq!(
-        report
-            .activities
+        linux
             .iter()
-            .filter(|activity| activity.target_id == target_id)
+            .filter(|result| result.receipt.target_id == target_id)
             .count(),
         1
     );
-    let linux = report
-        .analysis_results
-        .values()
-        .find(|result| result.profile_id == "guest-linux-artifacts")
+    let mut details = String::new();
+    for result in &linux {
+        assert_eq!(result.receipt.input_capability_ids.len(), 2);
+        assert_eq!(result.receipt.source_revision, guest.source);
+        assert_ne!(result.receipt.source_revision, excluded.source);
+        let manifest = serde_json::from_value(result.output["candidatePages"].clone()).unwrap();
+        crate::structure_runtime::analysis_pages::visit_analysis_pages(
+            fixture.root.path(),
+            &guest.source,
+            &manifest,
+            &cancel,
+            |value| {
+                details.push_str(&serde_json::to_string(&value).unwrap());
+                Ok(())
+            },
+        )
         .unwrap();
-    assert_eq!(
-        linux.receipt.input_capability_ids,
-        references
-            .iter()
-            .map(|entry| entry.capability.id.clone())
-            .collect()
-    );
-    assert_eq!(linux.source_revision, guest.source);
-    assert_ne!(linux.source_revision, excluded.source);
-    let details = serde_json::to_string(&linux.details).unwrap();
+    }
     assert!(details.contains("debian") && details.contains("alice"));
     assert!(report
         .target_results
         .iter()
         .all(|target| target.status == TargetStatus::Verified));
-    let producer = report
-        .analysis_results
-        .iter()
-        .find(|(_, result)| result.profile_id == "layer-analysis-inputs")
-        .unwrap();
-    let produced = report
-        .activities
-        .iter()
-        .find(|activity| &activity.work_key == producer.0)
-        .unwrap();
-    assert_eq!(produced.state, ActivityState::Succeeded);
-    let checkpoint = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+    let inputs = analysis_results::read(
         &fixture.connection,
-    )
-    .get_checkpoint(
-        &owner.key,
-        &owner.attempt_id,
-        producer.0,
-        produced.output_receipt.as_deref().unwrap(),
-    )
-    .unwrap()
-    .unwrap();
-    let capabilities: Vec<CapabilityEntry> =
-        serde_json::from_value(checkpoint.payload["capabilities"].clone()).unwrap();
-    assert!(capabilities.iter().any(|entry| entry == file));
+        fixture.root.path(),
+        &owner,
+        "layer-analysis-inputs",
+    );
+    let mut files = std::collections::BTreeSet::new();
+    for input in inputs {
+        if input.output["guestPage"].is_null() {
+            continue;
+        }
+        let capabilities: Vec<CapabilityEntry> =
+            serde_json::from_value(input.output["entries"].clone()).unwrap();
+        for entry in capabilities {
+            if entry.capability.kind == CapabilityKind::FileRange {
+                assert!(linux.iter().any(|result| {
+                    result
+                        .receipt
+                        .input_capability_ids
+                        .contains(&entry.capability.id)
+                }));
+                files.insert(entry.capability.id);
+            }
+        }
+    }
+    assert_eq!(files.len(), 2);
 }

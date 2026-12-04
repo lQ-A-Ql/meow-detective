@@ -413,6 +413,7 @@ fn real_receipt_rejects_expanded_coverage_foreign_views_and_unbound_receipt_refe
                 .collect(),
             changed: &seed,
             capabilities: &index,
+            source_queries: None,
         })
         .unwrap()
     else {
@@ -519,6 +520,7 @@ fn revoked_real_read_proof_returns_a_typed_failure_for_its_dependent_target() {
                 .collect(),
             changed: &seed,
             capabilities: &index,
+            source_queries: None,
         })
         .unwrap()
     else {
@@ -574,6 +576,7 @@ fn revoked_real_read_proof_returns_a_typed_failure_for_its_dependent_target() {
                 .collect(),
             changed: &capability,
             capabilities: &index,
+            source_queries: None,
         })
         .unwrap()
     else {

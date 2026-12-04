@@ -148,6 +148,7 @@ fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
         .iter()
         .any(|adapter| matches!(adapter.bind(&BindingContext {
         request: &request, changed: candidate, capabilities: &index, admitted_captures: &admitted,
+        source_queries: None,
     }).unwrap(), BindingDecision::Bound(activities) if !activities.is_empty())));
     assert_eq!(fixture.state(&observation.capture), "frozen");
     assert!(!fixture

@@ -55,6 +55,7 @@ fn with_context(
             changed: &seed,
             capabilities: &capabilities,
             admitted_captures: &captures,
+            source_queries: None,
         })
         .unwrap()
     else {

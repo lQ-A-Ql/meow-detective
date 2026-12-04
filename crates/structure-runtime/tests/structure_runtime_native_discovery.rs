@@ -217,6 +217,7 @@ fn native_probe_is_not_bound_for_a_range_only_request() {
                 changed: &seed,
                 capabilities: &capabilities,
                 admitted_captures: &captures,
+                source_queries: None,
             })
             .unwrap(),
         BindingDecision::NotMatched
@@ -1109,6 +1110,7 @@ fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
                 changed,
                 capabilities: index,
                 admitted_captures: &admitted,
+                source_queries: None,
             })
             .unwrap()
     };

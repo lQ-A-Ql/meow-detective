@@ -106,7 +106,7 @@ fn native_catalog_worker_allows_case_writes_during_actual_filesystem_enumeration
 }
 
 #[test]
-fn catalog_output_limit_preserves_exact_bytes_and_has_no_successful_activity_receipt() {
+fn catalog_binding_limit_preserves_exact_bytes_without_registering_an_activity() {
     let fixture = catalog_fixture::Fixture::new();
     let input = fixture.observed_directory("catalog-output-limit");
     let mut request = fixture.request(vec![input.capture.clone()]);
@@ -120,6 +120,7 @@ fn catalog_output_limit_preserves_exact_bytes_and_has_no_successful_activity_rec
     seed.native_roles = [NATIVE_CATALOG_SOURCE_ROLE.into()].into_iter().collect();
     let mut registry = ExecutableRegistry::new(16).unwrap();
     register_native_catalog(&mut registry, vec![input.clone()], None, None).unwrap();
+    let required = binding_bytes(&registry, &request, &seed);
     let owner = fixture.running(&request, "catalog-output-limit");
     let report = run(
         RuntimeStart {
@@ -135,26 +136,27 @@ fn catalog_output_limit_preserves_exact_bytes_and_has_no_successful_activity_rec
         vec![],
     )
     .unwrap();
-    assert_eq!(report.activities.len(), 1);
-    let failed = &report.activities[0];
-    assert_eq!(failed.state, ActivityState::Failed);
-    assert!(failed.output_receipt.is_none());
-    let catalog = import_core::native_catalog_service::published_catalog_result(
-        &fixture.connection,
-        fixture.root.path(),
-        &input.capture,
-        &fixture.cancel,
-    )
-    .unwrap();
-    let required = serde_json::to_vec(&catalog).unwrap().len() as u64;
+    assert_eq!(report.activity_count, 0);
+    assert!(report.activities.is_empty());
     assert!(required > 64);
     assert_eq!(
-        failed.failure,
-        Some(TargetFailure::ResourceLimit {
-            resource: ResourceKind::Bytes,
-            required,
-            limit: 64,
+        report.goal_results[0].error,
+        Some(domain::structure::StructureGoalFailure::Target {
+            failure: TargetFailure::ResourceLimit {
+                resource: ResourceKind::Bytes,
+                required,
+                limit: 64,
+            }
         })
+    );
+    assert!(
+        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+            &fixture.connection,
+        )
+        .list_activities(&owner.key, &owner.attempt_id, Default::default())
+        .unwrap()
+        .entries
+        .is_empty()
     );
     assert!(!fixture.cancel.load(Ordering::Acquire));
     assert!(report.native_results.is_empty());
@@ -165,7 +167,7 @@ fn catalog_output_limit_preserves_exact_bytes_and_has_no_successful_activity_rec
 }
 
 #[test]
-fn native_probe_output_limit_preserves_a_target_resource_failure_without_publication() {
+fn native_probe_binding_limit_preserves_a_target_resource_failure_without_registration() {
     use structure_runtime::structure_runtime::native_discovery::{
         native_source_seed, register_native_discovery,
     };
@@ -182,6 +184,7 @@ fn native_probe_output_limit_preserves_a_target_resource_failure_without_publica
     .unwrap();
     let mut registry = ExecutableRegistry::new(8).unwrap();
     register_native_discovery(&mut registry).unwrap();
+    let required = binding_bytes(&registry, &request, &seed);
     let owner = fixture.running(&request, "probe-output-limit");
     let report = run(
         RuntimeStart {
@@ -197,20 +200,64 @@ fn native_probe_output_limit_preserves_a_target_resource_failure_without_publica
         vec![],
     )
     .unwrap();
-    assert_eq!(report.activities.len(), 1);
-    let activity = &report.activities[0];
-    assert_eq!(activity.state, ActivityState::Failed);
-    assert!(activity.output_receipt.is_none());
-    assert!(matches!(
-        activity.failure,
-        Some(TargetFailure::ResourceLimit {
-            resource: ResourceKind::Bytes,
-            required,
-            limit: 64,
-        }) if required > 64
-    ));
+    assert_eq!(report.activity_count, 0);
+    assert!(report.activities.is_empty());
+    assert!(required > 64);
+    assert_eq!(
+        report.goal_results[0].error,
+        Some(domain::structure::StructureGoalFailure::Target {
+            failure: TargetFailure::ResourceLimit {
+                resource: ResourceKind::Bytes,
+                required,
+                limit: 64,
+            }
+        })
+    );
     assert!(report.native_results.is_empty());
     assert!(!fixture.cancel.load(Ordering::Acquire));
+}
+
+fn binding_bytes(
+    registry: &ExecutableRegistry,
+    request: &domain::structure::StructureRequest,
+    seed: &structure_runtime::structure_runtime::frontier::CapabilityEntry,
+) -> u64 {
+    use structure_runtime::structure_runtime::{
+        frontier::{CapabilityIndex, Frontier},
+        BindingContext, BindingDecision,
+    };
+
+    let mut capabilities = CapabilityIndex::with_limits(8, 64).unwrap();
+    capabilities
+        .prepare_batch(std::slice::from_ref(seed), &mut Frontier::new(8).unwrap())
+        .unwrap()
+        .publish();
+    let captures = request
+        .source_scope
+        .iter()
+        .map(|capture| {
+            (
+                domain::structure::canonical_identity("source-capture-v1", capture).unwrap(),
+                capture.clone(),
+            )
+        })
+        .collect();
+    let operations = registry.matching(seed);
+    assert_eq!(operations.len(), 1);
+    let BindingDecision::Bound(definitions) = operations[0]
+        .bind(&BindingContext {
+            request,
+            changed: seed,
+            capabilities: &capabilities,
+            admitted_captures: &captures,
+            source_queries: None,
+        })
+        .unwrap()
+    else {
+        panic!("the actual source must bind its producer");
+    };
+    assert_eq!(definitions.len(), 1);
+    serde_json::to_vec(&definitions[0]).unwrap().len() as u64
 }
 
 #[test]

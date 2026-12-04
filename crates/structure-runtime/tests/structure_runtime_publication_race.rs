@@ -174,6 +174,7 @@ fn range_definition(
                 .collect(),
             changed: &seed,
             capabilities: &index,
+            source_queries: None,
         })
         .unwrap()
     else {
