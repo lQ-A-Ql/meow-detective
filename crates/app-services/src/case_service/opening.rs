@@ -97,6 +97,10 @@ fn preflight_case_workspace(
     }
     ensure_global_detail_boundary(&conn)?;
     ensure_supported_data_source_platforms_for_case(&conn, case_id)?;
+    structure_runtime::structure_run_control_service::recover_case_runs(&conn, root, &case_id.0)
+        .map_err(|error| {
+            CaseServiceError::InvalidCaseDir(format!("structure run recovery failed: {error}"))
+        })?;
     queue_retired_generation_cleanup(&conn, root, case_id)?;
     Ok((stored, conn))
 }

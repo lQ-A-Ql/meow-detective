@@ -39,11 +39,6 @@ pub async fn open_case(
     recover_interrupted_jobs(&app_state);
     let mut pending_projection = false;
     if let Ok(conn) = app_state.get_transition_connection() {
-        if let Err(error) = structure_runtime::structure_run_control_service::recover_case_runs(
-            &conn, &root, &dto.id,
-        ) {
-            tracing::warn!(%error, case_id = %dto.id, "Structure run recovery failed");
-        }
         match persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
             &conn,
         )
