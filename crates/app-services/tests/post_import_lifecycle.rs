@@ -1036,6 +1036,9 @@ fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
     let before =
         persistence_source::control::bound_source_generation_root(&source, &fixture.source)
             .unwrap();
+    source
+        .execute("DELETE FROM timeline_projection_meta", [])
+        .unwrap();
     source.execute_batch("CREATE TRIGGER reject_timeline_graph BEFORE INSERT ON graph_nodes WHEN NEW.node_type = 'timeline_event' BEGIN SELECT RAISE(FAIL, 'graph write rejected'); END;").unwrap();
     let cancel = AtomicBool::new(false);
     assert!(rebuild_timeline_projection(

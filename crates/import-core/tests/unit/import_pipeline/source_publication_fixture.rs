@@ -65,6 +65,7 @@ impl CatalogInput {
             content_kind: ImportContentKind::Filesystem,
             profiler: None,
             runtime: Some(runtime.clone()),
+            generation_lease: None,
         }
     }
 }

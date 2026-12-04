@@ -184,7 +184,7 @@ fn enumerate_staged_catalog(
             }
         },
     )
-    .map_err(persistence_sqlite::DbError::System)?;
+    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
     let mut files = 0;
     let mut directories = 0;

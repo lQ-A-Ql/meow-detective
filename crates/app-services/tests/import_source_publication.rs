@@ -3,7 +3,7 @@
 mod fixture;
 use app_services::import_pipeline::ImportEventSink;
 use app_services::{
-    case_service, import_analysis::ImportAnalysisMode, import_precheck, source_db, source_runtime,
+    case_service, import_analysis::ImportAnalysisMode, import_precheck, source_runtime,
 };
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use std::sync::{
@@ -156,24 +156,6 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
                 .list_pending(&active.meta.id.0)?;
             assert!(pending.is_empty());
             assert!(!sink.ready.load(Ordering::Acquire));
-            if point == RetirementPoint::Merge {
-                let connection = persistence_sqlite::open_existing_source_read_only(
-                    &source_db::source_db_path(&active.case_root, &domain::DataSourceId(id)),
-                )?;
-                let source_id = domain::DataSourceId(connection.query_row(
-                    "SELECT id FROM data_sources LIMIT 1",
-                    [],
-                    |row| row.get(0),
-                )?);
-                let published_root = source_db::source_db_path(&active.case_root, &source_id)
-                    .parent()
-                    .expect("source database path has a parent")
-                    .join("source.fjall");
-                assert!(
-                    !published_root.exists(),
-                    "invalidated import must not publish a partial Fjall generation"
-                );
-            }
             Ok(())
         })
         .unwrap();

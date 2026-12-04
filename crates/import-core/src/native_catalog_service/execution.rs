@@ -67,6 +67,7 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         content_kind: ImportContentKind::Filesystem,
         profiler: request.profiler.cloned(),
         runtime: None,
+        generation_lease: None,
     };
     ctx.report_job_progress(0, "Attaching data source")?;
     crate::import_pipeline::profile::emit_timed_phase_profile(
@@ -103,6 +104,10 @@ fn execute_catalog(
     validate_publication: Option<&CatalogPublicationGuard<'_>>,
 ) -> Result<CatalogBuildResult, NativeCatalogError> {
     input.bind(ctx, source, initialize)?;
+    ctx.generation_lease = Some(domain::structure::RevisionReadLease::acquire_generation(
+        &ctx.case_id.0,
+        &source.id.0,
+    ));
     let _workspace = setup::admit_workspace(ctx)?;
     let catalog = {
         let lease = ctx

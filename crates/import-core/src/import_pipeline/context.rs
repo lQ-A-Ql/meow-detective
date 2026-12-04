@@ -27,6 +27,7 @@ pub(crate) struct ImportJobContext<'a> {
     pub content_kind: ImportContentKind,
     pub profiler: Option<super::ImportProfiler>,
     pub runtime: Option<std::sync::Arc<evidence_access::source_runtime::SourceRuntime>>,
+    pub generation_lease: Option<domain::structure::RevisionReadLease>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +37,19 @@ pub(crate) enum ImportContentKind {
 }
 
 impl<'a> ImportJobContext<'a> {
+    pub(crate) fn check_generation_current(&self) -> Result<(), transport::CommandError> {
+        if self
+            .generation_lease
+            .as_ref()
+            .is_some_and(|lease| !lease.is_current())
+        {
+            return Err(transport::CommandError::from_service_error(
+                evidence_access::source_runtime::SourceInvalidated,
+            ));
+        }
+        Ok(())
+    }
+
     pub fn check_active(&self) -> Result<(), transport::CommandError> {
         evidence_core::reader::check_read_control(
             self.options.cancel_token,

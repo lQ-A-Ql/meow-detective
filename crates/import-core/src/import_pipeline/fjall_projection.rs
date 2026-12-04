@@ -21,6 +21,8 @@ pub(crate) fn mirror_source_records(
     ctx: &ImportJobContext<'_>,
     source_id: &str,
 ) -> Result<String, CommandError> {
+    ctx.check_generation_current()?;
+    super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     let target = match ctx.content_kind {
         super::context::ImportContentKind::Filesystem => {
             persistence_source::control::import_state::ImportedSourceState::Ready
@@ -53,6 +55,8 @@ pub(crate) fn mirror_source_records(
         ctx.options.deadline_unix_ms,
     );
     let projection_digest = result?;
+    ctx.check_generation_current()?;
+    super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     publish_source_generation(
         GenerationPublication {
             layout: &layout,
