@@ -1,4 +1,7 @@
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use app_services::case_service;
 use tauri::{AppHandle, State};
@@ -8,7 +11,7 @@ use super::{
     lifecycle_support::{initialize_and_remember, meta_to_dto},
     open_restore::restore_enabled_bitlocker_volumes,
     recovery::recover_interrupted_jobs,
-    transition::begin_active_case_transition,
+    transition::{begin_active_case_transition, same_path},
 };
 use crate::{events::event_bridge, state::AppState};
 
@@ -22,6 +25,9 @@ pub async fn open_case(
     let app_state = state.inner().clone();
     let _lifecycle = app_state.case_transition().await?;
     let root = PathBuf::from(&request.case_root);
+    if let Some(current) = current_case_summary(&app_state, &root)? {
+        return Ok(current);
+    }
     let open_root = root.clone();
     let active = tauri::async_runtime::spawn_blocking(move || {
         case_service::open_case(&open_root).map_err(CommandError::from_typed_service_error)
@@ -60,4 +66,18 @@ pub async fn open_case(
     crate::post_import_scheduler::enqueue_case_pending(&app_state, Some(&app), &dto.id, &root)?;
     event_bridge::emit_case_opened(&app, &dto.id, &dto.name);
     Ok(dto)
+}
+
+pub(super) fn current_case_summary(
+    state: &AppState,
+    root: &Path,
+) -> Result<Option<CaseSummaryDto>, CommandError> {
+    let active = state
+        .active_case
+        .lock()
+        .map_err(|error| CommandError::from_lock_error("Case", error))?;
+    Ok(active
+        .as_ref()
+        .filter(|active| same_path(&active.case_root, root))
+        .map(|active| meta_to_dto(&active.meta)))
 }

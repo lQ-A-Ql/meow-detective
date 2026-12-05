@@ -73,62 +73,6 @@ pub(crate) fn prepare(
     })
 }
 
-pub(crate) fn prepare_terminal(
-    connection: &Connection,
-    owner: &RunOwner,
-    state: RunState,
-    submission: &StructureSubmission,
-) -> Result<PreparedPublication> {
-    let repository = StructureLifecycleRepo::new(connection);
-    if let Some(existing) = repository.get_outcome(owner)? {
-        if existing.state != state {
-            return Err(StructureRunControlError::InvalidRequest);
-        }
-        let publication = repository.get_publication(owner)?;
-        let already_published = publication
-            .as_ref()
-            .is_some_and(|value| value.status == "published");
-        if let Some(publication) = publication {
-            if publication.summary_sha256 != existing.summary_sha256 {
-                return Err(StructureRunControlError::InvalidRequest);
-            }
-        } else {
-            repository.prepare_publication(owner, state, &existing.summary_sha256)?;
-        }
-        return Ok(PreparedPublication {
-            report: deserialize_report(&existing)?,
-            summary_sha256: existing.summary_sha256,
-            already_published,
-        });
-    }
-
-    let report = OutcomeReport::terminal(submission);
-    let summary_json =
-        serde_json::to_string(&report).map_err(|_| StructureRunControlError::InvalidRequest)?;
-    let summary_sha256 = hex::encode(Sha256::digest(summary_json.as_bytes()));
-    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-        .map_err(persistence_sqlite::DbError::from)?;
-    let repository = StructureLifecycleRepo::new(&transaction);
-    if repository.get_outcome(owner)?.is_none() {
-        repository.insert_outcome(
-            owner,
-            state,
-            "run-outcome-v1",
-            &summary_json,
-            &summary_sha256,
-        )?;
-    }
-    repository.prepare_publication(owner, state, &summary_sha256)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(PreparedPublication {
-        report,
-        summary_sha256,
-        already_published: false,
-    })
-}
-
 pub(crate) fn mark_published(
     transaction: &Transaction<'_>,
     owner: &RunOwner,

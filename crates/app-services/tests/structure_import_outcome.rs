@@ -287,14 +287,47 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
             .state,
         RunState::Interrupted,
     );
-    assert!(!fixture.saved_outputs().is_empty());
-    publish_import_outcome(
+    let saved = fixture.saved_outputs();
+    assert!(!saved.is_empty());
+    structure_runtime::structure_run_control_service::recover_case_runs(
         &fixture.runtime.connection,
         fixture.runtime.root.path(),
-        &fixture.owner,
-        RunState::Interrupted,
+        &fixture.runtime.case_id.0,
     )
     .unwrap();
+    assert_eq!(fixture.saved_outputs(), saved);
+    let lifecycle =
+        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
+            &fixture.runtime.connection,
+        );
+    let outcome = lifecycle.get_outcome(&fixture.owner).unwrap().unwrap();
+    let summary: serde_json::Value = serde_json::from_str(&outcome.summary_json).unwrap();
+    assert!(summary["sources"]
+        .as_object()
+        .unwrap()
+        .values()
+        .all(|source| source["published"].is_object()));
+    assert_eq!(
+        lifecycle
+            .get_publication(&fixture.owner)
+            .unwrap()
+            .unwrap()
+            .status,
+        "published"
+    );
+    assert_eq!(
+        structure_runtime::structure_run_control_service::recover_case_runs(
+            &fixture.runtime.connection,
+            fixture.runtime.root.path(),
+            &fixture.runtime.case_id.0,
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        lifecycle.get_outcome(&fixture.owner).unwrap().unwrap(),
+        outcome
+    );
     let members = LinuxImportSetRepo::new(&fixture.runtime.connection)
         .find_members(&fixture.plan.as_ref().unwrap().import_set_id)
         .unwrap();

@@ -31,7 +31,8 @@ fn rollback_restores_previous_active_case() {
         active_case_identity(&state).unwrap().unwrap().case_id,
         first_id
     );
-    std::fs::remove_dir_all(parent).ok();
+    drop(state);
+    std::fs::remove_dir_all(parent).unwrap();
 }
 
 #[test]
@@ -53,7 +54,8 @@ fn conditional_clear_does_not_remove_a_different_case() {
         active_case_identity(&state).unwrap().unwrap().case_id,
         second_id
     );
-    std::fs::remove_dir_all(parent).ok();
+    drop(state);
+    std::fs::remove_dir_all(parent).unwrap();
 }
 
 #[tokio::test]
@@ -69,12 +71,76 @@ async fn conditional_clear_releases_the_case_read_pool() {
     assert!(clear_active_case_if_matches(&state, &identity).unwrap());
     assert!(state.read_pool.lock().unwrap().is_none());
     assert!(state.active_case.lock().unwrap().is_none());
-    std::fs::remove_dir_all(parent).ok();
+    std::fs::remove_dir_all(parent).unwrap();
 }
 
 fn test_parent(label: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "Meow_Detective-case-transition-{label}-{}",
-        Uuid::new_v4()
-    ))
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../target/test-workspaces/case-lifecycle")
+        .join(format!(
+            "Meow_Detective-case-transition-{label}-{}",
+            Uuid::new_v4()
+        ))
+}
+
+#[tokio::test]
+async fn reopening_the_active_root_preserves_the_session_and_running_background_work() {
+    use crate::commands::case_commands::open::current_case_summary;
+    use app_services::task_runtime::TaskScope;
+    use std::sync::{atomic::AtomicBool, mpsc, Arc};
+
+    let parent = test_parent("same-case");
+    let active = case_service::create_case(&parent, "current", None).unwrap();
+    let root = active.case_root.clone();
+    let database = active.db_path();
+    let case_id = active.meta.id.0.clone();
+    let session = active.session_id.clone();
+    let state = AppState::default();
+    *state.active_case.lock().unwrap() = Some(active);
+    let (entered, started) = mpsc::channel();
+    let (release, waiting) = mpsc::channel();
+    state
+        .task_manager
+        .spawn_scoped(
+            "same-case-reader".into(),
+            TaskScope::case(&case_id, "same-case-reader"),
+            Arc::new(AtomicBool::new(false)),
+            move || {
+                let connection =
+                    persistence_sqlite::open_existing_case_read_only(&database).unwrap();
+                connection
+                    .query_row("SELECT COUNT(*) FROM cases", [], |row| row.get::<_, u64>(0))
+                    .unwrap();
+                entered.send(()).unwrap();
+                waiting.recv().unwrap();
+                Ok(())
+            },
+        )
+        .unwrap();
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
+    let lifecycle = state.case_transition().await.unwrap();
+    let current = current_case_summary(&state, &root.join("."))
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.id, case_id);
+    assert_eq!(
+        state
+            .active_case
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .session_id,
+        session
+    );
+    assert!(state.task_manager.is_running("same-case-reader"));
+    drop(lifecycle);
+    release.send(()).unwrap();
+    state
+        .task_manager
+        .wait_task("same-case-reader", Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    drop(state);
+    std::fs::remove_dir_all(parent).unwrap();
 }

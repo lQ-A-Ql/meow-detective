@@ -4,11 +4,13 @@ use persistence_sqlite::repositories::{
     structure_run_repo::StructureRunRepo,
 };
 use rusqlite::TransactionBehavior;
+use std::path::Path;
 
 use super::{Result, StructureRunControlError};
 
 pub fn cancel_source_runs(
     connection: &rusqlite::Connection,
+    case_root: &Path,
     case_id: &str,
     source_id: &str,
 ) -> Result<u32> {
@@ -27,8 +29,6 @@ pub fn cancel_source_runs(
                     .clone()
                     .ok_or(StructureRunControlError::JobBinding)?,
             );
-            let submission = serde_json::from_value(run.registration.request.payload.clone())
-                .map_err(|_| StructureRunControlError::InvalidRequest)?;
             let transaction =
                 rusqlite::Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
                     .map_err(persistence_sqlite::DbError::from)?;
@@ -50,13 +50,7 @@ pub fn cancel_source_runs(
             transaction
                 .commit()
                 .map_err(persistence_sqlite::DbError::from)?;
-            super::worker::publish_terminal(
-                connection,
-                &owner,
-                &job,
-                RunState::Cancelled,
-                &submission,
-            )?;
+            super::worker::publish(connection, case_root, &owner, &job, RunState::Cancelled)?;
             cancelled += 1;
         }
     }

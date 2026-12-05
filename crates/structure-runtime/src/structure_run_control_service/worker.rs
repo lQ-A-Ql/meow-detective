@@ -120,7 +120,7 @@ fn acquire_import_group(
             Err(StructureRunControlError::Cancelled)
         }
         Err(ImportGroupGateError::TimedOut) => {
-            settle_queued(connection, root, owner, run, RunState::Failed)?;
+            settle_queued(connection, root, owner, run, RunState::Interrupted)?;
             Err(StructureRunControlError::ImportAdmissionTimeout)
         }
     }
@@ -212,18 +212,6 @@ fn publish_validated(
     let prepared =
         super::publication::prepare(connection, case_root, owner, state, &run.submission)?;
     publish_prepared(connection, owner, job, state, &run.submission, prepared)
-}
-
-pub fn publish_terminal(
-    connection: &rusqlite::Connection,
-    owner: &RunOwner,
-    job: &JobId,
-    state: RunState,
-    submission: &StructureSubmission,
-) -> Result<()> {
-    require_outcome(connection, owner, job, state)?;
-    let prepared = super::publication::prepare_terminal(connection, owner, state, submission)?;
-    publish_prepared(connection, owner, job, state, submission, prepared)
 }
 
 fn publish_prepared(

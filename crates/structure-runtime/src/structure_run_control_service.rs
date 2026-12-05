@@ -23,7 +23,7 @@ pub use error::StructureRunControlError;
 pub use recovery::recover_case_runs;
 pub use source_retirement::cancel_source_runs;
 pub use start::{registration_failed, schedule_owned_run};
-pub use worker::{execute_and_publish, publish as publish_job_outcome, publish_terminal};
+pub use worker::{execute_and_publish, publish as publish_job_outcome};
 
 type Result<T> = std::result::Result<T, StructureRunControlError>;
 

@@ -187,7 +187,7 @@ fn matches_identity(active: Option<&ActiveCase>, expected: Option<&ActiveCaseIde
     }
 }
 
-fn same_path(left: &Path, right: &Path) -> bool {
+pub(super) fn same_path(left: &Path, right: &Path) -> bool {
     match (left.canonicalize(), right.canonicalize()) {
         (Ok(left), Ok(right)) => left == right,
         _ => left == right,
