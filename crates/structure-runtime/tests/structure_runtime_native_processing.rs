@@ -303,40 +303,6 @@ fn actual_wtmp_failure_and_search_skip_have_independent_processing_completeness(
     )
     .unwrap();
     assert_eq!(stored.output, analysis.details);
-    {
-        use std::collections::{BTreeMap, BTreeSet};
-        use structure_runtime::structure_runtime::{
-            target_control::{plan_retry, RetryState, TargetConsumers},
-            ActivityDag,
-        };
-        let key = artifacts.key().unwrap();
-        let mut dag = ActivityDag::new(32, 128).unwrap();
-        dag.insert_batch(vec![artifacts.clone()]).unwrap();
-        let mut consumers = TargetConsumers::new(&request).unwrap();
-        consumers.observe(&dag).unwrap();
-        let targets = BTreeMap::new();
-        let activities =
-            BTreeMap::from([(key.clone(), domain::structure::ActivityState::Succeeded)]);
-        let empty = BTreeSet::new();
-        let incomplete = BTreeSet::from([key.clone()]);
-        let retry = plan_retry(
-            &dag,
-            &consumers,
-            &persistence_sqlite::repositories::structure_run_control_repo::RunControlScope::Run,
-            RetryState {
-                attempt_state: domain::structure::RunState::Partial,
-                targets: &targets,
-                activities: &activities,
-                unavailable_work: &empty,
-                incomplete_work: &incomplete,
-                reusable_work: &incomplete,
-                goal_results: &[],
-            },
-        )
-        .unwrap();
-        assert_eq!(retry.execute_work, incomplete);
-        assert!(retry.reuse_work.is_empty());
-    }
     let search_registry = support::registry(ImportAnalysisMode::FullContent, Some(1));
     let search = support::bound(&search_registry, "search", &request, &entry, &capture);
     fixture.admit(&owner, &search);

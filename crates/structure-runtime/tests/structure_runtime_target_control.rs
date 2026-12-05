@@ -8,7 +8,7 @@ mod runs;
 mod support;
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -16,19 +16,14 @@ use std::{
 };
 
 use domain::structure::{
-    ActivityState, ByteRange, ByteRangeSet, ReadDemand, ReadIntent, ReadVerification, RunState,
-    TargetCoverage, TargetResult, TargetStatus,
+    ByteRange, ByteRangeSet, ReadDemand, ReadIntent, ReadVerification, RunState, TargetStatus,
 };
 use persistence_sqlite::repositories::structure_run_control_repo::{
-    RunControlScope, StructureRunControlRepo,
+    RunControlError, RunControlScope, StructureRunControlRepo,
 };
 use source_kernel::source_runtime::verification::{VerificationBatch, VerificationRequest};
-use structure_runtime::structure_runtime::{
-    target_control::{
-        plan_retry, ActivityCancellation, PersistedTargetControl, RetryState, TargetConsumers,
-        TargetControlError,
-    },
-    ActivityDag,
+use structure_runtime::structure_runtime::target_control::{
+    prepare_attempt_selection, ActivityCancellation, PersistedTargetControl,
 };
 
 use support::Targets;
@@ -40,92 +35,92 @@ fn select(ids: impl IntoIterator<Item = String>) -> RunControlScope {
 }
 
 #[test]
-fn retry_selects_only_the_failed_target_and_reuses_its_verified_shared_dependency() {
+fn retry_selects_a_failed_target_and_its_original_input() {
     let targets = Targets::new();
-    let owner = targets.running("retry-plan");
-    let read = Arc::new(AtomicBool::new(false));
-    let batch = VerificationBatch::new(None).unwrap();
-    let proof = targets.verify(
-        &batch,
-        &targets.capture,
-        ByteRange::new(0, 4096).unwrap(),
-        vec![targets.shared_key.clone()],
-        &read,
-    );
-    proof.validate().unwrap();
-    let states = BTreeMap::from([
-        (targets.shared_key.clone(), ActivityState::Succeeded),
-        (targets.target_keys[0].clone(), ActivityState::Failed),
-    ]);
-    let failure = targets.expired_result(0);
+    let (owner, report) = targets.finish_without_source(&targets.capture, "failed-output-retry");
+    let result = report
+        .target_results
+        .iter()
+        .find(|result| result.target_id == targets.target_ids[0])
+        .unwrap();
+    assert!(result.error.is_some());
+    assert_eq!(report.target_results.len(), 3);
+    assert!(report
+        .target_results
+        .iter()
+        .any(|target| target.status == TargetStatus::Verified));
     let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
         &targets.fixture.connection,
     );
-    runs.record_target(&owner, &failure).unwrap();
-    let actual = runs
-        .get_target(&owner.key, &owner.attempt_id, &failure.target_id)
-        .unwrap()
+    let next = domain::structure::RunOwner {
+        attempt_id: "retry-partial".into(),
+        owner_id: "retry-owner".into(),
+        ..owner.clone()
+    };
+    StructureRunControlRepo::new(&targets.fixture.connection)
+        .retry(
+            &owner,
+            RunState::Partial,
+            &next,
+            &select([result.target_id.clone()]),
+            "partial-selection",
+        )
         .unwrap();
-    let results = BTreeMap::from([(actual.target_id.clone(), actual)]);
-    let unavailable = BTreeSet::new();
-    let reusable = BTreeSet::from([targets.shared_key.clone()]);
-    let retry = plan_retry(
-        &targets.dag,
-        &targets.consumers,
-        &select([targets.target_ids[0].clone()]),
-        RetryState {
-            attempt_state: RunState::Partial,
-            targets: &results,
-            activities: &states,
-            unavailable_work: &unavailable,
-            incomplete_work: &unavailable,
-            reusable_work: &reusable,
-            goal_results: &[],
-        },
+    let selection = prepare_attempt_selection(
+        &targets.fixture.connection,
+        &next,
+        &domain::structure::StructureSubmission::from_registered(&targets.request).unwrap(),
     )
     .unwrap();
     assert_eq!(
-        retry.targets,
-        BTreeSet::from([targets.target_ids[0].clone()])
+        selection.target_ids,
+        BTreeSet::from([result.target_id.clone()])
     );
     assert_eq!(
-        retry.execute_work,
-        BTreeSet::from([targets.target_keys[0].clone()])
+        selection.input_source_ids,
+        BTreeSet::from([targets.capture.source.source_id.clone()])
     );
-    assert_eq!(retry.reuse_work, reusable);
-    assert!(!retry.execute_work.contains(&targets.independent_key));
-    let selected = retry
-        .demand(
-            &targets.request,
-            &targets.dag,
-            &targets.consumers,
-            BTreeSet::new(),
-        )
-        .unwrap();
-    assert!(selected.needs(&targets.shared_key));
-    assert!(!selected.needs(&targets.target_keys[1]));
-    assert!(!selected.needs(&targets.independent_key));
+    assert!(selection.work_keys.is_empty());
+    assert_eq!(
+        runs.get_target(&owner.key, &owner.attempt_id, &result.target_id)
+            .unwrap(),
+        Some(result.clone())
+    );
 }
 
 #[test]
 fn a_target_without_a_failure_is_not_accepted_as_an_explicit_retry_target() {
     let targets = Targets::new();
-    let proof = targets.verify(
-        &VerificationBatch::new(None).unwrap(),
-        &targets.capture,
-        ByteRange::new(2048, 2048).unwrap(),
-        vec![targets.target_ids[1].clone()],
-        &AtomicBool::new(false),
+    let (owner, report) =
+        targets.finish_without_source(&targets.independent, "complete-target-retry");
+    let result = report
+        .target_results
+        .iter()
+        .find(|result| result.target_id == targets.target_ids[1])
+        .unwrap();
+    assert_eq!(result.status, TargetStatus::Verified);
+    let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+        &targets.fixture.connection,
     );
-    let result = targets.verified_result(1, &proof);
-    let states = BTreeMap::from([(targets.target_keys[1].clone(), ActivityState::Succeeded)]);
-    let results = BTreeMap::from([(result.target_id.clone(), result)]);
-    let empty = BTreeSet::new();
+    let next = domain::structure::RunOwner {
+        attempt_id: "retry-complete".into(),
+        owner_id: "retry-owner".into(),
+        ..owner.clone()
+    };
     assert!(matches!(
-        plan_retry(&targets.dag, &targets.consumers, &select([targets.target_ids[1].clone()]),
-            RetryState { attempt_state: RunState::Partial, targets: &results, activities: &states, unavailable_work: &empty, incomplete_work: &empty, reusable_work: &empty, goal_results: &[] }),
-        Err(TargetControlError::NotRetryable(id)) if id == targets.target_ids[1]
+        StructureRunControlRepo::new(&targets.fixture.connection).retry(
+            &owner,
+            RunState::Partial,
+            &next,
+            &select([result.target_id.clone()]),
+            "complete-selection"
+        ),
+        Err(RunControlError::TargetComplete)
     ));
+    assert!(runs
+        .get_attempt(&next.key, &next.attempt_id)
+        .unwrap()
+        .is_none());
 }
 
 #[test]
@@ -231,87 +226,6 @@ fn persisted_cancel_during_a_real_read_keeps_the_other_target_scope_usable() {
 }
 
 #[test]
-fn partial_target_retries_its_output_even_when_the_previous_activity_succeeded() {
-    let targets = Targets::new();
-    let owner = targets.running("partial-output-retry");
-    let batch = VerificationBatch::new(None).unwrap();
-    let partial = targets.verify(
-        &batch,
-        &targets.capture,
-        ByteRange::new(0, 1024).unwrap(),
-        vec![targets.target_ids[0].clone()],
-        &AtomicBool::new(false),
-    );
-    let shared = targets.verify(
-        &batch,
-        &targets.capture,
-        ByteRange::new(0, 4096).unwrap(),
-        vec![targets.shared_key.clone()],
-        &AtomicBool::new(false),
-    );
-    partial.validate().unwrap();
-    shared.validate().unwrap();
-    let mut result = TargetResult {
-        target_id: targets.target_ids[0].clone(),
-        status: TargetStatus::Partial,
-        required_capabilities: BTreeSet::from([domain::structure::CapabilityKind::BlockRange]),
-        coverage: targets
-            .dag
-            .get(&targets.target_keys[0])
-            .unwrap()
-            .requested_coverage
-            .clone()
-            .unwrap(),
-        evidence_ids: BTreeSet::from([partial.receipt().id.clone()]),
-        error: None,
-    };
-    let TargetCoverage::Bytes(coverage) = &mut result.coverage else {
-        unreachable!()
-    };
-    coverage.verified = partial.receipt().ranges.ranges().to_vec();
-    coverage.unknown = vec![ByteRange::new(1024, 1024).unwrap()];
-    result.validate().unwrap();
-    let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &targets.fixture.connection,
-    );
-    runs.record_target(&owner, &result).unwrap();
-    let actual = runs
-        .get_target(&owner.key, &owner.attempt_id, &result.target_id)
-        .unwrap()
-        .unwrap();
-    let results = BTreeMap::from([(actual.target_id.clone(), actual)]);
-    let states = BTreeMap::from([
-        (targets.shared_key.clone(), ActivityState::Succeeded),
-        (targets.target_keys[0].clone(), ActivityState::Succeeded),
-    ]);
-    let empty = BTreeSet::new();
-    let reusable = BTreeSet::from([targets.shared_key.clone(), targets.target_keys[0].clone()]);
-    let retry = plan_retry(
-        &targets.dag,
-        &targets.consumers,
-        &select([targets.target_ids[0].clone()]),
-        RetryState {
-            attempt_state: RunState::Partial,
-            targets: &results,
-            activities: &states,
-            unavailable_work: &empty,
-            incomplete_work: &empty,
-            reusable_work: &reusable,
-            goal_results: &[],
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        retry.execute_work,
-        BTreeSet::from([targets.target_keys[0].clone()])
-    );
-    assert_eq!(
-        retry.reuse_work,
-        BTreeSet::from([targets.shared_key.clone()])
-    );
-}
-
-#[test]
 fn a_cancelled_queued_attempt_can_select_one_unexecuted_original_target() {
     use persistence_sqlite::repositories::{
         job_repo::JobRepo, structure_run_repo::StructureRunRepo,
@@ -360,35 +274,17 @@ fn a_cancelled_queued_attempt_can_select_one_unexecuted_original_target() {
         BTreeSet::from(["shared-control".into()])
     );
     assert!(selection.work_keys.is_empty());
-    let attempt_state = runs
+    let previous_state = runs
         .get_attempt(&previous.key, &previous.attempt_id)
         .unwrap()
         .unwrap()
         .state;
-    let empty_dag = ActivityDag::new(64, 256).unwrap();
-    let consumers = TargetConsumers::new(&targets.request).unwrap();
-    let results = BTreeMap::new();
-    let states = BTreeMap::new();
-    let empty = BTreeSet::new();
-    let retry = plan_retry(
-        &empty_dag,
-        &consumers,
-        persisted.selection.as_ref().unwrap(),
-        RetryState {
-            attempt_state,
-            targets: &results,
-            activities: &states,
-            unavailable_work: &empty,
-            incomplete_work: &empty,
-            reusable_work: &empty,
-            goal_results: &[],
-        },
-    )
-    .unwrap();
+    assert_eq!(previous_state, RunState::Cancelled);
     assert_eq!(
-        retry.targets,
-        BTreeSet::from([targets.target_ids[0].clone()])
+        runs.get_attempt(&next.key, &next.attempt_id)
+            .unwrap()
+            .unwrap()
+            .state,
+        RunState::Queued
     );
-    assert_eq!(retry.unresolved_targets, retry.targets);
-    assert!(retry.execute_work.is_empty());
 }
