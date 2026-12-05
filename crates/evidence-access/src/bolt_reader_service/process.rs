@@ -5,11 +5,20 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, OnceLock,
     },
     time::{Duration, Instant},
 };
 use transport::dto::bolt_reader::*;
+
+static HOST_WORKER: OnceLock<PathBuf> = OnceLock::new();
+
+pub(super) fn register_host_worker(path: PathBuf) -> Result<(), BoltReadError> {
+    let path = validate_worker_path(path)?;
+    HOST_WORKER
+        .set(path)
+        .map_err(|_| BoltReadError::InvalidInput)
+}
 
 struct ChildGuard {
     child: Child,
@@ -25,39 +34,48 @@ impl Drop for ChildGuard {
 }
 
 fn executable() -> Result<PathBuf, BoltReadError> {
-    if let Some(path) = std::env::var_os("FORENSICS_BOLT_READER_EXE") {
-        let path = PathBuf::from(path);
-        return path
-            .is_file()
-            .then_some(path)
-            .ok_or(BoltReadError::MissingWorker);
-    }
-
     let current = std::env::current_exe()?;
-    if current
-        .file_stem()
-        .is_some_and(|stem| stem.eq_ignore_ascii_case("meow-bolt-worker"))
-        && current.is_file()
-    {
-        return Ok(current);
-    }
+    resolve_executable(
+        &current,
+        std::env::var_os("FORENSICS_BOLT_READER_EXE").map(PathBuf::from),
+        HOST_WORKER.get(),
+    )
+}
 
+fn validate_worker_path(path: PathBuf) -> Result<PathBuf, BoltReadError> {
+    if !path.is_absolute() {
+        return Err(BoltReadError::InvalidInput);
+    }
+    match std::fs::metadata(&path) {
+        Ok(metadata) if metadata.is_file() => Ok(path),
+        Ok(_) => Err(BoltReadError::MissingWorker),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(BoltReadError::MissingWorker)
+        }
+        Err(error) => Err(BoltReadError::Io(error)),
+    }
+}
+
+fn resolve_executable(
+    current: &std::path::Path,
+    configured: Option<PathBuf>,
+    host: Option<&PathBuf>,
+) -> Result<PathBuf, BoltReadError> {
+    if let Some(path) = configured.or_else(|| host.cloned()) {
+        return validate_worker_path(path);
+    }
     let worker_name = if cfg!(windows) {
         "meow-bolt-worker.exe"
     } else {
         "meow-bolt-worker"
     };
-    for parent in current.ancestors().skip(1).take(3) {
-        let sibling = parent.join(worker_name);
-        if sibling.is_file() {
-            return Ok(sibling);
-        }
-    }
-
-    current
-        .is_file()
-        .then_some(current)
-        .ok_or(BoltReadError::MissingWorker)
+    let parent = current.parent().ok_or(BoltReadError::MissingWorker)?;
+    let directory = if parent.file_name().is_some_and(|name| name == "deps") {
+        parent.parent().ok_or(BoltReadError::MissingWorker)?
+    } else {
+        parent
+    };
+    validate_worker_path(directory.join(worker_name))
 }
 
 pub(super) fn execute(

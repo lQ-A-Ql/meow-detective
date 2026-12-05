@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn worker_resolution_requires_registered_host_or_explicit_worker_location() {
+    let root = tempfile::tempdir().unwrap();
+    let current = root.path().join("arbitrary-test.exe");
+    let host = std::env::current_exe().unwrap();
+    std::fs::copy(&host, &current).unwrap();
+    assert!(matches!(
+        resolve_executable(&current, None, None),
+        Err(BoltReadError::MissingWorker)
+    ));
+    assert_eq!(
+        resolve_executable(&current, None, Some(&host)).unwrap(),
+        host
+    );
+    assert!(matches!(
+        resolve_executable(&current, Some(root.path().join("missing")), Some(&host)),
+        Err(BoltReadError::MissingWorker),
+    ));
+    assert!(matches!(
+        resolve_executable(&current, Some("relative-worker".into()), None),
+        Err(BoltReadError::InvalidInput),
+    ));
+    assert_eq!(
+        resolve_executable(&current, Some(host.clone()), None).unwrap(),
+        host
+    );
+}
+
+#[test]
 fn worker_deadline_terminates_real_database_read() {
     let bytes = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),

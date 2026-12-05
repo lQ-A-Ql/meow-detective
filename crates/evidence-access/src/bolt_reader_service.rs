@@ -16,6 +16,10 @@ use std::{
 };
 use transport::dto::bolt_reader::BoltReadReportDto;
 
+pub fn register_host_worker(path: std::path::PathBuf) -> Result<(), BoltReadError> {
+    process::register_host_worker(path)
+}
+
 pub struct BoltRead {
     report: BoltReadReportDto,
     _permit: ResourcePermit,
