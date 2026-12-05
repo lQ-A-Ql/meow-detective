@@ -21,7 +21,7 @@ pub use common::{
 };
 pub(crate) use common::{
     evidence_candidates_for_categories_with_preparation_and_probe, evidence_relative_path,
-    find_candidate_by_path_suffix, magic_probe_candidate,
+    magic_probe_candidate, visit_catalog_records_from_fjall,
 };
 pub(crate) use linux::{
     collect_linux_artifact_catalog, LinuxArtifactCatalogSummary, LinuxCatalogMetadata,

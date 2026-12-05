@@ -1,10 +1,9 @@
 use std::collections::BTreeMap;
 
 use artifacts_android::{find_setting_value, parse_build_properties};
-use rusqlite::Connection;
 
 use super::model::AndroidFact;
-use super::source_files::read_first_available_file;
+use super::source_files::{read_first_available_file, SourceFiles};
 use crate::analysis_service::AnalysisServiceError;
 use evidence_access::file_service::SourceReadContext;
 
@@ -39,7 +38,7 @@ const DEVICE_FIELDS: &[(&str, &[&str])] = &[
 ];
 
 pub(super) fn collect_device_facts(
-    source_conn: &Connection,
+    files: &SourceFiles,
     source_reader: &mut SourceReadContext<'_>,
     warnings: &mut Vec<String>,
     scanned_file_count: &mut u64,
@@ -47,7 +46,7 @@ pub(super) fn collect_device_facts(
     let mut selected = BTreeMap::new();
     for (suffix, source_rank) in BUILD_PROPERTY_SOURCES {
         let Some((entry, bytes)) = read_first_available_file(
-            source_conn,
+            files,
             source_reader,
             &[*suffix],
             MAX_BUILD_PROP_BYTES,
@@ -92,14 +91,14 @@ pub(super) fn collect_device_facts(
         }
     }
     collect_android_id(
-        source_conn,
+        files,
         source_reader,
         warnings,
         scanned_file_count,
         &mut selected,
     )?;
     collect_device_name(
-        source_conn,
+        files,
         source_reader,
         warnings,
         scanned_file_count,
@@ -109,14 +108,14 @@ pub(super) fn collect_device_facts(
 }
 
 fn collect_android_id(
-    source_conn: &Connection,
+    files: &SourceFiles,
     source_reader: &mut SourceReadContext<'_>,
     warnings: &mut Vec<String>,
     scanned_file_count: &mut u64,
     selected: &mut BTreeMap<&'static str, AndroidFact>,
 ) -> Result<(), AnalysisServiceError> {
     let Some((entry, bytes)) = read_first_available_file(
-        source_conn,
+        files,
         source_reader,
         SETTINGS_SECURE_PATHS,
         MAX_SETTINGS_XML_BYTES,
@@ -150,14 +149,14 @@ fn collect_android_id(
 }
 
 fn collect_device_name(
-    source_conn: &Connection,
+    files: &SourceFiles,
     source_reader: &mut SourceReadContext<'_>,
     warnings: &mut Vec<String>,
     scanned_file_count: &mut u64,
     selected: &mut BTreeMap<&'static str, AndroidFact>,
 ) -> Result<(), AnalysisServiceError> {
     let Some((entry, bytes)) = read_first_available_file(
-        source_conn,
+        files,
         source_reader,
         SETTINGS_GLOBAL_PATHS,
         MAX_SETTINGS_XML_BYTES,

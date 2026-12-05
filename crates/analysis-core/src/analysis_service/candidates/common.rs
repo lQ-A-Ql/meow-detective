@@ -14,7 +14,8 @@ pub use linux_page::{linux_evidence_candidate, linux_evidence_candidate_page, Li
 mod path_matching;
 pub(crate) use super::identity::candidate_content_identity;
 use super::PreparationCatalog;
-use catalog::{collect_file_entries_from_fjall, visit_catalog_records_from_fjall};
+use catalog::collect_file_entries_from_fjall;
+pub(crate) use catalog::visit_catalog_records_from_fjall;
 
 pub(crate) use path_matching::evidence_path_matches;
 pub(crate) use path_matching::evidence_relative_path;
@@ -79,24 +80,6 @@ pub(crate) use super::discovery::magic_probe_candidate;
 
 pub fn collect_file_entries(conn: &Connection) -> Result<Vec<FileEntry>, AnalysisServiceError> {
     collect_file_entries_from_fjall(conn)
-}
-
-pub(crate) fn find_candidate_by_path_suffix(
-    conn: &Connection,
-    suffix: &str,
-) -> Result<Option<FileEntry>, AnalysisServiceError> {
-    let suffix = suffix.to_ascii_lowercase().replace('\\', "/");
-    Ok(collect_file_entries(conn)?
-        .into_iter()
-        .filter(|entry| {
-            entry.is_file()
-                && entry
-                    .path
-                    .to_ascii_lowercase()
-                    .replace('\\', "/")
-                    .ends_with(&suffix)
-        })
-        .min_by_key(|entry| entry.path.len()))
 }
 
 pub fn discover_evidence_candidates(

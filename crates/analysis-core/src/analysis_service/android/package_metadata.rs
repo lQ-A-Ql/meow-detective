@@ -5,10 +5,9 @@ use artifacts_android::{
 };
 use chrono::{DateTime, Utc};
 use domain::FileEntry;
-use rusqlite::Connection;
 
 use super::model::AndroidPackage;
-use super::source_files::read_first_available_file;
+use super::source_files::{read_first_available_file, SourceFiles};
 use crate::analysis_service::AnalysisServiceError;
 use evidence_access::file_service::SourceReadContext;
 
@@ -18,14 +17,14 @@ const PACKAGE_XML_PATHS: &[&str] = &["data/system/packages.xml", "system/package
 const PACKAGE_LIST_PATHS: &[&str] = &["data/system/packages.list", "system/packages.list"];
 
 pub(super) fn collect_packages(
-    source_conn: &Connection,
+    files: &SourceFiles,
     source_reader: &mut SourceReadContext<'_>,
     warnings: &mut Vec<String>,
     scanned_file_count: &mut u64,
 ) -> Result<Vec<AndroidPackage>, AnalysisServiceError> {
     let mut packages = BTreeMap::new();
     if let Some((entry, bytes)) = read_first_available_file(
-        source_conn,
+        files,
         source_reader,
         PACKAGE_XML_PATHS,
         MAX_PACKAGES_XML_BYTES,
@@ -42,7 +41,7 @@ pub(super) fn collect_packages(
         }
     }
     if let Some((entry, bytes)) = read_first_available_file(
-        source_conn,
+        files,
         source_reader,
         PACKAGE_LIST_PATHS,
         MAX_PACKAGES_LIST_BYTES,

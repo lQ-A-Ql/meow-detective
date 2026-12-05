@@ -51,13 +51,9 @@ pub fn build_file_classification_board<E: std::fmt::Display>(
     magic_read_limit: u32,
     mut read_header_fn: impl FnMut(&FileEntryId) -> Result<Vec<u8>, E>,
 ) -> Result<FileClassificationBoardDto, AnalysisServiceError> {
-    let mut entries = crate::analysis_service::collect_file_entries(conn)?
-        .into_iter()
-        .filter(FileEntry::is_file)
-        .collect::<Vec<_>>();
+    let (mut entries, encrypted_files, unknown_encryption_files) = classification_entries(conn)?;
     let total_files = entries.len() as u64;
     let total_size = entries.iter().map(FileEntry::size_or_zero).sum();
-    let (encrypted_files, unknown_encryption_files) = encryption_counts(conn)?;
 
     entries.sort_by(|left, right| {
         right
@@ -137,24 +133,24 @@ pub fn build_file_classification_board<E: std::fmt::Display>(
     })
 }
 
-fn encryption_counts(conn: &Connection) -> Result<(u64, u64), AnalysisServiceError> {
-    let entries = crate::analysis_service::collect_file_entries(conn)?;
-    let repository = persistence_source::repositories::file_repo::FileRepo::new(conn);
+fn classification_entries(
+    conn: &Connection,
+) -> Result<(Vec<FileEntry>, u64, u64), AnalysisServiceError> {
+    let mut entries = Vec::new();
     let mut encrypted = 0;
     let mut unknown = 0;
-    for entry in entries.into_iter().filter(FileEntry::is_file) {
-        match repository.find_encryption_status(&entry.id)? {
-            Some(domain::FileEncryptionStatus::Encrypted) => encrypted += 1,
-            Some(domain::FileEncryptionStatus::Unknown) => unknown += 1,
-            Some(domain::FileEncryptionStatus::Clear) => {}
-            None => {
-                return Err(AnalysisServiceError::Other(
-                    "classification entry is missing".into(),
-                ))
+    crate::analysis_service::candidates::visit_catalog_records_from_fjall(conn, |record| {
+        if record.entry_type == persistence_source::fjall::CatalogEntryType::File {
+            match record.encrypted {
+                Some(true) => encrypted += 1,
+                None => unknown += 1,
+                Some(false) => {}
             }
+            entries.push(evidence_access::file_service::record_to_domain(record));
         }
-    }
-    Ok((encrypted, unknown))
+        Ok(())
+    })?;
+    Ok((entries, encrypted, unknown))
 }
 
 fn assemble_groups(

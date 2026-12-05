@@ -5,6 +5,7 @@ use transport::dto::{AnalysisParseStatusDto, AndroidAnalysisRunDto};
 use super::device_facts::collect_device_facts;
 use super::model::AndroidFact;
 use super::persistence::persist_android_analysis;
+use super::source_files::SourceFiles;
 use crate::analysis_service::AnalysisServiceError;
 use evidence_access::file_service::SourceReadContext;
 
@@ -17,14 +18,15 @@ pub(crate) fn run_android_source_analysis(
 ) -> Result<AndroidAnalysisRunDto, AnalysisServiceError> {
     let mut warnings = Vec::new();
     let mut scanned_file_count = 0u64;
+    let files = SourceFiles::load(source_conn)?;
     let mut facts = collect_device_facts(
-        source_conn,
+        &files,
         source_reader,
         &mut warnings,
         &mut scanned_file_count,
     )?;
     let packages = super::package_metadata::collect_packages(
-        source_conn,
+        &files,
         source_reader,
         &mut warnings,
         &mut scanned_file_count,

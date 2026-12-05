@@ -252,6 +252,9 @@ fn unknown_encryption_status_is_not_reported_as_efs() {
     unknown.data_source_id = domain::DataSourceId("ds-unknown".into());
     let fixture = native_source_with_unknown_encryption(unknown);
     let mut read_calls = 0usize;
+    let _store = persistence_source::detail::require_source_store(&fixture.connection).unwrap();
+    persistence_source::fjall::instrumentation::enable();
+    persistence_source::fjall::instrumentation::reset();
 
     let board = build_file_classification_board(&fixture.connection, 1, |_file_id| {
         read_calls += 1;
@@ -259,6 +262,8 @@ fn unknown_encryption_status_is_not_reported_as_efs() {
     })
     .expect("classify unknown-encryption metadata");
 
+    let counters = persistence_source::fjall::instrumentation::snapshot();
+    assert_eq!(counters.scan_entries, 1, "{counters:?}");
     assert_eq!(read_calls, 0, "unknown content must not reach the reader");
     assert!(board
         .warnings

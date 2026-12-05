@@ -1,19 +1,50 @@
 use domain::FileEntry;
 use rusqlite::Connection;
 
-use crate::analysis_service::candidates::find_candidate_by_path_suffix;
+use crate::analysis_service::candidates::collect_file_entries;
 use crate::analysis_service::AnalysisServiceError;
 use evidence_access::file_service::SourceReadContext;
 
+pub(super) struct SourceFiles {
+    entries: Vec<(FileEntry, String)>,
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/analysis_service/android/source_files.rs"]
+mod tests;
+
+impl SourceFiles {
+    pub(super) fn load(conn: &Connection) -> Result<Self, AnalysisServiceError> {
+        let entries = collect_file_entries(conn)?
+            .into_iter()
+            .map(|entry| {
+                let normalized = entry.path.to_ascii_lowercase().replace('\\', "/");
+                (entry, normalized)
+            })
+            .collect();
+        Ok(Self { entries })
+    }
+
+    fn find_first_candidate(&self, suffixes: &[&str]) -> Option<FileEntry> {
+        suffixes.iter().find_map(|suffix| {
+            self.entries
+                .iter()
+                .filter(|(_, normalized)| normalized.ends_with(suffix))
+                .min_by_key(|(entry, _)| entry.path.len())
+                .map(|(entry, _)| entry.clone())
+        })
+    }
+}
+
 pub(super) fn read_first_available_file(
-    source_conn: &Connection,
+    files: &SourceFiles,
     source_reader: &mut SourceReadContext<'_>,
     suffixes: &[&str],
     limit: usize,
     warnings: &mut Vec<String>,
     scanned_file_count: &mut u64,
 ) -> Result<Option<(FileEntry, Vec<u8>)>, AnalysisServiceError> {
-    let Some(entry) = find_first_candidate(source_conn, suffixes)? else {
+    let Some(entry) = files.find_first_candidate(suffixes) else {
         return Ok(None);
     };
     if entry.encrypted {
@@ -51,16 +82,4 @@ pub(super) fn read_first_available_file(
             Ok(None)
         }
     }
-}
-
-fn find_first_candidate(
-    source_conn: &Connection,
-    suffixes: &[&str],
-) -> Result<Option<FileEntry>, AnalysisServiceError> {
-    for suffix in suffixes {
-        if let Some(entry) = find_candidate_by_path_suffix(source_conn, suffix)? {
-            return Ok(Some(entry));
-        }
-    }
-    Ok(None)
 }
