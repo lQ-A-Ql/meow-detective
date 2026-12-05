@@ -1,9 +1,10 @@
 use super::*;
+use super::{query::provenance_chain as get_provenance_chain, snapshot::get_graph_snapshot};
 crate::native_source_test_support!();
 use domain::{CaseId, CaseMeta, EdgeType, GraphEdge, GraphNode, NodeType};
 use persistence_sqlite::repositories::{case_repo::CaseRepo, graph_repo::GraphRepo};
 use rusqlite::Connection;
-use transport::dto::{GraphQueryDto, ListGraphNodesRequest};
+use transport::dto::ListGraphNodesRequest;
 
 fn setup_case_db() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
@@ -95,88 +96,6 @@ fn snapshot_with_nodes_and_edges() {
 }
 
 #[test]
-fn query_graph_traversal() {
-    let conn = setup_case_db();
-    let repo = GraphRepo::new(&conn);
-
-    repo.insert_nodes_batch(&[
-        make_node("n1", "case-1", NodeType::File, "a.exe"),
-        make_node("n2", "case-1", NodeType::File, "b.dll"),
-        make_node("n3", "case-1", NodeType::Artifact, "LNK-1"),
-    ])
-    .unwrap();
-    repo.insert_edges_batch(&[
-        make_edge("e1", "case-1", "n1", "n2", EdgeType::References),
-        make_edge("e2", "case-1", "n2", "n3", EdgeType::References),
-    ])
-    .unwrap();
-
-    let result = query_graph(
-        &conn,
-        GraphQueryDto {
-            start_ids: vec!["n1".to_string()],
-            edge_types: vec![],
-            max_depth: 2,
-            confidence_floor: None,
-            limit: 100,
-            edge_limit: 400,
-        },
-    )
-    .unwrap();
-
-    assert_eq!(result.node_count, 3);
-    assert_eq!(result.edge_count, 2);
-    assert!(result.nodes.iter().any(|n| n.id == "n1"));
-    assert!(result.nodes.iter().any(|n| n.id == "n3"));
-}
-
-#[test]
-fn query_graph_respects_confidence_floor() {
-    let conn = setup_case_db();
-    let repo = GraphRepo::new(&conn);
-
-    repo.insert_nodes_batch(&[
-        make_node("n1", "case-1", NodeType::File, "a.exe"),
-        make_node("n2", "case-1", NodeType::File, "b.dll"),
-    ])
-    .unwrap();
-
-    let mut high_confidence = make_edge("e1", "case-1", "n1", "n2", EdgeType::References);
-    high_confidence.confidence = Some(0.9);
-    repo.insert_edges_batch(&[high_confidence]).unwrap();
-
-    let result = query_graph(
-        &conn,
-        GraphQueryDto {
-            start_ids: vec!["n1".to_string()],
-            edge_types: vec![],
-            max_depth: 2,
-            confidence_floor: Some(0.5),
-            limit: 100,
-            edge_limit: 400,
-        },
-    )
-    .unwrap();
-
-    assert_eq!(result.edge_count, 1);
-
-    let result_strict = query_graph(
-        &conn,
-        GraphQueryDto {
-            start_ids: vec!["n1".to_string()],
-            edge_types: vec![],
-            max_depth: 2,
-            confidence_floor: Some(0.99),
-            limit: 100,
-            edge_limit: 400,
-        },
-    )
-    .unwrap();
-
-    assert_eq!(result_strict.edge_count, 0);
-}
-
-#[test]
 fn list_graph_nodes_returns_case_nodes() {
     let conn = setup_case_db();
     let repo = GraphRepo::new(&conn);
@@ -200,32 +119,6 @@ fn list_graph_nodes_returns_case_nodes() {
     assert_eq!(nodes.len(), 2);
     assert!(nodes.iter().any(|node| node.id == "n1"));
     assert!(nodes.iter().any(|node| node.id == "n2"));
-}
-
-#[test]
-fn node_neighborhood_returns_connected_subgraph() {
-    let conn = setup_case_db();
-    let repo = GraphRepo::new(&conn);
-
-    repo.insert_nodes_batch(&[
-        make_node("n1", "case-1", NodeType::File, "center.exe"),
-        make_node("n2", "case-1", NodeType::File, "neighbor-a.dll"),
-        make_node("n3", "case-1", NodeType::File, "neighbor-b.dll"),
-        make_node("n4", "case-1", NodeType::File, "far-away.exe"),
-    ])
-    .unwrap();
-    repo.insert_edges_batch(&[
-        make_edge("e1", "case-1", "n1", "n2", EdgeType::References),
-        make_edge("e2", "case-1", "n3", "n1", EdgeType::Contains),
-        make_edge("e3", "case-1", "n2", "n4", EdgeType::References),
-    ])
-    .unwrap();
-
-    let result = get_node_neighborhood(&conn, "n1", 1).unwrap();
-    // depth 1: n1 itself + n2 (outgoing) + n3 (incoming) = 3 nodes
-    assert_eq!(result.node_count, 3);
-    // n4 should NOT be included at depth 1
-    assert!(!result.nodes.iter().any(|n| n.id == "n4"));
 }
 
 #[test]
@@ -267,7 +160,7 @@ fn provenance_chain_without_provenance_metadata() {
     assert_eq!(chain.len(), 1);
     assert_eq!(chain[0].edge_id, "e1");
     assert!(chain[0].source_rule_id.is_none());
-    assert!(chain[0].extraction_timestamp.is_some());
+    assert!(chain[0].extraction_timestamp.is_none());
 }
 
 #[test]
@@ -296,7 +189,28 @@ fn provenance_chain_with_correlation_provenance() {
     let chain = get_provenance_chain(&conn, "e1").unwrap();
     assert_eq!(chain.len(), 1);
     assert_eq!(chain[0].edge_id, "e1");
-    assert_eq!(chain[0].source_parser.as_deref(), Some("LNK"));
+    assert!(chain[0].source_parser.is_none());
+    assert!(chain[0].source_rule_id.is_none());
+    assert!(chain[0].parser_version.is_none());
+    let metadata = serde_json::json!({
+        "source_parser": "lnk-parser",
+        "parser_version": "2.0",
+        "source_rule_id": "path-match",
+        "extraction_timestamp": "2026-12-05T00:00:00Z",
+    });
+    conn.execute(
+        "UPDATE graph_edges SET provenance=?1 WHERE id='e1'",
+        [metadata.to_string()],
+    )
+    .unwrap();
+    let persisted = get_provenance_chain(&conn, "e1").unwrap();
+    assert_eq!(persisted[0].source_parser.as_deref(), Some("lnk-parser"));
+    assert_eq!(persisted[0].parser_version.as_deref(), Some("2.0"));
+    assert_eq!(persisted[0].source_rule_id.as_deref(), Some("path-match"));
+    assert_eq!(
+        persisted[0].extraction_timestamp.as_deref(),
+        Some("2026-12-05T00:00:00Z")
+    );
 }
 
 #[test]

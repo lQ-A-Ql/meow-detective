@@ -301,6 +301,14 @@ fn correlation_snapshot_matches_lnk_target_path_to_file() {
             && edge.from_node_id == "artifact:artifact-lnk"
             && edge.to_node_id == "file:file-cmd"
     }));
+    let edge = persistence_sqlite::repositories::graph_repo::GraphRepo::new(&conn)
+        .find_edge_by_id("correlates_with:artifact-lnk:file-cmd")
+        .unwrap()
+        .unwrap();
+    let provenance: serde_json::Value =
+        serde_json::from_str(edge.provenance.as_deref().unwrap()).unwrap();
+    assert_eq!(provenance["source_parser"], "lnk");
+    assert_eq!(provenance["parser_version"], "1.0.0");
 }
 
 #[test]

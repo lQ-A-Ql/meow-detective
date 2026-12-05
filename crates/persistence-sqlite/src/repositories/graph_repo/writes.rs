@@ -36,7 +36,8 @@ impl GraphRepo<'_> {
         }
         let mut statement = self.conn.prepare_cached(INSERT_NODES_SQL)?;
         for node in nodes {
-            let tags_json = serde_json::to_string(&node.tags).unwrap_or_default();
+            let tags_json = serde_json::to_string(&node.tags)
+                .map_err(|error| crate::DbError::System(error.to_string()))?;
             statement.execute(params![
                 node.id,
                 node.case_id,

@@ -16,19 +16,4 @@ impl GraphRepo<'_> {
             Err(error) => Err(error.into()),
         }
     }
-
-    /// Find edge provenance values for incremental rule-pack execution.
-    pub fn find_edges_with_provenance_by_case(
-        &self,
-        case_id: &str,
-        edge_type: &str,
-    ) -> DbResult<Vec<String>> {
-        let mut statement = self.conn.prepare(
-            "SELECT DISTINCT provenance FROM graph_edges
-             WHERE case_id = ?1 AND edge_type = ?2
-             AND provenance IS NOT NULL",
-        )?;
-        let rows = statement.query_map(params![case_id, edge_type], |row| row.get(0))?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
-    }
 }

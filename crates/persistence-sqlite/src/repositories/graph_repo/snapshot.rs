@@ -31,8 +31,10 @@ impl GraphRepo<'_> {
                 "case_id",
                 case_id,
             )?,
-            total_nodes: total_nodes as u64,
-            total_edges: total_edges as u64,
+            total_nodes: u64::try_from(total_nodes)
+                .map_err(|_| crate::DbError::System("graph node count overflows".into()))?,
+            total_edges: u64::try_from(total_edges)
+                .map_err(|_| crate::DbError::System("graph edge count overflows".into()))?,
         })
     }
 

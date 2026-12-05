@@ -81,21 +81,6 @@ impl GraphRepo<'_> {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    /// Find graph nodes by type for a case.
-    pub fn find_nodes_by_type_for_case(
-        &self,
-        case_id: &str,
-        node_type: &str,
-    ) -> DbResult<Vec<(String, String, String)>> {
-        let mut statement = self.conn.prepare(
-            "SELECT id, label, summary FROM graph_nodes WHERE case_id = ?1 AND node_type = ?2",
-        )?;
-        let rows = statement.query_map(params![case_id, node_type], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
-    }
-
     pub fn list_nodes_by_type_for_case_bounded(
         &self,
         case_id: &str,

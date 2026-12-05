@@ -47,6 +47,35 @@ fn make_edge(id: &str, source: &str, target: &str, edge_type: EdgeType) -> Graph
 }
 
 #[test]
+fn invalid_graph_record_returns_a_database_error() {
+    let (conn, repo) = setup();
+    conn.execute(
+        "INSERT INTO graph_nodes(id, case_id, node_type, label, summary, tags, created_at)
+         VALUES ('bad', 'case-1', 'file', 'bad', '', 'not-json', '2026-06-14T00:00:00Z')",
+        [],
+    )
+    .unwrap();
+    assert!(repo.get_node("bad").is_err());
+}
+
+#[test]
+fn invalid_graph_edge_type_returns_a_database_error() {
+    let (conn, repo) = setup();
+    repo.insert_nodes_batch(&[
+        make_node("n1", NodeType::File, "a.exe"),
+        make_node("n2", NodeType::Artifact, "LNK"),
+    ])
+    .unwrap();
+    conn.execute(
+        "INSERT INTO graph_edges(id, case_id, source_id, target_id, edge_type, created_at)
+         VALUES ('bad-edge', 'case-1', 'n1', 'n2', 'fabricated', '2026-06-14T00:00:00Z')",
+        [],
+    )
+    .unwrap();
+    assert!(repo.find_edge_by_id("bad-edge").is_err());
+}
+
+#[test]
 fn insert_and_get_node() {
     let (_conn, repo) = setup();
     let node = make_node("n1", NodeType::File, "cmd.exe");
@@ -201,7 +230,10 @@ fn insert_and_get_edge() {
         .unwrap();
     assert_eq!(count, 1);
 
-    let neighbors = repo.get_neighbors("n1", &[], Direction::Outgoing).unwrap();
+    let neighbors = repo
+        .get_neighbors_bounded("n1", &[], Direction::Outgoing, None, 10)
+        .unwrap()
+        .neighbors;
     assert_eq!(neighbors.len(), 1);
     assert_eq!(neighbors[0].0.id, "e1");
     assert_eq!(neighbors[0].1.id, "n2");
@@ -216,7 +248,10 @@ fn neighbors_incoming() {
     repo.insert_edges_batch(&[make_edge("e1", "n1", "n2", EdgeType::References)])
         .unwrap();
 
-    let neighbors = repo.get_neighbors("n2", &[], Direction::Incoming).unwrap();
+    let neighbors = repo
+        .get_neighbors_bounded("n2", &[], Direction::Incoming, None, 10)
+        .unwrap()
+        .neighbors;
     assert_eq!(neighbors.len(), 1);
     assert_eq!(neighbors[0].0.id, "e1");
     assert_eq!(neighbors[0].1.id, "n1");
@@ -235,7 +270,10 @@ fn neighbors_both() {
     ])
     .unwrap();
 
-    let neighbors = repo.get_neighbors("n1", &[], Direction::Both).unwrap();
+    let neighbors = repo
+        .get_neighbors_bounded("n1", &[], Direction::Both, None, 10)
+        .unwrap()
+        .neighbors;
     assert_eq!(neighbors.len(), 2);
 }
 
@@ -253,65 +291,11 @@ fn neighbors_filtered_by_edge_type() {
     .unwrap();
 
     let refs = repo
-        .get_neighbors("n1", &[EdgeType::References], Direction::Outgoing)
-        .unwrap();
+        .get_neighbors_bounded("n1", &[EdgeType::References], Direction::Outgoing, None, 10)
+        .unwrap()
+        .neighbors;
     assert_eq!(refs.len(), 1);
     assert_eq!(refs[0].1.id, "n2");
-}
-
-#[test]
-fn traverse_bfs_simple_path() {
-    let (_conn, repo) = setup();
-    let nodes = (1..=4)
-        .map(|i| make_node(&format!("n{i}"), NodeType::File, &format!("node{i}")))
-        .collect::<Vec<_>>();
-    repo.insert_nodes_batch(&nodes).unwrap();
-    repo.insert_edges_batch(&[
-        make_edge("e1", "n1", "n2", EdgeType::References),
-        make_edge("e2", "n2", "n3", EdgeType::References),
-        make_edge("e3", "n3", "n4", EdgeType::References),
-    ])
-    .unwrap();
-
-    let (result_nodes, result_edges) = repo.traverse(&["n1".to_string()], &[], 3, 100).unwrap();
-    assert_eq!(result_nodes.len(), 4);
-    assert_eq!(result_edges.len(), 3);
-}
-
-#[test]
-fn traverse_respects_max_depth() {
-    let (_conn, repo) = setup();
-    let nodes = (1..=5)
-        .map(|i| make_node(&format!("n{i}"), NodeType::File, &format!("node{i}")))
-        .collect::<Vec<_>>();
-    repo.insert_nodes_batch(&nodes).unwrap();
-    repo.insert_edges_batch(&[
-        make_edge("e1", "n1", "n2", EdgeType::References),
-        make_edge("e2", "n2", "n3", EdgeType::References),
-        make_edge("e3", "n3", "n4", EdgeType::References),
-        make_edge("e4", "n4", "n5", EdgeType::References),
-    ])
-    .unwrap();
-
-    let (result_nodes, _) = repo.traverse(&["n1".to_string()], &[], 1, 100).unwrap();
-    assert_eq!(result_nodes.len(), 2);
-}
-
-#[test]
-fn traverse_respects_limit() {
-    let (_conn, repo) = setup();
-    let nodes = (1..=5)
-        .map(|i| make_node(&format!("n{i}"), NodeType::File, &format!("node{i}")))
-        .collect::<Vec<_>>();
-    repo.insert_nodes_batch(&nodes).unwrap();
-    repo.insert_edges_batch(&[
-        make_edge("e1", "n1", "n2", EdgeType::References),
-        make_edge("e2", "n2", "n3", EdgeType::References),
-    ])
-    .unwrap();
-
-    let (result_nodes, _) = repo.traverse(&["n1".to_string()], &[], 5, 2).unwrap();
-    assert_eq!(result_nodes.len(), 2);
 }
 
 #[test]
@@ -417,8 +401,9 @@ fn project_file_tree_uses_source_rows_for_nodes_and_contains_edges() {
     assert_eq!(child.summary, "etc/passwd");
 
     let neighbors = repo
-        .get_neighbors("root", &[EdgeType::Contains], Direction::Outgoing)
-        .unwrap();
+        .get_neighbors_bounded("root", &[EdgeType::Contains], Direction::Outgoing, None, 10)
+        .unwrap()
+        .neighbors;
     assert_eq!(neighbors.len(), 1);
     assert_eq!(neighbors[0].0.id, "contains:root:child");
     assert_eq!(neighbors[0].1.id, "child");

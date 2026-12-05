@@ -1,4 +1,4 @@
-use super::{push_bounded, ArtifactRepo, MAX_ARTIFACT_QUERY_ROWS};
+use super::{push_bounded, ArtifactRepo};
 use domain::{Artifact, ArtifactId, FileEntryId};
 use persistence_fjall::{ArtifactRecord, ArtifactRecordStore, ScanDirection};
 use persistence_sqlite::{DbError, DbResult};
@@ -101,19 +101,6 @@ impl ArtifactRepo<'_> {
         Err(DbError::System("source detail storage is missing".into()))
     }
 
-    pub fn count_by_source_object(&self, object: &str) -> DbResult<u64> {
-        let mut count = 0u64;
-        self.visit_by_source_object(object, |_| {
-            count = count.saturating_add(1);
-            Ok(())
-        })?;
-        Ok(count)
-    }
-
-    pub fn list_all_records(&self) -> DbResult<Vec<ArtifactRecord>> {
-        self::records(self.conn)
-    }
-
     pub fn visit_all_records(
         &self,
         mut visit: impl FnMut(ArtifactRecord) -> DbResult<()>,
@@ -154,26 +141,6 @@ impl ArtifactRepo<'_> {
         Ok(records)
     }
 
-    pub fn find_extractor_versions(&self, parser: &str) -> DbResult<Vec<(String, Option<String>)>> {
-        let mut versions = Vec::new();
-        self.visit_by_family(None, |artifact| {
-            if versions.is_empty() && artifact.extractor_version.is_some() {
-                if let Some(id) = artifact
-                    .extractor_id
-                    .filter(|id| id.eq_ignore_ascii_case(parser))
-                {
-                    if versions.len() >= MAX_ARTIFACT_QUERY_ROWS {
-                        return Err(DbError::System(
-                            "artifact extractor query exceeds the bounded row limit".into(),
-                        ));
-                    }
-                    versions.push((id, artifact.extractor_version));
-                }
-            }
-            Ok(())
-        })?;
-        Ok(versions)
-    }
     pub fn visit_by_family(
         &self,
         family: Option<&str>,

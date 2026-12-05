@@ -15,16 +15,23 @@ pub(super) fn node_type_str(node_type: &NodeType) -> &'static str {
     }
 }
 
-fn parse_node_type(value: &str) -> NodeType {
-    match value {
+fn parse_node_type(value: &str, column: usize) -> rusqlite::Result<NodeType> {
+    Ok(match value {
         "file" => NodeType::File,
         "artifact" => NodeType::Artifact,
         "timeline_event" => NodeType::TimelineEvent,
         "entity" => NodeType::Entity,
         "lead" => NodeType::Lead,
         "notebook_entry" => NodeType::NotebookEntry,
-        _ => NodeType::Entity,
-    }
+        _ => {
+            return Err(rusqlite::Error::FromSqlConversionFailure(
+                column,
+                rusqlite::types::Type::Text,
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "unknown graph node type")
+                    .into(),
+            ))
+        }
+    })
 }
 
 pub(super) fn edge_type_str(edge_type: &EdgeType) -> &'static str {
@@ -39,8 +46,8 @@ pub(super) fn edge_type_str(edge_type: &EdgeType) -> &'static str {
     }
 }
 
-pub(super) fn parse_edge_type(value: &str) -> EdgeType {
-    match value {
+pub(super) fn parse_edge_type(value: &str, column: usize) -> rusqlite::Result<EdgeType> {
+    Ok(match value {
         "contains" => EdgeType::Contains,
         "references" => EdgeType::References,
         "correlates_with" => EdgeType::CorrelatesWith,
@@ -48,16 +55,23 @@ pub(super) fn parse_edge_type(value: &str) -> EdgeType {
         "precedes" => EdgeType::Precedes,
         "cites" => EdgeType::Cites,
         "annotates" => EdgeType::Annotates,
-        _ => EdgeType::References,
-    }
+        _ => {
+            return Err(rusqlite::Error::FromSqlConversionFailure(
+                column,
+                rusqlite::types::Type::Text,
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "unknown graph edge type")
+                    .into(),
+            ))
+        }
+    })
 }
 
 pub(super) fn row_to_node(row: &rusqlite::Row<'_>) -> rusqlite::Result<GraphNode> {
-    let tags: Vec<String> = serde_json::from_str(&row.get::<_, String>(5)?).unwrap_or_default();
+    let tags = parse_tags(&row.get::<_, String>(5)?, 5)?;
     Ok(GraphNode {
         id: row.get(0)?,
         case_id: row.get(1)?,
-        node_type: parse_node_type(&row.get::<_, String>(2)?),
+        node_type: parse_node_type(&row.get::<_, String>(2)?, 2)?,
         label: row.get(3)?,
         summary: row.get(4)?,
         tags,
@@ -71,7 +85,7 @@ pub(super) fn row_to_edge(row: &rusqlite::Row<'_>) -> rusqlite::Result<GraphEdge
         case_id: row.get(1)?,
         source_id: row.get(2)?,
         target_id: row.get(3)?,
-        edge_type: parse_edge_type(&row.get::<_, String>(4)?),
+        edge_type: parse_edge_type(&row.get::<_, String>(4)?, 4)?,
         confidence: row.get(5)?,
         provenance: row.get(6)?,
         created_at: row.get(7)?,
@@ -85,11 +99,21 @@ pub(super) fn row_to_edge_node_pair(
     let node = GraphNode {
         id: row.get(8)?,
         case_id: row.get(9)?,
-        node_type: parse_node_type(&row.get::<_, String>(10)?),
+        node_type: parse_node_type(&row.get::<_, String>(10)?, 10)?,
         label: row.get(11)?,
         summary: row.get(12)?,
-        tags: serde_json::from_str(&row.get::<_, String>(13)?).unwrap_or_default(),
+        tags: parse_tags(&row.get::<_, String>(13)?, 13)?,
         created_at: row.get(14)?,
     };
     Ok((edge, node))
+}
+
+fn parse_tags(value: &str, column: usize) -> rusqlite::Result<Vec<String>> {
+    serde_json::from_str(value).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(
+            column,
+            rusqlite::types::Type::Text,
+            Box::new(error),
+        )
+    })
 }

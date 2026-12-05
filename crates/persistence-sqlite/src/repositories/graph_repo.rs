@@ -9,7 +9,6 @@ mod mapping;
 mod neighbors;
 mod nodes;
 mod snapshot;
-mod traversal;
 mod writes;
 
 pub use file_projection::{FileTreeProjectionPage, FileTreeProjectionRecord};

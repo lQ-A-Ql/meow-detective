@@ -7,8 +7,6 @@ mod source_aggregation;
 
 pub use error::GraphServiceError;
 pub use pagination::{list_graph_nodes, list_graph_nodes_for_case};
-pub use query::{get_node_neighborhood, get_provenance_chain, query_graph};
-pub use snapshot::get_graph_snapshot;
 pub use source_aggregation::{
     get_graph_snapshot_for_case, get_graph_snapshot_for_case_read_only,
     get_node_neighborhood_for_case, get_node_neighborhood_for_case_read_only,

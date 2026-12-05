@@ -37,7 +37,6 @@ fn build_edges(leads: &[CorrelationLeadDto], case_id: &str, created_at: &str) ->
         .iter()
         .flat_map(|lead| {
             let confidence = map_correlation_confidence(&lead.confidence);
-            let provenance = build_correlation_provenance(lead);
             lead.supporting_node_ids.iter().filter_map(move |node_id| {
                 let artifact_id = node_id.strip_prefix("artifact:")?;
                 Some(GraphEdge {
@@ -47,7 +46,7 @@ fn build_edges(leads: &[CorrelationLeadDto], case_id: &str, created_at: &str) ->
                     target_id: lead.primary_file_id.clone(),
                     edge_type: EdgeType::CorrelatesWith,
                     confidence: Some(confidence),
-                    provenance: Some(provenance.clone()),
+                    provenance: Some(build_correlation_provenance(lead, artifact_id)),
                     created_at: created_at.to_string(),
                 })
             })
@@ -64,7 +63,11 @@ fn map_correlation_confidence(confidence: &CorrelationConfidenceDto) -> f64 {
     }
 }
 
-fn build_correlation_provenance(lead: &CorrelationLeadDto) -> String {
+fn build_correlation_provenance(lead: &CorrelationLeadDto, artifact_id: &str) -> String {
+    let origin = lead
+        .provenance
+        .iter()
+        .find(|origin| origin.source_kind == "artifact" && origin.source_record_id == artifact_id);
     let signals = if lead.match_signals.is_empty() {
         serde_json::Value::Null
     } else {
@@ -81,6 +84,8 @@ fn build_correlation_provenance(lead: &CorrelationLeadDto) -> String {
         "lead_id": lead.id,
         "match_signals": signals,
         "families": lead.families,
+        "source_parser": origin.and_then(|origin| origin.producer.as_deref()),
+        "parser_version": origin.and_then(|origin| origin.producer_version.as_deref()),
     })
     .to_string()
 }

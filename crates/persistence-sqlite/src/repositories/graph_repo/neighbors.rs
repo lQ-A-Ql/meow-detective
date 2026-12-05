@@ -7,39 +7,6 @@ use super::{
 };
 
 impl GraphRepo<'_> {
-    /// Retrieve neighbors of a node, optionally filtered by edge types and direction.
-    pub fn get_neighbors(
-        &self,
-        node_id: &str,
-        edge_types: &[EdgeType],
-        direction: Direction,
-    ) -> DbResult<Vec<(GraphEdge, GraphNode)>> {
-        let (source_column, target_column) = match direction {
-            Direction::Outgoing => ("e.source_id", "e.target_id"),
-            Direction::Incoming => ("e.target_id", "e.source_id"),
-            Direction::Both => return self.get_neighbors_both(node_id, edge_types),
-        };
-
-        let (sql, parameters) = build_neighbor_query(
-            &format!(
-                "SELECT e.id, e.case_id, e.source_id, e.target_id, e.edge_type, e.confidence, e.provenance, e.created_at,
-                        n.id, n.case_id, n.node_type, n.label, n.summary, n.tags, n.created_at
-                 FROM graph_edges e
-                 JOIN graph_nodes n ON n.id = {target_column}
-                 WHERE {source_column} = ?1"
-            ),
-            node_id,
-            edge_types,
-            1,
-        );
-        let mut statement = self.conn.prepare(&sql)?;
-        let rows = statement.query_map(
-            rusqlite::params_from_iter(parameters.iter()),
-            row_to_edge_node_pair,
-        )?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
-    }
-
     pub fn get_neighbors_bounded(
         &self,
         node_id: &str,
@@ -152,56 +119,4 @@ impl GraphRepo<'_> {
             statement.query_map(rusqlite::params_from_iter(values), row_to_edge_node_pair)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
-
-    fn get_neighbors_both(
-        &self,
-        node_id: &str,
-        edge_types: &[EdgeType],
-    ) -> DbResult<Vec<(GraphEdge, GraphNode)>> {
-        let (sql, parameters) = build_neighbor_query(
-            "SELECT e.id, e.case_id, e.source_id, e.target_id, e.edge_type, e.confidence, e.provenance, e.created_at,
-                    n.id, n.case_id, n.node_type, n.label, n.summary, n.tags, n.created_at
-             FROM graph_edges e
-             JOIN graph_nodes n ON n.id = e.target_id
-             WHERE e.source_id = ?1
-             UNION
-             SELECT e.id, e.case_id, e.source_id, e.target_id, e.edge_type, e.confidence, e.provenance, e.created_at,
-                    n.id, n.case_id, n.node_type, n.label, n.summary, n.tags, n.created_at
-             FROM graph_edges e
-             JOIN graph_nodes n ON n.id = e.source_id
-             WHERE e.target_id = ?1",
-            node_id,
-            edge_types,
-            1,
-        );
-        let mut statement = self.conn.prepare(&sql)?;
-        let rows = statement.query_map(
-            rusqlite::params_from_iter(parameters.iter()),
-            row_to_edge_node_pair,
-        )?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
-    }
-}
-
-pub(super) fn build_neighbor_query(
-    base_sql: &str,
-    node_id: &str,
-    edge_types: &[EdgeType],
-    start_parameter: usize,
-) -> (String, Vec<String>) {
-    let mut parameters = vec![node_id.to_string()];
-    if edge_types.is_empty() {
-        return (base_sql.to_string(), parameters);
-    }
-    parameters.extend(
-        edge_types
-            .iter()
-            .map(|edge_type| edge_type_str(edge_type).to_string()),
-    );
-    let sql = format!(
-        "{} AND edge_type IN ({})",
-        base_sql,
-        placeholders(start_parameter + 1, edge_types.len())
-    );
-    (sql, parameters)
 }

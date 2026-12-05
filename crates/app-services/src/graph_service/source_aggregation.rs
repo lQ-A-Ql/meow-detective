@@ -10,7 +10,7 @@ use crate::source_db::{self, encode_source_scoped_id};
 
 use super::{
     case_graph::{ensure_case_graph, query_case_graph},
-    query::get_provenance_chain,
+    query::provenance_chain,
     snapshot::{get_graph_snapshot, graph_density},
     GraphServiceError,
 };
@@ -191,7 +191,7 @@ pub fn get_provenance_chain_for_case(
 ) -> Result<Vec<GraphProvenanceEntryDto>, GraphServiceError> {
     if edge_id.starts_with("case:edge:") {
         let case_graph = ensure_case_graph(case_conn, case_root, case_id)?;
-        return get_provenance_chain(&case_graph.connection, edge_id);
+        return provenance_chain(&case_graph.connection, edge_id);
     }
     let (source_id, local_id) = parse_scoped_id("Graph edge id", edge_id, "graph edges")?;
     let source = source_db::open_ready_source_read_only_by_id(
@@ -200,7 +200,7 @@ pub fn get_provenance_chain_for_case(
         &CaseId(case_id.to_string()),
         &source_id,
     )?;
-    let mut entries = get_provenance_chain(&source.connection, &local_id)?;
+    let mut entries = provenance_chain(&source.connection, &local_id)?;
     for entry in &mut entries {
         entry.edge_id = encode_source_scoped_id(&source_id, &entry.edge_id);
     }
@@ -217,9 +217,11 @@ pub fn get_provenance_chain_for_case_read_only(
         let Some(case_graph) =
             super::case_graph::open_case_graph_if_current(case_conn, case_root, case_id)?
         else {
-            return Ok(Vec::new());
+            return Err(GraphServiceError::NotFound(
+                "case graph projection is not current".into(),
+            ));
         };
-        return get_provenance_chain(&case_graph.connection, edge_id);
+        return provenance_chain(&case_graph.connection, edge_id);
     }
     let (source_id, local_id) = parse_scoped_id("Graph edge id", edge_id, "graph edges")?;
     let source = source_db::open_ready_source_read_only_by_id(
@@ -228,7 +230,7 @@ pub fn get_provenance_chain_for_case_read_only(
         &CaseId(case_id.to_string()),
         &source_id,
     )?;
-    let mut entries = get_provenance_chain(&source.connection, &local_id)?;
+    let mut entries = provenance_chain(&source.connection, &local_id)?;
     for entry in &mut entries {
         entry.edge_id = encode_source_scoped_id(&source_id, &entry.edge_id);
     }
