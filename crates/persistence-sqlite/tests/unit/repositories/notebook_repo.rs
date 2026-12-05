@@ -243,8 +243,8 @@ fn get_thread_recursive_cte() {
 }
 
 #[test]
-fn soft_delete_entry() {
-    let (_conn, repo) = setup();
+fn deleted_entry_is_absent_from_reads() {
+    let (conn, repo) = setup();
     let entry = make_entry(
         "e1",
         "case-1",
@@ -255,11 +255,17 @@ fn soft_delete_entry() {
     );
     repo.create_entry(&entry).unwrap();
 
-    repo.delete_entry("e1", "2026-06-15T00:00:00Z").unwrap();
-    let fetched = repo.get_entry("e1").unwrap().unwrap();
-    assert_eq!(fetched.status, EntryStatus::Draft); // parse maps 'deleted' → Draft
-    assert_eq!(fetched.body_markdown, "");
-    assert_eq!(fetched.updated_at, "2026-06-15T00:00:00Z");
+    conn.execute(
+        "UPDATE notebook_entries SET status='deleted' WHERE id='e1'",
+        [],
+    )
+    .unwrap();
+    assert!(repo.get_entry("e1").unwrap().is_none());
+    assert!(repo.get_thread("e1").unwrap().is_empty());
+    assert!(repo
+        .list_entries("case-1", &NotebookEntryFilters::default())
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -356,26 +362,39 @@ fn get_nonexistent_entry_returns_none() {
 }
 
 #[test]
-fn delete_case_notebook_removes_all() {
-    let (_conn, repo) = setup();
-    let e1 = make_entry(
-        "e1",
-        "case-1",
-        None,
-        NotebookEntryType::Finding,
-        "E1",
-        EntryStatus::Draft,
-    );
-    repo.create_entry(&e1).unwrap();
-    let c1 = make_citation("c1", "e1", NodeType::File, "node-1");
-    repo.add_citation(&c1).unwrap();
-
-    repo.delete_case_notebook("case-1").unwrap();
-
-    let entries = repo
-        .list_entries("case-1", &NotebookEntryFilters::default())
+fn thread_preserves_valid_descendants_of_deleted_entries() {
+    let (conn, repo) = setup();
+    for (id, parent) in [
+        ("root", None),
+        ("middle", Some("root")),
+        ("child", Some("middle")),
+    ] {
+        repo.create_entry(&make_entry(
+            id,
+            "case-1",
+            parent,
+            NotebookEntryType::Finding,
+            id,
+            EntryStatus::Draft,
+        ))
         .unwrap();
-    assert_eq!(entries.len(), 0);
+    }
+    conn.execute(
+        "UPDATE notebook_entries SET status='deleted' WHERE id IN ('root', 'middle')",
+        [],
+    )
+    .unwrap();
+    let thread = repo.get_thread("child").unwrap();
+    assert_eq!(thread.len(), 1);
+    assert_eq!(thread[0].id, "child");
+    assert!(repo.get_thread("middle").unwrap().is_empty());
+    assert_eq!(repo.count_active_entries_for_case("case-1").unwrap(), 1);
+    assert_eq!(
+        repo.list_entries("case-1", &NotebookEntryFilters::default())
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]
@@ -423,8 +442,11 @@ fn case_counts_exclude_deleted_entries_and_other_cases() {
     ] {
         repo.add_citation(&citation).unwrap();
     }
-    repo.delete_entry("deleted-1", "2026-06-15T00:00:00Z")
-        .unwrap();
+    conn.execute(
+        "UPDATE notebook_entries SET status='deleted' WHERE id='deleted-1'",
+        [],
+    )
+    .unwrap();
 
     assert_eq!(repo.count_active_entries_for_case("case-1").unwrap(), 1);
     assert_eq!(repo.count_citations_for_case("case-1").unwrap(), 1);

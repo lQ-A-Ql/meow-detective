@@ -93,7 +93,6 @@ fn parse_entry_status(value: &str, column: usize) -> rusqlite::Result<EntryStatu
         "draft" => EntryStatus::Draft,
         "reviewed" => EntryStatus::Reviewed,
         "final" => EntryStatus::Final,
-        "deleted" => EntryStatus::Draft,
         _ => return Err(invalid_text(column, "unknown notebook entry status")),
     })
 }

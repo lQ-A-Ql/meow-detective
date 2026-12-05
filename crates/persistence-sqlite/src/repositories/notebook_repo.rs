@@ -137,7 +137,7 @@ impl<'a> NotebookRepo<'a> {
 
     /// Retrieve a single notebook entry by id.
     pub fn get_entry(&self, id: &str) -> DbResult<Option<NotebookEntry>> {
-        let sql = format!("SELECT {NOTEBOOK_ENTRY_COLUMNS} FROM notebook_entries WHERE id = ?1");
+        let sql = format!("SELECT {NOTEBOOK_ENTRY_COLUMNS} FROM notebook_entries WHERE id = ?1 AND status != 'deleted'");
         let mut stmt = self.conn.prepare(&sql)?;
         let result = stmt.query_row(params![id], row_to_notebook_entry);
         match result {
@@ -155,6 +155,7 @@ impl<'a> NotebookRepo<'a> {
     ) -> DbResult<Vec<NotebookEntry>> {
         let mut builder = ClauseBuilder::new();
         builder.push_eq("case_id", case_id.to_string());
+        builder.push_raw("status != 'deleted'".into(), Vec::<String>::new());
 
         if let Some(ref et) = filters.entry_type {
             builder.push_eq("entry_type", entry_type_str(et).to_string());
@@ -207,7 +208,7 @@ impl<'a> NotebookRepo<'a> {
     pub fn get_thread(&self, entry_id: &str) -> DbResult<Vec<NotebookEntry>> {
         let sql = format!(
             "WITH RECURSIVE ancestors(id, parent_id) AS (
-                SELECT id, parent_id FROM notebook_entries WHERE id = ?1
+                SELECT id, parent_id FROM notebook_entries WHERE id = ?1 AND status != 'deleted'
                 UNION
                 SELECT ne.id, ne.parent_id FROM notebook_entries ne
                 JOIN ancestors ON ne.id = ancestors.parent_id
@@ -221,7 +222,7 @@ impl<'a> NotebookRepo<'a> {
                 JOIN thread t ON ne.parent_id = t.id
             )
             SELECT {NOTEBOOK_ENTRY_COLUMNS}
-            FROM thread
+            FROM thread WHERE status != 'deleted'
             ORDER BY depth ASC, created_at ASC",
             cols = NOTEBOOK_ENTRY_COLUMNS.replace(", ", ", ne."),
         );
@@ -232,29 +233,6 @@ impl<'a> NotebookRepo<'a> {
             entries.push(row?);
         }
         Ok(entries)
-    }
-
-    /// Soft-delete a notebook entry by clearing its body and marking status as 'deleted'.
-    pub fn delete_entry(&self, id: &str, updated_at: &str) -> DbResult<()> {
-        self.conn.execute(
-            "UPDATE notebook_entries SET status = 'deleted', body_markdown = '', updated_at = ?1 WHERE id = ?2",
-            params![updated_at, id],
-        )?;
-        Ok(())
-    }
-
-    /// Hard-delete all notebook entries for a case (used during case deletion).
-    pub fn delete_case_notebook(&self, case_id: &str) -> DbResult<()> {
-        // Evidence citations cascade-delete with their entry, but delete them explicitly first
-        self.conn.execute(
-            "DELETE FROM evidence_citations WHERE entry_id IN (SELECT id FROM notebook_entries WHERE case_id = ?1)",
-            params![case_id],
-        )?;
-        self.conn.execute(
-            "DELETE FROM notebook_entries WHERE case_id = ?1",
-            params![case_id],
-        )?;
-        Ok(())
     }
 
     // ── Evidence citations ──
