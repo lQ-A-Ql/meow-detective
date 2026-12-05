@@ -1,5 +1,4 @@
 pub mod artifact;
-pub mod batch;
 pub mod case;
 pub mod datasource;
 mod nested_evidence;
