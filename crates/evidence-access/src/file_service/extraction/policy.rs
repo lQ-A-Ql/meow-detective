@@ -73,8 +73,10 @@ fn reject_windows_alternate_data_stream(path: &Path) -> Result<(), FileServiceEr
 }
 
 fn reject_existing_target(path: &Path, overwrite: bool) -> Result<(), FileServiceError> {
-    let Ok(metadata) = std::fs::symlink_metadata(path) else {
-        return Ok(());
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(FileServiceError::Io(error)),
     };
     if metadata.file_type().is_symlink() {
         return Err(FileServiceError::security(
@@ -126,7 +128,12 @@ fn validate_scope(path: &Path, scope: &DestinationScope<'_>) -> Result<(), FileS
             continue;
         }
         let protected = resolve_with_missing_tail(&source.source_path)?;
-        let protects_tree = source.kind == DataSourceKind::LogicalDirectory || protected.is_dir();
+        let protects_tree = source.kind == DataSourceKind::LogicalDirectory
+            || match std::fs::metadata(&protected) {
+                Ok(metadata) => metadata.is_dir(),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                Err(error) => return Err(FileServiceError::Io(error)),
+            };
         if path_eq(path, &protected) || (protects_tree && path_is_within(path, &protected)) {
             return Err(FileServiceError::security(
                 "Extraction destination must not overlap a registered evidence source",
@@ -139,7 +146,12 @@ fn validate_scope(path: &Path, scope: &DestinationScope<'_>) -> Result<(), FileS
 fn resolve_with_missing_tail(path: &Path) -> Result<PathBuf, FileServiceError> {
     let mut existing = path.to_path_buf();
     let mut tail = Vec::new();
-    while !existing.exists() {
+    loop {
+        match std::fs::symlink_metadata(&existing) {
+            Ok(_) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(FileServiceError::Io(error)),
+        }
         let name = existing
             .file_name()
             .ok_or_else(|| FileServiceError::invalid_input("destinationPath cannot be resolved"))?;

@@ -1,6 +1,44 @@
 use super::*;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 
+#[test]
+fn metadata_errors_are_preserved_before_destination_creation() {
+    let root = tempfile::tempdir().unwrap();
+    let parent_file = root.path().join("ordinary-file");
+    std::fs::write(&parent_file, b"evidence").unwrap();
+    let invalid = root.path().join("invalid\0path");
+    for error in [
+        reject_existing_target(&invalid, false).unwrap_err(),
+        resolve_with_missing_tail(&invalid).unwrap_err(),
+        prepare_destination(&invalid, false, DestinationScope::Unscoped).unwrap_err(),
+    ] {
+        assert!(
+            matches!(error, FileServiceError::Io(ref error)
+            if error.kind() != std::io::ErrorKind::NotFound),
+            "{error:?}"
+        );
+    }
+    assert!(prepare_destination(
+        &parent_file.join("child").join("export.bin"),
+        false,
+        DestinationScope::Unscoped,
+    )
+    .is_err());
+    assert_eq!(std::fs::read(&parent_file).unwrap(), b"evidence");
+    assert!(reject_existing_target(&root.path().join("missing"), false).is_ok());
+}
+
+#[test]
+fn existing_files_and_directories_follow_overwrite_policy() {
+    let root = tempfile::tempdir().unwrap();
+    let target = root.path().join("file.bin");
+    std::fs::write(&target, b"retained").unwrap();
+    assert!(reject_existing_target(&target, false).is_err());
+    assert!(reject_existing_target(&target, true).is_ok());
+    assert!(reject_existing_target(root.path(), true).is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), b"retained");
+}
+
 fn case_with_evidence() -> (
     tempfile::TempDir,
     crate::active_case::ActiveCase,
