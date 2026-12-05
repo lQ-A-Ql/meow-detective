@@ -29,18 +29,14 @@ impl StructureLifecycleRepo<'_> {
         Ok(())
     }
 
-    pub fn list_pending_followups(
-        &self,
-        case_id: &str,
-        limit: u16,
-    ) -> DbResult<Vec<FollowupProjection>> {
+    pub fn list_pending_followups(&self, case_id: &str) -> DbResult<Vec<FollowupProjection>> {
         let mut statement = self.conn.prepare(
             "SELECT run_id,attempt_id,projection_kind,requested_version,completed_version,status,last_error
              FROM structure_followup_projections
-             WHERE case_id=?1 AND status='pending'
-             ORDER BY updated_at,run_id,projection_kind LIMIT ?2",
+             WHERE case_id=?1 AND status='pending' AND projection_kind='case-graph'
+             ORDER BY run_id,attempt_id,projection_kind",
         )?;
-        let rows = statement.query_map(params![case_id, limit], |row| {
+        let rows = statement.query_map(params![case_id], |row| {
             Ok(FollowupProjection {
                 run_id: row.get(0)?,
                 attempt_id: row.get(1)?,
@@ -64,10 +60,11 @@ impl StructureLifecycleRepo<'_> {
     ) -> DbResult<()> {
         self.conn.execute(
             "UPDATE structure_followup_projections
-             SET completed_version=MAX(completed_version,?5),status='completed',
+             SET completed_version=MAX(completed_version,?5),
+                 status=CASE WHEN requested_version<=?5 THEN 'completed' ELSE 'pending' END,
                  last_error=NULL,updated_at=datetime('now')
              WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND projection_kind=?4
-               AND requested_version<=?5",
+               AND completed_version<=?5",
             params![
                 case_id,
                 run_id,

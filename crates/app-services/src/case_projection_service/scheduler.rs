@@ -56,7 +56,7 @@ pub fn recover_pending_case_projections(
         persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
             &connection,
         )
-        .list_pending_followups(case_id, 1)?;
+        .list_pending_followups(case_id)?;
     if pending.is_empty() {
         return Ok(None);
     }

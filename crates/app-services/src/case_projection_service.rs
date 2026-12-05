@@ -2,6 +2,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 use serde::{Deserialize, Serialize};
 
+mod followups;
 mod scheduler;
 mod worker;
 pub use scheduler::{
@@ -21,6 +22,8 @@ pub struct CaseProjectionBuildReport {
 
 #[derive(Debug, thiserror::Error)]
 pub enum CaseProjectionError {
+    #[error("case projection storage failed: {0}")]
+    Database(#[from] persistence_sqlite::DbError),
     #[error("case graph projection failed: {0}")]
     Graph(#[from] crate::graph_service::GraphServiceError),
     #[error("correlation projection failed: {0}")]
@@ -47,7 +50,7 @@ impl transport::ServiceErrorCategory for CaseProjectionError {
             Self::Correlation(error) => error.category(),
             Self::Infrastructure(error) => error.category(),
             Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::Runtime(_) => transport::ErrorCategory::Io,
+            Self::Runtime(_) | Self::Database(_) => transport::ErrorCategory::Io,
         }
     }
 }
@@ -59,6 +62,11 @@ pub fn rebuild_case_projections(
     cancel_token: &AtomicBool,
 ) -> Result<CaseProjectionBuildReport, CaseProjectionError> {
     ensure_not_cancelled(cancel_token)?;
+    let pending =
+        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
+            case_conn,
+        )
+        .list_pending_followups(case_id)?;
     crate::correlation::rebuild_correlation_snapshot_for_case(
         case_conn,
         case_root,
@@ -74,6 +82,8 @@ pub fn rebuild_case_projections(
     )?;
     ensure_not_cancelled(cancel_token)?;
     crate::graph_service::rebuild_case_graph_for_case(case_conn, case_root, case_id, cancel_token)?;
+    ensure_not_cancelled(cancel_token)?;
+    followups::complete(case_conn, case_id, &pending)?;
     Ok(CaseProjectionBuildReport {
         graph_rebuilt: true,
         correlation_rebuilt: true,
