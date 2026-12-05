@@ -396,20 +396,6 @@ describe('useEmulationWorkspaceModel', () => {
     expect(mocks.repairFsJournals.mock.invocationCallOrder[0]).toBeLessThan(mocks.launch.mock.invocationCallOrder[0]!);
   });
 
-  it('rechecks an unverified XFS log before launch', async () => {
-    useLinuxEfiSource(['xfs-log-unverified']);
-    const { result } = renderHook(() => useEmulationWorkspaceModel(), { wrapper: createWrapper() });
-    await waitFor(() => expect(result.current.needsFsRepair).toBe(true));
-
-    await act(async () => {
-      await result.current.start();
-      await result.current.confirmDirectBoot!();
-    });
-
-    expect(mocks.repairFsJournals).toHaveBeenCalledWith('emulation-1');
-    expect(mocks.launch).toHaveBeenCalledWith('emulation-1');
-  });
-
   it('requires a resolved Linux account after a bypass partition is selected', async () => {
     useLinuxEfiSource([]);
     mocks.linuxAccounts.mockResolvedValue([{ username: 'root', hasPassword: true, locked: false }]);

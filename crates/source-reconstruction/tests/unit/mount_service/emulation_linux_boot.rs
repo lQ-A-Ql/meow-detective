@@ -12,15 +12,11 @@ fn xfs_assessment_annotations_are_fail_closed_and_deduplicated() {
         &[
             XfsLogAssessment::Clean,
             XfsLogAssessment::Dirty,
-            XfsLogAssessment::Unverified,
-            XfsLogAssessment::Unverified,
+            XfsLogAssessment::Dirty,
         ],
     );
 
-    assert_eq!(
-        installs[0].boot_risk_notes,
-        vec!["xfs-log-dirty", "xfs-log-unverified"]
-    );
+    assert_eq!(installs[0].boot_risk_notes, vec!["xfs-log-dirty"]);
 }
 
 #[test]
@@ -40,14 +36,10 @@ fn ext4_journal_assessment_annotations_are_fail_closed_and_deduplicated() {
         &[
             Ext4JournalAssessment::Clean,
             Ext4JournalAssessment::Dirty,
-            Ext4JournalAssessment::Unverified,
-            Ext4JournalAssessment::Unverified,
+            Ext4JournalAssessment::Dirty,
         ],
     );
-    assert_eq!(
-        installs[0].boot_risk_notes,
-        vec!["ext4-journal-dirty", "ext4-journal-unverified"]
-    );
+    assert_eq!(installs[0].boot_risk_notes, vec!["ext4-journal-dirty"]);
 }
 
 #[test]
@@ -62,21 +54,12 @@ fn clean_or_absent_ext4_journal_assessments_add_no_risk() {
 #[test]
 fn boot_path_annotations_are_fail_closed_and_deduplicated() {
     let mut installs = vec![install()];
-    annotate_boot_path_assessment(&mut installs, BootPathAssessment::EspUnverified);
-    annotate_boot_path_assessment(&mut installs, BootPathAssessment::EspUnverified);
     annotate_boot_path_assessment(&mut installs, BootPathAssessment::NoEfiFallback);
-    assert_eq!(
-        installs[0].boot_risk_notes,
-        vec!["esp-unverified", "no-efi-fallback"]
-    );
+    annotate_boot_path_assessment(&mut installs, BootPathAssessment::NoEfiFallback);
+    assert_eq!(installs[0].boot_risk_notes, vec!["no-efi-fallback"]);
 
     let mut installs = vec![install()];
-    for assessment in [
-        BootPathAssessment::BootPathPresent,
-        BootPathAssessment::Undetermined,
-    ] {
-        annotate_boot_path_assessment(&mut installs, assessment);
-    }
+    annotate_boot_path_assessment(&mut installs, BootPathAssessment::BootPathPresent);
     assert!(installs[0].boot_risk_notes.is_empty());
 }
 
@@ -203,44 +186,58 @@ fn gpt_disk_image(esp: Option<&[u8]>, bios_boot: bool) -> Vec<u8> {
     disk
 }
 
-fn assess_disk(image: &[u8]) -> BootPathAssessment {
+fn assess_disk(
+    image: &[u8],
+) -> Result<Option<BootPathAssessment>, super::super::MountServiceError> {
     let temp = tempfile::TempDir::new().unwrap();
     let path = temp.path().join("source.raw");
     std::fs::write(&path, image).unwrap();
     let context = EvidenceContext::new("boot-test", &path, &domain::DataSourceKind::Raw);
-    assess_gpt_disk_boot_path(&context).unwrap_or(BootPathAssessment::Undetermined)
+    assess_gpt_disk_boot_path(&context)
 }
 
 #[test]
 fn gpt_disk_with_bios_boot_partition_has_a_boot_path() {
     let image = gpt_disk_image(None, true);
-    assert_eq!(assess_disk(&image), BootPathAssessment::BootPathPresent);
+    assert_eq!(
+        assess_disk(&image).unwrap(),
+        Some(BootPathAssessment::BootPathPresent)
+    );
 }
 
 #[test]
 fn gpt_disk_without_esp_is_missing_the_efi_fallback() {
     let image = gpt_disk_image(None, false);
-    assert_eq!(assess_disk(&image), BootPathAssessment::NoEfiFallback);
+    assert_eq!(
+        assess_disk(&image).unwrap(),
+        Some(BootPathAssessment::NoEfiFallback)
+    );
 }
 
 #[test]
 fn esp_without_fallback_loader_is_missing_the_efi_fallback() {
     let image = gpt_disk_image(Some(&esp_image(false)), false);
-    assert_eq!(assess_disk(&image), BootPathAssessment::NoEfiFallback);
+    assert_eq!(
+        assess_disk(&image).unwrap(),
+        Some(BootPathAssessment::NoEfiFallback)
+    );
 }
 
 #[test]
 fn esp_with_fallback_loader_has_a_boot_path() {
     let image = gpt_disk_image(Some(&esp_image(true)), false);
-    assert_eq!(assess_disk(&image), BootPathAssessment::BootPathPresent);
+    assert_eq!(
+        assess_disk(&image).unwrap(),
+        Some(BootPathAssessment::BootPathPresent)
+    );
 }
 
 #[test]
-fn unopenable_esp_is_reported_unverified() {
+fn unopenable_esp_returns_a_read_error() {
     let mut esp = esp_image(true);
     esp[..SECTOR].fill(0);
     let image = gpt_disk_image(Some(&esp), false);
-    assert_eq!(assess_disk(&image), BootPathAssessment::EspUnverified);
+    assert!(assess_disk(&image).is_err());
 }
 
 #[test]
@@ -248,5 +245,5 @@ fn mbr_disk_layout_is_undetermined() {
     let mut image = vec![0u8; 2 * SECTOR];
     image[510] = 0x55;
     image[511] = 0xAA;
-    assert_eq!(assess_disk(&image), BootPathAssessment::Undetermined);
+    assert_eq!(assess_disk(&image).unwrap(), None);
 }

@@ -189,7 +189,7 @@ fn windows_preflight(
             boot_risk_notes: Vec::new(),
         });
     }
-    enrich_installs_from_fs(case_conn, case_id, data_source_id, source, &mut installs);
+    enrich_installs_from_fs(case_conn, case_id, data_source_id, source, &mut installs)?;
     let recommended_boot_route = if installs.iter().any(|install| install.osdata_present) {
         EmulationBootRouteDto::RecoveryMedia
     } else {
@@ -229,8 +229,8 @@ pub(super) fn linux_preflight(
         &partitions,
         data_source_id,
         &mut installs,
-    );
-    super::emulation_linux_boot::annotate_boot_path_risk(&context, &mut installs);
+    )?;
+    super::emulation_linux_boot::annotate_boot_path_risk(&context, &mut installs)?;
     super::emulation_linux_boot::annotate_xfs_log_risk(
         &context,
         &partitions,
@@ -268,50 +268,32 @@ fn path_present(
         .is_some())
 }
 
-/// The file catalog is inode-keyed: hard-linked system binaries such as
-/// `cmd.exe` and `Utilman.exe` appear only under their WinSxS payload name,
-/// and OSDATA/SAM probes can likewise miss, so a catalog miss must fall back
-/// to the NTFS directory index (ground truth) before declaring a capability
-/// absent. The same listing also decides whether a present OSDATA directory
-/// is empty. Failures here are non-fatal — the catalog verdict stands.
+/// Resolve hard-linked binaries through the NTFS directory index and inspect
+/// OSDATA contents for the preflight capability report.
 fn enrich_installs_from_fs(
     case_conn: &Connection,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     source: &source_kernel::source_db::ReadySourceConnection,
     installs: &mut [EmulationInstallDto],
-) {
+) -> Result<(), MountServiceError> {
     if installs.is_empty() {
-        return;
+        return Ok(());
     }
     let repo = DataSourceRepo::new(case_conn);
-    let (source_path, source_kind) = match repo
-        .source_path(data_source_id)
-        .and_then(|path| repo.source_kind(data_source_id).map(|kind| (path, kind)))
-    {
-        Ok(parts) => parts,
-        Err(error) => {
-            tracing::warn!(error = %error, "install fs fallback: source metadata unavailable");
-            return;
-        }
-    };
+    let source_path = repo.source_path(data_source_id)?;
+    let source_kind = repo.source_kind(data_source_id)?;
     let context =
         EvidenceContext::new(&case_id.0, std::path::Path::new(&source_path), &source_kind);
     let partitions = PartitionRepo::new(&source.connection);
     for install in installs.iter_mut() {
-        let Some(probe) = probe_install_from_fs(
+        let probe = probe_install_from_fs(
             &context,
             &case_id.0,
             &partitions,
             data_source_id,
             install.partition_index,
-        ) else {
-            tracing::warn!(
-                partition_index = install.partition_index,
-                "install fs fallback: partition could not be probed"
-            );
-            continue;
-        };
+        )?;
         install.utilman_bypass_available |= probe.utilman_bypass_available;
         install.osdata_present |= probe.osdata_present;
         install.sam_present |= probe.sam_present;
@@ -319,6 +301,7 @@ fn enrich_installs_from_fs(
             install.osdata_empty = probe.osdata_empty;
         }
     }
+    Ok(())
 }
 
 pub(crate) struct EvidenceContext {
@@ -366,29 +349,27 @@ struct FsInstallProbe {
     sam_present: bool,
 }
 
-/// Returns `None` when the partition is unavailable for a filesystem-level
-/// probe.
 fn probe_install_from_fs(
     context: &EvidenceContext,
     case_id: &str,
     partitions: &PartitionRepo<'_>,
     data_source_id: &DataSourceId,
     partition_index: u32,
-) -> Option<FsInstallProbe> {
+) -> Result<FsInstallProbe, MountServiceError> {
     let record = partitions
-        .find_by_data_source_and_index(&data_source_id.0, partition_index as usize)
-        .ok()??;
+        .find_by_data_source_and_index(&data_source_id.0, partition_index as usize)?
+        .ok_or_else(|| MountServiceError::NotFound("Windows system partition".into()))?;
     let reader = evidence_access::file_service::open_host_evidence_reader(
         &context.kind.to_string(),
         &context.source_path,
         case_id,
     )
-    .ok()?;
+    .map_err(|error| MountServiceError::Reader(error.to_string()))?;
     let length = (record.length > 0).then_some(record.length);
-    let window = evidence_core::PartitionWindowReader::new(reader, record.offset, length).ok()?;
-    let fs = fs_ntfs::NtfsReader::open(Box::new(window), 0).ok()?;
-    let system32 = fs.list_children("Windows/System32").ok()?;
-    let config = fs.list_children("Windows/System32/config").ok()?;
+    let window = evidence_core::PartitionWindowReader::new(reader, record.offset, length)?;
+    let fs = fs_ntfs::NtfsReader::open(Box::new(window), 0)?;
+    let system32 = fs.list_children("Windows/System32")?;
+    let config = fs.list_children("Windows/System32/config")?;
     let present = |nodes: &[evidence_core::FsNode], name: &str| {
         nodes
             .iter()
@@ -398,13 +379,13 @@ fn probe_install_from_fs(
         .iter()
         .find(|node| node.name.eq_ignore_ascii_case("OSDATA"));
     let osdata_empty = match osdata_node {
-        Some(node) if node.is_dir => fs
-            .list_children("Windows/System32/config/OSDATA")
-            .ok()
-            .map(|children| children.is_empty()),
+        Some(node) if node.is_dir => Some(
+            fs.list_children("Windows/System32/config/OSDATA")?
+                .is_empty(),
+        ),
         _ => None,
     };
-    Some(FsInstallProbe {
+    Ok(FsInstallProbe {
         utilman_bypass_available: present(&system32, "utilman.exe")
             && present(&system32, "cmd.exe"),
         osdata_present: osdata_node.is_some(),

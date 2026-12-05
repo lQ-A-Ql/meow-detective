@@ -14,8 +14,7 @@ use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRep
 /// log transactions blocks the RHEL/CentOS GRUB builds before the kernel is
 /// even reached. Every install on the disk is annotated when ANY XFS volume
 /// is dirty — the separate-/boot layout makes a non-root XFS volume just as
-/// boot-critical. Reads stay bounded by the snapshot limit. A volume that
-/// cannot be assessed is annotated separately so launch can fail closed.
+/// boot-critical. Reads stay bounded by the snapshot limit.
 pub(crate) fn annotate_xfs_log_risk(
     context: &EvidenceContext,
     partitions: &PartitionRepo<'_>,
@@ -33,17 +32,15 @@ pub(crate) fn annotate_xfs_log_risk(
         .iter()
         .filter(|record| record.filesystem.as_deref() == Some("XFS"))
     {
-        let assessment = open_linux_volume_reader(context, record)
-            .and_then(|reader| fs_xfs::XfsReader::open(reader, 0).ok())
-            .and_then(|xfs| {
-                xfs.read_internal_log_snapshot(XFS_LOG_MAX_SNAPSHOT_BYTES)
-                    .ok()
-            })
-            .map(|snapshot| match assess_log_state(&snapshot) {
-                XfsLogState::Clean => XfsLogAssessment::Clean,
-                XfsLogState::Dirty => XfsLogAssessment::Dirty,
-            })
-            .unwrap_or(XfsLogAssessment::Unverified);
+        let reader = open_linux_volume_reader(context, record)?;
+        let xfs = fs_xfs::XfsReader::open(reader, 0)?;
+        let snapshot = xfs
+            .read_internal_log_snapshot(XFS_LOG_MAX_SNAPSHOT_BYTES)
+            .map_err(|error| super::MountServiceError::Reader(error.to_string()))?;
+        let assessment = match assess_log_state(&snapshot) {
+            XfsLogState::Clean => XfsLogAssessment::Clean,
+            XfsLogState::Dirty => XfsLogAssessment::Dirty,
+        };
         assessments.push(assessment);
     }
     annotate_xfs_assessments(installs, &assessments);
@@ -70,17 +67,14 @@ pub(crate) fn annotate_ext4_journal_risk(
         .iter()
         .filter(|record| record.filesystem.as_deref() == Some("Ext4"))
     {
-        let Some(reader) = open_linux_volume_reader(context, record) else {
-            assessments.push(Ext4JournalAssessment::Unverified);
-            continue;
-        };
-        match fs_ext4::Ext4Reader::open(reader, 0) {
-            Ok(fs) => match fs.journal_replay_required() {
-                Ok(true) => assessments.push(Ext4JournalAssessment::Dirty),
-                Ok(false) => assessments.push(Ext4JournalAssessment::Clean),
-                Err(_) => assessments.push(Ext4JournalAssessment::Unverified),
-            },
-            Err(_) => assessments.push(Ext4JournalAssessment::Unverified),
+        let reader = open_linux_volume_reader(context, record)?;
+        let fs = fs_ext4::Ext4Reader::open(reader, 0)?;
+        match fs.journal_replay_required() {
+            Ok(true) => assessments.push(Ext4JournalAssessment::Dirty),
+            Ok(false) => assessments.push(Ext4JournalAssessment::Clean),
+            Err(error) => {
+                return Err(super::MountServiceError::Reader(error.to_string()));
+            }
         }
     }
     annotate_ext4_assessments(installs, &assessments);
@@ -91,7 +85,6 @@ pub(crate) fn annotate_ext4_journal_risk(
 enum Ext4JournalAssessment {
     Clean,
     Dirty,
-    Unverified,
 }
 
 fn annotate_ext4_assessments(
@@ -101,16 +94,12 @@ fn annotate_ext4_assessments(
     if assessments.contains(&Ext4JournalAssessment::Dirty) {
         add_boot_risk(installs, "ext4-journal-dirty");
     }
-    if assessments.contains(&Ext4JournalAssessment::Unverified) {
-        add_boot_risk(installs, "ext4-journal-unverified");
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum XfsLogAssessment {
     Clean,
     Dirty,
-    Unverified,
 }
 
 fn annotate_xfs_assessments(
@@ -120,16 +109,17 @@ fn annotate_xfs_assessments(
     if assessments.contains(&XfsLogAssessment::Dirty) {
         add_boot_risk(installs, "xfs-log-dirty");
     }
-    if assessments.contains(&XfsLogAssessment::Unverified) {
-        add_boot_risk(installs, "xfs-log-unverified");
+}
+
+pub(super) fn add_boot_risk(installs: &mut [EmulationInstallDto], risk: &str) {
+    for install in installs.iter_mut() {
+        add_install_risk(install, risk);
     }
 }
 
-fn add_boot_risk(installs: &mut [EmulationInstallDto], risk: &str) {
-    for install in installs.iter_mut() {
-        if !install.boot_risk_notes.iter().any(|note| note == risk) {
-            install.boot_risk_notes.push(risk.to_string());
-        }
+pub(super) fn add_install_risk(install: &mut EmulationInstallDto, risk: &str) {
+    if !install.boot_risk_notes.iter().any(|note| note == risk) {
+        install.boot_risk_notes.push(risk.to_string());
     }
 }
 
@@ -138,33 +128,26 @@ fn add_boot_risk(installs: &mut [EmulationInstallDto], risk: &str) {
 /// the ESP fallback loader `\EFI\BOOT\BOOTX64.EFI`; when neither exists the
 /// firmware drops into its boot manager, which the `no-efi-fallback` note
 /// surfaces to the investigator (the session-level EFI fallback installation
-/// remediates it). An ESP that cannot be opened or parsed leaves the fallback
-/// loader unverified, which the `esp-unverified` note surfaces so the launch
-/// decision can fail closed like the XFS path. MBR disks boot legacy and need
-/// no annotation.
+/// remediates it). Filesystem read failures propagate to the caller.
 pub(crate) fn annotate_boot_path_risk(
     context: &EvidenceContext,
     installs: &mut [EmulationInstallDto],
-) {
+) -> Result<(), super::MountServiceError> {
     if installs.is_empty() {
-        return;
+        return Ok(());
     }
-    annotate_boot_path_assessment(
-        installs,
-        assess_gpt_disk_boot_path(context).unwrap_or(BootPathAssessment::Undetermined),
-    );
+    if let Some(assessment) = assess_gpt_disk_boot_path(context)? {
+        annotate_boot_path_assessment(installs, assessment);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BootPathAssessment {
-    /// Not a readable GPT disk; without evidence no annotation is added.
-    Undetermined,
     /// A BIOS boot partition or the ESP fallback loader exists.
     BootPathPresent,
     /// Neither a BIOS boot partition nor an ESP fallback loader exists.
     NoEfiFallback,
-    /// The ESP exists but could not be opened or parsed.
-    EspUnverified,
 }
 
 fn annotate_boot_path_assessment(
@@ -173,55 +156,64 @@ fn annotate_boot_path_assessment(
 ) {
     match assessment {
         BootPathAssessment::NoEfiFallback => add_boot_risk(installs, "no-efi-fallback"),
-        BootPathAssessment::EspUnverified => add_boot_risk(installs, "esp-unverified"),
-        BootPathAssessment::BootPathPresent | BootPathAssessment::Undetermined => {}
+        BootPathAssessment::BootPathPresent => {}
     }
 }
 
-/// `None` when the disk layout could not be determined (no annotation
-/// without evidence).
-fn assess_gpt_disk_boot_path(context: &EvidenceContext) -> Option<BootPathAssessment> {
+/// Returns `None` for disks without a GPT table.
+fn assess_gpt_disk_boot_path(
+    context: &EvidenceContext,
+) -> Result<Option<BootPathAssessment>, super::MountServiceError> {
     use evidence_core::volume::gpt::{
         classify_partition_type, read_gpt_partitions, GptPartitionType, BIOS_BOOT_PARTITION_GUID,
     };
-    let mut reader = context.reader().ok()?;
+    let mut reader = context.reader()?;
     let length = reader.info().size;
-    let partitions = read_gpt_partitions(reader.as_mut(), length).ok()??;
+    let Some(partitions) = read_gpt_partitions(reader.as_mut(), length)? else {
+        return Ok(None);
+    };
     if partitions
         .iter()
         .any(|partition| partition.type_guid == BIOS_BOOT_PARTITION_GUID)
     {
-        return Some(BootPathAssessment::BootPathPresent);
+        return Ok(Some(BootPathAssessment::BootPathPresent));
     }
     let esp = partitions.iter().find(|partition| {
         classify_partition_type(&partition.type_guid) == GptPartitionType::EfiSystem
     });
     let Some(esp) = esp else {
-        return Some(BootPathAssessment::NoEfiFallback);
+        return Ok(Some(BootPathAssessment::NoEfiFallback));
     };
-    Some(match esp_fallback_loader_present(reader, esp) {
-        Some(true) => BootPathAssessment::BootPathPresent,
-        Some(false) => BootPathAssessment::NoEfiFallback,
-        None => BootPathAssessment::EspUnverified,
-    })
+    Ok(Some(if esp_fallback_loader_present(reader, esp)? {
+        BootPathAssessment::BootPathPresent
+    } else {
+        BootPathAssessment::NoEfiFallback
+    }))
 }
 
-/// `None` when the ESP could not be opened or parsed, leaving the fallback
-/// loader unverified.
 fn esp_fallback_loader_present(
     reader: Box<dyn evidence_core::EvidenceReader>,
     esp: &evidence_core::volume::gpt::GptPartition,
-) -> Option<bool> {
-    let esp_offset = esp.start_lba.checked_mul(512)?;
+) -> Result<bool, super::MountServiceError> {
+    let invalid_partition =
+        || super::MountServiceError::Reader("invalid ESP partition range".into());
+    let esp_offset = esp
+        .start_lba
+        .checked_mul(512)
+        .ok_or_else(invalid_partition)?;
     let esp_length = esp
         .end_lba
-        .checked_sub(esp.start_lba)?
-        .checked_add(1)?
-        .checked_mul(512)?;
-    let window =
-        evidence_core::PartitionWindowReader::new(reader, esp_offset, Some(esp_length)).ok()?;
-    let fs = fs_fat::FatReader::open(Box::new(window), 0).ok()?;
-    Some(fs.open_file("EFI/BOOT/BOOTX64.EFI").is_ok())
+        .checked_sub(esp.start_lba)
+        .and_then(|length| length.checked_add(1))
+        .and_then(|length| length.checked_mul(512))
+        .ok_or_else(invalid_partition)?;
+    let window = evidence_core::PartitionWindowReader::new(reader, esp_offset, Some(esp_length))?;
+    let fs = fs_fat::FatReader::open(Box::new(window), 0)?;
+    match fs.open_file("EFI/BOOT/BOOTX64.EFI") {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[cfg(test)]

@@ -5,8 +5,7 @@
 //! filesystem itself: distro identity, bootable kernel, fstab and init.
 //! LVM logical volumes are read through `fs-lvm`'s `LvReader`. The probe
 //! feeds the VMware guestOS mapping and the boot-risk annotations shown in
-//! the UI. Probing is deliberately lenient: a doubtful install is listed
-//! with risk notes rather than silently dropped.
+//! the UI. Filesystem read failures propagate to the caller.
 
 use domain::DataSourceId;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
@@ -67,67 +66,63 @@ fn path_present(
         .is_some())
 }
 
-/// Ground-truth enrichment from the filesystem. Non-fatal per install: a
-/// partition that cannot be opened keeps its catalog-only verdict. A
-/// separate /boot partition is the standard server layout, so a root
-/// without its own kernel image is only flagged when no other partition of
-/// the image carries one either.
+/// Enrich the installation metadata from its filesystem and the disk's Linux
+/// boot partitions.
 pub(crate) fn enrich_linux_installs_from_fs(
     context: &EvidenceContext,
     partitions: &PartitionRepo<'_>,
     data_source_id: &DataSourceId,
     installs: &mut [EmulationInstallDto],
-) {
+) -> Result<(), MountServiceError> {
     for install in installs.iter_mut() {
-        match probe_linux_install(context, partitions, data_source_id, install.partition_index) {
-            Ok(Some(probe)) => {
-                install.os_release_pretty_name = probe.pretty_name;
-                install.kernel_present = Some(probe.kernel_present);
-                install.fstab_present = Some(probe.fstab_present);
-                install.boot_risk_notes = probe.risk_notes;
-            }
-            Ok(None) => {
-                tracing::warn!(
-                    partition_index = install.partition_index,
-                    "linux install fs probe: partition could not be opened"
-                );
-            }
-            Err(error) => {
-                tracing::warn!(%error, partition_index = install.partition_index, "Linux installation probe failed")
-            }
-        }
+        let Some(probe) =
+            probe_linux_install(context, partitions, data_source_id, install.partition_index)?
+        else {
+            return Err(MountServiceError::NotFound(
+                "Linux system partition".to_string(),
+            ));
+        };
+        install.os_release_pretty_name = probe.pretty_name;
+        install.kernel_present = Some(probe.kernel_present);
+        install.fstab_present = Some(probe.fstab_present);
+        install.boot_risk_notes = probe.risk_notes;
     }
     if installs
         .iter()
         .all(|install| install.kernel_present != Some(false))
     {
-        return;
+        return Ok(());
     }
     // Second pass: a kernel on ANY Linux partition satisfies the boot
     // requirement (separate /boot partition layout).
-    let all_partitions = partitions
-        .find_by_data_source(&data_source_id.0)
-        .unwrap_or_default();
-    let kernel_elsewhere = all_partitions.iter().any(|record| {
+    let all_partitions = partitions.find_by_data_source(&data_source_id.0)?;
+    let mut kernel_elsewhere = false;
+    for record in &all_partitions {
+        if !matches!(record.filesystem.as_deref(), Some("Ext4" | "XFS" | "Btrfs")) {
+            continue;
+        }
         if installs
             .iter()
             .any(|install| install.partition_index == record.partition_index)
         {
-            return false;
+            continue;
         }
-        open_linux_fs(context, record)
-            .map(|fs| {
-                // A dedicated boot partition carries the kernels at its own
-                // root; a shared root carries them under /boot.
-                let at_boot = fs.list_children("boot").unwrap_or_default();
-                let at_root = fs.list_children("").unwrap_or_default();
-                at_boot.iter().chain(at_root.iter()).any(|node| {
-                    !node.is_dir
-                        && (node.name.starts_with("vmlinuz") || node.name.starts_with("bzImage"))
-                })
-            })
-            .unwrap_or(false)
-    });
+        let fs = open_linux_fs(context, record)?;
+        let boot = match fs.list_children("boot") {
+            Ok(children) => children,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(MountServiceError::SourceMetadata(error)),
+        };
+        let root = fs
+            .list_children("")
+            .map_err(MountServiceError::SourceMetadata)?;
+        if boot.iter().chain(root.iter()).any(|node| {
+            !node.is_dir && (node.name.starts_with("vmlinuz") || node.name.starts_with("bzImage"))
+        }) {
+            kernel_elsewhere = true;
+            break;
+        }
+    }
     if kernel_elsewhere {
         for install in installs.iter_mut() {
             if install.kernel_present == Some(false) {
@@ -136,6 +131,7 @@ pub(crate) fn enrich_linux_installs_from_fs(
             }
         }
     }
+    Ok(())
 }
 
 pub(crate) struct LinuxFsProbe {
@@ -155,9 +151,7 @@ fn probe_linux_install(
     else {
         return Ok(None);
     };
-    let Some(fs) = open_linux_fs(context, &record) else {
-        return Ok(None);
-    };
+    let fs = open_linux_fs(context, &record)?;
     probe_linux_fs_root(fs.as_ref(), record.filesystem.as_deref().unwrap_or(""))
 }
 
@@ -180,15 +174,13 @@ pub(crate) fn probe_linux_fs_root(
         || has_file(fs, "bin/init");
     let pretty_name = evidence_access::linux_identity_service::from_filesystem(fs)?
         .and_then(|info| info.pretty_name);
-    let kernel_present = fs
-        .list_children("boot")
-        .map(|children| {
-            children.iter().any(|node| {
-                !node.is_dir
-                    && (node.name.starts_with("vmlinuz") || node.name.starts_with("bzImage"))
-            })
-        })
-        .unwrap_or(false);
+    let kernel_present = match fs.list_children("boot") {
+        Ok(children) => children.iter().any(|node| {
+            !node.is_dir && (node.name.starts_with("vmlinuz") || node.name.starts_with("bzImage"))
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(MountServiceError::SourceMetadata(error)),
+    };
     let fstab_present = etc.iter().any(|node| !node.is_dir && node.name == "fstab");
     let mut risk_notes = Vec::new();
     if !kernel_present {
@@ -232,22 +224,25 @@ pub fn linux_guest_os_id(distro_id: Option<&str>) -> &'static str {
 fn open_linux_fs(
     context: &EvidenceContext,
     record: &evidence_access::partition_query_service::PartitionRecord,
-) -> Option<std::rc::Rc<dyn FileSystemReader>> {
+) -> Result<std::rc::Rc<dyn FileSystemReader>, MountServiceError> {
     if let Some(fs) = context
         .filesystems
         .borrow_mut()
         .get(&record.partition_index)
     {
-        return Some(fs.clone());
+        return Ok(fs.clone());
     }
-    let fs_label = record.filesystem.as_deref()?;
+    let fs_label = record
+        .filesystem
+        .as_deref()
+        .ok_or_else(|| MountServiceError::Reader("Linux filesystem type is missing".into()))?;
     let reader = open_linux_volume_reader(context, record)?;
     let fs: std::rc::Rc<dyn FileSystemReader> = open_fs_by_label(reader, fs_label)?.into();
     context
         .filesystems
         .borrow_mut()
         .put(record.partition_index, fs.clone());
-    Some(fs)
+    Ok(fs)
 }
 
 /// The volume-level reader beneath the filesystem: a partition window for
@@ -255,23 +250,26 @@ fn open_linux_fs(
 pub(super) fn open_linux_volume_reader(
     context: &EvidenceContext,
     record: &evidence_access::partition_query_service::PartitionRecord,
-) -> Option<Box<dyn EvidenceReader>> {
+) -> Result<Box<dyn EvidenceReader>, MountServiceError> {
     if record.lvm_lv_name.is_some() {
         return open_lvm_lv_reader(context, record);
     }
-    let reader = context.reader().ok()?;
+    let reader = context.reader()?;
     let length = (record.length > 0).then_some(record.length);
-    let window = evidence_core::PartitionWindowReader::new(reader, record.offset, length).ok()?;
-    Some(Box::new(window))
+    let window = evidence_core::PartitionWindowReader::new(reader, record.offset, length)?;
+    Ok(Box::new(window))
 }
 
 fn open_lvm_lv_reader(
     context: &EvidenceContext,
     record: &evidence_access::partition_query_service::PartitionRecord,
-) -> Option<Box<dyn EvidenceReader>> {
+) -> Result<Box<dyn EvidenceReader>, MountServiceError> {
     let candidate = evidence_access::file_service::preview_partition_candidate_from_record(record);
-    let identity = candidate.lvm_identity.as_ref()?;
-    context
+    let identity = candidate
+        .lvm_identity
+        .as_ref()
+        .ok_or_else(|| MountServiceError::Reader("LVM identity is missing".into()))?;
+    let reader = context
         .lvm
         .borrow_mut()
         .open_volume_with_source_reader(&context.source_path, identity, &mut |path, source| {
@@ -282,25 +280,21 @@ fn open_lvm_lv_reader(
             evidence_access::file_service::open_host_evidence_reader(&kind, path, &context.case_id)
                 .map_err(std::io::Error::other)
         })
-        .ok()
+        .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+    Ok(reader)
 }
 
 fn open_fs_by_label(
     reader: Box<dyn EvidenceReader>,
     fs_label: &str,
-) -> Option<Box<dyn FileSystemReader>> {
-    match fs_label {
-        "Ext4" => fs_ext4::Ext4Reader::open(reader, 0)
-            .ok()
-            .map(|fs| Box::new(fs) as Box<dyn FileSystemReader>),
-        "XFS" => fs_xfs::XfsReader::open(reader, 0)
-            .ok()
-            .map(|fs| Box::new(fs) as Box<dyn FileSystemReader>),
-        "Btrfs" => fs_btrfs::BtrfsReader::open(reader, 0)
-            .ok()
-            .map(|fs| Box::new(fs) as Box<dyn FileSystemReader>),
-        _ => None,
-    }
+) -> Result<Box<dyn FileSystemReader>, MountServiceError> {
+    let filesystem: Box<dyn FileSystemReader> = match fs_label {
+        "Ext4" => Box::new(fs_ext4::Ext4Reader::open(reader, 0)?),
+        "XFS" => Box::new(fs_xfs::XfsReader::open(reader, 0)?),
+        "Btrfs" => Box::new(fs_btrfs::BtrfsReader::open(reader, 0)?),
+        _ => return Err(MountServiceError::Unsupported(fs_label.to_string())),
+    };
+    Ok(filesystem)
 }
 
 pub(super) fn inspect_guest_profile(
@@ -318,9 +312,7 @@ pub(super) fn inspect_guest_profile(
         if !matches!(fs_label, "Ext4" | "XFS" | "Btrfs") {
             continue;
         }
-        let Some(fs) = open_linux_fs(context, record) else {
-            continue;
-        };
+        let fs = open_linux_fs(context, record)?;
         if inspect_controller {
             let current_evidence =
                 super::emulation_linux_controller::inspect_filesystem(fs.as_ref());
