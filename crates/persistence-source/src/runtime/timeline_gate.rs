@@ -5,7 +5,7 @@
 use super::{ReadOnlySourceStorageHandle, ReadWriteSourceStorageHandle, StorageRuntimeError};
 use persistence_fjall::{
     decode_timeline_projection_state, timeline_projection_marker_envelope,
-    timeline_projection_state_key, KeyspaceName, PersistMode, SourceReadSnapshot,
+    timeline_projection_state_key, KeyspaceName, PersistMode, SourceReadSnapshot, SourceStore,
     TimelineProjectionStatePayload,
 };
 
@@ -16,11 +16,7 @@ impl ReadOnlySourceStorageHandle {
         snapshot: &SourceReadSnapshot,
         source_id: &str,
     ) -> Result<Option<TimelineProjectionStatePayload>, StorageRuntimeError> {
-        let key = timeline_projection_state_key(source_id).map_err(StorageRuntimeError::Source)?;
-        let Some(envelope) = self.read_envelope(snapshot, KeyspaceName::Meta, &key)? else {
-            return Ok(None);
-        };
-        decode_timeline_projection_state(&envelope).map_err(StorageRuntimeError::Source)
+        read_projection_state(self.store(), snapshot, source_id)
     }
 
     /// Admit reads only for an explicitly completed projection.
@@ -29,21 +25,41 @@ impl ReadOnlySourceStorageHandle {
         snapshot: &SourceReadSnapshot,
         source_id: &str,
     ) -> Result<(), StorageRuntimeError> {
-        let payload = self
-            .timeline_projection_state(snapshot, source_id)?
-            .ok_or_else(|| StorageRuntimeError::TimelineProjectionNotReady {
-                source_id: source_id.to_owned(),
-                status: "missing".to_owned(),
-                reason: Some("timeline projection state is missing".to_owned()),
-            })?;
-        match payload.status {
-            persistence_fjall::TimelineProjectionState::Complete => Ok(()),
-            status => Err(StorageRuntimeError::TimelineProjectionNotReady {
-                source_id: source_id.to_owned(),
-                status: status.as_str().to_owned(),
-                reason: payload.reason,
-            }),
+        require_timeline_projection_complete(self.store(), snapshot, source_id)
+    }
+}
+
+fn read_projection_state(
+    source: &SourceStore,
+    snapshot: &SourceReadSnapshot,
+    source_id: &str,
+) -> Result<Option<TimelineProjectionStatePayload>, StorageRuntimeError> {
+    let key = timeline_projection_state_key(source_id)?;
+    let Some(envelope) = source.read_envelope(snapshot, KeyspaceName::Meta, &key)? else {
+        return Ok(None);
+    };
+    decode_timeline_projection_state(&envelope).map_err(Into::into)
+}
+
+pub fn require_timeline_projection_complete(
+    source: &SourceStore,
+    snapshot: &SourceReadSnapshot,
+    source_id: &str,
+) -> Result<(), StorageRuntimeError> {
+    let payload = read_projection_state(source, snapshot, source_id)?.ok_or_else(|| {
+        StorageRuntimeError::TimelineProjectionNotReady {
+            source_id: source_id.to_owned(),
+            status: "missing".to_owned(),
+            reason: Some("timeline projection state is missing".to_owned()),
         }
+    })?;
+    match payload.status {
+        persistence_fjall::TimelineProjectionState::Complete => Ok(()),
+        status => Err(StorageRuntimeError::TimelineProjectionNotReady {
+            source_id: source_id.to_owned(),
+            status: status.as_str().to_owned(),
+            reason: payload.reason,
+        }),
     }
 }
 

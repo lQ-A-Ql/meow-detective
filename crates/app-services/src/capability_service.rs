@@ -81,7 +81,7 @@ pub fn derive_capability_matrix(
             &mut out,
             source.id.0.as_str(),
             (import_ready, metadata_only, supported),
-            timeline.as_ref(),
+            &timeline,
             &mut confirmed,
         )?;
     }
@@ -93,7 +93,7 @@ fn push_source_rows(
     out: &mut Vec<SourceCapabilityDto>,
     source_id: &str,
     facts: (bool, bool, bool),
-    timeline: Option<&TimelineProjectionSourceStatusDto>,
+    timeline: &TimelineProjectionSourceStatusDto,
     confirmed: &mut HashMap<String, SourceCapabilityRow>,
 ) -> Result<(), CapabilityServiceError> {
     let (import_ready, metadata_only, supported) = facts;
@@ -167,7 +167,7 @@ fn processing_dto(
 fn timeline_dto(
     confirmed: Option<SourceCapabilityRow>,
     source: &str,
-    marker: Option<&TimelineProjectionSourceStatusDto>,
+    marker: &TimelineProjectionSourceStatusDto,
     now: &str,
 ) -> Result<SourceCapabilityDto, CapabilityServiceError> {
     Ok(if let Some(row) = confirmed {
@@ -189,26 +189,22 @@ fn timeline_dto(
 }
 
 fn timeline_mapping(
-    entry: Option<&TimelineProjectionSourceStatusDto>,
+    entry: &TimelineProjectionSourceStatusDto,
 ) -> (CapabilityStateDto, Option<String>, bool) {
-    match entry {
-        Some(entry) if entry.updated_at.is_some() => match entry.state {
+    if entry.updated_at.is_some() {
+        match entry.state {
             TimelineProjectionStateDto::Complete => (CapabilityStateDto::Ready, None, false),
             TimelineProjectionStateDto::Building => (CapabilityStateDto::Running, None, false),
             TimelineProjectionStateDto::Deferred => {
                 (CapabilityStateDto::Deferred, entry.reason.clone(), false)
             }
-        },
-        Some(_) => (
+        }
+    } else {
+        (
             CapabilityStateDto::Pending,
             Some("timeline projection state is missing".to_string()),
             true,
-        ),
-        None => (
-            CapabilityStateDto::Failed,
-            Some("timeline storage unavailable".into()),
-            true,
-        ),
+        )
     }
 }
 

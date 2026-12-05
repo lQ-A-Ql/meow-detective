@@ -47,7 +47,9 @@ pub(super) fn query(
         .ok_or_else(|| TimelineServiceError::Other("source identity is missing".into()))?;
     let repository = TimelineRecordStore::from_source_store((*source).clone());
     let snapshot = repository.read_snapshot();
-    enforce_timeline_projection_ready(&source, &snapshot, &source_id)?;
+    persistence_source::runtime::require_timeline_projection_complete(
+        &source, &snapshot, &source_id,
+    )?;
     let (clusters, totals) = load_clusters(
         &repository,
         &snapshot,
@@ -238,38 +240,4 @@ fn page_capacity(offset: u64, limit: u32) -> usize {
     usize::try_from(offset)
         .unwrap_or(usize::MAX)
         .saturating_add(limit as usize)
-}
-
-/// Single-source explicit query gate for the publication marker.
-fn enforce_timeline_projection_ready(
-    source: &persistence_source::fjall::SourceStore,
-    snapshot: &persistence_source::fjall::SourceReadSnapshot,
-    source_id: &str,
-) -> Result<(), TimelineServiceError> {
-    let key = persistence_source::fjall::timeline_projection_state_key(source_id)
-        .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
-    let payload = source
-        .read_envelope(
-            snapshot,
-            persistence_source::fjall::KeyspaceName::Meta,
-            &key,
-        )
-        .map_err(|error| TimelineServiceError::Other(error.to_string()))?
-        .map(|envelope| persistence_source::fjall::decode_timeline_projection_state(&envelope))
-        .transpose()
-        .map_err(|error| TimelineServiceError::Other(error.to_string()))?
-        .flatten()
-        .ok_or_else(|| TimelineServiceError::ProjectionNotReady {
-            source_id: source_id.to_string(),
-            status: "missing".to_string(),
-            reason: Some("timeline projection state is missing".to_string()),
-        })?;
-    if payload.status == persistence_source::fjall::TimelineProjectionState::Complete {
-        return Ok(());
-    }
-    Err(TimelineServiceError::ProjectionNotReady {
-        source_id: source_id.to_string(),
-        status: payload.status.as_str().to_string(),
-        reason: payload.reason,
-    })
 }

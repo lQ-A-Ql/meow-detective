@@ -6,6 +6,9 @@ use persistence_sqlite::repositories::{
 };
 use transport::dto::{CapabilityKindDto, CapabilityStateDto};
 
+#[path = "support/fjall_projection.rs"]
+mod projection_support;
+
 struct Fixture {
     case: app_services::active_case::ActiveCase,
     source: DataSourceId,
@@ -33,6 +36,22 @@ fn fixture(import_state: &str, platform: Option<&str>) -> Fixture {
     case.with_conn(|conn| {
         DataSourceRepo::new(conn).insert_with_storage(&case.meta.id, &data_source, &storage)
     })
+    .unwrap();
+    let source_conn = app_services::source_db::open_source_db(&case.case_root, &source).unwrap();
+    DataSourceRepo::new(&source_conn)
+        .upsert_source_local_metadata(&case.meta.id, &data_source)
+        .unwrap();
+    let fjall =
+        app_services::source_db::open_fjall_source_for_build(&source_conn, &source).unwrap();
+    let receipt = projection_support::mark_source_projection_complete(&fjall, &source.0);
+    persistence_source::fjall::seal_source_generation_with_control(
+        fjall.source_store(),
+        &source.0,
+        "capability-fixture",
+        &hex::encode(receipt.batch_digest),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_, _| {},
+    )
     .unwrap();
     Fixture {
         _root: root,
@@ -89,7 +108,7 @@ fn derived_read_model_does_not_write_presentation_rows() {
     );
     assert_eq!(
         state(&fixture, CapabilityKindDto::Timeline),
-        CapabilityStateDto::Failed
+        CapabilityStateDto::Pending
     );
     let rows = fixture
         .case
@@ -181,4 +200,26 @@ fn confirmed_processing_states_remain_independent_of_catalog_and_timeline() {
         state(&fixture, CapabilityKindDto::Timeline),
         CapabilityStateDto::Ready
     );
+}
+
+#[test]
+fn unavailable_source_storage_is_a_query_error() {
+    let fixture = fixture("ready", Some("windows"));
+    let source_database = persistence_source::control::paths::source_db_path(
+        &fixture.case.case_root,
+        &fixture.source,
+    );
+    std::fs::remove_file(source_database).unwrap();
+    fixture
+        .case
+        .with_conn(|connection| {
+            assert!(capability_service::derive_capability_matrix(
+                connection,
+                &fixture.case.case_root,
+                &fixture.case.meta.id,
+            )
+            .is_err());
+            Ok(())
+        })
+        .unwrap();
 }

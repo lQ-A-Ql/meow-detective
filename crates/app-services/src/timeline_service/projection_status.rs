@@ -24,17 +24,9 @@ pub fn get_timeline_projection_status(
     let mut sources = Vec::new();
     let mut overall = TimelineProjectionStateDto::Complete;
     for source in repo.find_by_case(case_id)? {
-        match read_source_status(case_root, &source.id)? {
-            Some(row) => {
-                overall = worst_state(overall, row.state);
-                sources.push(row);
-            }
-            None => {
-                return Err(TimelineServiceError::Other(
-                    "timeline storage is unavailable".into(),
-                ))
-            }
-        }
+        let row = read_source_status(case_root, &source.id)?;
+        overall = worst_state(overall, row.state);
+        sources.push(row);
     }
     Ok(TimelineProjectionStatusDto {
         state: overall,
@@ -45,11 +37,11 @@ pub fn get_timeline_projection_status(
 pub(crate) fn read_source_status(
     case_root: &Path,
     source_id: &DataSourceId,
-) -> Result<Option<TimelineProjectionSourceStatusDto>, TimelineServiceError> {
+) -> Result<TimelineProjectionSourceStatusDto, TimelineServiceError> {
     let handle = source_db::open_registered_fjall_source_read_only(case_root, source_id)?;
     let snapshot = handle.snapshot();
     let Some(payload) = handle.timeline_projection_state(&snapshot, &source_id.0)? else {
-        return Ok(Some(TimelineProjectionSourceStatusDto {
+        return Ok(TimelineProjectionSourceStatusDto {
             data_source_id: source_id.0.clone(),
             state: TimelineProjectionStateDto::Deferred,
             identity: None,
@@ -58,9 +50,9 @@ pub(crate) fn read_source_status(
             available_bytes: None,
             reason: Some("timeline projection state is missing".into()),
             updated_at: None,
-        }));
+        });
     };
-    Ok(Some(TimelineProjectionSourceStatusDto {
+    Ok(TimelineProjectionSourceStatusDto {
         data_source_id: source_id.0.clone(),
         state: map_state(payload.status),
         identity: Some(payload.identity),
@@ -69,7 +61,7 @@ pub(crate) fn read_source_status(
         available_bytes: Some(payload.available_bytes),
         reason: payload.reason,
         updated_at: Some(payload.updated_at),
-    }))
+    })
 }
 
 fn map_state(

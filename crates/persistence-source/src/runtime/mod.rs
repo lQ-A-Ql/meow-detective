@@ -16,6 +16,7 @@ mod storage;
 mod timeline_gate;
 
 use std::path::{Path, PathBuf};
+pub use timeline_gate::require_timeline_projection_complete;
 
 pub use registry::{
     close_case_source_stores, close_source_store, close_source_store_at_path, SourceStoreCloseGuard,
