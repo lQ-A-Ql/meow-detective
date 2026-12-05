@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use domain::structure::canonical_identity_digest as identity_digest;
 use domain::structure::{
     canonical_identity, ActivitySubject, CanonicalIdentityError, CapabilityKind, StructureRequest,
-    StructureStage, TargetCoverage, TargetFailure, TargetResult, TargetStatus, WorkIdentity,
+    StructureStage, TargetCoverage, TargetFailure, TargetResult, WorkIdentity,
 };
 use serde::{Deserialize, Serialize};
 
@@ -55,16 +55,7 @@ impl ActivityDefinition {
         let Some(target) = self.subject.target() else {
             return Ok(None);
         };
-        let status = match failure {
-            TargetFailure::CorruptMetadata { .. } => TargetStatus::CorruptMetadata,
-            TargetFailure::Conflicted { .. } => TargetStatus::Conflicted,
-            TargetFailure::Cancelled { .. } => TargetStatus::Cancelled,
-            TargetFailure::UnsupportedFeature { .. } => TargetStatus::UnsupportedFeature,
-            TargetFailure::ResourceLimit { .. }
-            | TargetFailure::IoUnavailable
-            | TargetFailure::DeadlineExceeded => TargetStatus::Failed,
-            _ => TargetStatus::NeedsEvidence,
-        };
+        let status = super::goal_requirements::failure_status(&failure);
         let result = TargetResult {
             target_id: target
                 .identity()
