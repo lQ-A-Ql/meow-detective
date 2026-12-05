@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { listStructureRunEvents } from '@/lib/api/structureRuns';
-import { goalSupportRows } from './goal-diagnostics-model';
+import { goalSupportRows } from '../goal-diagnostics-model';
 import {
   GOAL_EVENT_PAGE_BYTES,
   GOAL_EVENT_PAGE_LIMIT,
@@ -10,7 +10,7 @@ import {
   type GoalMetadataEntry,
   type GoalQueryScope,
   type GoalSupportPage,
-} from './goal-event-page';
+} from '../goal-event-page';
 
 export function useStructureGoalSupport(
   scope: GoalQueryScope | undefined,

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
 import { StructureLineageView } from '@/features/structure-runs/StructureLineageView';
 import { lineageRows } from '@/features/structure-runs/lineage-model';
-import type { useStructureTargetLineage } from '@/features/structure-runs/use-structure-target-lineage';
+import type { useStructureTargetLineage } from '@/features/structure-runs/hooks/use-structure-target-lineage';
 import { lineageEntries, lineageScope } from '../../fixtures/evidence-lineage';
 
 const t = i18n.getFixedT('en');

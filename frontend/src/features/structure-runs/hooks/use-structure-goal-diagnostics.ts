@@ -2,7 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listStructureRunEvents } from '@/lib/api/structureRuns';
-import { goalDiagnosticRows, goalQueryErrorText } from './goal-diagnostics-model';
+import { goalDiagnosticRows, goalQueryErrorText } from '../goal-diagnostics-model';
 import {
   collectGoalMetadata,
   GOAL_EVENT_PAGE_BYTES,
@@ -11,7 +11,7 @@ import {
   metadataPage,
   type GoalEventPosition,
   type GoalQueryScope,
-} from './goal-event-page';
+} from '../goal-event-page';
 import { useStructureGoalSupport } from './use-structure-goal-support';
 
 export function useStructureGoalDiagnostics(scope: GoalQueryScope | undefined, enabled: boolean) {

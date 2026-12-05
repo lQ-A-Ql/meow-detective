@@ -1,7 +1,7 @@
 import { Badge } from '@/app/components/ui/badge';
 import { Button } from '@/app/components/ui/button';
 import { Disclosure } from '@/app/components/ui/disclosure';
-import type { useStructureGoalDiagnostics } from './use-structure-goal-diagnostics';
+import type { useStructureGoalDiagnostics } from './hooks/use-structure-goal-diagnostics';
 
 export function StructureGoalDiagnosticsView({ state }: { state: ReturnType<typeof useStructureGoalDiagnostics> }) {
   const model = state.model;

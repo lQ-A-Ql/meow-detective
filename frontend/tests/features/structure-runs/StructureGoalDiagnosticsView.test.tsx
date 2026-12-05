@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
 import { StructureGoalDiagnosticsView } from '@/features/structure-runs/StructureGoalDiagnosticsView';
 import { goalDiagnosticRows } from '@/features/structure-runs/goal-diagnostics-model';
-import type { useStructureGoalDiagnostics } from '@/features/structure-runs/use-structure-goal-diagnostics';
+import type { useStructureGoalDiagnostics } from '@/features/structure-runs/hooks/use-structure-goal-diagnostics';
 import {
   goalEntry,
   goalReceipt,

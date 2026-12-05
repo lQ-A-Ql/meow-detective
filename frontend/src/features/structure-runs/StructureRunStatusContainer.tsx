@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StructureRunStatusView } from './StructureRunStatusView';
-import { useStructureRunStatus } from './use-structure-run-status';
+import { useStructureRunStatus } from './hooks/use-structure-run-status';
 
 export function StructureRunStatusContainer({ runId }: { runId: string }) {
   const [expanded, setExpanded] = useState(false);

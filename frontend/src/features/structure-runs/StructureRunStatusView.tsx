@@ -3,7 +3,7 @@ import { Badge } from '@/app/components/ui/badge';
 import { Button } from '@/app/components/ui/button';
 import { Disclosure } from '@/app/components/ui/disclosure';
 import { Progress } from '@/app/components/ui/progress';
-import type { useStructureRunStatus } from './use-structure-run-status';
+import type { useStructureRunStatus } from './hooks/use-structure-run-status';
 import { coverageSummaryModel } from './coverage-summary';
 import { StructureCoverageView } from './StructureCoverageView';
 import { StructureGoalDiagnosticsView } from './StructureGoalDiagnosticsView';

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StructureTarget } from '@/types/structureRun';
 import { getEvidenceLineage } from '@/lib/api/evidenceLineage';
-import { lineageErrorText, lineageRows } from './lineage-model';
+import { lineageErrorText, lineageRows } from '../lineage-model';
 import {
   lineageRequest,
   lineageScopeKey,
@@ -12,7 +12,7 @@ import {
   projectLineagePage,
   type LineagePosition,
   type LineageScope,
-} from './lineage-page';
+} from '../lineage-page';
 
 interface Selection {
   scope: string;

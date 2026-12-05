@@ -6,12 +6,12 @@ import { useCurrentCase } from '@/features/case/hooks';
 import { errorMessage } from '@/lib/errors';
 import { useStructureRunActions } from './use-structure-run-actions';
 import { useStructureGoalDiagnostics } from './use-structure-goal-diagnostics';
-import { useStructureQueryEpoch } from './use-structure-query-epoch';
-import { mergeStructureRunSummary } from './run-event-order';
-import { useStructureRunEvents } from './use-structure-run-events';
+import { useStructureQueryEpoch } from '../use-structure-query-epoch';
+import { mergeStructureRunSummary } from '../run-event-order';
+import { useStructureRunEvents } from '../use-structure-run-events';
 import { useStructureTargetLineage } from './use-structure-target-lineage';
-import { structureResultPage, type StructureResultPosition } from './structure-result-page';
-import { LineagePageError } from './lineage-page';
+import { structureResultPage, type StructureResultPosition } from '../structure-result-page';
+import { LineagePageError } from '../lineage-page';
 
 export function useStructureRunStatus(runId: string, expanded: boolean) {
   const { t } = useTranslation();

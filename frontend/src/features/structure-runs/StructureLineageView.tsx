@@ -1,7 +1,7 @@
 import { Badge } from '@/app/components/ui/badge';
 import { Button } from '@/app/components/ui/button';
 import { Disclosure } from '@/app/components/ui/disclosure';
-import type { useStructureTargetLineage } from './use-structure-target-lineage';
+import type { useStructureTargetLineage } from './hooks/use-structure-target-lineage';
 import { StructureCoverageView } from './StructureCoverageView';
 
 export function StructureLineageView({ state }: { state: ReturnType<typeof useStructureTargetLineage> }) {
