@@ -149,12 +149,12 @@ impl ParallelArtifactReads {
         self.scope.validate()?;
         self.runtime.validate_publication()?;
         let pool = self.runtime.resource_pool();
+        let _routing = pool.enter();
         let permit = pool
             .acquire(
                 Resources {
                     bytes: 2 * MIB,
                     readers: 1,
-                    handles: 2,
                     workers: 1,
                     ..Default::default()
                 },

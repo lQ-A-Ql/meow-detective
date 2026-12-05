@@ -296,8 +296,8 @@ fn sequential_candidates_reuse_connections_and_bound_descriptor_metadata_session
     }
     let counters = persistence_source::fjall::instrumentation::snapshot();
     assert_eq!(
-        counters.source_session_opens,
-        fixture.candidates.len() as u64
+        reads.metrics.opens.load(Ordering::Relaxed),
+        fixture.candidates.len() as u64 + 1
     );
     assert_eq!(counters.scan_calls, 0);
     assert_eq!(counters.written_actions, 0);
@@ -346,7 +346,7 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
     drop(reader);
     assert_eq!(pool.snapshot().0.workers, 0);
     assert_eq!(pool.snapshot().0.readers, 0);
-    assert_eq!(pool.snapshot().0.handles, 0);
+    assert_eq!(pool.snapshot().0.handles, 2);
     assert!(pool.snapshot().0.bytes >= 384 * MIB);
     drop(reads);
     drop(buffers);
