@@ -1,14 +1,12 @@
 use super::identity::read_filesystem_uuid;
 use super::{partition_display_name, partition_status_for_filesystem};
-use crate::partition_probe::fs_magic::{
-    kind_label, read_boot_filesystem, read_sector, SECTOR_SIZE,
-};
+use crate::partition_probe::fs_magic::{kind_label, read_boot_filesystem, SECTOR_SIZE};
 use crate::partition_probe::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemProbe, ImageFilesystemSource,
     PartitionRecord, PartitionStatus, Result,
 };
-use evidence_core::volume::gpt::GptPartition;
-use std::io::{Read, Seek, SeekFrom};
+use evidence_core::volume::gpt::{GptPartition, GptTable};
+use std::io::{Read, Seek};
 
 struct GptPartitionProbe {
     candidate: Option<ImageFilesystemCandidate>,
@@ -16,11 +14,17 @@ struct GptPartitionProbe {
     warning: Option<String>,
 }
 
-pub(super) fn detect_gpt_filesystems<R>(reader: &mut R) -> Result<ImageFilesystemProbe>
+pub(super) fn detect_gpt_filesystems<R>(
+    reader: &mut R,
+    table: Option<&GptTable>,
+) -> Result<ImageFilesystemProbe>
 where
     R: Read + Seek,
 {
-    let (gpt_disk_guid, partitions) = read_gpt_partitions(reader)?;
+    let gpt_disk_guid = table
+        .filter(|table| table.header.disk_guid != [0; 16])
+        .map(|table| evidence_core::volume::gpt::format_guid(&table.header.disk_guid));
+    let partitions = table.map_or(&[][..], |table| table.partitions.as_slice());
     let mut candidates = Vec::new();
     let mut records = Vec::new();
     let mut warnings = Vec::new();
@@ -46,37 +50,6 @@ where
         unsupported_volumes: Vec::new(),
         warnings,
     })
-}
-
-fn read_gpt_partitions<R>(reader: &mut R) -> Result<(Option<String>, Vec<GptPartition>)>
-where
-    R: Read + Seek,
-{
-    let header_sector = read_sector(reader, SECTOR_SIZE)?;
-    let Some(header) = evidence_core::volume::gpt::parse_gpt_header(&header_sector) else {
-        return Ok((None, Vec::new()));
-    };
-    let entry_bytes = header.entry_size.saturating_mul(header.partition_count);
-    if entry_bytes == 0 {
-        return Ok((
-            (header.disk_guid != [0; 16])
-                .then(|| evidence_core::volume::gpt::format_guid(&header.disk_guid)),
-            Vec::new(),
-        ));
-    }
-
-    reader.seek(SeekFrom::Start(header.partition_entry_lba * SECTOR_SIZE))?;
-    let mut entry_data = vec![0u8; entry_bytes as usize];
-    reader.read_exact(&mut entry_data)?;
-    Ok((
-        (header.disk_guid != [0; 16])
-            .then(|| evidence_core::volume::gpt::format_guid(&header.disk_guid)),
-        evidence_core::volume::gpt::parse_gpt_entries(
-            &entry_data,
-            header.entry_size,
-            header.partition_count,
-        ),
-    ))
 }
 
 fn probe_gpt_partition<R>(reader: &mut R, partition: &GptPartition) -> Result<GptPartitionProbe>

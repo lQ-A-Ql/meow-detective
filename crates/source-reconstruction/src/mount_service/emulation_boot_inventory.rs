@@ -1,6 +1,9 @@
 use super::{emulation_linux_controller::LinuxControllerEvidence, MountServiceError};
 use evidence_core::{EvidenceReader, FileSystemReader};
-use std::io::{Read, Seek, SeekFrom};
+use source_kernel::partition_probe::{
+    probe::detect_image_filesystem_from_tables, tables::PartitionTables,
+};
+use std::io::{Seek, SeekFrom};
 
 #[derive(Default)]
 pub(super) struct BootInventory {
@@ -19,33 +22,11 @@ impl BootInventory {
     ) -> Result<Option<String>, MountServiceError> {
         let mut reader = open()?;
         let efi_before = self.efi_loader_count;
-        let mut sector = [0; 512];
-        reader.seek(SeekFrom::Start(0))?;
-        reader.read_exact(&mut sector)?;
-        let mbr_code = sector[..440].iter().any(|byte| *byte != 0) && sector[510..] == [0x55, 0xaa];
-        let mbr_partitions = evidence_core::volume::mbr::parse_mbr_full(&mut reader)?;
-        let mut firmware = None;
-        let length = reader.info().size;
-        if let Some(partitions) =
-            evidence_core::volume::gpt::read_gpt_partitions(reader.as_mut(), length)?
-        {
-            for partition in partitions {
-                if partition.type_guid == evidence_core::volume::gpt::BIOS_BOOT_PARTITION_GUID
-                    && mbr_code
-                {
-                    firmware = Some("bios".into());
-                }
-                if evidence_core::volume::gpt::classify_partition_type(&partition.type_guid)
-                    == evidence_core::volume::gpt::GptPartitionType::EfiSystem
-                    && firmware.is_none()
-                {
-                    firmware = Some("efi".into());
-                }
-            }
-        } else if mbr_code && !mbr_partitions.is_empty() {
-            firmware = Some("bios".into());
-        }
-        self.inspect_filesystems(open)?;
+        let tables = PartitionTables::read(&mut reader)?;
+        let firmware = tables.boot_firmware().map(str::to_string);
+        let probe = detect_image_filesystem_from_tables(&mut reader, &tables)
+            .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+        self.inspect_candidates(&probe, open)?;
         if firmware.as_deref() == Some("efi") && self.efi_loader_count == efi_before {
             return Ok(None);
         }
@@ -60,6 +41,14 @@ impl BootInventory {
         reader.seek(SeekFrom::Start(0))?;
         let probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader)
             .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+        self.inspect_candidates(&probe, open)
+    }
+
+    fn inspect_candidates(
+        &mut self,
+        probe: &source_kernel::partition_probe::ImageFilesystemProbe,
+        mut open: impl FnMut() -> Result<Box<dyn EvidenceReader>, MountServiceError>,
+    ) -> Result<(), MountServiceError> {
         if probe.candidates.len() > 64 {
             return Err(MountServiceError::Unsupported(
                 "boot partition count exceeds 64".into(),

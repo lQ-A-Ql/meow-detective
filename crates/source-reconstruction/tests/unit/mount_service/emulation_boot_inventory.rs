@@ -2,6 +2,46 @@ use super::*;
 use domain::DataSourceKind;
 
 #[test]
+fn boot_inventory_opens_partitioned_media_once_and_requires_an_efi_loader() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("boot.raw");
+    let mut bytes = vec![0; 256 * 1024];
+    bytes[0] = 0xeb;
+    bytes[510..512].copy_from_slice(&[0x55, 0xaa]);
+    bytes[450] = 0x83;
+    bytes[454..458].copy_from_slice(&128u32.to_le_bytes());
+    bytes[458..462].copy_from_slice(&128u32.to_le_bytes());
+    std::fs::write(&path, &bytes).unwrap();
+    let mut opens = 0;
+    let mut inventory = BootInventory::default();
+    let firmware = inventory
+        .inspect_disk(|| {
+            opens += 1;
+            Ok(Box::new(evidence_core::RawImageReader::open(&path)?))
+        })
+        .unwrap();
+    assert_eq!(firmware.as_deref(), Some("bios"));
+    assert_eq!(opens, 1);
+
+    bytes[450] = 0xee;
+    bytes[512..520].copy_from_slice(b"EFI PART");
+    bytes[524..528].copy_from_slice(&92u32.to_le_bytes());
+    bytes[584..592].copy_from_slice(&8u64.to_le_bytes());
+    bytes[592..596].copy_from_slice(&1u32.to_le_bytes());
+    bytes[596..600].copy_from_slice(&128u32.to_le_bytes());
+    bytes[4096..4112].copy_from_slice(&[
+        0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11, 0xba, 0x4b, 0, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b,
+    ]);
+    bytes[4128..4136].copy_from_slice(&128u64.to_le_bytes());
+    bytes[4136..4144].copy_from_slice(&255u64.to_le_bytes());
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(inventory
+        .inspect_disk(|| { Ok(Box::new(evidence_core::RawImageReader::open(&path)?)) })
+        .unwrap()
+        .is_none());
+}
+
+#[test]
 #[ignore = "requires FORENSICS_DERIVED_BOOT_E01 with the private Linux boot image"]
 fn private_linux_parent_preserves_the_boot_chain_and_logical_root_files() {
     let path = std::env::var_os("FORENSICS_DERIVED_BOOT_E01")

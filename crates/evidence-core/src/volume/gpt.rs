@@ -7,6 +7,18 @@ pub fn read_gpt_partitions<R: std::io::Read + std::io::Seek + ?Sized>(
     reader: &mut R,
     disk_bytes: u64,
 ) -> std::io::Result<Option<Vec<GptPartition>>> {
+    Ok(read_gpt_table(reader, disk_bytes)?.map(|table| table.partitions))
+}
+
+pub struct GptTable {
+    pub header: GptHeader,
+    pub partitions: Vec<GptPartition>,
+}
+
+pub fn read_gpt_table<R: std::io::Read + std::io::Seek + ?Sized>(
+    reader: &mut R,
+    disk_bytes: u64,
+) -> std::io::Result<Option<GptTable>> {
     use std::io::{Error, ErrorKind, SeekFrom};
     if disk_bytes < 1024 {
         return Ok(None);
@@ -54,7 +66,7 @@ pub fn read_gpt_partitions<R: std::io::Read + std::io::Seek + ?Sized>(
     }) {
         return Err(invalid());
     }
-    Ok(Some(partitions))
+    Ok(Some(GptTable { header, partitions }))
 }
 
 #[derive(Debug, Clone)]

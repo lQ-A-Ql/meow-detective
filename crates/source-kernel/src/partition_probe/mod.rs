@@ -10,6 +10,7 @@ pub mod direct_ntfs_volume;
 pub mod fs_magic;
 pub mod partition_index;
 pub mod probe;
+pub mod tables;
 pub mod types;
 
 pub use bluestore::has_bluestore_label;

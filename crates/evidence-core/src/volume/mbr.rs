@@ -181,6 +181,15 @@ pub fn parse_partition_table(mbr: &[u8]) -> Vec<PartitionEntry> {
 /// `reader` must be positioned at byte 0 and provide random access to the
 /// entire disk. This function seeks to read the MBR and any EBR sectors.
 pub fn parse_mbr_full<R: Read + Seek>(reader: &mut R) -> std::io::Result<Vec<PartitionEntry>> {
+    Ok(read_mbr_table(reader)?.partitions)
+}
+
+pub struct MbrTable {
+    pub boot_code_present: bool,
+    pub partitions: Vec<PartitionEntry>,
+}
+
+pub fn read_mbr_table<R: Read + Seek>(reader: &mut R) -> std::io::Result<MbrTable> {
     // Read MBR
     reader.seek(SeekFrom::Start(0))?;
     let mut sector0 = [0u8; 512];
@@ -202,7 +211,11 @@ pub fn parse_mbr_full<R: Read + Seek>(reader: &mut R) -> std::io::Result<Vec<Par
         entries.extend(logical);
     }
 
-    Ok(entries)
+    Ok(MbrTable {
+        boot_code_present: sector0[..440].iter().any(|byte| *byte != 0)
+            && sector0[510..] == [0x55, 0xaa],
+        partitions: entries,
+    })
 }
 
 /// Walk the EBR (Extended Boot Record) chain starting at `first_ebr_lba`.

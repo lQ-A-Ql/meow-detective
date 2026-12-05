@@ -4,10 +4,10 @@ pub mod identity;
 use self::gpt::detect_gpt_filesystems;
 use self::identity::read_filesystem_uuid;
 use super::fs_magic::{kind_label, read_boot_filesystem, read_iso9660, SECTOR_SIZE};
+use super::tables::PartitionTables;
 use super::{
-    DataSourceError, ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemProbe,
-    ImageFilesystemSource, PartitionRecord, PartitionStatus, Result, UnsupportedImageKind,
-    UnsupportedImageVolume,
+    ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemProbe, ImageFilesystemSource,
+    PartitionRecord, PartitionStatus, Result, UnsupportedImageKind, UnsupportedImageVolume,
 };
 use evidence_core::volume::mbr::{MbrPartitionStatus, PartitionEntry};
 use std::io::{Read, Seek};
@@ -55,9 +55,33 @@ pub fn detect_image_filesystem<R>(reader: &mut R) -> Result<ImageFilesystemProbe
 where
     R: Read + Seek,
 {
+    if let Some(probe) = detect_volume_filesystem(reader)? {
+        return Ok(probe);
+    }
+    let tables = PartitionTables::read(reader)?;
+    detect_partition_filesystems(reader, &tables)
+}
+
+pub fn detect_image_filesystem_from_tables<R>(
+    reader: &mut R,
+    tables: &PartitionTables,
+) -> Result<ImageFilesystemProbe>
+where
+    R: Read + Seek,
+{
+    if let Some(probe) = detect_volume_filesystem(reader)? {
+        return Ok(probe);
+    }
+    detect_partition_filesystems(reader, tables)
+}
+
+fn detect_volume_filesystem<R>(reader: &mut R) -> Result<Option<ImageFilesystemProbe>>
+where
+    R: Read + Seek,
+{
     if read_iso9660(reader)? {
         let length = reader.seek(std::io::SeekFrom::End(0))?;
-        return Ok(ImageFilesystemProbe {
+        return Ok(Some(ImageFilesystemProbe {
             gpt_disk_guid: None,
             candidates: vec![ImageFilesystemCandidate {
                 partition_index: Some(1),
@@ -83,14 +107,19 @@ where
             }],
             unsupported_volumes: Vec::new(),
             warnings: Vec::new(),
-        });
+        }));
     }
-    if let Some(probe) = detect_direct_volume(reader)? {
-        return Ok(probe);
-    }
+    detect_direct_volume(reader)
+}
 
-    let mbr_entries = evidence_core::volume::mbr::parse_mbr_full(reader)
-        .map_err(|e| DataSourceError::Evidence(format!("MBR read error: {}", e)))?;
+fn detect_partition_filesystems<R>(
+    reader: &mut R,
+    tables: &PartitionTables,
+) -> Result<ImageFilesystemProbe>
+where
+    R: Read + Seek,
+{
+    let mbr_entries = &tables.mbr.partitions;
     let mbr_types: Vec<String> = mbr_entries
         .iter()
         .filter(|entry| entry.partition_type != 0)
@@ -99,17 +128,17 @@ where
 
     let is_gpt_protective = mbr_entries.iter().any(|entry| entry.partition_type == 0xEE);
     let mut candidates = Vec::new();
-    detect_mbr_candidates(reader, &mbr_entries, &mut candidates)?;
+    detect_mbr_candidates(reader, mbr_entries, &mut candidates)?;
 
     let (mut partitions, mut warnings, mut gpt_disk_guid) = if is_gpt_protective {
         (Vec::new(), Vec::new(), None)
     } else {
-        let (partitions, warnings) = detect_mbr_partitions(reader, &mbr_entries)?;
+        let (partitions, warnings) = detect_mbr_partitions(reader, mbr_entries)?;
         (partitions, warnings, None)
     };
 
     if is_gpt_protective {
-        let gpt_probe = detect_gpt_filesystems(reader)?;
+        let gpt_probe = detect_gpt_filesystems(reader, tables.gpt.as_ref())?;
         for candidate in gpt_probe.candidates {
             push_candidate(
                 &mut candidates,
