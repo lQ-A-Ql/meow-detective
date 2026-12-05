@@ -55,7 +55,7 @@ pub fn recover_case_runs(
         if interrupted || record.state == RunState::Interrupted {
             let submission = serde_json::from_value(record.registration.request.payload.clone())
                 .map_err(|_| super::StructureRunControlError::InvalidRequest)?;
-            publish_terminal(connection, case_root, &owner, &job, state, &submission)?;
+            publish_terminal(connection, &owner, &job, state, &submission)?;
         } else {
             publish(connection, case_root, &owner, &job, state)?;
         }

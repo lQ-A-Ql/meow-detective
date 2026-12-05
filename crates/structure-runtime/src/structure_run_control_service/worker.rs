@@ -211,20 +211,11 @@ fn publish_validated(
 ) -> Result<()> {
     let prepared =
         super::publication::prepare(connection, case_root, owner, state, &run.submission)?;
-    publish_prepared(
-        connection,
-        case_root,
-        owner,
-        job,
-        state,
-        &run.submission,
-        prepared,
-    )
+    publish_prepared(connection, owner, job, state, &run.submission, prepared)
 }
 
 pub fn publish_terminal(
     connection: &rusqlite::Connection,
-    case_root: &Path,
     owner: &RunOwner,
     job: &JobId,
     state: RunState,
@@ -232,14 +223,11 @@ pub fn publish_terminal(
 ) -> Result<()> {
     require_outcome(connection, owner, job, state)?;
     let prepared = super::publication::prepare_terminal(connection, owner, state, submission)?;
-    publish_prepared(
-        connection, case_root, owner, job, state, submission, prepared,
-    )
+    publish_prepared(connection, owner, job, state, submission, prepared)
 }
 
 fn publish_prepared(
     connection: &rusqlite::Connection,
-    case_root: &Path,
     owner: &RunOwner,
     job: &JobId,
     state: RunState,
@@ -252,7 +240,6 @@ fn publish_prepared(
     if submission.import_options.is_some() {
         crate::structure_import_service::publish_validated_import_outcome(
             connection,
-            case_root,
             owner,
             state,
             submission,
@@ -274,16 +261,7 @@ fn publish_prepared(
         )
         .map_err(persistence_sqlite::DbError::from)?;
     let jobs = JobRepo::new(&transaction);
-    let partial = state == RunState::Partial;
-    jobs.publish_run_outcome(
-        job,
-        job_state(state),
-        job_detail(state),
-        0,
-        0,
-        failed,
-        partial,
-    )?;
+    jobs.publish_run_outcome(job, state, job_detail(state), 0, 0, failed)?;
     super::publication::mark_published(&transaction, owner, &prepared.summary_sha256)?;
     transaction
         .commit()
@@ -342,14 +320,6 @@ fn interrupt_job_outcome(
         .map_err(persistence_sqlite::DbError::from)?;
     publish_validated(connection, case_root, owner, job, state, run)?;
     Ok(state)
-}
-
-fn job_state(state: RunState) -> &'static str {
-    match state {
-        RunState::Succeeded | RunState::Partial => "completed",
-        RunState::Cancelled => "cancelled",
-        _ => "failed",
-    }
 }
 
 fn job_detail(state: RunState) -> &'static str {

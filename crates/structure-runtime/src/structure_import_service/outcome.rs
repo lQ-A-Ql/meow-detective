@@ -41,7 +41,6 @@ pub fn publish_import_outcome(
     }
     publish_record(
         connection,
-        case_root,
         owner,
         state,
         &record,
@@ -53,7 +52,6 @@ pub fn publish_import_outcome(
 
 pub(crate) fn publish_validated_import_outcome(
     connection: &rusqlite::Connection,
-    case_root: &Path,
     owner: &RunOwner,
     state: RunState,
     submission: &domain::structure::StructureSubmission,
@@ -65,7 +63,6 @@ pub(crate) fn publish_validated_import_outcome(
         .ok_or(StructureImportError::InputSettings)?;
     publish_record(
         connection,
-        case_root,
         owner,
         state,
         &record,
@@ -77,7 +74,6 @@ pub(crate) fn publish_validated_import_outcome(
 
 fn publish_record(
     connection: &rusqlite::Connection,
-    _case_root: &Path,
     owner: &RunOwner,
     state: RunState,
     record: &RunRecord,
@@ -111,17 +107,15 @@ fn publish_record(
         return Err(StructureImportError::InputSettings);
     }
     let jobs = JobRepo::new(&transaction);
-    let partial = state == RunState::Partial;
     publish_source_failures(&transaction, owner, &job, submission, report)?;
     publish_sets(&transaction, submission, report, state)?;
     jobs.publish_run_outcome(
         &job,
-        job_state(state),
+        state,
         job_detail(state),
         report.counts.warning_count,
         report.counts.skipped_count,
         report.counts.failed_count,
-        partial,
     )?;
     crate::structure_run_control_service::publication::mark_published(
         &transaction,
@@ -274,14 +268,6 @@ fn publish_sets(
         sets.update_state(&set, set_state, ready, failed, error)?;
     }
     Ok(())
-}
-
-fn job_state(state: RunState) -> &'static str {
-    match state {
-        RunState::Succeeded | RunState::Partial => "completed",
-        RunState::Cancelled => "cancelled",
-        _ => "failed",
-    }
 }
 
 fn member_outcome(

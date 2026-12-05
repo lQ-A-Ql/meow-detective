@@ -1,24 +1,21 @@
-use super::super::{frontier::CapabilityEntry, RuntimeError};
+use super::super::{frontier::CapabilityEntry, RuntimeError, SourceBindingQueries};
 use domain::structure::{
     canonical_identity, ByteCoverage, ByteRange, CapabilityIntegrity, CapabilityKind,
     CapabilityRef, CoverageContext, SourceCaptureRef, TargetCoverage, TargetSelector,
 };
-use rusqlite::Connection;
 use std::collections::BTreeSet;
 
 pub(in crate::structure_runtime) fn page(
-    connection: &Connection,
-    case_root: &std::path::Path,
+    queries: &SourceBindingQueries<'_>,
     request: &domain::structure::StructureRequest,
-    cancel: &std::sync::atomic::AtomicBool,
     capture: &SourceCaptureRef,
     scope: &str,
     context: &CoverageContext,
     cursor: Option<&[u8]>,
 ) -> Result<super::super::analysis_pages::CandidatePage, RuntimeError> {
     let control = source_kernel::source_db::open_registered_source_db_read_only(
-        connection,
-        case_root,
+        queries.connection,
+        queries.case_root,
         &domain::DataSourceId(capture.source.source_id.clone()),
     )?;
     let page = analysis_core::analysis_service::linux_evidence_candidate_page(
@@ -33,7 +30,7 @@ pub(in crate::structure_runtime) fn page(
             .page_bytes
             .min(persistence_sqlite::repositories::structure_run_repo::MAX_RECORD_BYTES as u64)
             / 4,
-        cancel,
+        queries.cancel,
     )
     .map_err(|error| match error {
         analysis_core::analysis_service::AnalysisServiceError::Io(error) => {
@@ -68,7 +65,7 @@ fn entry(
     let TargetSelector::File { range, .. } = selector else {
         return Err(RuntimeError::InvalidDefinition);
     };
-    let ranges = range.into_iter().copied().collect::<Vec<_>>();
+    let ranges = range.iter().copied().collect::<Vec<_>>();
     Ok(CapabilityEntry {
         capability: CapabilityRef::new(
             selector

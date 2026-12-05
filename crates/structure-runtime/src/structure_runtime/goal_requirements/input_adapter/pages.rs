@@ -43,10 +43,8 @@ pub(super) fn page(
         }
     };
     let candidates = super::super::super::analysis::file_inputs::page(
-        queries.connection,
-        queries.case_root,
+        queries,
         context.request,
-        queries.cancel,
         capture,
         &context.changed.scope_id,
         &coverage.context,

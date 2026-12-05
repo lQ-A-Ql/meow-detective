@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use domain::{structure::RunState, JobId};
 use persistence_sqlite::repositories::{
     structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
@@ -11,7 +9,6 @@ use super::{Result, StructureRunControlError};
 
 pub fn cancel_source_runs(
     connection: &rusqlite::Connection,
-    case_root: &Path,
     case_id: &str,
     source_id: &str,
 ) -> Result<u32> {
@@ -55,7 +52,6 @@ pub fn cancel_source_runs(
                 .map_err(persistence_sqlite::DbError::from)?;
             super::worker::publish_terminal(
                 connection,
-                case_root,
                 &owner,
                 &job,
                 RunState::Cancelled,

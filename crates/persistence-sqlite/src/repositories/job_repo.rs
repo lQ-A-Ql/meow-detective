@@ -1,5 +1,5 @@
 use crate::connection::{DbError, DbResult};
-use domain::JobId;
+use domain::{structure::RunState, JobId};
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
@@ -126,19 +126,18 @@ impl<'a> JobRepo<'a> {
     pub fn publish_run_outcome(
         &self,
         id: &JobId,
-        status: &str,
+        state: RunState,
         detail: &str,
         warning_count: u32,
         skipped_count: u32,
         failed_count: u32,
-        partial: bool,
     ) -> DbResult<()> {
-        if !matches!(
-            status,
-            "completed" | "failed" | "cancelled"
-        ) {
-            return Err(DbError::System("invalid published job state".into()));
-        }
+        let status = match state {
+            RunState::Succeeded | RunState::Partial => "completed",
+            RunState::Cancelled => "cancelled",
+            RunState::Failed | RunState::Interrupted => "failed",
+            _ => return Err(DbError::System("invalid published job state".into())),
+        };
         let updated = self.conn.execute(
             "UPDATE jobs SET status=?2,progress=CASE WHEN ?2='completed' THEN 100 ELSE progress END,
                 detail=?3,warning_count=?4,skipped_count=?5,failed_count=?6,partial=?7,
@@ -151,11 +150,13 @@ impl<'a> JobRepo<'a> {
                 warning_count,
                 skipped_count,
                 failed_count,
-                if partial { 1 } else { 0 }
+                state == RunState::Partial
             ],
         )?;
         if updated != 1 {
-            return Err(DbError::System("published job outcome was not found".into()));
+            return Err(DbError::System(
+                "published job outcome was not found".into(),
+            ));
         }
         Ok(())
     }

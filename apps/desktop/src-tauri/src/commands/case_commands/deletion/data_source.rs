@@ -61,7 +61,6 @@ pub async fn delete_data_source(
         if let Err(error) =
             structure_runtime::structure_run_control_service::cancel_source_runs(
                 &conn,
-                &case_root,
                 &case_id.0,
                 &data_source_id,
             )
