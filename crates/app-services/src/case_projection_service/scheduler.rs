@@ -46,6 +46,23 @@ pub(super) struct Requests {
 
 type RequestMap = Mutex<HashMap<(String, PathBuf), Weak<Mutex<Requests>>>>;
 
+pub fn recover_pending_case_projections(
+    runtime: &CaseProjectionRuntime,
+    case_id: &str,
+    root: &Path,
+) -> Result<Option<String>, CaseProjectionScheduleError> {
+    let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let pending =
+        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
+            &connection,
+        )
+        .list_pending_followups(case_id, 1)?;
+    if pending.is_empty() {
+        return Ok(None);
+    }
+    schedule_case_projection(runtime, case_id, root)
+}
+
 pub fn schedule_case_projection(
     runtime: &CaseProjectionRuntime,
     case_id: &str,

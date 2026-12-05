@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 
 mod scheduler;
 mod worker;
-pub use scheduler::{schedule_case_projection, CaseProjectionRuntime, CaseProjectionScheduleError};
+pub use scheduler::{
+    recover_pending_case_projections, schedule_case_projection, CaseProjectionRuntime,
+    CaseProjectionScheduleError,
+};
 pub const CASE_PROJECTION_TASK_GROUP_PREFIX: &str = "case-projections|";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
