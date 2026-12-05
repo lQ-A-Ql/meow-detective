@@ -180,25 +180,11 @@ export const COMMANDS = {
     LIST_PLUGIN_MODULES: 'list_plugin_modules',
     GET_PLUGIN_FAMILY_ENTRIES: 'get_plugin_family_entries',
   },
-  rulePacks: {
-    LIST_LOADED_RULE_PACKS: 'list_loaded_rule_packs',
-    LOAD_RULE_PACK: 'load_rule_pack',
-    VALIDATE_RULE_PACK: 'validate_rule_pack',
-  },
   mcp: {
     GET_MCP_HOST_STATUS: 'get_mcp_host_status',
     SET_MCP_HOST_SETTINGS: 'set_mcp_host_settings',
     LIST_MCP_HOST_TOOLS: 'list_mcp_host_tools',
     CALL_MCP_HOST_TOOL: 'call_mcp_host_tool',
-  },
-  batch: {
-    CREATE_BATCH_PLAN: 'create_batch_plan',
-    START_BATCH: 'start_batch',
-    PAUSE_BATCH: 'pause_batch',
-    RESUME_BATCH: 'resume_batch',
-    CANCEL_BATCH: 'cancel_batch',
-    GET_BATCH_JOB: 'get_batch_job',
-    LIST_BATCH_JOBS: 'list_batch_jobs',
   },
   capability: {
     GET_SOURCE_CAPABILITIES: 'get_source_capabilities',

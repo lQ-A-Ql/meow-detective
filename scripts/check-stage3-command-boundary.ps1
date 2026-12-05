@@ -26,8 +26,7 @@ $facades = @(
   'apps/desktop/src-tauri/src/commands/file_commands.rs',
   'apps/desktop/src-tauri/src/commands/case_commands.rs',
   'apps/desktop/src-tauri/src/commands/mcp_commands.rs',
-  'apps/desktop/src-tauri/src/commands/analysis_commands.rs',
-  'apps/desktop/src-tauri/src/commands/batch_commands.rs'
+  'apps/desktop/src-tauri/src/commands/analysis_commands.rs'
 )
 
 foreach ($relativePath in $facades) {

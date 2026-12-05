@@ -19,7 +19,6 @@ mod analysis_plugin;
 mod analysis_registry;
 mod analysis_system;
 pub mod artifacts;
-pub mod batch;
 pub mod bitlocker;
 pub mod bitlocker_dictionary;
 pub mod capability;
@@ -52,7 +51,6 @@ pub mod recovery;
 pub mod registry;
 pub mod registry_browser;
 pub mod reports;
-pub mod rule_pack;
 pub mod search;
 pub mod storage_range;
 pub mod storage_recovery;
@@ -68,7 +66,6 @@ pub use analysis_linux::LinuxSystemConfigPageDto;
 pub use analysis_linux_cluster::*;
 pub use analysis_linux_events::LinuxEvidenceEventDto;
 pub use artifacts::{ArtifactRowDto, FamilyCountDto};
-pub use batch::{BatchJobDto, BatchPhaseDto, BatchPlanDto, BatchResourceLimitsDto, BatchResumeDto};
 pub use bitlocker::{
     BitLockerCatalogImportDto, BitLockerProtectorDto, BitLockerVolumeStatusDto,
     RecoveryPasswordReconstructionDto,
@@ -152,7 +149,6 @@ pub use report_document::{
 };
 pub use report_export::{ReportFormatDto, ReportStatusDto};
 pub use reports::ReportHistoryItemDto;
-pub use rule_pack::{RulePackCoverageDto, RulePackSummaryDto, RulePackValidationResultDto};
 pub use search::{
     SearchCoverageDto, SearchFileHitDto, SearchFileResultPageDto, SearchHighlightDto, SearchHitDto,
     SearchResultPageDto, SearchSnippetDto,

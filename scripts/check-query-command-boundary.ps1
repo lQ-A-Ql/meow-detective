@@ -64,7 +64,6 @@ $policies = [ordered]@{
     "get_artifact_family_counts",
     "get_artifact_by_id"
   )
-  "batch_commands/query.rs" = @("get_batch_job", "list_batch_jobs")
   "report_commands.rs" = @("get_report_history")
   "job_commands.rs" = @("get_jobs_snapshot")
   "analysis_commands/queries.rs" = @(

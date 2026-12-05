@@ -216,7 +216,6 @@ $moduleManifest = @(
   @('crates/app-services/src/graph_service.rs', 'source_aggregation', 'crates/app-services/src/graph_service/source_aggregation.rs'),
   @('crates/app-services/src/correlation/graph.rs', 'snapshot', 'crates/app-services/src/correlation/graph/snapshot.rs'),
   @('crates/app-services/src/entity_resolution/cross_case/mod.rs', 'matching', 'crates/app-services/src/entity_resolution/cross_case/matching.rs'),
-  @('crates/app-services/src/rule_pack/engine/mod.rs', 'execution', 'crates/app-services/src/rule_pack/engine/execution.rs'),
   @('crates/analysis-core/src/analysis_service/extraction/browser.rs', 'chromium', 'crates/analysis-core/src/analysis_service/extraction/browser/chromium.rs'),
   @('crates/analysis-core/src/analysis_service/extraction/browser.rs', 'firefox', 'crates/analysis-core/src/analysis_service/extraction/browser/firefox.rs'),
   @('crates/analysis-core/src/analysis_service/extraction/browser.rs', 'profile', 'crates/analysis-core/src/analysis_service/extraction/browser/profile.rs'),

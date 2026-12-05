@@ -1,4 +1,3 @@
-import type { BatchStatus } from './batch';
 import type { FamilyCount } from './artifacts';
 import type { DataSourceSummary } from './dataSource';
 import type { GraphStats } from './graph';
@@ -249,32 +248,12 @@ export interface RulePackStatus {
   executionStatus: string;
 }
 
-export interface RulePackSummary {
-  id: string;
-  name: string;
-  version: string;
-  author?: string;
-  description?: string;
-  status: 'loaded' | 'error' | 'validating';
-  ruleCount: number;
-  loadedAt: string;
-  warnings: string[];
-  errors: string[];
-  coveredFamilies: string[];
-}
-
-export interface RulePackValidationResult {
-  packId: string;
-  valid: boolean;
-  errors: string[];
-  warnings: string[];
-  coverage: RulePackCoverage;
-}
-
-export interface RulePackCoverage {
-  coveredFamilies: string[];
-  uncoveredFamilies: string[];
-  coveragePercent: number;
+export interface BatchStatus {
+  activeJobs: number;
+  completedJobs: number;
+  failedJobs: number;
+  queuedJobs: number;
+  totalJobs: number;
 }
 
 export interface V3GovernanceSnapshot extends V2GovernanceSnapshot {

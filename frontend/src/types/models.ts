@@ -1,5 +1,4 @@
-// Compatibility facade: re-export all per-domain types so existing
-// `import { ... } from '@/types/models'` (or relative imports) keep working.
+// Shared domain types.
 
 export * from './common';
 export * from './events';
@@ -29,7 +28,6 @@ export * from './import';
 export * from './mcpHost';
 export * from './graph';
 export * from './notebook';
-export * from './batch';
 export * from './capability';
 export * from './mount';
 export * from './emulation';

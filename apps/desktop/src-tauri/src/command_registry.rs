@@ -18,10 +18,6 @@ pub(crate) use crate::commands::{
         get_artifact_by_id, get_artifact_families, get_artifact_family_counts,
         get_artifact_rows_request,
     },
-    batch_commands::{
-        cancel_batch, create_batch_plan, get_batch_job, list_batch_jobs, pause_batch, resume_batch,
-        start_batch,
-    },
     capability_commands::{
         cancel_source_capability, get_source_capabilities, retry_source_capability,
     },
@@ -85,7 +81,6 @@ pub(crate) use crate::commands::{
         resolve_registry_key, search_registry_hive,
     },
     report_commands::{export_report, get_report_history, save_report},
-    rule_pack_commands::{list_loaded_rule_packs, load_rule_pack, validate_rule_pack},
     search_commands::search_files_request,
     settings_commands::{get_app_settings, save_app_settings},
     storage_recovery_commands::{get_storage_recovery_report, repair_storage_operation},

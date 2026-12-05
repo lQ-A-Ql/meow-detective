@@ -53,17 +53,17 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | 事实 | 当前值 |
 |---|---:|
 | Rust workspace crate | 54 |
-| Tauri commands | 179 |
-| app-services source modules | 60 |
-| SQLite repositories | 77 logical repositories |
-| SQLite migration scripts | 91 |
+| Tauri commands | 169 |
+| app-services source modules | 59 |
+| SQLite repositories | 78 logical repositories |
+| SQLite migration scripts | 92 |
 | frontend test files | 185 |
 
 | 路径 | 数量 |
 |---|---:|
 | `frontend/src/app/pages/*.tsx` | 12 |
 | `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 185 |
-| `apps/desktop/src-tauri/src/commands/**/*.rs` | 179 |
+| `apps/desktop/src-tauri/src/commands/**/*.rs` | 169 |
 
 应用服务能力包的源码预算由 `scripts/baselines/crate-budget-policy.csv` 管理。2026-11-30 按职责检查后的统计如下；源码预算在当前行数基础上预留 10%，向上取整至 100 行。内部依赖数量预算、责任人和有效期由同一策略文件管理。
 
