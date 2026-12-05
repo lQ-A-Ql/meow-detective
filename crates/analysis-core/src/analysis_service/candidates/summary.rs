@@ -240,7 +240,7 @@ fn artifact_counts_by_source(
     let mut counts = HashMap::new();
     for candidate in discover_evidence_candidates(conn)?.into_values().flatten() {
         let count = persistence_source::repositories::artifact_repo::ArtifactRepo::new(conn)
-            .count_by_source_object(&candidate.file_id.0)?;
+            .count_for_source_object(&candidate.file_id.0)?;
         if count > 0 {
             counts.insert(candidate.file_id.0, count);
         }

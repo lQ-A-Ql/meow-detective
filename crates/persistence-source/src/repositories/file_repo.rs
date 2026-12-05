@@ -36,57 +36,6 @@ impl<'a> FileRepo<'a> {
         Self { conn }
     }
 
-    pub(super) fn fjall_entries(
-        &self,
-        source_id: Option<&str>,
-    ) -> DbResult<Option<Vec<FileEntry>>> {
-        let Some(configured_source_id) = crate::detail::source_id(self.conn)? else {
-            return Ok(None);
-        };
-        let source_id = source_id.unwrap_or(&configured_source_id);
-        if source_id != configured_source_id {
-            return Err(persistence_sqlite::DbError::System(
-                "source catalog owner mismatch".into(),
-            ));
-        }
-        let Some(store) = crate::detail::open_store(self.conn)? else {
-            if crate::detail::source_id(self.conn)?.is_some() {
-                return Err(persistence_sqlite::DbError::System(
-                    "source detail storage is missing".into(),
-                ));
-            }
-            return Ok(None);
-        };
-        let repository = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
-        let snapshot = repository.read_snapshot();
-        let mut cursor = None;
-        let mut entries = Vec::new();
-        loop {
-            let page = repository
-                .list_all(
-                    &snapshot,
-                    source_id,
-                    cursor.as_deref(),
-                    persistence_fjall::ScanDirection::Forward,
-                    512,
-                )
-                .map_err(|error| {
-                    persistence_sqlite::connection::DbError::System(error.to_string())
-                })?;
-            entries.extend(page.records.into_iter().map(crate::detail::file_entry));
-            if entries.len() > MAX_FILE_QUERY_ROWS {
-                return Err(persistence_sqlite::DbError::System(
-                    "file catalog query exceeds the bounded row limit".into(),
-                ));
-            }
-            cursor = page.next_cursor;
-            if cursor.is_none() {
-                break;
-            }
-        }
-        Ok(Some(entries))
-    }
-
     pub(super) fn fjall_entries_by_parent(
         &self,
         source_id: Option<&str>,

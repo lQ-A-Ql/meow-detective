@@ -27,11 +27,11 @@ fn package_paths_and_restrictions_share_one_native_catalog_read() {
         ("/data/app/org.relative", "a"),
         ("/data/app/org.relative/base.apk", "a"),
         ("/data/app/org.split", "b"),
-        ("/missing/org.leaf", "c"),
     ] {
         assert_eq!(catalog.apk(path).unwrap().id.0, expected);
     }
     assert!(catalog.apk("/data/app/missing").is_none());
+    assert!(catalog.apk("/missing/org.leaf").is_none());
     assert_eq!(catalog.restrictions.len(), 2);
     assert_eq!(catalog.restrictions[0].id.0, "e");
     assert_eq!(instrumentation::snapshot().scan_entries, 0);

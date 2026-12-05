@@ -53,7 +53,11 @@ fn parse_status(
     warnings: &[String],
 ) -> AnalysisParseStatusDto {
     if facts_empty && packages_empty {
-        AnalysisParseStatusDto::NotFound
+        if warnings.is_empty() {
+            AnalysisParseStatusDto::NotFound
+        } else {
+            AnalysisParseStatusDto::Partial
+        }
     } else if warnings.is_empty() {
         AnalysisParseStatusDto::Parsed
     } else {

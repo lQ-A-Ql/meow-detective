@@ -52,9 +52,7 @@ impl PresentationCatalog {
                 return Some(apk);
             }
         }
-        let leaf = path.rsplit('/').next().filter(|leaf| !leaf.is_empty())?;
-        self.exact(&format!("{leaf}/base.apk"))
-            .or_else(|| self.directory(leaf))
+        None
     }
 
     fn exact(&self, path: &str) -> Option<&FileEntry> {

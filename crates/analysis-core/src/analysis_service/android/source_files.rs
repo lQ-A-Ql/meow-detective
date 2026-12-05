@@ -30,7 +30,17 @@ impl SourceFiles {
             self.entries
                 .iter()
                 .filter(|(_, normalized)| normalized.ends_with(suffix))
-                .min_by_key(|(entry, _)| entry.path.len())
+                .min_by_key(|(entry, _)| {
+                    (
+                        entry.deleted,
+                        infrastructure::paths::evidence_relative_path(&entry.path)
+                            .trim_start_matches('/')
+                            .to_ascii_lowercase()
+                            != suffix.replace('\\', "/").to_ascii_lowercase(),
+                        entry.path.len(),
+                        entry.id.0.clone(),
+                    )
+                })
                 .map(|(entry, _)| entry.clone())
         })
     }

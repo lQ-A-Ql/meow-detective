@@ -3,7 +3,7 @@ use persistence_sqlite::connection::DbResult;
 use rusqlite::params;
 use std::collections::BTreeMap;
 
-use super::{push_bounded, FileRepo, MAX_FILE_QUERY_ROWS};
+use super::{FileRepo, MAX_FILE_QUERY_ROWS};
 
 impl FileRepo<'_> {
     pub fn find_ancestor_chain(
@@ -83,22 +83,6 @@ impl FileRepo<'_> {
         Err(persistence_sqlite::DbError::System(
             "source detail storage is missing".into(),
         ))
-    }
-
-    pub fn find_by_path_prefix(
-        &self,
-        data_source_id: &DataSourceId,
-        prefix: &str,
-    ) -> DbResult<Vec<FileEntry>> {
-        let mut entries = Vec::new();
-        self.visit_all(Some(&data_source_id.0), |entry| {
-            if entry.path.starts_with(prefix) {
-                push_bounded(&mut entries, entry)?;
-            }
-            Ok(())
-        })?;
-        entries.sort_by(|left, right| left.path.cmp(&right.path));
-        Ok(entries)
     }
 
     pub fn count_by_data_source(&self, data_source_id: &DataSourceId) -> DbResult<u64> {
@@ -232,37 +216,6 @@ impl FileRepo<'_> {
             partition_index,
         )? {
             return Ok(updated);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
-    }
-
-    /// Find non-deleted file entries whose path contains every fragment,
-    /// using case-sensitive substring matching and path ordering.
-    pub fn find_by_path_fragments(
-        &self,
-        data_source_id: &DataSourceId,
-        fragments: &[&str],
-    ) -> DbResult<Vec<FileEntry>> {
-        if fragments.is_empty() {
-            return Ok(Vec::new());
-        }
-        if crate::detail::source_id(self.conn)?.is_some() {
-            crate::detail::require_source_store(self.conn)?;
-            let mut entries = Vec::new();
-            self.visit_all(Some(&data_source_id.0), |entry| {
-                if !entry.deleted
-                    && fragments
-                        .iter()
-                        .all(|fragment| entry.path.contains(fragment))
-                {
-                    push_bounded(&mut entries, entry)?;
-                }
-                Ok(())
-            })?;
-            entries.sort_by(|left, right| left.path.cmp(&right.path));
-            return Ok(entries);
         }
         Err(persistence_sqlite::DbError::System(
             "source identity is missing".into(),

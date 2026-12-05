@@ -20,14 +20,13 @@ pub fn get_artifact_row_by_id_for_case(
                 "{error}; source database artifacts require ds:<dataSourceId>:<localId>"
             ))
         })?;
-    let _source =
+    let source =
         source_db::open_ready_source_read_only_by_id(case_conn, case_root, case_id, &source_id)?;
-    let fjall = super::aggregation::open_complete_fjall_source(case_root, &source_id)?;
-    let snapshot = fjall.snapshot();
-    Ok(fjall
-        .artifact_get(&snapshot, &source_id.0, &local_id)
-        .map_err(|error| ArtifactServiceError::Other(error.to_string()))?
-        .map(|record| super::aggregation::artifact_record_to_dto(record, &source_id)))
+    Ok(
+        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source.connection)
+            .find_by_id(&local_id)?
+            .map(|artifact| artifact_to_source_dto(&artifact, &source_id)),
+    )
 }
 
 pub(super) fn artifact_to_source_dto(

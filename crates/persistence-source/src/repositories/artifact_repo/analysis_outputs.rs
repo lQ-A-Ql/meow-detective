@@ -109,6 +109,15 @@ impl ArtifactRepo<'_> {
         ))
     }
 
+    pub fn count_for_source_object(&self, source_object_id: &str) -> DbResult<u64> {
+        let mut count = 0u64;
+        self.visit_by_source_object(source_object_id, |_| {
+            count = count.saturating_add(1);
+            Ok(())
+        })?;
+        Ok(count)
+    }
+
     pub fn list_analysis_outputs_for_prefixes(
         &self,
         producer_prefixes: &[&str],

@@ -7,13 +7,13 @@ use super::FileRepo;
 
 impl FileRepo<'_> {
     pub fn find_children(&self, parent_id: &FileEntryId) -> DbResult<Vec<FileEntry>> {
-        if let Some(mut entries) = self.fjall_entries_by_parent(None, Some(&parent_id.0))? {
-            sort_entries(&mut entries);
-            return Ok(entries);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        let mut entries = self
+            .fjall_entries_by_parent(None, Some(&parent_id.0))?
+            .ok_or_else(|| {
+                persistence_sqlite::DbError::System("source identity is missing".into())
+            })?;
+        sort_entries(&mut entries);
+        Ok(entries)
     }
 
     pub fn find_children_page(
@@ -22,16 +22,14 @@ impl FileRepo<'_> {
         offset: u64,
         limit: u32,
     ) -> DbResult<Vec<FileEntry>> {
-        if let Some(entries) = self.find_children(parent_id).map(Some)? {
-            return Ok(entries
-                .into_iter()
-                .skip(offset as usize)
-                .take(limit as usize)
-                .collect());
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        let entries = self.find_children(parent_id)?;
+        Ok(entries
+            .into_iter()
+            .skip(usize::try_from(offset).map_err(|_| {
+                persistence_sqlite::DbError::System("file catalog offset is too large".into())
+            })?)
+            .take(limit as usize)
+            .collect())
     }
 
     pub fn find_children_visible(
@@ -39,82 +37,59 @@ impl FileRepo<'_> {
         parent_id: &FileEntryId,
         show_hidden: bool,
     ) -> DbResult<Vec<FileEntry>> {
-        if show_hidden {
-            return self.find_children(parent_id);
-        }
-        if let Some(mut entries) = self.find_children(parent_id).map(Some)? {
+        let mut entries = self.find_children(parent_id)?;
+        if !show_hidden {
             entries.retain(|entry| !entry.hidden && !entry.system);
-            return Ok(entries);
         }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        Ok(entries)
     }
 
     pub fn count_children(&self, parent_id: &FileEntryId) -> DbResult<u64> {
-        if let Some(entries) = self.fjall_entries_by_parent(None, Some(&parent_id.0))? {
-            return Ok(entries.len() as u64);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        self.count_entries_visible(Some(parent_id), true)
     }
 
     pub fn find_root_entries(&self) -> DbResult<Vec<FileEntry>> {
-        if let Some(mut entries) = self.fjall_entries_by_parent(None, None)? {
-            sort_entries(&mut entries);
-            return Ok(entries);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        let mut entries = self.fjall_entries_by_parent(None, None)?.ok_or_else(|| {
+            persistence_sqlite::DbError::System("source identity is missing".into())
+        })?;
+        sort_entries(&mut entries);
+        Ok(entries)
     }
 
     pub fn find_root_entries_page(&self, offset: u64, limit: u32) -> DbResult<Vec<FileEntry>> {
-        if let Some(mut entries) = self.fjall_entries_by_parent(None, None)? {
-            sort_entries(&mut entries);
-            return Ok(entries
-                .into_iter()
-                .skip(offset as usize)
-                .take(limit as usize)
-                .collect());
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        let entries = self.find_root_entries()?;
+        Ok(entries
+            .into_iter()
+            .skip(usize::try_from(offset).map_err(|_| {
+                persistence_sqlite::DbError::System("file catalog offset is too large".into())
+            })?)
+            .take(limit as usize)
+            .collect())
     }
 
     pub fn find_root_entries_visible(&self, show_hidden: bool) -> DbResult<Vec<FileEntry>> {
-        if show_hidden {
-            return self.find_root_entries();
-        }
-        if let Some(mut entries) = self.find_root_entries().map(Some)? {
+        let mut entries = self.find_root_entries()?;
+        if !show_hidden {
             entries.retain(|entry| !entry.hidden && !entry.system);
-            return Ok(entries);
         }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        Ok(entries)
     }
 
     pub fn count_root_entries(&self) -> DbResult<u64> {
-        if let Some(entries) = self.fjall_entries_by_parent(None, None)? {
-            return Ok(entries.len() as u64);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        self.count_entries_visible(None, true)
     }
 
     pub fn find_child_directories(&self, parent_id: &FileEntryId) -> DbResult<Vec<FileEntry>> {
-        if let Some(mut entries) = self.find_children(parent_id).map(Some)? {
-            entries.retain(FileEntry::is_directory);
-            entries.sort_by(|left, right| left.name.cmp(&right.name));
-            return Ok(entries);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        let mut entries = self
+            .fjall_entries_by_parent(None, Some(&parent_id.0))?
+            .ok_or_else(|| {
+                persistence_sqlite::DbError::System("source identity is missing".into())
+            })?
+            .into_iter()
+            .filter(FileEntry::is_directory)
+            .collect::<Vec<_>>();
+        entries.sort_by(|left, right| left.name.cmp(&right.name));
+        Ok(entries)
     }
 
     pub fn find_child_directories_page(
@@ -123,16 +98,14 @@ impl FileRepo<'_> {
         offset: u64,
         limit: u32,
     ) -> DbResult<Vec<FileEntry>> {
-        if let Some(entries) = self.find_child_directories(parent_id).map(Some)? {
-            return Ok(entries
-                .into_iter()
-                .skip(offset as usize)
-                .take(limit as usize)
-                .collect());
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        let entries = self.find_child_directories(parent_id)?;
+        Ok(entries
+            .into_iter()
+            .skip(usize::try_from(offset).map_err(|_| {
+                persistence_sqlite::DbError::System("file catalog offset is too large".into())
+            })?)
+            .take(limit as usize)
+            .collect())
     }
 
     pub fn find_child_directories_visible(
@@ -140,16 +113,11 @@ impl FileRepo<'_> {
         parent_id: &FileEntryId,
         show_hidden: bool,
     ) -> DbResult<Vec<FileEntry>> {
-        if show_hidden {
-            return self.find_child_directories(parent_id);
-        }
-        if let Some(mut entries) = self.find_child_directories(parent_id).map(Some)? {
+        let mut entries = self.find_child_directories(parent_id)?;
+        if !show_hidden {
             entries.retain(|entry| !entry.hidden && !entry.system);
-            return Ok(entries);
         }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        Ok(entries)
     }
 
     pub fn count_child_directories_visible(
@@ -182,24 +150,25 @@ impl FileRepo<'_> {
     }
 
     pub fn find_roots(&self, data_source_id: &DataSourceId) -> DbResult<Vec<FileEntry>> {
-        if let Some(mut entries) = self.fjall_entries(Some(&data_source_id.0))? {
-            entries.retain(|entry| entry.parent_id.is_none());
-            sort_entries(&mut entries);
-            return Ok(entries);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        let mut roots = Vec::new();
+        self.visit_all(Some(&data_source_id.0), |entry| {
+            if entry.parent_id.is_none() {
+                super::push_bounded(&mut roots, entry)?;
+            }
+            Ok(())
+        })?;
+        sort_entries(&mut roots);
+        Ok(roots)
     }
 
     pub fn find_by_data_source(&self, data_source_id: &DataSourceId) -> DbResult<Vec<FileEntry>> {
-        if let Some(mut entries) = self.fjall_entries(Some(&data_source_id.0))? {
-            sort_entries(&mut entries);
-            return Ok(entries);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        let mut entries = Vec::new();
+        self.visit_all(Some(&data_source_id.0), |entry| {
+            super::push_bounded(&mut entries, entry)?;
+            Ok(())
+        })?;
+        sort_entries(&mut entries);
+        Ok(entries)
     }
 
     pub fn find_root_directories(&self) -> DbResult<Vec<FileEntry>> {
@@ -222,16 +191,11 @@ impl FileRepo<'_> {
     }
 
     pub fn find_root_directories_visible(&self, show_hidden: bool) -> DbResult<Vec<FileEntry>> {
-        if show_hidden {
-            return self.find_root_directories();
-        }
-        if let Some(mut entries) = self.find_root_directories().map(Some)? {
+        let mut entries = self.find_root_directories()?;
+        if !show_hidden {
             entries.retain(|entry| !entry.hidden && !entry.system);
-            return Ok(entries);
         }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        Ok(entries)
     }
 
     pub fn has_child_directories(&self, parent_id: &FileEntryId) -> DbResult<bool> {
@@ -266,10 +230,9 @@ impl FileRepo<'_> {
 
 fn sort_entries(entries: &mut [FileEntry]) {
     entries.sort_by(|left, right| {
-        let left_directory = left.is_directory();
-        let right_directory = right.is_directory();
-        right_directory
-            .cmp(&left_directory)
+        right
+            .is_directory()
+            .cmp(&left.is_directory())
             .then_with(|| {
                 left.name
                     .to_ascii_lowercase()

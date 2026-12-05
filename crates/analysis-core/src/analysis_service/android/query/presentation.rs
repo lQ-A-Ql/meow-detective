@@ -85,7 +85,9 @@ fn hydrate_package_restrictions(
         let Ok(parsed) = parse_package_restrictions(&bytes) else {
             continue;
         };
-        let user_id = user_id_from_path(&entry.path).unwrap_or(0);
+        let Some(user_id) = user_id_from_path(&entry.path) else {
+            continue;
+        };
         for restriction in parsed {
             insert_restriction(&mut restrictions, user_id, restriction);
         }
