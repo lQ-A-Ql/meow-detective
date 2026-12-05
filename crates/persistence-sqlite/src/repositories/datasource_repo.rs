@@ -2,10 +2,12 @@ use crate::connection::DbResult;
 use crate::repositories::audit_repo::{AuditAction, AuditRepo};
 use crate::repositories::fingerprint_repo::ForensicFingerprintRepo;
 use domain::{
-    CaseId, DataSource, DataSourceHashStatus, DataSourceId, DataSourceKind, DataSourceProvenance,
+    CaseId, DataSource, DataSourceHashStatus, DataSourceId, DataSourceKind,
     DataSourceProvenanceStatus,
 };
 use rusqlite::{params, Connection, OptionalExtension};
+mod mapping;
+use mapping::{data_source_from_row, str_to_kind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataSourceStorage {
@@ -80,10 +82,12 @@ impl<'a> DataSourceRepo<'a> {
                     .canonical_source_path
                     .as_ref()
                     .map(|path| path.display().to_string()),
-                ds.provenance.evidence_size.map(|size| size as i64),
+                ds.provenance.evidence_size.map(i64::try_from).transpose()
+                    .map_err(|error| crate::DbError::System(error.to_string()))?,
                 ds.provenance.reader_kind.as_deref(),
                 provenance_status_to_str(&ds.provenance.provenance_status),
-                serde_json::to_string(&ds.provenance.warnings).unwrap_or_else(|_| "[]".to_string()),
+                serde_json::to_string(&ds.provenance.warnings)
+                    .map_err(|error| crate::DbError::System(error.to_string()))?,
                 storage.storage_model,
                 storage.source_db_rel_path,
                 storage.index_rel_path,
@@ -121,10 +125,15 @@ impl<'a> DataSourceRepo<'a> {
                     .canonical_source_path
                     .as_ref()
                     .map(|path| path.display().to_string()),
-                ds.provenance.evidence_size.map(|size| size as i64),
+                ds.provenance
+                    .evidence_size
+                    .map(i64::try_from)
+                    .transpose()
+                    .map_err(|error| crate::DbError::System(error.to_string()))?,
                 ds.provenance.reader_kind.as_deref(),
                 provenance_status_to_str(&ds.provenance.provenance_status),
-                serde_json::to_string(&ds.provenance.warnings).unwrap_or_else(|_| "[]".to_string()),
+                serde_json::to_string(&ds.provenance.warnings)
+                    .map_err(|error| crate::DbError::System(error.to_string()))?,
             ],
         )?;
         ForensicFingerprintRepo::new(self.conn).upsert_if_available(
@@ -246,16 +255,16 @@ impl<'a> DataSourceRepo<'a> {
         let size = self.conn.query_row(
             "SELECT evidence_size FROM data_sources WHERE id = ?1",
             params![data_source_id.0],
-            |row| row.get::<_, Option<i64>>(0),
+            |row| row.get::<_, Option<u64>>(0),
         )?;
-        Ok(size.and_then(|value| u64::try_from(value).ok()))
+        Ok(size)
     }
 
     pub fn source_kind(&self, data_source_id: &DataSourceId) -> DbResult<DataSourceKind> {
         Ok(self.conn.query_row(
             "SELECT kind FROM data_sources WHERE id = ?1",
             params![data_source_id.0],
-            |row| row.get::<_, String>(0).map(|kind| str_to_kind(&kind)),
+            |row| str_to_kind(&row.get::<_, String>(0)?, 0),
         )?)
     }
 
@@ -380,48 +389,6 @@ fn kind_to_str(kind: &DataSourceKind) -> &'static str {
     }
 }
 
-fn data_source_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DataSource> {
-    Ok(DataSource {
-        id: DataSourceId(row.get(0)?),
-        name: row.get(1)?,
-        kind: str_to_kind(&row.get::<_, String>(2)?),
-        source_path: std::path::PathBuf::from(row.get::<_, String>(3)?),
-        imported_at: crate::util::parse_datetime(&row.get::<_, String>(4)?),
-        provenance: DataSourceProvenance {
-            source_hash_sha256: row.get(5)?,
-            hash_status: str_to_hash_status(row.get::<_, Option<String>>(6)?.as_deref()),
-            canonical_source_path: row
-                .get::<_, Option<String>>(7)?
-                .map(std::path::PathBuf::from),
-            evidence_size: row
-                .get::<_, Option<i64>>(8)?
-                .and_then(|size| u64::try_from(size).ok()),
-            reader_kind: row.get(9)?,
-            provenance_status: str_to_provenance_status(
-                row.get::<_, Option<String>>(10)?.as_deref(),
-            ),
-            warnings: parse_warnings(row.get::<_, Option<String>>(11)?),
-        },
-    })
-}
-
-fn str_to_kind(s: &str) -> DataSourceKind {
-    match s {
-        "e01" => DataSourceKind::E01,
-        "local_disk" => DataSourceKind::LocalDisk,
-        "logical_directory" => DataSourceKind::LogicalDirectory,
-        "logical_archive" => DataSourceKind::LogicalArchive,
-        "android_sparse" => DataSourceKind::AndroidSparse,
-        "ceph_rbd" => DataSourceKind::CephRbd,
-        "ceph_fs" => DataSourceKind::CephFs,
-        "md_raid" => DataSourceKind::MdRaid,
-        "lvm_logical_volume" => DataSourceKind::LvmLogicalVolume,
-        "btrfs_pool" => DataSourceKind::BtrfsPool,
-        "nested_range" => DataSourceKind::NestedRange,
-        _ => DataSourceKind::Raw,
-    }
-}
-
 fn hash_status_to_str(status: &DataSourceHashStatus) -> &'static str {
     match status {
         DataSourceHashStatus::Unknown => "unknown",
@@ -432,16 +399,6 @@ fn hash_status_to_str(status: &DataSourceHashStatus) -> &'static str {
     }
 }
 
-fn str_to_hash_status(status: Option<&str>) -> DataSourceHashStatus {
-    match status {
-        Some("pending") => DataSourceHashStatus::Pending,
-        Some("hashed") => DataSourceHashStatus::Hashed,
-        Some("failed") => DataSourceHashStatus::Failed,
-        Some("unavailable") => DataSourceHashStatus::Unavailable,
-        _ => DataSourceHashStatus::Unknown,
-    }
-}
-
 fn provenance_status_to_str(status: &DataSourceProvenanceStatus) -> &'static str {
     match status {
         DataSourceProvenanceStatus::Unknown => "unknown",
@@ -449,21 +406,6 @@ fn provenance_status_to_str(status: &DataSourceProvenanceStatus) -> &'static str
         DataSourceProvenanceStatus::Partial => "partial",
         DataSourceProvenanceStatus::Failed => "failed",
     }
-}
-
-fn str_to_provenance_status(status: Option<&str>) -> DataSourceProvenanceStatus {
-    match status {
-        Some("recorded") => DataSourceProvenanceStatus::Recorded,
-        Some("partial") => DataSourceProvenanceStatus::Partial,
-        Some("failed") => DataSourceProvenanceStatus::Failed,
-        _ => DataSourceProvenanceStatus::Unknown,
-    }
-}
-
-fn parse_warnings(warnings_json: Option<String>) -> Vec<String> {
-    warnings_json
-        .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

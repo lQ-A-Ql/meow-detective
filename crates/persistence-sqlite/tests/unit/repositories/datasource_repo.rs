@@ -1,4 +1,78 @@
 use super::*;
+use domain::DataSourceProvenance;
+
+#[test]
+fn source_queries_reject_invalid_stored_fields() {
+    for update in [
+        "kind='invalid'",
+        "provenance_warnings='invalid-json'",
+        "evidence_size=-1",
+        "hash_status='invalid'",
+        "provenance_status='invalid'",
+    ] {
+        let connection = setup_db();
+        let repository = DataSourceRepo::new(&connection);
+        let source = make_ds("invalid-source", "Invalid source");
+        let case_id = CaseId("case-1".into());
+        repository.insert(&case_id, &source).unwrap();
+        connection
+            .execute(
+                &format!("UPDATE data_sources SET {update} WHERE id='invalid-source'"),
+                [],
+            )
+            .unwrap();
+        assert!(repository.find_by_case(&case_id).is_err(), "{update}");
+        assert!(
+            repository.find_by_id(&case_id, &source.id).is_err(),
+            "{update}"
+        );
+        if update.starts_with("kind") {
+            assert!(repository.source_kind(&source.id).is_err());
+        }
+        if update.starts_with("evidence_size") {
+            assert!(repository.source_evidence_size(&source.id).is_err());
+        }
+    }
+}
+
+#[test]
+fn source_kind_queries_preserve_every_supported_kind() {
+    let connection = setup_db();
+    let repository = DataSourceRepo::new(&connection);
+    let source = make_ds("supported-source", "Supported source");
+    let case_id = CaseId("case-1".into());
+    repository.insert(&case_id, &source).unwrap();
+    for kind in [
+        DataSourceKind::Raw,
+        DataSourceKind::E01,
+        DataSourceKind::LocalDisk,
+        DataSourceKind::LogicalDirectory,
+        DataSourceKind::LogicalArchive,
+        DataSourceKind::AndroidSparse,
+        DataSourceKind::CephRbd,
+        DataSourceKind::CephFs,
+        DataSourceKind::MdRaid,
+        DataSourceKind::LvmLogicalVolume,
+        DataSourceKind::BtrfsPool,
+        DataSourceKind::NestedRange,
+    ] {
+        connection
+            .execute(
+                "UPDATE data_sources SET kind=?1 WHERE id=?2",
+                params![kind.to_string(), source.id.0],
+            )
+            .unwrap();
+        assert_eq!(repository.source_kind(&source.id).unwrap(), kind);
+        assert_eq!(
+            repository
+                .find_by_id(&case_id, &source.id)
+                .unwrap()
+                .unwrap()
+                .kind,
+            kind
+        );
+    }
+}
 
 #[test]
 fn lookup_by_id_is_case_scoped_and_uses_the_list_projection() {
