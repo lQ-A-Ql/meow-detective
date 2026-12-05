@@ -4,6 +4,7 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 use std::path::{Path, PathBuf};
 
 mod connection_policy;
+mod source_write_admission;
 
 #[test]
 fn global_file_id_round_trips() {

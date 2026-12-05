@@ -724,6 +724,50 @@ fn published_catalog_query_validates_platform_and_all_payload_fields() {
 }
 
 #[test]
+fn prepared_catalog_handoff_recovers_through_the_typed_writer() {
+    let fixture = Fixture::new(
+        &fixture_path("public-small/logical"),
+        DataSourceKind::LogicalDirectory,
+    );
+    let original = build_native_catalog(fixture.request(fixture.observe())).unwrap();
+    let control = source_kernel::source_db::open_registered_source_db(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.source.id,
+    )
+    .unwrap();
+    control
+        .execute(
+            "DELETE FROM source_meta WHERE key='native-catalog:publication-result:v1'",
+            [],
+        )
+        .unwrap();
+    let changed = fixture.connection.execute(
+        "UPDATE structure_source_catalog_handoffs SET status='prepared' WHERE data_source_id=?1",
+        [&fixture.source.id.0],
+    ).unwrap();
+    assert_eq!(changed, 1);
+    assert_eq!(
+        import_core::native_catalog_service::recover_catalog_handoffs(
+            &fixture.connection,
+            fixture.root.path(),
+            &original.capture.source.case_id,
+            &fixture.cancel,
+        )
+        .unwrap(),
+        1
+    );
+    let stored = import_core::native_catalog_service::published_catalog_result(
+        &fixture.connection,
+        fixture.root.path(),
+        &original.capture,
+        &fixture.cancel,
+    )
+    .unwrap();
+    assert_eq!(stored, original);
+}
+
+#[test]
 fn bootstrap_frozen_catalog_accepts_the_same_native_file_path_representation() {
     let path = fixture_path("public-medium/iso/medium.iso");
     let (mut fixture, capture) = bootstrap_fixture(&path, DataSourceKind::Raw);

@@ -1,4 +1,4 @@
-param()
+param([switch]$SelfTest)
 
 $ErrorActionPreference = 'Stop'
 
@@ -12,6 +12,38 @@ function Read-StrictUtf8([string]$Path) {
     throw "UTF-8 BOM is not allowed: $Path"
   }
   return $strictUtf8.GetString($bytes)
+}
+
+function Test-ReadySourceBatchRoute([string]$Content) {
+  $compact = [regex]::Replace($Content, '\s+', '')
+  foreach ($required in @(
+    'open_ready_source_connections_with(case_conn,case_root,case_id,super::opening::open_registered_source_db_with_storage,)',
+    'open_ready_source_connections_with(case_conn,case_root,case_id,super::opening::open_registered_source_db_read_only_with_storage,)',
+    'letsources=super::ready_data_sources(case_conn,case_id)?;',
+    'persistence_source::publication::catalog_publication::verify_registered_catalog(case_conn,case_root,case_id,&source.id,)',
+    'letconnection=open(case_root,&source.id,&storage)?;'
+  )) {
+    if (-not $compact.Contains($required)) { return $false }
+  }
+  return $true
+}
+
+if ($SelfTest) {
+  $source = Read-StrictUtf8 (Join-Path $repoRoot 'crates/source-kernel/src/source_db/ready.rs')
+  if (-not (Test-ReadySourceBatchRoute $source)) { throw 'Current ready-source batch route is invalid' }
+  foreach ($required in @(
+    'super::ready_data_sources(case_conn, case_id)?',
+    'super::opening::open_registered_source_db_with_storage',
+    'super::opening::open_registered_source_db_read_only_with_storage',
+    'persistence_source::publication::catalog_publication::verify_registered_catalog(',
+    'open(case_root, &source.id, &storage)?'
+  )) {
+    if (Test-ReadySourceBatchRoute $source.Replace($required, 'removed_admission')) {
+      throw "Stage 2 source-route self-test accepted a missing boundary: $required"
+    }
+  }
+  Write-Host 'Stage 2 source-route self-test passed'
+  exit 0
 }
 
 $requiredPaths = @(
@@ -341,7 +373,6 @@ if (Test-Path -LiteralPath $readySourcePath -PathType Leaf) {
     'pub fn open_ready_source_by_id(',
     'pub fn open_ready_source_connections(',
     'pub fn open_ready_source_connections_read_only(',
-    'open_ready_source_connections_with(case_conn, case_root, case_id, open_ready_source_by_id)',
     'let sources = super::ready_data_sources(case_conn, case_id)?;',
     '.find_by_case(case_id)?',
     'eq_ignore_ascii_case("ready")',
@@ -351,12 +382,24 @@ if (Test-Path -LiteralPath $readySourcePath -PathType Leaf) {
       $errors.Add("ready-source route is missing a fail-closed check: $required")
     }
   }
+  if (-not (Test-ReadySourceBatchRoute $readySource)) {
+    $errors.Add('ready-source batch route must validate ready sources and publication before opening the captured storage')
+  }
+  foreach ($required in @(
+    'pub fn open_reconstruction_source_for_write_by_id(',
+    'let storage = source_storage_for_case(case_conn, case_id, data_source_id)?;',
+    'let platform = validate_reconstruction_storage(data_source_id, &storage)?;'
+  )) {
+    if (-not $readySource.Contains($required)) {
+      $errors.Add("reconstruction writer is missing typed source admission: $required")
+    }
+  }
 } else {
   $errors.Add('missing typed ready-source route: crates/source-kernel/src/source_db/ready.rs')
 }
 
 foreach ($relativePath in @(
-  'crates/app-services/src/artifact_service/aggregation.rs',
+  'crates/app-services/src/artifact_service/aggregation/pagination.rs',
   'crates/app-services/src/artifact_service/family_facets.rs',
   'crates/app-services/src/timeline_service/fjall.rs',
   'crates/app-services/src/timeline_service/facets/mod.rs',
@@ -383,6 +426,7 @@ foreach ($relativePath in @(
 }
 
 $aggregationDelegates = @(
+  @{ Path = 'crates/app-services/src/artifact_service/aggregation.rs'; Call = 'Ok(get_artifact_rows_page_for_case(' },
   @{ Path = 'crates/app-services/src/timeline_service/pagination.rs'; Call = 'super::fjall::query(case_conn, case_root, case_id, query)' },
   @{ Path = 'crates/app-services/src/search_service/case_search.rs'; Call = 'use source::current_sources;' },
   @{ Path = 'crates/app-services/src/search_service/case_search/cursor.rs'; Call = 'current_sources(' },

@@ -246,9 +246,14 @@ pub fn recover_catalog_handoffs(
             namespace,
             diagnostics: handoff.diagnostics,
         };
-        let control =
-            source_kernel::source_db::open_registered_source_db(connection, case_root, &id)?;
-        save_result(case_root, &control, &result, cancel)?;
+        let source = source_kernel::source_db::open_reconstruction_source_for_write_by_id(
+            connection,
+            case_root,
+            &domain::CaseId(case_id.into()),
+            &id,
+        )
+        .map_err(source_kernel::source_db::ReadySourceError::into_db_error)?;
+        save_result(case_root, &source.connection, &result, cancel)?;
         validate_published_catalog_result(&result, connection, case_root, cancel)?;
         persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
             connection,

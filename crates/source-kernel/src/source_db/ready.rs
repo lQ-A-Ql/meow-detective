@@ -113,6 +113,26 @@ pub fn open_reconstruction_source_by_id(
     })
 }
 
+pub fn open_reconstruction_source_for_write_by_id(
+    case_conn: &Connection,
+    case_root: &std::path::Path,
+    case_id: &CaseId,
+    data_source_id: &DataSourceId,
+) -> Result<ReconstructionSourceConnection, ReadySourceError> {
+    let storage = source_storage_for_case(case_conn, case_id, data_source_id)?;
+    let platform = validate_reconstruction_storage(data_source_id, &storage)?;
+    let connection = super::opening::open_registered_source_db_with_storage(
+        case_root,
+        data_source_id,
+        &storage,
+    )?;
+    Ok(ReconstructionSourceConnection {
+        data_source_id: data_source_id.clone(),
+        platform,
+        connection,
+    })
+}
+
 pub fn open_catalog_recovery_source_by_id(
     case_conn: &Connection,
     case_root: &std::path::Path,
