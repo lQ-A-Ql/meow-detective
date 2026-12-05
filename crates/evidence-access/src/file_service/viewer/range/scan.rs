@@ -103,13 +103,6 @@ pub fn scan_preview_session_bytes(
             Ok(None) => {
                 read_file_bytes_for_case(&mut fallback, &global_id.local_id, offset, length as u32)
             }
-            Err(error) if prepared_reader_can_fallback(&error) => {
-                tracing::warn!(
-                    error = %error,
-                    "Prepared hex scan reader failed; retrying through the source-routed reader"
-                );
-                read_file_bytes_for_case(&mut fallback, &global_id.local_id, offset, length as u32)
-            }
             Err(error) => Err(error),
         }
     };
@@ -121,10 +114,6 @@ pub fn scan_preview_session_bytes(
         cancel,
         on_progress,
     )
-}
-
-fn prepared_reader_can_fallback(error: &FileServiceError) -> bool {
-    matches!(error, FileServiceError::Io(_) | FileServiceError::Other(_))
 }
 
 struct SessionCloseGuard<'a> {

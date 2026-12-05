@@ -73,6 +73,24 @@ fn open_preview_session_internal(
         global_id,
         bitlocker_runtime,
     )?;
+    let read_scope = if matches!(
+        opened.descriptor.source_kind.as_str(),
+        "e01" | "raw" | "local_disk"
+    ) {
+        let reference =
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                case_conn,
+            )
+            .current(&case_id.0, &opened.global_id.data_source_id.0)?
+            .0;
+        Some(
+            source_kernel::source_runtime::read_scope::SourceReadScope::acquire(
+                case_root, &reference,
+            )?,
+        )
+    } else {
+        None
+    };
     let prepared_file = build_prepared_file(
         bitlocker_runtime,
         &source_conn,
@@ -93,6 +111,13 @@ fn open_preview_session_internal(
         },
         prepared_file,
     )?;
+    let session = match read_scope {
+        Some(read_scope) => {
+            read_scope.validate()?;
+            session.with_read_scope(read_scope)
+        }
+        None => session,
+    };
     let handle_id = registry.insert_session(&scope, session)?;
     Ok(ViewerHandleDto {
         handle_id,

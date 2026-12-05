@@ -22,6 +22,7 @@ pub struct PreviewSession {
     size: u64,
     mime: Option<String>,
     runtime_fingerprint: Option<String>,
+    read_scope: Option<source_kernel::source_runtime::read_scope::SourceReadScope>,
     prepared: Option<PreparedPreview>,
 }
 
@@ -40,6 +41,7 @@ impl PreviewSession {
             size,
             mime,
             runtime_fingerprint: None,
+            read_scope: None,
             prepared: None,
         }
     }
@@ -62,6 +64,7 @@ impl PreviewSession {
             size,
             mime,
             runtime_fingerprint: Some(runtime_fingerprint),
+            read_scope: None,
             prepared: Some(PreparedPreview::Rbd(Mutex::new(prepared_ceph))),
         })
     }
@@ -81,6 +84,7 @@ impl PreviewSession {
             size,
             mime,
             runtime_fingerprint: None,
+            read_scope: None,
             prepared: Some(PreparedPreview::Filesystem(Box::new(Mutex::new(file)))),
         }
     }
@@ -101,6 +105,7 @@ impl PreviewSession {
             size,
             mime,
             runtime_fingerprint: Some(runtime_fingerprint),
+            read_scope: None,
             prepared: Some(PreparedPreview::CephFs(Box::new(Mutex::new(reader)))),
         }
     }
@@ -129,15 +134,26 @@ impl PreviewSession {
         self.runtime_fingerprint.as_deref()
     }
 
+    pub(crate) fn with_read_scope(
+        mut self,
+        scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    ) -> Self {
+        self.read_scope = Some(scope);
+        self
+    }
+
     pub fn read_prepared_range(
         &self,
         offset: u64,
         length: usize,
     ) -> Result<Option<Vec<u8>>, FileServiceError> {
+        if let Some(scope) = &self.read_scope {
+            scope.validate()?;
+        }
         let Some(prepared) = &self.prepared else {
             return Ok(None);
         };
-        match prepared {
+        let bytes = match prepared {
             PreparedPreview::Filesystem(prepared) => prepared
                 .lock()
                 .map_err(|_| FileServiceError::other("Preview session lock is poisoned"))?
@@ -154,6 +170,10 @@ impl PreviewSession {
                 .read_range(offset, length)
                 .map(Some)
                 .map_err(Into::into),
+        }?;
+        if let Some(scope) = &self.read_scope {
+            scope.validate()?;
         }
+        Ok(bytes)
     }
 }

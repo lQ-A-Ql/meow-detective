@@ -24,6 +24,8 @@ pub enum FileServiceError {
     Unsupported(String),
     #[error("other error: {0}")]
     Other(String),
+    #[error("evidence read cancelled")]
+    Cancelled,
 }
 
 impl FileServiceError {
@@ -87,9 +89,7 @@ impl From<ceph_reconstruction::ceph_reconstruction::CephFsSourceError> for FileS
         use ceph_reconstruction::ceph_reconstruction::CephFsSourceError;
 
         match error {
-            CephFsSourceError::Cancelled => {
-                Self::Io(io::Error::new(io::ErrorKind::Interrupted, error))
-            }
+            CephFsSourceError::Cancelled => Self::Cancelled,
             CephFsSourceError::InvalidInput(message) => Self::InvalidInput(message.to_string()),
             CephFsSourceError::IncompleteNamespace
             | CephFsSourceError::RetainedIncompleteSource => Self::Unsupported(error.to_string()),
@@ -133,6 +133,7 @@ impl transport::ServiceErrorCategory for FileServiceError {
             Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
             Self::Security(_) => transport::ErrorCategory::Security,
             Self::Integrity(_) => transport::ErrorCategory::Parser,
+            Self::Cancelled => transport::ErrorCategory::Cancelled,
             Self::Run(_) | Self::Other(_) => transport::ErrorCategory::Internal,
         }
     }

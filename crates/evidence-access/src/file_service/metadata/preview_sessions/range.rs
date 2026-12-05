@@ -54,13 +54,8 @@ fn read_preview_session_range_internal(
         return Ok(empty_viewer_range(request.offset));
     }
     let length = (request.length as usize).min(infrastructure::constants::MAX_RANGE_LENGTH);
-    match session.read_prepared_range(request.offset, length) {
-        Ok(Some(bytes)) => return Ok(viewer_range_bytes(&session, request.offset, bytes)),
-        Ok(None) => {}
-        Err(error) if prepared_reader_can_fallback(&error) => {
-            tracing::warn!(error = %error, "Prepared preview reader failed; retrying through the source-routed reader");
-        }
-        Err(error) => return Err(error),
+    if let Some(bytes) = session.read_prepared_range(request.offset, length)? {
+        return Ok(viewer_range_bytes(&session, request.offset, bytes));
     }
     request.handle_id = format!("file:{}", session.global_file_id());
     let routed = match bitlocker_runtime {
@@ -102,13 +97,10 @@ fn map_routed_preview_error(error: FileServiceError) -> FileServiceError {
         | FileServiceError::NotFound(_)
         | FileServiceError::Security(_)
         | FileServiceError::PathTraversal(_)
-        | FileServiceError::Integrity(_) => error,
+        | FileServiceError::Integrity(_)
+        | FileServiceError::Cancelled => error,
         _ => FileServiceError::other("Preview routed read failed"),
     }
-}
-
-fn prepared_reader_can_fallback(error: &FileServiceError) -> bool {
-    matches!(error, FileServiceError::Io(_) | FileServiceError::Other(_))
 }
 
 pub fn read_preview_session_media_range_for_case(

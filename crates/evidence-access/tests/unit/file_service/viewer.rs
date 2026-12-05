@@ -1649,6 +1649,77 @@ fn prepared_ntfs_session_reuses_reader_for_nonsequential_ranges() {
 }
 
 #[test]
+fn prepared_ntfs_session_rejects_source_revision_changes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("source.raw");
+    let marker = b"REVISION-BOUND-PREVIEW";
+    let offset = 4096;
+    write_large_ntfs_raw_fixture(&path, marker, offset).unwrap();
+    let fixture = native_logical_source(
+        "revision-preview",
+        "revision-case",
+        path,
+        DataSourceKind::Raw,
+    );
+    insert_native_partition(&fixture, 0, "NTFS");
+    insert_native_preview_file(
+        &fixture,
+        "mft:0:6",
+        "[P0]/large.bin",
+        offset + marker.len() as u64,
+        None,
+        Some(false),
+        Some(0),
+    );
+    fixture.seal();
+    let connection =
+        crate::tests::support::publish_source(&fixture.connection, offset + marker.len() as u64);
+    connection
+        .execute(
+            "UPDATE data_sources SET platform='windows' WHERE id='revision-preview'",
+            [],
+        )
+        .unwrap();
+    let root = persistence_sqlite::connection::case_root_from_connection(&connection)
+        .unwrap()
+        .unwrap();
+    let registry = PreviewRuntimeRegistry::default();
+    let case_id = CaseId("revision-case".into());
+    let handle = crate::file_service::open_preview_session_for_case(
+        &registry,
+        &connection,
+        &root,
+        &case_id,
+        "ds:revision-preview:mft:0:6",
+    )
+    .unwrap();
+    let request = ViewerRangeRequestDto {
+        handle_id: handle.handle_id,
+        offset,
+        length: marker.len() as u32,
+    };
+    let read = || {
+        crate::file_service::read_preview_session_range_for_case(
+            &registry,
+            &connection,
+            &root,
+            &case_id,
+            &request,
+        )
+    };
+    assert_eq!(read().unwrap().raw_bytes, marker);
+    let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+        &connection,
+    );
+    let (_, mut revision) = revisions.current(&case_id.0, "revision-preview").unwrap();
+    revision.metadata_identity = Some(uuid::Uuid::new_v4().to_string());
+    revisions
+        .bind(&case_id.0, "revision-preview", &revision, true)
+        .unwrap();
+    assert!(read().is_err());
+}
+
+#[test]
 fn ceph_rbd_xfs_mid_file_range_uses_context_reader_without_materialize() {
     let marker = b"CEPH-RBD-XFS-RANGE";
     let (image, offset, rejected) = build_ceph_xfs_bounded_range_fixture(marker);

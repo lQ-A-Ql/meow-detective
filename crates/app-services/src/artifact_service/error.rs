@@ -72,6 +72,7 @@ impl From<FileServiceError> for ArtifactServiceError {
             FileServiceError::InvalidInput(message) => Self::InvalidInput(message),
             FileServiceError::Unsupported(message) => Self::Unsupported(message),
             FileServiceError::Integrity(message) => Self::Extractor(message),
+            FileServiceError::Cancelled => Self::Cancelled,
             FileServiceError::PathTraversal(message)
             | FileServiceError::Security(message)
             | FileServiceError::Other(message) => Self::Other(message),
