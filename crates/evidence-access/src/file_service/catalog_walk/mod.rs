@@ -12,6 +12,7 @@ mod producer;
 mod queue;
 mod reader;
 pub use producer::CatalogWalker;
+pub(crate) use reader::check_control;
 
 #[cfg(test)]
 #[path = "../../../tests/unit/file_service/catalog_walk.rs"]
@@ -26,6 +27,7 @@ pub struct WalkSettings<'a> {
     pub root_path: String,
     pub workspace: &'a Path,
     pub cancel: &'a AtomicBool,
+    pub deadline_unix_ms: Option<u64>,
     pub progress: Option<&'a dyn Fn(u64, u64)>,
 }
 
@@ -63,7 +65,7 @@ pub fn with_catalog_walk<T>(
     source: WalkReader<'_>,
     action: impl FnOnce(&mut CatalogWalker<'_>) -> DbResult<T>,
 ) -> DbResult<(T, EnumerationStats)> {
-    reader::cancelled(settings.cancel)?;
+    reader::check_control(settings.cancel, settings.deadline_unix_ms)?;
     let stop = Arc::new(AtomicBool::new(false));
     match source {
         WalkReader::Borrowed(reader) => {
@@ -87,6 +89,8 @@ pub fn with_catalog_walk<T>(
                     result_tx.clone(),
                     reader,
                     stop.clone(),
+                    settings.cancel,
+                    settings.deadline_unix_ms,
                 );
             }
             drop(work_rx);

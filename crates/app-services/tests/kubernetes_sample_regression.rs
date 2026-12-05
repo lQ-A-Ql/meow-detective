@@ -54,6 +54,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
             case_root: &active.case_root,
             case_id: &active.meta.id,
             job_id: &job,
+            client_request_key: job.0.as_str(),
             sources: configs,
             evidence_set: Some(&plan),
             max_import_workers: None,

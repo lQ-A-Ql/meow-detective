@@ -431,6 +431,7 @@ fn liuyang_e01_parallel_mft_backfill_surfaces_users_tree() {
         vec![work],
         1,
         Arc::new(AtomicBool::new(false)),
+        None,
         &|partition_idx, pct, detail| eprintln!("[{partition_idx}:{pct}%] {detail}"),
     )
     .unwrap();
@@ -672,6 +673,7 @@ fn liuyang_e01_parallel_mft_backfill_surfaces_system_volume_information_children
         vec![work],
         1,
         Arc::new(AtomicBool::new(false)),
+        None,
         &|partition_idx, pct, detail| eprintln!("[{partition_idx}:{pct}%] {detail}"),
     )
     .unwrap();

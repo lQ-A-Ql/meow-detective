@@ -141,6 +141,8 @@ impl IntakeRun {
             definition: &self.definitions[0].bootstrap,
             owner_id: &self.owner.owner_id,
             cancel: &AtomicBool::new(false),
+            deadline_unix_ms: None,
+            validate_publication: None,
         })
         .unwrap();
         assert!(matches!(result, StructureBootstrapResult::Observed { .. }));

@@ -9,6 +9,11 @@ use rusqlite::Connection;
 
 use super::{super::RuntimeError, TargetConsumers, TargetControlError};
 
+pub(crate) struct PreparedAttemptSelection {
+    pub selection: RunAttemptSelection,
+    pub input_consumers: BTreeMap<String, BTreeSet<String>>,
+}
+
 pub fn prepare_attempt_selection(
     connection: &Connection,
     owner: &RunOwner,
@@ -25,14 +30,14 @@ pub fn prepare_attempt_selection(
     if &run.submission != submission {
         return Err(RuntimeError::InvalidDefinition);
     }
-    prepare_attempt_selection_for_run(connection, owner, &run)
+    Ok(prepare_attempt_selection_for_run(connection, owner, &run)?.selection)
 }
 
 pub(crate) fn prepare_attempt_selection_for_run(
     connection: &Connection,
     owner: &RunOwner,
     run: &crate::structure_run_service::ValidatedRun,
-) -> Result<RunAttemptSelection, RuntimeError> {
+) -> Result<PreparedAttemptSelection, RuntimeError> {
     let submission = &run.submission;
     let repository = StructureRunControlRepo::new(connection);
     let snapshot = repository
@@ -48,7 +53,17 @@ pub(crate) fn prepare_attempt_selection_for_run(
         .attempt_input_selection(owner)
         .map_err(TargetControlError::from)?
     {
-        return Ok(selection);
+        return Ok(PreparedAttemptSelection {
+            input_consumers: super::preparation_inputs::bootstrap_consumers(
+                connection,
+                owner,
+                snapshot.retry_from.as_ref(),
+                submission,
+                &selection,
+                &aliases,
+            )?,
+            selection,
+        });
     }
     let consumers = TargetConsumers::for_submission(submission)?;
     let roots = match &snapshot.retry_from {
@@ -81,7 +96,10 @@ pub(crate) fn prepare_attempt_selection_for_run(
         &aliases,
     )?;
     selection.input_source_ids = input_consumers.keys().cloned().collect();
-    Ok(selection)
+    Ok(PreparedAttemptSelection {
+        selection,
+        input_consumers,
+    })
 }
 
 fn retry_roots(

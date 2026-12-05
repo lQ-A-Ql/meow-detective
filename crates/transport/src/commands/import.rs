@@ -8,6 +8,7 @@ use super::{
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportDataSourceRequest {
+    pub client_request_key: String,
     pub source_path: String,
     #[serde(default, skip_serializing_if = "is_default_import_source_kind")]
     pub source_kind: ImportSourceKindDto,
@@ -18,6 +19,10 @@ pub struct ImportDataSourceRequest {
 
 impl ImportDataSourceRequest {
     pub fn validate(&self) -> Result<(), String> {
+        let key = self.client_request_key.trim();
+        if key.is_empty() || key.len() > 512 || key.chars().any(char::is_control) {
+            return Err("client request key is invalid".to_string());
+        }
         if self.source_kind == ImportSourceKindDto::LocalDisk {
             validate_local_disk_source_path(&self.source_path)?;
         } else {

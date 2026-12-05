@@ -24,6 +24,8 @@ mod use_cases;
 pub use candidates::{
     collect_file_entries, discover_evidence_candidates, discover_plugin_candidates,
     evidence_candidates_for_categories, evidence_category_defs,
+    linux_evidence_candidate_page, LinuxCandidatePage,
+    linux_evidence_candidate,
     get_evidence_classification_summary, EvidenceCandidate, EvidenceCategoryDef,
 };
 pub use capability::analysis_extraction_policy_identity;

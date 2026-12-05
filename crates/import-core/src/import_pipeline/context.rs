@@ -27,6 +27,7 @@ pub(crate) struct ImportJobContext<'a> {
     pub content_kind: ImportContentKind,
     pub profiler: Option<super::ImportProfiler>,
     pub runtime: Option<std::sync::Arc<evidence_access::source_runtime::SourceRuntime>>,
+    pub generation_lease: Option<domain::structure::RevisionReadLease>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +37,33 @@ pub(crate) enum ImportContentKind {
 }
 
 impl<'a> ImportJobContext<'a> {
+    pub(crate) fn check_generation_current(&self) -> Result<(), transport::CommandError> {
+        if self
+            .generation_lease
+            .as_ref()
+            .is_some_and(|lease| !lease.is_current())
+        {
+            return Err(transport::CommandError::from_service_error(
+                evidence_access::source_runtime::SourceInvalidated,
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn check_active(&self) -> Result<(), transport::CommandError> {
+        evidence_core::reader::check_read_control(
+            self.options.cancel_token,
+            self.options.deadline_unix_ms,
+        )
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::TimedOut => transport::CommandError::timeout(error.to_string()),
+            std::io::ErrorKind::Interrupted => {
+                transport::CommandError::cancelled(error.to_string())
+            }
+            _ => transport::CommandError::from_typed_service_error(error),
+        })
+    }
+
     pub fn cancel_requested(&self) -> bool {
         self.options.cancel_token.load(Ordering::Relaxed)
     }
@@ -55,6 +83,7 @@ impl<'a> ImportJobContext<'a> {
         progress: u32,
         detail: &str,
     ) -> Result<(), transport::CommandError> {
+        self.check_active()?;
         self.job_repo
             .update_progress(self.job_id, progress, detail)
             .map_err(transport::CommandError::from_service_error)?;

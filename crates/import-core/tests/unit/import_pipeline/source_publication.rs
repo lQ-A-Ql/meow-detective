@@ -4,7 +4,7 @@ use persistence_sqlite::repositories::{
     structure_observation_repo::StructureObservationRepo,
 };
 use std::{
-    sync::{mpsc, Arc},
+    sync::{atomic::Ordering, mpsc, Arc},
     time::Duration,
 };
 

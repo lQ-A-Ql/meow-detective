@@ -38,6 +38,7 @@ pub(super) struct RbdMaterializationContext<'a> {
     pub(super) replica_records: &'a [CephRbdReplicaRecord],
     pub(super) policy: &'a RbdReplicaPolicy,
     pub(super) cancel_token: &'a AtomicBool,
+    pub(super) deadline_unix_ms: Option<u64>,
     pub(super) publication_guard: Option<&'a crate::cluster_service::PublicationGuard<'a>>,
 }
 
@@ -157,6 +158,7 @@ fn run_catalog_materialization(
         lineage_fingerprint: &fingerprint,
         catalog_attempt: &catalog_attempt,
         cancel_token: context.cancel_token,
+        deadline_unix_ms: context.deadline_unix_ms,
     });
     let lease_lost = catalog_heartbeat.lease_lost();
     drop(catalog_heartbeat);

@@ -87,6 +87,7 @@ fn submit(fixture: &Fixture, paths: &[&Path], kind: DataSourceKind) -> (JobId, R
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
+        client_request_key: job.0.as_str(),
         sources,
         evidence_set: None,
         max_import_workers: Some(1),

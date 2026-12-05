@@ -39,7 +39,6 @@ export interface McpHostMetrics {
   running: boolean;
   activeRequests: number;
   queuedRequests: number;
-  taskOwnerCount: number;
   totalCalls: number;
   successfulCalls: number;
   failedCalls: number;
@@ -71,7 +70,6 @@ export interface McpHostReadFileRequest extends McpHostFileRequest {
 
 export interface McpHostExtractFileRequest extends McpHostFileRequest {
   destinationPath?: string;
-  destinationGrantId?: string;
   relativePath?: string;
   overwrite?: boolean;
 }

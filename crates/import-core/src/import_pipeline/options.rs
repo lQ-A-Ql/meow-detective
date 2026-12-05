@@ -18,6 +18,7 @@ pub struct ImportJobOptions<'a> {
     pub projection_policy: timeline::TimelineProjectionPolicy,
     pub event_sink: Option<&'a dyn ImportEventSink>,
     pub cancel_token: &'a Arc<AtomicBool>,
+    pub deadline_unix_ms: Option<u64>,
     pub max_import_workers: Option<usize>,
     pub max_analysis_workers: Option<usize>,
     pub analysis_mode: import_analysis::ImportAnalysisMode,

@@ -200,6 +200,7 @@ pub fn assert_raw_source_execution() {
                     .collect(),
                 changed: &seed,
                 capabilities: &inputs,
+                source_queries: None,
             })
             .unwrap()
         else {

@@ -145,6 +145,56 @@ fn registered_ranges_match_source_bytes_and_receipt_covers_every_declared_byte()
 }
 
 #[test]
+fn more_than_4096_actual_ranges_release_unused_receipts_and_preserve_the_first_publication_guard() {
+    let fixture = Fixture::new();
+    let bytes = bytes();
+    let source = fixture.source("paged-receipts", &bytes, &[]);
+    let batch = VerificationBatch::new(Some(attempt())).unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut first_guard = None;
+    for offset in 0..4097 {
+        let expected = hex::encode(Sha256::digest(&bytes[offset..offset + 1]));
+        let proof = verify_registered_access(
+            &fixture.conn,
+            fixture.root.path(),
+            RegisteredAccessRequest {
+                demand: demand(
+                    &source,
+                    bytes.len() as u64,
+                    &[(offset as u64, 1)],
+                    "paged-read",
+                ),
+                file_id: None,
+            },
+            &batch,
+            "raw/1",
+            Some(&expected),
+            false,
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(proof.receipt().bytes_verified, 1);
+        assert_eq!(proof.receipt().output_sha256, expected);
+        if offset == 0 {
+            first_guard = Some(proof.publication_guard());
+        }
+        drop(proof);
+        if offset % 32 == 31 {
+            batch.release_unused().unwrap();
+            assert_eq!(batch.stats().unwrap().retained_receipts, 0);
+        }
+        assert!(batch.stats().unwrap().retained_receipts <= 32);
+    }
+    batch.release_unused().unwrap();
+    let stats = batch.stats().unwrap();
+    assert_eq!(stats.verified_bytes, 4097);
+    assert_eq!(stats.retained_receipts, 0);
+    first_guard.as_ref().unwrap().validate().unwrap();
+    invalidate_source(&fixture.case_id.0, &source.source_id);
+    assert!(first_guard.unwrap().validate().is_err());
+}
+
+#[test]
 fn registered_range_verification_completes_with_one_cpu_permit() {
     if isolated_process::run_in_child(
         "registered_range_verification_completes_with_one_cpu_permit",

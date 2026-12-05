@@ -42,9 +42,10 @@ pub fn materialize_mdraid_array_with_cancel(
     inputs: &[domain::structure::SourceRevisionRef],
     cancel: &AtomicBool,
 ) -> Result<DataSource, MdRaidPlanError> {
-    materialize_mdraid_array_with_guard(conn, case_root, case_id, plan, inputs, cancel, None)
+    materialize_mdraid_array_with_guard(conn, case_root, case_id, plan, inputs, cancel, None, None)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn materialize_mdraid_array_with_guard(
     conn: &rusqlite::Connection,
     case_root: &std::path::Path,
@@ -53,6 +54,7 @@ pub fn materialize_mdraid_array_with_guard(
     inputs: &[domain::structure::SourceRevisionRef],
     cancel: &AtomicBool,
     guard: Option<&super::PublicationGuard<'_>>,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<DataSource, MdRaidPlanError> {
     ensure_not_cancelled(cancel)?;
     if let Some(guard) = guard {
@@ -60,7 +62,14 @@ pub fn materialize_mdraid_array_with_guard(
     }
     let source =
         registration::register_mdraid_array(conn, case_root, case_id, plan, inputs, cancel)?;
-    materialize_mdraid_source_catalog_guarded(conn, case_root, &source.id, cancel, guard)?;
+    materialize_mdraid_source_catalog_guarded(
+        conn,
+        case_root,
+        &source.id,
+        cancel,
+        guard,
+        deadline_unix_ms,
+    )?;
     Ok(source)
 }
 
@@ -83,7 +92,7 @@ pub fn materialize_mdraid_source_catalog_with_cancel(
     source_id: &DataSourceId,
     cancel: &AtomicBool,
 ) -> Result<(), MdRaidPlanError> {
-    materialize_mdraid_source_catalog_guarded(conn, case_root, source_id, cancel, None)
+    materialize_mdraid_source_catalog_guarded(conn, case_root, source_id, cancel, None, None)
 }
 
 fn materialize_mdraid_source_catalog_guarded(
@@ -92,6 +101,7 @@ fn materialize_mdraid_source_catalog_guarded(
     source_id: &DataSourceId,
     cancel: &AtomicBool,
     guard: Option<&super::PublicationGuard<'_>>,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<(), MdRaidPlanError> {
     ensure_not_cancelled(cancel)?;
     let repo = DataSourceRepo::new(conn);
@@ -151,6 +161,7 @@ fn materialize_mdraid_source_catalog_guarded(
         attempt: &attempt,
         validator: &validator,
         cancel,
+        deadline_unix_ms,
     });
     match result {
         Ok(()) => Ok(()),

@@ -1,5 +1,3 @@
-use std::sync::atomic::Ordering;
-
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use transport::CommandError;
 
@@ -29,14 +27,21 @@ pub fn build_native_catalog(
         if outcome.is_ok() {
             profiler
                 .check_output()
-                .map_err(CommandError::from_typed_service_error)?;
+                .map_err(CommandError::from_typed_service_error)
+                .map_err(NativeCatalogError::from)
+                .map_err(super::completion::published_error)?;
         }
     }
     outcome
 }
 
 fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, NativeCatalogError> {
-    ensure_active(request.connection, request.case_root, request.cancel)?;
+    ensure_active(
+        request.connection,
+        request.case_root,
+        request.cancel,
+        request.deadline_unix_ms,
+    )?;
     let mut counts = JobOutcomeCounts::default();
     let source_path = request.import_config.source_path_display.clone();
     let mut ctx = ImportJobContext {
@@ -50,6 +55,7 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
             projection_policy: timeline::TimelineProjectionPolicy::default(),
             event_sink: request.event_sink,
             cancel_token: request.cancel,
+            deadline_unix_ms: request.deadline_unix_ms,
             max_import_workers: request.max_workers,
             max_analysis_workers: None,
             analysis_mode: crate::import_analysis::ImportAnalysisMode::MetadataOnly,
@@ -61,6 +67,7 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         content_kind: ImportContentKind::Filesystem,
         profiler: request.profiler.cloned(),
         runtime: None,
+        generation_lease: None,
     };
     ctx.report_job_progress(0, "Attaching data source")?;
     crate::import_pipeline::profile::emit_timed_phase_profile(
@@ -97,6 +104,10 @@ fn execute_catalog(
     validate_publication: Option<&CatalogPublicationGuard<'_>>,
 ) -> Result<CatalogBuildResult, NativeCatalogError> {
     input.bind(ctx, source, initialize)?;
+    ctx.generation_lease = Some(domain::structure::RevisionReadLease::acquire_generation(
+        &ctx.case_id.0,
+        &source.id.0,
+    ));
     let _workspace = setup::admit_workspace(ctx)?;
     let catalog = {
         let lease = ctx
@@ -109,7 +120,9 @@ fn execute_catalog(
         super::build_catalog(ctx, source)?
     };
     let result = super::completion::publish(ctx, source, catalog, input, validate_publication)?;
-    crate::import_pipeline::phases::emit_data_source_ready(ctx, source)?;
+    crate::import_pipeline::phases::emit_data_source_ready(ctx, source)
+        .map_err(NativeCatalogError::from)
+        .map_err(super::completion::published_error)?;
     Ok(result)
 }
 
@@ -119,6 +132,10 @@ fn finish(
     outcome: Result<CatalogBuildResult, NativeCatalogError>,
 ) -> Result<CatalogBuildResult, NativeCatalogError> {
     if let Err(error) = &outcome {
+        if matches!(error, NativeCatalogError::Operation(command) if command.code == "RESOURCE_BUSY")
+        {
+            return outcome;
+        }
         let command = match error {
             NativeCatalogError::Operation(command) => command.clone(),
             error => CommandError::from_service_error(error),
@@ -132,13 +149,13 @@ fn ensure_active(
     connection: &rusqlite::Connection,
     case_root: &std::path::Path,
     cancel: &std::sync::atomic::AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<(), NativeCatalogError> {
     if !connection.is_autocommit() {
         return Err(NativeCatalogError::ActiveCaseTransaction);
     }
-    if cancel.load(Ordering::Acquire) {
-        return Err(CommandError::cancelled("Catalog construction cancelled").into());
-    }
+    evidence_core::reader::check_read_control(cancel, deadline_unix_ms)
+        .map_err(crate::import_pipeline::resource_error::command_error)?;
     let path = connection
         .path()
         .ok_or(NativeCatalogError::SourceIdentity)?;

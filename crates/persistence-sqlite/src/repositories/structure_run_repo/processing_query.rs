@@ -15,6 +15,41 @@ const PROCESSING_REQUEST: &str = "json_type(run.request_json,'$.importOptions') 
          IN ('native-artifacts','native-timeline')";
 
 impl StructureRunRepo<'_> {
+    pub fn list_active_runs_for_source(
+        &self,
+        case_id: &str,
+        source_id: &str,
+        limit: u16,
+    ) -> RunRepoResult<Vec<RunRecord>> {
+        storage::label(case_id)?;
+        storage::label(source_id)?;
+        if limit == 0 || limit > 128 {
+            return Err(RunRepoError::Limit("source run rows"));
+        }
+        let keys = self
+            .conn
+            .prepare(
+                "SELECT run.run_id FROM structure_runs AS run
+                 WHERE run.case_id=?1 AND run.state IN ('queued','running')
+                   AND EXISTS (
+                     SELECT 1 FROM json_each(run.request_json,'$.inputs') AS input
+                     WHERE json_extract(input.value,'$.capture.source.sourceId')=?2
+                        OR json_extract(input.value,'$.sourceId')=?2
+                   )
+                 ORDER BY run.rowid LIMIT ?3",
+            )?
+            .query_map(params![case_id, source_id, limit], |row| {
+                Ok(RunKey {
+                    case_id: case_id.into(),
+                    run_id: row.get(0)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        keys.iter()
+            .map(|key| self.get(key)?.ok_or(RunRepoError::NotFound))
+            .collect()
+    }
+
     pub fn find_processing_run(
         &self,
         case_id: &str,

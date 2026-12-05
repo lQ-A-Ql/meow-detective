@@ -11,6 +11,7 @@ pub struct PartitionEnumerationRequest<'a> {
     pub candidate: &'a datasource_service::ImageFilesystemCandidate,
     pub progress_cb: Option<&'a dyn Fn(u32)>,
     pub cancel_token: Option<&'a AtomicBool>,
+    pub deadline_unix_ms: Option<u64>,
 }
 
 pub fn enumerate_partition_with_fs(
@@ -36,5 +37,6 @@ pub fn enumerate_partition_with_fs(
         Some(request.root_name),
         request.progress_cb,
         request.cancel_token,
+        request.deadline_unix_ms,
     )
 }

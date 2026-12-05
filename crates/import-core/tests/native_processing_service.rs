@@ -437,7 +437,7 @@ fn assert_capability_publication(
     let previous = repository.get(case_id, source_id, capability).unwrap();
     for commit in [false, true] {
         let transaction = fixture.conn.unchecked_transaction().unwrap();
-        publish_processing_capability(&transaction, result).unwrap();
+        publish_processing_capability(&transaction, result, None).unwrap();
         let published = SourceCapabilityRepo::new(&transaction)
             .get(case_id, source_id, capability)
             .unwrap()

@@ -43,6 +43,7 @@ fn submit(fixture: &Fixture, config: ImportSourceConfig, job: &JobId) -> RunCrea
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: job,
+        client_request_key: job.0.as_str(),
         sources: vec![config],
         evidence_set: None,
         max_import_workers: Some(1),

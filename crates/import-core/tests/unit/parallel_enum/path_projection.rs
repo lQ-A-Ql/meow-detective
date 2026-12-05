@@ -37,7 +37,7 @@ fn parent_identity_rejects_reused_files_and_directory_sequences() {
     records[5].parent_sequence_number = 6;
     let mut catalog = stage_mft_records_for_test(&c, &records, "source", 4);
     catalog
-        .update_staging_paths(&c, "source", 4, &AtomicBool::new(false))
+        .update_staging_paths(&c, "source", 4, &AtomicBool::new(false), None)
         .unwrap();
     let path = |id| {
         c.query_row(
@@ -72,6 +72,7 @@ fn narrow_paths_keep_facts_and_exact_root_orphan_deleted_cycle_values() {
         &map,
         &HashSet::from([101]),
         &AtomicBool::new(false),
+        None,
     )
     .unwrap();
     assert_eq!(stats.updated_main_rows, 0);
@@ -115,6 +116,7 @@ fn cancellation_during_narrow_insert_restores_the_previous_projection_and_marker
         &map,
         &HashSet::new(),
         &AtomicBool::new(false),
+        None,
     )
     .unwrap();
     Repo::tree_shape(&c).unwrap();
@@ -132,7 +134,7 @@ fn cancellation_during_narrow_insert_restores_the_previous_projection_and_marker
     .unwrap();
     c.execute_batch("CREATE TRIGGER cancel_insert AFTER INSERT ON ntfs_paths WHEN NEW.record_num=16 BEGIN SELECT cancel_path(); END").unwrap();
     assert!(matches!(
-        update_mft_staging_paths_via_sqlite(&c, "source", 4, &map, &HashSet::new(), &cancel),
+        update_mft_staging_paths_via_sqlite(&c, "source", 4, &map, &HashSet::new(), &cancel, None),
         Err(ParallelEnumError::Cancelled)
     ));
     assert!(c.is_autocommit());
@@ -168,6 +170,7 @@ fn very_deep_ancestor_chain_is_bounded_and_never_publishes_partial_paths() {
         &map,
         &HashSet::new(),
         &AtomicBool::new(false),
+        None,
     );
     assert!(matches!(
         result,
@@ -197,6 +200,7 @@ fn long_leaf_paths_stream_without_a_second_catalog_sized_path_cache() {
         &map,
         &HashSet::new(),
         &AtomicBool::new(false),
+        None,
     )
     .unwrap();
     assert_eq!(stats.materialized_rows, 2001);

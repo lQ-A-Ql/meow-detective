@@ -25,9 +25,11 @@ pub use diagnostics::CatalogDiagnosticLocator;
 pub use execution::build_native_catalog;
 pub use failure::record_catalog_failure_in_transaction;
 pub(crate) use local_lvm::SourceLocalLvmFactory;
-pub use published::{published_catalog_result, validate_published_catalog_result};
+pub use published::{
+    published_catalog_result, recover_catalog_handoffs, validate_published_catalog_result,
+};
 pub use result::{
-    published_namespace_locator, CatalogBuildResult, CatalogContent, CatalogCounts,
+    published_namespace_locator, CatalogBuildResult, CatalogContent, CatalogCounts, CatalogHandoff,
     CatalogNamespaceLocator, CatalogPublication,
 };
 
@@ -51,6 +53,7 @@ pub struct NativeCatalogRequest<'a> {
     pub import_config: ImportSourceConfig,
     pub input_policy: CatalogInputPolicy,
     pub cancel: &'a Arc<AtomicBool>,
+    pub deadline_unix_ms: Option<u64>,
     pub max_workers: Option<usize>,
     pub event_sink: Option<&'a dyn ImportEventSink>,
     pub profiler: Option<&'a crate::import_pipeline::ImportProfiler>,

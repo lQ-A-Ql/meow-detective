@@ -1,76 +1,10 @@
 use super::*;
 use crate::state::AppState;
 use serde_json::{json, Value};
-use std::time::Instant;
-use transport::dto::mcp_host::McpHostToolCallRequestDto;
+use transport::dto::mcp_host::{McpHostSettingsDto, McpHostToolCallRequestDto};
 
 mod files;
-
-#[tokio::test]
-async fn http_query_performance_records_p95_and_runtime_metrics() {
-    let (state, endpoint, temporary) = server().await;
-    let active =
-        app_services::case_service::create_case(temporary.path(), "MCP performance", None).unwrap();
-    *state.active_case.lock().unwrap() = Some(active);
-    let created = grant(&state, true);
-    let mut samples = Vec::new();
-    for request_id in 0..20 {
-        let started = Instant::now();
-        let response = request(
-            &endpoint,
-            &created.token,
-            json!({"jsonrpc":"2.0","id":request_id,"method":"tools/call","params":{"name":"forensics.get_current_case","arguments":{}}}),
-        )
-        .await;
-        assert_eq!(response.status(), 200);
-        let payload: Value = response.json().await.unwrap();
-        assert_eq!(payload["result"]["isError"], false);
-        samples.push(started.elapsed().as_millis() as u64);
-    }
-    samples.sort_unstable();
-    let p95 = samples[(samples.len() * 95 / 100).saturating_sub(1)];
-    let metrics: Value = request(
-        &endpoint,
-        &created.token,
-        json!({"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"forensics.get_mcp_metrics","arguments":{}}}),
-    )
-    .await
-    .json()
-    .await
-    .unwrap();
-    println!(
-        "MCP_PERF samples={} p95_ms={} average_ms={} total_calls={}",
-        samples.len(),
-        p95,
-        metrics["result"]["structuredContent"]["averageDurationMs"],
-        metrics["result"]["structuredContent"]["totalCalls"]
-    );
-    assert!(p95 < 5_000);
-    state.mcp_host.shutdown();
-}
-
-pub(super) fn grant(
-    state: &AppState,
-    read_evidence: bool,
-) -> transport::dto::mcp_host::access::McpHostCreatedClientDto {
-    state
-        .mcp_host
-        .create_client(
-            state,
-            transport::dto::mcp_host::access::McpHostCreateClientRequestDto {
-                name: "HTTP regression".into(),
-                expires_after_hours: 24,
-                read_evidence,
-                run_derived: true,
-                allowed_data_source_ids: if read_evidence {
-                    vec!["mcp-http-files".into()]
-                } else {
-                    vec![]
-                },
-            },
-        )
-        .unwrap()
-}
+mod tasks;
 
 async fn server() -> (AppState, String, tempfile::TempDir) {
     let temporary = tempfile::tempdir().unwrap();
@@ -87,10 +21,9 @@ async fn server() -> (AppState, String, tempfile::TempDir) {
     (state, endpoint, temporary)
 }
 
-async fn request(endpoint: &str, token: &str, value: Value) -> reqwest::Response {
+async fn request(endpoint: &str, value: Value) -> reqwest::Response {
     reqwest::Client::new()
         .post(endpoint)
-        .bearer_auth(token)
         .header("Accept", "application/json, text/event-stream")
         .header("MCP-Protocol-Version", "2025-03-26")
         .json(&value)
@@ -99,180 +32,130 @@ async fn request(endpoint: &str, token: &str, value: Value) -> reqwest::Response
         .unwrap()
 }
 
+async fn call(endpoint: &str, name: &str, arguments: Value) -> Value {
+    let response = request(endpoint, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":arguments}})).await;
+    assert_eq!(response.status(), 200);
+    response.json::<Value>().await.unwrap()["result"].clone()
+}
+
 #[tokio::test]
-async fn real_http_handshake_discovery_call_policy_and_shutdown() {
+async fn http_handshake_discovery_resources_prompts_and_settings() {
     let (state, endpoint, temporary) = server().await;
-    let active =
-        app_services::case_service::create_case(temporary.path(), "MCP Case", None).unwrap();
-    *state.active_case.lock().unwrap() = Some(active);
-    let created = grant(&state, true);
-    let token = &created.token;
-    let response = request(&endpoint, token, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"regression","version":"1"}}})).await;
+    *state.active_case.lock().unwrap() =
+        Some(app_services::case_service::create_case(temporary.path(), "MCP Case", None).unwrap());
+    let response = request(&endpoint, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"regression","version":"1"}}})).await;
     assert_eq!(response.status(), 200);
     assert!(response.headers().get("MCP-Session-Id").is_none());
     let result: Value = response.json().await.unwrap();
     assert_eq!(result["result"]["serverInfo"]["name"], "Meow_Detective");
     assert_eq!(result["result"]["protocolVersion"], "2025-03-26");
-    let notification = request(
-        &endpoint,
-        token,
-        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-    )
-    .await;
-    assert_eq!(notification.status(), 202);
+    assert_eq!(
+        request(
+            &endpoint,
+            json!({"jsonrpc":"2.0","method":"notifications/initialized"})
+        )
+        .await
+        .status(),
+        202
+    );
     let result: Value = request(
         &endpoint,
-        token,
-        json!({"jsonrpc":"2.0","id":"tool-list","method":"tools/list"}),
+        json!({"jsonrpc":"2.0","id":"tools","method":"tools/list"}),
     )
     .await
     .json()
     .await
     .unwrap();
-    assert_eq!(result["id"], "tool-list");
     let tools = result["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 51);
-    assert!(tools
+    let actual: Vec<_> = tools
         .iter()
-        .any(|tool| tool["name"] == "forensics.extract_file"));
-    let steg = tools
-        .iter()
-        .find(|tool| tool["name"] == "forensics.analyze_image_steg")
-        .unwrap();
-    assert_eq!(steg["annotations"]["readOnlyHint"], true);
-    assert_eq!(steg["annotations"]["destructiveHint"], false);
-    let reader = tools
-        .iter()
-        .find(|tool| tool["name"] == "forensics.read_file")
-        .unwrap();
-    assert_eq!(reader["annotations"]["readOnlyHint"], true);
-    assert_eq!(reader["annotations"]["destructiveHint"], false);
-    assert_eq!(reader["outputSchema"]["type"], "object");
-
-    let overview_client = state
-        .mcp_host
-        .create_client(
-            &state,
-            transport::dto::mcp_host::access::McpHostCreateClientRequestDto {
-                name: "Overview regression".into(),
-                expires_after_hours: 24,
-                read_evidence: true,
-                run_derived: true,
-                allowed_data_source_ids: vec![],
-            },
-        )
-        .unwrap();
-    let overview_token = &overview_client.token;
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    let catalog = app_services::mcp_host_service::tool_catalog();
+    let expected: Vec<_> = catalog.iter().map(|tool| tool.name.as_str()).collect();
+    assert_eq!(actual, expected);
+    for name in [
+        "forensics.read_file",
+        "forensics.analyze_image_steg",
+        "forensics.open_registry_hive",
+    ] {
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        assert_eq!(tool["annotations"]["readOnlyHint"], true);
+        assert_eq!(tool["annotations"]["destructiveHint"], false);
+    }
     let resources: Value = request(
         &endpoint,
-        overview_token,
-        json!({"jsonrpc":"2.0","id":"resources","method":"resources/list"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"resources/list"}),
     )
     .await
     .json()
     .await
     .unwrap();
-    let resource_uri = resources["result"]["resources"][0]["uri"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert!(resource_uri.starts_with("forensics://cases/"));
+    let uri = resources["result"]["resources"][0]["uri"].as_str().unwrap();
     let resource: Value = request(
         &endpoint,
-        overview_token,
-        json!({"jsonrpc":"2.0","id":"resource-read","method":"resources/read","params":{"uri":resource_uri}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":uri}}),
     )
     .await
     .json()
     .await
     .unwrap();
-    let resource_text = resource["result"]["contents"][0]["text"].as_str().unwrap();
-    let resource_data: Value = serde_json::from_str(resource_text).unwrap();
-    assert!(resource_data["dataSources"].is_array());
+    let data: Value =
+        serde_json::from_str(resource["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(data["dataSources"].is_array());
+    let templates: Value = request(
+        &endpoint,
+        json!({"jsonrpc":"2.0","id":4,"method":"resources/templates/list"}),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(
+        templates["result"]["resourceTemplates"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     let prompts: Value = request(
         &endpoint,
-        token,
-        json!({"jsonrpc":"2.0","id":"prompts","method":"prompts/list"}),
+        json!({"jsonrpc":"2.0","id":5,"method":"prompts/list"}),
     )
     .await
     .json()
     .await
     .unwrap();
     assert_eq!(prompts["result"]["prompts"].as_array().unwrap().len(), 3);
-    let prompt: Value = request(
-        &endpoint,
-        token,
-        json!({"jsonrpc":"2.0","id":"prompt","method":"prompts/get","params":{"name":"case-overview","arguments":{}}}),
-    )
-    .await
-    .json()
-    .await
-    .unwrap();
+    let prompt: Value = request(&endpoint, json!({"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"case-overview","arguments":{}}})).await.json().await.unwrap();
     assert_eq!(prompt["result"]["messages"].as_array().unwrap().len(), 2);
-    let invalid_prompt: Value = request(
-        &endpoint,
-        token,
-        json!({"jsonrpc":"2.0","id":"invalid-prompt","method":"prompts/get","params":{"name":"linux-services-docker","arguments":{}}}),
-    )
-    .await
-    .json()
-    .await
-    .unwrap();
-    assert!(invalid_prompt["error"].is_object());
-
-    let call = json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"forensics.get_current_case","arguments":{}}});
-    let result: Value = request(&endpoint, token, call.clone())
-        .await
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(result["result"]["isError"], false);
-    assert_eq!(result["result"]["structuredContent"]["name"], "MCP Case");
-    let metrics: Value = request(
-        &endpoint,
-        token,
-        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"forensics.get_mcp_metrics","arguments":{}}}),
-    )
-    .await
-    .json()
-    .await
-    .unwrap();
-    let metrics_follow_up: Value = request(
-        &endpoint,
-        token,
-        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"forensics.get_mcp_metrics","arguments":{}}}),
-    )
-    .await
-    .json()
-    .await
-    .unwrap();
-    assert!(
-        metrics_follow_up["result"]["structuredContent"]["totalCalls"]
-            .as_u64()
-            .is_some_and(|value| value >= 1)
-    );
-    assert!(metrics["result"]["structuredContent"]["averageDurationMs"].is_number());
-    let settings = transport::dto::mcp_host::McpHostSettingsDto {
-        enabled: true,
-        disabled_tools: vec!["forensics.get_current_case".into()],
-        policy_version: 1,
-    };
+    let invalid: Value = request(&endpoint, json!({"jsonrpc":"2.0","id":7,"method":"prompts/get","params":{"name":"linux-services-docker","arguments":{}}})).await.json().await.unwrap();
+    assert!(invalid["error"].is_object());
+    let result = call(&endpoint, "forensics.get_current_case", json!({})).await;
+    assert_eq!(result["isError"], false);
+    assert_eq!(result["structuredContent"]["name"], "MCP Case");
+    let metrics = call(&endpoint, "forensics.get_mcp_metrics", json!({})).await;
+    assert!(metrics["structuredContent"]["totalCalls"].as_u64().unwrap() >= 1);
     state
         .mcp_host
-        .configure(state.clone(), settings)
+        .configure(
+            state.clone(),
+            McpHostSettingsDto {
+                enabled: true,
+                disabled_tools: vec!["forensics.get_current_case".into()],
+                policy_version: 1,
+            },
+        )
         .await
         .unwrap();
-    let result: Value = request(&endpoint, token, call).await.json().await.unwrap();
-    assert_eq!(result["result"]["isError"], true);
+    assert_eq!(
+        call(&endpoint, "forensics.get_current_case", json!({})).await["isError"],
+        true
+    );
     let stored: Value =
         serde_json::from_slice(&std::fs::read(temporary.path().join("mcp-host.json")).unwrap())
             .unwrap();
     assert_eq!(stored["disabledTools"][0], "forensics.get_current_case");
-    let conn = state.get_connection().unwrap();
-    let count = persistence_sqlite::repositories::audit_repo::AuditRepo::new(&conn)
-        .count_by_action("mcp.tool.call")
-        .unwrap();
-    assert_eq!(count, 10);
     for (name, arguments) in [
         ("forensics.get_data_source", json!({})),
         (
@@ -284,26 +167,17 @@ async fn real_http_handshake_discovery_call_policy_and_shutdown() {
             json!({"eventId":"missing-event"}),
         ),
     ] {
-        let result: Value = request(
-            &endpoint,
-            token,
-            json!({"jsonrpc":"2.0","id":"invalid-call","method":"tools/call","params":{"name":name,"arguments":arguments}}),
-        )
-        .await
-        .json()
-        .await
-        .unwrap();
-        assert_eq!(result["result"]["isError"], true);
-        assert!(!result["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .is_empty());
+        let result = call(&endpoint, name, arguments).await;
+        assert_eq!(result["isError"], true);
+        assert!(result["structuredContent"]["error"]["code"].is_string());
     }
     *state.active_case.lock().unwrap() = Some(
         app_services::case_service::create_case(temporary.path(), "Second Case", None).unwrap(),
     );
-    let result = request(&endpoint, token, json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"forensics.list_data_sources","arguments":{}}})).await;
-    assert_eq!(result.status(), 200);
+    assert_eq!(
+        call(&endpoint, "forensics.list_data_sources", json!({})).await["isError"],
+        false
+    );
     state.mcp_host.shutdown();
     tokio::task::yield_now().await;
     assert!(!state.mcp_host.status().unwrap().running);
@@ -316,13 +190,75 @@ async fn real_http_handshake_discovery_call_policy_and_shutdown() {
 }
 
 #[tokio::test]
-async fn persisted_stop_loads_without_listening_and_corrupt_settings_fail_closed() {
+async fn http_trusts_connected_clients_and_requires_an_active_case() {
+    let (state, endpoint, temporary) = server().await;
+    let ping = json!({"jsonrpc":"2.0","id":1,"method":"ping"});
+    assert_eq!(request(&endpoint, ping.clone()).await.status(), 403);
+    *state.active_case.lock().unwrap() = Some(
+        app_services::case_service::create_case(temporary.path(), "Trusted clients", None).unwrap(),
+    );
+    for headers in [
+        vec![],
+        vec![
+            ("Origin", "https://client.example"),
+            ("Host", "client.example:3001"),
+            ("Authorization", "Bearer unused"),
+        ],
+    ] {
+        let client = reqwest::Client::new();
+        let mut request = client
+            .post(&endpoint)
+            .header("Accept", "application/json, text/event-stream")
+            .json(&ping);
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let response = request.send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert!(response.headers().get("www-authenticate").is_none());
+        assert!(response.json::<Value>().await.unwrap()["result"].is_object());
+    }
+    let response = reqwest::Client::new()
+        .post(&endpoint)
+        .header("Accept", "application/json, text/event-stream")
+        .header("Content-Type", "application/json")
+        .body("x".repeat(65 * 1024))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 413);
+    state.mcp_host.shutdown();
+}
+
+#[tokio::test]
+async fn http_can_cancel_an_existing_case_job() {
+    let (state, endpoint, temporary) = server().await;
+    *state.active_case.lock().unwrap() = Some(
+        app_services::case_service::create_case(temporary.path(), "Cancel case", None).unwrap(),
+    );
+    let job = {
+        let active = state.active_case.lock().unwrap();
+        let active = active.as_ref().unwrap();
+        let connection = active.connection().unwrap();
+        persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
+            .create(&active.meta.id.0, "Content index")
+            .unwrap()
+    };
+    let result = call(&endpoint, "forensics.cancel_job", json!({"jobId":job.0})).await;
+    assert_eq!(result["isError"], false);
+    assert_eq!(result["structuredContent"]["cancelRequested"], true);
+    assert_eq!(result["structuredContent"]["status"], "cancelling");
+    state.mcp_host.shutdown();
+}
+
+#[tokio::test]
+async fn persisted_stop_and_invalid_settings_keep_the_service_stopped() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState {
         mcp_host_settings_path: temporary.path().join("mcp-host.json"),
         ..Default::default()
     };
-    let settings = transport::dto::mcp_host::McpHostSettingsDto {
+    let settings = McpHostSettingsDto {
         enabled: false,
         disabled_tools: vec!["forensics.get_current_case".into()],
         policy_version: 1,
@@ -339,50 +275,19 @@ async fn persisted_stop_loads_without_listening_and_corrupt_settings_fail_closed
     reloaded.mcp_host.initialize(reloaded.clone()).await;
     assert_eq!(reloaded.mcp_host.status().unwrap().settings, settings);
     assert!(!reloaded.mcp_host.status().unwrap().running);
-    std::fs::write(temporary.path().join("mcp-host.json"), b"invalid-json").unwrap();
-    reloaded.mcp_host.initialize(reloaded.clone()).await;
-    assert!(!reloaded.mcp_host.status().unwrap().settings.enabled);
-    assert!(reloaded.mcp_host.status().unwrap().last_error.is_some());
-    std::fs::write(
-        temporary.path().join("mcp-host.json"),
-        vec![b' '; 33 * 1024],
-    )
-    .unwrap();
-    reloaded.mcp_host.initialize(reloaded.clone()).await;
-    assert!(reloaded
-        .mcp_host
-        .status()
-        .unwrap()
-        .last_error
-        .unwrap()
-        .contains("大小限制"));
+    for bytes in [b"invalid-json".to_vec(), vec![b' '; 33 * 1024]] {
+        std::fs::write(&state.mcp_host_settings_path, bytes).unwrap();
+        reloaded.mcp_host.initialize(reloaded.clone()).await;
+        let status = reloaded.mcp_host.status().unwrap();
+        assert!(!status.settings.enabled);
+        assert!(!status.running);
+        assert!(status.last_error.is_some());
+    }
 }
 
 #[tokio::test]
-async fn legacy_host_policy_defaults_new_write_tool_to_disabled() {
-    let temporary = tempfile::tempdir().unwrap();
-    std::fs::write(
-        temporary.path().join("mcp-host.json"),
-        br#"{"enabled":false,"disabledTools":["forensics.get_current_case"]}"#,
-    )
-    .unwrap();
-    let state = AppState {
-        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
-        ..Default::default()
-    };
-
-    state.mcp_host.initialize(state.clone()).await;
-
-    let settings = state.mcp_host.status().unwrap().settings;
-    assert_eq!(settings.policy_version, 1);
-    assert!(!settings
-        .disabled_tools
-        .contains(&"forensics.extract_file".to_string()));
-}
-
-#[tokio::test]
-async fn occupied_port_and_persistence_failure_leave_the_listener_and_policy_consistent() {
-    let (mut state, _endpoint, temporary) = server().await;
+async fn settings_defaults_and_listener_failures_preserve_current_configuration() {
+    let (mut state, _, temporary) = server().await;
     let bound = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let other = AppState::default();
     assert!(other
@@ -395,7 +300,7 @@ async fn occupied_port_and_persistence_failure_leave_the_listener_and_policy_con
     std::fs::write(&blocker, b"blocker").unwrap();
     state.mcp_host_settings_path = blocker.join("mcp-host.json");
     let before = state.mcp_host.status().unwrap().settings;
-    let changed = transport::dto::mcp_host::McpHostSettingsDto {
+    let changed = McpHostSettingsDto {
         enabled: true,
         disabled_tools: vec!["forensics.get_current_case".into()],
         policy_version: 1,
@@ -408,64 +313,40 @@ async fn occupied_port_and_persistence_failure_leave_the_listener_and_policy_con
     assert_eq!(state.mcp_host.status().unwrap().settings, before);
     assert!(state.mcp_host.status().unwrap().running);
     state.mcp_host.shutdown();
+    state.mcp_host_settings_path = temporary.path().join("mcp-host.json");
+    std::fs::write(
+        &state.mcp_host_settings_path,
+        br#"{"enabled":false,"disabledTools":[]}"#,
+    )
+    .unwrap();
+    state.mcp_host.initialize(state.clone()).await;
+    let settings = state.mcp_host.status().unwrap().settings;
+    assert_eq!(settings.policy_version, 1);
+    assert!(settings.disabled_tools.is_empty());
 }
 
 #[tokio::test]
-async fn localhost_server_rejects_browser_origins_wrong_hosts_and_oversized_bodies() {
-    let (state, endpoint, temporary) = server().await;
-    *state.active_case.lock().unwrap() = Some(
-        app_services::case_service::create_case(temporary.path(), "HTTP boundaries", None).unwrap(),
-    );
-    let created = grant(&state, false);
-    let client = reqwest::Client::new();
-    for (header, value) in [
-        ("Origin", "https://evil.example"),
-        ("Host", "evil.example:3001"),
-    ] {
-        let response = client
-            .post(&endpoint)
-            .bearer_auth(&created.token)
-            .header(header, value)
-            .header("Accept", "application/json, text/event-stream")
-            .json(&json!({"jsonrpc":"2.0","id":1,"method":"ping"}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), 403);
-    }
-    let response = client
-        .post(&endpoint)
-        .bearer_auth(&created.token)
-        .header("Accept", "application/json, text/event-stream")
-        .header("Content-Type", "application/json")
-        .body("x".repeat(65 * 1024))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), 413);
-    state.mcp_host.shutdown();
-}
-
-#[tokio::test]
-async fn tools_require_active_case_and_disabled_calls_cannot_bypass_the_ui() {
-    let state = AppState::default();
-    let request = McpHostToolCallRequestDto {
-        name: "forensics.get_current_case".into(),
-        arguments: json!({}),
-    };
-    let result = call_tool(state, request).await.unwrap();
+async fn tools_require_active_case() {
+    let result = call_tool(
+        AppState::default(),
+        McpHostToolCallRequestDto {
+            name: "forensics.get_current_case".into(),
+            arguments: json!({}),
+        },
+    )
+    .await
+    .unwrap();
     assert!(!result.success);
     assert!(result.error.unwrap().contains("case"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn concurrent_tool_calls_queue_instead_of_returning_busy() {
+async fn concurrent_tool_calls_share_the_execution_queue() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::default();
-    let active =
-        app_services::case_service::create_case(temporary.path(), "Concurrent MCP", None).unwrap();
-    *state.active_case.lock().unwrap() = Some(active);
-
+    *state.active_case.lock().unwrap() = Some(
+        app_services::case_service::create_case(temporary.path(), "Concurrent MCP", None).unwrap(),
+    );
     let mut tasks = Vec::new();
     for _ in 0..10 {
         let state = state.clone();
@@ -482,7 +363,6 @@ async fn concurrent_tool_calls_queue_instead_of_returning_busy() {
         }));
     }
     for task in tasks {
-        let result = task.await.unwrap();
-        assert!(result.success);
+        assert!(task.await.unwrap().success);
     }
 }

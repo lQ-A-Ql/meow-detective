@@ -41,26 +41,6 @@ impl<'a> McpTaskBindingRepo<'a> {
             .map_err(Into::into)
     }
 
-    pub fn find_owned_task(
-        &self,
-        case_id: &str,
-        case_session_id: &str,
-        principal_id: &str,
-        task_id: &str,
-    ) -> DbResult<bool> {
-        self.conn
-            .query_row(
-                "SELECT EXISTS(
-                    SELECT 1 FROM mcp_task_bindings
-                    WHERE case_id=?1 AND case_session_id=?2
-                      AND principal_id=?3 AND task_id=?4
-                )",
-                params![case_id, case_session_id, principal_id, task_id],
-                |row| row.get(0),
-            )
-            .map_err(Into::into)
-    }
-
     pub fn insert(&self, binding: &McpTaskBinding) -> DbResult<()> {
         self.conn.execute(
             "INSERT INTO mcp_task_bindings(

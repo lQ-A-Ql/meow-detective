@@ -1,4 +1,4 @@
-use super::{grant, request, server};
+use super::{call, request, server};
 use crate::state::AppState;
 use app_services::{
     case_service, file_service,
@@ -7,8 +7,7 @@ use app_services::{
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use serde_json::{json, Value};
-use transport::dto::mcp_host::access::McpHostCreateClientRequestDto;
+use serde_json::json;
 use transport::dto::mcp_host::McpHostSettingsDto;
 
 fn attach_evidence(state: &AppState, temporary: &tempfile::TempDir) -> String {
@@ -48,23 +47,12 @@ fn attach_evidence(state: &AppState, temporary: &tempfile::TempDir) -> String {
     file_id
 }
 
-async fn call(endpoint: &str, token: &str, tool: &str, arguments: Value) -> Value {
-    let response = request(endpoint, token, json!({"jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{"name":tool,"arguments":arguments}})).await;
-    assert_eq!(response.status(), 200);
-    response.json::<Value>().await.unwrap()["result"].clone()
-}
-
 #[tokio::test]
-async fn http_files_return_evidence_bytes_audit_calls_and_enforce_policy_and_case_switch() {
+async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() {
     let (state, endpoint, temporary) = server().await;
     let file_id = attach_evidence(&state, &temporary);
-    let created = grant(&state, true);
-    let token = &created.token;
-    let initialize = request(&endpoint, token, json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"file-regression","version":"1"}}})).await;
-    assert_eq!(initialize.status(), 200);
     let roots = call(
         &endpoint,
-        token,
         "forensics.list_files",
         json!({"dataSourceId":"mcp-http-files"}),
     )
@@ -73,34 +61,25 @@ async fn http_files_return_evidence_bytes_audit_calls_and_enforce_policy_and_cas
     let directory = roots["structuredContent"]["rows"][0]["id"].clone();
     let children = call(
         &endpoint,
-        token,
         "forensics.list_files",
-        json!({"dataSourceId":"mcp-http-files", "parentId":directory}),
+        json!({"dataSourceId":"mcp-http-files","parentId":directory}),
     )
     .await;
     assert_eq!(children["structuredContent"]["rows"][0]["id"], file_id);
     let metadata = call(
         &endpoint,
-        token,
         "forensics.get_file_metadata",
         json!({"fileId":file_id}),
     )
     .await;
     assert_eq!(metadata["structuredContent"]["size"], 14);
-    let content = call(
-        &endpoint,
-        token,
-        "forensics.read_file",
-        json!({"fileId":file_id}),
-    )
-    .await;
+    let content = call(&endpoint, "forensics.read_file", json!({"fileId":file_id})).await;
     assert_eq!(content["isError"], false);
     assert_eq!(content["structuredContent"]["content"], "MCP byte proof");
     assert_eq!(content["structuredContent"]["eof"], true);
     assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
     let wrong_source = call(
         &endpoint,
-        token,
         "forensics.read_file",
         json!({"fileId":"ds:other-source:file-1"}),
     )
@@ -110,41 +89,14 @@ async fn http_files_return_evidence_bytes_audit_calls_and_enforce_policy_and_cas
         wrong_source["structuredContent"]["error"]["category"],
         "validation"
     );
-    let disabled_extract = call(
+    let extracted_path = temporary.path().join("desktop-extracted.txt");
+    let rejected = call(
         &endpoint,
-        token,
         "forensics.extract_file",
-        json!({
-            "fileId":file_id,
-            "destinationPath":temporary.path().join("disabled.txt").display().to_string()
-        }),
+        json!({"fileId":file_id,"destinationPath":extracted_path}),
     )
     .await;
-    assert_eq!(disabled_extract["isError"], true);
-    state
-        .mcp_host
-        .configure(
-            state.clone(),
-            McpHostSettingsDto {
-                enabled: true,
-                disabled_tools: Vec::new(),
-                policy_version: 1,
-            },
-        )
-        .await
-        .unwrap();
-    let extracted_path = temporary.path().join("http-extracted.txt");
-    let extracted = call(
-        &endpoint,
-        token,
-        "forensics.extract_file",
-        json!({
-            "fileId":file_id,
-            "destinationPath":extracted_path.display().to_string()
-        }),
-    )
-    .await;
-    assert_eq!(extracted["isError"], true);
+    assert_eq!(rejected["isError"], true);
     assert!(!extracted_path.exists());
     let desktop = crate::mcp_host::call_tool(
         state.clone(),
@@ -159,9 +111,8 @@ async fn http_files_return_evidence_bytes_audit_calls_and_enforce_policy_and_cas
     assert_eq!(std::fs::read(&extracted_path).unwrap(), b"MCP byte proof");
     let bad = call(
         &endpoint,
-        token,
         "forensics.read_file",
-        json!({"fileId":file_id, "path":"C:\\private.txt"}),
+        json!({"fileId":file_id,"path":"C:\\private.txt"}),
     )
     .await;
     assert_eq!(bad["isError"], true);
@@ -178,19 +129,21 @@ async fn http_files_return_evidence_bytes_audit_calls_and_enforce_policy_and_cas
         )
         .await
         .unwrap();
-    let blocked = call(
-        &endpoint,
-        token,
-        "forensics.read_file",
-        json!({"fileId":file_id}),
-    )
-    .await;
-    assert_eq!(blocked["isError"], true);
-    let conn = state.get_connection().unwrap();
-    let count = persistence_sqlite::repositories::audit_repo::AuditRepo::new(&conn)
-        .count_by_action("mcp.tool.call")
+    let blocked = call(&endpoint, "forensics.read_file", json!({"fileId":file_id})).await;
+    assert_eq!(
+        blocked["structuredContent"]["error"]["code"],
+        "MCP_TOOL_DISABLED"
+    );
+    let connection = state.get_connection().unwrap();
+    let events = persistence_sqlite::repositories::audit_repo::AuditRepo::new(&connection)
+        .query(None, Some("mcp.tool.call"), 20, 0)
         .unwrap();
-    assert_eq!(count, 10);
+    assert_eq!(events.len(), 9);
+    assert!(events.iter().any(|event| event.user_id == "http"));
+    assert!(events.iter().any(|event| event.user_id == "desktop"));
+    assert!(events
+        .iter()
+        .all(|event| !event.details.contains("MCP byte proof")));
     state
         .mcp_host
         .configure(state.clone(), McpHostSettingsDto::default())
@@ -199,8 +152,8 @@ async fn http_files_return_evidence_bytes_audit_calls_and_enforce_policy_and_cas
     *state.active_case.lock().unwrap() = Some(
         case_service::create_case(&temporary.path().join("cases"), "Other Case", None).unwrap(),
     );
-    let stale = request(&endpoint, token, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"forensics.read_file","arguments":{"fileId":file_id}}})).await;
-    assert_eq!(stale.status(), 200);
+    let stale = call(&endpoint, "forensics.read_file", json!({"fileId":file_id})).await;
+    assert_eq!(stale["isError"], true);
     assert_eq!(
         std::fs::read(temporary.path().join("evidence/proof.txt")).unwrap(),
         b"MCP byte proof"
@@ -209,59 +162,44 @@ async fn http_files_return_evidence_bytes_audit_calls_and_enforce_policy_and_cas
 }
 
 #[tokio::test]
-async fn http_extract_uses_granted_relative_path_and_rejects_escape() {
+async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrite() {
     let (state, endpoint, temporary) = server().await;
     let file_id = attach_evidence(&state, &temporary);
-    let created = state
-        .mcp_host
-        .create_client(
-            &state,
-            McpHostCreateClientRequestDto {
-                name: "HTTP exporter".into(),
-                expires_after_hours: 24,
-                read_evidence: true,
-                run_derived: true,
-                allowed_data_source_ids: vec!["mcp-http-files".into()],
-            },
-        )
-        .unwrap();
-    state
-        .mcp_host
-        .configure(
-            state.clone(),
-            McpHostSettingsDto {
-                enabled: true,
-                disabled_tools: Vec::new(),
-                policy_version: 1,
-            },
-        )
-        .await
-        .unwrap();
-    let extracted = call(
-        &endpoint,
-        &created.token,
-        "forensics.extract_file",
-        json!({"fileId":file_id,"relativePath":"nested/proof.txt"}),
-    )
-    .await;
-    assert_eq!(extracted["isError"], false);
+    let arguments = json!({"fileId":file_id,"relativePath":"nested/proof.txt"});
     assert_eq!(
-        std::fs::read(
-            temporary
-                .path()
-                .join("Meow_Detective_Exports/mcp-http-files/nested/proof.txt")
-        )
-        .unwrap(),
-        b"MCP byte proof"
+        call(&endpoint, "forensics.extract_file", arguments.clone()).await["isError"],
+        false
     );
-    let rejected = call(
-        &endpoint,
-        &created.token,
-        "forensics.extract_file",
-        json!({"fileId":file_id,"relativePath":"../outside.txt"}),
-    )
-    .await;
-    assert_eq!(rejected["isError"], true);
+    let destination = temporary
+        .path()
+        .join("Meow_Detective_Exports/mcp-http-files/nested/proof.txt");
+    assert_eq!(std::fs::read(&destination).unwrap(), b"MCP byte proof");
+    assert_eq!(
+        call(&endpoint, "forensics.extract_file", arguments).await["isError"],
+        true
+    );
+    for relative in [
+        "../outside.txt",
+        "nested/../../outside.txt",
+        "C:\\outside.txt",
+        "proof.txt:stream",
+    ] {
+        assert_eq!(
+            call(
+                &endpoint,
+                "forensics.extract_file",
+                json!({"fileId":file_id,"relativePath":relative})
+            )
+            .await["isError"],
+            true
+        );
+    }
+    let invalid = request(&endpoint, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"forensics.extract_file","arguments":{"fileId":file_id,"relativePath":42}}})).await;
+    assert_eq!(
+        invalid.json::<serde_json::Value>().await.unwrap()["result"]["isError"],
+        true
+    );
     assert!(!temporary.path().join("outside.txt").exists());
+    assert_eq!(std::fs::read(&destination).unwrap(), b"MCP byte proof");
     state.mcp_host.shutdown();
 }

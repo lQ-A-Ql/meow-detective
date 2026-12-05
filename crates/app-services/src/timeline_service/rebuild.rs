@@ -104,13 +104,35 @@ pub fn rebuild_timeline_projection_with_progress(
             },
             Some(cancel),
         )?;
-        import_core::timeline_projection::materialize_file_activity_with_progress(
+        let projected = import_core::timeline_projection::materialize_file_activity_with_progress(
             &ready.connection,
             ready.platform,
             cancel,
             policy,
             progress,
-        )?;
+        );
+        if let Err(error) = projected {
+            let handle = source_kernel::source_db::open_registered_fjall_source_read_write(
+                case_root, &source.id,
+            )
+            .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
+            let payload = persistence_source::fjall::TimelineProjectionStatePayload::new(
+                persistence_source::fjall::TimelineProjectionState::Deferred,
+                source.id.0.clone(),
+                0,
+                0,
+                0,
+                Some(error.to_string()),
+            );
+            handle
+                .timeline_projection_mark_deferred(
+                    &source.id.0,
+                    &payload,
+                    persistence_source::fjall::PersistMode::SyncAll,
+                )
+                .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
+            return Err(error.into());
+        }
         rebuilt = true;
     }
     if let Some(target) = &target {

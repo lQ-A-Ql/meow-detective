@@ -138,6 +138,7 @@ impl ImportedSet {
             case_root: &case.root,
             case_id: &case.case_id,
             job_id: &job,
+            client_request_key: job.0.as_str(),
             sources,
             evidence_set: Some(&plan),
             max_import_workers: None,

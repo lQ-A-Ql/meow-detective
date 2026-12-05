@@ -8,6 +8,7 @@ use super::{NativeProcessingKind, NativeProcessingResult};
 pub fn publish_processing_capability(
     transaction: &Transaction<'_>,
     result: &NativeProcessingResult,
+    receipt: Option<&domain::structure::SnapshotAnalysisReceipt>,
 ) -> Result<(), CommandError> {
     let capability = match result.kind {
         NativeProcessingKind::Graph => "graph",
@@ -33,6 +34,7 @@ pub fn publish_processing_capability(
         },
         None,
         None,
+        receipt,
     )?;
     let repository = SourceCapabilityRepo::new(transaction);
     let mut row = repository

@@ -5,7 +5,7 @@ use domain::{
     CaseId, JobId,
 };
 use structure_runtime::{
-    structure_run_control_service::{execute_and_publish, publish_job_outcome},
+    structure_run_control_service::execute_and_publish,
     structure_run_service::StructureRunExecution,
 };
 use transport::CommandError;
@@ -19,6 +19,7 @@ pub struct StructureImportJob {
     pub job_id: JobId,
     pub owner: RunOwner,
     pub capabilities: Arc<StructureRunCapabilityPort>,
+    pub cancellation: Option<source_kernel::task_runtime::TaskCancellationScope>,
 }
 
 pub fn execute(
@@ -28,17 +29,6 @@ pub fn execute(
 ) -> Result<RunState, CommandError> {
     let connection = crate::connection::open_existing_case_db(&job.database)
         .map_err(crate::connection::command_error_from_db)?;
-    let _group =
-        match crate::import_job_coordinator::acquire_import_group_slot(&job.case_id.0, &cancel) {
-            Ok(lease) => lease,
-            Err(crate::import_job_coordinator::ImportGroupGateError::Cancelled) => {
-                return settle_queued(&connection, job, RunState::Cancelled);
-            }
-            Err(crate::import_job_coordinator::ImportGroupGateError::TimedOut) => {
-                settle_queued(&connection, job, RunState::Failed)?;
-                return Err(CommandError::timeout("Import group admission timed out"));
-            }
-        };
     execute_and_publish(
         StructureRunExecution {
             connection: &connection,
@@ -48,21 +38,8 @@ pub fn execute(
             cancel: &cancel,
             capabilities: job.capabilities.as_ref(),
         },
+        job.cancellation.clone(),
         started,
     )
     .map_err(CommandError::from_typed_service_error)
-}
-
-fn settle_queued(
-    connection: &rusqlite::Connection,
-    job: &StructureImportJob,
-    state: RunState,
-) -> Result<RunState, CommandError> {
-    persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(connection)
-        .transition(&job.owner, RunState::Queued, state)
-        .map_err(structure_runtime::structure_run_service::StructureRunServiceError::from)
-        .map_err(CommandError::from_typed_service_error)?;
-    publish_job_outcome(connection, &job.case_root, &job.owner, &job.job_id, state)
-        .map_err(CommandError::from_typed_service_error)?;
-    Ok(state)
 }

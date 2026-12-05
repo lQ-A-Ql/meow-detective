@@ -7,7 +7,7 @@ use std::{
 };
 
 use domain::{
-    structure::{RunOwner, RunState},
+    structure::{RunOwner, RunState, StructureSubmission},
     CaseId, JobId,
 };
 use persistence_sqlite::repositories::{
@@ -20,6 +20,7 @@ use rusqlite::{params, Transaction, TransactionBehavior};
 use crate::structure_runtime::RuntimeCapabilityPort;
 
 use crate::structure_run_service::{execute_validated_run, StructureRunExecution, ValidatedRun};
+use import_core::import_job_coordinator::{ImportGroupGateError, ImportGroupLease};
 
 use super::{metadata, Result, StructureRunControlError};
 
@@ -29,6 +30,7 @@ pub(super) struct ScheduledRun {
     pub case_id: CaseId,
     pub owner: RunOwner,
     pub capabilities: Arc<dyn RuntimeCapabilityPort>,
+    pub cancellation: source_kernel::task_runtime::TaskCancellationScope,
 }
 
 pub(super) fn execute(job: ScheduledRun, cancel: Arc<AtomicBool>) -> Result<()> {
@@ -42,6 +44,7 @@ pub(super) fn execute(job: ScheduledRun, cancel: Arc<AtomicBool>) -> Result<()> 
             cancel: &cancel,
             capabilities: job.capabilities.as_ref(),
         },
+        Some(job.cancellation),
         || {},
     )?;
     Ok(())
@@ -49,16 +52,18 @@ pub(super) fn execute(job: ScheduledRun, cancel: Arc<AtomicBool>) -> Result<()> 
 
 pub fn execute_and_publish(
     execution: StructureRunExecution<'_>,
+    cancellation: Option<source_kernel::task_runtime::TaskCancellationScope>,
     started: impl FnOnce(),
 ) -> Result<RunState> {
     if execution.owner.key.case_id != execution.active_case_id.0 {
         return Err(StructureRunControlError::Unavailable);
     }
-    let run = metadata::run(
+    let mut run = metadata::run(
         execution.connection,
         execution.active_case_id,
         &execution.owner.key.run_id,
     )?;
+    run.cancellation = cancellation;
     execute_validated_and_publish(execution, &run, started)
 }
 
@@ -72,6 +77,11 @@ pub(super) fn execute_validated_and_publish(
     let root = execution.case_root;
     run.require_queued(owner)
         .map_err(|_| StructureRunControlError::Unavailable)?;
+    let _import_group = match acquire_import_group(connection, root, owner, run, execution.cancel) {
+        Ok(group) => group,
+        Err(StructureRunControlError::Cancelled) => return Ok(RunState::Cancelled),
+        Err(error) => return Err(error),
+    };
     let job = begin_job(&execution, run)?;
     started();
     match execute_validated_run(execution, run) {
@@ -90,6 +100,48 @@ pub(super) fn execute_validated_and_publish(
             Err(error.into())
         }
     }
+}
+
+fn acquire_import_group(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    owner: &RunOwner,
+    run: &ValidatedRun,
+    cancel: &Arc<AtomicBool>,
+) -> Result<Option<ImportGroupLease>> {
+    if run.submission.import_options.is_none() {
+        return Ok(None);
+    }
+    match import_core::import_job_coordinator::acquire_import_group_slot(&owner.key.case_id, cancel)
+    {
+        Ok(lease) => Ok(Some(lease)),
+        Err(ImportGroupGateError::Cancelled) => {
+            settle_queued(connection, root, owner, run, RunState::Cancelled)?;
+            Err(StructureRunControlError::Cancelled)
+        }
+        Err(ImportGroupGateError::TimedOut) => {
+            settle_queued(connection, root, owner, run, RunState::Failed)?;
+            Err(StructureRunControlError::ImportAdmissionTimeout)
+        }
+    }
+}
+
+fn settle_queued(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    owner: &RunOwner,
+    run: &ValidatedRun,
+    state: RunState,
+) -> Result<()> {
+    StructureRunRepo::new(connection).transition(owner, RunState::Queued, state)?;
+    let job = JobId(
+        run.record
+            .registration
+            .job_id
+            .clone()
+            .ok_or(StructureRunControlError::JobBinding)?,
+    );
+    publish(connection, root, owner, &job, state)
 }
 
 fn begin_job(execution: &StructureRunExecution<'_>, run: &ValidatedRun) -> Result<JobId> {
@@ -157,9 +209,55 @@ fn publish_validated(
     state: RunState,
     run: &ValidatedRun,
 ) -> Result<()> {
-    if run.submission.import_options.is_some() {
+    let prepared =
+        super::publication::prepare(connection, case_root, owner, state, &run.submission)?;
+    publish_prepared(
+        connection,
+        case_root,
+        owner,
+        job,
+        state,
+        &run.submission,
+        prepared,
+    )
+}
+
+pub fn publish_terminal(
+    connection: &rusqlite::Connection,
+    case_root: &Path,
+    owner: &RunOwner,
+    job: &JobId,
+    state: RunState,
+    submission: &StructureSubmission,
+) -> Result<()> {
+    require_outcome(connection, owner, job, state)?;
+    let prepared = super::publication::prepare_terminal(connection, owner, state, submission)?;
+    publish_prepared(
+        connection, case_root, owner, job, state, submission, prepared,
+    )
+}
+
+fn publish_prepared(
+    connection: &rusqlite::Connection,
+    case_root: &Path,
+    owner: &RunOwner,
+    job: &JobId,
+    state: RunState,
+    submission: &StructureSubmission,
+    prepared: super::publication::PreparedPublication,
+) -> Result<()> {
+    if prepared.already_published {
+        return Ok(());
+    }
+    if submission.import_options.is_some() {
         crate::structure_import_service::publish_validated_import_outcome(
-            connection, case_root, owner, state, run,
+            connection,
+            case_root,
+            owner,
+            state,
+            submission,
+            &prepared.report,
+            &prepared.summary_sha256,
         )?;
         return Ok(());
     }
@@ -176,32 +274,17 @@ fn publish_validated(
         )
         .map_err(persistence_sqlite::DbError::from)?;
     let jobs = JobRepo::new(&transaction);
-    let saved = jobs
-        .find_by_id(job)?
-        .ok_or(StructureRunControlError::JobBinding)?;
     let partial = state == RunState::Partial;
-    if !matches!(saved.status.as_str(), "pending" | "running" | "cancelling") {
-        if saved.status != job_state(state)
-            || saved.failed_count != failed
-            || saved.partial != partial
-        {
-            return Err(StructureRunControlError::JobBinding);
-        }
-        return Ok(());
-    }
-    jobs.update_outcome_counts(job, 0, 0, failed, partial)?;
-    match state {
-        RunState::Succeeded | RunState::Partial => {
-            jobs.complete_committed(job, "Structure run completed")?
-        }
-        RunState::Cancelled => {
-            jobs.cancel(job, "Structure run cancelled")?;
-        }
-        RunState::Failed | RunState::Interrupted => {
-            jobs.fail_interrupted(job, "Structure run failed")?
-        }
-        _ => return Err(StructureRunControlError::InvalidRequest),
-    }
+    jobs.publish_run_outcome(
+        job,
+        job_state(state),
+        job_detail(state),
+        0,
+        0,
+        failed,
+        partial,
+    )?;
+    super::publication::mark_published(&transaction, owner, &prepared.summary_sha256)?;
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
@@ -266,5 +349,14 @@ fn job_state(state: RunState) -> &'static str {
         RunState::Succeeded | RunState::Partial => "completed",
         RunState::Cancelled => "cancelled",
         _ => "failed",
+    }
+}
+
+fn job_detail(state: RunState) -> &'static str {
+    match state {
+        RunState::Succeeded | RunState::Partial => "Structure run completed",
+        RunState::Cancelled => "Structure run cancelled",
+        RunState::Interrupted => "Structure run interrupted",
+        _ => "Structure run failed",
     }
 }

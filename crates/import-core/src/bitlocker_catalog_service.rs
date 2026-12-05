@@ -28,6 +28,7 @@ pub struct BitLockerCatalogRequest<'a> {
     pub input_lease: &'a SourcePublicationLease,
     pub work_key: &'a str,
     pub cancel: &'a AtomicBool,
+    pub deadline_unix_ms: Option<u64>,
     pub validate_publication:
         &'a dyn Fn(&rusqlite::Connection) -> Result<(), BitLockerCatalogError>,
 }
@@ -80,11 +81,17 @@ impl From<rusqlite::Error> for BitLockerCatalogError {
     }
 }
 
-pub(super) fn active(cancel: &AtomicBool) -> Result<(), BitLockerCatalogError> {
-    if cancel.load(std::sync::atomic::Ordering::Acquire) {
-        return Err(BitLockerCatalogError::Cancelled);
-    }
-    Ok(())
+pub(super) fn active(
+    cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
+) -> Result<(), BitLockerCatalogError> {
+    evidence_core::reader::check_read_control(cancel, deadline_unix_ms).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::Interrupted {
+            BitLockerCatalogError::Cancelled
+        } else {
+            BitLockerCatalogError::Io(error)
+        }
+    })
 }
 
 pub(super) fn require_capture(

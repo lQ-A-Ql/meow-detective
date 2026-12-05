@@ -9,9 +9,8 @@ use persistence_sqlite::repositories::{
 use source_kernel::source_runtime::lease::SourcePublicationLease;
 
 use super::{
-    capture::{check_cancel, CapturedIntake},
-    locator::IntakeLocator,
-    persistence, registration, StructureIntakeExecution, StructureIntakeServiceError,
+    capture::CapturedIntake, locator::IntakeLocator, persistence, registration,
+    StructureIntakeExecution, StructureIntakeServiceError,
 };
 
 pub(super) fn complete(
@@ -20,7 +19,8 @@ pub(super) fn complete(
     control: &rusqlite::Connection,
     captured: CapturedIntake,
 ) -> Result<StructureBootstrapObservationReceipt, StructureIntakeServiceError> {
-    check_cancel(execution.cancel)?;
+    evidence_core::reader::check_read_control(execution.cancel, execution.deadline_unix_ms)
+        .map_err(super::capture::input_io)?;
     locator.validate_metadata_snapshot()?;
     let (capture, lease) = bind_revision(execution, locator, &captured)?;
     evidence_access::source_runtime::content::persist_registered_content(
@@ -123,7 +123,11 @@ fn publish(
         rusqlite::TransactionBehavior::Immediate,
     )
     .map_err(persistence_sqlite::DbError::from)?;
-    check_cancel(execution.cancel)?;
+    evidence_core::reader::check_read_control(execution.cancel, execution.deadline_unix_ms)
+        .map_err(super::capture::input_io)?;
+    if let Some(validate) = execution.validate_publication {
+        validate(&transaction)?;
+    }
     super::execution::require_owner(execution)?;
     registration::validate_source(execution.connection, locator)?;
     let source = &receipt.capture.source;

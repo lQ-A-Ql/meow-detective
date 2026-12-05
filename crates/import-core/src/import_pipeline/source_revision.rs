@@ -114,7 +114,7 @@ fn verify_collection_access(
                 .map_err(|error| CommandError::internal(error.to_string()))?]),
             intent: ReadIntent::MetadataInspection,
             priority: ReadPriority::Normal,
-            deadline_unix_ms: None,
+            deadline_unix_ms: ctx.options.deadline_unix_ms,
             reorderable: true,
             consumers: vec!["import-runtime-access".into()],
             verification: ReadVerification::ContentDigest,

@@ -91,6 +91,7 @@ pub fn assert_stable_attempts() {
                     .collect(),
                 changed: &entry,
                 capabilities: &inputs,
+                source_queries: None,
             })
             .unwrap()
         else {

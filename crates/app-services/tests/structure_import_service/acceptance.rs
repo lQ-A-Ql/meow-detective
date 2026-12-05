@@ -33,6 +33,7 @@ fn local_disk_submission_is_queryable_and_preserves_explicit_import_settings() {
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
+        client_request_key: job.0.as_str(),
         sources: vec![config],
         evidence_set: None,
         max_import_workers: Some(1),
@@ -89,6 +90,7 @@ fn submitted_input_tickets_reject_changed_acquisition_and_policy() {
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
+        client_request_key: job.0.as_str(),
         sources: vec![prepare_import_source_config_with_kind(
             iso_path().to_str().unwrap(),
             DataSourcePlatform::Linux,

@@ -34,12 +34,28 @@ impl From<&str> for ParallelEnumError {
 }
 
 impl ParallelEnumError {
-    pub(super) fn recursive(message: String, cancelled: bool) -> Self {
-        if cancelled && message == "Cancelled" {
-            Self::Cancelled
-        } else {
-            Self::Filesystem(message)
+    pub(crate) fn resource_or_control_error(&self) -> Option<transport::CommandError> {
+        use transport::{ErrorCategory, ServiceErrorCategory};
+        if let Some(error) = source_kernel::resource_budget::ResourceError::find(self) {
+            return Some(transport::CommandError::from_typed_service_error(*error));
         }
+        match self.category() {
+            ErrorCategory::Timeout => Some(transport::CommandError::timeout(self.to_string())),
+            ErrorCategory::Cancelled => Some(transport::CommandError::cancelled(self.to_string())),
+            _ => None,
+        }
+    }
+
+    pub(super) fn check_active(
+        cancel: &std::sync::atomic::AtomicBool,
+        deadline_unix_ms: Option<u64>,
+    ) -> Result<(), Self> {
+        evidence_core::reader::check_read_control(cancel, deadline_unix_ms).map_err(|error| {
+            match error.kind() {
+                std::io::ErrorKind::Interrupted => Self::Cancelled,
+                _ => Self::Io(error),
+            }
+        })
     }
 }
 
@@ -47,6 +63,12 @@ impl transport::ServiceErrorCategory for ParallelEnumError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
             Self::Cancelled => transport::ErrorCategory::Cancelled,
+            Self::Io(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+                transport::ErrorCategory::Timeout
+            }
+            Self::Io(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                transport::ErrorCategory::Cancelled
+            }
             Self::Io(_) | Self::Db(_) => transport::ErrorCategory::Io,
             Self::MftParams(_) | Self::MftResourceLimit(_) | Self::InvalidPlan => {
                 transport::ErrorCategory::Validation

@@ -6,7 +6,7 @@ use super::schema::{
 use super::writer::{get_staging_meta, set_staging_meta};
 use rusqlite::Connection;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +55,7 @@ pub fn merge_all_staging_to_main_with_stats(
         manifest,
         progress_cb,
         None,
+        None,
     )
 }
 
@@ -65,14 +66,15 @@ pub fn merge_all_staging_to_main_with_cancel(
     manifest: &StagingManifest,
     progress_cb: Option<&dyn Fn(usize, usize)>,
     cancel_token: Option<&AtomicBool>,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<StagingMergeStats, StagingError> {
+    let token = AtomicBool::new(false);
+    let cancel = cancel_token.unwrap_or(&token);
     let mut stats = StagingMergeStats::default();
     let total = manifest.partitions.len();
 
     for (position, partition) in manifest.partitions.iter().enumerate() {
-        if cancel_token.is_some_and(|token| token.load(Ordering::Relaxed)) {
-            return Err(StagingError::Cancelled);
-        }
+        check_active(cancel, deadline_unix_ms)?;
         if partition.status != PartitionStatus::Done {
             continue;
         }
@@ -104,6 +106,7 @@ pub fn merge_all_staging_to_main_with_cancel(
     Ok(stats)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn merge_all_staging_to_main_with_catalog(
     main_conn: &Connection,
     case_root: &Path,
@@ -112,7 +115,10 @@ pub fn merge_all_staging_to_main_with_catalog(
     source: &source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
     progress_cb: Option<&dyn Fn(usize, usize)>,
     cancel_token: Option<&AtomicBool>,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<StagingMergeStats, StagingError> {
+    let token = AtomicBool::new(false);
+    let cancel = cancel_token.unwrap_or(&token);
     persistence_source::detail::require_source_store(main_conn)
         .map_err(|error| StagingError::Other(format!("Open native source storage: {error}")))?;
     let mut stats = StagingMergeStats::default();
@@ -123,10 +129,7 @@ pub fn merge_all_staging_to_main_with_catalog(
     })?;
 
     for (position, partition) in manifest.partitions.iter().enumerate() {
-        if cancel_token.is_some_and(|token| token.load(Ordering::Relaxed)) {
-            let _ = transaction.rollback();
-            return Err(StagingError::Cancelled);
-        }
+        check_active(cancel, deadline_unix_ms)?;
         if partition.status != PartitionStatus::Done
             || !enum_staging_db_path(case_root, data_source_id, partition.index).exists()
         {
@@ -155,26 +158,25 @@ pub fn merge_all_staging_to_main_with_catalog(
         report_progress(progress_cb, position + 1, total);
     }
 
-    crate::import_pipeline::mirror_catalog_records_from_connection(
+    evidence_access::catalog_projection::mirror_catalog_records_from_connection_with_control(
         &transaction,
         source,
         data_source_id,
-    )
-    .map_err(|error| {
-        StagingError::Other(format!(
-            "Mirror Fjall Catalog before SQLite commit: {error}"
-        ))
-    })?;
+        cancel,
+        deadline_unix_ms,
+    )?;
     source
         .persist(persistence_source::fjall::PersistMode::SyncAll)
         .map_err(|error| StagingError::Other(format!("Persist Fjall Catalog: {error}")))?;
     crate::import_pipeline::mark_catalog_projection_seeded(source, data_source_id)
         .map_err(|error| StagingError::Other(format!("Mark Fjall Catalog seeded: {error}")))?;
+    check_active(cancel, deadline_unix_ms)?;
     transaction.commit().map_err(|error| {
         StagingError::Other(format!("Commit SQLite Catalog projection: {error}"))
     })?;
 
     for partition_index in merged_partitions {
+        check_active(cancel, deadline_unix_ms)?;
         let staging_conn = persistence_sqlite::connection::open_database(
             &enum_staging_db_path(case_root, data_source_id, partition_index),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
@@ -188,6 +190,16 @@ pub fn merge_all_staging_to_main_with_catalog(
     }
 
     Ok(stats)
+}
+
+fn check_active(cancel: &AtomicBool, deadline_unix_ms: Option<u64>) -> Result<(), StagingError> {
+    evidence_core::reader::check_read_control(cancel, deadline_unix_ms).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::Interrupted {
+            StagingError::Cancelled
+        } else {
+            StagingError::Io(error)
+        }
+    })
 }
 
 fn partition_already_merged(

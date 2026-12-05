@@ -128,6 +128,8 @@ pub fn load_structure_intake_result(
             .as_deref()
             .ok_or(StructureIntakeServiceError::IncompleteResult)?,
         cancel: &cancel,
+        deadline_unix_ms: None,
+        validate_publication: None,
     };
     registration::validate_case_directory(&execution)?;
     Ok(Some(terminal_result(&execution, &stored, &locator)?))
@@ -149,7 +151,8 @@ fn scan(
     execution: &StructureIntakeExecution<'_>,
     locator: &IntakeLocator,
 ) -> Result<(rusqlite::Connection, capture::CapturedIntake), StructureIntakeServiceError> {
-    capture::check_cancel(execution.cancel)?;
+    evidence_core::reader::check_read_control(execution.cancel, execution.deadline_unix_ms)
+        .map_err(capture::input_io)?;
     locator.validate_metadata_snapshot()?;
     let control = registration::open(execution, locator)?;
     let baseline = registration::revision_baseline(execution.connection, locator)?;

@@ -195,6 +195,8 @@ impl Fixture {
             definition,
             owner_id,
             cancel,
+            deadline_unix_ms: None,
+            validate_publication: None,
         }
     }
 
@@ -1121,6 +1123,8 @@ fn staged_capture_recovers_after_case_database_is_reopened() {
             definition: &definition,
             owner_id: "reopen-owner",
             cancel: &AtomicBool::new(false),
+            deadline_unix_ms: None,
+            validate_publication: None,
         })
         .unwrap(),
     );

@@ -9,7 +9,7 @@ $mcpCommandsDir = Join-Path $repoRoot "apps/desktop/src-tauri/src/commands/mcp_c
 $mcpDtoPath = Join-Path $repoRoot "crates/transport/src/dto/mcp_host.rs"
 $mcpDtoTestPath = Join-Path $repoRoot "crates/transport/tests/unit/dto/mcp_host.rs"
 $mcpHandlerPath = Join-Path $repoRoot "apps/desktop/src-tauri/src/mcp_host/handler.rs"
-$mcpAuthorizationPath = Join-Path $repoRoot "apps/desktop/src-tauri/src/mcp_host/authorization.rs"
+$mcpContextPath = Join-Path $repoRoot "apps/desktop/src-tauri/src/mcp_host/context.rs"
 $stagingDir = Join-Path $repoRoot "crates/import-core/src/staging"
 $importPipelineDir = Join-Path $repoRoot "crates/import-core/src/import_pipeline"
 $importPipelineModPath = Join-Path $importPipelineDir "mod.rs"
@@ -29,7 +29,7 @@ foreach ($path in @(
     $mcpDtoPath,
     $mcpDtoTestPath,
     $mcpHandlerPath,
-    $mcpAuthorizationPath,
+    $mcpContextPath,
     $stagingDir,
     $importPipelineDir,
     $importPipelineModPath,
@@ -69,7 +69,7 @@ $mcpCommands = Read-RustCommandTree `
   -ModuleDirectory $mcpCommandsDir
 $mcpDto = Get-Content -LiteralPath $mcpDtoPath -Raw -Encoding UTF8
 $mcpHandler = Get-Content -LiteralPath $mcpHandlerPath -Raw -Encoding UTF8
-$mcpAuthorization = Get-Content -LiteralPath $mcpAuthorizationPath -Raw -Encoding UTF8
+$mcpContext = Get-Content -LiteralPath $mcpContextPath -Raw -Encoding UTF8
 $mcpDtoContract = $mcpDto + "`n" + (
   Get-Content -LiteralPath $mcpDtoTestPath -Raw -Encoding UTF8
 )
@@ -175,8 +175,7 @@ foreach ($pattern in @(
 }
 
 foreach ($pattern in @(
-    'enforce_origin_validation\(\)',
-    'allowed_hosts\s*=\s*vec!\["127.0.0.1".into\(\),\s*"localhost".into\(\)\]',
+    'disable_allowed_hosts\(\)',
     'max_request_body_bytes\s*=\s*64\s*\*\s*1024',
     'legacy_session_mode\s*=\s*false'
   )) {
@@ -188,23 +187,18 @@ foreach ($pattern in @(
 
 foreach ($pattern in @(
     'active_case',
-    'McpPrincipal'
+    'CaseContext'
   )) {
   Assert-Matches `
-    -Content $mcpAuthorization `
+    -Content $mcpContext `
     -Pattern $pattern `
-    -Message "MCP client identity boundary is missing expected marker: $pattern"
+    -Message "MCP case context is missing expected marker: $pattern"
 }
 
 Assert-Matches `
   -Content $mcpHandler `
-  -Pattern 'from_fn_with_state\([\s\S]{0,100}authorization::authenticate' `
+  -Pattern 'from_fn_with_state\([\s\S]{0,100}super::context::bind_case' `
   -Message "MCP HTTP requests must pass through the local case boundary"
-
-Assert-Matches `
-  -Content $mcpHandler `
-  -Pattern '\.filter\(\|tool\| principal\.allows\(tool\)\)' `
-  -Message "MCP tool discovery must respect local client policy"
 
 # Staging merges must not use INSERT OR IGNORE in the merge-to-main path. Silent
 # conflict suppression hides missing/duplicate rows and lets staging partitions be

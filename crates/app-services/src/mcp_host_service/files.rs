@@ -192,7 +192,7 @@ fn extract_file(
     let destination_path = request
         .destination_path
         .as_deref()
-        .ok_or_else(|| McpHostServiceError::Invalid("导出目录授权尚未解析".into()))?;
+        .ok_or_else(|| McpHostServiceError::Invalid("缺少导出目标路径".into()))?;
     let destination = PathBuf::from(destination_path);
     let mut progress = |_| {};
     let result = crate::file_service::extract_file_for_case_with_audit(

@@ -1,4 +1,5 @@
 mod bootstrap;
+mod bootstrap_control;
 mod bootstrap_observation;
 mod completion;
 mod completion_scopes;
@@ -40,6 +41,8 @@ pub struct StructureRunExecution<'a> {
 
 #[derive(Debug, thiserror::Error)]
 pub enum StructureRunServiceError {
+    #[error(transparent)]
+    Cancellation(#[from] source_kernel::task_runtime::TaskCancellationError),
     #[error("structure run belongs to another case")]
     CaseMismatch,
     #[error("structure run request binding is invalid")]

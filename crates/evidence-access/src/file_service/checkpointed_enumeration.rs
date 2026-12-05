@@ -5,7 +5,7 @@ use infrastructure::constants::FILE_INSERT_BATCH_SIZE;
 use persistence_source::repositories::{catalog_file_repo::CatalogFileRepo, file_repo::FileRepo};
 use persistence_sqlite::{DbError, DbResult};
 use rusqlite::Connection;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 // Amortize WAL commits while bounding both row count and long-path heap usage.
 const CATALOG_COMMIT_BATCH_ROWS: usize = FILE_INSERT_BATCH_SIZE * 8;
@@ -18,11 +18,10 @@ pub fn replace_placeholder_root_checkpointed(
     root_name_override: Option<&str>,
     progress_fn: Option<&dyn Fn(u32)>,
     cancel_token: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> DbResult<EnumerationStats> {
-    let root = fs
-        .root()
-        .map_err(|error| DbError::System(format!("Failed to read filesystem root: {error}")))?;
-    reject_cancelled(cancel_token)?;
+    let root = fs.root()?;
+    super::catalog_walk::check_control(cancel_token, deadline_unix_ms)?;
     let root_entry = promote_root(
         conn,
         placeholder_id,
@@ -52,14 +51,15 @@ pub fn replace_placeholder_root_checkpointed(
             root_path: root.path,
             workspace,
             cancel: cancel_token,
+            deadline_unix_ms,
             progress: None,
         },
         super::catalog_walk::WalkReader::Borrowed(fs),
         |walker| {
             while let Some(entries) = walker.next_batch()? {
-                writer.extend(conn, entries, cancel_token, progress_fn)?;
+                writer.extend(conn, entries, cancel_token, deadline_unix_ms, progress_fn)?;
             }
-            writer.finish(conn, cancel_token, progress_fn)
+            writer.finish(conn, cancel_token, deadline_unix_ms, progress_fn)
         },
     )?;
     Ok(stats)
@@ -95,14 +95,6 @@ fn promote_root(
     Ok(entry)
 }
 
-fn reject_cancelled(cancel_token: &AtomicBool) -> DbResult<()> {
-    if cancel_token.load(Ordering::Relaxed) {
-        Err(DbError::System("Enumeration cancelled".to_string()))
-    } else {
-        Ok(())
-    }
-}
-
 fn enumeration_progress(processed: u64) -> u32 {
     super::catalog_walk::progress_percent(processed)
 }
@@ -129,23 +121,24 @@ impl CatalogBatchWriter {
         conn: &Connection,
         entries: Vec<FileEntry>,
         cancel_token: &AtomicBool,
+        deadline_unix_ms: Option<u64>,
         progress_fn: Option<&dyn Fn(u32)>,
     ) -> DbResult<()> {
         for entry in entries {
-            reject_cancelled(cancel_token)?;
+            super::catalog_walk::check_control(cancel_token, deadline_unix_ms)?;
             let entry_bytes = estimated_entry_bytes(&entry);
             if !self.batch.is_empty()
                 && (self.batch.len() >= CATALOG_COMMIT_BATCH_ROWS
                     || self.batch_bytes.saturating_add(entry_bytes) > CATALOG_COMMIT_BATCH_BYTES)
             {
-                self.flush(conn, cancel_token, progress_fn)?;
+                self.flush(conn, cancel_token, deadline_unix_ms, progress_fn)?;
             }
             self.batch.push(entry);
             self.batch_bytes = self.batch_bytes.saturating_add(entry_bytes);
             if self.batch.len() >= CATALOG_COMMIT_BATCH_ROWS
                 || self.batch_bytes >= CATALOG_COMMIT_BATCH_BYTES
             {
-                self.flush(conn, cancel_token, progress_fn)?;
+                self.flush(conn, cancel_token, deadline_unix_ms, progress_fn)?;
             }
         }
         Ok(())
@@ -155,26 +148,28 @@ impl CatalogBatchWriter {
         &mut self,
         conn: &Connection,
         cancel_token: &AtomicBool,
+        deadline_unix_ms: Option<u64>,
         progress_fn: Option<&dyn Fn(u32)>,
     ) -> DbResult<()> {
-        reject_cancelled(cancel_token)?;
-        self.flush(conn, cancel_token, None)?;
+        super::catalog_walk::check_control(cancel_token, deadline_unix_ms)?;
+        self.flush(conn, cancel_token, deadline_unix_ms, None)?;
         if let Some(progress) = progress_fn {
             progress(100);
         }
-        reject_cancelled(cancel_token)
+        super::catalog_walk::check_control(cancel_token, deadline_unix_ms)
     }
 
     fn flush(
         &mut self,
         conn: &Connection,
         cancel_token: &AtomicBool,
+        deadline_unix_ms: Option<u64>,
         progress_fn: Option<&dyn Fn(u32)>,
     ) -> DbResult<()> {
         if self.batch.is_empty() {
             return Ok(());
         }
-        reject_cancelled(cancel_token)?;
+        super::catalog_walk::check_control(cancel_token, deadline_unix_ms)?;
         let transaction = conn.unchecked_transaction()?;
         CatalogFileRepo::new(&transaction)
             .insert_batch_with_partition_index_in_transaction(&self.batch, self.partition_index)?;
@@ -185,7 +180,7 @@ impl CatalogBatchWriter {
         if let Some(progress) = progress_fn {
             progress(enumeration_progress(self.committed));
         }
-        reject_cancelled(cancel_token)
+        super::catalog_walk::check_control(cancel_token, deadline_unix_ms)
     }
 }
 

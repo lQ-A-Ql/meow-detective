@@ -93,7 +93,7 @@ fn cancel_catalog(fixture: &Fixture, stage: CancelAt) -> u64 {
             .unwrap()
             .unwrap()
             .import_state,
-        "failed"
+        "cancelled"
     );
     sink.verified_records.load(Ordering::Acquire)
 }

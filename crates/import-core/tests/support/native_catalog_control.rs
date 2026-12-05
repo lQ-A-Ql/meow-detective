@@ -1,0 +1,81 @@
+use super::*;
+use persistence_sqlite::repositories::storage_control_repo::{
+    StorageControlRepo, StorageOperationState,
+};
+use source_kernel::resource_budget::{global_pool, Resources};
+
+#[test]
+fn expired_deadline_leaves_cancel_clear_and_does_not_open_source_storage() {
+    let fixture = Fixture::new(
+        &fixture_path("public-small/logical"),
+        DataSourceKind::LogicalDirectory,
+    );
+    let mut request = fixture.request(fixture.observe());
+    request.deadline_unix_ms = Some(1);
+    let error = build_native_catalog(request).unwrap_err();
+    assert!(matches!(
+        error,
+        NativeCatalogError::Operation(error) if error.category == "timeout"
+    ));
+    assert!(!fixture.cancel.load(Ordering::Acquire));
+    assert!(
+        !source_kernel::source_db::source_db_path(fixture.root.path(), &fixture.source.id,)
+            .exists()
+    );
+    assert!(fixture.connection.is_autocommit());
+}
+
+#[test]
+fn enumeration_admission_busy_leaves_the_source_retryable_until_capacity_is_released() {
+    let fixture = Fixture::new(
+        &fixture_path("public-small/logical"),
+        DataSourceKind::LogicalDirectory,
+    );
+    let workspace = global_pool()
+        .bounded_scope(
+            Resources {
+                catalogs: 1,
+                ..global_pool().limits()
+            },
+            None,
+        )
+        .unwrap();
+    let pool = workspace.pool();
+    let _scope = pool.enter();
+    let occupied = pool
+        .acquire(
+            Resources {
+                catalogs: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let error = build_native_catalog(fixture.request(fixture.observe())).unwrap_err();
+    assert!(matches!(
+        error,
+        NativeCatalogError::Operation(error) if error.code == "RESOURCE_BUSY"
+    ));
+    let operation_id =
+        import_core::import_pipeline::source_import_operation_id(&fixture.source.id, &fixture.job);
+    let operation = StorageControlRepo::new(&fixture.connection)
+        .find_operation(&operation_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(operation.state, StorageOperationState::Running);
+    assert!(operation.last_error_code.is_none());
+    assert_eq!(
+        DataSourceRepo::new(&fixture.connection)
+            .find_storage(&fixture.source.id)
+            .unwrap()
+            .unwrap()
+            .import_state,
+        "importing"
+    );
+    assert!(!fixture.cancel.load(Ordering::Acquire));
+    assert!(fixture.connection.is_autocommit());
+    drop(occupied);
+    let result = build_native_catalog(fixture.request(fixture.observe())).unwrap();
+    assert_catalog_only(&fixture, &result);
+    assert_eq!(pool.snapshot().0.catalogs, 0);
+}

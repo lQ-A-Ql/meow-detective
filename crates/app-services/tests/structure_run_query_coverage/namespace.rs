@@ -51,6 +51,7 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
+        client_request_key: job.0.as_str(),
         sources: vec![config],
         evidence_set: None,
         max_import_workers: Some(1),

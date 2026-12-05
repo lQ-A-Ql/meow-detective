@@ -1,6 +1,7 @@
 use super::{invalidate_case, invalidate_source};
 use crate::source_runtime::{open_factory, SourceIdentity, SourceRuntime};
 use domain::{DataSourceId, DataSourceKind};
+use std::sync::{atomic::AtomicBool, Arc};
 
 fn runtime(temp: &tempfile::TempDir) -> SourceRuntime {
     let path = temp.path().join("source.raw");
@@ -29,7 +30,7 @@ fn superseded_generation_cannot_open_or_commit_even_when_factory_survives() {
     let temp = tempfile::tempdir().unwrap();
     let mut runtime = runtime(&temp);
     let old = runtime.publication_lease();
-    let old_factory = runtime.factory();
+    let old_factory = runtime.factory(&Arc::new(AtomicBool::new(false)), None);
     let c = rusqlite::Connection::open_in_memory().unwrap();
     c.execute_batch("CREATE TABLE output(id INTEGER PRIMARY KEY)")
         .unwrap();
@@ -139,7 +140,10 @@ fn closing_and_reactivating_preview_case_never_revalidates_the_old_import_lease(
         .reactivate_case(&runtime.identity().case_id)
         .unwrap();
     assert!(lease.validate().is_err());
-    assert!(runtime.factory().open_reader().is_err());
+    assert!(runtime
+        .factory(&Arc::new(AtomicBool::new(false)), None)
+        .open_reader()
+        .is_err());
 }
 
 #[test]
@@ -206,19 +210,19 @@ fn scoped_raw_reader_survives_workspace_and_factory_then_returns_its_bytes() {
         workers: 1,
         ..Default::default()
     });
-    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let cancel = Arc::new(AtomicBool::new(false));
     let workspace = root.workspace(&cancel).unwrap();
     let pool = workspace.pool();
     runtime.publication_lease().bind_pool(pool.clone());
     let mut reader = runtime.open_reader().unwrap();
-    let resident = runtime.factory().reader_memory_bound();
+    let resident = runtime.factory(&cancel, None).reader_memory_bound();
     assert_eq!(pool.snapshot().0.bytes, resident);
     assert_eq!(pool.snapshot().0.readers, 1);
     assert_eq!(pool.snapshot().0.handles, 1);
     drop(workspace);
     assert!(!pool.active());
     assert!(
-        matches!(runtime.open_reader_with_cancel(&cancel), Err(error) if error.kind() == std::io::ErrorKind::Interrupted)
+        matches!(runtime.open_reader_with_cancel(&cancel, None), Err(error) if error.kind() == std::io::ErrorKind::Interrupted)
     );
     assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
     assert_eq!(root.snapshot().0.bytes, resident);
@@ -238,7 +242,7 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     let path = testing::fixtures::tiny_e01_image();
     let temp = resource_test_root();
     let case = temp.path().to_string_lossy().into_owned();
-    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let cancel = Arc::new(AtomicBool::new(false));
     let factory = crate::source_runtime::factory::open_factory_for_case(
         &path,
         &DataSourceKind::E01,
@@ -266,7 +270,7 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     let workspace = root.workspace(&cancel).unwrap();
     let pool = workspace.pool();
     runtime.publication_lease().bind_pool(pool.clone());
-    let factory = runtime.factory();
+    let factory = runtime.factory(&cancel, None);
     let resident = factory.reader_memory_bound();
     let mut imported = factory.open_reader().unwrap();
     let mut expected = Vec::new();

@@ -16,6 +16,7 @@ pub fn enumerate_ntfs_reader_to_staging(
     partition_index: usize,
     volume_offset: u64,
     cancel_token: &std::sync::atomic::AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<NtfsEnumerationStats, ParallelEnumError> {
     let stats = ntfs::enumerate_ntfs_reader_to_staging(
         conn,
@@ -24,6 +25,7 @@ pub fn enumerate_ntfs_reader_to_staging(
         partition_index,
         volume_offset,
         cancel_token,
+        deadline_unix_ms,
         None,
     )?;
     Ok(NtfsEnumerationStats {

@@ -30,9 +30,10 @@ pub fn materialize_btrfs_pool(
     inputs: &[SourceRevisionRef],
     cancel: &AtomicBool,
 ) -> Result<DataSource, BtrfsSourceError> {
-    materialize_btrfs_pool_with_guard(conn, root, case_id, plan, inputs, cancel, None)
+    materialize_btrfs_pool_with_guard(conn, root, case_id, plan, inputs, cancel, None, None)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn materialize_btrfs_pool_with_guard(
     conn: &rusqlite::Connection,
     root: &Path,
@@ -41,6 +42,7 @@ pub fn materialize_btrfs_pool_with_guard(
     inputs: &[SourceRevisionRef],
     cancel: &AtomicBool,
     guard: Option<&super::PublicationGuard<'_>>,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<DataSource, BtrfsSourceError> {
     if cancel.load(Ordering::Acquire) {
         return Err(BtrfsSourceError::Cancelled);
@@ -88,7 +90,7 @@ pub fn materialize_btrfs_pool_with_guard(
         projection: CatalogProjection::SourceOnly,
         cancel,
     };
-    if let Err(error) = build::execute(&request, plan) {
+    if let Err(error) = build::execute(&request, plan, deadline_unix_ms) {
         let cancelled = cancel.load(Ordering::Acquire);
         let transaction = conn
             .unchecked_transaction()

@@ -13,7 +13,7 @@ mod factory;
 mod mapped;
 mod serialization;
 pub use factory::MappedReads;
-use factory::READ_RANGE_BYTES;
+pub(crate) use factory::{MappedFactory, READ_RANGE_BYTES};
 pub use mapped::{MappedCollectionInput, NativeCollectionMapping};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

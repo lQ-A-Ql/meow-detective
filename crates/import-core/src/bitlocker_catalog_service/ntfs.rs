@@ -7,6 +7,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 use super::BitLockerCatalogError;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn enumerate(
     connection: &Connection,
     workspace: &Path,
@@ -15,6 +16,7 @@ pub(super) fn enumerate(
     name: &str,
     reader: Box<dyn EvidenceReader>,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<EnumerationStats, BitLockerCatalogError> {
     let staging = crate::staging::open_partition_staging(workspace, &id.0, partition as usize)?;
     crate::staging::reset_partition_staging(&staging)?;
@@ -26,12 +28,13 @@ pub(super) fn enumerate(
         partition as usize,
         0,
         cancel,
+        deadline_unix_ms,
     )?;
     drop(staging);
-    super::active(cancel)?;
+    super::active(cancel, deadline_unix_ms)?;
     let staging = crate::staging::open_partition_staging(workspace, &id.0, partition as usize)?;
     StagingRepo::merge_enum_staging_to_main(connection, &staging, &id.0, partition as usize, name)?;
-    super::active(cancel)?;
+    super::active(cancel, deadline_unix_ms)?;
     crate::staging::set_staging_meta(&staging, "status", "done")?;
     let diagnostics = if stats.directory_index_failures == 0 {
         vec![]

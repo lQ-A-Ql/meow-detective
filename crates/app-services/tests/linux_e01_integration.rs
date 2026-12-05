@@ -1399,6 +1399,7 @@ fn enumerate_registered_fixture(
                 candidate,
                 progress_cb: None,
                 cancel_token: None,
+                deadline_unix_ms: None,
             },
         )
         .unwrap();

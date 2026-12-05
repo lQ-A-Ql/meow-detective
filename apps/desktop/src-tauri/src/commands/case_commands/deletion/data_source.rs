@@ -58,6 +58,19 @@ pub async fn delete_data_source(
         }
         let conn = app_services::connection::open_existing_case_db(&db_path)
             .map_err(app_services::connection::command_error_from_db)?;
+        if let Err(error) =
+            structure_runtime::structure_run_control_service::cancel_source_runs(
+                &conn,
+                &case_root,
+                &case_id.0,
+                &data_source_id,
+            )
+        {
+            worker_state
+                .task_manager
+                .reactivate_source(&case_id.0, &data_source_id);
+            return Err(CommandError::from_typed_service_error(error));
+        }
         let drained = worker_state
             .retire_preview_source(
                 &case_id.0,

@@ -177,13 +177,14 @@ fn enumerate_staged_catalog(
         work,
         1,
         cancel_token,
+        None,
         &|partition_index, percent, detail| {
             if percent == 0 || percent >= 60 {
                 eprintln!("{env_name}: partition={partition_index} {percent}% {detail}");
             }
         },
     )
-    .map_err(persistence_sqlite::DbError::System)?;
+    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
     let mut files = 0;
     let mut directories = 0;

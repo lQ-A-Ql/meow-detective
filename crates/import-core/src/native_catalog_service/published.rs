@@ -11,7 +11,10 @@ use source_kernel::source_runtime::read_scope::SourceReadScope;
 
 use crate::import_pipeline::context::ImportJobContext;
 
-use super::{CatalogBuildResult, CatalogContent, NativeCatalogError};
+use super::{
+    CatalogBuildResult, CatalogContent, CatalogCounts, CatalogHandoff, CatalogPublication,
+    NativeCatalogError,
+};
 
 const RESULT_KEY: &str = "native-catalog:publication-result:v1";
 const MAX_RESULT_BYTES: usize = 256 * 1024;
@@ -126,12 +129,25 @@ pub(super) fn save(
     ctx: &ImportJobContext<'_>,
     result: &CatalogBuildResult,
 ) -> Result<(), NativeCatalogError> {
+    save_result(
+        ctx.case_root,
+        ctx.source_connection()?,
+        result,
+        ctx.options.cancel_token,
+    )
+}
+
+fn save_result(
+    case_root: &Path,
+    control: &rusqlite::Connection,
+    result: &CatalogBuildResult,
+    cancel: &AtomicBool,
+) -> Result<(), NativeCatalogError> {
     let encoded = serde_json::to_string(result)?;
     if encoded.len() > MAX_RESULT_BYTES {
         return Err(NativeCatalogError::CatalogResultChanged);
     }
-    let scope = SourceReadScope::acquire(ctx.case_root, &result.capture.source)?;
-    let control = ctx.source_connection()?;
+    let scope = SourceReadScope::acquire(case_root, &result.capture.source)?;
     let _fence = scope.fence_connection(control);
     let transaction = control
         .unchecked_transaction()
@@ -144,13 +160,107 @@ pub(super) fn save(
     } else {
         repo.write(RESULT_KEY, &encoded)?;
     }
-    check_active(ctx.options.cancel_token)?;
+    check_active(cancel)?;
     scope.validate()?;
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
     scope.validate()?;
     Ok(())
+}
+
+pub fn recover_catalog_handoffs(
+    connection: &rusqlite::Connection,
+    case_root: &Path,
+    case_id: &str,
+    cancel: &AtomicBool,
+) -> Result<u32, NativeCatalogError> {
+    let handoffs =
+        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
+            connection,
+        )
+        .list_prepared_source_catalog_handoffs(case_id, 128)?;
+    let mut recovered = 0;
+    for stored in handoffs {
+        if stored.case_id != case_id {
+            return Err(NativeCatalogError::SourceIdentity);
+        }
+        let handoff: CatalogHandoff = serde_json::from_str(&stored.handoff_json)?;
+        if handoff.case_id != case_id || handoff.source_id != stored.data_source_id {
+            return Err(NativeCatalogError::SourceIdentity);
+        }
+        let id = DataSourceId(handoff.source_id.clone());
+        let storage = DataSourceRepo::new(connection)
+            .find_storage(&id)?
+            .ok_or(NativeCatalogError::CatalogResultUnavailable)?;
+        if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
+            continue;
+        }
+        let (reference, content) = SourceRevisionRepo::new(connection).current(case_id, &id.0)?;
+        if content.acquisition_id.as_str() != handoff.acquisition_id.as_str() {
+            return Err(persistence_sqlite::DbError::SourceRevisionChanged.into());
+        }
+        let native = persistence_source::runtime::open_source_read_only(case_root, &id.0)?;
+        let manifest = native.verified_catalog_manifest(&id.0, cancel)?;
+        let operation = StorageControlRepo::new(connection)
+            .find_operation(&handoff.operation_id)?
+            .ok_or(NativeCatalogError::CatalogResultUnavailable)?;
+        if operation.state != StorageOperationState::Published
+            || operation.expected_batch_digest.as_deref() != Some(handoff.batch_receipt.as_str())
+            || manifest.projection_batch_digest != handoff.batch_receipt
+            || manifest.attempt_id != handoff.attempt_id
+        {
+            return Err(NativeCatalogError::CatalogResultChanged);
+        }
+        let namespace = (handoff.content == CatalogContent::Filesystem)
+            .then(|| super::published_namespace_locator(case_root, &reference, 512, 1024 * 1024))
+            .transpose()?;
+        let capture = SourceCaptureRef::new(reference, content.acquisition_id)
+            .map_err(|_| NativeCatalogError::SourceIdentity)?;
+        let result = CatalogBuildResult {
+            capture,
+            platform: domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))
+                .map_err(transport::CommandError::from_service_error)?,
+            content: handoff.content,
+            counts: CatalogCounts {
+                files: handoff.counts.files,
+                directories: handoff.counts.directories,
+                total_bytes: handoff.counts.total_bytes,
+                warnings: handoff.counts.warnings,
+                skipped: handoff.counts.skipped,
+                failed: handoff.counts.failed,
+                incomplete_diagnostics: handoff.counts.incomplete_diagnostics,
+            },
+            publication: CatalogPublication {
+                operation_id: handoff.operation_id,
+                attempt_id: handoff.attempt_id,
+                generation: native
+                    .source_root()
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or(NativeCatalogError::SourceIdentity)?
+                    .to_string(),
+                manifest,
+                batch_receipt: handoff.batch_receipt,
+            },
+            namespace,
+            diagnostics: handoff.diagnostics,
+        };
+        let control =
+            source_kernel::source_db::open_registered_source_db(connection, case_root, &id)?;
+        save_result(case_root, &control, &result, cancel)?;
+        validate_published_catalog_result(&result, connection, case_root, cancel)?;
+        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
+            connection,
+        )
+        .mark_source_catalog_handoff_published(
+            &id.0,
+            &result.publication.operation_id,
+            &result.publication.attempt_id,
+        )?;
+        recovered += 1;
+    }
+    Ok(recovered)
 }
 
 fn check_active(cancel: &AtomicBool) -> Result<(), NativeCatalogError> {

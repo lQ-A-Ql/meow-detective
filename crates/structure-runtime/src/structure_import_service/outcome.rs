@@ -23,7 +23,32 @@ pub fn publish_import_outcome(
         serde_json::from_value(record.registration.request.payload.clone())
             .map_err(crate::structure_run_service::StructureRunServiceError::from)?;
     submission.validate()?;
-    publish_record(connection, case_root, owner, state, &record, &submission)
+    let prepared = crate::structure_run_control_service::publication::prepare(
+        connection,
+        case_root,
+        owner,
+        state,
+        &submission,
+    )
+    .map_err(|error| match error {
+        crate::structure_run_control_service::StructureRunControlError::Import(error) => *error,
+        _ => StructureImportError::from(
+            crate::structure_run_service::StructureRunServiceError::InvalidRequest,
+        ),
+    })?;
+    if prepared.already_published {
+        return Ok(());
+    }
+    publish_record(
+        connection,
+        case_root,
+        owner,
+        state,
+        &record,
+        &submission,
+        &prepared.report,
+        &prepared.summary_sha256,
+    )
 }
 
 pub(crate) fn publish_validated_import_outcome(
@@ -31,7 +56,9 @@ pub(crate) fn publish_validated_import_outcome(
     case_root: &Path,
     owner: &RunOwner,
     state: RunState,
-    run: &crate::structure_run_service::ValidatedRun,
+    submission: &domain::structure::StructureSubmission,
+    report: &outcome_counts::OutcomeReport,
+    summary_sha256: &str,
 ) -> Result<(), StructureImportError> {
     let record = StructureRunRepo::new(connection)
         .get(&owner.key)?
@@ -42,17 +69,21 @@ pub(crate) fn publish_validated_import_outcome(
         owner,
         state,
         &record,
-        &run.submission,
+        submission,
+        report,
+        summary_sha256,
     )
 }
 
 fn publish_record(
     connection: &rusqlite::Connection,
-    case_root: &Path,
+    _case_root: &Path,
     owner: &RunOwner,
     state: RunState,
     record: &RunRecord,
     submission: &StructureSubmission,
+    report: &outcome_counts::OutcomeReport,
+    summary_sha256: &str,
 ) -> Result<(), StructureImportError> {
     if record.registration.owner != *owner
         || record.state != state
@@ -67,7 +98,6 @@ fn publish_record(
             .clone()
             .ok_or(StructureImportError::InputSettings)?,
     );
-    let report = outcome_counts::collect(connection, case_root, owner, submission)?;
     let transaction =
         rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(persistence_sqlite::DbError::from)?;
@@ -82,30 +112,28 @@ fn publish_record(
     }
     let jobs = JobRepo::new(&transaction);
     let partial = state == RunState::Partial;
-    let saved = jobs
-        .find_by_id(&job)?
-        .ok_or(StructureImportError::InputSettings)?;
-    if !matches!(saved.status.as_str(), "pending" | "running" | "cancelling") {
-        if saved.status != job_state(state)
-            || saved.warning_count != report.counts.warning_count
-            || saved.skipped_count != report.counts.skipped_count
-            || saved.failed_count != report.counts.failed_count
-            || saved.partial != partial
-        {
-            return Err(StructureImportError::InputSettings);
-        }
-        return Ok(());
-    }
-    publish_source_failures(&transaction, owner, &job, submission, &report)?;
-    publish_sets(&transaction, submission, &report, state)?;
-    jobs.update_outcome_counts(
+    publish_source_failures(&transaction, owner, &job, submission, report)?;
+    publish_sets(&transaction, submission, report, state)?;
+    jobs.publish_run_outcome(
         &job,
+        job_state(state),
+        job_detail(state),
         report.counts.warning_count,
         report.counts.skipped_count,
         report.counts.failed_count,
         partial,
     )?;
-    finish_job(&jobs, &job, state)?;
+    crate::structure_run_control_service::publication::mark_published(
+        &transaction,
+        owner,
+        summary_sha256,
+    )
+    .map_err(|error| match error {
+        crate::structure_run_control_service::StructureRunControlError::Database(error) => {
+            StructureImportError::Database(error)
+        }
+        _ => StructureImportError::InputSettings,
+    })?;
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
@@ -148,23 +176,13 @@ fn publish_source_failures(
     Ok(())
 }
 
-fn finish_job(
-    jobs: &JobRepo<'_>,
-    job: &domain::JobId,
-    state: RunState,
-) -> Result<(), StructureImportError> {
+fn job_detail(state: RunState) -> &'static str {
     match state {
-        RunState::Succeeded | RunState::Partial => {
-            jobs.complete_committed(job, "Import completed")?
-        }
-        RunState::Cancelled => {
-            jobs.cancel(job, "Import cancelled")?;
-        }
-        RunState::Failed => jobs.fail_interrupted(job, "Import failed")?,
-        RunState::Interrupted => jobs.fail_interrupted(job, "Import interrupted")?,
-        _ => return Err(StructureImportError::InputSettings),
+        RunState::Succeeded | RunState::Partial => "Import completed",
+        RunState::Cancelled => "Import cancelled",
+        RunState::Interrupted => "Import interrupted",
+        _ => "Import failed",
     }
-    Ok(())
 }
 
 fn publish_sets(

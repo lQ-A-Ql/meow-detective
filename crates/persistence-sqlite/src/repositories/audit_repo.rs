@@ -56,8 +56,6 @@ pub enum AuditAction {
     ArtifactView,
     TimelineView,
     McpToolCall,
-    McpAccessGrant,
-    McpAccessRevoke,
     PluginLoad,
     PluginReject,
     PluginExtractFailed,
@@ -101,8 +99,6 @@ impl AuditAction {
             Self::ArtifactView => "artifact.view",
             Self::TimelineView => "timeline.view",
             Self::McpToolCall => "mcp.tool.call",
-            Self::McpAccessGrant => "mcp.access.grant",
-            Self::McpAccessRevoke => "mcp.access.revoke",
             Self::PluginLoad => "plugin.load",
             Self::PluginReject => "plugin.reject",
             Self::PluginExtractFailed => "plugin.extract_failed",
@@ -139,7 +135,7 @@ impl AuditAction {
             Self::ReportGenerate | Self::ReportExport => "report",
             Self::ArtifactView => "artifact",
             Self::TimelineView => "timeline",
-            Self::McpToolCall | Self::McpAccessGrant | Self::McpAccessRevoke => "mcp",
+            Self::McpToolCall => "mcp",
             Self::PluginLoad | Self::PluginReject | Self::PluginExtractFailed => "plugin",
             Self::LineageAssertionPublish
             | Self::LineageAssertionHead

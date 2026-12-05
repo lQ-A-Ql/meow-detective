@@ -1,10 +1,7 @@
 use std::time::{Duration, Instant};
 
 use evidence_access::file_service::EnumerationStats;
-use transport::{
-    dto::{ImportPhaseDto, ImportPhaseStateDto},
-    CommandError,
-};
+use transport::dto::{ImportPhaseDto, ImportPhaseStateDto};
 
 use crate::import_pipeline::{context::ImportJobContext, phases, profile};
 
@@ -35,8 +32,6 @@ pub(super) fn prepare(
         started.elapsed(),
         "Catalog finalization complete".into(),
     )?;
-    if ctx.cancel_requested() {
-        return Err(CommandError::cancelled("Catalog cancelled before publication").into());
-    }
+    ctx.check_active()?;
     Ok(diagnostics)
 }

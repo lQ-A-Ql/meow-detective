@@ -16,9 +16,6 @@ use super::{
 pub fn prepare_structure_intake(
     request: PrepareStructureIntake<'_>,
 ) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
-    if !request.connection.is_autocommit() {
-        return Err(StructureIntakeServiceError::ActiveTransaction);
-    }
     let submission = request.submission;
     let request_sha256 = submission
         .fingerprint()

@@ -9,6 +9,7 @@ type EnumerationOptions<'a> = (
     Option<&'a str>,
     Option<&'a dyn Fn(u32)>,
     Option<&'a AtomicBool>,
+    Option<u64>,
 );
 
 pub struct EnumerationStats {
@@ -56,9 +57,16 @@ pub fn enumerate_filesystem_with_root_name_and_cancel(
 ) -> DbResult<EnumerationStats> {
     let store = persistence_source::detail::open_store_for_write(conn)?
         .ok_or_else(|| DbError::System("Source detail storage is missing".into()))?;
-    enumerate(conn, source, fs, (name, progress, cancel), (*store).clone())
+    enumerate(
+        conn,
+        source,
+        fs,
+        (name, progress, cancel, None),
+        (*store).clone(),
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn enumerate_filesystem_with_root_name_and_cancel_with_catalog(
     conn: &Connection,
     source: &DataSourceId,
@@ -66,13 +74,14 @@ pub fn enumerate_filesystem_with_root_name_and_cancel_with_catalog(
     name: Option<&str>,
     progress: Option<&dyn Fn(u32)>,
     cancel: Option<&AtomicBool>,
+    deadline_unix_ms: Option<u64>,
     catalog: &crate::storage_runtime::ReadWriteSourceStorageHandle,
 ) -> DbResult<EnumerationStats> {
     enumerate(
         conn,
         source,
         fs,
-        (name, progress, cancel),
+        (name, progress, cancel, deadline_unix_ms),
         catalog.source_store().clone(),
     )
 }
@@ -89,7 +98,7 @@ fn enumerate(
             "Enumeration source identity mismatch".into(),
         ));
     }
-    let (name, progress, cancel) = options;
+    let (name, progress, cancel, deadline_unix_ms) = options;
     let root_node = fs.root()?;
     let parent = FileEntryId("root".into());
     let mut root = super::catalog_entry::child(
@@ -121,6 +130,7 @@ fn enumerate(
             root_path: root_node.path,
             workspace,
             cancel: cancel.unwrap_or(&token),
+            deadline_unix_ms,
             progress: Some(&callback),
         },
         WalkReader::Borrowed(fs),

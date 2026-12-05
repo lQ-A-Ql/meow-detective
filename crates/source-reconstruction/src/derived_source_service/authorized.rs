@@ -54,6 +54,7 @@ pub struct AuthorizedRbdMaterialization<'a> {
     pub coverage: &'a InventoryCoverageReport,
     pub guard: &'a crate::cluster_service::PublicationGuard<'a>,
     pub cancel: &'a AtomicBool,
+    pub deadline_unix_ms: Option<u64>,
 }
 
 pub fn materialize_rbd_source_from_inputs(
@@ -81,6 +82,7 @@ pub fn materialize_rbd_source_from_inputs(
             replica_records: &request.inputs.replica_records,
             policy: request.policy,
             cancel_token: request.cancel,
+            deadline_unix_ms: request.deadline_unix_ms,
             publication_guard: Some(request.guard),
         },
         request.descriptor.clone(),

@@ -54,11 +54,11 @@ impl<'a> CatalogWalker<'a> {
     }
 
     pub fn next_batch(&mut self) -> DbResult<Option<Vec<FileEntry>>> {
-        reader::cancelled(self.settings.cancel)?;
+        reader::check_control(self.settings.cancel, self.settings.deadline_unix_ms)?;
         let mut batch = Vec::with_capacity(FILE_INSERT_BATCH_SIZE);
         while batch.len() < FILE_INSERT_BATCH_SIZE {
             if let Some(node) = self.children.next() {
-                reader::cancelled(self.settings.cancel)?;
+                reader::check_control(self.settings.cancel, self.settings.deadline_unix_ms)?;
                 if matches!(node.name.as_str(), "." | "..") {
                     continue;
                 }
@@ -113,7 +113,7 @@ impl<'a> CatalogWalker<'a> {
                 );
             }
         }
-        reader::cancelled(self.settings.cancel)?;
+        reader::check_control(self.settings.cancel, self.settings.deadline_unix_ms)?;
         Ok((!batch.is_empty()).then_some(batch))
     }
 
@@ -122,7 +122,14 @@ impl<'a> CatalogWalker<'a> {
             ReaderSource::Borrowed(filesystem) => self
                 .queue
                 .pop()?
-                .map(|work| reader::read_directory(*filesystem, work))
+                .map(|work| {
+                    reader::read_directory(
+                        *filesystem,
+                        work,
+                        self.settings.cancel,
+                        self.settings.deadline_unix_ms,
+                    )
+                })
                 .transpose(),
             ReaderSource::Workers {
                 sender,
@@ -141,7 +148,7 @@ impl<'a> CatalogWalker<'a> {
                     return Ok(None);
                 }
                 loop {
-                    reader::cancelled(self.settings.cancel)?;
+                    reader::check_control(self.settings.cancel, self.settings.deadline_unix_ms)?;
                     match receiver.recv_timeout(Duration::from_millis(50)) {
                         Ok(result) => {
                             *active -= 1;

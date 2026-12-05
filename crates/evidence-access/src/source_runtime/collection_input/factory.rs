@@ -11,7 +11,7 @@ use domain::structure::{ByteRange, ByteRangeSet};
 use evidence_core::{EvidenceReader, EvidenceReaderFactory, SharedReaderFactory};
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 
-pub(super) const READ_RANGE_BYTES: u64 = 4096 * 4 * std::mem::size_of::<ByteRange>() as u64;
+pub(crate) const READ_RANGE_BYTES: u64 = 4096 * 4 * std::mem::size_of::<ByteRange>() as u64;
 
 pub struct MappedReads {
     ranges: Mutex<BTreeSet<ByteRange>>,
@@ -36,14 +36,14 @@ impl MappedReads {
     }
 }
 
-pub(super) struct MappedFactory {
+pub(crate) struct MappedFactory {
     inner: SharedReaderFactory,
     scope: SourceReadScope,
     reads: Arc<MappedReads>,
 }
 
 impl MappedFactory {
-    pub(super) fn wrap(
+    pub(crate) fn wrap(
         inner: SharedReaderFactory,
         scope: SourceReadScope,
         identity: Arc<dyn evidence_core::reader::ReaderResourceHold>,

@@ -70,6 +70,8 @@ impl Fixture {
             definition: &definition,
             owner_id: "native-catalog-bootstrap",
             cancel: &self.cancel,
+            deadline_unix_ms: None,
+            validate_publication: None,
         })
         .unwrap()
         {

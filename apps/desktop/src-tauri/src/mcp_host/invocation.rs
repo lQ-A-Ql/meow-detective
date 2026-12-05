@@ -1,5 +1,5 @@
+use super::context::CaseContext;
 use crate::state::AppState;
-use app_services::mcp_host_service::access::McpPrincipal;
 use persistence_sqlite::read_operation::{ReadCancellation, ReadStopReason};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -10,7 +10,7 @@ pub(super) struct Invocation {
     pub case_id: String,
     pub session_id: String,
     pub actor: String,
-    pub principal: Option<McpPrincipal>,
+    pub http: bool,
     pub cancel: CancellationToken,
     pub reads: Arc<ReadCancellation>,
     monitor: tokio::task::JoinHandle<()>,
@@ -27,7 +27,7 @@ impl Drop for SqlInterruption {
 impl Invocation {
     pub(super) fn new(
         state: &AppState,
-        principal: Option<McpPrincipal>,
+        case: Option<CaseContext>,
         request_cancel: CancellationToken,
         content: bool,
     ) -> Result<Self, CommandError> {
@@ -39,15 +39,14 @@ impl Invocation {
             let active = active.as_ref().ok_or_else(CommandError::no_active_case)?;
             (active.meta.id.0.clone(), active.session_id.clone())
         };
-        if principal.as_ref().is_some_and(|p| {
-            !p.active() || p.client.case_id != case_id || p.client.case_session_id != session_id
-        }) {
-            return Err(CommandError::security("客户端授权与当前案件不匹配"));
-        }
-        let actor = principal
+        if case
             .as_ref()
-            .map(|p| p.client.id.clone())
-            .unwrap_or_else(|| "desktop".into());
+            .is_some_and(|case| case.case_id != case_id || case.session_id != session_id)
+        {
+            return Err(CommandError::conflict("案件上下文已失效"));
+        }
+        let http = case.is_some();
+        let actor = if http { "http" } else { "desktop" }.into();
         let shutdown = state
             .mcp_host
             .execution_cancel
@@ -58,23 +57,16 @@ impl Invocation {
         let reads = Arc::new(ReadCancellation::default());
         let monitor_reads = reads.clone();
         let monitor_cancel = cancel.clone();
-        let grant = principal.clone();
         let monitor = tokio::spawn(async move {
             let deadline = tokio::time::sleep(std::time::Duration::from_secs(if content {
                 60
             } else {
                 30
             }));
-            tokio::pin!(deadline);
-            loop {
-                tokio::select! {
-                    _ = monitor_cancel.cancelled() => { monitor_reads.cancel(); break; },
-                    _ = shutdown.cancelled() => { monitor_reads.cancel(); monitor_cancel.cancel(); break; },
-                    _ = &mut deadline => { monitor_reads.time_out(); monitor_cancel.cancel(); break; },
-                    _ = tokio::time::sleep(std::time::Duration::from_millis(20)) => {
-                        if grant.as_ref().is_some_and(|p| !p.active()) { monitor_reads.cancel(); monitor_cancel.cancel(); break; }
-                    }
-                }
+            tokio::select! {
+                _ = monitor_cancel.cancelled() => { monitor_reads.cancel(); },
+                _ = shutdown.cancelled() => { monitor_reads.cancel(); monitor_cancel.cancel(); },
+                _ = deadline => { monitor_reads.time_out(); monitor_cancel.cancel(); },
             }
         });
         Ok(Self {
@@ -82,14 +74,14 @@ impl Invocation {
             case_id,
             session_id,
             actor,
-            principal,
+            http,
             cancel,
             reads,
             monitor,
         })
     }
 
-    pub fn check(&self, name: &str, arguments: &serde_json::Value) -> Result<(), CommandError> {
+    pub fn check(&self) -> Result<(), CommandError> {
         if self.cancel.is_cancelled() {
             self.reads.cancel();
         }
@@ -101,14 +93,6 @@ impl Invocation {
                 return Err(CommandError::cancelled("MCP 请求已取消"))
             }
             None => {}
-        }
-        if self.principal.as_ref().is_some_and(|p| {
-            !app_services::mcp_host_service::tool_catalog()
-                .iter()
-                .find(|tool| tool.name == name)
-                .is_some_and(|tool| p.allows_arguments(tool, arguments))
-        }) {
-            return Err(CommandError::security("客户端没有此项工具的访问权限"));
         }
         Ok(())
     }

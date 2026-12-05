@@ -17,6 +17,7 @@ pub fn enumerate(
         partition,
         offset,
         &std::sync::atomic::AtomicBool::new(false),
+        None,
     )
     .map_err(|error| DbError::System(error.to_string()))?;
     persistence_source::repositories::staging_repo::StagingRepo::merge_enum_staging_to_main(

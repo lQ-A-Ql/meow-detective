@@ -236,6 +236,7 @@ fn unanalyzed_source() -> (
                         domain::structure::AcquisitionId(source.id.0.clone()),
                     ),
                     cancel: &cancel,
+                    deadline_unix_ms: None,
                     max_workers: Some(2),
                     event_sink: None,
                     profiler: None,

@@ -1,8 +1,6 @@
 //! Embedded MCP server settings and tool contracts.
 use serde::{Deserialize, Serialize};
 
-pub mod access;
-
 pub const MCP_HOST_POLICY_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -105,7 +103,6 @@ pub struct McpHostMetricsDto {
     pub running: bool,
     pub active_requests: u32,
     pub queued_requests: u32,
-    pub task_owner_count: u32,
     pub total_calls: u64,
     pub successful_calls: u64,
     pub failed_calls: u64,
@@ -178,8 +175,6 @@ pub struct McpHostExtractFileRequestDto {
     #[serde(default)]
     pub destination_path: Option<String>,
     #[serde(default)]
-    pub destination_grant_id: Option<String>,
-    #[serde(default)]
     pub relative_path: Option<String>,
     #[serde(default)]
     pub overwrite: bool,
@@ -191,9 +186,6 @@ impl McpHostExtractFileRequestDto {
             return Err("fileId is invalid".to_string());
         }
         let Some(destination_path) = self.destination_path.as_deref() else {
-            if self.destination_grant_id.is_some() {
-                return Err("destinationGrantId is no longer accepted".to_string());
-            }
             if self.relative_path.as_deref().is_some_and(str::is_empty) {
                 return Err("relativePath is invalid".to_string());
             }

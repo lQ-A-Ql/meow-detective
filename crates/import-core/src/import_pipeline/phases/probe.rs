@@ -108,7 +108,7 @@ fn probe_image(
     }
     if let Some(runtime) = &ctx.runtime {
         let mut reader = runtime
-            .open_reader_with_cancel(ctx.options.cancel_token)
+            .open_reader_with_cancel(ctx.options.cancel_token, ctx.options.deadline_unix_ms)
             .map_err(resource_error::command_error)?;
         return datasource_service::detect_image_filesystem(&mut reader)
             .map_err(resource_error::command_error);

@@ -42,9 +42,10 @@ pub fn materialize_lvm_volume_with_cancel(
     inputs: &[domain::structure::SourceRevisionRef],
     cancel: &AtomicBool,
 ) -> Result<DataSource, LvmPlanError> {
-    materialize_lvm_volume_with_guard(conn, case_root, case_id, plan, inputs, cancel, None)
+    materialize_lvm_volume_with_guard(conn, case_root, case_id, plan, inputs, cancel, None, None)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn materialize_lvm_volume_with_guard(
     conn: &rusqlite::Connection,
     case_root: &std::path::Path,
@@ -53,13 +54,21 @@ pub fn materialize_lvm_volume_with_guard(
     inputs: &[domain::structure::SourceRevisionRef],
     cancel: &AtomicBool,
     guard: Option<&super::PublicationGuard<'_>>,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<DataSource, LvmPlanError> {
     ensure_not_cancelled(cancel)?;
     if let Some(guard) = guard {
         guard(conn).map_err(map_publication_error)?;
     }
     let source = registration::register_lvm_volume(conn, case_root, case_id, plan, inputs)?;
-    materialize_lvm_source_catalog_guarded(conn, case_root, &source.id, cancel, guard)?;
+    materialize_lvm_source_catalog_guarded(
+        conn,
+        case_root,
+        &source.id,
+        cancel,
+        guard,
+        deadline_unix_ms,
+    )?;
     Ok(source)
 }
 
@@ -77,7 +86,7 @@ pub fn materialize_lvm_source_catalog_with_cancel(
     source_id: &DataSourceId,
     cancel: &AtomicBool,
 ) -> Result<(), LvmPlanError> {
-    materialize_lvm_source_catalog_guarded(conn, case_root, source_id, cancel, None)
+    materialize_lvm_source_catalog_guarded(conn, case_root, source_id, cancel, None, None)
 }
 
 fn materialize_lvm_source_catalog_guarded(
@@ -86,6 +95,7 @@ fn materialize_lvm_source_catalog_guarded(
     source_id: &DataSourceId,
     cancel: &AtomicBool,
     guard: Option<&super::PublicationGuard<'_>>,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<(), LvmPlanError> {
     ensure_not_cancelled(cancel)?;
     let repo = DataSourceRepo::new(conn);
@@ -158,6 +168,7 @@ fn materialize_lvm_source_catalog_guarded(
         attempt: &attempt,
         validator: &validator,
         cancel,
+        deadline_unix_ms,
     });
     match result {
         Ok(()) => Ok(()),

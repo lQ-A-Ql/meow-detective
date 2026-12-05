@@ -21,13 +21,22 @@ pub(crate) fn mark_capability(
     state: &str,
     detail: Option<&str>,
     error_code: Option<&str>,
+    receipt: Option<&domain::structure::SnapshotAnalysisReceipt>,
 ) -> Result<(), CommandError> {
     let repo = SourceCapabilityRepo::new(conn);
     let existing = repo
         .get(&case_id.0, &source_id.0, capability)
         .map_err(CommandError::from_service_error)?;
     let revision = match existing.as_ref() {
-        Some(row) if state == READY && row.state != READY => row.revision + 1,
+        Some(row)
+            if state == READY
+                && (row.state != READY
+                    || receipt.is_some_and(|receipt| {
+                        row.result_sha256.as_deref() != Some(receipt.output_sha256.as_str())
+                    })) =>
+        {
+            row.revision + 1
+        }
         Some(row) => row.revision,
         None => 0,
     };
@@ -43,6 +52,17 @@ pub(crate) fn mark_capability(
         detail: detail.map(str::to_string),
         error_code: error_code.map(str::to_string),
         derived: 0,
+        result_source_revision: receipt
+            .map(|receipt| {
+                i64::try_from(receipt.source_revision.revision).map_err(|_| {
+                    CommandError::internal("Capability source revision exceeds its storage range")
+                })
+            })
+            .transpose()?,
+        result_attempt_id: receipt.map(|receipt| receipt.attempt.attempt_id.clone()),
+        result_owner_id: receipt.map(|receipt| receipt.attempt.owner.clone()),
+        result_receipt_id: receipt.map(|receipt| receipt.id.clone()),
+        result_sha256: receipt.map(|receipt| receipt.output_sha256.clone()),
         updated_at: chrono::Utc::now().to_rfc3339(),
     };
     repo.upsert(&row).map_err(CommandError::from_service_error)

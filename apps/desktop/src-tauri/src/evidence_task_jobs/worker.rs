@@ -230,18 +230,29 @@ fn execute_nested(
         app_services::import_precheck::ImportSourceConfig::for_nested_range(&source, platform);
     config.prepared_probe = prepared_probe;
     let job = domain::JobId(ctx.plan.task.task_id.clone());
-    let run = structure_runtime::structure_import_service::submit_structure_import(
+    let events = Arc::new(crate::commands::import::events::TauriImportEventSink::new(
+        &ctx.app,
+    ));
+    let capabilities: Arc<dyn structure_runtime::structure_runtime::RuntimeCapabilityPort> =
+        Arc::new(
+            ctx.capabilities
+                .with_import_events(events.clone())
+                .with_processing_progress(events),
+        );
+    let run = structure_runtime::structure_import_service::submit_structure_import_for_task(
         structure_runtime::structure_import_service::StructureImportRequest {
             connection: conn,
             case_root: &ctx.root,
             case_id: &ctx.case,
             job_id: &job,
+            client_request_key: &job.0,
             sources: vec![config],
             evidence_set: None,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
             analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
         },
+        &job.0,
     )
     .map_err(CommandError::from_typed_service_error)?;
     let state = structure_runtime::structure_run_control_service::execute_and_publish(
@@ -251,8 +262,9 @@ fn execute_nested(
             active_case_id: &ctx.case,
             owner: &run.run.registration.owner,
             cancel,
-            capabilities: ctx.capabilities.as_ref(),
+            capabilities: capabilities.as_ref(),
         },
+        None,
         || {},
     )
     .map_err(CommandError::from_typed_service_error)?;

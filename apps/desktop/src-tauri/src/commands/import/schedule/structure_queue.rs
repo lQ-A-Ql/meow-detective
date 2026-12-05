@@ -20,6 +20,7 @@ use crate::state::TaskManager;
 use super::super::events::TauriImportEventSink;
 
 pub(super) struct StructureImportSchedule<'a> {
+    pub client_request_key: String,
     pub active: &'a ActiveCase,
     pub sources: Vec<ImportSourceConfig>,
     pub evidence_set: Option<LinuxEvidenceSetImportPlan>,
@@ -58,6 +59,7 @@ pub(super) fn schedule(
                 case_root: &case_root,
                 case_id: &case_id,
                 job_id: &job,
+                client_request_key: &request.client_request_key,
                 sources: request.sources,
                 evidence_set: request.evidence_set.as_ref(),
                 max_import_workers: request.max_import_workers,
@@ -83,6 +85,7 @@ pub(super) fn schedule(
                 request.capabilities
             };
             let background = super::super::structure_background::StructureImportJob {
+                cancellation: Some(request.tasks.cancellation_scope(&job.0, &owner.attempt_id)),
                 database,
                 case_root,
                 case_id: case_id.clone(),

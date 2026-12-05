@@ -10,6 +10,7 @@ use super::{
 pub(crate) struct ValidatedRun {
     pub record: RunRecord,
     pub submission: StructureSubmission,
+    pub cancellation: Option<source_kernel::task_runtime::TaskCancellationScope>,
 }
 
 impl ValidatedRun {
@@ -45,7 +46,11 @@ impl ValidatedRun {
         {
             return Err(StructureRunServiceError::InvalidRequest);
         }
-        Ok(Self { record, submission })
+        Ok(Self {
+            record,
+            submission,
+            cancellation: None,
+        })
     }
 
     pub(crate) fn require_queued(&self, owner: &RunOwner) -> Result<(), StructureRunServiceError> {

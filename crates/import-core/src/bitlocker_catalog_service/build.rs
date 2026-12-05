@@ -18,7 +18,7 @@ pub(super) fn execute(
     request: BitLockerCatalogRequest<'_>,
 ) -> Result<BitLockerCatalogResult, BitLockerCatalogError> {
     request.identity.validate()?;
-    super::active(request.cancel)?;
+    super::active(request.cancel, request.deadline_unix_ms)?;
     if !request.connection.is_autocommit()
         || request
             .connection
@@ -60,6 +60,7 @@ pub(super) fn execute(
         request.identity,
         request.plaintext,
         request.cancel,
+        request.deadline_unix_ms,
     )?;
     let record = build.record(
         request.identity,

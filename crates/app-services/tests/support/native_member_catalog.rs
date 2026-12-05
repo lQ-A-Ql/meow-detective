@@ -41,6 +41,7 @@ pub fn build(
         import_config: config,
         input_policy: CatalogInputPolicy::Observe(AcquisitionId(member.import_set_id.clone())),
         cancel,
+        deadline_unix_ms: None,
         max_workers: Some(1),
         event_sink: None,
         profiler: None,

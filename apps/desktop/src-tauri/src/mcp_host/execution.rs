@@ -1,5 +1,6 @@
 use super::{
     audit,
+    context::CaseContext,
     invocation::Invocation,
     result::{coded, failure, tool_response},
 };
@@ -8,7 +9,7 @@ use crate::{
     state::AppState,
 };
 use app_services::mcp_host_service::{
-    access::McpPrincipal, execute_analysis_tool, execute_file_tool, execute_tool, tool_catalog,
+    execute_analysis_tool, execute_file_tool, execute_tool, tool_catalog,
     McpHostAnalysisQueryContext, McpHostFileQueryContext, McpHostQueryContext,
 };
 use std::sync::Arc;
@@ -31,7 +32,7 @@ pub async fn call_tool(
 pub(super) async fn call_tool_as(
     state: AppState,
     request: McpHostToolCallRequestDto,
-    principal: Option<McpPrincipal>,
+    case: Option<CaseContext>,
     cancel: CancellationToken,
 ) -> Result<McpHostToolCallResultDto, CommandError> {
     let known = tool_catalog().iter().any(|tool| tool.name == request.name);
@@ -40,13 +41,10 @@ pub(super) async fn call_tool_as(
     } else {
         "unknown".into()
     };
-    let actor = principal
-        .as_ref()
-        .map(|p| p.client.id.clone())
-        .unwrap_or_else(|| "desktop".into());
+    let actor = if case.is_some() { "http" } else { "desktop" }.into();
     let invocation = match Invocation::new(
         &state,
-        principal,
+        case,
         cancel,
         matches!(
             request.name.as_str(),
@@ -69,18 +67,13 @@ pub(super) async fn call_tool_as(
         )
         .await;
     }
-    if let Err(error) = invocation.check(&request.name, &request.arguments) {
+    if let Err(error) = invocation.check() {
         return reject(state, Some(invocation), actor, safe_name, error).await;
     }
     let permit = match state
         .mcp_host
         .admission
-        .acquire(
-            state.mcp_host.requests.clone(),
-            &invocation.actor,
-            &invocation.cancel,
-            invocation.principal.is_none(),
-        )
+        .acquire(state.mcp_host.requests.clone(), &invocation.cancel)
         .await
     {
         Ok(permit) => permit,
@@ -204,37 +197,8 @@ fn execute_for_active_case(
         Ok(response) => response,
         Err(error) => failure(error),
     };
-    let response = filter_data_source_list(invocation, request, response);
     audit::record_for_active(&active, invocation, &request.name, &response)?;
     Ok(response)
-}
-
-fn filter_data_source_list(
-    invocation: &Invocation,
-    request: &McpHostToolCallRequestDto,
-    mut response: McpHostToolCallResultDto,
-) -> McpHostToolCallResultDto {
-    if request.name != "forensics.list_data_sources" {
-        return response;
-    }
-    let Some(principal) = invocation.principal.as_ref() else {
-        return response;
-    };
-    if principal.client.allowed_data_source_ids.is_empty() {
-        return response;
-    }
-    if let Some(data) = response
-        .data
-        .as_mut()
-        .and_then(serde_json::Value::as_array_mut)
-    {
-        data.retain(|item| {
-            item.get("id")
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|id| principal.allows_data_source_id(id))
-        });
-    }
-    response
 }
 
 fn query_active_case(
@@ -243,7 +207,7 @@ fn query_active_case(
     invocation: &Invocation,
     active: &ActiveCaseSnapshot,
 ) -> Result<McpHostToolCallResultDto, CommandError> {
-    invocation.check(&request.name, &request.arguments)?;
+    invocation.check()?;
     if !state
         .mcp_host
         .tool_enabled(&request.name)
@@ -255,7 +219,7 @@ fn query_active_case(
         ));
     }
     if request.name == "forensics.cancel_job" {
-        return cancel_job(state, active, request, invocation);
+        return cancel_job(state, active, request);
     }
     if request.name == "forensics.get_mcp_metrics" {
         return Ok(tool_response(Ok(serde_json::to_value(
@@ -265,9 +229,6 @@ fn query_active_case(
     }
     if request.name == "forensics.start_content_index" {
         return start_content_index(state, active, request, invocation);
-    }
-    if request.name == "forensics.get_task" {
-        authorize_task_access(state, active, request, invocation)?;
     }
     if request.name == "forensics.start_report_export" {
         return start_report_export(state, active, request, invocation);
@@ -293,43 +254,8 @@ fn query_active_case(
         },
         request,
     );
-    invocation.check(&request.name, &request.arguments)?;
+    invocation.check()?;
     Ok(tool_response(result))
-}
-
-fn authorize_task_access(
-    state: &AppState,
-    active: &ActiveCaseSnapshot,
-    request: &McpHostToolCallRequestDto,
-    invocation: &Invocation,
-) -> Result<(), CommandError> {
-    let Some(principal) = invocation.principal.as_ref() else {
-        return Ok(());
-    };
-    let input: transport::dto::mcp_host::McpHostTaskRequestDto =
-        serde_json::from_value(request.arguments.clone())
-            .map_err(|_| CommandError::invalid_input("任务标识无效"))?;
-    let connection = app_services::connection::open_existing_case_db(&active.db_path())
-        .map_err(app_services::connection::command_error_from_db)?;
-    let binding_owned =
-        persistence_sqlite::repositories::mcp_task_binding_repo::McpTaskBindingRepo::new(
-            &connection,
-        )
-        .find_owned_task(
-            &active.meta.id.0,
-            &active.session_id,
-            &principal.client.id,
-            &input.task_id,
-        )
-        .map_err(app_services::connection::command_error_from_db)?;
-    let memory_owned = state
-        .mcp_host
-        .owns_task(&input.task_id, &principal.client.id)
-        .map_err(CommandError::from_typed_service_error)?;
-    if !binding_owned && !memory_owned {
-        return Err(CommandError::security("任务未授权给当前 MCP 客户端"));
-    }
-    Ok(())
 }
 
 fn dispatch_extract_file(
@@ -341,20 +267,18 @@ fn dispatch_extract_file(
     let conn = app_services::connection::open_existing_case_db(&active.db_path())
         .map_err(app_services::connection::command_error_from_db)?;
     let mut effective = request.clone();
-    if let Some(principal) = invocation.principal.as_ref() {
-        let destination = principal
-            .resolve_export_destination(
-                &conn,
-                &active.case_root,
-                &active.meta.id,
-                &request.arguments,
-            )
-            .map_err(|_| CommandError::security("导出目录授权无效"))?;
+    if invocation.http {
+        let destination = app_services::mcp_host_service::resolve_export_destination(
+            &conn,
+            &active.case_root,
+            &active.meta.id,
+            &request.arguments,
+        )
+        .map_err(CommandError::from_typed_service_error)?;
         let arguments = effective
             .arguments
             .as_object_mut()
             .ok_or_else(|| CommandError::invalid_input("工具参数必须是对象"))?;
-        arguments.remove("destinationGrantId");
         arguments.remove("relativePath");
         arguments.insert(
             "destinationPath".into(),

@@ -10,13 +10,12 @@ use super::{
     logical_enumeration::enumerate_logical_source, mark_locked_partitions_done, merge, probe,
 };
 use crate::import_pipeline::cancellation::{
-    emit_import_cancellation_state, mark_import_cancelling,
+    emit_import_cancellation_state, mark_import_cancelling, reject_cancelled_before_analysis,
 };
 use crate::import_pipeline::context::ImportJobContext;
 use crate::import_pipeline::partition::build_partition_work_profiled;
 use crate::import_pipeline::profile::{
-    bytes_to_mb, elapsed_ms, emit_import_profile_progress, emit_phase_profile, mb_per_sec,
-    rows_per_sec,
+    bytes_to_mb, elapsed_ms, emit_phase_profile, mb_per_sec, rows_per_sec,
 };
 
 type PartitionWorkQueue = Vec<crate::parallel_enum::PartitionWork>;
@@ -29,13 +28,13 @@ pub(crate) fn run_enumeration_phase(
     let _budget = source_kernel::resource_budget::pool_for(
         ctx.runtime.as_ref().map(|r| r.publication_lease()).as_ref(),
     )
-    .wait_for(
+    .acquire(
         source_kernel::resource_budget::Resources {
             bytes: source_kernel::resource_budget::ENUMERATION_BYTES,
             catalogs: 1,
             ..Default::default()
         },
-        ctx.options.cancel_token,
+        Some(ctx.options.cancel_token),
     )
     .map_err(CommandError::from_typed_service_error)?;
     ctx.report_job_progress(25, "Enumerating filesystem...")?;
@@ -145,6 +144,7 @@ fn build_pending_partition_work(
         .iter()
         .filter(|partition| partition.status != staging::PartitionStatus::Done)
     {
+        ctx.check_active()?;
         let work = build_partition_work_profiled(
             &ctx.import_config.source_path,
             &ctx.import_config.kind,
@@ -155,7 +155,20 @@ fn build_pending_partition_work(
         );
         match work {
             Ok(work) => pending.push(work),
+            Err(crate::import_pipeline::partition::PartitionBuildError::Reader(error))
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                return Err(crate::import_pipeline::resource_error::command_error(error));
+            }
             Err(error) => {
+                ctx.check_active()?;
+                if let Some(resource) = source_kernel::resource_budget::ResourceError::find(&error)
+                {
+                    return Err(CommandError::from_typed_service_error(*resource));
+                }
                 tracing::warn!(
                     partition_index = partition.index,
                     ?error,
@@ -232,6 +245,11 @@ fn enumerate_pending_partitions(
     let active_workers = crate::parallel_enum::effective_worker_count(&pending, max_workers);
     let started = Instant::now();
     let results = run_parallel_enumeration(ctx, data_source, manifest, pending, max_workers)?;
+    for error in results.iter().filter_map(|result| result.error.as_ref()) {
+        if let Some(error) = error.resource_or_control_error() {
+            return Err(error);
+        }
+    }
     if ctx.cancel_requested() {
         mark_draining_enumeration(ctx);
     }
@@ -263,6 +281,7 @@ fn run_parallel_enumeration(
         pending,
         max_workers,
         Arc::clone(ctx.options.cancel_token),
+        ctx.options.deadline_unix_ms,
         ctx.profiler.clone(),
         &|partition_index, percent, detail| {
             let overall = 25 + (percent * 35 / 100);
@@ -282,7 +301,7 @@ fn run_parallel_enumeration(
             );
         },
     )
-    .map_err(CommandError::from_service_error)
+    .map_err(crate::import_pipeline::resource_error::command_error)
 }
 fn apply_partition_results(
     manifest: &mut staging::StagingManifest,
@@ -298,7 +317,7 @@ fn apply_partition_results(
         };
         if let Some(error) = &result.error {
             partition.status = staging::PartitionStatus::Failed;
-            partition.error = Some(error.clone());
+            partition.error = Some(error.to_string());
         } else {
             partition.status = staging::PartitionStatus::Done;
             partition.file_count = result.file_count;
@@ -383,40 +402,9 @@ fn report_enumeration_complete(
     );
 }
 
-fn reject_cancelled_before_analysis(
-    ctx: &ImportJobContext<'_>,
-    data_source: &domain::DataSource,
-) -> Result<(), CommandError> {
-    if !ctx.cancel_requested() {
-        return Ok(());
-    }
-    mark_import_cancelling(
-        &ctx.job_repo,
-        ctx.job_id,
-        "Cancellation acknowledged before post-import analysis",
-    );
-    emit_import_cancellation_state(
-        ctx.event_sink(),
-        ctx.job_id,
-        transport::dto::CancellationStateDto::Acknowledged,
-        false,
-        "Cancellation acknowledged before post-import analysis",
-    );
-    emit_import_profile_progress(
-        ctx.event_sink(),
-        ctx.job_id,
-        ctx.case_id,
-        Some(&data_source.id),
-        70,
-        "Cancellation acknowledged: phase=enumeration",
-        true,
-    );
-    Err(CommandError::cancelled("Import cancelled by user"))
-}
-
 fn reject_cancelled_after_enumeration(ctx: &mut ImportJobContext<'_>) -> Result<(), CommandError> {
     if !ctx.cancel_requested() {
-        return Ok(());
+        return ctx.check_active();
     }
     ctx.job_repo
         .update_outcome_counts(

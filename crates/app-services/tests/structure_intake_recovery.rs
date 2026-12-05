@@ -128,6 +128,8 @@ impl Recovery {
             definition: &self.definitions[index].bootstrap,
             owner_id: &owner.owner_id,
             cancel,
+            deadline_unix_ms: None,
+            validate_publication: None,
         }
     }
 

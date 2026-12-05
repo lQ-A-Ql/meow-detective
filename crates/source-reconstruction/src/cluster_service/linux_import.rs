@@ -270,6 +270,14 @@ pub fn write_linux_evidence_set_manifest(
     case_root: &Path,
     plan: &LinuxEvidenceSetImportPlan,
 ) -> Result<PathBuf> {
+    let payload = render_linux_evidence_set_manifest(case_root, plan)?;
+    write_linux_evidence_set_manifest_bytes(case_root, plan, &payload)
+}
+
+pub fn render_linux_evidence_set_manifest(
+    _case_root: &Path,
+    plan: &LinuxEvidenceSetImportPlan,
+) -> Result<Vec<u8>> {
     let collected_at = Utc::now().to_rfc3339();
     let members = plan
         .members
@@ -289,11 +297,30 @@ pub fn write_linux_evidence_set_manifest(
         manifest_digest: String::new(),
     };
     manifest.manifest_digest = manifest_digest(&manifest)?;
-    let manifest_path = case_root.join(&plan.manifest_rel_path);
+    Ok(serde_json::to_vec_pretty(&manifest)?)
+}
+
+pub fn write_linux_evidence_set_manifest_bytes(
+    case_root: &Path,
+    plan: &LinuxEvidenceSetImportPlan,
+    payload: &[u8],
+) -> Result<PathBuf> {
+    write_linux_evidence_set_manifest_payload(case_root, &plan.import_set_id, payload)
+}
+
+pub fn write_linux_evidence_set_manifest_payload(
+    case_root: &Path,
+    import_set_id: &str,
+    payload: &[u8],
+) -> Result<PathBuf> {
+    let manifest_path = case_root
+        .join("import-sets")
+        .join(import_set_id)
+        .join("import-set-manifest.json");
     if let Some(parent) = manifest_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    write_manifest_atomically(&manifest_path, &manifest)?;
+    write_payload_atomically(&manifest_path, payload)?;
     Ok(manifest_path)
 }
 
@@ -380,8 +407,12 @@ fn manifest_digest(manifest: &LinuxEvidenceSetManifest) -> Result<String> {
 }
 
 fn write_manifest_atomically(case_path: &Path, manifest: &LinuxEvidenceSetManifest) -> Result<()> {
-    let temp_path = case_path.with_extension("json.tmp");
     let payload = serde_json::to_vec_pretty(manifest)?;
+    write_payload_atomically(case_path, &payload)
+}
+
+fn write_payload_atomically(case_path: &Path, payload: &[u8]) -> Result<()> {
+    let temp_path = case_path.with_extension("json.tmp");
     if let Err(error) = std::fs::write(&temp_path, payload) {
         let _ = std::fs::remove_file(&temp_path);
         return Err(error.into());

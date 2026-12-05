@@ -1,6 +1,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{atomic::AtomicBool, Arc};
 
 use domain::{DataSourceId, DataSourceKind};
 use evidence_core::{
@@ -46,13 +46,16 @@ impl SourceRuntime {
         self.generation
     }
     pub fn open_reader(&self) -> io::Result<Box<dyn EvidenceReader>> {
-        self.factory().open_reader()
+        self.factory(&Arc::new(AtomicBool::new(false)), None)
+            .open_reader()
     }
     pub fn open_reader_with_cancel(
         &self,
-        cancel: &std::sync::atomic::AtomicBool,
+        cancel: &Arc<AtomicBool>,
+        deadline_unix_ms: Option<u64>,
     ) -> io::Result<Box<dyn EvidenceReader>> {
-        self.factory().open_reader_with_cancel(cancel)
+        self.factory(cancel, deadline_unix_ms)
+            .open_reader_with_cancel(cancel)
     }
     pub fn capabilities(&self) -> ReaderCapabilities {
         self.factory.capabilities()
@@ -71,10 +74,25 @@ impl SourceRuntime {
             self.factory.clone(),
         );
     }
-    pub fn factory(&self) -> SharedReaderFactory {
+    pub fn factory(
+        &self,
+        cancel: &Arc<AtomicBool>,
+        deadline_unix_ms: Option<u64>,
+    ) -> SharedReaderFactory {
+        self.factory_for(Arc::clone(&self.factory), cancel, deadline_unix_ms)
+    }
+
+    pub fn factory_for(
+        &self,
+        factory: SharedReaderFactory,
+        cancel: &Arc<AtomicBool>,
+        deadline_unix_ms: Option<u64>,
+    ) -> SharedReaderFactory {
         Arc::new(LeasedFactory {
-            inner: Arc::clone(&self.factory),
+            inner: factory,
             lease: self.lease.clone(),
+            cancel: cancel.clone(),
+            deadline_unix_ms,
         })
     }
     pub fn source_path(&self) -> &Path {
@@ -88,6 +106,8 @@ impl SourceRuntime {
 struct LeasedFactory {
     inner: SharedReaderFactory,
     lease: SourcePublicationLease,
+    cancel: Arc<AtomicBool>,
+    deadline_unix_ms: Option<u64>,
 }
 
 impl EvidenceReaderFactory for LeasedFactory {
@@ -101,20 +121,21 @@ impl EvidenceReaderFactory for LeasedFactory {
         self.inner.reader_scope()
     }
     fn open_reader(&self) -> io::Result<Box<dyn EvidenceReader>> {
-        self.lease.validate_epoch()?;
-        let reader = self.inner.open_reader()?;
-        self.lease.validate_epoch()?;
-        source_kernel::source_runtime::leased_reader::LeasedReader::wrap(reader, self.lease.clone())
+        self.try_open_reader_with_cancel(&self.cancel)
     }
     fn try_open_reader_with_cancel(
         &self,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> io::Result<Box<dyn EvidenceReader>> {
-        evidence_core::reader::check_read_control(cancel, None)?;
+        evidence_core::reader::check_read_control(&self.cancel, self.deadline_unix_ms)?;
         self.lease.validate_epoch()?;
         let reader = self.inner.try_open_reader_with_cancel(cancel)?;
-        self.lease.validate_epoch()?;
-        source_kernel::source_runtime::leased_reader::LeasedReader::wrap(reader, self.lease.clone())
+        source_kernel::source_runtime::leased_reader::LeasedReader::wrap(
+            reader,
+            self.lease.clone(),
+            self.cancel.clone(),
+            self.deadline_unix_ms,
+        )
     }
     fn logical_size(&self) -> u64 {
         self.inner.logical_size()

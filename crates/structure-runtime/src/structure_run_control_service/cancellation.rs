@@ -31,13 +31,16 @@ pub(super) fn cancel(
         let job = metadata::job(&connection, &run.record)?;
         let owner = &run.record.registration.owner;
         let controls = StructureRunControlRepo::new(&connection);
-        controls.validate_request_scope(owner, &scope)?;
         if !matches!(run.record.state, RunState::Queued | RunState::Running) {
+            controls.validate_request_scope(owner, &scope)?;
             drop(connection);
             return metadata::summary(active, request.run_id.clone());
         }
         controls.cancel(owner, &scope)?;
-        if matches!(scope, RunControlScope::Targets { .. }) {
+        if let RunControlScope::Targets { target_ids } = &scope {
+            service
+                .tasks
+                .cancel_consumers(&job.0, &owner.attempt_id, target_ids);
             drop(connection);
             return metadata::summary(active, request.run_id.clone());
         }

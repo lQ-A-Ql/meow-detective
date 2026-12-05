@@ -3,7 +3,7 @@ use super::super::error::ParallelEnumError;
 use super::path_reconstruction::MftCatalog;
 use fs_ntfs::mft_scanner::MftRecord;
 use rusqlite::CachedStatement;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 pub(super) const MFT_WRITER_BATCH_RECORDS: usize = 10_000;
 #[derive(Default)]
@@ -19,6 +19,7 @@ pub(in crate::parallel_enum) fn stage_batches(
     records: &[MftRecord],
     batch_records: usize,
     cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<WriterStats, ParallelEnumError> {
     if batch_records == 0 {
         return Err(ParallelEnumError::MftParams(
@@ -27,9 +28,7 @@ pub(in crate::parallel_enum) fn stage_batches(
     }
     let mut stats = WriterStats::default();
     for batch in records.chunks(batch_records) {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(ParallelEnumError::Cancelled);
-        }
+        ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
         stats.rows += catalog.stage_records(statement, batch)?;
         stats.batches += 1;
         stats.maximum_records = stats.maximum_records.max(batch.len() as u64);

@@ -21,6 +21,8 @@ pub(crate) fn mirror_source_records(
     ctx: &ImportJobContext<'_>,
     source_id: &str,
 ) -> Result<String, CommandError> {
+    ctx.check_generation_current()?;
+    super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     let target = match ctx.content_kind {
         super::context::ImportContentKind::Filesystem => {
             persistence_source::control::import_state::ImportedSourceState::Ready
@@ -35,7 +37,7 @@ pub(crate) fn mirror_source_records(
     )
     .map_err(CommandError::from_service_error)?;
     ctx.report_job_progress(96, "Projecting queryable records...")?;
-    generation::check_cancel(ctx.options.cancel_token)?;
+    ctx.check_active()?;
     let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
         ctx.case_root,
         source_id,
@@ -50,8 +52,11 @@ pub(crate) fn mirror_source_records(
         source_id,
         &target_root,
         ctx.options.cancel_token,
+        ctx.options.deadline_unix_ms,
     );
     let projection_digest = result?;
+    ctx.check_generation_current()?;
+    super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     publish_source_generation(
         GenerationPublication {
             layout: &layout,
@@ -61,6 +66,7 @@ pub(crate) fn mirror_source_records(
             attempt: &ctx.job_id.0,
             digest: &projection_digest,
             cancel: ctx.options.cancel_token,
+            deadline_unix_ms: ctx.options.deadline_unix_ms,
         },
         |progress| {
             let detail = match progress {
@@ -72,7 +78,7 @@ pub(crate) fn mirror_source_records(
             super::emit::emit_job_progress(ctx.event_sink(), &ctx.job_id.0, 96, &detail);
         },
     )?;
-    generation::check_cancel(ctx.options.cancel_token)?;
+    ctx.check_active()?;
     persistence_source::detail::bind_generation(ctx.source_connection()?, "source.fjall")
         .map_err(CommandError::from_service_error)?;
     ctx.report_job_progress(97, "Queryable record projection completed")?;
@@ -116,8 +122,9 @@ fn mirror_source_records_into_root(
     source_id: &str,
     source_root: &std::path::Path,
     cancel: &std::sync::atomic::AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<String, CommandError> {
-    generation::check_cancel(cancel)?;
+    generation::check_active(cancel, deadline_unix_ms)?;
     let started = Instant::now();
     let transaction = source_connection
         .unchecked_transaction()
@@ -132,20 +139,21 @@ fn mirror_source_records_into_root(
             &source,
             source_id,
             cancel,
+            deadline_unix_ms,
         )?;
     }
-    generation::check_cancel(cancel)?;
-    mirror_namespace_locators(&transaction, &source, source_id)?;
-    generation::check_cancel(cancel)?;
+    generation::check_active(cancel, deadline_unix_ms)?;
+    mirror_namespace_locators(&transaction, &source, source_id, cancel, deadline_unix_ms)?;
+    generation::check_active(cancel, deadline_unix_ms)?;
     source
         .partition_projection_publish(source_id)
         .map_err(|error| CommandError::internal(error.to_string()))?;
-    generation::check_cancel(cancel)?;
+    generation::check_active(cancel, deadline_unix_ms)?;
     source
         .persist(PersistMode::SyncAll)
         .map_err(|error| CommandError::internal(error.to_string()))?;
     let digest = publish_projection_marker(&source, source_id)?;
-    generation::check_cancel(cancel)?;
+    generation::check_active(cancel, deadline_unix_ms)?;
     transaction
         .commit()
         .map_err(|error| CommandError::internal(error.to_string()))?;
@@ -155,16 +163,6 @@ fn mirror_source_records_into_root(
         "Fjall catalog projection committed"
     );
     Ok(digest)
-}
-
-pub(crate) fn mirror_catalog_records_from_connection(
-    connection: &Connection,
-    source: &source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
-    source_id: &str,
-) -> Result<(), CommandError> {
-    ::evidence_access::catalog_projection::mirror_catalog_records_from_connection(
-        connection, source, source_id,
-    )
 }
 
 pub(crate) fn mark_catalog_projection_seeded(

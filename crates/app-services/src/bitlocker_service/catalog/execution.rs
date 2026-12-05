@@ -101,6 +101,7 @@ fn publish_catalog(
         input_lease: &lease,
         work_key: &key,
         cancel: context.cancel,
+        deadline_unix_ms: context.request.resource_policy.deadline_unix_ms,
         validate_publication: &|connection| {
             context
                 .require_running_activity(connection, activity)

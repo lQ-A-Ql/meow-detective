@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use domain::structure::{canonical_identity, RunOwner, RunState};
 use persistence_sqlite::repositories::{
+    structure_lifecycle_repo::StructureLifecycleRepo,
     structure_run_control_repo::{RunControlError, StructureRunControlRepo},
     structure_run_repo::StructureRunRepo,
 };
@@ -8,12 +11,15 @@ use transport::dto::{
     StructureRunRequestDto, StructureRunRetryRequestDto, StructureRunSubmissionResultDto,
 };
 
+use crate::structure_runtime::RuntimeCapabilityPort;
+
 use super::{metadata, Result, StructureRunControlError, StructureRunControlService};
 
 pub(super) fn retry(
     service: &StructureRunControlService,
     active: &ActiveCase,
     request: &StructureRunRetryRequestDto,
+    capabilities: Arc<dyn RuntimeCapabilityPort>,
 ) -> Result<StructureRunSubmissionResultDto> {
     request
         .validate()
@@ -43,11 +49,28 @@ pub(super) fn retry(
                     attempt.state,
                 ));
             }
+            let transaction = rusqlite::Transaction::new_unchecked(
+                &connection,
+                rusqlite::TransactionBehavior::Immediate,
+            )
+            .map_err(persistence_sqlite::DbError::from)?;
+            complete_attempt_metadata(&transaction, active, &intent.next)?;
+            transaction
+                .commit()
+                .map_err(persistence_sqlite::DbError::from)?;
         } else {
             if service.tasks.is_running(&job.0) {
                 return Err(StructureRunControlError::WorkerActive);
             }
-            let owner = &run.record.registration.owner;
+            let owner = run.record.registration.owner.clone();
+            let state = run.record.state;
+            if state.allows_retry()
+                && StructureLifecycleRepo::new(&connection)
+                    .get_publication(&owner)?
+                    .is_none_or(|publication| publication.status != "published")
+            {
+                super::worker::publish(&connection, &active.case_root, &owner, &job, state)?;
+            }
             let identity = (&owner.key, &request.client_request_key);
             let next = RunOwner {
                 key: owner.key.clone(),
@@ -56,19 +79,55 @@ pub(super) fn retry(
                 owner_id: canonical_identity("structure-control-retry-owner-v1", &identity)
                     .map_err(|_| StructureRunControlError::InvalidRequest)?,
             };
-            controls.retry(
-                owner,
-                run.record.state,
+            let transaction = rusqlite::Transaction::new_unchecked(
+                &connection,
+                rusqlite::TransactionBehavior::Immediate,
+            )
+            .map_err(persistence_sqlite::DbError::from)?;
+            StructureRunControlRepo::new(&transaction).retry_in_transaction(
+                &owner,
+                state,
                 &next,
                 &scope,
                 &request.client_request_key,
             )?;
+            complete_attempt_metadata(&transaction, active, &next)?;
+            transaction
+                .commit()
+                .map_err(persistence_sqlite::DbError::from)?;
         }
     }
-    service.start(
+    super::start::start_with_capabilities(
+        service,
         active,
         &StructureRunRequestDto {
             run_id: request.run_id.clone(),
         },
+        capabilities,
     )
+}
+
+fn complete_attempt_metadata(
+    transaction: &rusqlite::Transaction<'_>,
+    active: &ActiveCase,
+    owner: &RunOwner,
+) -> Result<()> {
+    let run = metadata::run(transaction, &active.meta.id, &owner.key.run_id)?;
+    if run.record.registration.owner != *owner || run.record.state != RunState::Queued {
+        return Err(StructureRunControlError::Unavailable);
+    }
+    let prepared = crate::structure_runtime::target_control::prepare_attempt_selection_for_run(
+        transaction,
+        owner,
+        &run,
+    )
+    .map_err(|_| StructureRunControlError::InvalidRequest)?;
+    StructureRunControlRepo::new(transaction)
+        .record_attempt_selection_in_transaction(owner, &prepared.selection)?;
+    if let Some(binding) = StructureLifecycleRepo::new(transaction)
+        .find_evidence_task_for_run(&owner.key.case_id, &owner.key.run_id)?
+    {
+        StructureLifecycleRepo::new(transaction).bind_evidence_task(owner, &binding.task_id)?;
+    }
+    Ok(())
 }

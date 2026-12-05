@@ -87,6 +87,7 @@ fn completed_staging_reuses_results_without_opening_a_missing_source() {
         deferred(&temp.path().join("missing.raw"), DataSourceKind::Raw),
         &AtomicBool::new(false),
         None,
+        None,
         Some(profiler.clone()),
     );
     assert!(result.error.is_none());
@@ -113,6 +114,7 @@ fn prefixed_volume_keeps_its_read_offset_and_only_builds_the_backfill_reader() {
         "prefix-source",
         work,
         &AtomicBool::new(false),
+        None,
         None,
         Some(profiler.clone()),
     );
@@ -148,14 +150,14 @@ fn invalid_mft_stream_preserves_unmodified_staging_and_reports_failure() {
         deferred(&path, DataSourceKind::E01),
         &AtomicBool::new(false),
         None,
+        None,
         Some(profiler.clone()),
     );
     let conn = staging::open_partition_staging(temp.path(), "invalid-source", 1).unwrap();
     assert!(
-        result
-            .error
-            .as_deref()
-            .is_some_and(|error| error.contains("NTFS initialized size exceeds stream size")),
+        result.error.as_ref().is_some_and(|error| error
+            .to_string()
+            .contains("NTFS initialized size exceeds stream size")),
         "{:?}",
         result.error
     );
@@ -194,9 +196,10 @@ fn cancelled_scan_reports_cancelled_enumeration() {
         work,
         &AtomicBool::new(true),
         None,
+        None,
         Some(profiler.clone()),
     );
-    assert_eq!(result.error.as_deref(), Some("Cancelled"));
+    assert!(matches!(result.error, Some(ParallelEnumError::Cancelled)));
     assert!(result.warnings.is_empty());
     let report = profiler.report();
     let enumeration = report
@@ -223,9 +226,10 @@ fn sqlite_stage_failure_restores_empty_staging() {
         work,
         &AtomicBool::new(false),
         None,
+        None,
     );
     let conn = staging::open_partition_staging(temp.path(), "db-source", 1).unwrap();
-    assert!(result.error.unwrap().contains("Database error"));
+    assert!(matches!(result.error, Some(ParallelEnumError::Db(_))));
     assert!(result.warnings.is_empty());
     assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
 }
@@ -244,13 +248,15 @@ fn completion_marker_failure_is_a_partition_failure() {
         work,
         &AtomicBool::new(false),
         None,
+        None,
         Some(profiler.clone()),
     );
     let conn = staging::open_partition_staging(temp.path(), "completion-source", 0).unwrap();
     assert!(result
         .error
         .unwrap()
-        .contains("Failed to complete partition staging"));
+        .to_string()
+        .contains("synthetic completion failure"));
     assert_eq!(
         staging::get_staging_meta(&conn, "status")
             .unwrap()
@@ -272,9 +278,10 @@ fn invalid_deferred_offset_is_rejected_before_reader_initialization() {
         work,
         &AtomicBool::new(false),
         None,
+        None,
         Some(profiler.clone()),
     );
-    assert!(result.error.unwrap().contains("Invalid deferred NTFS"));
+    assert!(matches!(result.error, Some(ParallelEnumError::InvalidPlan)));
     assert!(result.warnings.is_empty());
     assert!(!profiler
         .report()
@@ -301,9 +308,10 @@ fn cancellation_after_a_parallel_batch_restores_empty_staging() {
         "cancel-parallel",
         work,
         &cancel,
+        None,
         Some(&progress),
     );
-    assert!(result.error.unwrap().contains("Cancelled"));
+    assert!(matches!(result.error, Some(ParallelEnumError::Cancelled)));
     assert!(result.warnings.is_empty());
     let conn = staging::open_partition_staging(temp.path(), "cancel-parallel", 1).unwrap();
     assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);

@@ -58,6 +58,7 @@ fn slow_reader_and_writer_are_visible_in_distinct_wall_windows() {
             None,
             1,
             &AtomicBool::new(false),
+            None,
             &mut recorder,
             |batch, _| {
                 assert_eq!(batch.scanned_records, 32);

@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use domain::{
@@ -16,6 +16,7 @@ use persistence_sqlite::{
     repositories::{
         source_revision_repo::SourceRevisionRepo,
         storage_control_repo::{StorageControlRepo, StorageOperationState},
+        structure_lifecycle_repo::StructureLifecycleRepo,
     },
     DbError,
 };
@@ -40,6 +41,9 @@ pub(crate) fn publish_catalog_projection(
     digest: &str,
     acquisition: &AcquisitionId,
     expected: Option<&SourceRevisionRef>,
+    handoff: &crate::native_catalog_service::CatalogHandoff,
+    handoff_json: &str,
+    handoff_sha256: &str,
     validate_observation: &dyn Fn(&Connection) -> Result<(), CommandError>,
 ) -> Result<(), CommandError> {
     let prepared = PreparedImportPublication {
@@ -61,7 +65,11 @@ pub(crate) fn publish_catalog_projection(
         CatalogPublication {
             expected,
             state,
+            deadline_unix_ms: ctx.options.deadline_unix_ms,
             validate_observation,
+            handoff,
+            handoff_json,
+            handoff_sha256,
         },
     )
 }
@@ -69,7 +77,11 @@ pub(crate) fn publish_catalog_projection(
 struct CatalogPublication<'a> {
     expected: Option<&'a SourceRevisionRef>,
     state: &'static str,
+    deadline_unix_ms: Option<u64>,
     validate_observation: &'a dyn Fn(&Connection) -> Result<(), CommandError>,
+    handoff: &'a crate::native_catalog_service::CatalogHandoff,
+    handoff_json: &'a str,
+    handoff_sha256: &'a str,
 }
 
 impl PreparedImportPublication {
@@ -80,7 +92,7 @@ impl PreparedImportPublication {
         cancel: &AtomicBool,
         publication: CatalogPublication<'_>,
     ) -> Result<(), CommandError> {
-        ensure_not_cancelled(cancel)?;
+        ensure_active(cancel, publication.deadline_unix_ms)?;
         let lease = runtime.map(SourceRuntime::publication_lease);
         let _fence = lease
             .as_ref()
@@ -90,7 +102,7 @@ impl PreparedImportPublication {
             .map_err(|error| database_error("begin_import_publication", error.into()))?;
         let admission_ms = super::profile::elapsed_ms(admission_started.elapsed());
         let transaction_started = Instant::now();
-        ensure_not_cancelled(cancel)?;
+        ensure_active(cancel, publication.deadline_unix_ms)?;
         (publication.validate_observation)(&transaction)?;
         super::runtime::validate_current(&transaction, runtime)?;
         if let Some(reference) = publication.expected {
@@ -109,6 +121,16 @@ impl PreparedImportPublication {
                 .map_err(observation_error)?;
         }
         self.mark_committed(&transaction)?;
+        StructureLifecycleRepo::new(&transaction)
+            .upsert_source_catalog_handoff(
+                &publication.handoff.case_id,
+                &publication.handoff.source_id,
+                &publication.handoff.operation_id,
+                &publication.handoff.attempt_id,
+                publication.handoff_json,
+                publication.handoff_sha256,
+            )
+            .map_err(|error| database_error("prepare_catalog_handoff", error))?;
         persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&transaction)
             .update_import_state(&self.source_id, publication.state, None)
             .map_err(|error| database_error("publish_catalog_state", error))?;
@@ -120,7 +142,7 @@ impl PreparedImportPublication {
                 None,
             )
             .map_err(|error| database_error("publish_catalog_operation", error))?;
-        ensure_not_cancelled(cancel)?;
+        ensure_active(cancel, publication.deadline_unix_ms)?;
         transaction
             .commit()
             .map_err(|error| database_error("commit_import_publication", error.into()))?;
@@ -220,13 +242,9 @@ fn prepare_observations(
     .map_err(observation_error)
 }
 
-fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), CommandError> {
-    if cancel.load(Ordering::Acquire) {
-        return Err(CommandError::cancelled(
-            "Import cancelled before publication",
-        ));
-    }
-    Ok(())
+fn ensure_active(cancel: &AtomicBool, deadline_unix_ms: Option<u64>) -> Result<(), CommandError> {
+    evidence_core::reader::check_read_control(cancel, deadline_unix_ms)
+        .map_err(super::resource_error::command_error)
 }
 
 fn database_error(operation: &'static str, error: DbError) -> CommandError {
