@@ -64,7 +64,7 @@ fn read_preview_session_range_internal(
         ),
         None => read_file_range_for_source_case(case_conn, case_root, case_id, &request),
     };
-    routed.map_err(map_routed_preview_error)
+    routed
 }
 
 fn empty_viewer_range(offset: u64) -> ViewerRangeResponseDto {
@@ -86,20 +86,6 @@ fn viewer_range_bytes(
         bytes_read: bytes.len() as u32,
         eof: offset.saturating_add(bytes.len() as u64) >= session.size(),
         raw_bytes: bytes,
-    }
-}
-
-fn map_routed_preview_error(error: FileServiceError) -> FileServiceError {
-    match error {
-        FileServiceError::InvalidInput(_)
-        | FileServiceError::Db(_)
-        | FileServiceError::Io(_)
-        | FileServiceError::NotFound(_)
-        | FileServiceError::Security(_)
-        | FileServiceError::PathTraversal(_)
-        | FileServiceError::Integrity(_)
-        | FileServiceError::Cancelled => error,
-        _ => FileServiceError::other("Preview routed read failed"),
     }
 }
 

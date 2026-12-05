@@ -143,7 +143,7 @@ fn resolve_opened_preview(
         case_id,
         &global_id,
         bitlocker_runtime,
-    );
+    )?;
     let effective_mime = detected
         .as_ref()
         .map(|value| value.mime.to_string())
@@ -168,7 +168,7 @@ fn detect_preview(
     case_id: &CaseId,
     global_id: &GlobalFileId,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
-) -> Option<DetectedPreview> {
+) -> Result<Option<DetectedPreview>, FileServiceError> {
     let context = SourceReadContext::new(
         source_conn,
         case_conn,
@@ -181,8 +181,6 @@ fn detect_preview(
         None => context,
     };
     detect_preview_for_file(&mut context, &global_id.local_id.0)
-        .ok()
-        .flatten()
 }
 
 fn build_prepared_file(
@@ -413,20 +411,14 @@ fn prepare_native_filesystem_file(
     ) {
         return Ok(None);
     }
-    let candidate = match exact_partition_candidate(descriptor) {
-        Ok(candidate) => candidate,
-        Err(_) => return Ok(None),
-    };
+    let candidate = exact_partition_candidate(descriptor)?;
     let mut context =
         SourceReadContext::new(source_conn, case_conn, case_root, case_id, data_source_id);
     if context.is_bitlocker_candidate(candidate)? {
         return Ok(None);
     }
     let (reader, filesystem_offset, filesystem_kind) =
-        match context.open_candidate_block_reader(descriptor, candidate) {
-            Ok(value) => value,
-            Err(_) => return Ok(None),
-        };
+        context.open_candidate_block_reader(descriptor, candidate)?;
     if filesystem_kind.eq_ignore_ascii_case("NTFS") {
         if let Some((partition_index, inode)) = mft_file_locator_from_entry_id(&descriptor.file_id)
         {
@@ -438,9 +430,10 @@ fn prepare_native_filesystem_file(
             return PreparedFile::open_ntfs(reader, filesystem_offset, inode).map(Some);
         }
     }
-    let filesystem = match open_filesystem_reader(candidate, reader, filesystem_offset) {
-        Ok(filesystem) => filesystem,
-        Err(_) => return Ok(None),
-    };
+    let filesystem = open_filesystem_reader(candidate, reader, filesystem_offset)?;
     PreparedFile::open_filesystem(filesystem, descriptor).map(Some)
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/file_service/preview_sessions_open.rs"]
+mod tests;
