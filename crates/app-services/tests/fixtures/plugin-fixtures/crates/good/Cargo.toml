@@ -9,3 +9,4 @@ crate-type = ["cdylib"]
 
 [dependencies]
 plugin-api = { path = "../../../../../../plugin-api" }
+serde_json.workspace = true

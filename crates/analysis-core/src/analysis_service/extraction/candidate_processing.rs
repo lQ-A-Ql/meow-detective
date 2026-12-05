@@ -28,7 +28,8 @@ use crate::analysis_service::capability::{
     AnalysisCapability, CandidateReadPolicy, LINUX_UMBRELLA_KEY, PLUGIN_CAPABILITY_KEY,
 };
 use crate::analysis_service::error::AnalysisServiceError;
-use artifacts_core::{ArtifactCompanion, ArtifactExtractor};
+use analysis_plugins::plugin_loader::PluginExtractor;
+use artifacts_core::ArtifactCompanion;
 use persistence_sqlite::repositories::analysis_scan_repo::CompleteAnalysisCandidateScan;
 use rusqlite::Connection;
 use std::collections::HashMap;
@@ -94,7 +95,7 @@ pub(super) struct CandidateProcessingContext<'a> {
     selected: &'a [AnalysisCapability],
     checkpoints: &'a ExistingCheckpoints<'a>,
     preloads: PreloadContexts<'a>,
-    plugins: &'a [&'a dyn ArtifactExtractor],
+    plugins: &'a [&'a PluginExtractor],
     output: &'a StreamingGeneration,
     cancel_token: &'a AtomicBool,
 }
@@ -105,7 +106,7 @@ impl<'a> CandidateProcessingContext<'a> {
         selected: &'a [AnalysisCapability],
         checkpoints: &'a ExistingCheckpoints<'a>,
         preloads: PreloadContexts<'a>,
-        plugins: &'a [&'a dyn ArtifactExtractor],
+        plugins: &'a [&'a PluginExtractor],
         output: &'a StreamingGeneration,
         cancel_token: &'a AtomicBool,
     ) -> Self {
@@ -306,7 +307,7 @@ fn parse_candidate(
     preload: &RegistryPreloadContext,
     browser_preload: &BrowserPreloadContext,
     linux_log_time: &LinuxLogTimeContext,
-    plugins: &[&dyn ArtifactExtractor],
+    plugins: &[&PluginExtractor],
     output: &StreamingGeneration,
     cancel_token: &AtomicBool,
 ) -> CandidateCompletion {

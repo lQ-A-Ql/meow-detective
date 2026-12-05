@@ -100,6 +100,12 @@ pub struct PluginExtractor {
     pub(crate) shared: std::sync::Arc<SharedPlugin>,
 }
 
+struct PluginInput<'a> {
+    file_id: &'a domain::FileEntryId,
+    file_path: &'a str,
+    data: &'a [u8],
+}
+
 impl PluginExtractor {
     pub(crate) fn shared(shared: std::sync::Arc<SharedPlugin>) -> Self {
         Self { shared }
@@ -135,13 +141,34 @@ impl PluginExtractor {
         }
     }
 
-    fn call_extract(
+    pub fn run_buffered(
         &self,
-        ctx: &ArtifactContext,
+        file_id: &domain::FileEntryId,
+        file_path: &str,
         data: &[u8],
         companions: &[ArtifactCompanion],
+        sink: &mut dyn ArtifactSink,
+    ) -> Result<ExtractorReport, String> {
+        let _serial = self
+            .shared
+            .call_lock
+            .lock()
+            .map_err(|_| format!("plugin {} call lock poisoned", self.shared.id))?;
+        let input = PluginInput {
+            file_id,
+            file_path,
+            data,
+        };
+        let response = self.call_extract(&input, companions)?;
+        self.handle_response(response, &input, sink)
+    }
+
+    fn call_extract(
+        &self,
+        ctx: &PluginInput<'_>,
+        companions: &[ArtifactCompanion],
     ) -> Result<MeowExtractResponse, String> {
-        let file_path = CString::new(ctx.file_path.as_str())
+        let file_path = CString::new(ctx.file_path)
             .map_err(|_| format!("plugin {} path is not UTF-8-clean", self.shared.id))?;
         let file_id = CString::new(ctx.file_id.0.as_str())
             .map_err(|_| format!("plugin {} file id is not UTF-8-clean", self.shared.id))?;
@@ -175,8 +202,8 @@ impl PluginExtractor {
             struct_size: std::mem::size_of::<MeowExtractRequest>() as u32,
             file_path: file_path.as_ptr().cast(),
             file_id: file_id.as_ptr().cast(),
-            data: data.as_ptr(),
-            data_len: data.len() as u64,
+            data: ctx.data.as_ptr(),
+            data_len: ctx.data.len() as u64,
             companions: if companion_abi.is_empty() {
                 std::ptr::null()
             } else {
@@ -197,7 +224,7 @@ impl PluginExtractor {
     fn handle_response(
         &self,
         response: MeowExtractResponse,
-        ctx: &ArtifactContext,
+        ctx: &PluginInput<'_>,
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {
         let buffers = self.take_buffers(&response);
@@ -268,7 +295,7 @@ impl PluginExtractor {
     fn write_payload(
         &self,
         payload: PluginPayload,
-        ctx: &ArtifactContext,
+        ctx: &PluginInput<'_>,
         sink: &mut dyn ArtifactSink,
     ) -> ExtractorReport {
         let mut report = ExtractorReport {
@@ -291,7 +318,7 @@ impl PluginExtractor {
     fn write_artifact(
         &self,
         parsed: PayloadArtifact,
-        ctx: &ArtifactContext,
+        ctx: &PluginInput<'_>,
         sink: &mut dyn ArtifactSink,
         report: &mut ExtractorReport,
     ) {
@@ -308,7 +335,7 @@ impl PluginExtractor {
             &parsed.family,
             parsed.title,
             parsed.summary,
-            Some(&ctx.file_id),
+            Some(ctx.file_id),
             parsed.attrs,
         );
         // Host-enforced provenance (contract §4/§5.5): plugin-reported
@@ -316,7 +343,7 @@ impl PluginExtractor {
         artifact.source_object_id = Some(ctx.file_id.clone());
         artifact.extractor_id = Some(self.shared.id.to_string());
         artifact.extractor_version = Some(self.shared.version.clone());
-        artifact.source_attribution = Some(ctx.file_path.clone());
+        artifact.source_attribution = Some(ctx.file_path.to_string());
         artifact.confidence = parsed.confidence;
         sink.write_artifact(artifact);
         report.artifacts_found += 1;
@@ -325,7 +352,7 @@ impl PluginExtractor {
     fn write_timeline_event(
         &self,
         parsed: PayloadTimelineEvent,
-        ctx: &ArtifactContext,
+        ctx: &PluginInput<'_>,
         sink: &mut dyn ArtifactSink,
         report: &mut ExtractorReport,
         times_are_local: bool,
@@ -351,7 +378,7 @@ impl PluginExtractor {
             return;
         };
         let mut event = artifacts_core::new_timeline_event(
-            &ctx.file_id,
+            ctx.file_id,
             &parsed.event_type,
             timestamp,
             parsed.event_type.clone(),
@@ -367,7 +394,7 @@ impl PluginExtractor {
         // Host-enforced provenance, same as artifacts.
         event.parser_id = Some(self.shared.id.to_string());
         event.parser_version = Some(self.shared.version.clone());
-        event.source_attribution = Some(ctx.file_path.clone());
+        event.source_attribution = Some(ctx.file_path.to_string());
         sink.write_timeline_event(event);
         report.timeline_events += 1;
     }
@@ -413,19 +440,11 @@ impl ArtifactExtractor for PluginExtractor {
         companions: &[ArtifactCompanion],
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {
-        // The contract serializes calls per plugin (§3): plugins need not be
-        // internally thread-safe.
-        let _serial = self
-            .shared
-            .call_lock
-            .lock()
-            .map_err(|_| format!("plugin {} call lock poisoned", self.shared.id))?;
         let mut data = Vec::new();
         ctx.reader
             .read_to_end(&mut data)
             .map_err(|error| format!("plugin {} failed to read input: {error}", self.shared.id))?;
-        let response = self.call_extract(&ctx, &data, companions)?;
-        self.handle_response(response, &ctx, sink)
+        self.run_buffered(&ctx.file_id, &ctx.file_path, &data, companions, sink)
     }
 }
 

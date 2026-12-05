@@ -10,7 +10,7 @@ pub(super) struct ReuseRequest<'a> {
     pub linux_catalog: Option<&'a LinuxCatalogMetadata>,
     pub checkpoints: &'a ExistingCheckpoints<'a>,
     pub preloads: &'a RunPreloads,
-    pub plugins: &'a [&'a dyn ArtifactExtractor],
+    pub plugins: &'a [&'a PluginExtractor],
     pub plugin_loads: &'a [PluginLoadRecord],
     pub plugin_rejections: &'a [PluginRejection],
     pub cancel: &'a AtomicBool,

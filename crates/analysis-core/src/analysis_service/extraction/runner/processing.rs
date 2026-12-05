@@ -12,7 +12,7 @@ pub(super) fn run(
     reader: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     progress: &mut ExtractionProgressReporter<'_>,
     discovery_started: Instant,
-    plugins: &[&dyn ArtifactExtractor],
+    plugins: &[&PluginExtractor],
     plugin_loads: Vec<PluginLoadRecord>,
     plugin_rejections: Vec<PluginRejection>,
     cancel: &AtomicBool,

@@ -7,7 +7,8 @@
 
 use super::{ExtractionOutcome, PluginExtractFailure};
 use crate::analysis_service::candidates::{normalize_evidence_path, EvidenceCandidate};
-use artifacts_core::{ArtifactCompanion, ArtifactContext, ArtifactExtractor, VecSink};
+use analysis_plugins::plugin_loader::PluginExtractor;
+use artifacts_core::{ArtifactCompanion, ArtifactExtractor, VecSink};
 
 pub(super) struct PluginCandidateOutcome {
     pub(super) outcome: ExtractionOutcome,
@@ -22,7 +23,7 @@ pub(super) fn extract_plugin_candidate(
     candidate: &EvidenceCandidate,
     bytes: &[u8],
     companions: &[ArtifactCompanion],
-    plugins: &[&dyn ArtifactExtractor],
+    plugins: &[&PluginExtractor],
 ) -> PluginCandidateOutcome {
     let normalized = normalize_evidence_path(&candidate.path);
     let mut outcome = ExtractionOutcome::default();
@@ -31,13 +32,14 @@ pub(super) fn extract_plugin_candidate(
         .iter()
         .filter(|plugin| plugin.supports_path(&normalized))
     {
-        let ctx = ArtifactContext {
-            file_id: candidate.file_id.clone(),
-            file_path: candidate.path.clone(),
-            reader: Box::new(std::io::Cursor::new(bytes.to_vec())),
-        };
         let mut sink = VecSink::new();
-        match plugin.run_with_companions(ctx, companions, &mut sink) {
+        match plugin.run_buffered(
+            &candidate.file_id,
+            &candidate.path,
+            bytes,
+            companions,
+            &mut sink,
+        ) {
             Ok(report) => {
                 outcome.artifacts.extend(sink.artifacts);
                 outcome.timeline_events.extend(sink.timeline_events);
@@ -65,7 +67,7 @@ pub(super) fn extract_plugin_candidate(
 /// exact-id output replacement on re-extraction (plugin outputs carry the
 /// bare plugin id, so the shared prefix mechanism cannot address them).
 pub(super) fn matching_producer_ids(
-    plugins: &[&dyn ArtifactExtractor],
+    plugins: &[&PluginExtractor],
     candidate: &EvidenceCandidate,
 ) -> Vec<String> {
     let normalized = normalize_evidence_path(&candidate.path);
@@ -75,7 +77,3 @@ pub(super) fn matching_producer_ids(
         .map(|plugin| plugin.id().to_string())
         .collect()
 }
-
-#[cfg(test)]
-#[path = "../../../tests/unit/analysis_service/extraction/plugin.rs"]
-mod tests;

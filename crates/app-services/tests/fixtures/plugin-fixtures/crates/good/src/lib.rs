@@ -50,8 +50,36 @@ pub unsafe extern "C" fn meow_plugin_extract(
     }
     // SAFETY: the host guarantees the request is valid for the call duration.
     let request = unsafe { &*request };
-    let _ = (request.file_path, request.file_id, request.data_len);
-    ok_response(PAYLOAD)
+    // SAFETY: request buffers remain valid throughout this synchronous call.
+    let data = if request.data_len == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(request.data, request.data_len as usize) }
+    };
+    // SAFETY: the host supplies companion_count valid companion descriptors.
+    let companions = if request.companion_count == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(request.companions, request.companion_count as usize) }
+    };
+    let companion_data = companions
+        .iter()
+        .map(|companion| {
+            if companion.data_len == 0 {
+                Vec::new()
+            } else {
+                // SAFETY: every companion buffer remains valid for the call.
+                unsafe { std::slice::from_raw_parts(companion.data, companion.data_len as usize) }
+                    .to_vec()
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut payload: serde_json::Value = serde_json::from_slice(PAYLOAD).unwrap();
+    let attrs = &mut payload["artifacts"][0]["attrs"];
+    attrs["inputPointer"] = serde_json::json!(request.data as usize);
+    attrs["inputBytes"] = serde_json::json!(data);
+    attrs["companionBytes"] = serde_json::json!(companion_data);
+    ok_response(&serde_json::to_vec(&payload).unwrap())
 }
 
 #[no_mangle]

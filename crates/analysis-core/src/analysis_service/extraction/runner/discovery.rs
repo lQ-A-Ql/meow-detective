@@ -87,7 +87,7 @@ pub(super) fn discover_run_candidates(
     conn: &Connection,
     platform: DataSourcePlatform,
     selected: &[AnalysisCapability],
-    plugin_extractors: &[&dyn ArtifactExtractor],
+    plugin_extractors: &[&PluginExtractor],
     cancel_token: &AtomicBool,
     progress: &mut ExtractionProgressReporter<'_>,
     probe: &mut dyn FnMut(&FileEntryRecord) -> Result<Option<&'static str>, String>,
@@ -111,9 +111,13 @@ pub(super) fn discover_run_candidates(
                 progress.report_work(AnalysisWorkStageDto::Discovery, started, records, 0, false);
             },
         )?;
+    let discovery_plugins = plugin_extractors
+        .iter()
+        .map(|plugin| *plugin as &dyn ArtifactExtractor)
+        .collect::<Vec<_>>();
     candidates.append(&mut discover_plugin_candidates(
         conn,
-        plugin_extractors,
+        &discovery_plugins,
         cancel_token,
     )?);
     if preparation_catalog.scanned_records() == 0

@@ -9,7 +9,7 @@ use app_services::analysis_service::{
     discover_plugin_candidates, get_plugin_family_entries, list_plugin_modules,
 };
 use app_services::plugin_loader::load_plugins_from_dirs;
-use artifacts_core::{ArtifactContext, ArtifactExtractor, VecSink};
+use artifacts_core::{ArtifactExtractor, VecSink};
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
 use std::collections::BTreeMap;
@@ -80,12 +80,11 @@ fn fixture_plugin_flows_from_discovery_to_summary() {
     //    host-enforced, extractor_id carries the bare plugin id.
     let mut sink = VecSink::new();
     let report = plugin
-        .run(
-            ArtifactContext {
-                file_id: FileEntryId("file-mfx".to_string()),
-                file_path: candidates[0].path.clone(),
-                reader: Box::new(std::io::Cursor::new(vec![0u8; 16])),
-            },
+        .run_buffered(
+            &candidates[0].file_id,
+            &candidates[0].path,
+            &[0u8; 16],
+            &[],
             &mut sink,
         )
         .expect("fixture extraction succeeds");

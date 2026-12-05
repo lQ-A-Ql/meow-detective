@@ -213,10 +213,7 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
     let mut selected = analyzer_for(platform)?.select_capabilities(categories)?;
     let (plugins, plugin_loads, plugin_rejections) =
         load_run_plugins(platform, &mut selected, plugin_loader);
-    let plugin_extractors = plugins
-        .iter()
-        .map(|plugin| plugin as &dyn ArtifactExtractor)
-        .collect::<Vec<_>>();
+    let plugin_extractors = plugins.iter().collect::<Vec<_>>();
     let mut progress_reporter = ExtractionProgressReporter::new(platform, &selected, progress);
     let _extraction_slot = acquire_extraction_slot(cancel_token, |waited| {
         progress_reporter.emit_waiting_for_scheduler(waited);
@@ -282,7 +279,7 @@ fn extract_discovered_candidates(
     progress_reporter: &mut ExtractionProgressReporter<'_>,
     mut file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     discovery_started: Instant,
-    plugin_extractors: &[&dyn ArtifactExtractor],
+    plugin_extractors: &[&PluginExtractor],
     plugin_loads: Vec<PluginLoadRecord>,
     plugin_rejections: Vec<PluginRejection>,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {

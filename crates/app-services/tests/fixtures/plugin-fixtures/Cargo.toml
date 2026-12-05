@@ -6,6 +6,9 @@
 members = ["crates/*"]
 resolver = "2"
 
+[workspace.dependencies]
+serde_json = "~1.0"
+
 [profile.dev]
 # Plugins must unwind for the host-side catch_unwind to work (plan §5).
 panic = "unwind"
