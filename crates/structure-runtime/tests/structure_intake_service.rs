@@ -26,12 +26,49 @@ use persistence_sqlite::repositories::{
 };
 use structure_runtime::structure_intake_service::{
     execute_structure_intake, freeze_structure_intake, load_structure_intake_definition,
-    load_structure_intake_result, prepare_structure_intake, scan_structure_intake,
-    CapturedStructureIntake, PrepareStructureIntake, StructureIntakeExecution, StructureIntakeScan,
+    prepare_structure_intake, scan_structure_intake, CapturedStructureIntake,
+    PrepareStructureIntake, StructureIntakeExecution, StructureIntakeScan,
     StructureIntakeServiceError,
 };
 
 static CAPTURE_GATE: Mutex<()> = Mutex::new(());
+
+fn load_structure_intake_result(
+    connection: &rusqlite::Connection,
+    case_root: &Path,
+    active_case_id: &CaseId,
+    definition: &StructureBootstrapDefinition,
+) -> Result<Option<StructureBootstrapResult>, StructureIntakeServiceError> {
+    definition.validate()?;
+    if definition.input.case_id != active_case_id.0 {
+        return Err(StructureIntakeServiceError::CaseMismatch);
+    }
+    if load_structure_intake_definition(connection, active_case_id, &definition.input.ticket_id)?
+        != *definition
+    {
+        return Err(StructureIntakeServiceError::InvalidAuthorization);
+    }
+    let stored = StructureIntakeRepo::new(connection)
+        .find(&definition.input.case_id, &definition.input.ticket_id)?
+        .ok_or(StructureIntakeServiceError::InvalidAuthorization)?;
+    if stored.state == StructureIntakeState::Pending {
+        return Ok(None);
+    }
+    execute_structure_intake(StructureIntakeExecution {
+        connection,
+        case_root,
+        active_case_id,
+        definition,
+        owner_id: stored
+            .owner_id
+            .as_deref()
+            .ok_or(StructureIntakeServiceError::IncompleteResult)?,
+        cancel: &AtomicBool::new(false),
+        deadline_unix_ms: None,
+        validate_publication: None,
+    })
+    .map(Some)
+}
 
 #[test]
 fn authorization_reports_busy_without_registering_or_reading_the_input() {

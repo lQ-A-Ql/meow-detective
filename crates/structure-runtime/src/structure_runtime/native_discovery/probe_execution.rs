@@ -1,17 +1,13 @@
-use std::sync::Arc;
-
 use domain::structure::{SourceCaptureRef, StructureAttemptRef};
 use evidence_access::{
     datasource_service::{FrozenCollectionSource, ImageCollectionPlan},
     source_runtime::collection_input::CollectionInput,
 };
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 use source_kernel::source_runtime::verification::VerificationBatch;
 
 use super::super::{
-    ActivityDefinition, ActivityOutput, ActivityProof, ExecutionContext, NativeActivityResult,
-    RuntimeError,
+    ActivityDefinition, ActivityOutput, ExecutionContext, NativeActivityResult, RuntimeError,
 };
 use super::{
     probe::ProbeOperation, NativeInputBinding, NativeObservationKind, NativeObservationResult,
@@ -38,8 +34,7 @@ pub(super) fn execute(
     let frozen = load_input(connection, &input, activity, context, &scope)?;
     let (mut probe, observations) = observe(&frozen, connection, context)?;
     probe["importSetId"] =
-        serde_json::to_value(super::collection_scope::import_set(connection, capture)?)
-            .map_err(|_| RuntimeError::InvalidOutput)?;
+        serde_json::to_value(super::collection_scope::import_set(connection, capture)?)?;
     let result = NativeObservationResult {
         kind: NativeObservationKind::Probe,
         capture: capture.clone(),
@@ -48,37 +43,9 @@ pub(super) fn execute(
         observations,
         plans: vec![],
     };
-    let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
-    super::super::analysis::validate_output_budget(
-        &payload,
-        context.request.resource_policy.page_bytes,
-    )?;
-    let proof = SnapshotAnalysisSession::acquire_for_scope(
-        scope,
-        activity
-            .subject
-            .identity()
-            .map_err(|_| RuntimeError::InvalidDefinition)?,
-        activity.work.input_capability_versions.clone(),
-        StructureAttemptRef {
-            attempt_id: context.owner.attempt_id.clone(),
-            owner: context.owner.owner_id.clone(),
-        },
-        activity.work.adapter_id.clone(),
-        activity.work.policy_version.clone(),
-    )?
-    .seal(&payload)?;
-    let capabilities =
-        super::probe::expected_capabilities(&result, &activity.subject, &activity.scope_id)?;
+    let output =
+        context.native_snapshot(activity, scope, NativeActivityResult::Observation(result))?;
     context.require_running_activity(connection, activity)?;
-    let output = ActivityOutput {
-        proof: Arc::new(ActivityProof::Snapshot(Box::new(proof))),
-        capabilities,
-        target_results: vec![],
-        analysis: None,
-        read_plan: None,
-        native: Some(NativeActivityResult::Observation(result)),
-    };
     operation.store(activity, &output, frozen)?;
     Ok(output)
 }
@@ -95,8 +62,7 @@ fn observe(
         frozen
             .read_ranges()
             .map_err(super::validation::collection_error)?,
-    )
-    .map_err(|_| RuntimeError::InvalidOutput)?;
+    )?;
     let metrics = frozen.read_metrics();
     probe["mappedReadMetrics"] = serde_json::json!({
         "storedReads": metrics.stored_reads, "storedBytes": metrics.stored_bytes,
@@ -106,8 +72,7 @@ fn observe(
         .identity_sha256()
         .map_err(super::validation::collection_error)?
         .into();
-    probe["collectionInput"] =
-        serde_json::to_value(frozen.identity()).map_err(|_| RuntimeError::InvalidOutput)?;
+    probe["collectionInput"] = serde_json::to_value(frozen.identity())?;
     if matches!(frozen.identity(), CollectionInput::MappedVersion(_)) {
         let batch = VerificationBatch::new(Some(StructureAttemptRef {
             attempt_id: context.owner.attempt_id.clone(),
@@ -118,8 +83,7 @@ fn observe(
             .map_err(super::validation::collection_error)?
         {
             receipt.validate()?;
-            probe["mappedReadReceipt"] =
-                serde_json::to_value(receipt.receipt()).map_err(|_| RuntimeError::InvalidOutput)?;
+            probe["mappedReadReceipt"] = serde_json::to_value(receipt.receipt())?;
         }
     }
     Ok((probe, native.observations))
@@ -178,19 +142,18 @@ pub(super) fn validate_input_result(
     connection: &rusqlite::Connection,
     root: &std::path::Path,
 ) -> Result<(), RuntimeError> {
-    let import_set_id: Option<String> = serde_json::from_value(result.probe["importSetId"].clone())
-        .map_err(|_| RuntimeError::InvalidOutput)?;
+    let import_set_id: Option<String> =
+        serde_json::from_value(result.probe["importSetId"].clone())?;
     if import_set_id != super::collection_scope::import_set(connection, &result.capture)? {
         return Err(RuntimeError::InvalidOutput);
     }
-    let identity: CollectionInput = serde_json::from_value(result.probe["collectionInput"].clone())
-        .map_err(|_| RuntimeError::InvalidOutput)?;
+    let identity: CollectionInput =
+        serde_json::from_value(result.probe["collectionInput"].clone())?;
     identity
         .validate_revision(connection, &result.capture.source)
         .map_err(super::inputs::identity_error)?;
     let ranges: Option<domain::structure::ByteRangeSet> =
-        serde_json::from_value(result.probe["readRanges"].clone())
-            .map_err(|_| RuntimeError::InvalidOutput)?;
+        serde_json::from_value(result.probe["readRanges"].clone())?;
     if ranges
         .as_ref()
         .is_some_and(|ranges| ranges.target_size() != identity.logical_size())
@@ -209,8 +172,7 @@ pub(super) fn validate_input_result(
     }
     if let CollectionInput::MappedVersion(input) = identity {
         let receipt: domain::structure::VerificationReceipt =
-            serde_json::from_value(result.probe["mappedReadReceipt"].clone())
-                .map_err(|_| RuntimeError::InvalidOutput)?;
+            serde_json::from_value(result.probe["mappedReadReceipt"].clone())?;
         let scope = super::probe::observation_scope(connection, root, &result.capture)?;
         if receipt.source_revision != result.capture.source
             || receipt.target_fingerprint != input.version.mapping_sha256

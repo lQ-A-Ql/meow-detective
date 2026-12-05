@@ -1,7 +1,7 @@
 use std::sync::{atomic::Ordering, Arc};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
-use domain::structure::{CancellationScope, TargetFailure};
+use domain::structure::CancellationScope;
 use rusqlite::Connection;
 
 use super::super::{ActivityOutput, ExecutionContext, RuntimeError};
@@ -34,9 +34,7 @@ pub(super) fn run<P: Send>(
         };
         let result =
             if shared.stopped.load(Ordering::Acquire) || context.cancel.load(Ordering::Acquire) {
-                Err(RuntimeError::Target(TargetFailure::Cancelled {
-                    scope: CancellationScope::Run,
-                }))
+                Err(RuntimeError::cancelled(CancellationScope::Run))
             } else {
                 execute(&context, &shared, &mut connection, &item)
             };
@@ -96,9 +94,7 @@ fn execute<P>(
         .expect("validated worker operation was removed");
     let cancel = item.cancel.as_ref().unwrap_or(context.cancel);
     if cancel.load(Ordering::Acquire) {
-        return Err(RuntimeError::Target(TargetFailure::Cancelled {
-            scope: CancellationScope::Target,
-        }));
+        return Err(RuntimeError::cancelled(CancellationScope::Target));
     }
     let result = operation.execute(
         &item.definition,

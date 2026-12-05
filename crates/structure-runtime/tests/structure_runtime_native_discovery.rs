@@ -1419,3 +1419,6 @@ fn assert_native_descriptor_error(error: &std::io::Error, kind: &domain::DataSou
         _ => panic!("real mapped MD/LVM fixture"),
     }
 }
+#[path = "support/runtime_report_test_ext.rs"]
+pub mod runtime_report_test_ext;
+use runtime_report_test_ext::RuntimeReportTestExt;

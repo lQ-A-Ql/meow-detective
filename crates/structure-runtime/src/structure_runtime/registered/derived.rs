@@ -3,8 +3,7 @@ use std::collections::BTreeSet;
 use domain::structure::{
     canonical_identity, canonical_identity_digest, ByteRange, CapabilityIntegrity, CapabilityKind,
     CapabilityRef, ConflictReason, MetadataFailure, NativeVersion, RevisionConsistency,
-    SourceCaptureRef, StorageObjectVersion, StorageObjectVersionKind, TargetFailure,
-    TargetSelector,
+    SourceCaptureRef, StorageObjectVersion, StorageObjectVersionKind, TargetSelector,
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -17,13 +16,11 @@ pub(super) const ROLE: &str = "registered-derived-block";
 pub(super) const OPERATION: &str = "verify-derived-range";
 
 pub(super) fn conflict(reason: ConflictReason) -> RuntimeError {
-    RuntimeError::Target(TargetFailure::Conflicted { reason })
+    RuntimeError::conflicted(reason)
 }
 
 pub(super) fn unsupported() -> RuntimeError {
-    RuntimeError::Target(TargetFailure::UnsupportedFeature {
-        capability: CapabilityKind::BlockRange,
-    })
+    RuntimeError::unsupported(CapabilityKind::BlockRange)
 }
 
 pub(super) fn source_role(capture: &SourceCaptureRef) -> Result<String, RuntimeError> {
@@ -94,11 +91,9 @@ fn validate_version(
     capture: &SourceCaptureRef,
     kind: &domain::DataSourceKind,
 ) -> Result<(), RuntimeError> {
-    version.validate().map_err(|_| {
-        RuntimeError::Target(TargetFailure::CorruptMetadata {
-            reason: MetadataFailure::InvalidStructure,
-        })
-    })?;
+    version
+        .validate()
+        .map_err(|_| RuntimeError::corrupt(MetadataFailure::InvalidStructure))?;
     let rebuilt = StorageObjectVersion::new(
         version.native_object_id.clone(),
         version.acquisition_ids.clone(),

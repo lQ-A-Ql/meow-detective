@@ -12,11 +12,25 @@ mod source_seed;
 mod validation;
 
 pub use catalog_input::{catalog_input_bindings, load_catalog_probe, NativeCatalogProbeInput};
+pub(super) use materialization_capabilities::expected_capabilities as derived_capabilities;
 pub use payload::{
     DerivedPublicationResult, NativeCatalogPublication, NativeInputBinding, NativeObservationKind,
     NativeObservationResult, NativePlanReference, NativeStoragePlan,
 };
 pub use probe::native_source_seed;
+
+pub(super) fn output_capabilities(
+    result: &NativeObservationResult,
+    subject: &domain::structure::ActivitySubject,
+    scope: &str,
+) -> Result<Vec<super::frontier::CapabilityEntry>, RuntimeError> {
+    match result.kind {
+        NativeObservationKind::Probe => probe::expected_capabilities(result, subject, scope),
+        NativeObservationKind::Collection => {
+            collection::expected_capabilities(result, subject, scope).map(|(entries, _)| entries)
+        }
+    }
+}
 
 use std::{
     collections::BTreeMap,

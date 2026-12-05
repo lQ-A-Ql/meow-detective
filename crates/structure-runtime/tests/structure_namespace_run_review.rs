@@ -23,11 +23,13 @@ use source_kernel::source_runtime::{
     SourcePublicationLease,
 };
 use structure_runtime::structure_runtime::{
-    validate_namespace_for_processing, NamespaceRun, NamespaceRunError, NamespaceRunMode,
-    NamespaceRunRequest,
+    NamespaceRun, NamespaceRunError, NamespaceRunMode, NamespaceRunRequest,
 };
 
 use fixture::Fixture;
+#[path = "support/namespace_processing.rs"]
+mod namespace_processing;
+use namespace_processing::validate_namespace_for_processing;
 
 fn request(
     fixture: &Fixture,

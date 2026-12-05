@@ -107,10 +107,8 @@ pub(super) fn namespace(
             continue;
         }
         return Ok(Some(CapabilityEntry {
-            capability: serde_json::from_value(definition["parameters"]["input"].clone())
-                .map_err(|_| RuntimeError::InvalidOutput)?,
-            native_roles: serde_json::from_value(definition["parameters"]["nativeRoles"].clone())
-                .map_err(|_| RuntimeError::InvalidOutput)?,
+            capability: serde_json::from_value(definition["parameters"]["input"].clone())?,
+            native_roles: serde_json::from_value(definition["parameters"]["nativeRoles"].clone())?,
             scope_id: definition["scopeId"]
                 .as_str()
                 .ok_or(RuntimeError::InvalidOutput)?

@@ -34,7 +34,7 @@ use domain::structure::{ActivityState, CapabilityKind, TargetCoverage, TargetSta
 use structure_runtime::structure_runtime::{
     frontier,
     native_catalog::{
-        native_catalog_activity, validate_capability, validate_result, NATIVE_CATALOG_SOURCE_ROLE,
+        native_catalog_activity, validate_capabilities, validate_result, NATIVE_CATALOG_SOURCE_ROLE,
     },
     registered_source_seed, run, source_scope_id, ActivityProof, NativeActivityResult,
     RuntimeError, RuntimeStart,
@@ -411,7 +411,13 @@ fn catalog_proof_witness_and_published_locator_reject_changed_payloads() {
     assert_eq!(saved.reference, reference);
     assert_eq!(saved.receipt, *proof.receipt());
     assert_eq!(saved.output, payload);
-    validate_capability(result, &output.capabilities[0], proof).unwrap();
+    validate_capabilities(
+        result,
+        &output.capabilities[0].scope_id,
+        &output.capabilities,
+        proof,
+    )
+    .unwrap();
     assert!(output.capabilities[0]
         .native_roles
         .contains("native-platform-linux"));
@@ -424,12 +430,12 @@ fn catalog_proof_witness_and_published_locator_reject_changed_payloads() {
         &fixture.cancel
     )
     .is_err());
-    let mut capability = output.capabilities[0].clone();
-    capability
+    let mut capabilities = output.capabilities.clone();
+    capabilities[0]
         .native_roles
         .insert("native-platform-windows".into());
     assert!(matches!(
-        validate_capability(result, &capability, proof),
+        validate_capabilities(result, &capabilities[0].scope_id, &capabilities, proof),
         Err(RuntimeError::InvalidOutput)
     ));
 }
@@ -2122,3 +2128,6 @@ fn published_candidate_seeds_keep_a_stale_source_independent_from_a_readable_nam
         .iter()
         .any(|result| result.status == TargetStatus::Verified));
 }
+#[path = "support/runtime_report_test_ext.rs"]
+pub mod runtime_report_test_ext;
+use runtime_report_test_ext::RuntimeReportTestExt;

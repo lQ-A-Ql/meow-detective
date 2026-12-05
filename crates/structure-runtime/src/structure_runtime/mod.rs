@@ -17,11 +17,11 @@ pub mod frontier;
 pub mod goal_requirements;
 mod lineage_completion;
 pub mod namespace_file_verifier;
-mod namespace_processing;
 mod namespace_run;
 pub mod native_catalog;
 pub mod native_ceph;
 pub mod native_discovery;
+mod native_output;
 pub mod native_processing;
 pub mod native_read_trace;
 mod native_result;
@@ -61,7 +61,6 @@ pub use coordinator::{run, RuntimeReport, RuntimeStart, RuntimeWindowStats};
 pub use dag::ActivityDag;
 pub use domain::structure::ActivitySubject;
 pub use execution::{ActivityOutput, ExecutionContext};
-pub use namespace_processing::{validate_namespace_for_processing, NamespaceProcessingError};
 pub use namespace_run::{
     NamespaceRun, NamespaceRunError, NamespaceRunMode, NamespaceRunReport, NamespaceRunRequest,
 };

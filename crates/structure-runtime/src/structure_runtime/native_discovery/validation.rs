@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use domain::structure::{ConflictReason, SourceCaptureRef, TargetFailure};
+use domain::structure::{ConflictReason, SourceCaptureRef};
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
 use super::{super::RuntimeError, NativeInputBinding};
@@ -58,9 +58,7 @@ pub(super) fn bindings(
 }
 
 pub(super) fn conflict() -> RuntimeError {
-    RuntimeError::Target(TargetFailure::Conflicted {
-        reason: ConflictReason::InputChanged,
-    })
+    RuntimeError::conflicted(ConflictReason::InputChanged)
 }
 
 pub(super) fn native_error(error: impl std::error::Error + Send + Sync + 'static) -> RuntimeError {
@@ -113,9 +111,7 @@ pub(super) fn md_error(error: evidence_access::mdraid::MdRaidPlanError) -> Runti
             fs_lvm::mdraid::MdRaidError::MemberCount { .. }
             | fs_lvm::mdraid::MdRaidError::MissingMember(_)
             | fs_lvm::mdraid::MdRaidError::EmptyMembers,
-        ) => RuntimeError::Target(TargetFailure::MissingEvidence {
-            requirement: domain::structure::EvidenceRequirement::ReferencedContent,
-        }),
+        ) => RuntimeError::missing(domain::structure::EvidenceRequirement::ReferencedContent),
         MdRaidPlanError::MdRaid(fs_lvm::mdraid::MdRaidError::MetadataConflict(_)) => conflict(),
         error => native_error(error),
     }
@@ -138,9 +134,7 @@ pub(super) fn btrfs_error(error: evidence_access::btrfs_pool::BtrfsSourceError) 
     use evidence_access::btrfs_pool::BtrfsSourceError;
     match error {
         BtrfsSourceError::Pool(fs_btrfs::BtrfsPoolError::Incomplete) => {
-            RuntimeError::Target(TargetFailure::MissingEvidence {
-                requirement: domain::structure::EvidenceRequirement::ReferencedContent,
-            })
+            RuntimeError::missing(domain::structure::EvidenceRequirement::ReferencedContent)
         }
         BtrfsSourceError::Pool(fs_btrfs::BtrfsPoolError::Conflict) | BtrfsSourceError::Identity => {
             conflict()
@@ -155,7 +149,5 @@ pub(super) fn btrfs_error(error: evidence_access::btrfs_pool::BtrfsSourceError) 
 }
 
 fn cancelled() -> RuntimeError {
-    RuntimeError::Target(TargetFailure::Cancelled {
-        scope: domain::structure::CancellationScope::Target,
-    })
+    RuntimeError::cancelled(domain::structure::CancellationScope::Target)
 }

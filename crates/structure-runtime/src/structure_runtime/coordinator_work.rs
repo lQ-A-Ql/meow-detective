@@ -76,13 +76,9 @@ impl Coordinator<'_> {
             return Ok((false, None));
         }
         let outcome = if self.start.cancel.load(Ordering::Acquire) {
-            Err(RuntimeError::Target(TargetFailure::Cancelled {
-                scope: CancellationScope::Run,
-            }))
+            Err(RuntimeError::cancelled(CancellationScope::Run))
         } else if !self.target_control.plan.needs(&key) {
-            Err(RuntimeError::Target(TargetFailure::Cancelled {
-                scope: CancellationScope::Target,
-            }))
+            Err(RuntimeError::cancelled(CancellationScope::Target))
         } else if result
             .as_ref()
             .is_err_and(super::proof_state::is_admission_busy)

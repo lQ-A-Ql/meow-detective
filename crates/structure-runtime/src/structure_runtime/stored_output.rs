@@ -70,7 +70,7 @@ pub(super) fn prepare(
     };
     Ok(RunCheckpoint {
         checkpoint_id: output.proof.id().into(),
-        payload: serde_json::to_value(stored).map_err(|_| RuntimeError::InvalidOutput)?,
+        payload: serde_json::to_value(stored)?,
     })
 }
 
@@ -102,7 +102,7 @@ fn prepare_snapshot(
             let reference = write_analysis_result_with_scope(
                 start.case_root,
                 proof.receipt(),
-                &native.payload().map_err(|_| RuntimeError::InvalidOutput)?,
+                &native.payload()?,
                 scope,
             )?;
             (reference, Some(native.kind().into()), None, scope)
@@ -142,8 +142,7 @@ pub(in crate::structure_runtime) fn with_target_results(
     checkpoint: &RunCheckpoint,
     results: &[TargetResult],
 ) -> Result<RunCheckpoint, RuntimeError> {
-    let mut stored: StoredOutput = serde_json::from_value(checkpoint.payload.clone())
-        .map_err(|_| RuntimeError::InvalidOutput)?;
+    let mut stored: StoredOutput = serde_json::from_value(checkpoint.payload.clone())?;
     let (target_results, suppressed) = match &mut stored {
         StoredOutput::Range(value) => (
             &mut value.target_results,
@@ -169,7 +168,7 @@ pub(in crate::structure_runtime) fn with_target_results(
     *target_results = results.to_vec();
     Ok(RunCheckpoint {
         checkpoint_id: checkpoint.checkpoint_id.clone(),
-        payload: serde_json::to_value(stored).map_err(|_| RuntimeError::InvalidOutput)?,
+        payload: serde_json::to_value(stored)?,
     })
 }
 
@@ -269,8 +268,7 @@ impl SnapshotOutput {
                     serde_json::json!({"kind":kind,"result":stored.output.clone()}),
                 )
             })
-            .transpose()
-            .map_err(|_| RuntimeError::InvalidOutput)?;
+            .transpose()?;
         if self.source_complete
             != native
                 .as_ref()

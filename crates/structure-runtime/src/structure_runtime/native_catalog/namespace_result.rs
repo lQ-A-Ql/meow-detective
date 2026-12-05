@@ -106,7 +106,7 @@ impl NativeNamespaceResult {
         super::namespace_storage::validate(self, connection, root, cancel)
     }
 
-    pub(super) fn target_result(
+    pub(in crate::structure_runtime) fn target_result(
         &self,
         activity: &ActivityDefinition,
         proof: &SnapshotAnalysisProof,
@@ -130,7 +130,7 @@ impl NativeNamespaceResult {
         Ok(result)
     }
 
-    pub(super) fn capability(
+    pub(in crate::structure_runtime) fn capability(
         &self,
         activity: &ActivityDefinition,
         proof: &SnapshotAnalysisProof,

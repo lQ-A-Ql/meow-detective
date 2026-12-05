@@ -30,7 +30,7 @@ use persistence_sqlite::repositories::{
 };
 use structure_runtime::structure_intake_service::{
     begin_structure_intake_observation, complete_structure_intake_observation,
-    load_structure_intake_result, prepare_structure_intake, PrepareStructureIntake,
+    execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
     StructureIntakeExecution, StructureIntakeObservation, StructureIntakeServiceError,
 };
 
@@ -321,14 +321,8 @@ fn directory_intake_uses_the_native_catalog_capture_and_reopens_its_exact_histor
     std::fs::remove_file(path.join("evidence.txt")).unwrap();
     std::fs::remove_dir(&path).unwrap();
     assert_eq!(
-        load_structure_intake_result(
-            &fixture.connection,
-            fixture.root.path(),
-            &fixture.case,
-            &definition,
-        )
-        .unwrap(),
-        Some(result),
+        execute_structure_intake(fixture.execution(&definition)).unwrap(),
+        result,
     );
 }
 

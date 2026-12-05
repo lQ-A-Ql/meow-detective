@@ -35,12 +35,15 @@ use structure_runtime::structure_runtime::{
     run_resources::RunResources,
     source_scope_id,
     target_control::ActivityConsumers,
-    validate_namespace_for_processing, ActivityDefinition, ActivityOutput, ActivityProof,
-    BindingContext, BindingDecision, ExecutableDescriptor, ExecutableRegistry, ExecutionContext,
-    RuntimeError, RuntimeStart, StructureOperation,
+    ActivityDefinition, ActivityOutput, ActivityProof, BindingContext, BindingDecision,
+    ExecutableDescriptor, ExecutableRegistry, ExecutionContext, RuntimeError, RuntimeStart,
+    StructureOperation,
 };
 
 use fixture::Fixture;
+#[path = "support/namespace_processing.rs"]
+mod namespace_processing;
+use namespace_processing::validate_namespace_for_processing;
 
 const RUN: &str = "publication-race";
 const ATTEMPT: &str = "publication-attempt";

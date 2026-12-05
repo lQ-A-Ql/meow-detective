@@ -1,17 +1,13 @@
-use domain::structure::{
-    CancellationScope, CapabilityKind, ConflictReason, EvidenceRequirement, TargetFailure,
-};
+use domain::structure::{CancellationScope, CapabilityKind, ConflictReason, EvidenceRequirement};
 
 use super::super::RuntimeError;
 
 pub(super) fn missing(requirement: EvidenceRequirement) -> RuntimeError {
-    RuntimeError::Target(TargetFailure::MissingEvidence { requirement })
+    RuntimeError::missing(requirement)
 }
 
 pub(super) fn changed() -> RuntimeError {
-    RuntimeError::Target(TargetFailure::Conflicted {
-        reason: ConflictReason::InputChanged,
-    })
+    RuntimeError::conflicted(ConflictReason::InputChanged)
 }
 
 pub(super) fn native(error: impl std::error::Error + Send + Sync + 'static) -> RuntimeError {
@@ -27,9 +23,7 @@ pub(super) fn cephfs(
 ) -> RuntimeError {
     use ceph_reconstruction::ceph_reconstruction::CephFsSourceError;
     match error {
-        CephFsSourceError::Cancelled => RuntimeError::Target(TargetFailure::Cancelled {
-            scope: CancellationScope::Target,
-        }),
+        CephFsSourceError::Cancelled => RuntimeError::cancelled(CancellationScope::Target),
         CephFsSourceError::StalePublication => changed(),
         CephFsSourceError::Database(error) => database(error),
         CephFsSourceError::Io(error) => super::super::proof_state::classify(error),
@@ -48,9 +42,9 @@ pub(super) fn derived(
 ) -> RuntimeError {
     use source_reconstruction::derived_source_service::DerivedSourceError;
     match error {
-        DerivedSourceError::ProcessingCancelled => RuntimeError::Target(TargetFailure::Cancelled {
-            scope: CancellationScope::Target,
-        }),
+        DerivedSourceError::ProcessingCancelled => {
+            RuntimeError::cancelled(CancellationScope::Target)
+        }
         DerivedSourceError::Database(error) => database(error),
         DerivedSourceError::Io(error) => super::super::proof_state::classify(error),
         DerivedSourceError::IncompleteScope
@@ -60,9 +54,7 @@ pub(super) fn derived(
         }
         DerivedSourceError::ConflictingInventory { .. } => changed(),
         DerivedSourceError::UnsupportedLvm(_) | DerivedSourceError::NoFilesystem(_) => {
-            RuntimeError::Target(TargetFailure::UnsupportedFeature {
-                capability: CapabilityKind::Namespace,
-            })
+            RuntimeError::unsupported(CapabilityKind::Namespace)
         }
         error => native(error),
     }

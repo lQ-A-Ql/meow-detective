@@ -41,16 +41,12 @@ impl LayerAnalysisProfile {
         }
     }
 
-    pub(super) fn role(self) -> &'static str {
-        self.id()
-    }
-
     pub(super) fn requirements(self, view_id: &str) -> Vec<super::super::AnalysisInputRequirement> {
         self.required_capability_kinds()
             .into_iter()
             .map(|kind| super::super::AnalysisInputRequirement {
                 kind,
-                native_role: format!("{}:{view_id}", self.role()),
+                native_role: format!("{}:{view_id}", self.id()),
                 minimum_integrity: super::super::MinimumIntegrity::Observed,
             })
             .collect()
@@ -133,7 +129,7 @@ pub fn analysis_source_seeds(
             .map_err(|_| RuntimeError::InvalidOutput)?,
             scope_id: scope_id.into(),
             native_roles: BTreeSet::from([
-                profile.role().into(),
+                profile.id().into(),
                 requirement.native_role,
                 canonical_identity("registered-derived-capture-v1", capture)?,
             ]),

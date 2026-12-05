@@ -491,3 +491,6 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
         "{analysis_goals:#?}"
     );
 }
+#[path = "support/runtime_report_test_ext.rs"]
+pub mod runtime_report_test_ext;
+use runtime_report_test_ext::RuntimeReportTestExt;

@@ -19,9 +19,12 @@ use source_kernel::source_runtime::namespace_snapshot::{
     FileNamespaceSnapshot, FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
 };
 use structure_runtime::structure_runtime::{
-    namespace_file_verifier::NamespaceFileVerifier, validate_namespace_for_processing,
-    NamespaceRun, NamespaceRunMode, NamespaceRunRequest,
+    namespace_file_verifier::NamespaceFileVerifier, NamespaceRun, NamespaceRunMode,
+    NamespaceRunRequest,
 };
+#[path = "../../structure-runtime/tests/support/namespace_processing.rs"]
+mod namespace_processing;
+use namespace_processing::validate_namespace_for_processing;
 
 #[path = "support/native_member_catalog.rs"]
 mod native_member_catalog;

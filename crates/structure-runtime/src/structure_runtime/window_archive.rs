@@ -20,7 +20,7 @@ pub(super) fn persist(
     output: &WindowOutput,
     guards: Vec<source_kernel::source_runtime::publication_guard::SourcePublicationGuard>,
 ) -> Result<(), RuntimeError> {
-    let payload = serde_json::to_value(output).map_err(|_| RuntimeError::InvalidOutput)?;
+    let payload = serde_json::to_value(output)?;
     super::analysis::validate_output_budget(&payload, start.request.resource_policy.page_bytes)?;
     let _fence = if guards.is_empty() {
         None
@@ -71,8 +71,7 @@ pub(super) fn restore(
             },
         )?;
         for output in page.entries {
-            let output: WindowOutput =
-                serde_json::from_value(output).map_err(|_| RuntimeError::InvalidOutput)?;
+            let output: WindowOutput = serde_json::from_value(output)?;
             for target in output.targets {
                 merge_target(&mut report.target_results, target);
             }

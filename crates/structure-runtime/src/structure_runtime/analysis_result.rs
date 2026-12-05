@@ -8,8 +8,7 @@ impl LayerAnalysisResult {
         transaction: &rusqlite::Transaction<'_>,
     ) -> Result<(), RuntimeError> {
         if self.profile_id == NATIVE_PROCESSING_ADAPTER {
-            let result: NativeProcessingResult = serde_json::from_value(self.details.clone())
-                .map_err(|_| RuntimeError::InvalidOutput)?;
+            let result: NativeProcessingResult = serde_json::from_value(self.details.clone())?;
             import_core::native_processing_service::publish_processing_capability(
                 transaction,
                 &result,
@@ -24,8 +23,7 @@ impl LayerAnalysisResult {
         if self.profile_id != NATIVE_PROCESSING_ADAPTER {
             return Ok(None);
         }
-        let result: NativeProcessingResult = serde_json::from_value(self.details.clone())
-            .map_err(|_| RuntimeError::InvalidOutput)?;
+        let result: NativeProcessingResult = serde_json::from_value(self.details.clone())?;
         if result.source_revision != self.source_revision
             || self.receipt.source_revision != self.source_revision
         {

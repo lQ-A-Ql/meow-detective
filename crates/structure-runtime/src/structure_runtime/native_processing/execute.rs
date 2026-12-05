@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use domain::structure::StructureAttemptRef;
 use import_core::native_processing_service::{execute_native_processing, NativeProcessingRequest};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 
 use super::super::{ActivityDefinition, ActivityOutput, ExecutionContext, RuntimeError};
 use super::{binding::ProcessingOperation, control};
@@ -12,26 +10,16 @@ pub(super) fn execute(
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
 ) -> Result<ActivityOutput, RuntimeError> {
-    control::check_active(context)?;
+    context.check_active()?;
     let parameters = super::definition::parameters(operation, activity, context)?;
     let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
     let owner = context.require_running_activity(&writer, activity)?;
-    let session = SnapshotAnalysisSession::acquire(
+    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
         context.case_root,
         &parameters.capture.source,
-        activity
-            .subject
-            .identity()
-            .map_err(|_| RuntimeError::InvalidDefinition)?,
-        activity.work.input_capability_versions.clone(),
-        StructureAttemptRef {
-            attempt_id: context.owner.attempt_id.clone(),
-            owner: context.owner.owner_id.clone(),
-        },
-        activity.work.adapter_id.clone(),
-        activity.work.policy_version.clone(),
     )
     .map_err(super::super::proof_state::classify)?;
+    let session = context.snapshot_session(activity, scope)?;
     let result = execute_native_processing(NativeProcessingRequest {
         case_conn: &writer,
         case_root: context.case_root,
@@ -46,14 +34,14 @@ pub(super) fn execute(
         run_id: &owner.key.run_id,
         progress: operation.progress.as_deref(),
     });
-    control::check_active(context)?;
+    context.check_active()?;
     context.require_running_activity(&writer, activity)?;
     let result = result.map_err(control::processing_error)?;
     if result.source_revision != parameters.capture.source {
         return Err(RuntimeError::InvalidOutput);
     }
     let platform = result.platform;
-    let details = serde_json::to_value(result).map_err(|_| RuntimeError::InvalidOutput)?;
+    let details = serde_json::to_value(result)?;
     super::super::analysis::validate_output_budget(
         &details,
         context.request.resource_policy.page_bytes,
@@ -61,7 +49,7 @@ pub(super) fn execute(
     let proof = session
         .seal(&details)
         .map_err(super::super::proof_state::classify)?;
-    control::check_active(context)?;
+    context.check_active()?;
     let storage = persistence_source::analysis_results::write_analysis_result(
         context.case_root,
         proof.receipt(),
@@ -70,7 +58,7 @@ pub(super) fn execute(
     proof
         .validate()
         .map_err(super::super::proof_state::classify)?;
-    control::check_active(context)?;
+    context.check_active()?;
     context.require_running_activity(&writer, activity)?;
     super::output::build(
         operation.kind,

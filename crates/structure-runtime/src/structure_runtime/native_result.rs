@@ -163,8 +163,8 @@ impl NativeActivityResult {
                 result.validate_binding(activity, capabilities, proof)?;
             }
         }
-        let payload = self.payload().map_err(|_| RuntimeError::InvalidOutput)?;
-        let output = serde_json::to_vec(&payload).map_err(|_| RuntimeError::InvalidOutput)?;
+        let payload = self.payload()?;
+        let output = serde_json::to_vec(&payload)?;
         if proof.receipt().source_revision != self.source_capture().source
             || proof.receipt().output_sha256 != infrastructure::hashing::sha256_bytes(&output)
         {

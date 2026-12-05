@@ -6,19 +6,17 @@ use std::{
 };
 
 use domain::structure::{
-    canonical_identity_digest, ActivitySubject, CapabilityKind, SourceCaptureRef,
-    StructureAttemptRef, StructureStage,
+    canonical_identity_digest, ActivitySubject, CapabilityKind, SourceCaptureRef, StructureStage,
 };
 use persistence_sqlite::repositories::{
     catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo, storage_object_repo::StorageObjectRepo,
 };
 use serde::{Deserialize, Serialize};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 
 use super::super::{
-    ActivityDefinition, ActivityOutput, ActivityProof, BindingContext, BindingDecision,
-    ExecutableDescriptor, ExecutionContext, NativeActivityResult, RuntimeError, StructureOperation,
+    ActivityDefinition, ActivityOutput, BindingContext, BindingDecision, ExecutableDescriptor,
+    ExecutionContext, NativeActivityResult, RuntimeError, StructureOperation,
 };
 use super::{DerivedPublicationResult, NativePlanReference, NativeState, NativeStoragePlan};
 
@@ -122,38 +120,8 @@ impl StructureOperation for MaterializeOperation {
             &capture.source,
         )
         .map_err(super::validation::access_error)?;
-        let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
-        super::super::analysis::validate_output_budget(
-            &payload,
-            context.request.resource_policy.page_bytes,
-        )?;
-        let proof = SnapshotAnalysisSession::acquire_for_scope(
-            scope,
-            activity
-                .subject
-                .identity()
-                .map_err(|_| RuntimeError::InvalidDefinition)?,
-            activity.work.input_capability_versions.clone(),
-            StructureAttemptRef {
-                attempt_id: context.owner.attempt_id.clone(),
-                owner: context.owner.owner_id.clone(),
-            },
-            activity.work.adapter_id.clone(),
-            activity.work.policy_version.clone(),
-        )?
-        .seal(&payload)?;
-        let capabilities = super::materialization_capabilities::expected_capabilities(
-            &result,
-            &activity.scope_id,
-        )?;
-        let output = ActivityOutput {
-            proof: Arc::new(ActivityProof::Snapshot(Box::new(proof))),
-            capabilities,
-            target_results: vec![],
-            analysis: None,
-            read_plan: None,
-            native: Some(NativeActivityResult::Derived(result)),
-        };
+        let output =
+            context.native_snapshot(activity, scope, NativeActivityResult::Derived(result))?;
         self.restore(activity, &output, context)?;
         Ok(output)
     }

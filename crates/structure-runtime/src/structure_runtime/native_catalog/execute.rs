@@ -1,6 +1,4 @@
-use std::sync::Arc;
-
-use domain::{structure::StructureAttemptRef, CaseId, DataSourceId};
+use domain::{CaseId, DataSourceId};
 use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
 use import_core::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
 use import_core::native_catalog_service::{
@@ -10,16 +8,12 @@ use import_core::native_catalog_service::{
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, structure_run_repo::StructureRunRepo,
 };
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 
 use super::super::{
-    native_discovery::load_catalog_probe, ActivityDefinition, ActivityOutput, ActivityProof,
-    ExecutionContext, NativeActivityResult, RuntimeError,
+    native_discovery::load_catalog_probe, ActivityDefinition, ActivityOutput, ExecutionContext,
+    NativeActivityResult, RuntimeError,
 };
-use super::{
-    capability::catalog_capabilities, definition::CatalogParameters, errors::catalog_error,
-    NativeCatalogInput,
-};
+use super::{definition::CatalogParameters, errors::catalog_error, NativeCatalogInput};
 
 pub(super) fn execute(
     input: &NativeCatalogInput,
@@ -43,7 +37,7 @@ pub(super) fn execute(
     {
         return Err(RuntimeError::InvalidDefinition);
     }
-    check_active(context)?;
+    context.check_active()?;
     let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
     let owner = context.require_running_activity(&writer, activity)?;
     let run = StructureRunRepo::new(&writer)
@@ -61,45 +55,18 @@ pub(super) fn execute(
         import_events,
         profiler,
     );
-    check_active(context)?;
+    context.check_active()?;
     context.require_running_activity(&writer, activity)?;
     let result = result?;
     if result.capture != input.capture {
         return Err(RuntimeError::InvalidOutput);
     }
-    let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
-    super::super::analysis::validate_output_budget(
-        &payload,
-        context.request.resource_policy.page_bytes,
-    )?;
-    let proof = SnapshotAnalysisSession::acquire(
+    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
         context.case_root,
         &result.capture.source,
-        activity
-            .subject
-            .identity()
-            .map_err(|_| RuntimeError::InvalidDefinition)?,
-        activity.work.input_capability_versions.clone(),
-        StructureAttemptRef {
-            attempt_id: context.owner.attempt_id.clone(),
-            owner: context.owner.owner_id.clone(),
-        },
-        activity.work.adapter_id.clone(),
-        activity.work.policy_version.clone(),
     )
-    .map_err(super::super::proof_state::classify)?
-    .seal(&payload)
     .map_err(super::super::proof_state::classify)?;
-    let capabilities = catalog_capabilities(&result, &activity.scope_id, &proof)?;
-    let proof = Arc::new(ActivityProof::Snapshot(Box::new(proof)));
-    Ok(ActivityOutput {
-        proof,
-        capabilities,
-        target_results: vec![],
-        analysis: None,
-        read_plan: None,
-        native: Some(NativeActivityResult::Catalog(result)),
-    })
+    context.native_snapshot(activity, scope, NativeActivityResult::Catalog(result))
 }
 
 fn catalog(
@@ -207,12 +174,4 @@ fn catalog_config(
         config.collection_plan = Some(plan);
     }
     Ok(config)
-}
-
-fn check_active(context: &ExecutionContext<'_>) -> Result<(), RuntimeError> {
-    source_kernel::source_runtime::range_view::check_active(
-        context.cancel,
-        context.request.resource_policy.deadline_unix_ms,
-    )
-    .map_err(super::super::proof_state::classify)
 }

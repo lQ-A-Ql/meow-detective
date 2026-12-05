@@ -86,9 +86,8 @@ impl Coordinator<'_> {
             )?
             .ok_or(RuntimeError::InvalidOutput)?;
         let stored: super::stored_output::StoredOutput =
-            serde_json::from_value(checkpoint.payload).map_err(|_| RuntimeError::InvalidOutput)?;
-        let entry: super::frontier::CapabilityEntry =
-            serde_json::from_value(producer.capability).map_err(|_| RuntimeError::InvalidOutput)?;
+            serde_json::from_value(checkpoint.payload)?;
+        let entry: super::frontier::CapabilityEntry = serde_json::from_value(producer.capability)?;
         if !stored.capabilities().contains(&entry) || entry.capability.id != id {
             return Err(RuntimeError::InvalidOutput);
         }

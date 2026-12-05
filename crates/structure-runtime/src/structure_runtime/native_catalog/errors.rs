@@ -12,15 +12,13 @@ pub(crate) fn catalog_error(error: NativeCatalogError) -> RuntimeError {
         NativeCatalogError::Database(persistence_sqlite::DbError::SourceRevisionChanged)
         | NativeCatalogError::CatalogResultChanged
         | NativeCatalogError::AcquisitionIdentity => {
-            RuntimeError::Target(TargetFailure::Conflicted {
-                reason: ConflictReason::InputChanged,
-            })
+            RuntimeError::conflicted(ConflictReason::InputChanged)
         }
         NativeCatalogError::Database(error) => database_error(error),
         NativeCatalogError::Namespace(error) => super::namespace::snapshot_error(error),
         NativeCatalogError::Operation(error) => command_error(error),
         NativeCatalogError::DerivedSource | NativeCatalogError::ObservationRequired => {
-            unsupported()
+            RuntimeError::unsupported(CapabilityKind::Namespace)
         }
         error => RuntimeError::Io(std::io::Error::other(error)),
     }
@@ -70,20 +68,14 @@ fn command_error(error: transport::CommandError) -> RuntimeError {
         };
     }
     match error.category.as_str() {
-        "cancelled" => RuntimeError::Target(TargetFailure::Cancelled {
-            scope: CancellationScope::Target,
-        }),
+        "cancelled" => RuntimeError::cancelled(CancellationScope::Target),
         "timeout" => RuntimeError::Target(TargetFailure::DeadlineExceeded),
         "io" if error.code == "SOURCE_REVISION_CHANGED" => {
-            RuntimeError::Target(TargetFailure::Conflicted {
-                reason: ConflictReason::InputChanged,
-            })
+            RuntimeError::conflicted(ConflictReason::InputChanged)
         }
         "io" => RuntimeError::Target(TargetFailure::IoUnavailable),
-        "parser" => RuntimeError::Target(TargetFailure::CorruptMetadata {
-            reason: MetadataFailure::InvalidStructure,
-        }),
-        "unsupported" => unsupported(),
+        "parser" => RuntimeError::corrupt(MetadataFailure::InvalidStructure),
+        "unsupported" => RuntimeError::unsupported(CapabilityKind::Namespace),
         _ => RuntimeError::Io(std::io::Error::other(error.to_string())),
     }
 }
@@ -96,21 +88,13 @@ pub(in crate::structure_runtime) fn database_error(
             resource,
             required,
             limit,
-        } => RuntimeError::Target(TargetFailure::ResourceLimit {
-            resource,
-            required,
-            limit,
-        }),
+        } => RuntimeError::resource_limit(resource, required, limit),
         persistence_sqlite::DbError::SourceRevisionChanged => {
-            RuntimeError::Target(TargetFailure::Conflicted {
-                reason: ConflictReason::InputChanged,
-            })
+            RuntimeError::conflicted(ConflictReason::InputChanged)
         }
         persistence_sqlite::DbError::Io(error) => super::super::proof_state::classify(error),
         persistence_sqlite::DbError::ReadCancelled => {
-            RuntimeError::Target(TargetFailure::Cancelled {
-                scope: CancellationScope::Source,
-            })
+            RuntimeError::cancelled(CancellationScope::Source)
         }
         persistence_sqlite::DbError::ReadTimedOut => {
             RuntimeError::Target(TargetFailure::DeadlineExceeded)
@@ -125,12 +109,6 @@ pub(in crate::structure_runtime) fn database_error(
         }
         error => RuntimeError::Database(error),
     }
-}
-
-fn unsupported() -> RuntimeError {
-    RuntimeError::Target(TargetFailure::UnsupportedFeature {
-        capability: CapabilityKind::Namespace,
-    })
 }
 
 #[cfg(test)]

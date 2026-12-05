@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use domain::structure::canonical_identity_digest as identity_digest;
 use domain::structure::{
-    canonical_identity, ActivitySubject, CanonicalIdentityError, CapabilityKind, StructureRequest,
+    canonical_identity, ActivitySubject, CancellationScope, CanonicalIdentityError, CapabilityKind,
+    ConflictReason, EvidenceRequirement, MetadataFailure, ResourceKind, StructureRequest,
     StructureStage, TargetCoverage, TargetFailure, TargetResult, WorkIdentity,
 };
 use serde::{Deserialize, Serialize};
@@ -146,12 +147,50 @@ impl From<persistence_sqlite::DbError> for RuntimeError {
                 resource,
                 required,
                 limit,
-            } => Self::Target(TargetFailure::ResourceLimit {
-                resource,
-                required,
-                limit,
-            }),
+            } => Self::resource_limit(resource, required, limit),
             error => Self::Database(error),
         }
+    }
+}
+
+impl From<serde_json::Error> for RuntimeError {
+    fn from(_: serde_json::Error) -> Self {
+        Self::InvalidOutput
+    }
+}
+
+impl RuntimeError {
+    pub(super) fn missing(requirement: EvidenceRequirement) -> Self {
+        Self::Target(TargetFailure::MissingEvidence { requirement })
+    }
+
+    pub(super) fn missing_capability(capability: CapabilityKind) -> Self {
+        Self::Target(TargetFailure::MissingCapabilities {
+            capabilities: BTreeSet::from([capability]),
+        })
+    }
+
+    pub(super) fn unsupported(capability: CapabilityKind) -> Self {
+        Self::Target(TargetFailure::UnsupportedFeature { capability })
+    }
+
+    pub(super) fn conflicted(reason: ConflictReason) -> Self {
+        Self::Target(TargetFailure::Conflicted { reason })
+    }
+
+    pub(super) fn corrupt(reason: MetadataFailure) -> Self {
+        Self::Target(TargetFailure::CorruptMetadata { reason })
+    }
+
+    pub(super) fn cancelled(scope: CancellationScope) -> Self {
+        Self::Target(TargetFailure::Cancelled { scope })
+    }
+
+    pub(super) fn resource_limit(resource: ResourceKind, required: u64, limit: u64) -> Self {
+        Self::Target(TargetFailure::ResourceLimit {
+            resource,
+            required,
+            limit,
+        })
     }
 }

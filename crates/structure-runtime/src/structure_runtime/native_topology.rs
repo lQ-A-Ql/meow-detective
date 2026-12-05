@@ -2,11 +2,10 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use domain::structure::{
     canonical_identity_digest, ActivitySubject, CapabilityKind, OrderingRequirement,
-    SourceCaptureRef, StructureAttemptRef, StructureStage, WorkIdentity,
+    SourceCaptureRef, StructureStage, WorkIdentity,
 };
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use serde::{Deserialize, Serialize};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 
 use super::{
     native_discovery::NativeInputBinding, ActivityDefinition, ActivityOutput, ActivityProof,
@@ -109,22 +108,12 @@ impl StructureOperation for TopologyOperation {
             return Err(RuntimeError::InvalidDefinition);
         }
         context.require_running_activity(context.connection, activity)?;
-        let session = SnapshotAnalysisSession::acquire(
+        let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
             context.case_root,
             &capture.source,
-            activity
-                .subject
-                .identity()
-                .map_err(|_| RuntimeError::InvalidDefinition)?,
-            activity.work.input_capability_versions.clone(),
-            StructureAttemptRef {
-                attempt_id: context.owner.attempt_id.clone(),
-                owner: context.owner.owner_id.clone(),
-            },
-            NATIVE_TOPOLOGY_ADAPTER.into(),
-            VERSION.into(),
         )
         .map_err(super::proof_state::classify)?;
+        let session = context.snapshot_session(activity, scope)?;
         let (projection, member_index) = projection_scope(context, capture)?;
         let source = source_kernel::source_db::open_registered_source_db_read_only(
             context.connection,
@@ -139,7 +128,7 @@ impl StructureOperation for TopologyOperation {
             member_index,
         )
         .map_err(topology_error)?;
-        let details = serde_json::to_value(facts).map_err(|_| RuntimeError::InvalidOutput)?;
+        let details = serde_json::to_value(facts)?;
         super::analysis::validate_output_budget(
             &details,
             context.request.resource_policy.page_bytes,

@@ -1,9 +1,6 @@
 use domain::{
-    structure::{
-        CapabilityKind, ConflictReason, StructureBootstrapDefinition, StructureBootstrapResult,
-        TargetFailure,
-    },
-    CaseId, DataSourceId,
+    structure::{CapabilityKind, ConflictReason, StructureBootstrapResult, TargetFailure},
+    DataSourceId,
 };
 use persistence_sqlite::repositories::structure_intake_repo::{
     StructureIntakeRecord, StructureIntakeRepo, StructureIntakeState,
@@ -95,44 +92,6 @@ pub fn freeze_structure_intake(
         }),
         Err(error) => record_input_failure(&execution, error),
     }
-}
-
-pub fn load_structure_intake_result(
-    connection: &rusqlite::Connection,
-    case_root: &std::path::Path,
-    active_case_id: &CaseId,
-    definition: &StructureBootstrapDefinition,
-) -> Result<Option<StructureBootstrapResult>, StructureIntakeServiceError> {
-    definition.validate()?;
-    if definition.input.case_id != active_case_id.0 {
-        return Err(StructureIntakeServiceError::CaseMismatch);
-    }
-    let stored = StructureIntakeRepo::new(connection)
-        .find(&definition.input.case_id, &definition.input.ticket_id)?
-        .ok_or(StructureIntakeServiceError::InvalidAuthorization)?;
-    let locator = IntakeLocator::from_record(&stored)?;
-    if locator.definition != *definition {
-        return Err(StructureIntakeServiceError::InvalidAuthorization);
-    }
-    if stored.state == StructureIntakeState::Pending {
-        return Ok(None);
-    }
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    let execution = StructureIntakeExecution {
-        connection,
-        case_root,
-        active_case_id,
-        definition,
-        owner_id: stored
-            .owner_id
-            .as_deref()
-            .ok_or(StructureIntakeServiceError::IncompleteResult)?,
-        cancel: &cancel,
-        deadline_unix_ms: None,
-        validate_publication: None,
-    };
-    registration::validate_case_directory(&execution)?;
-    Ok(Some(terminal_result(&execution, &stored, &locator)?))
 }
 
 pub(super) fn require_owner(

@@ -5,7 +5,9 @@ mod fixture;
 mod layers;
 
 use std::sync::atomic::AtomicBool;
-use structure_runtime::structure_runtime::validate_namespace_for_processing;
+#[path = "support/namespace_processing.rs"]
+mod namespace_processing;
+use namespace_processing::validate_namespace_for_processing;
 
 #[test]
 fn repeated_namespace_processing_reuses_verified_immutable_catalog_without_paging() {

@@ -142,14 +142,7 @@ impl NativeObservationResult {
         let scope = capabilities
             .first()
             .map_or("", |entry| entry.scope_id.as_str());
-        let expected = match self.kind {
-            NativeObservationKind::Probe => {
-                super::probe::expected_capabilities(self, subject, scope)?
-            }
-            NativeObservationKind::Collection => {
-                super::collection::expected_capabilities(self, subject, scope)?.0
-            }
-        };
+        let expected = super::output_capabilities(self, subject, scope)?;
         if capabilities != expected {
             return Err(RuntimeError::InvalidOutput);
         }

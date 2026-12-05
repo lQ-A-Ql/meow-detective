@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use domain::structure::{
     canonical_identity, ByteCoverage, ByteRange, ByteRangeSet, CapabilityIntegrity, CapabilityKind,
     CapabilityRef, ReadDemand, ReadIntent, ReadOperationPlan, ReadVerification, SourceCaptureRef,
-    StructureGoal, StructureStage, TargetCoverage, TargetFailure, TargetSelector, VersionSelection,
+    StructureGoal, StructureStage, TargetCoverage, TargetSelector, VersionSelection,
 };
 use evidence_access::structure_access::{
     plan_registered_read_operations, verify_registered_access_with_scope, RegisteredAccessRequest,
@@ -334,21 +334,15 @@ pub(super) fn range_output(
 pub(in crate::structure_runtime) fn target_error(error: TargetAccessError) -> RuntimeError {
     use domain::structure::{CancellationScope, MetadataFailure};
     match error {
-        TargetAccessError::Cancelled => RuntimeError::Target(TargetFailure::Cancelled {
-            scope: CancellationScope::Target,
-        }),
+        TargetAccessError::Cancelled => RuntimeError::cancelled(CancellationScope::Target),
         TargetAccessError::Io(error) => super::super::proof_state::classify(error),
         TargetAccessError::UnsupportedTarget => {
-            RuntimeError::Target(TargetFailure::UnsupportedFeature {
-                capability: CapabilityKind::BlockRange,
-            })
+            RuntimeError::unsupported(CapabilityKind::BlockRange)
         }
         TargetAccessError::Database(persistence_sqlite::DbError::SourceRevisionChanged) => {
             super::derived::conflict(domain::structure::ConflictReason::InputChanged)
         }
         TargetAccessError::Database(error) => RuntimeError::Database(error),
-        _ => RuntimeError::Target(TargetFailure::CorruptMetadata {
-            reason: MetadataFailure::InvalidStructure,
-        }),
+        _ => RuntimeError::corrupt(MetadataFailure::InvalidStructure),
     }
 }

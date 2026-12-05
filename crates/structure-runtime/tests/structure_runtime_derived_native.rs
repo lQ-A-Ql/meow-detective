@@ -297,6 +297,34 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
                 if verifier_id == "registered-derived-range/1"));
             let plan = output.read_plan.as_ref().unwrap();
             plan.validate().unwrap();
+            let selected = domain::structure::NativeReadPlanRef::from_plan(plan).unwrap();
+            let trace = receipt.native_trace.as_ref().unwrap();
+            assert_eq!(trace.selected_plan, selected);
+            let mut stored =
+                structure_runtime::structure_runtime::native_read_trace::NativeTraceReader::open(
+                    native.case.root.path(),
+                    &receipt,
+                )
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                *stored.plan(&selected.sha256).unwrap(),
+                *plan,
+                "activity definition {} must reference the selected plan",
+                definition.key().unwrap()
+            );
+            let mut roots = 0;
+            while let Some(page) = stored.next_page().unwrap() {
+                for record in &page.records {
+                    if record.attempt.parent_sequence.is_none() {
+                        roots += 1;
+                        assert_eq!(record.attempt.plan_sha256, selected.sha256);
+                        assert_eq!(record.attempt.operation_id, selected.root_operation_id);
+                    }
+                }
+            }
+            assert!(roots > 0);
+            assert_eq!(receipt.attempt, attempt);
             assert_eq!(plan.view_id, seed.capability.view_id);
             assert_eq!(plan.target_id, target.identity().unwrap());
             assert_eq!(
@@ -998,3 +1026,6 @@ fn a_real_directory_source_has_no_registered_derived_block_capability() {
         }))
     ));
 }
+#[path = "support/runtime_report_test_ext.rs"]
+pub mod runtime_report_test_ext;
+use runtime_report_test_ext::RuntimeReportTestExt;

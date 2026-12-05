@@ -1,6 +1,4 @@
-use domain::structure::{
-    CancellationScope, RunOwner, StructureRequest, TargetFailure, TargetResult,
-};
+use domain::structure::{CancellationScope, RunOwner, StructureRequest, TargetResult};
 use rusqlite::Connection;
 
 use super::{
@@ -30,12 +28,10 @@ impl RuntimeTargetControl {
         };
         let plan = changed.as_ref().unwrap_or(&self.plan);
         if !plan.needs(key) {
-            return Err(RuntimeError::Target(TargetFailure::Cancelled {
-                scope: if control.is_run_cancelled() {
-                    CancellationScope::Run
-                } else {
-                    CancellationScope::Target
-                },
+            return Err(RuntimeError::cancelled(if control.is_run_cancelled() {
+                CancellationScope::Run
+            } else {
+                CancellationScope::Target
             }));
         }
         plan.retain_target_results(results);

@@ -28,6 +28,14 @@ pub struct ExecutionContext<'a> {
 }
 
 impl<'a> ExecutionContext<'a> {
+    pub(super) fn check_active(&self) -> Result<(), RuntimeError> {
+        source_kernel::source_runtime::range_view::check_active(
+            self.cancel,
+            self.request.resource_policy.deadline_unix_ms,
+        )
+        .map_err(super::proof_state::classify)
+    }
+
     pub fn require_running_activity(
         &self,
         connection: &Connection,
@@ -144,8 +152,7 @@ impl ActivityOutput {
         let ActivityProof::Snapshot(proof) = self.proof.as_ref() else {
             return Err(RuntimeError::InvalidOutput);
         };
-        let bytes =
-            serde_json::to_vec(&analysis.details).map_err(|_| RuntimeError::InvalidOutput)?;
+        let bytes = serde_json::to_vec(&analysis.details)?;
         if analysis.receipt != *proof.receipt()
             || analysis.source_revision != proof.receipt().source_revision
             || infrastructure::hashing::sha256_bytes(&bytes) != proof.receipt().output_sha256

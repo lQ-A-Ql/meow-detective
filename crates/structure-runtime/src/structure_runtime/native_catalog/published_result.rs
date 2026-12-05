@@ -73,7 +73,7 @@ impl PublishedCatalogResult {
         Ok(())
     }
 
-    pub(super) fn capability(
+    pub(in crate::structure_runtime) fn capability(
         &self,
         scope_id: &str,
         proof: &SnapshotAnalysisProof,

@@ -107,8 +107,7 @@ fn validate_output(
     let Some(kind) = kind else {
         return Ok(true);
     };
-    let output: NativeProcessingResult = serde_json::from_value(analysis.details.clone())
-        .map_err(|_| RuntimeError::InvalidOutput)?;
+    let output: NativeProcessingResult = serde_json::from_value(analysis.details.clone())?;
     if output.kind != kind
         || output.source_revision != analysis.source_revision
         || definition.work.goal_id != kind.as_str()

@@ -1,11 +1,6 @@
-use std::sync::Arc;
-
-use domain::structure::StructureAttemptRef;
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
-
 use super::super::{
-    native_discovery::NativeInputBinding, ActivityDefinition, ActivityOutput, ActivityProof,
-    ExecutionContext, NativeActivityResult, RuntimeError,
+    native_discovery::NativeInputBinding, ActivityDefinition, ActivityOutput, ExecutionContext,
+    NativeActivityResult, RuntimeError,
 };
 
 pub(super) fn execute(
@@ -40,37 +35,16 @@ pub(super) fn execute(
         &input.capture,
         context.cancel,
     )?;
-    let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
-    super::super::analysis::validate_output_budget(
-        &payload,
-        context.request.resource_policy.page_bytes,
-    )?;
-    let proof = SnapshotAnalysisSession::acquire(
+    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
         context.case_root,
         &result.capture.source,
-        activity
-            .subject
-            .identity()
-            .map_err(|_| RuntimeError::InvalidDefinition)?,
-        activity.work.input_capability_versions.clone(),
-        StructureAttemptRef {
-            attempt_id: context.owner.attempt_id.clone(),
-            owner: context.owner.owner_id.clone(),
-        },
-        activity.work.adapter_id.clone(),
-        activity.work.policy_version.clone(),
     )
-    .map_err(super::super::proof_state::classify)?
-    .seal(&payload)
     .map_err(super::super::proof_state::classify)?;
+    let output = context.native_snapshot(
+        activity,
+        scope,
+        NativeActivityResult::PublishedCatalog(result),
+    )?;
     context.require_running_activity(context.connection, activity)?;
-    let capabilities = vec![result.capability(&activity.scope_id, &proof)?];
-    Ok(ActivityOutput {
-        proof: Arc::new(ActivityProof::Snapshot(Box::new(proof))),
-        capabilities,
-        target_results: vec![],
-        analysis: None,
-        read_plan: None,
-        native: Some(NativeActivityResult::PublishedCatalog(result)),
-    })
+    Ok(output)
 }

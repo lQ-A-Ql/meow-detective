@@ -1,6 +1,6 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
-use domain::structure::{ResourceKind, TargetFailure};
+use domain::structure::ResourceKind;
 use import_core::native_catalog_service::{validate_published_catalog_result, CatalogBuildResult};
 
 use super::super::{NamespaceRunError, RuntimeError};
@@ -23,16 +23,10 @@ pub(super) fn namespace_error(error: NamespaceRunError) -> RuntimeError {
         NamespaceRunError::Io(error) => super::super::proof_state::classify(error),
         NamespaceRunError::Namespace(error) => snapshot_error(error),
         NamespaceRunError::OutputBytes { required, limit } => {
-            RuntimeError::Target(TargetFailure::ResourceLimit {
-                resource: ResourceKind::Bytes,
-                required,
-                limit,
-            })
+            RuntimeError::resource_limit(ResourceKind::Bytes, required, limit)
         }
         NamespaceRunError::File(super::super::namespace_file_verifier::NamespaceFileVerificationError::UnsupportedSource) => {
-            RuntimeError::Target(domain::structure::TargetFailure::UnsupportedFeature {
-                capability: domain::structure::CapabilityKind::FileRange,
-            })
+            RuntimeError::unsupported(domain::structure::CapabilityKind::FileRange)
         }
         error => RuntimeError::Io(std::io::Error::other(error)),
     }
@@ -48,29 +42,19 @@ pub(super) fn snapshot_error(
         }
         NamespaceSnapshotError::Database(error) => RuntimeError::Database(error),
         NamespaceSnapshotError::SourceInvalidated => {
-            RuntimeError::Target(domain::structure::TargetFailure::Conflicted {
-                reason: domain::structure::ConflictReason::InputChanged,
-            })
+            RuntimeError::conflicted(domain::structure::ConflictReason::InputChanged)
         }
         NamespaceSnapshotError::Unsupported(_) => {
-            RuntimeError::Target(domain::structure::TargetFailure::UnsupportedFeature {
-                capability: domain::structure::CapabilityKind::Namespace,
-            })
+            RuntimeError::unsupported(domain::structure::CapabilityKind::Namespace)
         }
         NamespaceSnapshotError::PageBytes { required, limit } => {
-            RuntimeError::Target(TargetFailure::ResourceLimit {
-                resource: ResourceKind::Bytes,
-                required,
-                limit,
-            })
+            RuntimeError::resource_limit(ResourceKind::Bytes, required, limit)
         }
-        NamespaceSnapshotError::PageRows { requested, limit } => {
-            RuntimeError::Target(TargetFailure::ResourceLimit {
-                resource: ResourceKind::ActiveWork,
-                required: u64::from(requested),
-                limit: u64::from(limit),
-            })
-        }
+        NamespaceSnapshotError::PageRows { requested, limit } => RuntimeError::resource_limit(
+            ResourceKind::ActiveWork,
+            u64::from(requested),
+            u64::from(limit),
+        ),
         error => RuntimeError::Io(std::io::Error::other(error)),
     }
 }

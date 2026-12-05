@@ -1,3 +1,5 @@
+#[path = "support/analysis_page_visitor.rs"]
+mod analysis_page_visitor;
 #[path = "support/core_runtime_fixture.rs"]
 mod fixture;
 #[path = "support/structure_layer_fixture.rs"]
@@ -6,6 +8,7 @@ mod layers;
 mod results;
 #[path = "support/structure_runtime_run.rs"]
 mod runs;
+use structure_runtime::structure_runtime as runtime;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -204,7 +207,7 @@ fn verify_results(
     let mut actual = BTreeMap::new();
     for output in &outputs {
         let manifest = serde_json::from_value(output.output["candidatePages"].clone()).unwrap();
-        structure_runtime::structure_runtime::analysis_pages::visit_analysis_pages(
+        analysis_page_visitor::visit_analysis_pages(
             fixture.root.path(),
             &output.receipt.source_revision,
             &manifest,
@@ -230,3 +233,6 @@ fn verify_results(
         .map(|result| result.receipt.id.clone())
         .collect()
 }
+#[path = "support/runtime_report_test_ext.rs"]
+pub mod runtime_report_test_ext;
+use runtime_report_test_ext::RuntimeReportTestExt;

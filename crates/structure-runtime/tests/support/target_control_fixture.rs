@@ -299,3 +299,6 @@ fn activity(
     definition.validate().unwrap();
     definition
 }
+#[path = "runtime_report_test_ext.rs"]
+pub mod runtime_report_test_ext;
+use runtime_report_test_ext::RuntimeReportTestExt;

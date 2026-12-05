@@ -9,11 +9,10 @@ mod source;
 use std::{collections::BTreeSet, sync::Arc};
 
 use domain::structure::{
-    NamespacePage, NamespacePageEnd, SourceRevisionRef, StructureAttemptRef, StructureStage,
-    TargetCoverage, TargetResult, TargetStatus,
+    NamespacePage, NamespacePageEnd, SourceRevisionRef, StructureStage, TargetCoverage,
+    TargetResult, TargetStatus,
 };
 use serde::{Deserialize, Serialize};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 
 use super::{
     ActivityDefinition, ActivityOutput, ActivityProof, BindingContext, BindingDecision,
@@ -72,7 +71,7 @@ impl StructureOperation for LayerAnalysisOperation {
             operation_id: "analyze-published-native-state".into(),
             stage: StructureStage::InvestigationAnalysis,
             input_kind: self.profile.input_kind(),
-            input_role: self.profile.role().into(),
+            input_role: self.profile.id().into(),
         }
     }
 
@@ -92,21 +91,13 @@ impl StructureOperation for LayerAnalysisOperation {
             .subject
             .identity()
             .map_err(|_| RuntimeError::InvalidDefinition)?;
-        let session = SnapshotAnalysisSession::acquire_for_scope(
+        let session = context.snapshot_session(
+            activity,
             context
                 .resources
                 .analysis_scope(context.case_root, &parameters.source)
                 .map_err(super::proof_state::classify)?,
-            target_id.clone(),
-            activity.work.input_capability_versions.clone(),
-            StructureAttemptRef {
-                attempt_id: context.owner.attempt_id.clone(),
-                owner: context.owner.owner_id.clone(),
-            },
-            self.profile.id().into(),
-            activity.work.policy_version.clone(),
-        )
-        .map_err(super::proof_state::classify)?;
+        )?;
         source::validate_generation(context, &parameters.source, &parameters.generation_identity)?;
         let details = match self.profile {
             LayerAnalysisProfile::CephOsdMetadata => {
@@ -180,32 +171,29 @@ pub(super) fn validate_output_budget(
     details: &serde_json::Value,
     limit: u64,
 ) -> Result<(), RuntimeError> {
-    let required = serialized_bytes(details)?;
+    check_bytes(serialized_bytes(details)?, limit)
+}
+
+pub(super) fn check_bytes(required: u64, limit: u64) -> Result<(), RuntimeError> {
     if required > limit {
-        return Err(RuntimeError::Target(
-            domain::structure::TargetFailure::ResourceLimit {
-                resource: domain::structure::ResourceKind::Bytes,
-                required,
-                limit,
-            },
+        return Err(RuntimeError::resource_limit(
+            domain::structure::ResourceKind::Bytes,
+            required,
+            limit,
         ));
     }
     Ok(())
 }
 
 fn serialized_bytes(value: &serde_json::Value) -> Result<u64, RuntimeError> {
-    serde_json::to_vec(value)
-        .map(|bytes| bytes.len() as u64)
-        .map_err(|_| RuntimeError::InvalidOutput)
+    Ok(serde_json::to_vec(value)?.len() as u64)
 }
 
 fn database_error(error: persistence_sqlite::DbError) -> RuntimeError {
     use domain::structure::{CancellationScope, TargetFailure};
     use persistence_sqlite::DbError;
     match error {
-        DbError::ReadCancelled => RuntimeError::Target(TargetFailure::Cancelled {
-            scope: CancellationScope::Target,
-        }),
+        DbError::ReadCancelled => RuntimeError::cancelled(CancellationScope::Target),
         DbError::ReadTimedOut => RuntimeError::Target(TargetFailure::DeadlineExceeded),
         DbError::Io(error) => super::proof_state::classify(error),
         error => RuntimeError::Database(error),

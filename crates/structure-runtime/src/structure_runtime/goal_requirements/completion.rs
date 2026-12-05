@@ -111,9 +111,7 @@ fn append(
     request: &StructureRequest,
     result: StructureGoalResult,
 ) -> Result<(), RuntimeError> {
-    let length = serde_json::to_vec(&result)
-        .map_err(|_| RuntimeError::InvalidOutput)?
-        .len() as u64;
+    let length = serde_json::to_vec(&result)?.len() as u64;
     *bytes = bytes.checked_add(length).ok_or(RuntimeError::Capacity)?;
     if *bytes > request.resource_policy.bytes {
         return Err(RuntimeError::Capacity);
@@ -205,32 +203,6 @@ fn evaluate(
         missing_goal(context, &mut result);
     }
     outputs::finish(result)
-}
-
-impl RuntimeReport {
-    pub fn goal_completion_metadata(
-        &self,
-    ) -> Result<domain::structure::StructureGoalReport, RuntimeError> {
-        domain::structure::StructureGoalReport::new(self.goal_results.clone())
-            .map_err(|_| RuntimeError::InvalidOutput)
-    }
-
-    pub fn goals_complete(&self) -> bool {
-        !self.goal_results.is_empty()
-            && self
-                .goal_results
-                .iter()
-                .all(|result| result.status == TargetStatus::Verified)
-    }
-
-    pub fn has_verified_goals(&self) -> bool {
-        self.goal_results.iter().any(|result| {
-            matches!(
-                result.status,
-                TargetStatus::Verified | TargetStatus::Partial
-            ) && !result.evidence_ids.is_empty()
-        })
-    }
 }
 
 fn belongs(

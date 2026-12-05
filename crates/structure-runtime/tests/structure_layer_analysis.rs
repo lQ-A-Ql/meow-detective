@@ -1,5 +1,8 @@
+#[path = "support/analysis_page_visitor.rs"]
+mod analysis_page_visitor;
 #[path = "support/analysis_page_results.rs"]
 mod analysis_pages;
+use structure_runtime::structure_runtime as runtime;
 #[path = "support/capability_index_test_ext.rs"]
 mod capability_index_test_ext;
 #[path = "support/core_runtime_fixture.rs"]
@@ -532,7 +535,7 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
     let mut encoded = String::new();
     for guest in guests {
         let manifest = serde_json::from_value(guest.output["candidatePages"].clone()).unwrap();
-        structure_runtime::structure_runtime::analysis_pages::visit_analysis_pages(
+        analysis_page_visitor::visit_analysis_pages(
             fixture.root.path(),
             &guest.receipt.source_revision,
             &manifest,

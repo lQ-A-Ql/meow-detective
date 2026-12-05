@@ -100,50 +100,37 @@ impl UnlockedCatalogResult {
 }
 
 pub fn catalog_error(error: BitLockerCatalogError) -> RuntimeError {
-    use domain::structure::{ConflictReason, TargetFailure};
+    use domain::structure::ConflictReason;
     match error {
         BitLockerCatalogError::LostOwner => RuntimeError::LostOwner,
-        BitLockerCatalogError::Database(persistence_sqlite::DbError::SourceRevisionChanged) => {
-            RuntimeError::Target(TargetFailure::Conflicted {
-                reason: ConflictReason::InputChanged,
-            })
+        BitLockerCatalogError::Database(persistence_sqlite::DbError::SourceRevisionChanged)
+        | BitLockerCatalogError::Identity
+        | BitLockerCatalogError::GenerationChanged => {
+            RuntimeError::conflicted(ConflictReason::InputChanged)
         }
-        BitLockerCatalogError::Database(error) => {
-            super::native_catalog::catalog_database_error(error)
-        }
+        BitLockerCatalogError::Database(error)
+        | BitLockerCatalogError::Enumeration(
+            import_core::parallel_enum::ParallelEnumError::Staging(error),
+        ) => super::native_catalog::catalog_database_error(error),
         BitLockerCatalogError::Enumeration(import_core::parallel_enum::ParallelEnumError::Io(
             error,
         )) => super::proof_state::classify(error),
-        BitLockerCatalogError::Enumeration(
-            import_core::parallel_enum::ParallelEnumError::Staging(error),
-        ) => super::native_catalog::catalog_database_error(error),
         BitLockerCatalogError::Io(error) => super::proof_state::classify(error),
         BitLockerCatalogError::Publication | BitLockerCatalogError::Encoding(_) => {
             RuntimeError::InvalidOutput
         }
         BitLockerCatalogError::PartitionRoot => {
-            RuntimeError::Target(TargetFailure::CorruptMetadata {
-                reason: domain::structure::MetadataFailure::InconsistentReferences,
-            })
-        }
-        BitLockerCatalogError::Identity | BitLockerCatalogError::GenerationChanged => {
-            RuntimeError::Target(TargetFailure::Conflicted {
-                reason: ConflictReason::InputChanged,
-            })
+            RuntimeError::corrupt(domain::structure::MetadataFailure::InconsistentReferences)
         }
         BitLockerCatalogError::UnsupportedFilesystem => {
-            RuntimeError::Target(TargetFailure::UnsupportedFeature {
-                capability: CapabilityKind::Namespace,
-            })
+            RuntimeError::unsupported(CapabilityKind::Namespace)
         }
         BitLockerCatalogError::DecryptionMaterial => {
-            RuntimeError::Target(TargetFailure::MissingEvidence {
-                requirement: domain::structure::EvidenceRequirement::DecryptionMaterial,
-            })
+            RuntimeError::missing(domain::structure::EvidenceRequirement::DecryptionMaterial)
         }
-        BitLockerCatalogError::Cancelled => RuntimeError::Target(TargetFailure::Cancelled {
-            scope: domain::structure::CancellationScope::Run,
-        }),
+        BitLockerCatalogError::Cancelled => {
+            RuntimeError::cancelled(domain::structure::CancellationScope::Run)
+        }
         error => super::proof_state::classify(std::io::Error::other(error)),
     }
 }

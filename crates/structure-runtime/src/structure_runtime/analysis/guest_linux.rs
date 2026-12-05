@@ -5,7 +5,7 @@ use analysis_core::analysis_service::{
 use domain::{
     structure::{
         CancellationScope, CapabilityKind, ConflictReason, EvidenceRequirement, MetadataFailure,
-        ResourceKind, SourceRevisionRef, TargetFailure,
+        SourceRevisionRef, TargetFailure,
     },
     CaseId, DataSourceId, DataSourcePlatform,
 };
@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 use crate::structure_runtime::{analysis_pages::GuestInputPage, ExecutionContext, RuntimeError};
 
-use super::{database_error, serialized_bytes};
+use super::{check_bytes, database_error, serialized_bytes};
 
 pub(super) fn analyze(
     context: &ExecutionContext<'_>,
@@ -26,7 +26,7 @@ pub(super) fn analyze(
     page: &GuestInputPage,
 ) -> Result<Value, RuntimeError> {
     super::source::validate(context, source)?;
-    check_active(context)?;
+    context.check_active()?;
     let source_id = DataSourceId(source.source_id.clone());
     let case_id = CaseId(source.case_id.clone());
     let control = open_linux_control(context, &source_id)?;
@@ -64,7 +64,7 @@ pub(super) fn analyze(
         return Err(missing_file_range());
     }
     super::source::validate(context, source)?;
-    check_active(context)?;
+    context.check_active()?;
     let output = json!({
         "analysis": "guest-linux",
         "sourceRevision": source,
@@ -78,10 +78,9 @@ pub(super) fn analyze(
         "sourceComplete": page.candidates.next_cursor.is_none(),
         "diagnostics": [],
     });
-    check_limit(
+    check_bytes(
         serialized_bytes(&output)?,
         context.request.resource_policy.page_bytes,
-        ResourceKind::Bytes,
     )?;
     Ok(output)
 }
@@ -95,12 +94,10 @@ fn open_linux_control(
         .map_err(database_error)?
         .ok_or_else(missing_file_range)?;
     if DataSourcePlatform::parse_explicit(&storage.platform) != Ok(DataSourcePlatform::Linux) {
-        return Err(unsupported());
+        return Err(RuntimeError::unsupported(CapabilityKind::FileRange));
     }
     if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
-        return Err(RuntimeError::Target(TargetFailure::MissingEvidence {
-            requirement: EvidenceRequirement::NamespacePage,
-        }));
+        return Err(RuntimeError::missing(EvidenceRequirement::NamespacePage));
     }
     source_kernel::source_db::open_registered_source_db_read_only(
         context.connection,
@@ -116,7 +113,7 @@ fn analyze_candidate(
     reader: &mut SourceReadContext<'_>,
     candidate: &EvidenceCandidate,
 ) -> Result<(Value, u64), RuntimeError> {
-    check_active(context)?;
+    context.check_active()?;
     if candidate.data_source_id != source.source_id || candidate.category != "LinuxArtifacts" {
         return Err(RuntimeError::InvalidDefinition);
     }
@@ -128,12 +125,12 @@ fn analyze_candidate(
         || entry.size != Some(candidate.size)
         || entry.path != candidate.path
     {
-        return Err(input_changed());
+        return Err(RuntimeError::conflicted(ConflictReason::InputChanged));
     }
     if candidate.encrypted || entry.encrypted {
-        return Err(RuntimeError::Target(TargetFailure::MissingEvidence {
-            requirement: EvidenceRequirement::DecryptionMaterial,
-        }));
+        return Err(RuntimeError::missing(
+            EvidenceRequirement::DecryptionMaterial,
+        ));
     }
     let bytes = read_candidate(context, reader, candidate)?;
     let digest = infrastructure::hashing::sha256_bytes(&bytes);
@@ -142,11 +139,11 @@ fn analyze_candidate(
         .as_ref()
         .is_some_and(|expected| expected != &digest)
     {
-        return Err(corrupt(MetadataFailure::InvalidChecksum));
+        return Err(RuntimeError::corrupt(MetadataFailure::InvalidChecksum));
     }
-    check_active(context)?;
+    context.check_active()?;
     let outcome = extract_linux_candidate(candidate, &bytes);
-    check_active(context)?;
+    context.check_active()?;
     validate_outcome(candidate, &outcome)?;
     let rows = outcome
         .artifacts
@@ -183,25 +180,25 @@ fn read_candidate(
         .resource_policy
         .bytes
         .min(MAX_ANALYSIS_SOURCE_BYTES as u64);
-    check_limit(candidate.size, limit, ResourceKind::Bytes)?;
+    check_bytes(candidate.size, limit)?;
     if candidate.size == 0 {
         return Err(missing_file_range());
     }
     let capacity = usize::try_from(candidate.size).map_err(|_| RuntimeError::Capacity)?;
     let mut bytes = Vec::with_capacity(capacity);
     while (bytes.len() as u64) < candidate.size {
-        check_active(context)?;
+        context.check_active()?;
         let offset = bytes.len() as u64;
         let length = (candidate.size - offset)
             .min(infrastructure::constants::MAX_RANGE_LENGTH as u64) as u32;
         let page = read_file_bytes_for_case(&mut *reader, &candidate.file_id, offset, length)
             .map_err(file_error)?;
         if page.len() != length as usize {
-            return Err(corrupt(MetadataFailure::Truncated));
+            return Err(RuntimeError::corrupt(MetadataFailure::Truncated));
         }
         bytes.extend_from_slice(&page);
     }
-    check_active(context)?;
+    context.check_active()?;
     Ok(bytes)
 }
 
@@ -214,11 +211,11 @@ fn validate_outcome(
         return Err(RuntimeError::Target(TargetFailure::IoUnavailable));
     }
     if counts.corrupt_inputs != 0 {
-        return Err(corrupt(MetadataFailure::InvalidStructure));
+        return Err(RuntimeError::corrupt(MetadataFailure::InvalidStructure));
     }
     if counts.capability_limits != 0 || counts.recovered_inputs != 0 || !outcome.warnings.is_empty()
     {
-        return Err(unsupported());
+        return Err(RuntimeError::unsupported(CapabilityKind::FileRange));
     }
     if counts.empty_inputs != 0
         || outcome.artifacts.is_empty() && outcome.timeline_events.is_empty()
@@ -239,33 +236,16 @@ fn validate_outcome(
     Ok(())
 }
 
-fn check_active(context: &ExecutionContext<'_>) -> Result<(), RuntimeError> {
-    source_kernel::source_runtime::range_view::check_active(
-        context.cancel,
-        context.request.resource_policy.deadline_unix_ms,
-    )
-    .map_err(super::super::proof_state::classify)
-}
-
-fn check_limit(required: u64, limit: u64, resource: ResourceKind) -> Result<(), RuntimeError> {
-    if required > limit {
-        return Err(RuntimeError::Target(TargetFailure::ResourceLimit {
-            resource,
-            required,
-            limit,
-        }));
-    }
-    Ok(())
-}
-
 fn analysis_error(error: AnalysisServiceError) -> RuntimeError {
     match error {
         AnalysisServiceError::Db(error) => database_error(error),
         AnalysisServiceError::Io(error) => super::super::proof_state::classify(error),
-        AnalysisServiceError::Cancelled => cancelled(),
-        AnalysisServiceError::Unsupported(_) => unsupported(),
+        AnalysisServiceError::Cancelled => RuntimeError::cancelled(CancellationScope::Target),
+        AnalysisServiceError::Unsupported(_) => {
+            RuntimeError::unsupported(CapabilityKind::FileRange)
+        }
         AnalysisServiceError::CorruptInput(_) | AnalysisServiceError::Extraction(_) => {
-            corrupt(MetadataFailure::InvalidStructure)
+            RuntimeError::corrupt(MetadataFailure::InvalidStructure)
         }
         AnalysisServiceError::NotFound(_, _) => missing_file_range(),
         _ => RuntimeError::InvalidOutput,
@@ -276,37 +256,13 @@ fn file_error(error: FileServiceError) -> RuntimeError {
     match error {
         FileServiceError::Db(error) => database_error(error),
         FileServiceError::Io(error) => super::super::proof_state::classify(error),
-        FileServiceError::Integrity(_) => corrupt(MetadataFailure::InvalidChecksum),
+        FileServiceError::Integrity(_) => RuntimeError::corrupt(MetadataFailure::InvalidChecksum),
         FileServiceError::NotFound(_) => missing_file_range(),
-        FileServiceError::Unsupported(_) => unsupported(),
+        FileServiceError::Unsupported(_) => RuntimeError::unsupported(CapabilityKind::FileRange),
         _ => RuntimeError::InvalidOutput,
     }
 }
 
-fn corrupt(reason: MetadataFailure) -> RuntimeError {
-    RuntimeError::Target(TargetFailure::CorruptMetadata { reason })
-}
-
-fn input_changed() -> RuntimeError {
-    RuntimeError::Target(TargetFailure::Conflicted {
-        reason: ConflictReason::InputChanged,
-    })
-}
-
-fn cancelled() -> RuntimeError {
-    RuntimeError::Target(TargetFailure::Cancelled {
-        scope: CancellationScope::Target,
-    })
-}
-
-fn unsupported() -> RuntimeError {
-    RuntimeError::Target(TargetFailure::UnsupportedFeature {
-        capability: CapabilityKind::FileRange,
-    })
-}
-
 fn missing_file_range() -> RuntimeError {
-    RuntimeError::Target(TargetFailure::MissingCapabilities {
-        capabilities: [CapabilityKind::FileRange].into_iter().collect(),
-    })
+    RuntimeError::missing_capability(CapabilityKind::FileRange)
 }

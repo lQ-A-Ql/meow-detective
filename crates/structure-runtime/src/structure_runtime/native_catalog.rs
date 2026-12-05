@@ -26,9 +26,8 @@ use std::sync::Arc;
 
 use super::{ExecutableRegistry, RuntimeError};
 
-pub use capability::{
-    catalog_namespace_seed, catalog_namespace_target, validate_capabilities, validate_capability,
-};
+pub(super) use capability::catalog_capabilities;
+pub use capability::{catalog_namespace_seed, catalog_namespace_target, validate_capabilities};
 pub(super) use capability::{namespace_seed, published_namespace_target};
 pub use definition::native_catalog_activity;
 pub(crate) use errors::catalog_error;
@@ -61,27 +60,24 @@ pub fn register_native_catalog(
     profiler: Option<ImportProfiler>,
 ) -> Result<(), RuntimeError> {
     let inputs = operation::index_inputs(inputs)?;
-    for kind in [
-        domain::structure::CapabilityKind::AcquiredBytes,
-        domain::structure::CapabilityKind::BlockRange,
-        domain::structure::CapabilityKind::Namespace,
-    ] {
-        registry.register(Box::new(operation::NativeCatalogOperation::new(
-            inputs.clone(),
-            kind,
-            NATIVE_CATALOG_SOURCE_ROLE,
-            import_events.clone(),
-            profiler.clone(),
-        )))?;
-    }
-    for kind in [
-        domain::structure::CapabilityKind::AcquiredBytes,
-        domain::structure::CapabilityKind::BlockRange,
-    ] {
-        registry.register(Box::new(operation::NativeCatalogOperation::new(
-            inputs.clone(),
-            kind,
+    use domain::structure::CapabilityKind::{AcquiredBytes, BlockRange, Namespace};
+    for (kind, role) in [
+        (AcquiredBytes, NATIVE_CATALOG_SOURCE_ROLE),
+        (BlockRange, NATIVE_CATALOG_SOURCE_ROLE),
+        (Namespace, NATIVE_CATALOG_SOURCE_ROLE),
+        (
+            AcquiredBytes,
             super::native_discovery::BLUESTORE_CANDIDATE_ROLE,
+        ),
+        (
+            BlockRange,
+            super::native_discovery::BLUESTORE_CANDIDATE_ROLE,
+        ),
+    ] {
+        registry.register(Box::new(operation::NativeCatalogOperation::new(
+            inputs.clone(),
+            kind,
+            role,
             import_events.clone(),
             profiler.clone(),
         )))?;

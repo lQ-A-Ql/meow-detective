@@ -1,5 +1,5 @@
 use domain::structure::{
-    ByteRange, ConflictReason, MetadataFailure, ReadOperationPlan, SourceRevisionRef, TargetFailure,
+    ByteRange, ConflictReason, MetadataFailure, ReadOperationPlan, SourceRevisionRef,
 };
 use evidence_access::structure_access::{plan_registered_read_operations, RegisteredMappingError};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
@@ -60,9 +60,7 @@ pub(super) fn mapping_error(error: RegisteredMappingError) -> RuntimeError {
         }
         RegisteredMappingError::Cycle => super::derived::conflict(ConflictReason::MemberIdentity),
         RegisteredMappingError::MissingInput => {
-            RuntimeError::Target(TargetFailure::MissingEvidence {
-                requirement: domain::structure::EvidenceRequirement::BackingVersion,
-            })
+            RuntimeError::missing(domain::structure::EvidenceRequirement::BackingVersion)
         }
         RegisteredMappingError::Unsupported => super::derived::unsupported(),
         RegisteredMappingError::Access(error) => super::range::target_error(error),
@@ -90,8 +88,6 @@ pub(super) fn mapping_error(error: RegisteredMappingError) -> RuntimeError {
         ) => super::derived::conflict(ConflictReason::InputChanged),
         RegisteredMappingError::Io(error) => super::super::proof_state::classify(error),
         RegisteredMappingError::Overflow => RuntimeError::Capacity,
-        _ => RuntimeError::Target(TargetFailure::CorruptMetadata {
-            reason: MetadataFailure::InvalidStructure,
-        }),
+        _ => RuntimeError::corrupt(MetadataFailure::InvalidStructure),
     }
 }

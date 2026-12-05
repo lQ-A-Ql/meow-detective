@@ -1,6 +1,4 @@
-use domain::structure::{
-    CapabilityKind, EvidenceRequirement, MetadataFailure, SourceRevisionRef, TargetFailure,
-};
+use domain::structure::{CapabilityKind, EvidenceRequirement, MetadataFailure, SourceRevisionRef};
 use persistence_sqlite::repositories::{
     ceph_osd_repo::{CephOsdInventoryRecord, CephOsdRepo},
     ceph_rocksdb_latest_state_repo::{
@@ -14,7 +12,7 @@ use persistence_sqlite::repositories::{
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use super::{check_cancel, corrupt, missing, ExecutionContext, RuntimeError};
+use super::{check_cancel, ExecutionContext, RuntimeError};
 
 pub(super) fn analyze(
     connection: &Connection,
@@ -23,29 +21,29 @@ pub(super) fn analyze(
 ) -> Result<Value, RuntimeError> {
     let inventories = CephOsdRepo::new(connection).find_by_data_source(&source.source_id)?;
     if inventories.is_empty() {
-        return Err(RuntimeError::Target(TargetFailure::MissingCapabilities {
-            capabilities: [CapabilityKind::MemberMetadata].into_iter().collect(),
-        }));
+        return Err(RuntimeError::missing_capability(
+            CapabilityKind::MemberMetadata,
+        ));
     }
     let rocksdb = CephRocksdbRepo::new(connection);
     let mut output = Vec::with_capacity(inventories.len());
     for inventory in &inventories {
         check_cancel(context)?;
         if inventory.data_source_id != source.source_id {
-            return Err(corrupt(MetadataFailure::InconsistentReferences));
+            return Err(RuntimeError::corrupt(
+                MetadataFailure::InconsistentReferences,
+            ));
         }
         if inventory
             .kv_backend
             .as_deref()
             .is_some_and(|backend| backend != "rocksdb")
         {
-            return Err(RuntimeError::Target(TargetFailure::UnsupportedFeature {
-                capability: CapabilityKind::KvInventory,
-            }));
+            return Err(RuntimeError::unsupported(CapabilityKind::KvInventory));
         }
         let aggregate = rocksdb
             .find_aggregate(&inventory.id)?
-            .ok_or_else(|| missing(EvidenceRequirement::NativeVersionWitness))?;
+            .ok_or_else(|| RuntimeError::missing(EvidenceRequirement::NativeVersionWitness))?;
         require_aggregate_owner(&aggregate, inventory, source)?;
         let latest = CephRocksdbLatestStateRepo::new(connection).find(&inventory.id)?;
         if !latest.is_empty() {
@@ -82,12 +80,14 @@ fn require_aggregate_owner(
             .iter()
             .any(|sst| sst.inventory_id != inventory.id)
     {
-        return Err(corrupt(MetadataFailure::InconsistentReferences));
+        return Err(RuntimeError::corrupt(
+            MetadataFailure::InconsistentReferences,
+        ));
     }
     if aggregate.column_families.is_empty() {
-        return Err(RuntimeError::Target(TargetFailure::MissingCapabilities {
-            capabilities: [CapabilityKind::KvInventory].into_iter().collect(),
-        }));
+        return Err(RuntimeError::missing_capability(
+            CapabilityKind::KvInventory,
+        ));
     }
     Ok(())
 }

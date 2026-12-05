@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::structure::{CancellationScope, RunOwner, TargetFailure};
+use domain::structure::{CancellationScope, RunOwner};
 use persistence_sqlite::repositories::structure_run_control_repo::{
     RunControlScope, StructureRunControlRepo,
 };
@@ -98,7 +98,7 @@ impl ActivityConsumers {
             .snapshot(owner)
             .map_err(TargetControlError::from)?;
         if matches!(control.cancellation, Some(RunControlScope::Run)) {
-            return Err(cancelled(CancellationScope::Run));
+            return Err(RuntimeError::cancelled(CancellationScope::Run));
         }
         let selected = self.resolve(control.selection.as_ref(), &self.aliases)?;
         let cancelled_ids = match control.cancellation.as_ref() {
@@ -110,7 +110,7 @@ impl ActivityConsumers {
             .intersection(&selected)
             .all(|id| cancelled_ids.contains(id))
         {
-            return Err(cancelled(CancellationScope::Target));
+            return Err(RuntimeError::cancelled(CancellationScope::Target));
         }
         Ok(())
     }
@@ -135,8 +135,4 @@ impl ActivityConsumers {
         }
         Ok(resolved)
     }
-}
-
-fn cancelled(scope: CancellationScope) -> RuntimeError {
-    RuntimeError::Target(TargetFailure::Cancelled { scope })
 }

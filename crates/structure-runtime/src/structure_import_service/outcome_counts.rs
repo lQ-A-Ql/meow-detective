@@ -20,9 +20,6 @@ use persistence_source::analysis_results::{
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
-    source_meta_repo::SourceMetaRepo,
-    source_revision_repo::SourceRevisionRepo,
-    storage_control_repo::{StorageControlRepo, StorageOperationState},
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
     structure_run_control_repo::StructureRunControlRepo,
     structure_run_input_repo::StructureRunInputRepo,
@@ -34,7 +31,6 @@ use super::StructureImportError;
 use crate::structure_run_service::StructureRunServiceError;
 
 type Result<T> = std::result::Result<T, StructureImportError>;
-const CATALOG_RESULT_KEY: &str = "native-catalog:publication-result:v1";
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -398,31 +394,14 @@ fn published_catalog(
     if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
         return Ok(None);
     }
-    SourceRevisionRepo::new(connection).require_current(&capture.source)?;
-    let control =
-        source_kernel::source_db::open_registered_source_db_read_only(connection, case_root, &id)?;
-    let stored = SourceMetaRepo::new(&control)
-        .read(CATALOG_RESULT_KEY)?
-        .ok_or(StructureImportError::InputSettings)?;
-    let result: CatalogBuildResult =
-        serde_json::from_str(&stored).map_err(StructureRunServiceError::from)?;
-    let publication = StorageControlRepo::new(connection)
-        .find_operation(&result.publication.operation_id)?
-        .ok_or(StructureImportError::InputSettings)?;
-    if result.capture != *capture
-        || publication.state != StorageOperationState::Published
-        || publication.case_id != capture.source.case_id
-        || publication.source_id.as_deref() != Some(id.0.as_str())
-        || publication.attempt_id != result.publication.attempt_id
-        || publication.expected_batch_digest.as_deref()
-            != Some(result.publication.batch_receipt.as_str())
-        || result.publication.manifest.source_id != id.0
-        || result.publication.manifest.attempt_id != result.publication.attempt_id
-        || result.publication.manifest.projection_batch_digest != result.publication.batch_receipt
-    {
-        return Err(StructureImportError::InputSettings);
-    }
-    Ok(Some(result))
+    import_core::native_catalog_service::published_catalog_result(
+        connection,
+        case_root,
+        capture,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .map(Some)
+    .map_err(Into::into)
 }
 
 fn add(counts: &mut JobOutcomeCounts, warnings: u64, skipped: u64, failed: u64) -> Result<()> {

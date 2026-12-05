@@ -1,4 +1,4 @@
-use domain::structure::{ConflictReason, SourceRevisionRef, TargetFailure};
+use domain::structure::{ConflictReason, SourceRevisionRef};
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
 use super::super::{ExecutionContext, RuntimeError};
@@ -11,9 +11,7 @@ pub(super) fn validate_generation(
     if super::planning::generation_identity(context.connection, context.case_root, source)?
         != expected
     {
-        return Err(RuntimeError::Target(TargetFailure::Conflicted {
-            reason: ConflictReason::InputChanged,
-        }));
+        return Err(RuntimeError::conflicted(ConflictReason::InputChanged));
     }
     Ok(())
 }
@@ -47,9 +45,7 @@ pub(super) fn validate(
     if current != *source
         || capture.is_some_and(|capture| capture.acquisition_id != content.acquisition_id)
     {
-        return Err(RuntimeError::Target(TargetFailure::Conflicted {
-            reason: ConflictReason::InputChanged,
-        }));
+        return Err(RuntimeError::conflicted(ConflictReason::InputChanged));
     }
     Ok(())
 }

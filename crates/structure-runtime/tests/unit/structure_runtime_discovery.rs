@@ -1,5 +1,10 @@
+#[path = "../support/analysis_page_visitor.rs"]
+mod analysis_page_visitor;
 #[path = "../support/analysis_page_results.rs"]
 mod analysis_results;
+#[path = "../support/namespace_processing.rs"]
+mod namespace_processing;
+use crate::structure_runtime as runtime;
 #[path = "structure_runtime_blocked_source.rs"]
 mod blocked_source;
 #[path = "../support/core_runtime_fixture.rs"]
@@ -384,7 +389,7 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
     runtime.discover(&namespace.capability.id).unwrap();
     assert!(runtime.pending.get(&candidate_id).unwrap().is_some());
     publish(&mut runtime, &control);
-    let proof = crate::structure_runtime::validate_namespace_for_processing(
+    let proof = namespace_processing::validate_namespace_for_processing(
         fixture.root.path(),
         &guest.source,
         &cancel,
@@ -440,7 +445,7 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
         assert_eq!(result.receipt.source_revision, guest.source);
         assert_ne!(result.receipt.source_revision, excluded.source);
         let manifest = serde_json::from_value(result.output["candidatePages"].clone()).unwrap();
-        crate::structure_runtime::analysis_pages::visit_analysis_pages(
+        analysis_page_visitor::visit_analysis_pages(
             fixture.root.path(),
             &guest.source,
             &manifest,

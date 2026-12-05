@@ -6,16 +6,10 @@ use std::{
     sync::{atomic::AtomicBool, Arc, Mutex},
 };
 
-use domain::structure::{ByteRange, StructureResourcePolicy};
+use domain::structure::StructureResourcePolicy;
 use evidence_core::reader::ReaderAllocationScope;
-use source_kernel::{
-    resource_budget::{
-        global_pool, ResourceError, ResourcePool, ResourceScope, Resources, Workspace,
-    },
-    source_runtime::{
-        leaf_admission::{global_leaf_admission, LeafAdmissionError, LeafIoPermit},
-        leaf_schedule::{HostIoDomainId, LeafConsumer, LeafReadKey},
-    },
+use source_kernel::resource_budget::{
+    global_pool, ResourceError, ResourcePool, ResourceScope, Resources, Workspace,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -30,7 +24,6 @@ pub enum RunResourceError {
 pub struct RunResources {
     workspace: Workspace,
     page_bytes: u64,
-    deadline_unix_ms: Option<u64>,
     source_scopes: Mutex<
         BTreeMap<(String, String, u64), source_kernel::source_runtime::read_scope::SourceReadScope>,
     >,
@@ -59,7 +52,6 @@ impl RunResources {
                 policy.deadline_unix_ms,
             )?,
             page_bytes: policy.page_bytes,
-            deadline_unix_ms: policy.deadline_unix_ms,
             source_scopes: Mutex::default(),
             analysis_scopes: Mutex::default(),
         })
@@ -89,29 +81,6 @@ impl RunResources {
                 ..Default::default()
             },
             cancel,
-        )
-    }
-
-    /// Uses the existing shared host-domain scheduler and the same hierarchical pool.
-    pub fn acquire_leaf<'cancel>(
-        &self,
-        key: LeafReadKey,
-        range: ByteRange,
-        consumer: LeafConsumer,
-        domain: HostIoDomainId,
-        resources: Resources,
-        cancel: &'cancel AtomicBool,
-    ) -> Result<LeafIoPermit<'cancel>, LeafAdmissionError> {
-        let _scope = self.enter();
-        global_leaf_admission().acquire(
-            key,
-            range,
-            consumer,
-            domain,
-            cancel,
-            self.deadline_unix_ms,
-            resources,
-            || Ok(()),
         )
     }
 }

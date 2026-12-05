@@ -1,4 +1,4 @@
-use domain::structure::{ActivityState, ResourceKind, RunOwner, TargetFailure, TargetStatus};
+use domain::structure::{ActivityState, ResourceKind, RunOwner, TargetStatus};
 use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
@@ -190,11 +190,7 @@ pub(super) fn publication_error(error: FrontierError) -> RuntimeError {
     match error {
         FrontierError::CapacityExceeded {
             required, limit, ..
-        } => RuntimeError::Target(TargetFailure::ResourceLimit {
-            resource: ResourceKind::ActiveWork,
-            required: required as u64,
-            limit: limit as u64,
-        }),
+        } => RuntimeError::resource_limit(ResourceKind::ActiveWork, required as u64, limit as u64),
         FrontierError::CapacityOverflow { .. } => RuntimeError::Capacity,
         error => error.into(),
     }

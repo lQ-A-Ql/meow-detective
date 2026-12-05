@@ -419,23 +419,23 @@ fn one_cpu_activity_performs_actual_leaf_read_then_digest_with_no_nested_cpu_res
         priority: ReadPriority::Normal,
         deadline_unix_ms: None,
     };
-    let mut leaf = run
-        .acquire_leaf(
-            key,
-            range,
-            consumer,
-            source_kernel::source_runtime::host_io_domain::identify([&File::open(&path).unwrap()])
-                .unwrap(),
-            Resources {
-                cpu: 1,
-                readers: 1,
-                handles: 1,
-                bytes: bytes.len() as u64,
-                ..Default::default()
-            },
-            &cancel,
-        )
-        .unwrap();
+    let mut leaf = acquire_leaf(
+        &run,
+        key,
+        range,
+        consumer,
+        source_kernel::source_runtime::host_io_domain::identify([&File::open(&path).unwrap()])
+            .unwrap(),
+        Resources {
+            cpu: 1,
+            readers: 1,
+            handles: 1,
+            bytes: bytes.len() as u64,
+            ..Default::default()
+        },
+        &cancel,
+    )
+    .unwrap();
     assert_eq!(run.pool().snapshot().0.cpu, 1);
     assert_eq!(run.pool().snapshot().0.io_domains, 1);
     let mut file = File::open(&path).unwrap();
@@ -633,16 +633,16 @@ fn actual_leaf_readers_wait_for_the_run_io_domain_budget_and_release_it() {
         })
         .unwrap()
     };
-    let mut first = run
-        .acquire_leaf(
-            key(&first_path),
-            range,
-            consumer("first"),
-            domain.clone(),
-            request,
-            &cancel,
-        )
-        .unwrap();
+    let mut first = acquire_leaf(
+        &run,
+        key(&first_path),
+        range,
+        consumer("first"),
+        domain.clone(),
+        request,
+        &cancel,
+    )
+    .unwrap();
     let before = global_leaf_admission().snapshot().resource_busy_requeues;
     std::thread::scope(|threads| {
         let (finished, completed) = std::sync::mpsc::sync_channel(1);
@@ -651,16 +651,16 @@ fn actual_leaf_readers_wait_for_the_run_io_domain_budget_and_release_it() {
         let run = &run;
         let cancel = &cancel;
         threads.spawn(move || {
-            let mut permit = run
-                .acquire_leaf(
-                    second_key,
-                    range,
-                    consumer("second"),
-                    domain,
-                    request,
-                    cancel,
-                )
-                .unwrap();
+            let mut permit = acquire_leaf(
+                run,
+                second_key,
+                range,
+                consumer("second"),
+                domain,
+                request,
+                cancel,
+            )
+            .unwrap();
             let mut file = second_file;
             let mut bytes = vec![0; expected.len()];
             file.read_exact(&mut bytes).unwrap();
@@ -692,4 +692,29 @@ fn actual_leaf_readers_wait_for_the_run_io_domain_budget_and_release_it() {
         u64::from(policy.io_domains)
     );
     assert_eq!(run.pool().snapshot().0, Resources::default());
+}
+
+fn acquire_leaf<'cancel>(
+    run: &RunResources,
+    key: LeafReadKey,
+    range: ByteRange,
+    consumer: LeafConsumer,
+    domain: source_kernel::source_runtime::leaf_schedule::HostIoDomainId,
+    resources: Resources,
+    cancel: &'cancel AtomicBool,
+) -> Result<
+    source_kernel::source_runtime::leaf_admission::LeafIoPermit<'cancel>,
+    source_kernel::source_runtime::leaf_admission::LeafAdmissionError,
+> {
+    let _scope = run.enter();
+    source_kernel::source_runtime::leaf_admission::global_leaf_admission().acquire(
+        key,
+        range,
+        consumer,
+        domain,
+        cancel,
+        None,
+        resources,
+        || Ok(()),
+    )
 }

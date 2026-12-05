@@ -1,12 +1,9 @@
-use std::sync::Arc;
-
 use domain::structure::{SourceCaptureRef, StructureAttemptRef, TargetCoverage, TargetSelector};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 
 use super::{
     super::{
-        ActivityDefinition, ActivityOutput, ActivityProof, ExecutionContext, NamespaceRun,
-        NamespaceRunMode, NamespaceRunRequest, NativeActivityResult, RuntimeError,
+        ActivityDefinition, ActivityOutput, ExecutionContext, NamespaceRun, NamespaceRunMode,
+        NamespaceRunRequest, NativeActivityResult, RuntimeError,
     },
     namespace_definition::{query, NamespaceParameters},
     namespace_result::NativeNamespaceResult,
@@ -60,41 +57,11 @@ pub(super) fn execute(
     )?;
     context.require_running_activity(&writer, activity)?;
     super::namespace_result::require_checkpoint(&result, &writer)?;
-    let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
-    super::super::analysis::validate_output_budget(
-        &payload,
-        context.request.resource_policy.page_bytes,
-    )?;
-    let proof = SnapshotAnalysisSession::acquire_for_scope(
-        context
-            .resources
-            .analysis_scope(context.case_root, &result.capture.source)
-            .map_err(super::super::proof_state::classify)?,
-        activity
-            .subject
-            .identity()
-            .map_err(|_| RuntimeError::InvalidOutput)?,
-        activity.work.input_capability_versions.clone(),
-        StructureAttemptRef {
-            attempt_id: context.owner.attempt_id.clone(),
-            owner: context.owner.owner_id.clone(),
-        },
-        activity.work.adapter_id.clone(),
-        activity.work.policy_version.clone(),
-    )
-    .map_err(super::super::proof_state::classify)?
-    .seal(&payload)
-    .map_err(super::super::proof_state::classify)?;
-    let capabilities = vec![result.capability(activity, &proof)?];
-    let target_results = vec![result.target_result(activity, &proof)?];
-    Ok(ActivityOutput {
-        proof: Arc::new(ActivityProof::Snapshot(Box::new(proof))),
-        capabilities,
-        target_results,
-        analysis: None,
-        read_plan: None,
-        native: Some(NativeActivityResult::Namespace(result)),
-    })
+    let scope = context
+        .resources
+        .analysis_scope(context.case_root, &result.capture.source)
+        .map_err(super::super::proof_state::classify)?;
+    context.native_snapshot(activity, scope, NativeActivityResult::Namespace(result))
 }
 
 fn open(
@@ -154,11 +121,7 @@ fn advance(
     context: &ExecutionContext<'_>,
 ) -> Result<(), RuntimeError> {
     while !run.report().checkpoint.eof {
-        source_kernel::source_runtime::range_view::check_active(
-            context.cancel,
-            context.request.resource_policy.deadline_unix_ms,
-        )
-        .map_err(super::super::proof_state::classify)?;
+        context.check_active()?;
         context.require_running_activity(writer, activity)?;
         run.advance(writer, context.case_root, context.cancel)
             .map_err(super::namespace::namespace_error)?;

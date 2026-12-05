@@ -45,7 +45,7 @@ pub(super) fn checkpoint(prepared: &PreparedLineage) -> Result<RunCheckpoint, Ru
     let lineage = prepared.checkpoint()?;
     Ok(RunCheckpoint {
         checkpoint_id: format!("lineage:{}", lineage.intent_id),
-        payload: serde_json::to_value(lineage).map_err(|_| RuntimeError::InvalidOutput)?,
+        payload: serde_json::to_value(lineage)?,
     })
 }
 

@@ -24,7 +24,7 @@ pub fn catalog_namespace_target(
     let target = TargetSelector::Namespace {
         view_id: canonical_identity("registered-source-view-v1", &result.capture)?,
         namespace_snapshot: locator.snapshot_id.clone(),
-        root_id: namespace_root(result)?,
+        root_id: namespace_root_for(&result.capture, &locator.snapshot_id)?,
         query: locator.query(),
     };
     target.validate().map_err(|_| RuntimeError::InvalidOutput)?;
@@ -122,18 +122,6 @@ pub(in crate::structure_runtime) fn published_namespace_target(
         query: locator.query(),
     })
 }
-pub fn validate_capability(
-    result: &CatalogBuildResult,
-    entry: &CapabilityEntry,
-    proof: &SnapshotAnalysisProof,
-) -> Result<(), RuntimeError> {
-    let expected = catalog_capabilities(result, &entry.scope_id, proof)?;
-    if !expected.contains(entry) {
-        return Err(RuntimeError::InvalidOutput);
-    }
-    Ok(())
-}
-
 pub fn validate_capabilities(
     result: &CatalogBuildResult,
     scope_id: &str,
@@ -147,7 +135,7 @@ pub fn validate_capabilities(
     Ok(())
 }
 
-pub(super) fn catalog_capabilities(
+pub(in crate::structure_runtime) fn catalog_capabilities(
     result: &CatalogBuildResult,
     scope_id: &str,
     proof: &SnapshotAnalysisProof,
@@ -155,14 +143,6 @@ pub(super) fn catalog_capabilities(
     let namespace = catalog_namespace_seed(result, scope_id, proof)?;
     let ceph = super::super::native_ceph::catalog_ceph_seed(result, scope_id, proof)?;
     Ok(namespace.into_iter().chain(ceph).collect())
-}
-
-pub(super) fn namespace_root(result: &CatalogBuildResult) -> Result<String, RuntimeError> {
-    let locator = result
-        .namespace
-        .as_ref()
-        .ok_or(RuntimeError::InvalidOutput)?;
-    namespace_root_for(&result.capture, &locator.snapshot_id)
 }
 
 pub(super) fn namespace_root_for(

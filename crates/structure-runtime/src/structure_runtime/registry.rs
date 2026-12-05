@@ -131,12 +131,10 @@ impl BindingPage {
                     .len() as u64;
             if required > byte_limit {
                 if page.is_empty() {
-                    return Err(RuntimeError::Target(
-                        domain::structure::TargetFailure::ResourceLimit {
-                            resource: domain::structure::ResourceKind::Bytes,
-                            required,
-                            limit: byte_limit,
-                        },
+                    return Err(RuntimeError::resource_limit(
+                        domain::structure::ResourceKind::Bytes,
+                        required,
+                        byte_limit,
                     ));
                 }
                 return Ok(Self {
@@ -287,9 +285,10 @@ impl ExecutableRegistry {
         self.operations
             .values()
             .filter(|operation| {
-                let descriptor = operation.descriptor();
-                descriptor.input_kind == entry.capability.kind
-                    && entry.native_roles.contains(&descriptor.input_role)
+                operation.descriptor.input_kind == entry.capability.kind
+                    && entry
+                        .native_roles
+                        .contains(&operation.descriptor.input_role)
             })
             .map(|registered| registered as &dyn StructureOperation)
             .collect()

@@ -133,9 +133,7 @@ pub(super) fn seal(
     context: &ExecutionContext<'_>,
     result: super::NativeCephResult,
 ) -> Result<super::super::ActivityOutput, RuntimeError> {
-    use source_kernel::source_runtime::{
-        read_scope::SourceReadScope, snapshot_analysis::SnapshotAnalysisSession,
-    };
+    use source_kernel::source_runtime::read_scope::SourceReadScope;
     let scope = if result.is_derived() {
         evidence_access::structure_access::acquire_registered_scope(
             context.connection,
@@ -147,35 +145,9 @@ pub(super) fn seal(
         SourceReadScope::acquire(context.case_root, &result.source_capture().source)
             .map_err(super::super::proof_state::classify)?
     };
-    let payload = serde_json::to_value(&result).map_err(|_| RuntimeError::InvalidOutput)?;
-    super::super::analysis::validate_output_budget(
-        &payload,
-        context.request.resource_policy.page_bytes,
-    )?;
-    let proof = SnapshotAnalysisSession::acquire_for_scope(
+    context.native_snapshot(
+        activity,
         scope,
-        activity
-            .subject
-            .identity()
-            .map_err(|_| RuntimeError::InvalidDefinition)?,
-        activity.work.input_capability_versions.clone(),
-        domain::structure::StructureAttemptRef {
-            attempt_id: context.owner.attempt_id.clone(),
-            owner: context.owner.owner_id.clone(),
-        },
-        activity.work.adapter_id.clone(),
-        activity.work.policy_version.clone(),
+        super::super::NativeActivityResult::Ceph(result),
     )
-    .map_err(super::super::proof_state::classify)?
-    .seal(&payload)
-    .map_err(super::super::proof_state::classify)?;
-    let capabilities = super::capabilities::expected(&result, &activity.scope_id, &proof)?;
-    Ok(super::super::ActivityOutput {
-        proof: std::sync::Arc::new(super::super::ActivityProof::Snapshot(Box::new(proof))),
-        capabilities,
-        target_results: vec![],
-        analysis: None,
-        read_plan: None,
-        native: Some(super::super::NativeActivityResult::Ceph(result)),
-    })
 }

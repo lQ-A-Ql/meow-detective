@@ -60,7 +60,7 @@ pub(super) fn plan_entry(
     )
 }
 
-pub(super) fn expected(
+pub(in crate::structure_runtime) fn expected(
     result: &NativeCephResult,
     scope: &str,
     proof: &SnapshotAnalysisProof,

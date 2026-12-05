@@ -2,10 +2,9 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use domain::structure::{
     canonical_identity, canonical_identity_digest, CapabilityIntegrity, CapabilityKind,
-    CapabilityRef, SourceCaptureRef, StructureAttemptRef, TargetCoverage,
+    CapabilityRef, SourceCaptureRef, TargetCoverage,
 };
 use serde::{Deserialize, Serialize};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
 
 use super::super::super::{
     analysis_pages::GuestInputPage, frontier::CapabilityEntry, ActivityDefinition, ActivityOutput,
@@ -34,32 +33,21 @@ pub(super) fn execute(
         input: parameters.input,
         entries: entries.clone(),
         guest_page: parameters.guest_page,
-    })
-    .map_err(|_| RuntimeError::InvalidOutput)?;
+    })?;
     super::super::super::analysis::validate_output_budget(
         &payload,
         context.request.resource_policy.page_bytes,
     )?;
-    let proof = SnapshotAnalysisSession::acquire_for_scope(
-        context
-            .resources
-            .analysis_scope(context.case_root, &parameters.capture.source)
-            .map_err(super::super::super::proof_state::classify)?,
-        activity
-            .subject
-            .identity()
-            .map_err(|_| RuntimeError::InvalidDefinition)?,
-        activity.work.input_capability_versions.clone(),
-        StructureAttemptRef {
-            attempt_id: context.owner.attempt_id.clone(),
-            owner: context.owner.owner_id.clone(),
-        },
-        super::ADAPTER.into(),
-        activity.work.policy_version.clone(),
-    )
-    .map_err(super::super::super::proof_state::classify)?
-    .seal(&payload)
-    .map_err(super::super::super::proof_state::classify)?;
+    let proof = context
+        .snapshot_session(
+            activity,
+            context
+                .resources
+                .analysis_scope(context.case_root, &parameters.capture.source)
+                .map_err(super::super::super::proof_state::classify)?,
+        )?
+        .seal(&payload)
+        .map_err(super::super::super::proof_state::classify)?;
     let storage = persistence_source::analysis_results::write_analysis_result(
         context.case_root,
         proof.receipt(),
@@ -87,8 +75,7 @@ pub(in crate::structure_runtime) fn validate_output(
     analysis: &LayerAnalysisResult,
     capabilities: &[CapabilityEntry],
 ) -> Result<(), RuntimeError> {
-    let payload: Payload = serde_json::from_value(analysis.details.clone())
-        .map_err(|_| RuntimeError::InvalidOutput)?;
+    let payload: Payload = serde_json::from_value(analysis.details.clone())?;
     let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
         .map_err(|_| RuntimeError::InvalidDefinition)?;
     if activity.subject.source() != Some(&payload.capture)
@@ -122,8 +109,7 @@ pub(in crate::structure_runtime) fn validate_inputs(
     analysis: &LayerAnalysisResult,
     capabilities: &super::super::super::frontier::CapabilityIndex,
 ) -> Result<(), RuntimeError> {
-    let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
-        .map_err(|_| RuntimeError::InvalidOutput)?;
+    let parameters: Parameters = serde_json::from_value(activity.parameters.clone())?;
     if analysis.profile_id != super::ADAPTER
         || capabilities
             .get(&parameters.input.id)?

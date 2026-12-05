@@ -8,7 +8,7 @@ use domain::structure::{
 use super::super::{frontier::CapabilityEntry, RuntimeError};
 use super::{DerivedPublicationResult, NativeStoragePlan};
 
-pub(super) fn expected_capabilities(
+pub(in crate::structure_runtime) fn expected_capabilities(
     result: &DerivedPublicationResult,
     scope_id: &str,
 ) -> Result<Vec<CapabilityEntry>, RuntimeError> {

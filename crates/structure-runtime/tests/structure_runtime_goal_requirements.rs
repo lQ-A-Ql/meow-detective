@@ -572,7 +572,7 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
         .current(&fixture.case_id.0, &derived_source.id.0)
         .unwrap();
     let derived = SourceCaptureRef::new(source, content.acquisition_id).unwrap();
-    structure_runtime::structure_runtime::validate_namespace_for_processing(
+    namespace_processing::validate_namespace_for_processing(
         fixture.root.path(),
         &derived.source,
         &fixture.cancel,
@@ -1226,3 +1226,8 @@ fn actual_bluestore_metadata_and_an_independent_namespace_complete_their_default
         TargetStatus::Verified
     );
 }
+#[path = "support/runtime_report_test_ext.rs"]
+pub mod runtime_report_test_ext;
+use runtime_report_test_ext::RuntimeReportTestExt;
+#[path = "support/namespace_processing.rs"]
+mod namespace_processing;
