@@ -23,6 +23,41 @@ pub struct CatalogBrowsePage {
 }
 
 impl CatalogRecordStore {
+    pub fn entry_position(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        query: &CatalogBrowseQuery<'_>,
+        id: &str,
+    ) -> Result<Option<u64>> {
+        browse_counts::require(snapshot, query.source)?;
+        let Some(record) = self.get(snapshot, query.source, id)? else {
+            return Ok(None);
+        };
+        if record.parent_id.as_deref() != query.parent
+            || !query.show_hidden && (record.hidden || record.system)
+        {
+            return Ok(None);
+        }
+        let bucket = browse_keys::bucket(&record);
+        let mut position = 0;
+        for earlier in (0..bucket).filter(|earlier| query.show_hidden || earlier % 2 == 0) {
+            position += browse_counts::count(snapshot, query.source, query.parent, earlier)?;
+        }
+        let prefix = browse_keys::prefix(query.source, query.parent, query.sort, bucket)?;
+        let mut cursor = BrowseCursor::new(prefix, query.sort, query.descending);
+        let target = super::record_key(query.source, id)?;
+        loop {
+            cursor.fill(self, snapshot, 64)?;
+            let Some(entry) = cursor.pop() else {
+                return Err(FjallStorageError::CatalogIndexCorrupt);
+            };
+            if entry.value == target {
+                return Ok(Some(position));
+            }
+            position += 1;
+        }
+    }
+
     pub fn child_directory_count(
         &self,
         snapshot: &SourceReadSnapshot,

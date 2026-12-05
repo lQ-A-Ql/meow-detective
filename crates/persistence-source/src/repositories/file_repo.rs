@@ -8,6 +8,7 @@ mod browse_partition;
 mod indexing;
 mod lookup;
 pub mod mapping;
+mod position;
 mod registry_hives;
 mod sorting;
 mod visiting;

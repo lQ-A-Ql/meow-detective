@@ -1,4 +1,6 @@
 use super::*;
+#[path = "jump.rs"]
+mod jump;
 crate::native_source_test_support!();
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use evidence_core::{
@@ -13,7 +15,7 @@ use std::{
 use test_support::NativeSourceFixture;
 
 use crate::file_service::{
-    metadata::sorting::sort_entries,
+    metadata::sorting::{file_sort_direction, file_sort_key},
     partition_roots::{
         looks_like_raw_fs_root_name, mft_entry_partition_index, partition_placeholder_status,
     },
@@ -360,6 +362,19 @@ fn names_after_sort(
 ) -> Vec<String> {
     sort_entries(&mut entries, key, dir).unwrap();
     entries.into_iter().map(|e| e.name).collect()
+}
+
+fn sort_entries(
+    entries: &mut Vec<FileEntry>,
+    key: FileSortKeyDto,
+    direction: FileSortDirectionDto,
+) -> persistence_sqlite::DbResult<()> {
+    persistence_source::repositories::file_repo::sort_entries(
+        entries,
+        file_sort_key(key),
+        file_sort_direction(direction),
+        false,
+    )
 }
 
 #[test]

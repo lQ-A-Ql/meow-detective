@@ -6,7 +6,7 @@ use transport::{commands::GetFileJumpContextRequest, dto::FileJumpContextDto};
 use crate::file_service::{
     metadata::{
         lookup::{file_entry_to_dto, file_entry_to_tree_node},
-        sorting::sort_entries,
+        sorting::{file_sort_direction, file_sort_key},
     },
     FileServiceError,
 };
@@ -23,7 +23,7 @@ pub fn get_file_jump_context(
     let target = repo
         .find_by_id(&FileEntryId(request.file_id.clone()))?
         .ok_or_else(|| FileServiceError::not_found("file not found"))?;
-    let directory = resolve_jump_directory(&repo, &target)
+    let directory = resolve_jump_directory(&repo, &target)?
         .ok_or_else(|| FileServiceError::not_found("directory not found"))?;
 
     let requires_show_hidden =
@@ -40,13 +40,15 @@ pub fn get_file_jump_context(
         .enumerate()
         .map(|(depth, entry)| file_entry_to_tree_node(entry, depth as u32, Some(true)))
         .collect::<Vec<_>>();
-    let mut rows = jump_rows(&repo, &target, &directory, effective_show_hidden)?;
-    sort_entries(&mut rows, request.sort_key, request.sort_direction)?;
-    let index = rows
-        .iter()
-        .position(|entry| entry.id == target.id)
-        .unwrap_or(0);
-    let row_offset = ((index as u64) / request.page_limit as u64) * request.page_limit as u64;
+    let index = repo
+        .find_entry_position(
+            &target,
+            effective_show_hidden,
+            file_sort_key(request.sort_key),
+            file_sort_direction(request.sort_direction),
+        )?
+        .ok_or_else(|| FileServiceError::not_found("target is absent from the directory"))?;
+    let row_offset = (index / request.page_limit as u64) * request.page_limit as u64;
 
     Ok(FileJumpContextDto {
         target: file_entry_to_dto(&target),
@@ -59,24 +61,15 @@ pub fn get_file_jump_context(
     })
 }
 
-fn jump_rows(
+fn resolve_jump_directory(
     repo: &FileRepo<'_>,
     target: &FileEntry,
-    directory: &FileEntry,
-    show_hidden: bool,
-) -> Result<Vec<FileEntry>, FileServiceError> {
+) -> Result<Option<FileEntry>, FileServiceError> {
     if target.entry_type == EntryType::Directory {
-        return match target.parent_id.as_ref() {
-            Some(parent_id) => Ok(repo.find_children_visible(parent_id, show_hidden)?),
-            None => Ok(repo.find_root_entries_visible(show_hidden)?),
-        };
+        return Ok(Some(target.clone()));
     }
-    Ok(repo.find_children_visible(&directory.id, show_hidden)?)
-}
-
-fn resolve_jump_directory(repo: &FileRepo<'_>, target: &FileEntry) -> Option<FileEntry> {
-    if target.entry_type == EntryType::Directory {
-        return Some(target.clone());
-    }
-    repo.find_by_id(target.parent_id.as_ref()?).ok()?
+    let Some(parent) = target.parent_id.as_ref() else {
+        return Ok(None);
+    };
+    Ok(repo.find_by_id(parent)?.filter(FileEntry::is_directory))
 }

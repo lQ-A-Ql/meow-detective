@@ -80,6 +80,20 @@ fn native_browse_preserves_natural_order_and_descending_value_ties() {
         expected.sort_by_key(|record| std::cmp::Reverse(record.size.unwrap()));
         let actual = store.browse(&snapshot, &request).unwrap();
         assert_eq!(actual.records, expected);
+        for (position, entry) in expected.iter().enumerate() {
+            assert_eq!(
+                store
+                    .entry_position(&snapshot, &request, &entry.id)
+                    .unwrap(),
+                Some(position as u64),
+            );
+        }
+        assert_eq!(
+            store
+                .entry_position(&snapshot, &request, "missing")
+                .unwrap(),
+            None
+        );
         request.offset = 3;
         request.limit = 4;
         assert_eq!(
