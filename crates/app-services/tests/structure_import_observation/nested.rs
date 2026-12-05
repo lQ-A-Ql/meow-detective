@@ -76,10 +76,8 @@ fn parent(fixture: &Fixture) -> EvidenceTaskPlan {
     )
     .unwrap();
     let entry = FileRepo::new(&control)
-        .find_by_path_prefix(&source.id, "")
+        .find_by_partition_and_path(&source.id, 0, "child.vhd")
         .unwrap()
-        .into_iter()
-        .find(|entry| entry.name == "child.vhd")
         .unwrap();
     evidence_tasks::plan(
         &fixture.connection,

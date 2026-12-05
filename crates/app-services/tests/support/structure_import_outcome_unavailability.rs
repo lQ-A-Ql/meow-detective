@@ -9,17 +9,13 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::StructureReceiptRepo,
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
-use rusqlite::{
-    functions::FunctionFlags,
-    hooks::{AuthAction, AuthContext, Authorization, TransactionOperation},
-};
+use rusqlite::{functions::FunctionFlags, hooks::Wal};
 
 use super::fixture::Fixture;
 
 #[derive(Default)]
 struct Revocation {
     pending: AtomicBool,
-    committed: AtomicBool,
     fired: AtomicBool,
     output: Mutex<Option<(String, String)>>,
 }
@@ -43,7 +39,7 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
     fixture
         .runtime
         .connection
-        .authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
+        .wal_hook(None::<fn(&mut Wal, i32) -> rusqlite::Result<()>>)
         .unwrap();
     fixture
         .runtime
@@ -55,7 +51,26 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
         .connection
         .remove_function("queue_outcome_source_revocation", 3)
         .unwrap();
-    assert!(revocation.fired.load(Ordering::Acquire));
+    assert!(
+        revocation.fired.load(Ordering::Acquire),
+        "source revocation must follow a committed timeline output: outcome={outcome:?}, pending={}, activities={:?}",
+        revocation.pending.load(Ordering::Acquire),
+        StructureRunRepo::new(&fixture.runtime.connection)
+            .list_activities(
+                &fixture.owner.key,
+                &fixture.owner.attempt_id,
+                RunPageRequest::default(),
+            )
+            .unwrap()
+            .entries
+            .iter()
+            .map(|row| (
+                &row.registration.definition["work"]["operationId"],
+                &row.registration.activity.state,
+                &row.registration.activity.failure,
+            ))
+            .collect::<Vec<_>>()
+    );
     assert!(!fixture.input_root.join("a-readable.raw").exists());
     let state = outcome.unwrap();
     assert_eq!(state, RunState::Partial);
@@ -250,24 +265,13 @@ fn install(fixture: &mut Fixture, source: String) -> Arc<Revocation> {
     fixture
         .runtime
         .connection
-        .authorizer(Some(move |context: AuthContext<'_>| {
-            match context.action {
-                AuthAction::Transaction {
-                    operation: TransactionOperation::Unknown,
-                } if observed.pending.swap(false, Ordering::AcqRel) => {
-                    observed.committed.store(true, Ordering::Release);
-                }
-                AuthAction::Read {
-                    table_name: "structure_activities",
-                    ..
-                } if observed.committed.swap(false, Ordering::AcqRel) => {
-                    assert!(!observed.fired.swap(true, Ordering::AcqRel));
-                    std::fs::remove_file(&input).unwrap();
-                    source_kernel::source_runtime::invalidate_source(&case_id, &source);
-                }
-                _ => {}
+        .wal_hook(Some(move |_: &mut Wal, _| {
+            if observed.pending.swap(false, Ordering::AcqRel) {
+                assert!(!observed.fired.swap(true, Ordering::AcqRel));
+                std::fs::remove_file(&input).unwrap();
+                source_kernel::source_runtime::invalidate_source(&case_id, &source);
             }
-            Authorization::Allow
+            Ok(())
         }))
         .unwrap();
     revocation

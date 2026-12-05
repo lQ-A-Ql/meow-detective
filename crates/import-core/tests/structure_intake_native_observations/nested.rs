@@ -38,10 +38,8 @@ fn prepare_nested(fixture: &Fixture) -> (StructureBootstrapDefinition, SourceCap
     )
     .unwrap();
     let entry = FileRepo::new(&control)
-        .find_by_path_prefix(&parent_id, "")
+        .find_by_partition_and_path(&parent_id, 0, "child.vhd")
         .unwrap()
-        .into_iter()
-        .find(|entry| entry.name == "child.vhd")
         .unwrap();
     let global = evidence_access::source_db::encode_source_scoped_id(&parent_id, &entry.id.0);
     let identity = evidence_access::digest_service::identity::snapshot(

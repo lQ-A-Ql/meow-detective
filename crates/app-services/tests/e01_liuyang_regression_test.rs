@@ -2169,9 +2169,7 @@ fn liuyang_e01_recycle_bin_extraction() {
             for path in &recycle_bin_paths {
                 eprintln!("  opening Recycle Bin $I file: {path}");
                 let file_entry = repo
-                    .find_by_path_prefix(&data_source_id, path)
-                    .ok()
-                    .and_then(|mut v| if v.is_empty() { None } else { Some(v.remove(0)) });
+                    .find_by_partition_and_path(&data_source_id, 0, path)?;
                 match file_entry {
                     Some(entry) => {
                         match fs.open_file(path) {

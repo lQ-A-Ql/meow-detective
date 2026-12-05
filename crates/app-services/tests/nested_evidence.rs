@@ -220,10 +220,8 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                     partition_index: inspected
                 }) if inspected == partition_index
             ));
-            let files = FileRepo::new(&ready.connection).find_by_path_prefix(&source.id, "")?;
-            let file = files
-                .iter()
-                .find(|file| file.name == "test.txt")
+            let file = FileRepo::new(&ready.connection)
+                .find_by_partition_and_path(&source.id, partition_index as usize, "test.txt")?
                 .expect("browsable nested ext4 file");
             let file_id = app_services::source_db::encode_source_scoped_id(&source.id, &file.id.0);
             let handle = app_services::file_service::open_file_handle_for_case(

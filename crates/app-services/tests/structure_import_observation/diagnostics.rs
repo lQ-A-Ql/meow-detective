@@ -173,16 +173,20 @@ fn assert_catalog_gap(
         &source,
     )
     .unwrap();
-    let entries = FileRepo::new(&control)
-        .find_by_path_prefix(&source, "")
+    let files = FileRepo::new(&control);
+    let readable = files
+        .find_by_partition_and_path(&source, 0, "readable.txt")
+        .unwrap()
         .unwrap();
-    assert!(entries.iter().any(|entry| {
-        entry.path == "readable.txt"
-            && entry.size == Some(b"independent readable evidence".len() as u64)
-    }));
-    assert!(!entries
-        .iter()
-        .any(|entry| entry.path == "blocked/unavailable.txt"));
+    assert_eq!(readable.path, "readable.txt");
+    assert_eq!(
+        readable.size,
+        Some(b"independent readable evidence".len() as u64)
+    );
+    assert!(files
+        .find_by_partition_and_path(&source, 0, "blocked/unavailable.txt")
+        .unwrap()
+        .is_none());
 }
 
 #[cfg(windows)]
