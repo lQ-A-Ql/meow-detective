@@ -101,6 +101,30 @@ pub(super) fn primary(record: &FileEntryRecord, sort: CatalogSort) -> Result<Vec
     }
 }
 
+pub fn catalog_order_key(
+    record: &FileEntryRecord,
+    sort: CatalogSort,
+    descending: bool,
+    directories_only: bool,
+) -> Result<(u16, Vec<u8>, Vec<u8>)> {
+    let mut name = natural_name_key(&record.name)?;
+    name.extend(ordered(&record.id)?);
+    if directories_only {
+        return Ok((0, name, Vec::new()));
+    }
+    let (mut value, tie) = if sort == CatalogSort::Name {
+        (name, Vec::new())
+    } else {
+        (primary(record, sort)?, name)
+    };
+    if descending {
+        for byte in &mut value {
+            *byte = !*byte;
+        }
+    }
+    Ok((bucket(record), value, tie))
+}
+
 pub(super) fn write_indexes(
     actions: &mut Vec<WriteAction>,
     record: &FileEntryRecord,

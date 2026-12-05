@@ -1,6 +1,6 @@
 use super::FileRepo;
 use domain::{FileEntry, FileEntryId};
-use persistence_fjall::{CatalogBrowsePage, CatalogBrowseQuery, CatalogRecordStore, CatalogSort};
+use persistence_fjall::{CatalogBrowsePage, CatalogBrowseQuery, CatalogRecordStore};
 use persistence_sqlite::{DbError, DbResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,12 +72,6 @@ impl FileRepo<'_> {
         let catalog = CatalogRecordStore::from_source_store((*store).clone());
         let directories_only = order.is_none();
         let (sort, direction) = order.unwrap_or((FileSortKey::Name, FileSortDirection::Asc));
-        let sort = match sort {
-            FileSortKey::Name => CatalogSort::Name,
-            FileSortKey::Size => CatalogSort::Size,
-            FileSortKey::ModifiedAt => CatalogSort::Modified,
-            FileSortKey::Ext => CatalogSort::Extension,
-        };
         catalog
             .browse(
                 &catalog.read_snapshot(),
@@ -86,7 +80,7 @@ impl FileRepo<'_> {
                     parent: parent_id.map(|id| id.0.as_str()),
                     directories_only,
                     show_hidden,
-                    sort,
+                    sort: sort.into(),
                     descending: direction == FileSortDirection::Desc,
                     offset: usize::try_from(offset)
                         .map_err(|_| DbError::System("catalog offset is too large".into()))?,

@@ -269,7 +269,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
     assert_eq!(rows.rows[1].id, scoped("normal"));
     assert_eq!(rows.rows[2].id, scoped("deleted"));
 
-    let bounded = case
+    let empty = case
         .with_conn(|connection| {
             file_service::get_file_rows_for_case(
                 connection,
@@ -284,8 +284,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
-        .expect_err("file browser offsets beyond the bounded window must fail closed");
-    assert!(bounded
-        .to_string()
-        .contains("catalog browse window exceeds 8192"));
+        .unwrap();
+    assert!(empty.rows.is_empty());
+    assert_eq!(empty.total_count, 3);
 }

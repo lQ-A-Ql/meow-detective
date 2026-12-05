@@ -119,6 +119,50 @@ fn browse_pages_and_fully_filtered_counts_do_not_scan_the_directory() {
         10_000
     );
     drop(measurement);
+    request.offset = 8_190;
+    request.limit = 7;
+    let deep = store.browse(&snapshot, &request).unwrap();
+    assert_eq!(
+        deep.records
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect::<Vec<_>>(),
+        (8_190..8_197)
+            .map(|index| format!("folder{}", index * 2 + 1))
+            .collect::<Vec<_>>(),
+    );
+    request.offset += request.limit;
+    assert_eq!(
+        store.browse(&snapshot, &request).unwrap().records[0].name,
+        "folder16395",
+    );
+    request.directories_only = false;
+    request.sort = CatalogSort::Size;
+    request.descending = true;
+    request.offset = 8_193;
+    let mut expected = (0..20_000)
+        .filter(|index| index % 2 != 0)
+        .collect::<Vec<_>>();
+    expected.sort_by_key(|index| (std::cmp::Reverse(index % 3), *index));
+    assert_eq!(
+        store
+            .browse(&snapshot, &request)
+            .unwrap()
+            .records
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect::<Vec<_>>(),
+        expected[8_193..8_200]
+            .iter()
+            .map(|index| format!("folder{index}"))
+            .collect::<Vec<_>>(),
+    );
+    request.offset = usize::MAX;
+    assert!(store
+        .browse(&snapshot, &request)
+        .unwrap()
+        .records
+        .is_empty());
     let mut hidden = record(20_001, "hidden");
     hidden.parent_id = Some("all-hidden".into());
     hidden.hidden = true;

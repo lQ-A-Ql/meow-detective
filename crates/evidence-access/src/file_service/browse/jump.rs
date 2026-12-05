@@ -41,7 +41,7 @@ pub fn get_file_jump_context(
         .map(|(depth, entry)| file_entry_to_tree_node(entry, depth as u32, Some(true)))
         .collect::<Vec<_>>();
     let mut rows = jump_rows(&repo, &target, &directory, effective_show_hidden)?;
-    sort_entries(&mut rows, request.sort_key, request.sort_direction);
+    sort_entries(&mut rows, request.sort_key, request.sort_direction)?;
     let index = rows
         .iter()
         .position(|entry| entry.id == target.id)

@@ -9,6 +9,7 @@ mod indexing;
 mod lookup;
 pub mod mapping;
 mod registry_hives;
+mod sorting;
 mod visiting;
 mod writes;
 
@@ -26,6 +27,7 @@ pub(super) fn push_bounded<T>(rows: &mut Vec<T>, row: T) -> DbResult<()> {
 
 pub use browse_paging::{FileSortDirection, FileSortKey};
 pub use mapping::file_encryption_status_from_row;
+pub use sorting::sort_entries;
 
 pub struct FileRepo<'a> {
     pub(super) conn: &'a Connection,

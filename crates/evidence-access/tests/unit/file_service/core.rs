@@ -7,14 +7,13 @@ use evidence_core::{
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::{params, Connection};
 use std::{
-    cmp::Ordering as CmpOrdering,
     io::{self, Cursor, Read},
     sync::atomic::{AtomicBool, Ordering},
 };
 use test_support::NativeSourceFixture;
 
 use crate::file_service::{
-    metadata::sorting::{natural_cmp, sort_entries},
+    metadata::sorting::sort_entries,
     partition_roots::{
         looks_like_raw_fs_root_name, mft_entry_partition_index, partition_placeholder_status,
     },
@@ -359,16 +358,22 @@ fn names_after_sort(
     key: FileSortKeyDto,
     dir: FileSortDirectionDto,
 ) -> Vec<String> {
-    sort_entries(&mut entries, key, dir);
+    sort_entries(&mut entries, key, dir).unwrap();
     entries.into_iter().map(|e| e.name).collect()
 }
 
 #[test]
 fn natural_sort_orders_numeric_suffixes_like_explorer() {
-    assert_eq!(natural_cmp("file2", "file10"), CmpOrdering::Less);
-    assert_eq!(natural_cmp("file10", "file2"), CmpOrdering::Greater);
-    assert_eq!(natural_cmp("img9", "img09"), CmpOrdering::Less); // equal magnitude, shorter raw run first
-    assert_eq!(natural_cmp("Alpha", "alpha"), CmpOrdering::Less); // case-insensitive then raw
+    for (left, right) in [("file2", "file10"), ("img9", "img09"), ("Alpha", "alpha")] {
+        let entries = vec![
+            sort_entry(right, EntryType::File, false, false, false, None),
+            sort_entry(left, EntryType::File, false, false, false, None),
+        ];
+        assert_eq!(
+            names_after_sort(entries, FileSortKeyDto::Name, FileSortDirectionDto::Asc),
+            [left, right],
+        );
+    }
 }
 
 #[test]
@@ -422,7 +427,7 @@ fn indexed_pages_match_service_sorting_for_all_keys_and_visibility_modes() {
                     .filter(|entry| show_hidden || (!entry.hidden && !entry.system))
                     .cloned()
                     .collect::<Vec<_>>();
-                sort_entries(&mut expected, key, direction);
+                sort_entries(&mut expected, key, direction).unwrap();
                 let request = transport::commands::GetFileRowsRequest {
                     offset: 3,
                     limit: 7,

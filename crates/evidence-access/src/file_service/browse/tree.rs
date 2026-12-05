@@ -1,8 +1,5 @@
 use crate::file_service::{
-    metadata::{
-        lookup::{file_entry_to_tree_node, file_entry_to_tree_node_with_partition_hint},
-        sorting::sort_directories_for_tree,
-    },
+    metadata::lookup::{file_entry_to_tree_node, file_entry_to_tree_node_with_partition_hint},
     partition_roots::{
         directory_depth, looks_like_raw_fs_root_name, normalized_bare_root_name_from_partitions,
     },
@@ -23,8 +20,7 @@ pub fn get_file_tree_real_with_visibility(
     show_hidden: bool,
 ) -> Result<Vec<FileTreeNodeDto>, FileServiceError> {
     let repo = FileRepo::new(conn);
-    let mut roots = repo.find_root_directories_visible(show_hidden)?;
-    sort_directories_for_tree(&mut roots);
+    let roots = repo.find_root_directories_visible(show_hidden)?;
 
     let child_counts = repo.has_child_directories_batch_visible(
         &roots.iter().map(|r| &r.id).collect::<Vec<_>>(),
@@ -118,9 +114,8 @@ pub fn get_file_children_lazy_with_visibility(
     };
 
     let total_count = repo.count_child_directories_visible(&parent.id, show_hidden)?;
-    let mut children =
+    let children =
         repo.find_child_directories_page_visible(&parent.id, offset, limit, show_hidden)?;
-    sort_directories_for_tree(&mut children);
     let child_depth = directory_depth(&parent).saturating_add(1);
 
     let child_counts = repo.has_child_directories_batch_visible(

@@ -1,6 +1,12 @@
-use crate::file_service::{metadata::lookup::file_entry_to_dto, FileServiceError};
+use crate::file_service::{
+    metadata::{
+        lookup::file_entry_to_dto,
+        sorting::{file_sort_direction, file_sort_key},
+    },
+    FileServiceError,
+};
 use domain::FileEntryId;
-use persistence_source::repositories::file_repo::{FileRepo, FileSortDirection, FileSortKey};
+use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
 use transport::{commands::GetFileRowsRequest, dto::FileRowsPageDto};
 
@@ -32,23 +38,13 @@ pub fn get_file_rows_for_request(
     };
     let parent_id = parent_entry.as_ref().map(|entry| &entry.id);
     let total_count = repo.count_entries_visible(parent_id, request.show_hidden)?;
-    let sort_key = match request.sort_key {
-        transport::commands::FileSortKeyDto::Name => FileSortKey::Name,
-        transport::commands::FileSortKeyDto::Size => FileSortKey::Size,
-        transport::commands::FileSortKeyDto::ModifiedAt => FileSortKey::ModifiedAt,
-        transport::commands::FileSortKeyDto::Ext => FileSortKey::Ext,
-    };
-    let sort_direction = match request.sort_direction {
-        transport::commands::FileSortDirectionDto::Asc => FileSortDirection::Asc,
-        transport::commands::FileSortDirectionDto::Desc => FileSortDirection::Desc,
-    };
     let page = repo.find_entries_page_visible_ordered(
         parent_id,
         request.offset,
         request.limit,
         request.show_hidden,
-        sort_key,
-        sort_direction,
+        file_sort_key(request.sort_key),
+        file_sort_direction(request.sort_direction),
     )?;
 
     Ok(FileRowsPageDto {

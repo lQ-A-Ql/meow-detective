@@ -12,6 +12,7 @@ use std::path::Path;
 
 mod browse;
 mod browse_counts;
+mod browse_cursor;
 mod browse_keys;
 mod catalog_batch;
 mod catalog_directory;
@@ -26,7 +27,7 @@ mod path_lookup;
 pub(crate) use parallel::encoded_record_bytes;
 mod partition_subtree;
 pub use browse::{CatalogBrowsePage, CatalogBrowseQuery};
-pub use browse_keys::CatalogSort;
+pub use browse_keys::{catalog_order_key, CatalogSort};
 pub(super) use catalog_keys::{
     decode_record, directory_key, hash_key, index_write, orphan_key, parent_key, path_key,
     record_key, root_directory_key, tombstone_key,

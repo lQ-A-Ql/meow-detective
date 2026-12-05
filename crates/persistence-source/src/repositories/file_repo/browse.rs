@@ -3,12 +3,17 @@ use std::collections::HashMap;
 use domain::{DataSourceId, FileEntry, FileEntryId};
 use persistence_sqlite::connection::DbResult;
 
-use super::FileRepo;
+use super::{sort_entries, FileRepo, FileSortDirection, FileSortKey};
 
 impl FileRepo<'_> {
     pub fn find_children(&self, parent_id: &FileEntryId) -> DbResult<Vec<FileEntry>> {
         let mut entries = self.entries_by_parent(Some(&parent_id.0))?;
-        sort_entries(&mut entries);
+        sort_entries(
+            &mut entries,
+            FileSortKey::Name,
+            FileSortDirection::Asc,
+            false,
+        )?;
         Ok(entries)
     }
 
@@ -18,14 +23,14 @@ impl FileRepo<'_> {
         offset: u64,
         limit: u32,
     ) -> DbResult<Vec<FileEntry>> {
-        let entries = self.find_children(parent_id)?;
-        Ok(entries
-            .into_iter()
-            .skip(usize::try_from(offset).map_err(|_| {
-                persistence_sqlite::DbError::System("file catalog offset is too large".into())
-            })?)
-            .take(limit as usize)
-            .collect())
+        self.find_entries_page_visible_ordered(
+            Some(parent_id),
+            offset,
+            limit,
+            true,
+            FileSortKey::Name,
+            FileSortDirection::Asc,
+        )
     }
 
     pub fn find_children_visible(
@@ -46,19 +51,24 @@ impl FileRepo<'_> {
 
     pub fn find_root_entries(&self) -> DbResult<Vec<FileEntry>> {
         let mut entries = self.entries_by_parent(None)?;
-        sort_entries(&mut entries);
+        sort_entries(
+            &mut entries,
+            FileSortKey::Name,
+            FileSortDirection::Asc,
+            false,
+        )?;
         Ok(entries)
     }
 
     pub fn find_root_entries_page(&self, offset: u64, limit: u32) -> DbResult<Vec<FileEntry>> {
-        let entries = self.find_root_entries()?;
-        Ok(entries
-            .into_iter()
-            .skip(usize::try_from(offset).map_err(|_| {
-                persistence_sqlite::DbError::System("file catalog offset is too large".into())
-            })?)
-            .take(limit as usize)
-            .collect())
+        self.find_entries_page_visible_ordered(
+            None,
+            offset,
+            limit,
+            true,
+            FileSortKey::Name,
+            FileSortDirection::Asc,
+        )
     }
 
     pub fn find_root_entries_visible(&self, show_hidden: bool) -> DbResult<Vec<FileEntry>> {
@@ -79,7 +89,12 @@ impl FileRepo<'_> {
             .into_iter()
             .filter(FileEntry::is_directory)
             .collect::<Vec<_>>();
-        entries.sort_by(|left, right| left.name.cmp(&right.name));
+        sort_entries(
+            &mut entries,
+            FileSortKey::Name,
+            FileSortDirection::Asc,
+            true,
+        )?;
         Ok(entries)
     }
 
@@ -89,14 +104,7 @@ impl FileRepo<'_> {
         offset: u64,
         limit: u32,
     ) -> DbResult<Vec<FileEntry>> {
-        let entries = self.find_child_directories(parent_id)?;
-        Ok(entries
-            .into_iter()
-            .skip(usize::try_from(offset).map_err(|_| {
-                persistence_sqlite::DbError::System("file catalog offset is too large".into())
-            })?)
-            .take(limit as usize)
-            .collect())
+        self.find_child_directories_page_visible(parent_id, offset, limit, true)
     }
 
     pub fn find_child_directories_visible(
@@ -148,7 +156,7 @@ impl FileRepo<'_> {
             }
             Ok(())
         })?;
-        sort_entries(&mut roots);
+        sort_entries(&mut roots, FileSortKey::Name, FileSortDirection::Asc, false)?;
         Ok(roots)
     }
 
@@ -158,7 +166,12 @@ impl FileRepo<'_> {
             super::push_bounded(&mut entries, entry)?;
             Ok(())
         })?;
-        sort_entries(&mut entries);
+        sort_entries(
+            &mut entries,
+            FileSortKey::Name,
+            FileSortDirection::Asc,
+            false,
+        )?;
         Ok(entries)
     }
 
@@ -171,7 +184,12 @@ impl FileRepo<'_> {
         entries.extend(self.orphan_directories()?);
         entries.sort_by(|left, right| left.id.0.cmp(&right.id.0));
         entries.dedup_by(|left, right| left.id == right.id);
-        entries.sort_by(|left, right| left.name.cmp(&right.name));
+        sort_entries(
+            &mut entries,
+            FileSortKey::Name,
+            FileSortDirection::Asc,
+            true,
+        )?;
         Ok(entries)
     }
 
@@ -211,19 +229,4 @@ impl FileRepo<'_> {
         }
         Ok(result)
     }
-}
-
-fn sort_entries(entries: &mut [FileEntry]) {
-    entries.sort_by(|left, right| {
-        right
-            .is_directory()
-            .cmp(&left.is_directory())
-            .then_with(|| {
-                left.name
-                    .to_ascii_lowercase()
-                    .cmp(&right.name.to_ascii_lowercase())
-            })
-            .then_with(|| left.name.cmp(&right.name))
-            .then_with(|| left.id.0.cmp(&right.id.0))
-    });
 }
