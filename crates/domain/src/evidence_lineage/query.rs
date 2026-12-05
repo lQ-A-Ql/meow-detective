@@ -24,6 +24,18 @@ pub enum LineageRelationKind {
     Conflict,
 }
 
+impl LineageRelationKind {
+    pub fn requires_input(self) -> bool {
+        matches!(
+            self,
+            Self::ContentDependency
+                | Self::RequiredInput
+                | Self::SelectedReplica
+                | Self::NativeRecovery
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", try_from = "SnapshotRecord")]
 pub struct LineageSnapshot {

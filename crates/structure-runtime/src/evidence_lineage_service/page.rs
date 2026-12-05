@@ -23,7 +23,7 @@ pub(super) fn read(
     state
         .reasons
         .retain(|reason| matches!(reason, Reason::DepthLimit | Reason::TraversalLimit));
-    let envelope_bytes = serde_json::to_vec(&response(subject, state, &[], true)?)
+    let envelope_bytes = serde_json::to_vec(&response(subject, state, Vec::new(), true)?)
         .map_err(|_| Error::InvalidStoredRecord)?
         .len();
     loop {
@@ -70,8 +70,8 @@ pub(super) fn read(
         }
         rows += u32::from(traversal::step(repo, state, request)?);
     }
-    let result = response(subject, state, &entries, false)?;
-    if entries.is_empty()
+    let result = response(subject, state, entries, false)?;
+    if result.entries.is_empty()
         && serde_json::to_vec(&result)
             .map_err(|_| Error::InvalidStoredRecord)?
             .len()
@@ -85,7 +85,7 @@ pub(super) fn read(
 fn response(
     subject: &EvidenceRef,
     state: &Continuation,
-    entries: &[Entry],
+    entries: Vec<Entry>,
     reserve: bool,
 ) -> Result<Page> {
     // Reserve the final reason/cursor envelope while admitting an entry, so JSON
@@ -106,7 +106,7 @@ fn response(
         subject_json: projection::json(subject)?,
         manifest_sha256: state.snapshot.manifest_sha256().into(),
         high_water: state.snapshot.high_water().to_string(),
-        entries: entries.to_vec(),
+        entries,
         nodes_visited: if reserve {
             domain::evidence_lineage::MAX_LINEAGE_NODES.to_string()
         } else {

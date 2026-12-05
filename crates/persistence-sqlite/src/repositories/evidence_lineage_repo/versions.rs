@@ -1,4 +1,4 @@
-use domain::evidence_lineage::{EvidenceRef, LineageRelationKind};
+use domain::evidence_lineage::EvidenceRef;
 use domain::structure::canonical_identity_digest;
 use rusqlite::{params, Transaction, TransactionBehavior};
 
@@ -123,15 +123,5 @@ impl EvidenceLineageRepo<'_> {
         self.store_reference_body(&EvidenceRef::assertion(identity.clone())?)?;
         self.store_support_links(&links, sequence)?;
         Ok(sequence)
-    }
-
-    pub(super) fn relation_requires_input(relation: LineageRelationKind) -> bool {
-        matches!(
-            relation,
-            LineageRelationKind::ContentDependency
-                | LineageRelationKind::RequiredInput
-                | LineageRelationKind::SelectedReplica
-                | LineageRelationKind::NativeRecovery
-        )
     }
 }

@@ -44,7 +44,9 @@ pub(in crate::evidence_lineage_service) fn project(
                 .ok_or(Error::InvalidStoredRecord)?;
             if !group.members().contains(member)
                 || member.evidence() != &link.input
-                || group.required_inputs().contains(&&link.input) != link.required
+                || (link.relation.requires_input()
+                    && group.required_inputs().contains(&&link.input))
+                    != link.required
             {
                 return Err(Error::InvalidStoredRecord);
             }

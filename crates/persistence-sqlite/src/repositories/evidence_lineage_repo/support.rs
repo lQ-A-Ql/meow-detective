@@ -23,7 +23,7 @@ impl EvidenceLineageRepo<'_> {
             self.store_support_group(definition.case_id.as_str(), &group_id, group)?;
             for member in group.members() {
                 grouped.insert(member.evidence().canonical_id()?);
-                let content_dependency = Self::relation_requires_input(relation);
+                let content_dependency = relation.requires_input();
                 let required =
                     content_dependency && group.required_inputs().contains(&member.evidence());
                 let member_relation = match group.semantics() {
@@ -63,7 +63,7 @@ impl EvidenceLineageRepo<'_> {
                 relation,
                 group_id: None,
                 member: None,
-                required: Self::relation_requires_input(relation),
+                required: relation.requires_input(),
             };
             link.id = link.canonical_id()?;
             links.push(link);

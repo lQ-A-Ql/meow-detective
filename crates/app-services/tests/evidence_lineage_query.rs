@@ -115,6 +115,7 @@ fn actual_range_facts_support_and_execution_links_are_readonly_and_keep_native_v
 #[test]
 fn tiny_keyset_windows_continue_every_entry_without_duplicates_and_pin_the_high_water() {
     let fixture = Fixture::new();
+    let published = fixture.published_ids();
     let active = fixture.active();
     let service = EvidenceLineageService::new();
     let mut query = request(&fixture.source());
@@ -126,7 +127,7 @@ fn tiny_keyset_windows_continue_every_entry_without_duplicates_and_pin_the_high_
     let high_water = first.high_water.clone();
     let manifest = first.manifest_sha256.clone();
     let target = fixture.facts[0].definition().subject.clone();
-    fixture.metadata_fact(
+    let later = fixture.metadata_fact(
         "later-control",
         target,
         fixture.source(),
@@ -168,15 +169,11 @@ fn tiny_keyset_windows_continue_every_entry_without_duplicates_and_pin_the_high_
             }
         }
     }
-    assert_eq!(
-        (
-            node_ids.len(),
-            support_ids.len(),
-            fact_ids.len(),
-            execution_ids.len()
-        ),
-        (3, 2, 2, 2)
-    );
+    assert_eq!(node_ids, published.nodes);
+    assert_eq!(support_ids, published.supports);
+    assert_eq!(fact_ids, published.facts);
+    assert_eq!(execution_ids, published.executions);
+    assert!(!fact_ids.contains(&serde_json::to_string(later.identity()).unwrap()));
 }
 
 #[test]
@@ -257,7 +254,29 @@ fn control_cycles_and_shared_parents_terminate_with_typed_reference_deduplicatio
         .collect::<BTreeSet<_>>();
     assert_eq!(nodes.len(), 3);
     assert_eq!(page.nodes_visited, "3");
-    assert_eq!(page.edges_visited, "3");
+    let published = fixture.published_ids();
+    assert_eq!(
+        nodes.into_iter().cloned().collect::<BTreeSet<_>>(),
+        published.nodes
+    );
+    assert_eq!(page.edges_visited, published.supports.len().to_string());
+    let supports = page
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Support { link_json, .. } => Some(
+                serde_json::from_str::<EvidenceSupportLink>(link_json)
+                    .unwrap()
+                    .id,
+            ),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(supports.len(), published.supports.len());
+    assert_eq!(
+        supports.into_iter().collect::<BTreeSet<_>>(),
+        published.supports
+    );
 }
 
 #[test]

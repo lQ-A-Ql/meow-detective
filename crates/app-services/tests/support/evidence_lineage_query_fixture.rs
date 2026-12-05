@@ -9,9 +9,9 @@ use std::{
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{
     evidence_lineage::{
-        AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
-        ExecutionEvidenceLink, LineageRelationKind, ReceiptRef, SupportGroup, SupportMember,
-        SupportSemantics, VerificationClaim, VerificationKind,
+        AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceKind, EvidenceRef,
+        EvidenceScope, ExecutionEvidenceLink, LineageDirection, LineageRelationKind, ReceiptRef,
+        SupportGroup, SupportMember, SupportSemantics, VerificationClaim, VerificationKind,
     },
     structure::{ByteRange, SourceCaptureRef, StructureGoal, StructureSubmission, TargetSelector},
 };
@@ -19,7 +19,10 @@ use persistence_sqlite::{
     open_existing_case_read_only,
     repositories::{
         case_repo::CaseRepo,
-        evidence_lineage_repo::{AssertionPublication, EvidenceLineageRepo, HeadExpectation},
+        evidence_lineage_repo::{
+            AdjacencyQuery, AssertionPublication, EvidenceLineageRepo, HeadExpectation,
+            LineagePageRequest,
+        },
         structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
         structure_run_repo::{RunPageRequest, StructureRunRepo},
     },
@@ -39,6 +42,14 @@ pub struct Fixture {
     pub facts: Vec<AssertionSemanticVersion>,
     pub links: Vec<ExecutionEvidenceLink>,
     pub receipts: Vec<StoredStructureReceipt>,
+}
+
+#[derive(Default)]
+pub struct PublishedIds {
+    pub nodes: BTreeSet<String>,
+    pub supports: BTreeSet<String>,
+    pub facts: BTreeSet<String>,
+    pub executions: BTreeSet<String>,
 }
 
 impl Fixture {
@@ -177,6 +188,58 @@ impl Fixture {
 
     pub fn fact_reference(&self, index: usize) -> EvidenceRef {
         EvidenceRef::assertion(self.facts[index].identity().clone()).unwrap()
+    }
+
+    pub fn published_ids(&self) -> PublishedIds {
+        let references = std::iter::once(self.source())
+            .chain(
+                self.facts
+                    .iter()
+                    .map(|fact| fact.definition().subject.clone()),
+            )
+            .collect::<Vec<_>>();
+        let repository = EvidenceLineageRepo::new(&self.runtime.connection);
+        let snapshot = repository.snapshot(&self.capture.source.case_id).unwrap();
+        let mut result = PublishedIds::default();
+        let mut execution_subjects = Vec::new();
+        for reference in &references {
+            result
+                .nodes
+                .insert(serde_json::to_string(reference).unwrap());
+            if reference.kind() == EvidenceKind::Target {
+                execution_subjects.push(reference.clone());
+            }
+            let page = repository
+                .adjacent(&AdjacencyQuery {
+                    subject: reference,
+                    direction: LineageDirection::Forward,
+                    relations: &[],
+                    snapshot: &snapshot,
+                    page: LineagePageRequest::default(),
+                })
+                .unwrap();
+            assert!(page.next.is_none());
+            for link in page.items {
+                assert!(references.contains(&link.subject));
+                result.supports.insert(link.id);
+                if result
+                    .facts
+                    .insert(serde_json::to_string(&link.assertion).unwrap())
+                {
+                    execution_subjects.push(EvidenceRef::assertion(link.assertion).unwrap());
+                }
+            }
+        }
+        for subject in execution_subjects {
+            let page = repository
+                .executions(&subject, &snapshot, LineagePageRequest::default())
+                .unwrap();
+            assert!(page.next.is_none());
+            result
+                .executions
+                .extend(page.items.into_iter().map(|link| link.id().to_owned()));
+        }
+        result
     }
 
     pub fn metadata_fact(
