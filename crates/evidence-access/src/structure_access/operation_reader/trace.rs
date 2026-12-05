@@ -1,6 +1,6 @@
 use std::{
     io,
-    sync::{atomic::AtomicBool, Arc},
+    sync::{atomic::AtomicBool, Arc, Weak},
 };
 
 use domain::structure::{
@@ -30,6 +30,16 @@ struct Frame {
     selection: Option<NativeReadSelection>,
 }
 
+struct HashedOutput {
+    buffer: Weak<Vec<u8>>,
+    sha256: String,
+}
+
+struct TraceOutput<'a> {
+    bytes: Result<&'a [u8], &'a io::Error>,
+    buffer: Option<&'a Arc<Vec<u8>>>,
+}
+
 pub(in crate::structure_access) struct Trace {
     sink: Option<Arc<dyn NativeReadTraceSink>>,
     plan_sha256: String,
@@ -38,6 +48,7 @@ pub(in crate::structure_access) struct Trace {
     frames: Vec<Frame>,
     selected_recorded: bool,
     priority: ReadPriority,
+    hashed_output: Option<HashedOutput>,
     _reservation: Option<source_kernel::resource_budget::ResourcePermit>,
 }
 
@@ -68,6 +79,7 @@ impl Trace {
             frames: vec![],
             selected_recorded: false,
             priority,
+            hashed_output: None,
             _reservation: None,
         }
     }
@@ -229,30 +241,45 @@ impl Trace {
         cached_from: Option<u64>,
         control: TraceControl<'_>,
     ) -> io::Result<Option<u64>> {
-        self.finish_bytes(
+        self.finish_record(
             attempt,
-            result.as_ref().map(|bytes| bytes.as_slice()),
+            TraceOutput {
+                bytes: result.as_ref().map(|bytes| bytes.as_slice()),
+                buffer: result.as_ref().ok(),
+            },
             bytes_read,
             cached_from,
+            None,
             control,
         )
-    }
-
-    pub(in crate::structure_access) fn finish_bytes(
-        &mut self,
-        attempt: Option<NativeReadTraceAttempt>,
-        result: Result<&[u8], &io::Error>,
-        bytes_read: u64,
-        cached_from: Option<u64>,
-        control: TraceControl<'_>,
-    ) -> io::Result<Option<u64>> {
-        self.finish_bytes_with_service(attempt, result, bytes_read, cached_from, None, control)
     }
 
     pub(in crate::structure_access) fn finish_bytes_with_service(
         &mut self,
         attempt: Option<NativeReadTraceAttempt>,
         result: Result<&[u8], &io::Error>,
+        bytes_read: u64,
+        cached_from: Option<u64>,
+        service: Option<&NativeReadService>,
+        control: TraceControl<'_>,
+    ) -> io::Result<Option<u64>> {
+        self.finish_record(
+            attempt,
+            TraceOutput {
+                bytes: result,
+                buffer: None,
+            },
+            bytes_read,
+            cached_from,
+            service,
+            control,
+        )
+    }
+
+    fn finish_record(
+        &mut self,
+        attempt: Option<NativeReadTraceAttempt>,
+        output: TraceOutput<'_>,
         bytes_read: u64,
         cached_from: Option<u64>,
         service: Option<&NativeReadService>,
@@ -271,10 +298,19 @@ impl Trace {
             ));
         }
         let sequence = attempt.sequence;
-        let digest = result
-            .as_ref()
-            .ok()
-            .map(|bytes| self.digest(bytes, control));
+        let result = output.bytes;
+        let cached = self.hashed_output.as_ref().filter(|previous| {
+            output
+                .buffer
+                .is_some_and(|bytes| std::ptr::eq(previous.buffer.as_ptr(), Arc::as_ptr(bytes)))
+        });
+        let digest = result.as_ref().ok().map(|bytes| match cached {
+            Some(previous) => {
+                evidence_core::reader::check_read_control(control.cancel, control.deadline)?;
+                Ok(previous.sha256.clone())
+            }
+            None => self.digest(bytes, control),
+        });
         let outcome = match (result, digest.as_ref()) {
             (Ok(_), Some(Ok(digest))) => Ok(NativeReadTraceSuccess {
                 bytes_read,
@@ -294,9 +330,14 @@ impl Trace {
             .as_ref()
             .ok_or_else(|| invalid("native trace sink is missing"))?
             .complete(attempt, outcome)?;
-        if let Some(Err(error)) = digest {
-            return Err(error);
-        }
+        self.hashed_output = output
+            .buffer
+            .zip(digest.transpose()?)
+            .map(|(buffer, sha256)| HashedOutput {
+                // A weak reference prevents mutation in place without retaining the bytes.
+                buffer: Arc::downgrade(buffer),
+                sha256,
+            });
         self.last_completed = result.is_ok().then_some(sequence);
         Ok(Some(sequence))
     }
@@ -328,7 +369,7 @@ impl Trace {
             NativeReadTraceKind::CacheReuse,
             None,
         )?;
-        self.finish_bytes(attempt, Ok(bytes), 0, Some(producer), control)?;
+        self.finish_bytes_with_service(attempt, Ok(bytes), 0, Some(producer), None, control)?;
         Ok(())
     }
 }

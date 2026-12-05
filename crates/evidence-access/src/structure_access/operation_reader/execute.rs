@@ -216,6 +216,9 @@ impl Executor<'_> {
         if position != selected.end() {
             return Err(invalid("native output is incomplete"));
         }
+        if parts.len() == 1 {
+            return Ok(parts.pop().expect("one native input"));
+        }
         self.charge(selected.length())?;
         let mut output = Vec::with_capacity(selected.length() as usize);
         for part in parts {
