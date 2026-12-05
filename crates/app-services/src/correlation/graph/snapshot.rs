@@ -182,7 +182,7 @@ fn build_snapshot_from(
     artifacts: &[ArtifactRowDto],
     timelines: &[TimelineEventDto],
 ) -> Result<CorrelationSnapshotDto, CorrelationError> {
-    let source_groups = build_source_groups(conn, artifacts.to_vec(), timelines.to_vec())?;
+    let source_groups = build_source_groups(conn, artifacts, timelines)?;
     let rule_groups = build_rule_groups(conn, artifacts, timelines)?;
     let mut snapshot = empty_snapshot();
     append_groups(&mut snapshot, source_groups, rule_groups);
@@ -196,7 +196,7 @@ fn build_snapshot_from_read_only(
     artifacts: &[ArtifactRowDto],
     timelines: &[TimelineEventDto],
 ) -> Result<CorrelationSnapshotDto, CorrelationError> {
-    let source_groups = build_source_groups(conn, artifacts.to_vec(), timelines.to_vec())?;
+    let source_groups = build_source_groups(conn, artifacts, timelines)?;
     let rule_groups = build_rule_groups(conn, artifacts, timelines)?;
     let mut snapshot = empty_snapshot();
     append_groups(&mut snapshot, source_groups, rule_groups);

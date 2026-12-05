@@ -30,4 +30,3 @@ pub(crate) use presentation::{
 };
 pub(crate) use projection::{append_rule_group, append_source_group};
 pub(crate) use scope::{empty_snapshot, finalize_snapshot_counts, merge_source_snapshot};
-pub(crate) use timeline_context::derive_rule_timeline_signals;

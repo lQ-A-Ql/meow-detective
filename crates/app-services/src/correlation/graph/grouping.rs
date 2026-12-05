@@ -1,7 +1,7 @@
 use super::super::{
     confidence_rank, CorrelationError, CorrelationRuleGroup, CorrelationSourceGroup,
 };
-use super::{derive_rule_timeline_signals, group_title, rule_group_confidence};
+use super::{group_title, rule_group_confidence, timeline_context::TimelineContext};
 use crate::correlation::rules::{build_artifact_rule_matches, FileLookup};
 use domain::FileEntryId;
 use persistence_source::repositories::file_repo::FileRepo;
@@ -13,8 +13,8 @@ use transport::dto::{ArtifactRowDto, TimelineEventDto};
 
 pub(crate) fn build_source_groups(
     conn: &Connection,
-    artifacts: Vec<ArtifactRowDto>,
-    timelines: Vec<TimelineEventDto>,
+    artifacts: &[ArtifactRowDto],
+    timelines: &[TimelineEventDto],
 ) -> Result<Vec<CorrelationSourceGroup>, CorrelationError> {
     // Thread-local maps merged by `reduce`, no shared lock on the hot path.
     let artifact_groups = artifacts
@@ -95,6 +95,7 @@ fn resolve_source_files(
             Reverse(group.artifacts.len() + group.timelines.len()),
             Reverse(group.artifacts.len()),
             group_title(group),
+            group.source_object_id.clone(),
         )
     });
     Ok(items)
@@ -163,8 +164,9 @@ fn finalize_rule_groups(
     timelines: &[TimelineEventDto],
 ) -> Result<Vec<CorrelationRuleGroup>, CorrelationError> {
     let mut items = groups.into_values().collect::<Vec<_>>();
+    let context = TimelineContext::new(timelines);
     for group in &mut items {
-        group.timeline_signals = derive_rule_timeline_signals(group, timelines);
+        group.timeline_signals = context.derive_signals(group);
         group.matches.sort_by_key(|rule| {
             (
                 Reverse(confidence_rank(&rule.confidence)),
@@ -182,6 +184,7 @@ fn finalize_rule_groups(
             ))),
             Reverse(group.matches.len()),
             group.file.path.clone(),
+            group.file.id.0.clone(),
         )
     });
     Ok(items)
