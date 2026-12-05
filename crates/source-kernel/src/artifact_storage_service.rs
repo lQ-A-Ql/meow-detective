@@ -68,110 +68,6 @@ pub struct ArtifactReference {
     pub role: String,
 }
 
-pub struct ArtifactObjectBatchItem {
-    pub stored: artifact_storage::StoredObject,
-    pub media_type: String,
-    pub source_id: Option<String>,
-    pub owner_kind: String,
-    pub owner_id: String,
-    pub role: String,
-}
-
-pub struct ArtifactStorageService<'a> {
-    connection: &'a Connection,
-    store: &'a ArtifactStore,
-}
-
-pub type ArtifactStorageFacade<'a> = ArtifactStorageService<'a>;
-
-impl<'a> ArtifactStorageService<'a> {
-    pub fn new(connection: &'a Connection, store: &'a ArtifactStore) -> Self {
-        Self { connection, store }
-    }
-
-    pub fn write_object(
-        &self,
-        case_id: &str,
-        bytes: &[u8],
-        media_type: &str,
-    ) -> Result<ArtifactObject, ArtifactStorageServiceError> {
-        write_object(self.connection, self.store, case_id, bytes, media_type)
-    }
-
-    pub fn write_file(
-        &self,
-        case_id: &str,
-        path: &std::path::Path,
-        media_type: &str,
-    ) -> Result<ArtifactObject, ArtifactStorageServiceError> {
-        write_file(self.connection, self.store, case_id, path, media_type)
-    }
-
-    pub fn create_reference(
-        &self,
-        case_id: &str,
-        object_id: &str,
-        source_id: Option<&str>,
-        owner_kind: &str,
-        owner_id: &str,
-        role: &str,
-    ) -> Result<ArtifactReference, ArtifactStorageServiceError> {
-        let record = StorageControlRepo::new(self.connection)
-            .find_artifact_by_id(case_id, object_id)?
-            .ok_or_else(|| ArtifactStorageServiceError::ObjectNotFound(object_id.to_owned()))?;
-        if record.write_state != READY {
-            return Err(ArtifactStorageServiceError::ObjectNotReady {
-                object_id: object_id.to_owned(),
-                state: record.write_state,
-            });
-        }
-        let address = ObjectAddress::parse(&record.sha256)?;
-        self.store.verify(&address)?;
-        create_reference(
-            self.connection,
-            case_id,
-            object_id,
-            source_id,
-            owner_kind,
-            owner_id,
-            role,
-        )
-    }
-
-    pub fn release_reference(
-        &self,
-        case_id: &str,
-        reference_id: &str,
-    ) -> Result<(), ArtifactStorageServiceError> {
-        release_reference(self.connection, case_id, reference_id)
-    }
-
-    pub fn read_object(
-        &self,
-        case_id: &str,
-        object_id: &str,
-    ) -> Result<Vec<u8>, ArtifactStorageServiceError> {
-        read_object(self.connection, self.store, case_id, object_id)
-    }
-
-    pub fn cleanup_unreferenced(
-        &self,
-        case_id: &str,
-    ) -> Result<usize, ArtifactStorageServiceError> {
-        let repo = StorageControlRepo::new(self.connection);
-        let candidates = repo.list_unreferenced_ready_artifacts(case_id)?;
-        let mut removed = 0usize;
-        for candidate in candidates {
-            let address = ObjectAddress::parse(&candidate.sha256)?;
-            if self.store.remove(&address)? {
-                repo.update_artifact_state(&candidate.object_id, "deleted")?;
-                removed = removed.saturating_add(1);
-            }
-        }
-        Ok(removed)
-    }
-}
-
 pub fn write_object(
     connection: &Connection,
     store: &ArtifactStore,
@@ -183,7 +79,7 @@ pub fn write_object(
     validate_text("media_type", media_type)?;
 
     let stored = store.put_bytes(bytes)?;
-    register_stored_object(connection, store, case_id, stored, media_type)
+    register_stored_object(connection, case_id, stored, media_type)
 }
 
 pub fn write_file(
@@ -196,12 +92,11 @@ pub fn write_file(
     validate_text("case_id", case_id)?;
     validate_text("media_type", media_type)?;
     let stored = store.put_file(path)?;
-    register_stored_object(connection, store, case_id, stored, media_type)
+    register_stored_object(connection, case_id, stored, media_type)
 }
 
 fn register_stored_object(
     connection: &Connection,
-    _store: &ArtifactStore,
     case_id: &str,
     stored: artifact_storage::StoredObject,
     media_type: &str,
@@ -234,6 +129,7 @@ fn register_stored_object(
 
 pub fn create_reference(
     connection: &Connection,
+    store: &ArtifactStore,
     case_id: &str,
     object_id: &str,
     source_id: Option<&str>,
@@ -248,24 +144,20 @@ pub fn create_reference(
     validate_text("role", role)?;
 
     let repo = StorageControlRepo::new(connection);
+    let record = repo
+        .find_artifact_by_id(case_id, object_id)?
+        .ok_or_else(|| ArtifactStorageServiceError::ObjectNotFound(object_id.into()))?;
+    if record.write_state != READY {
+        return Err(ArtifactStorageServiceError::ObjectNotReady {
+            object_id: object_id.into(),
+            state: record.write_state,
+        });
+    }
+    store.verify(&ObjectAddress::parse(&record.sha256)?)?;
     if let Some(existing) = repo
         .find_active_artifact_reference(case_id, object_id, source_id, owner_kind, owner_id, role)?
     {
         return Ok(reference_from_record(existing));
-    }
-    match repo.find_artifact_by_id(case_id, object_id)? {
-        None => {
-            return Err(ArtifactStorageServiceError::ObjectNotFound(
-                object_id.to_owned(),
-            ))
-        }
-        Some(record) if record.write_state != READY => {
-            return Err(ArtifactStorageServiceError::ObjectNotReady {
-                object_id: object_id.to_owned(),
-                state: record.write_state,
-            });
-        }
-        Some(_) => {}
     }
 
     let reference_id = Uuid::new_v4().to_string();
@@ -288,94 +180,6 @@ pub fn create_reference(
         owner_id: owner_id.to_owned(),
         role: role.to_owned(),
     })
-}
-
-pub fn register_artifact_objects_and_references_batch(
-    connection: &Connection,
-    case_id: &str,
-    items: &[ArtifactObjectBatchItem],
-) -> Result<(), ArtifactStorageServiceError> {
-    validate_text("case_id", case_id)?;
-    if items.is_empty() {
-        return Ok(());
-    }
-    let transaction = connection.unchecked_transaction()?;
-    let mut object_insert = transaction.prepare_cached(
-        "INSERT OR IGNORE INTO artifact_objects (
-            object_id, case_id, sha256, original_length, stored_length, media_type,
-            compression, relative_path, write_state
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'ready')",
-    )?;
-    let mut object_lookup = transaction.prepare_cached(
-        "SELECT object_id FROM artifact_objects WHERE case_id = ?1 AND sha256 = ?2",
-    )?;
-    let mut reference_insert = transaction.prepare_cached(
-        "INSERT INTO artifact_references (
-            reference_id, case_id, object_id, source_id, owner_kind, owner_id, role
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT(case_id, object_id, owner_kind, owner_id, role)
-         DO UPDATE SET source_id = excluded.source_id, released_at = NULL",
-    )?;
-    for item in items {
-        validate_text("media_type", &item.media_type)?;
-        validate_text("owner_kind", &item.owner_kind)?;
-        validate_text("owner_id", &item.owner_id)?;
-        validate_text("role", &item.role)?;
-        let address = item.stored.address.as_str().to_owned();
-        let length = i64::try_from(item.stored.length).map_err(|_| {
-            ArtifactStorageServiceError::InvalidInput(
-                "artifact length exceeds SQLite range".to_owned(),
-            )
-        })?;
-        object_insert.execute(rusqlite::params![
-            Uuid::new_v4().to_string(),
-            case_id,
-            address,
-            length,
-            length,
-            item.media_type,
-            NONE_COMPRESSION,
-            relative_object_path(&item.stored.address),
-        ])?;
-        let object_id: String =
-            object_lookup.query_row(rusqlite::params![case_id, address], |row| row.get(0))?;
-        reference_insert.execute(rusqlite::params![
-            Uuid::new_v4().to_string(),
-            case_id,
-            object_id,
-            item.source_id,
-            item.owner_kind,
-            item.owner_id,
-            item.role,
-        ])?;
-    }
-    drop(reference_insert);
-    drop(object_lookup);
-    drop(object_insert);
-    transaction.commit()?;
-    Ok(())
-}
-
-pub fn release_artifact_owner_references_batch(
-    connection: &Connection,
-    case_id: &str,
-    source_id: &str,
-    owner_kind: &str,
-    role: &str,
-    owner_ids: &[String],
-) -> Result<usize, ArtifactStorageServiceError> {
-    validate_text("case_id", case_id)?;
-    validate_text("source_id", source_id)?;
-    validate_text("owner_kind", owner_kind)?;
-    validate_text("role", role)?;
-    if owner_ids.is_empty() {
-        return Ok(0);
-    }
-    let transaction = connection.unchecked_transaction()?;
-    let released = StorageControlRepo::new(&transaction)
-        .release_artifact_owner_references(case_id, source_id, owner_kind, role, owner_ids)?;
-    transaction.commit()?;
-    Ok(released)
 }
 
 pub fn release_reference(
@@ -412,9 +216,6 @@ pub fn read_object(
         });
     }
     let address = ObjectAddress::parse(&record.sha256)?;
-    let _ = repo
-        .find_artifact_by_digest(case_id, address.as_str())?
-        .ok_or_else(|| ArtifactStorageServiceError::ObjectNotFound(object_id.to_owned()))?;
     let bytes = store.read(&address)?;
     let stored_length = u64::try_from(record.stored_length).map_err(|_| {
         ArtifactStorageServiceError::InvalidInput("negative stored length".to_owned())

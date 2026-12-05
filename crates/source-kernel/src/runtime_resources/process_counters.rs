@@ -80,26 +80,17 @@ fn delta(start: Option<u64>, end: Option<u64>) -> Option<u64> {
 #[cfg(target_os = "windows")]
 fn capture_windows() -> ProcessCounterSnapshot {
     use windows_sys::Win32::Foundation::FILETIME;
-    #[link(name = "Kernel32")]
-    extern "system" {
-        fn GetCurrentProcess() -> *mut std::ffi::c_void;
-        fn GetProcessTimes(
-            process: *mut std::ffi::c_void,
-            creation: *mut FILETIME,
-            exit: *mut FILETIME,
-            kernel: *mut FILETIME,
-            user: *mut FILETIME,
-        ) -> i32;
-        fn GetProcessIoCounters(process: *mut std::ffi::c_void, io: *mut ProcessIoCounters) -> i32;
-        fn GetProcessHandleCount(process: *mut std::ffi::c_void, handles: *mut u32) -> i32;
-    }
-    let zero_time = || FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetProcessHandleCount, GetProcessIoCounters, GetProcessTimes,
+        IO_COUNTERS,
     };
-    let (mut creation, mut exit, mut kernel, mut user) =
-        (zero_time(), zero_time(), zero_time(), zero_time());
-    let mut io = ProcessIoCounters::default();
+    let (mut creation, mut exit, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    let mut io = IO_COUNTERS::default();
     let mut handles = 0;
     // SAFETY: the current-process pseudo handle is valid and is not closed.
     // Output pointers reference initialized, correctly aligned Windows ABI structures.
@@ -117,7 +108,14 @@ fn capture_windows() -> ProcessCounterSnapshot {
     ProcessCounterSnapshot {
         user_cpu_ns: (times_ok != 0).then(|| nanos(user)).flatten(),
         kernel_cpu_ns: (times_ok != 0).then(|| nanos(kernel)).flatten(),
-        io: (io_ok != 0).then_some(io),
+        io: (io_ok != 0).then_some(ProcessIoCounters {
+            read_operations: io.ReadOperationCount,
+            write_operations: io.WriteOperationCount,
+            other_operations: io.OtherOperationCount,
+            read_bytes: io.ReadTransferCount,
+            write_bytes: io.WriteTransferCount,
+            other_bytes: io.OtherTransferCount,
+        }),
         handles: (handles_ok != 0).then_some(handles),
     }
 }

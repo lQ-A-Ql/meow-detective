@@ -376,12 +376,6 @@ impl TaskManager {
         self.count_matching(|scope| scope.case_id == case_id && scope.data_source_id.is_none())
     }
 
-    pub fn task_count_for_data_source(&self, case_id: &str, data_source_id: &str) -> usize {
-        self.count_matching(|scope| {
-            scope.case_id == case_id && scope.data_source_id.as_deref() == Some(data_source_id)
-        })
-    }
-
     pub fn active_task_ids_for_data_source(
         &self,
         case_id: &str,
@@ -403,18 +397,6 @@ impl TaskManager {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         state.tasks.contains_key(task_id)
-    }
-
-    pub fn task_elapsed(&self, task_id: &str) -> Option<Duration> {
-        let state = self
-            .registry
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        state
-            .tasks
-            .get(task_id)
-            .map(|entry| entry.started_at.elapsed())
     }
 
     pub fn is_cancelled(&self, task_id: &str) -> bool {

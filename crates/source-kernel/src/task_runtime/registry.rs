@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
-use std::time::Instant;
 
 use super::cancellation::{CancellationState, ScopeRegistration};
 
@@ -14,7 +13,6 @@ const MAX_COMPLETED_RESULTS: usize = 1_024;
 
 pub(super) struct TaskEntry {
     pub(super) cancel_token: Arc<AtomicBool>,
-    pub(super) started_at: Instant,
     pub(super) scope: Option<TaskScope>,
     pub(super) registration: Arc<()>,
     pub(super) cancellation: Option<CancellationState>,
@@ -144,7 +142,6 @@ impl TaskRegistry {
             task_id.to_owned(),
             TaskEntry {
                 cancel_token: Arc::clone(cancel),
-                started_at: Instant::now(),
                 scope: scope.cloned(),
                 registration,
                 cancellation: None,

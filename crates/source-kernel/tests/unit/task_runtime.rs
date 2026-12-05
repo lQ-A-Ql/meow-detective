@@ -228,20 +228,6 @@ fn heavy_tasks_for_the_same_source_preserve_mutation_ownership() {
     assert_eq!(peak.load(AtomicOrdering::Acquire), 1);
 }
 
-#[test]
-fn task_elapsed_reports_active_runtime() {
-    let manager = TaskManager::new();
-    spawn_waiting_scoped(
-        &manager,
-        "timed-task",
-        TaskScope::case("case-a", "timed"),
-        false,
-    );
-    thread::sleep(Duration::from_millis(25));
-    assert!(manager.task_elapsed("timed-task") >= Some(Duration::from_millis(20)));
-    manager.retire_case_and_drain("case-a", Duration::from_secs(1));
-}
-
 fn spawn_waiting_scoped(manager: &TaskManager, task_id: &str, scope: TaskScope, heavy: bool) {
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = Arc::clone(&cancel);

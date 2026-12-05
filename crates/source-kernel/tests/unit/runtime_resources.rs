@@ -89,6 +89,8 @@ fn unavailable_decreasing_and_overflowing_counters_are_not_fabricated_as_zero() 
 #[cfg(target_os = "windows")]
 #[test]
 fn windows_current_process_provider_exposes_supported_counters() {
+    assert!(super::current_rss_mb() > 0);
+    assert!(super::peak_rss_mb() > 0);
     let snapshot = ProcessCounterSnapshot::capture();
     assert!(snapshot.user_cpu_ns.is_some());
     assert!(snapshot.kernel_cpu_ns.is_some());

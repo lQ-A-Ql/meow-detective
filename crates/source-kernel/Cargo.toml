@@ -29,7 +29,7 @@ fs-f2fs.workspace = true
 fs-erofs.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_System_IO"] }
+windows-sys = { workspace = true, features = ["Win32_System_IO", "Win32_System_ProcessStatus"] }
 
 [dev-dependencies]
 rusqlite = { workspace = true, features = ["functions"] }
