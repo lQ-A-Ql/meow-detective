@@ -1,11 +1,12 @@
 use domain::structure::{
-    canonical_identity_digest, CapabilityIntegrity, CapabilityKind, ConflictReason, StructureGoal,
-    StructureStage, TargetSelector, VersionSelection,
+    canonical_identity_digest, CapabilityIntegrity, CapabilityKind, ConflictReason,
+    SourceCaptureRef, StructureGoal, StructureStage, TargetSelector, VersionSelection,
 };
+use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
 use super::super::{
-    ActivityDefinition, ActivityOutput, BindingContext, BindingDecision, ExecutableDescriptor,
-    ExecutionContext, RuntimeError, StructureOperation,
+    ActivityDefinition, ActivityOutput, BindingContext, BindingDecision, BindingPage,
+    ExecutableDescriptor, ExecutionContext, RuntimeError, StructureOperation,
 };
 use super::{derived, derived_plan, range, RegisteredParameters, ADAPTER, VERSION};
 
@@ -24,15 +25,29 @@ impl StructureOperation for DerivedRangeOperation {
     }
 
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
+        Ok(self.bind_page(context, 0, usize::MAX)?.decision)
+    }
+
+    fn bind_page(
+        &self,
+        context: &BindingContext<'_>,
+        position: u32,
+        limit: usize,
+    ) -> Result<BindingPage, RuntimeError> {
+        let not_matched = || BindingPage {
+            decision: BindingDecision::NotMatched,
+            next_position: None,
+        };
         if !range::requires_range(context.request) {
-            return Ok(BindingDecision::NotMatched);
+            return Ok(not_matched());
         }
         match &context.request.version_selection {
             VersionSelection::Current => {}
             VersionSelection::Exact { view_id }
                 if view_id == &context.changed.capability.view_id => {}
-            VersionSelection::Exact { .. } => return Ok(BindingDecision::NotMatched),
-            VersionSelection::Historical { .. } => return Ok(BindingDecision::NotMatched),
+            VersionSelection::Exact { .. } | VersionSelection::Historical { .. } => {
+                return Ok(not_matched());
+            }
         }
         let captures = context
             .admitted_captures
@@ -45,7 +60,7 @@ impl StructureOperation for DerivedRangeOperation {
         let [capture] = captures.as_slice() else {
             return Err(derived::conflict(ConflictReason::MemberIdentity));
         };
-        range::bind_targets(context, self.descriptor(), capture)
+        range::bind_target_page(context, self.descriptor(), capture, position, limit)
     }
 
     fn execute(
@@ -60,14 +75,9 @@ impl StructureOperation for DerivedRangeOperation {
         }
         let parameters: RegisteredParameters = serde_json::from_value(activity.parameters.clone())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
-        let capture = context
-            .request
-            .source_scope
-            .iter()
-            .find(|capture| capture.source == parameters.source)
-            .ok_or_else(|| derived::conflict(ConflictReason::MemberIdentity))?;
-        let version = derived::version(context.connection, capture)?;
-        let view_id = derived::view_id(context.connection, capture)?;
+        let capture = capture(activity, context, &parameters)?;
+        let version = derived::version(context.connection, &capture)?;
+        let view_id = derived::view_id(context.connection, &capture)?;
         let target = activity
             .subject
             .target()
@@ -96,7 +106,7 @@ impl StructureOperation for DerivedRangeOperation {
         proof
             .validate()
             .map_err(super::super::proof_state::classify)?;
-        if derived::version(context.connection, capture)? != version {
+        if derived::version(context.connection, &capture)? != version {
             return Err(derived::conflict(ConflictReason::NativeVersion));
         }
         let integrity = CapabilityIntegrity::NativeVerified {
@@ -117,4 +127,33 @@ impl StructureOperation for DerivedRangeOperation {
         output.read_plan = read_plan;
         Ok(output)
     }
+}
+
+fn capture(
+    activity: &ActivityDefinition,
+    context: &ExecutionContext<'_>,
+    parameters: &RegisteredParameters,
+) -> Result<SourceCaptureRef, RuntimeError> {
+    let (_, content) = SourceRevisionRepo::new(context.connection)
+        .current(&parameters.source.case_id, &parameters.source.source_id)?;
+    let capture = SourceCaptureRef::new(parameters.source.clone(), content.acquisition_id)
+        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    if !context.request.source_scope.contains(&capture) {
+        let id = activity
+            .work
+            .input_capability_versions
+            .first()
+            .ok_or(RuntimeError::InvalidDefinition)?;
+        let proof = context
+            .input_proofs
+            .get(id)
+            .ok_or(RuntimeError::InvalidDefinition)?;
+        proof
+            .validate()
+            .map_err(super::super::proof_state::classify)?;
+        if proof.source_revision() != &capture.source {
+            return Err(RuntimeError::InvalidDefinition);
+        }
+    }
+    Ok(capture)
 }

@@ -435,6 +435,100 @@ fn md_members_publish_a_native_source_and_probe_its_filesystem() {
 }
 
 #[test]
+fn materialized_md_range_uses_its_proven_capture_with_only_physical_inputs_authorized() {
+    use domain::structure::{ByteRange, CapabilityKind, TargetSelector, TargetStatus};
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek};
+    let _budget = NATIVE_BUDGET.lock().unwrap();
+    let fixture = catalog_fixture::Fixture::new();
+    let captures = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
+    let baseline = runtime(&fixture, captures.clone(), "range-baseline");
+    let derived = baseline
+        .native_results
+        .values()
+        .find_map(|result| match result {
+            NativeActivityResult::Derived(result) => Some(result.clone()),
+            _ => None,
+        })
+        .unwrap();
+    drop(baseline);
+    let mut request = fixture.request(captures);
+    request.goals.insert(StructureGoal::RangeRead);
+    let scope = source_scope_id(&request).unwrap();
+    let range_seed = structure_runtime::structure_runtime::registered_source_seed(
+        &fixture.connection,
+        &derived.capture,
+        &scope,
+    )
+    .unwrap();
+    let range = ByteRange::new(4096, 32).unwrap();
+    request.targets = vec![TargetSelector::Block {
+        view_id: range_seed.capability.view_id,
+        range,
+    }];
+    assert!(!request.source_scope.contains(&derived.capture));
+    let seeds = request
+        .source_scope
+        .iter()
+        .map(|capture| native_source_seed(&fixture.connection, capture, &scope).unwrap())
+        .collect();
+    let mut registry = structure_runtime::structure_runtime::registered_registry().unwrap();
+    register_native_discovery(&mut registry).unwrap();
+    let report = run_request(&fixture, &request, &registry, seeds, "proven-derived-range");
+    assert_eq!(report.failed_activity_count, 0);
+    let target = report
+        .target_results
+        .iter()
+        .find(|result| result.target_id == request.targets[0].identity().unwrap())
+        .unwrap();
+    assert_eq!(target.status, TargetStatus::Verified);
+    assert!(target
+        .required_capabilities
+        .contains(&CapabilityKind::BlockRange));
+    let receipt_id = target.evidence_ids.first().unwrap();
+    let owner = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+        &fixture.connection,
+    )
+    .find_owner_by_activity_run_id(&fixture.case_id.0, &report.run_id)
+    .unwrap()
+    .unwrap();
+    let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
+        receipt,
+    ) = persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
+        &fixture.connection,
+    )
+    .get_for_run(&owner, receipt_id)
+    .unwrap()
+    .unwrap()
+    else {
+        panic!("range receipt required")
+    };
+    let source =
+        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection)
+            .find_by_case(&fixture.case_id)
+            .unwrap()
+            .into_iter()
+            .find(|source| source.id.0 == derived.capture.source.source_id)
+            .unwrap();
+    let mut reader = evidence_access::source_runtime::open_factory_with_cancel(
+        &source.source_path,
+        &source.kind,
+        &fixture.cancel,
+    )
+    .unwrap()
+    .open_reader()
+    .unwrap();
+    reader
+        .seek(std::io::SeekFrom::Start(range.start()))
+        .unwrap();
+    let mut bytes = vec![0; range.length() as usize];
+    reader.read_exact(&mut bytes).unwrap();
+    assert_eq!(receipt.source_revision, derived.capture.source);
+    assert_eq!(receipt.ranges.ranges(), &[range]);
+    assert_eq!(receipt.output_sha256, hex::encode(Sha256::digest(bytes)));
+}
+
+#[test]
 fn revoking_the_second_md_input_during_collection_commit_prevents_its_new_receipt() {
     use domain::structure::{ActivityState, ConflictReason, RunKey, TargetFailure};
     use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;

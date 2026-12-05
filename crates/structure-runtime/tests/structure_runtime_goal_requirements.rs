@@ -39,12 +39,7 @@ use structure_runtime::structure_runtime::{
 use fixture as catalog_fixture;
 use fixture::Fixture;
 
-fn execute(
-    fixture: &Fixture,
-    request: &StructureRequest,
-    capture: &SourceCaptureRef,
-    register_processing: bool,
-) -> RuntimeReport {
+fn registry(request: &StructureRequest, register_processing: bool) -> ExecutableRegistry {
     let mut registry = ExecutableRegistry::new(32).unwrap();
     register_published_catalog(&mut registry).unwrap();
     if register_processing {
@@ -62,6 +57,16 @@ fn execute(
         )
         .unwrap();
     }
+    registry
+}
+
+fn execute(
+    fixture: &Fixture,
+    request: &StructureRequest,
+    capture: &SourceCaptureRef,
+    register_processing: bool,
+) -> RuntimeReport {
+    let registry = registry(request, register_processing);
     let seed = published_source_seed(
         &fixture.connection,
         capture,
@@ -468,11 +473,7 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
 fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_retry() {
     use persistence_sqlite::repositories::{
         structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-        structure_run_repo::{RunPageRequest, StructureRunRepo},
-    };
-    use structure_runtime::structure_runtime::{
-        target_control::{plan_retry, RetryState, TargetConsumers},
-        ActivityDag,
+        structure_run_repo::StructureRunRepo,
     };
     let fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
@@ -513,54 +514,74 @@ fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_
             .len(),
         2
     );
-    let activities = runs
-        .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
-        .unwrap();
-    let mut dag = ActivityDag::new(64, 256).unwrap();
-    dag.insert_batch(
-        activities
-            .entries
-            .iter()
-            .map(|row| serde_json::from_value(row.registration.definition.clone()).unwrap())
-            .collect(),
-    )
-    .unwrap();
-    let mut consumers = TargetConsumers::new(&request).unwrap();
-    consumers.observe(&dag).unwrap();
-    let states = report
-        .activities
-        .iter()
-        .map(|activity| (activity.work_key.clone(), activity.state))
-        .collect();
-    let targets = report
-        .target_results
-        .iter()
-        .map(|target| (target.target_id.clone(), target.clone()))
-        .collect();
-    let empty = BTreeSet::new();
     let scope = RunControlScope::Targets {
         target_ids: BTreeSet::from([goal.consumer_id.clone()]),
     };
-    StructureRunControlRepo::new(&fixture.connection)
-        .validate_request_scope(&owner, &scope)
-        .unwrap();
-    let plan = plan_retry(
-        &dag,
-        &consumers,
-        &scope,
-        RetryState {
-            attempt_state: domain::structure::RunState::Partial,
-            targets: &targets,
-            activities: &states,
-            unavailable_work: &empty,
-            incomplete_work: &goal.work_keys,
-            reusable_work: &empty,
-            goal_results: &report.goal_results,
-        },
+    let controls = StructureRunControlRepo::new(&fixture.connection);
+    controls.validate_request_scope(&owner, &scope).unwrap();
+    runs.transition(
+        &owner,
+        domain::structure::RunState::Running,
+        domain::structure::RunState::Partial,
     )
     .unwrap();
-    assert!(goal.work_keys.is_subset(&plan.execute_work));
-    assert_eq!(plan.targets, BTreeSet::from([goal.consumer_id.clone()]));
+    let next = domain::structure::RunOwner {
+        attempt_id: "retry-incomplete-analysis".into(),
+        owner_id: "retry-owner".into(),
+        ..owner.clone()
+    };
+    controls
+        .retry(
+            &owner,
+            domain::structure::RunState::Partial,
+            &next,
+            &scope,
+            "retry-incomplete",
+        )
+        .unwrap();
+    runs.transition(
+        &next,
+        domain::structure::RunState::Queued,
+        domain::structure::RunState::Running,
+    )
+    .unwrap();
+    let seed = published_source_seed(
+        &fixture.connection,
+        &capture,
+        &source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
+    let retried = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry(&request, true),
+            owner: &next,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
+            cancel: &fixture.cancel,
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(retried.failed_activity_count, 0);
+    assert!(retried.activity_count > 0);
+    assert_eq!(retried.target_results.len(), 1);
+    assert_eq!(retried.target_results[0].status, TargetStatus::Verified);
+    let analysis = retried
+        .goal_results
+        .iter()
+        .find(|result| result.goal == StructureGoal::Analyze)
+        .unwrap();
+    assert_eq!(analysis.consumer_id, goal.consumer_id);
+    assert_eq!(analysis.status, TargetStatus::Partial);
+    assert_eq!(analysis.error, Some(StructureGoalFailure::IncompleteOutput));
+    assert!(!analysis.work_keys.is_empty());
+    assert!(analysis.work_keys.iter().all(|key| runs
+        .get_activity(&next.key, &next.attempt_id, key)
+        .unwrap()
+        .is_some()));
 }
 
 #[test]

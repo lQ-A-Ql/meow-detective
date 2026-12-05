@@ -145,19 +145,3 @@ pub(super) fn closure(
     }
     Ok(visited)
 }
-
-pub(super) fn terminal_roots(
-    dag: &ActivityDag,
-    consumers: &TargetConsumers,
-    roots: BTreeSet<String>,
-) -> TargetControlResult<BTreeSet<String>> {
-    let mut ancestors = BTreeSet::new();
-    for root in &roots {
-        ancestors.extend(closure(
-            dag,
-            consumers,
-            dependencies(dag, consumers, root)?,
-        )?);
-    }
-    Ok(roots.difference(&ancestors).cloned().collect())
-}

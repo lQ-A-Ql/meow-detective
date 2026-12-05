@@ -1,8 +1,8 @@
 use domain::{
     evidence_lineage::{SupportGroup, SupportSemantics},
     structure::{
-        NativeAlgorithmRef, NativeReadSelectionBranch, OperationInput, ReadOperation,
-        VerificationReceipt,
+        ByteRange, NativeAlgorithmRef, NativeReadSelectionBranch, NativeReadTraceSuccess,
+        OperationInput, ReadOperation, VerificationReceipt,
     },
 };
 
@@ -71,8 +71,15 @@ pub(super) fn for_operation(
             }
             SupportSemantics::AllRequired
         }
+        ReadOperation::Window {
+            input,
+            output_range,
+            ..
+        } => {
+            window(event, result, input, *output_range, children)?;
+            SupportSemantics::AllRequired
+        }
         ReadOperation::ReadBackingRange { .. }
-        | ReadOperation::Window { .. }
         | ReadOperation::MapExtents { .. }
         | ReadOperation::Interleave { .. } => {
             if result.selection.is_some() {
@@ -91,6 +98,33 @@ pub(super) fn for_operation(
         semantics,
         children.iter().map(|child| child.member.clone()).collect(),
     )?]))
+}
+
+fn window(
+    event: &Event,
+    result: &NativeReadTraceSuccess,
+    input: &OperationInput,
+    output_range: ByteRange,
+    children: &[Child],
+) -> LineagePublicationResult<()> {
+    let [child] = children else {
+        return Err(LineagePublicationError::Binding);
+    };
+    let range = event.record.attempt.range;
+    let start = input.range.start() + (range.start() - output_range.start());
+    if result
+        .selection
+        .as_ref()
+        .is_some_and(|selection| selection.branch != NativeReadSelectionBranch::Direct)
+        || child.event.record.attempt.operation_id != input.operation_id
+        || child.member.role() != input.role
+        || child.event.record.attempt.range.start() != start
+        || child.event.record.attempt.range.length() != range.length()
+        || child.sha256 != result.output_sha256
+    {
+        return Err(LineagePublicationError::Binding);
+    }
+    Ok(())
 }
 
 fn recovery(

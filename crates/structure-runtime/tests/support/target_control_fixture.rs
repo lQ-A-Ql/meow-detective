@@ -3,12 +3,10 @@ use std::collections::BTreeSet;
 use domain::structure::{
     canonical_identity, canonical_identity_digest, ActivitySubject, ByteCoverage, ByteRange,
     ByteRangeSet, CapabilityKind, OrderingRequirement, ReadDemand, ReadIntent, ReadVerification,
-    RunOwner, SourceCaptureRef, StructureRequest, StructureStage, TargetCoverage, TargetResult,
-    TargetSelector, WorkIdentity,
+    RunOwner, SourceCaptureRef, StructureRequest, StructureStage, TargetCoverage, TargetSelector,
+    WorkIdentity,
 };
-use evidence_access::structure_access::{
-    verify_registered_access, RegisteredAccessRequest, TargetAccessError,
-};
+use evidence_access::structure_access::{verify_registered_access, RegisteredAccessRequest};
 use source_kernel::source_runtime::verification::{ValidatedReceipt, VerificationBatch};
 use structure_runtime::structure_runtime::{
     source_scope_id,
@@ -25,8 +23,6 @@ pub struct Targets {
     pub request: StructureRequest,
     pub dag: ActivityDag,
     pub consumers: TargetConsumers,
-    pub shared_key: String,
-    pub independent_key: String,
     pub target_keys: Vec<String>,
     pub target_ids: Vec<String>,
     pub bytes: Vec<u8>,
@@ -104,8 +100,6 @@ impl Targets {
             request,
             dag,
             consumers,
-            shared_key,
-            independent_key,
             target_keys,
             target_ids,
             bytes,
@@ -113,13 +107,24 @@ impl Targets {
     }
 
     pub fn running(&self, name: &str) -> RunOwner {
-        runs::running(
+        let mut registration = runs::registration(&self.request, name, "attempt", "owner");
+        registration.job_id = Some(
+            persistence_sqlite::repositories::job_repo::JobRepo::new(&self.fixture.connection)
+                .create(&self.fixture.case_id.0, name)
+                .unwrap()
+                .0,
+        );
+        let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
             &self.fixture.connection,
-            &self.request,
-            name,
-            "attempt",
-            "owner",
+        );
+        let owner = runs.create(&registration).unwrap().run.registration.owner;
+        runs.transition(
+            &owner,
+            domain::structure::RunState::Queued,
+            domain::structure::RunState::Running,
         )
+        .unwrap();
+        owner
     }
 
     pub fn plan(&self, owner: &RunOwner) -> DemandPlan {
@@ -168,82 +173,66 @@ impl Targets {
         .unwrap()
     }
 
-    pub fn expired_result(&self, index: usize) -> TargetResult {
-        let capture = if index == 2 {
-            &self.independent
-        } else {
-            &self.capture
+    pub fn finish_without_source(
+        &self,
+        capture: &SourceCaptureRef,
+        name: &str,
+    ) -> (
+        RunOwner,
+        structure_runtime::structure_runtime::RuntimeReport,
+    ) {
+        use persistence_sqlite::repositories::{
+            datasource_repo::DataSourceRepo, structure_run_repo::StructureRunRepo,
         };
-        let TargetSelector::Block { range, .. } = self.request.targets[index] else {
-            unreachable!()
+        use structure_runtime::structure_runtime::{
+            registered_registry, registered_source_seed, run, RuntimeStart,
         };
-        let demand = ReadDemand::new(
-            capture.source.clone(),
-            format!(
-                "source-revision:{}:{}",
-                capture.source.source_id, capture.source.revision
-            ),
-            ReadIntent::ContentRead,
-            ByteRangeSet::new(if index == 2 { 24 } else { 4096 }, [range]).unwrap(),
-            self.request.resource_policy.priority,
-            Some(1),
-            true,
-            vec![self.target_ids[index].clone()],
-            ReadVerification::ContentDigest,
+        let path = DataSourceRepo::new(&self.fixture.connection)
+            .source_path(&domain::DataSourceId(capture.source.source_id.clone()))
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        let owner = self.running(name);
+        let seeds = self
+            .request
+            .source_scope
+            .iter()
+            .map(|capture| {
+                registered_source_seed(
+                    &self.fixture.connection,
+                    capture,
+                    &source_scope_id(&self.request).unwrap(),
+                )
+                .unwrap()
+            })
+            .collect();
+        let report = run(
+            RuntimeStart {
+                connection: &self.fixture.connection,
+                case_root: self.fixture.root.path(),
+                request: &self.request,
+                submission: &domain::structure::StructureSubmission::from_registered(&self.request)
+                    .unwrap(),
+                registry: &registered_registry().unwrap(),
+                owner: &owner,
+                cancel: &std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            },
+            seeds,
+            vec![],
         )
         .unwrap();
-        let error = verify_registered_access(
-            &self.fixture.connection,
-            self.fixture.root.path(),
-            RegisteredAccessRequest {
-                demand,
-                file_id: None,
-            },
-            &VerificationBatch::new(None).unwrap(),
-            "registered-source/2",
-            None,
-            false,
-            &std::sync::atomic::AtomicBool::new(false),
+        let runs = StructureRunRepo::new(&self.fixture.connection);
+        for target in &report.target_results {
+            runs.record_target(&owner, target).unwrap();
+        }
+        runs.record_goal_results(&owner, &report.goal_completion_metadata().unwrap())
+            .unwrap();
+        runs.transition(
+            &owner,
+            domain::structure::RunState::Running,
+            domain::structure::RunState::Partial,
         )
-        .unwrap_err();
-        let TargetAccessError::Io(error) = error else {
-            panic!("actual deadline failure required")
-        };
-        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-        let failure = structure_runtime::structure_runtime::classify_input_error(&error).unwrap();
-        self.dag
-            .get(&self.target_keys[index])
-            .unwrap()
-            .failure_result(failure)
-            .unwrap()
-            .unwrap()
-    }
-
-    pub fn verified_result(&self, index: usize, proof: &ValidatedReceipt) -> TargetResult {
-        proof.validate().unwrap();
-        let TargetCoverage::Bytes(mut coverage) = self
-            .dag
-            .get(&self.target_keys[index])
-            .unwrap()
-            .requested_coverage
-            .clone()
-            .unwrap()
-        else {
-            unreachable!()
-        };
-        assert_eq!(coverage.requested, proof.receipt().ranges.ranges());
-        coverage.verified = proof.receipt().ranges.ranges().to_vec();
-        coverage.unknown.clear();
-        let result = TargetResult {
-            target_id: self.target_ids[index].clone(),
-            status: domain::structure::TargetStatus::Verified,
-            required_capabilities: BTreeSet::from([CapabilityKind::BlockRange]),
-            coverage: TargetCoverage::Bytes(coverage),
-            evidence_ids: BTreeSet::from([proof.receipt().id.clone()]),
-            error: None,
-        };
-        result.validate().unwrap();
-        result
+        .unwrap();
+        (owner, report)
     }
 }
 

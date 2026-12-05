@@ -73,10 +73,11 @@ impl Readiness {
         self.ready.remove(key);
         self.blocked.remove(key);
         self.outstanding.remove(key);
+        self.dependents.retain(|_, dependents| {
+            dependents.remove(key);
+            !dependents.is_empty()
+        });
         for dependent in self.dependents.remove(key).unwrap_or_default() {
-            if !self.outstanding.contains_key(&dependent) {
-                continue;
-            }
             if state == ActivityState::Succeeded {
                 let count = self
                     .outstanding
@@ -107,3 +108,7 @@ impl Readiness {
         self.blocked.pop_first()
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/structure_runtime_readiness.rs"]
+mod tests;

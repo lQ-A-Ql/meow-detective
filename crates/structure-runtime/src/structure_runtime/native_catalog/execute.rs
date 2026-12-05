@@ -87,9 +87,9 @@ pub(super) fn execute(
         activity.work.adapter_id.clone(),
         activity.work.policy_version.clone(),
     )
-    .map_err(super::errors::published_io_error)?
+    .map_err(super::super::proof_state::classify)?
     .seal(&payload)
-    .map_err(super::errors::published_io_error)?;
+    .map_err(super::super::proof_state::classify)?;
     let capabilities = catalog_capabilities(&result, &activity.scope_id, &proof)?;
     let proof = Arc::new(ActivityProof::Snapshot(Box::new(proof)));
     Ok(ActivityOutput {

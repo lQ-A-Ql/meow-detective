@@ -5,15 +5,14 @@ use source_kernel::resource_budget::ResourceError;
 use super::{catalog_error, RuntimeError};
 
 #[test]
-fn admission_busy_keeps_its_type_and_published_busy_cannot_request_readmission() {
+fn catalog_command_and_snapshot_busy_preserve_the_resource_admission_type() {
     let command = transport::CommandError::from_typed_service_error(ResourceError::Busy);
     assert_eq!(command.code, "RESOURCE_BUSY");
     assert!(crate::structure_runtime::proof_state::is_admission_busy(
         &catalog_error(NativeCatalogError::Operation(command))
     ));
-    assert!(matches!(
-        super::published_io_error(ResourceError::Busy.into_io()),
-        RuntimeError::Target(TargetFailure::IoUnavailable)
+    assert!(crate::structure_runtime::proof_state::is_admission_busy(
+        &catalog_error(NativeCatalogError::Io(ResourceError::Busy.into_io()))
     ));
 }
 

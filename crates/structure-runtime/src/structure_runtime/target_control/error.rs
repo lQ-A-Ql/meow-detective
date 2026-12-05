@@ -16,8 +16,6 @@ pub enum TargetControlError {
     ProducerConflict,
     #[error("target control consumer relation exceeds the run work limit")]
     Capacity,
-    #[error("target {0} has no retryable result or activity")]
-    NotRetryable(String),
     #[error("retry has no selected retryable targets")]
     EmptyRetry,
     #[error("target control activity scope differs from the request")]

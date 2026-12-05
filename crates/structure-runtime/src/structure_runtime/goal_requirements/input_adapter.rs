@@ -70,35 +70,7 @@ impl StructureOperation for InputOperation {
     }
 
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
-        if !context.request.goals.contains(&StructureGoal::Analyze) {
-            return Ok(BindingDecision::NotMatched);
-        }
-        let plan = super::validate_analysis_profiles(
-            &context.request.goals,
-            &context.request.analysis_profiles,
-        )?;
-        if plan.layers.is_empty() || !selected(context) {
-            return Ok(BindingDecision::NotMatched);
-        }
-        let Some(capture) = context.source_capture_for_view(&context.changed.capability.view_id)?
-        else {
-            return Ok(BindingDecision::NotMatched);
-        };
-        if self.operation == GUEST_OPERATION {
-            if context.changed.native_roles.contains(GUEST_PAGE_ROLE) {
-                return Ok(BindingDecision::NotMatched);
-            }
-            return Ok(pages::page(self, context, 0)?.decision);
-        }
-        let definition = definition::build(
-            self.descriptor(),
-            context.changed,
-            capture,
-            &context.request.analysis_profiles,
-            None,
-            None,
-        )?;
-        Ok(BindingDecision::Bound(vec![definition]))
+        Ok(self.bind_page(context, 0, usize::MAX)?.decision)
     }
 
     fn bind_page(
@@ -107,26 +79,46 @@ impl StructureOperation for InputOperation {
         position: u32,
         _limit: usize,
     ) -> Result<super::super::BindingPage, RuntimeError> {
-        if self.operation != GUEST_OPERATION {
-            return Ok(super::super::BindingPage {
-                decision: self.bind(context)?,
-                next_position: None,
-            });
+        let not_matched = || super::super::BindingPage {
+            decision: BindingDecision::NotMatched,
+            next_position: None,
+        };
+        if !context.request.goals.contains(&StructureGoal::Analyze) {
+            return Ok(not_matched());
         }
-        if !context.request.goals.contains(&StructureGoal::Analyze)
-            || !context
-                .request
-                .analysis_profiles
-                .contains("guest-linux-artifacts")
-            || context.changed.native_roles.contains(GUEST_PAGE_ROLE)
-            || !selected(context)
-        {
-            return Ok(super::super::BindingPage {
-                decision: BindingDecision::NotMatched,
-                next_position: None,
-            });
+        let plan = super::validate_analysis_profiles(
+            &context.request.goals,
+            &context.request.analysis_profiles,
+        )?;
+        if plan.layers.is_empty() || !selected(context) {
+            return Ok(not_matched());
         }
-        pages::page(self, context, position)
+        if self.operation == GUEST_OPERATION {
+            if !plan
+                .layers
+                .contains(&super::super::LayerAnalysisProfile::GuestLinuxArtifacts)
+                || context.changed.native_roles.contains(GUEST_PAGE_ROLE)
+            {
+                return Ok(not_matched());
+            }
+            return pages::page(self, context, position);
+        }
+        let Some(capture) = context.source_capture_for_view(&context.changed.capability.view_id)?
+        else {
+            return Ok(not_matched());
+        };
+        let definition = definition::build(
+            self.descriptor(),
+            context.changed,
+            capture,
+            &context.request.analysis_profiles,
+            None,
+            None,
+        )?;
+        Ok(super::super::BindingPage {
+            decision: BindingDecision::Bound(vec![definition]),
+            next_position: None,
+        })
     }
 
     fn execute(
