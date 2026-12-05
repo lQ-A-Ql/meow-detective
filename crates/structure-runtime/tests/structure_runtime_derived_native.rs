@@ -251,6 +251,12 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
             let TargetSelector::Block { range, .. } = target else {
                 unreachable!()
             };
+            let started = std::time::Instant::now();
+            eprintln!(
+                "native range execution starting start={} bytes={}",
+                range.start(),
+                range.length()
+            );
             let mut selected = request.clone();
             selected.targets = vec![target.clone()];
             let definition = activity(&selected, &seed);
@@ -282,6 +288,11 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
                     },
                 )
                 .unwrap();
+            eprintln!(
+                "native range execution complete start={} elapsed_ms={}",
+                range.start(),
+                started.elapsed().as_millis()
+            );
             output.validate(&definition).unwrap();
             let receipt = output.proof.read_receipt().unwrap().clone();
             let mut bytes = vec![0; range.length() as usize];
@@ -332,6 +343,11 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
                 }
             }
             assert!(roots > 0);
+            eprintln!(
+                "native range oracle and trace complete start={} elapsed_ms={}",
+                range.start(),
+                started.elapsed().as_millis()
+            );
             assert_eq!(receipt.attempt, attempt);
             assert_eq!(plan.view_id, seed.capability.view_id);
             assert_eq!(plan.target_id, target.identity().unwrap());
@@ -423,6 +439,8 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
         &attempt.attempt_id,
         &attempt.owner,
     );
+    let started = std::time::Instant::now();
+    eprintln!("native selected-target publication starting");
     let report = run(
         RuntimeStart {
             connection: &native.case.connection,
@@ -437,6 +455,10 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
         vec![],
     )
     .unwrap();
+    eprintln!(
+        "native selected-target publication complete elapsed_ms={}",
+        started.elapsed().as_millis()
+    );
     assert_eq!(report.activities.len(), receipts.len() * 2);
     let repository =
         persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
