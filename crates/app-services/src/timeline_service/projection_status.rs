@@ -1,7 +1,6 @@
 //! Read-side case-wide timeline projection status enumeration.
 //!
-//! Every data source of the case is listed, including sources whose storage
-//! cannot be opened (logged and skipped instead of failing the whole query).
+//! Every data source of the case is listed. Storage failures remain errors.
 //! Missing projection markers are reported as unready. The overall state is
 //! the worst per-source state (deferred > building > complete).
 
@@ -30,7 +29,11 @@ pub fn get_timeline_projection_status(
                 overall = worst_state(overall, row.state);
                 sources.push(row);
             }
-            None => continue,
+            None => {
+                return Err(TimelineServiceError::Other(
+                    "timeline storage is unavailable".into(),
+                ))
+            }
         }
     }
     Ok(TimelineProjectionStatusDto {
@@ -43,17 +46,7 @@ pub(crate) fn read_source_status(
     case_root: &Path,
     source_id: &DataSourceId,
 ) -> Result<Option<TimelineProjectionSourceStatusDto>, TimelineServiceError> {
-    let handle = match source_db::open_registered_fjall_source_read_only(case_root, source_id) {
-        Ok(handle) => handle,
-        Err(error) => {
-            tracing::warn!(
-                source_id = %source_id.0,
-                error = %error,
-                "skipping unavailable source while reading timeline projection status"
-            );
-            return Ok(None);
-        }
-    };
+    let handle = source_db::open_registered_fjall_source_read_only(case_root, source_id)?;
     let snapshot = handle.snapshot();
     let Some(payload) = handle.timeline_projection_state(&snapshot, &source_id.0)? else {
         return Ok(Some(TimelineProjectionSourceStatusDto {

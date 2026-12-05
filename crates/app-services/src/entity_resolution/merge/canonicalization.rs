@@ -18,11 +18,12 @@ pub(super) fn canonicalize_entity(value: &str, entity_type: &str) -> String {
     canonical
 }
 
-pub(super) fn entity_type_from_tags(tags_json: &str) -> String {
-    let tags: Vec<String> = serde_json::from_str(tags_json).unwrap_or_default();
-    tags.into_iter()
+pub(super) fn entity_type_from_tags(tags_json: &str) -> Result<String, serde_json::Error> {
+    let tags: Vec<String> = serde_json::from_str(tags_json)?;
+    Ok(tags
+        .into_iter()
         .find(|tag| tag != "entity")
-        .unwrap_or_else(|| "unknown".to_string())
+        .unwrap_or_else(|| "unknown".to_string()))
 }
 
 pub(super) fn confidence(source_count: usize) -> f64 {
