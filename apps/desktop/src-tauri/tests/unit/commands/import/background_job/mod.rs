@@ -240,6 +240,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         case_root: &case_root,
         case_id: &case_id,
         job_id: &job_id,
+        client_request_key: &job_id.0,
         sources: plan
             .member_import_configs()
             .expect("prepare PVE import inputs"),
@@ -396,6 +397,7 @@ fn real_pve_bluestore_member_persists_semantic_snapshot() {
         case_root: &case_root,
         case_id: &case_id,
         job_id: &job_id,
+        client_request_key: &job_id.0,
         sources: plan
             .member_import_configs()
             .expect("prepare BlueStore input"),
@@ -572,6 +574,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
         case_root: &case_root,
         case_id: &case_id,
         job_id: &job_id,
+        client_request_key: &job_id.0,
         sources: runtime_evidence::registered_inputs(&case_conn, &case_id),
         evidence_set: None,
         max_import_workers: None,
@@ -631,6 +634,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
         case_root: &case_root,
         case_id: &case_id,
         job_id: &analysis_job,
+        client_request_key: &analysis_job.0,
         sources: runtime_evidence::registered_inputs(&case_conn, &case_id),
         evidence_set: None,
         max_import_workers: None,
@@ -668,6 +672,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
             case_root: &case_root,
             case_id: &case_id,
             job_id: &replay_job,
+            client_request_key: &replay_job.0,
             sources: runtime_evidence::registered_inputs(&case_conn, &case_id),
             evidence_set: None,
             max_import_workers: None,
@@ -867,6 +872,7 @@ fn prepare_rbd_oracle_case() -> (Option<TempDir>, PathBuf) {
         case_root: &case_root,
         case_id: &case_id,
         job_id: &job_id,
+        client_request_key: &job_id.0,
         sources: plan
             .member_import_configs()
             .expect("prepare BlueStore replicas"),
@@ -1452,6 +1458,7 @@ fn assert_derived_rbd_automatic_processing(
         case_root,
         case_id,
         job_id: &job_id,
+        client_request_key: &job_id.0,
         sources: runtime_evidence::registered_inputs(case_conn, case_id),
         evidence_set: None,
         max_import_workers: None,

@@ -59,6 +59,7 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
         case_root: &case.case_root,
         case_id: &case.meta.id,
         job_id: &job_id,
+        client_request_key: &job_id.0,
         sources: plan
             .member_import_configs()
             .expect("prepare RAID import inputs"),

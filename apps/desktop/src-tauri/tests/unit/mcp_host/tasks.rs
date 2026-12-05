@@ -51,16 +51,28 @@ async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session
         app_services::case_service::create_case(temporary.path(), "Protocol task", None).unwrap();
     let case_root = active.case_root.clone();
     *state.active_case.lock().unwrap() = Some(active);
-    let started: Value = request(&endpoint, json!({
-        "jsonrpc":"2.0","id":1,"method":"tools/call","params":{
-            "name":"forensics.start_report_export",
-            "arguments":{"templateId":"report-summary","format":"json"},
-            "_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}
+    let metadata = json!({
+        "io.modelcontextprotocol/clientCapabilities":{
+            "extensions":{"io.modelcontextprotocol/tasks":{}}
         }
-    })).await.json().await.unwrap();
+    });
+    let started: Value = request(
+        &endpoint,
+        json!({
+            "jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                "name":"forensics.start_report_export",
+                "arguments":{"templateId":"report-summary","format":"json"},
+                "_meta":metadata.clone()
+            }
+        }),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
     assert_eq!(started["result"]["resultType"], "task", "{started}");
     let task_id = started["result"]["taskId"].as_str().unwrap();
-    let query = json!({"jsonrpc":"2.0","id":2,"method":"tasks/get","params":{"taskId":task_id}});
+    let query = json!({"jsonrpc":"2.0","id":2,"method":"tasks/get","params":{"taskId":task_id,"_meta":metadata}});
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             let response: Value = request(&endpoint, query.clone())

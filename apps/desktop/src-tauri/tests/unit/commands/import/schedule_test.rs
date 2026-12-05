@@ -28,7 +28,7 @@ fn transport_platforms_map_to_domain_platforms() {
 #[test]
 fn missing_platform_fails_dto_deserialization() {
     let error = serde_json::from_str::<ImportDataSourceRequest>(
-        r#"{"sourcePath":"Z:/path-that-must-not-exist/missing-platform.E01"}"#,
+        r#"{"clientRequestKey":"missing-platform","sourcePath":"Z:/path-that-must-not-exist/missing-platform.E01"}"#,
     )
     .expect_err("platform must be explicit");
 
@@ -38,6 +38,7 @@ fn missing_platform_fails_dto_deserialization() {
 #[test]
 fn retired_transport_platform_fails_before_source_access() {
     let request = ImportDataSourceRequest {
+        client_request_key: "retired-platform".into(),
         source_path: "Z:/path-that-must-not-exist/retired-platform.E01".to_string(),
         source_kind: ImportSourceKindDto::Auto,
         platform: ImportTargetPlatformDto::Unsupported,
