@@ -1,5 +1,5 @@
 use domain::evidence_lineage::{
-    AssertionIdentity, AssertionSemanticVersion, LineageSnapshot, SupportGroup,
+    AssertionIdentity, AssertionSemanticVersion, EvidenceRef, LineageSnapshot, SupportGroup,
 };
 use domain::structure::canonical_identity_digest;
 use rusqlite::{params, OptionalExtension};
@@ -10,6 +10,31 @@ use super::{
 };
 
 impl EvidenceLineageRepo<'_> {
+    pub(super) fn assertion_subject(
+        &self,
+        identity: &AssertionIdentity,
+    ) -> LineageRepoResult<Option<EvidenceRef>> {
+        let row: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT assertion.logical_key,reference.reference_json
+             FROM provenance_assertion_versions AS assertion
+             JOIN lineage_evidence_refs AS reference ON reference.case_id=assertion.case_id
+                AND reference.ref_id=assertion.subject_ref_id
+             WHERE assertion.case_id=?1 AND assertion.version_id=?2",
+                params![identity.case_id(), identity.version_id()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(logical_key, json)| {
+            if logical_key != identity.logical_key() {
+                return Err(LineageRepoError::Conflict("assertion logical key"));
+            }
+            storage::decode(&json)
+        })
+        .transpose()
+    }
+
     pub fn version(
         &self,
         case_id: &str,

@@ -32,7 +32,7 @@ impl EvidenceLineageRepo<'_> {
             if visited.len() > 4096 {
                 return Err(LineageRepoError::Limit("availability references"));
             }
-            let gap = match reference.object_version_id() {
+            let mut gap = match reference.object_version_id() {
                 Some(id) => match StorageObjectRepo::new(self.conn)
                     .version_by_id(reference.case_id(), &id.0)?
                 {
@@ -50,12 +50,10 @@ impl EvidenceLineageRepo<'_> {
                 },
                 None => self.reference_gap(&reference)?,
             };
-            if let Some(reason) = gap {
-                gaps.insert(key, AvailabilityGap::new(reference.clone(), reason)?);
-            }
             if let Some(identity) = reference.assertion_identity() {
-                if let Some(record) = self.version(identity.case_id(), identity.version_id())? {
-                    pending.push_back(record.version.definition().subject.clone());
+                if let Some(subject) = self.assertion_subject(identity)? {
+                    let subject_id = subject.canonical_id()?;
+                    pending.push_back(subject);
                     let mut statement = self.conn.prepare(
                         "SELECT reference.reference_json FROM evidence_support_links AS link
                          JOIN lineage_evidence_refs AS reference ON reference.case_id=link.case_id
@@ -65,11 +63,7 @@ impl EvidenceLineageRepo<'_> {
                          ORDER BY link.ledger_sequence,link.link_id LIMIT 4097",
                     )?;
                     let rows = statement.query_map(
-                        params![
-                            identity.case_id(),
-                            identity.version_id(),
-                            record.version.definition().subject.canonical_id()?
-                        ],
+                        params![identity.case_id(), identity.version_id(), subject_id],
                         |row| row.get::<_, String>(0),
                     )?;
                     for row in rows {
@@ -79,7 +73,12 @@ impl EvidenceLineageRepo<'_> {
                         }
                         pending.push_back(super::storage::decode(&row?)?);
                     }
+                } else {
+                    gap = Some(UnavailableReason::LegacyUnlinked);
                 }
+            }
+            if let Some(reason) = gap {
+                gaps.insert(key, AvailabilityGap::new(reference, reason)?);
             }
             if gaps.len() > 1024 {
                 return Err(LineageRepoError::Limit("availability gaps"));
@@ -153,14 +152,6 @@ impl EvidenceLineageRepo<'_> {
                     }
                     Err(error) => return Err(error),
                 }
-            }
-        }
-        if let Some(identity) = reference.assertion_identity() {
-            if self
-                .version(identity.case_id(), identity.version_id())?
-                .is_none()
-            {
-                return Ok(Some(UnavailableReason::LegacyUnlinked));
             }
         }
         if let Some(id) = reference.observation_id() {

@@ -49,20 +49,6 @@ impl EvidenceLineageRepo<'_> {
         if receipt.attempt() != link.attempt() {
             return Err(LineageRepoError::Binding("execution receipt attempt"));
         }
-        if let Some(identity) = link.subject().assertion_identity() {
-            let record = self
-                .version(identity.case_id(), identity.version_id())?
-                .ok_or(LineageRepoError::NotFound("execution assertion"))?;
-            if record
-                .version
-                .definition()
-                .subject
-                .generation()
-                .is_some_and(|generation| generation != link.verification().receipt().generation())
-            {
-                return Err(LineageRepoError::Binding("assertion receipt generation"));
-            }
-        }
         if projection.is_none() {
             self.require_current_execution_owner(link)?;
         }
@@ -117,6 +103,13 @@ impl EvidenceLineageRepo<'_> {
                 .version(identity.case_id(), identity.version_id())?
                 .ok_or(LineageRepoError::NotFound("execution assertion"))?;
             let definition = record.version.definition();
+            if definition
+                .subject
+                .generation()
+                .is_some_and(|generation| generation != claim.receipt().generation())
+            {
+                return Err(LineageRepoError::Binding("assertion receipt generation"));
+            }
             if definition.subject.kind() == EvidenceKind::Target {
                 let target = activity.subject.target().ok_or(LineageRepoError::Binding(
                     "target assertion requires a target activity",
@@ -182,11 +175,22 @@ impl EvidenceLineageRepo<'_> {
             }
             self.require_input_source(&reference, dependencies)?;
             if let Some(identity) = reference.assertion_identity() {
-                let record = self
-                    .version(identity.case_id(), identity.version_id())?
-                    .ok_or(LineageRepoError::NotFound("execution input assertion"))?;
-                pending.push_back(record.version.definition().subject.clone());
-                pending.extend(record.version.definition().fixed_inputs.clone());
+                pending.push_back(
+                    self.assertion_subject(identity)?
+                        .ok_or(LineageRepoError::NotFound("execution input assertion"))?,
+                );
+                let mut statement = self.conn.prepare(
+                    "SELECT input.value FROM provenance_assertion_versions AS assertion,
+                        json_each(assertion.version_json,'$.definition.fixedInputs') AS input
+                     WHERE assertion.case_id=?1 AND assertion.version_id=?2",
+                )?;
+                let inputs = statement
+                    .query_map(params![identity.case_id(), identity.version_id()], |row| {
+                        row.get::<_, String>(0)
+                    })?;
+                for input in inputs {
+                    pending.push_back(super::storage::decode(&input?)?);
+                }
             }
         }
         Ok(())
