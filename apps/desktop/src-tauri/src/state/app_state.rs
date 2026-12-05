@@ -2,7 +2,6 @@ use app_services::active_case::ActiveCase;
 use app_services::bitlocker_runtime::BitLockerUnlockRegistry;
 use app_services::bitlocker_service::BitLockerKeyStore;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
-use runtime_cache::RuntimeCache;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -41,8 +40,6 @@ pub struct AppState {
     pub mcp_host: Arc<crate::mcp_host::McpHostRuntime>,
     /// Application settings file path
     pub app_settings_path: PathBuf,
-    /// Runtime cache for ephemeral preview and query handles
-    pub runtime_cache: Arc<Mutex<RuntimeCache>>,
     /// Source-scoped evidence runtimes and opaque preview sessions.
     pub preview_runtime: Arc<PreviewRuntimeRegistry>,
     pub registry_browser: Arc<app_services::registry_browser_service::RegistryBrowserRegistry>,
@@ -74,7 +71,6 @@ impl Default for AppState {
             .join(APP_CODE_NAME);
         let mcp_host_settings_path = config_dir.join("mcp-host.json");
         let app_settings_path = config_dir.join("app-settings.json");
-        let runtime_cache = RuntimeCache::open_in_memory().expect("runtime cache must initialize");
         let task_manager = Arc::new(TaskManager::new());
         let preview_runtime = Arc::new(PreviewRuntimeRegistry::default());
         let bitlocker_runtime = Arc::new(BitLockerUnlockRegistry::default());
@@ -93,7 +89,6 @@ impl Default for AppState {
             mcp_host_settings_path,
             mcp_host: Arc::new(crate::mcp_host::McpHostRuntime::default()),
             app_settings_path,
-            runtime_cache: Arc::new(Mutex::new(runtime_cache)),
             preview_runtime,
             registry_browser: Arc::new(
                 app_services::registry_browser_service::RegistryBrowserRegistry::default(),
@@ -125,16 +120,6 @@ impl AppState {
 
     pub fn app_handle(&self) -> Option<AppHandle> {
         self.app_handle.get().cloned()
-    }
-
-    pub fn clear_runtime_cache_for_case(&self, case_id: &str) -> Result<u64, String> {
-        let cache = self
-            .runtime_cache
-            .lock()
-            .map_err(|e| format!("Lock poisoned: {}", e))?;
-        cache
-            .clear_case(case_id)
-            .map_err(|e| format!("Failed to clear runtime cache: {}", e))
     }
 
     pub fn retire_preview_case(&self, case_id: &str, timeout: Duration) -> Result<bool, String> {

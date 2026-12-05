@@ -96,7 +96,6 @@ pub async fn close_case(state: State<'_, AppState>, app: AppHandle) -> Result<()
         ));
     }
 
-    let _ = app_state.clear_runtime_cache_for_case(&identity.case_id);
     app_services::file_service::clear_e01_reader_cache_for_case(&identity.case_id);
     event_bridge::emit_case_closed(&app, &identity.case_id);
     Ok(())

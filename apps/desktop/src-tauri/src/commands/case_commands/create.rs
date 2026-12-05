@@ -43,7 +43,7 @@ pub async fn create_case(
         rollback_created_case(active_case_root).await;
         return Err(error);
     }
-    transition.commit(&app_state);
+    transition.commit();
     event_bridge::emit_case_opened(&app, &dto.id, &dto.name);
     Ok(dto)
 }

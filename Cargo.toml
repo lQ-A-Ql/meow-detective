@@ -6,7 +6,6 @@ members = [
   "crates/app-services",
   "crates/infrastructure",
   "crates/persistence-sqlite",
-  "crates/runtime-cache",
   "crates/evidence-core",
   "crates/evidence-mount",
   "crates/evidence-block",
@@ -154,7 +153,6 @@ sootmark-ese = "=0.1.1"
 artifacts-linux = { path = "crates/artifacts-linux" }
 reports = { path = "crates/reports" }
 testing = { path = "crates/testing" }
-runtime-cache = { path = "crates/runtime-cache" }
 evtx = { path = "crates/evtx-patched", default-features = false, features = ["multithreading"] }
 flate2 = "1"
 kamadak-exif = "0.6.1"

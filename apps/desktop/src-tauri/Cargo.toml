@@ -48,7 +48,6 @@ rusqlite.workspace = true
 uuid.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-runtime-cache.workspace = true
 mimalloc.workspace = true
 tokio = { workspace = true, features = ["full"] }
 dirs.workspace = true

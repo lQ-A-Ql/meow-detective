@@ -71,9 +71,8 @@ pub(super) fn begin_active_case_transition(
 }
 
 impl ActiveCaseTransition {
-    pub(super) fn commit(self, state: &AppState) {
+    pub(super) fn commit(self) {
         if let Some(previous) = self.previous_identity {
-            let _ = state.clear_runtime_cache_for_case(&previous.case_id);
             app_services::file_service::clear_e01_reader_cache_for_case(&previous.case_id);
         }
         drop(self.previous);
@@ -110,7 +109,6 @@ impl ActiveCaseTransition {
             tracing::error!(%error, "Failed to clear replacement case read pool during rollback");
         }
 
-        let _ = state.clear_runtime_cache_for_case(&self.next_identity.case_id);
         app_services::file_service::clear_e01_reader_cache_for_case(&self.next_identity.case_id);
         reactivate_previous_case(state, self.previous_identity.as_ref());
     }

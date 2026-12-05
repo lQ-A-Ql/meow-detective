@@ -2,7 +2,7 @@
 //!
 //! Listens for lifecycle events that can make ephemeral preview caches stale
 //! (for example, after a data source finishes importing) and clears the
-//! runtime-cache and E01 reader cache for the affected case.
+//! source preview runtime and E01 reader cache for the affected case.
 
 use std::time::Duration;
 use tauri::{AppHandle, Listener, Manager};
@@ -97,9 +97,6 @@ fn clear_preview_caches_for_source(app: &AppHandle, case_id: &str, data_source_i
     {
         tracing::error!(%error, "Failed to refresh BitLocker runtime after import");
         return;
-    }
-    if let Err(error) = state.clear_runtime_cache_for_case(case_id) {
-        tracing::error!(%error, "Failed to clear runtime cache after import");
     }
     if let Err(error) = state.reactivate_preview_source(case_id, data_source_id) {
         tracing::error!(%error, "Failed to reactivate preview runtime after import");

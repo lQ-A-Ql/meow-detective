@@ -2472,7 +2472,6 @@ dependencies = [
  "portable-updater",
  "reqwest 0.12.28",
  "rmcp",
- "runtime-cache",
  "rusqlite",
  "serde",
  "serde_json",
@@ -5910,18 +5909,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "runtime-cache"
-version = "0.1.1"
-dependencies = [
- "chrono",
- "rusqlite",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "uuid",
 ]
 
 [[package]]

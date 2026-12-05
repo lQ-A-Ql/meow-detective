@@ -41,7 +41,7 @@ pub async fn open_case(
         return Err(error);
     }
     restore_enabled_bitlocker_volumes(&app_state, &root, &dto, _lifecycle.clone()).await;
-    transition.commit(&app_state);
+    transition.commit();
     recover_interrupted_jobs(&app_state);
     crate::case_projection_jobs::recover_pending(&app_state.task_manager, &app, &dto.id, &root)?;
     crate::post_import_scheduler::enqueue_case_pending(&app_state, Some(&app), &dto.id, &root)?;

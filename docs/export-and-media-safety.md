@@ -55,7 +55,7 @@ V2 安全治理与发布门禁总计划见：
 - 小文件可 inline data URL
 - 大文件走 protocol / range
 - 协议 URL 不直接暴露宿主真实路径
-- 媒体 handle 使用 runtime-cache 生成的临时 token
+- 媒体 handle 使用 PreviewRuntimeRegistry 管理的临时 token
 - handle 与当前 case 绑定，并带 TTL
 - case close / delete 后对应 handle 失效
 
