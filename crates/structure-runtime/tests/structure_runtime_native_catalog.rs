@@ -435,6 +435,115 @@ fn catalog_proof_witness_and_published_locator_reject_changed_payloads() {
 }
 
 #[test]
+fn published_catalog_snapshot_scope_reports_busy_and_reuses_generation_after_release() {
+    use domain::structure::StructureAttemptRef;
+    use source_kernel::resource_budget::{ResourceError, Resources};
+    use std::collections::BTreeMap;
+    use structure_runtime::structure_runtime::{
+        run_resources::RunResources, target_control::ActivityConsumers, ExecutionContext,
+    };
+    let fixture = fixture::Fixture::new();
+    let input = fixture.input("published-admission");
+    let initial_request = fixture.request(vec![input.capture.clone()]);
+    let entry = seed(&fixture, &initial_request, &input.capture);
+    let initial = native_catalog_activity(
+        &initial_request,
+        &input.capture,
+        &entry,
+        input.max_import_workers,
+    )
+    .unwrap();
+    let registry = fixture.registry(vec![input.clone()]);
+    let initial_owner = fixture.running(&initial_request, "publish-before-admission");
+    fixture.admit(&initial_owner, &initial);
+    let first = fixture
+        .execute(&registry, &initial_request, &initial_owner, &initial)
+        .unwrap();
+    let Some(NativeActivityResult::Catalog(expected)) = first.native.as_ref() else {
+        panic!("native catalog result required")
+    };
+    let expected = expected.clone();
+    drop(first);
+    let mut request = initial_request;
+    request.resource_policy.bytes = 16 * 1024 * 1024;
+    let activity =
+        native_catalog_activity(&request, &input.capture, &entry, input.max_import_workers)
+            .unwrap();
+    let owner = fixture.running(&request, "snapshot-admission");
+    fixture.admit(&owner, &activity);
+    let resources = RunResources::new(&request.resource_policy).unwrap();
+    let _scope = resources.enter();
+    let published = import_core::native_catalog_service::published_catalog_result(
+        &fixture.connection,
+        fixture.root.path(),
+        &input.capture,
+        &fixture.cancel,
+    )
+    .unwrap();
+    assert_eq!(expected, published);
+    let occupied = resources
+        .pool()
+        .acquire(
+            Resources {
+                bytes: request.resource_policy.bytes - 32 * 1024,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let error = source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession::acquire(
+        fixture.root.path(),
+        &input.capture.source,
+        activity.subject.identity().unwrap(),
+        activity.work.input_capability_versions.clone(),
+        StructureAttemptRef {
+            attempt_id: owner.attempt_id.clone(),
+            owner: owner.owner_id.clone(),
+        },
+        activity.work.adapter_id.clone(),
+        activity.work.policy_version.clone(),
+    )
+    .err()
+    .expect("snapshot scope must require the occupied memory");
+    assert!(matches!(
+        ResourceError::find(&error),
+        Some(ResourceError::Busy)
+    ));
+    assert_eq!(fixture.state(&input.capture), "ready");
+    drop(occupied);
+    let batch = source_kernel::source_runtime::verification::VerificationBatch::new(Some(
+        StructureAttemptRef {
+            attempt_id: owner.attempt_id.clone(),
+            owner: owner.owner_id.clone(),
+        },
+    ))
+    .unwrap();
+    let consumers = ActivityConsumers::direct(&activity).unwrap();
+    let proofs = BTreeMap::new();
+    let context = ExecutionContext {
+        connection: &fixture.connection,
+        case_root: fixture.root.path(),
+        request: &request,
+        owner: &owner,
+        batch: &batch,
+        input_proofs: &proofs,
+        cancel: &fixture.cancel,
+        resources: &resources,
+        consumers: &consumers,
+    };
+    let operation = registry
+        .get(&activity.work.adapter_id, &activity.work.operation_id)
+        .unwrap();
+    let output = operation.execute(&activity, &context).unwrap();
+    output.validate(&activity).unwrap();
+    let Some(NativeActivityResult::Catalog(actual)) = output.native.as_ref() else {
+        panic!("native catalog result required")
+    };
+    assert_eq!(actual, &expected);
+    assert!(matches!(output.proof.as_ref(), ActivityProof::Snapshot(_)));
+}
+
+#[test]
 fn catalogue_registration_covers_observed_bytes_blocks_and_namespaces() {
     use structure_runtime::structure_runtime::native_discovery::BLUESTORE_CANDIDATE_ROLE;
 

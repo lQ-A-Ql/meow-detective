@@ -88,16 +88,6 @@ fn command_error(error: transport::CommandError) -> RuntimeError {
     }
 }
 
-pub(super) fn published_io_error(error: std::io::Error) -> RuntimeError {
-    if matches!(
-        source_kernel::resource_budget::ResourceError::find(&error),
-        Some(source_kernel::resource_budget::ResourceError::Busy)
-    ) {
-        return RuntimeError::Target(TargetFailure::IoUnavailable);
-    }
-    super::super::proof_state::classify(error)
-}
-
 pub(in crate::structure_runtime) fn database_error(
     error: persistence_sqlite::DbError,
 ) -> RuntimeError {
