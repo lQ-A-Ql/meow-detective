@@ -102,7 +102,7 @@ fn prepare_snapshot(
             let reference = write_analysis_result_with_scope(
                 start.case_root,
                 proof.receipt(),
-                &native.payload()?,
+                &native.payload().map_err(|_| RuntimeError::InvalidOutput)?,
                 scope,
             )?;
             (reference, Some(native.kind().into()), None, scope)
@@ -191,9 +191,7 @@ impl StoredOutput {
     ) -> Result<ActivityOutput, RuntimeError> {
         match self {
             Self::Range(output) => output.restore(start, definition, batch, resources, receipt_id),
-            Self::Snapshot(output) => {
-                output.restore(start, definition, start.owner, resources, receipt_id)
-            }
+            Self::Snapshot(output) => output.restore(start, definition, resources, receipt_id),
         }
     }
 }
@@ -245,12 +243,11 @@ impl SnapshotOutput {
         &self,
         start: &super::RuntimeStart<'_>,
         definition: &ActivityDefinition,
-        owner: &domain::structure::RunOwner,
         resources: &super::run_resources::RunResources,
         receipt_id: &str,
     ) -> Result<ActivityOutput, RuntimeError> {
         let receipt = StructureReceiptRepo::new(start.connection)
-            .get_for_run(owner, receipt_id)?
+            .get_for_run(start.owner, receipt_id)?
             .ok_or(RuntimeError::InvalidOutput)?;
         let StoredStructureReceipt::Snapshot(receipt) = receipt else {
             return Err(RuntimeError::InvalidOutput);
@@ -304,19 +301,21 @@ impl SnapshotOutput {
         {
             return Err(RuntimeError::InvalidOutput);
         }
-        let published = self.target_results.clone();
-        let mut full_results = published.clone();
-        full_results.extend(self.suppressed_target_results.clone());
         let mut output = ActivityOutput {
             proof: Arc::new(ActivityProof::Snapshot(Box::new(proof))),
             capabilities: self.capabilities.clone(),
-            target_results: full_results,
+            target_results: self
+                .target_results
+                .iter()
+                .chain(&self.suppressed_target_results)
+                .cloned()
+                .collect(),
             analysis,
             native,
             read_plan: self.read_plan.clone(),
         };
         output.validate_binding(definition)?;
-        output.target_results = published;
+        output.target_results.clone_from(&self.target_results);
         Ok(output)
     }
 }

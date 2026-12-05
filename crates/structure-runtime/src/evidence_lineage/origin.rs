@@ -70,11 +70,7 @@ pub(super) fn from_output(
     Ok(LineageOrigin::Snapshot {
         reference: stored.reference,
         scope,
-        native_kind: output
-            .native
-            .as_ref()
-            .map(|native| super::native::payload(native).map(|(kind, _)| kind.into()))
-            .transpose()?,
+        native_kind: output.native.as_ref().map(|native| native.kind().into()),
         analysis_profile: output
             .analysis
             .as_ref()

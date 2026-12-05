@@ -14,7 +14,8 @@ pub(super) fn prepare(
     cancel: &AtomicBool,
     prepared: &mut LineagePreparation,
 ) -> LineagePublicationResult<()> {
-    let (kind, payload) = payload(native)?;
+    let kind = native.kind();
+    let payload = native.payload()?;
     let mut evidence = SnapshotExecutionEvidence::native(receipt, kind, &payload)?;
     match native {
         NativeActivityResult::Namespace(value) => {
@@ -63,22 +64,4 @@ pub(super) fn prepare(
     evidence.finish()?;
     prepared.snapshot = Some(evidence);
     Ok(())
-}
-
-pub(super) fn payload(
-    native: &NativeActivityResult,
-) -> LineagePublicationResult<(&'static str, serde_json::Value)> {
-    Ok(match native {
-        NativeActivityResult::Catalog(value) => ("catalog", serde_json::to_value(value)?),
-        NativeActivityResult::PublishedCatalog(value) => {
-            ("published_catalog", serde_json::to_value(value)?)
-        }
-        NativeActivityResult::Observation(value) => ("observation", serde_json::to_value(value)?),
-        NativeActivityResult::Derived(value) => ("derived", serde_json::to_value(value)?),
-        NativeActivityResult::Namespace(value) => ("namespace", serde_json::to_value(value)?),
-        NativeActivityResult::Ceph(value) => ("ceph", serde_json::to_value(value)?),
-        NativeActivityResult::UnlockedCatalog(value) => {
-            ("unlocked_catalog", serde_json::to_value(value)?)
-        }
-    })
 }

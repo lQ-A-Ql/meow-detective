@@ -29,8 +29,8 @@ pub enum NativeActivityResult {
 }
 
 impl NativeActivityResult {
-    pub(super) fn payload(&self) -> Result<serde_json::Value, RuntimeError> {
-        let value = match self {
+    pub(crate) fn payload(&self) -> Result<serde_json::Value, serde_json::Error> {
+        match self {
             Self::Catalog(result) => serde_json::to_value(result),
             Self::PublishedCatalog(result) => serde_json::to_value(result),
             Self::Observation(result) => serde_json::to_value(result),
@@ -38,11 +38,10 @@ impl NativeActivityResult {
             Self::Ceph(result) => serde_json::to_value(result),
             Self::Namespace(result) => serde_json::to_value(result),
             Self::UnlockedCatalog(result) => serde_json::to_value(result),
-        };
-        value.map_err(|_| RuntimeError::InvalidOutput)
+        }
     }
 
-    pub(super) fn kind(&self) -> &'static str {
+    pub(crate) fn kind(&self) -> &'static str {
         match self {
             Self::Catalog(_) => "catalog",
             Self::PublishedCatalog(_) => "published_catalog",
@@ -164,8 +163,8 @@ impl NativeActivityResult {
                 result.validate_binding(activity, capabilities, proof)?;
             }
         }
-        let output =
-            serde_json::to_vec(&self.payload()?).map_err(|_| RuntimeError::InvalidOutput)?;
+        let payload = self.payload().map_err(|_| RuntimeError::InvalidOutput)?;
+        let output = serde_json::to_vec(&payload).map_err(|_| RuntimeError::InvalidOutput)?;
         if proof.receipt().source_revision != self.source_capture().source
             || proof.receipt().output_sha256 != infrastructure::hashing::sha256_bytes(&output)
         {
