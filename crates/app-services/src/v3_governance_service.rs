@@ -1,12 +1,12 @@
 //! V3 governance snapshot service.
 //!
 //! Extends V2 governance with graph statistics, platform coverage,
-//! rule pack status, batch job status, and notebook metadata.
+//! batch job status, and notebook metadata.
 //!
 //! # Design
 //!
 //! - Reuses the case-scoped V2 governance snapshot for shared fields.
-//! - Adds V3-specific fields: graph statistics, platform coverage, rule pack status,
+//! - Adds V3-specific fields: graph statistics, platform coverage,
 //!   batch job breakdown, and notebook statistics.
 //! - All queries are read-only and operate against the active case database.
 
@@ -14,7 +14,6 @@ mod artifact_family_platform;
 mod error;
 mod overview;
 mod platform_coverage;
-mod rule_pack_status;
 
 use rusqlite::Connection;
 use std::path::Path;
@@ -25,7 +24,6 @@ pub use error::V3GovernanceError;
 pub use overview::get_case_overview_snapshot_for_case;
 pub use overview::get_case_overview_snapshot_for_case_read_only;
 use platform_coverage::{apply_platform_integrity_gate, build_platform_coverage_for_case};
-pub(crate) use rule_pack_status::build_rule_pack_status;
 
 // ── Public API ─────────────────────────────────────────────────────────────
 
@@ -43,7 +41,6 @@ pub fn get_v3_governance_snapshot_for_case(
         build_platform_coverage_for_case(conn, case_root, &domain::CaseId(case_id.to_string()))?;
     apply_platform_integrity_gate(&mut v2, &platform_assessment);
     let platform_coverage = platform_assessment.coverage;
-    let rule_pack_coverage = build_rule_pack_status();
     let batch_status = build_batch_status(conn, case_id)?;
     let notebook_stats = build_notebook_stats(conn, case_id)?;
 
@@ -51,7 +48,6 @@ pub fn get_v3_governance_snapshot_for_case(
         v2,
         graph_statistics,
         platform_coverage,
-        rule_pack_coverage,
         batch_status,
         notebook_stats,
     })
@@ -70,7 +66,6 @@ pub fn get_v3_governance_snapshot_for_case_read_only(
         build_platform_coverage_for_case(conn, case_root, &domain::CaseId(case_id.to_string()))?;
     apply_platform_integrity_gate(&mut v2, &platform_assessment);
     let platform_coverage = platform_assessment.coverage;
-    let rule_pack_coverage = build_rule_pack_status();
     let batch_status = build_batch_status(conn, case_id)?;
     let notebook_stats = build_notebook_stats(conn, case_id)?;
 
@@ -78,7 +73,6 @@ pub fn get_v3_governance_snapshot_for_case_read_only(
         v2,
         graph_statistics,
         platform_coverage,
-        rule_pack_coverage,
         batch_status,
         notebook_stats,
     })

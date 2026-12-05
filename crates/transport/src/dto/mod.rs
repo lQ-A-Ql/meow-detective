@@ -169,8 +169,7 @@ pub use topology::{
 };
 pub use v3_governance::{
     BatchStatusDto, CaseOverviewSnapshotDto, CorrelationOverviewDto, GraphStatsDto,
-    NotebookStatsDto, PlatformCoverageDto, RulePackInfoDto, RulePackStatusDto,
-    V3GovernanceSnapshotDto,
+    NotebookStatsDto, PlatformCoverageDto, V3GovernanceSnapshotDto,
 };
 pub use viewer::*;
 pub use viewer_steg::*;

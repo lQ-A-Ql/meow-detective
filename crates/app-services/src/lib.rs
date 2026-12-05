@@ -69,7 +69,6 @@ pub mod plugin_loader;
 pub mod post_import_service;
 pub mod registry_browser_service;
 pub mod report;
-pub mod rule_pack;
 mod search_metadata_projection;
 pub mod search_service;
 pub mod source_runtime;

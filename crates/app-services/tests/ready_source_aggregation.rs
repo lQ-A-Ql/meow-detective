@@ -425,8 +425,6 @@ fn case_overview_aggregates_ready_source_facts_without_v2_or_graph_payloads() {
             assert_eq!(overview.platform_coverage.linux_artifact_families, 1);
             assert_eq!(overview.platform_coverage.unknown_artifact_families, 1);
             assert_eq!(overview.platform_coverage.total_families, 2);
-            assert_eq!(overview.rule_pack_coverage.load_status, "loaded");
-            assert_eq!(overview.rule_pack_coverage.execution_status, "not_executed");
             assert_eq!(overview.batch_status.total_jobs, 0);
             Ok(())
         })

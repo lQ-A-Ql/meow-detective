@@ -1,7 +1,7 @@
 //! V3 governance DTOs shared across the Tauri boundary.
 //!
 //! V3 extends V2 governance with graph statistics, platform coverage,
-//! rule pack status, batch job status, and notebook metadata.
+//! batch job status, and notebook metadata.
 
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,6 @@ pub struct CaseOverviewSnapshotDto {
     pub artifact_family_counts: Vec<FamilyCountDto>,
     pub correlation_statistics: CorrelationOverviewDto,
     pub platform_coverage: PlatformCoverageDto,
-    pub rule_pack_coverage: RulePackStatusDto,
     pub batch_status: BatchStatusDto,
 }
 
@@ -36,7 +35,7 @@ pub struct CorrelationOverviewDto {
 
 // ── V3 Governance Snapshot ────────────────────────────────────────────────
 
-/// V3 governance snapshot: extends V2 with graph, platform, rule pack,
+/// V3 governance snapshot: extends V2 with graph, platform,
 /// batch, and notebook fields for a richer governance dashboard.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,8 +49,6 @@ pub struct V3GovernanceSnapshotDto {
     pub graph_statistics: GraphStatsDto,
     /// Artifact family coverage by platform (Windows / Linux).
     pub platform_coverage: PlatformCoverageDto,
-    /// Loaded rule packs, rule counts, and execution status.
-    pub rule_pack_coverage: RulePackStatusDto,
     /// Batch job status breakdown.
     pub batch_status: BatchStatusDto,
     /// Notebook entry and citation statistics.
@@ -102,38 +99,6 @@ pub struct PlatformCoverageDto {
     pub cross_platform_families: Vec<String>,
     /// List of artifact family names that require platform classification review.
     pub unknown_families: Vec<String>,
-}
-
-// ── Rule Pack Status ──────────────────────────────────────────────────────
-
-/// Status of a loaded rule pack.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RulePackInfoDto {
-    /// Rule pack name (from manifest).
-    pub name: String,
-    /// Semantic version of the rule pack.
-    pub version: String,
-    /// Pack author or organisation.
-    pub author: String,
-    /// Number of rules defined in this pack.
-    pub rule_count: u32,
-    /// Usage scopes (e.g. "correlation", "investigation").
-    pub scope: Vec<String>,
-}
-
-/// Aggregated rule pack coverage status.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RulePackStatusDto {
-    /// Individual rule pack info entries.
-    pub loaded_packs: Vec<RulePackInfoDto>,
-    /// Total number of rules across all loaded packs.
-    pub total_rule_count: u32,
-    /// Status of parsing and loading the rule-pack definition.
-    pub load_status: String,
-    /// Overall execution status: "executed", "not_executed", "partial".
-    pub execution_status: String,
 }
 
 // ── Batch Status ──────────────────────────────────────────────────────────

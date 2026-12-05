@@ -294,14 +294,6 @@
       "familyUnit": "families",
       "details": "Family details"
     },
-    "rulePacks": {
-      "loaded": "Loaded rule packs",
-      "totalRules": "Total rules",
-      "definitionStatus": "Definition status",
-      "executionStatus": "Case execution",
-      "ruleCount": "{{count}} rules",
-      "empty": "Rule-pack data loads after evidence import."
-    },
     "graph": {
       "nodes": "Total nodes",
       "edges": "Total edges",
@@ -317,47 +309,6 @@
       }
     },
     "metricsHidden": "{{count}} remaining metrics are zero"
-  },
-  "rulePacks": {
-    "title": "Rule-pack management",
-    "subtitle": "Load, validate and review rule-pack coverage",
-    "loading": "Loading rule packs...",
-    "loadError": "Unable to load rule-pack list",
-    "retry": "Retry",
-    "refresh": "Refresh",
-    "summary": {
-      "packs": "Rule packs",
-      "rules": "Total rules",
-      "coverage": "Coverage"
-    },
-    "load": {
-      "title": "Load a rule pack",
-      "description": "Choose a .yaml, .yml or .json rule-pack file. The Tauri file dialog will be enabled when the backend is connected.",
-      "placeholder": "C:/rules/my-rule-pack.yaml",
-      "action": "Load"
-    },
-    "status": {
-      "loaded": "Loaded",
-      "validating": "Validating",
-      "error": "Error"
-    },
-    "pack": {
-      "ruleCount": "Rules",
-      "loadedAt": "Loaded",
-      "moreWarnings": "...and {{count}} more",
-      "validate": "Validate"
-    },
-    "empty": {
-      "title": "No rule packs loaded",
-      "description": "Use the input above to load your first rule pack"
-    },
-    "coverage": {
-      "title": "Coverage summary",
-      "description": "Combined coverage of all loaded rule packs",
-      "overall": "Overall coverage",
-      "covered": "Covered ({{count}})",
-      "uncovered": "Uncovered ({{count}})"
-    }
   },
   "viewer": {
     "error": {
@@ -3069,7 +3020,7 @@
       },
       "v3": {
         "label": "Forensics Overview",
-        "context": "Graph stats, data source coverage, artifact correlation and rule pack status"
+        "context": "Graph stats, data source coverage and artifact correlation"
       },
       "search": {
         "label": "Global Search",

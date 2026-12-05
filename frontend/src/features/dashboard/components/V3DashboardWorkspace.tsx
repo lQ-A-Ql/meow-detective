@@ -14,7 +14,6 @@ import { CorrelationStatsSection } from '@/features/dashboard/components/Correla
 import { DataSourceCoverageSection } from '@/features/dashboard/components/DataSourceCoverageSection';
 import { GraphStatsSection } from '@/features/dashboard/components/GraphStatsSection';
 import { PlatformCoverageSection } from '@/features/dashboard/components/PlatformCoverageSection';
-import { RulePackStatusSection } from '@/features/dashboard/components/RulePackStatusSection';
 import { TimelineOverviewSection } from '@/features/dashboard/components/TimelineOverviewSection';
 import { errorMessage } from '@/lib/errors';
 import type { V3DashboardModel } from '@/features/dashboard/use-v3-dashboard-model';
@@ -86,12 +85,6 @@ export function V3DashboardWorkspace({ model }: V3DashboardWorkspaceProps) {
               />
               <PlatformCoverageSection
                 data={model.overview.data?.platformCoverage}
-                isLoading={model.overview.isLoading}
-                isError={model.overview.isError}
-                error={model.overview.error}
-              />
-              <RulePackStatusSection
-                data={model.overview.data?.rulePackCoverage}
                 isLoading={model.overview.isLoading}
                 isError={model.overview.isError}
                 error={model.overview.error}

@@ -294,14 +294,6 @@
       "familyUnit": "个家族",
       "details": "家族明细"
     },
-    "rulePacks": {
-      "loaded": "已加载规则包",
-      "totalRules": "规则总数",
-      "definitionStatus": "定义状态",
-      "executionStatus": "本案执行",
-      "ruleCount": "{{count}} 规则",
-      "empty": "规则包数据将在导入数据源后加载。"
-    },
     "graph": {
       "nodes": "节点总数",
       "edges": "边总数",
@@ -317,47 +309,6 @@
       }
     },
     "metricsHidden": "其余 {{count}} 项均为 0"
-  },
-  "rulePacks": {
-    "title": "规则包管理",
-    "subtitle": "加载、校验并查看规则包覆盖范围",
-    "loading": "正在加载规则包...",
-    "loadError": "无法加载规则包列表",
-    "retry": "重试",
-    "refresh": "刷新",
-    "summary": {
-      "packs": "规则包",
-      "rules": "规则总数",
-      "coverage": "覆盖率"
-    },
-    "load": {
-      "title": "加载新规则包",
-      "description": "选择规则包文件（.yaml / .yml / .json），Tauri 文件对话框将在后端接入后启用。",
-      "placeholder": "C:/rules/my-rule-pack.yaml",
-      "action": "加载"
-    },
-    "status": {
-      "loaded": "已加载",
-      "validating": "校验中",
-      "error": "错误"
-    },
-    "pack": {
-      "ruleCount": "规则数",
-      "loadedAt": "加载时间",
-      "moreWarnings": "...以及 {{count}} 条更多",
-      "validate": "校验"
-    },
-    "empty": {
-      "title": "暂未加载任何规则包",
-      "description": "使用上方输入框加载您的第一个规则包"
-    },
-    "coverage": {
-      "title": "覆盖范围摘要",
-      "description": "所有已加载规则包的合并覆盖范围",
-      "overall": "整体覆盖率",
-      "covered": "已覆盖 ({{count}})",
-      "uncovered": "未覆盖 ({{count}})"
-    }
   },
   "viewer": {
     "error": {
@@ -3064,7 +3015,7 @@
       },
       "v3": {
         "label": "取证总览",
-        "context": "图统计、数据源覆盖、痕迹关联与规则包状态"
+        "context": "图统计、数据源覆盖与痕迹关联"
       },
       "search": {
         "label": "全局搜索",

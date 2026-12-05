@@ -139,14 +139,6 @@ describe('V3Dashboard', () => {
           crossPlatformFamilies: [],
           unknownFamilies: [],
         },
-        rulePackCoverage: {
-          loadedPacks: [
-            { name: 'v2-standard', version: '1.0.0', author: 'Meow_Detective', ruleCount: 10, scope: ['correlation'] },
-          ],
-          totalRuleCount: 10,
-          loadStatus: 'loaded',
-          executionStatus: 'not_executed',
-        },
         batchStatus: { activeJobs: 0, completedJobs: 0, failedJobs: 0, queuedJobs: 0, totalJobs: 0 },
       }),
     );

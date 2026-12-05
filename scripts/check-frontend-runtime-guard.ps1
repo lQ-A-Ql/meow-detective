@@ -511,10 +511,6 @@ Assert-NoRuntimeFilesUnder `
   -RelativePath 'frontend/src/components/notebook' `
   -Message "Notebook domain components belong under frontend/src/features/notebook/components"
 
-Assert-NoRuntimeFilesUnder `
-  -RelativePath 'frontend/src/components/rule-packs' `
-  -Message "Rule pack domain components belong under frontend/src/features/rule-packs/components"
-
 Assert-NoMatchesInRuntimeFiles `
   -Files $runtimeFiles `
   -Pattern "from\s+['""]@/(?:lib/api|lib/platform|stores)/|from\s+['""]@tauri-apps/" `

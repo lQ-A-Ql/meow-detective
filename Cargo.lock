@@ -334,7 +334,6 @@ dependencies = [
  "testing",
  "thiserror 2.0.21",
  "timeline",
- "toml 0.8.2",
  "tracing",
  "tracing-subscriber",
  "transport",

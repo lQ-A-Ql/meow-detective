@@ -233,21 +233,6 @@ export interface PlatformCoverage {
   unknownFamilies: string[];
 }
 
-export interface RulePackInfo {
-  name: string;
-  version: string;
-  author: string;
-  ruleCount: number;
-  scope: string[];
-}
-
-export interface RulePackStatus {
-  loadedPacks: RulePackInfo[];
-  totalRuleCount: number;
-  loadStatus: string;
-  executionStatus: string;
-}
-
 export interface BatchStatus {
   activeJobs: number;
   completedJobs: number;
@@ -259,7 +244,6 @@ export interface BatchStatus {
 export interface V3GovernanceSnapshot extends V2GovernanceSnapshot {
   graphStatistics: GraphStats;
   platformCoverage: PlatformCoverage;
-  rulePackCoverage: RulePackStatus;
   batchStatus: BatchStatus;
   notebookStats: NotebookStats;
 }
@@ -279,6 +263,5 @@ export interface CaseOverviewSnapshot {
   artifactFamilyCounts: FamilyCount[];
   correlationStatistics: CorrelationOverview;
   platformCoverage: PlatformCoverage;
-  rulePackCoverage: RulePackStatus;
   batchStatus: BatchStatus;
 }

@@ -140,7 +140,7 @@ const emulationSessions = [
 ];
 
 /** Commands whose real payload is a bare array, so an empty array is a valid empty answer. */
-const emptyByDefault = ['list_loaded_rule_packs', 'list_notebook_entries', 'list_batch_jobs'];
+const emptyByDefault = ['list_notebook_entries'];
 
 /**
  * Commands whose payload is an object. Returning `{}` is not safe here: consumers read nested
@@ -500,7 +500,6 @@ export async function invoke<T>(command: string, payload?: MockCommandPayload): 
           crossPlatformFamilies: ['timeline', 'entity', 'search'],
           unknownFamilies: ['unsupported'],
         },
-        rulePackCoverage: { loadedPacks: [], totalRuleCount: 0, loadStatus: 'notLoaded', executionStatus: 'idle' },
         batchStatus: { totalJobs: 0, runningJobs: 0, completedJobs: 0, failedJobs: 0 },
       } as T;
     }

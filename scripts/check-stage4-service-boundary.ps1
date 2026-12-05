@@ -166,7 +166,6 @@ $facades = @(
   'crates/app-services/src/graph_service.rs',
   'crates/app-services/src/correlation/mod.rs',
   'crates/app-services/src/entity_resolution/mod.rs',
-  'crates/app-services/src/rule_pack/mod.rs',
   'crates/analysis-core/src/analysis_service/extraction/browser.rs',
   'crates/analysis-core/src/analysis_service/extraction/registry/mod.rs',
   'crates/analysis-core/src/analysis_service/extraction/summary/linux.rs',

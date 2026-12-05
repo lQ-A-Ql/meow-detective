@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use transport::dto::{CaseOverviewSnapshotDto, CorrelationOverviewDto, FamilyCountDto};
 
 use super::platform_coverage::assess_source_artifact_counts;
-use super::{build_batch_status, build_rule_pack_status, V3GovernanceError};
+use super::{build_batch_status, V3GovernanceError};
 
 pub fn get_case_overview_snapshot_for_case(
     conn: &Connection,
@@ -50,7 +50,6 @@ pub fn get_case_overview_snapshot_for_case(
             family_coverage: correlation.family_coverage,
         },
         platform_coverage,
-        rule_pack_coverage: build_rule_pack_status(),
         batch_status: build_batch_status(conn, &case_id.0)?,
     })
 }
@@ -95,7 +94,6 @@ pub fn get_case_overview_snapshot_for_case_read_only(
             family_coverage: correlation.family_coverage,
         },
         platform_coverage,
-        rule_pack_coverage: build_rule_pack_status(),
         batch_status: build_batch_status(conn, &case_id.0)?,
     })
 }

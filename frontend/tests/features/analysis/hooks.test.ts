@@ -146,12 +146,6 @@ describe('analysis hooks', () => {
         crossPlatformFamilies: [],
         unknownFamilies: [],
       },
-      rulePackCoverage: {
-        loadedPacks: [],
-        totalRuleCount: 0,
-        loadStatus: 'unavailable',
-        executionStatus: 'not_executed',
-      },
       batchStatus: { activeJobs: 0, completedJobs: 0, failedJobs: 0, queuedJobs: 0, totalJobs: 0 },
     });
     mocks.getEvidenceClassificationSummary.mockResolvedValue({

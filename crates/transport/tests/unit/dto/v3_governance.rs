@@ -117,18 +117,6 @@ fn v3_snapshot_serializes_camel_case() {
             cross_platform_families: vec![],
             unknown_families: vec![],
         },
-        rule_pack_coverage: RulePackStatusDto {
-            loaded_packs: vec![RulePackInfoDto {
-                name: "v2-standard".to_string(),
-                version: "1.0.0".to_string(),
-                author: "Forensics Workbench".to_string(),
-                rule_count: 10,
-                scope: vec!["correlation".to_string()],
-            }],
-            total_rule_count: 10,
-            load_status: "loaded".to_string(),
-            execution_status: "executed".to_string(),
-        },
         batch_status: BatchStatusDto {
             active_jobs: 1,
             completed_jobs: 3,
@@ -155,12 +143,6 @@ fn v3_snapshot_serializes_camel_case() {
 
     assert_eq!(json["platformCoverage"]["windowsArtifactFamilies"], 8);
     assert_eq!(json["platformCoverage"]["windowsFamilies"][0], "LNK");
-
-    assert_eq!(json["rulePackCoverage"]["totalRuleCount"], 10);
-    assert_eq!(
-        json["rulePackCoverage"]["loadedPacks"][0]["name"],
-        "v2-standard"
-    );
 
     assert_eq!(json["batchStatus"]["activeJobs"], 1);
     assert_eq!(json["batchStatus"]["totalJobs"], 4);
@@ -191,12 +173,6 @@ fn empty_v3_snapshot_serializes_without_errors() {
             linux_families: vec![],
             cross_platform_families: vec![],
             unknown_families: vec![],
-        },
-        rule_pack_coverage: RulePackStatusDto {
-            loaded_packs: vec![],
-            total_rule_count: 0,
-            load_status: "unavailable".to_string(),
-            execution_status: "not_executed".to_string(),
         },
         batch_status: BatchStatusDto {
             active_jobs: 0,
@@ -244,12 +220,6 @@ fn case_overview_contract_contains_only_overview_facts() {
             linux_families: vec!["LinuxJournal".to_string()],
             cross_platform_families: vec![],
             unknown_families: vec![],
-        },
-        rule_pack_coverage: RulePackStatusDto {
-            loaded_packs: vec![],
-            total_rule_count: 0,
-            load_status: "unavailable".to_string(),
-            execution_status: "not_executed".to_string(),
         },
         batch_status: BatchStatusDto {
             active_jobs: 0,
