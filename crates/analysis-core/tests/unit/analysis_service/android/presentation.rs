@@ -1,0 +1,161 @@
+use super::*;
+use domain::{
+    CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntryId,
+};
+use persistence_sqlite::repositories::{
+    case_repo::CaseRepo,
+    datasource_repo::{DataSourceRepo, DataSourceStorage},
+};
+use transport::dto::AnalysisParseStatusDto;
+
+struct Fixture {
+    root: tempfile::TempDir,
+    case: Connection,
+    source: Connection,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let case = persistence_sqlite::open_in_memory().unwrap();
+        persistence_sqlite::runner::run_all(&case).unwrap();
+        let case_id = CaseId("case".into());
+        CaseRepo::new(&case)
+            .create(&domain::CaseMeta {
+                id: case_id.clone(),
+                name: "Android presentation".into(),
+                number: None,
+                examiner: None,
+                notes: None,
+                created_at: chrono::Utc::now(),
+                updated_at: chrono::Utc::now(),
+            })
+            .unwrap();
+        let data_source = DataSource {
+            id: DataSourceId("source".into()),
+            name: "Android".into(),
+            kind: DataSourceKind::LogicalDirectory,
+            source_path: root.path().join("evidence"),
+            imported_at: chrono::Utc::now(),
+            provenance: DataSourceProvenance::unknown(),
+        };
+        std::fs::create_dir_all(&data_source.source_path).unwrap();
+        let mut storage = DataSourceStorage::source_db("source", Some("android"), None);
+        storage.import_state = "importing".into();
+        DataSourceRepo::new(&case)
+            .insert_with_storage(&case_id, &data_source, &storage)
+            .unwrap();
+        let source = persistence_source::control::opening::open_source_database(
+            &root.path().join("source.db"),
+            "source",
+        )
+        .unwrap();
+        DataSourceRepo::new(&source)
+            .upsert_source_local_metadata(&case_id, &data_source)
+            .unwrap();
+        Self { root, case, source }
+    }
+
+    fn restrictions(&self, user: &str, bytes: Option<&[u8]>) {
+        let path = format!("data/system/users/{user}/package-restrictions.xml");
+        if let Some(bytes) = bytes {
+            let file = self.root.path().join("evidence").join(&path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, bytes).unwrap();
+        }
+        persistence_source::repositories::file_repo::FileRepo::new(&self.source)
+            .insert_batch(&[FileEntry {
+                id: FileEntryId(user.into()),
+                parent_id: None,
+                data_source_id: DataSourceId("source".into()),
+                path,
+                name: "package-restrictions.xml".into(),
+                entry_type: EntryType::File,
+                size: Some(bytes.map_or(10, |bytes| bytes.len() as u64)),
+                ext: Some("xml".into()),
+                deleted: false,
+                hidden: false,
+                system: false,
+                read_only: false,
+                archive: false,
+                encrypted: false,
+                created_at: None,
+                modified_at: None,
+                accessed_at: None,
+                changed_at: None,
+                hash_sha256: None,
+                unix_mode: None,
+            }])
+            .unwrap();
+    }
+
+    fn hydrate(&self, summary: &mut AndroidPackageSummaryDto) -> Result<(), AnalysisServiceError> {
+        let case_id = CaseId("case".into());
+        let source_id = DataSourceId("source".into());
+        let mut reader = SourceReadContext::new(
+            &self.source,
+            &self.case,
+            self.root.path(),
+            &case_id,
+            &source_id,
+        );
+        hydrate_package_presentations(&self.source, &mut reader, summary)
+    }
+}
+
+fn summary() -> AndroidPackageSummaryDto {
+    AndroidPackageSummaryDto {
+        status: AnalysisParseStatusDto::Parsed,
+        total_count: 0,
+        page_total: 0,
+        packages: Vec::new(),
+        warnings: vec!["prior warning".into()],
+    }
+}
+
+#[test]
+fn restrictions_keep_prior_warnings_and_file_diagnostics() {
+    let fixture = Fixture::new();
+    fixture.restrictions("0", Some(b"<broken"));
+    fixture.restrictions("1", None);
+    fixture.restrictions("invalid", Some(b"<package-restrictions/>"));
+    let mut summary = summary();
+    fixture.hydrate(&mut summary).unwrap();
+    assert!(summary
+        .warnings
+        .iter()
+        .any(|warning| warning == "prior warning"));
+    assert!(summary.warnings.iter().any(|warning| {
+        warning.contains("users/invalid/") && warning.contains("Android user identifier is invalid")
+    }));
+    for user in ["0", "1", "invalid"] {
+        assert!(
+            summary
+                .warnings
+                .iter()
+                .any(|warning| warning.contains(&format!("users/{user}/"))),
+            "{:?}",
+            summary.warnings
+        );
+    }
+}
+
+#[test]
+fn cancellation_and_missing_source_registration_abort_hydration() {
+    let fixture = Fixture::new();
+    let control =
+        std::sync::Arc::new(persistence_sqlite::read_operation::ReadCancellation::default());
+    {
+        let _scope = control.enter();
+        control.cancel();
+        assert!(matches!(
+            fixture.hydrate(&mut summary()),
+            Err(AnalysisServiceError::Cancelled)
+        ));
+    }
+    fixture
+        .case
+        .execute("DELETE FROM data_sources WHERE id='source'", [])
+        .unwrap();
+    assert!(fixture.hydrate(&mut summary()).is_err());
+}

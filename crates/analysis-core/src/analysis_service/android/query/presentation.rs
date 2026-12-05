@@ -9,7 +9,7 @@ use transport::dto::{AndroidPackageDto, AndroidPackageSummaryDto};
 
 use super::presentation_catalog::PresentationCatalog;
 use crate::analysis_service::AnalysisServiceError;
-use evidence_access::file_service::{RangeContentReader, SourceReadContext};
+use evidence_access::file_service::{FileServiceError, RangeContentReader, SourceReadContext};
 
 const MAX_APK_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_STREAMED_APK_BYTES: u64 = 64 * 1024 * 1024;
@@ -20,6 +20,7 @@ pub(crate) fn hydrate_package_presentations(
     source_reader: &mut SourceReadContext<'_>,
     summary: &mut AndroidPackageSummaryDto,
 ) -> Result<(), AnalysisServiceError> {
+    source_reader.validate_scope().map_err(source_read_error)?;
     let catalog = PresentationCatalog::load(connection)?;
     hydrate_package_restrictions(&catalog.restrictions, source_reader, summary)?;
     for package in &mut summary.packages {
@@ -47,19 +48,25 @@ pub(crate) fn hydrate_package_presentations(
                 let mut bytes = Vec::new();
                 reader
                     .read_to_end(&mut bytes)
-                    .map_err(|error| AnalysisServiceError::Io(std::io::Error::other(error)))?;
+                    .map_err(|error| source_read_error(FileServiceError::Io(error)))?;
                 apply_apk_presentation(package, inspect_apk(Cursor::new(bytes)));
             }
-            Err(error) => append_package_warning(package, error.to_string()),
+            Err(error) => {
+                append_package_warning(package, partial_read_warning(source_reader, error)?)
+            }
         }
     }
-    summary.warnings = summary
-        .packages
-        .iter()
-        .filter_map(|package| package.warning.clone())
-        .collect::<BTreeSet<_>>()
+    let mut warnings = std::mem::take(&mut summary.warnings)
         .into_iter()
-        .collect();
+        .collect::<BTreeSet<_>>();
+    warnings.extend(
+        summary
+            .packages
+            .iter()
+            .filter_map(|package| package.warning.clone()),
+    );
+    summary.warnings = warnings.into_iter().collect();
+    source_reader.validate_scope().map_err(source_read_error)?;
     Ok(())
 }
 
@@ -75,17 +82,36 @@ fn hydrate_package_restrictions(
                 .size
                 .is_none_or(|size| size > MAX_PACKAGE_RESTRICTIONS_BYTES as u64)
         {
+            summary.warnings.push(format!(
+                "{}: package restrictions are encrypted or exceed the read budget",
+                entry.path
+            ));
             continue;
         }
-        let Ok(bytes) =
-            source_reader.read_file_header_by_id(&entry.id, MAX_PACKAGE_RESTRICTIONS_BYTES)
-        else {
-            continue;
-        };
-        let Ok(parsed) = parse_package_restrictions(&bytes) else {
-            continue;
+        let bytes =
+            match source_reader.read_file_header_by_id(&entry.id, MAX_PACKAGE_RESTRICTIONS_BYTES) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    summary.warnings.push(format!(
+                        "{}: {}",
+                        entry.path,
+                        partial_read_warning(source_reader, error)?
+                    ));
+                    continue;
+                }
+            };
+        let parsed = match parse_package_restrictions(&bytes) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                summary.warnings.push(format!("{}: {error}", entry.path));
+                continue;
+            }
         };
         let Some(user_id) = user_id_from_path(&entry.path) else {
+            summary.warnings.push(format!(
+                "{}: Android user identifier is invalid",
+                entry.path
+            ));
             continue;
         };
         for restriction in parsed {
@@ -100,6 +126,38 @@ fn hydrate_package_restrictions(
         package.user_state = restriction_state(restriction).map(str::to_string);
     }
     Ok(())
+}
+
+fn partial_read_warning(
+    reader: &mut SourceReadContext<'_>,
+    error: FileServiceError,
+) -> Result<String, AnalysisServiceError> {
+    reader.validate_scope().map_err(source_read_error)?;
+    match error {
+        FileServiceError::Cancelled
+        | FileServiceError::Db(_)
+        | FileServiceError::Security(_)
+        | FileServiceError::PathTraversal(_) => Err(source_read_error(error)),
+        FileServiceError::Io(ref error) if error.kind() == std::io::ErrorKind::Interrupted => {
+            Err(AnalysisServiceError::Cancelled)
+        }
+        error => Ok(error.to_string()),
+    }
+}
+
+fn source_read_error(error: FileServiceError) -> AnalysisServiceError {
+    match error {
+        FileServiceError::Cancelled => AnalysisServiceError::Cancelled,
+        FileServiceError::Db(persistence_sqlite::DbError::ReadCancelled) => {
+            AnalysisServiceError::Cancelled
+        }
+        FileServiceError::Db(error) => AnalysisServiceError::Db(error),
+        FileServiceError::Io(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+            AnalysisServiceError::Cancelled
+        }
+        FileServiceError::Io(error) => AnalysisServiceError::Io(error),
+        error => AnalysisServiceError::Read(error.to_string()),
+    }
 }
 
 fn insert_restriction(
@@ -119,7 +177,7 @@ fn user_id_from_path(path: &str) -> Option<u32> {
     let components = path.replace('\\', "/");
     let mut components = components.split('/');
     while let Some(component) = components.next() {
-        if component.eq_ignore_ascii_case("users") {
+        if component == "users" {
             return components.next().and_then(|value| value.parse().ok());
         }
     }
@@ -173,3 +231,7 @@ fn append_package_warning(package: &mut AndroidPackageDto, warning: String) {
         None => Some(warning),
     };
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/analysis_service/android/presentation.rs"]
+mod tests;

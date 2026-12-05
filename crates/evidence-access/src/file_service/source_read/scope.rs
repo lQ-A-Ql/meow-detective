@@ -37,7 +37,8 @@ impl SourceReadContext<'_> {
         })
     }
 
-    pub(super) fn validate_scope(&mut self) -> Result<(), FileServiceError> {
+    pub fn validate_scope(&mut self) -> Result<(), FileServiceError> {
+        persistence_sqlite::read_operation::ensure_active()?;
         if let Some(scope) = &self.state.read_scope {
             return scope.validate().map_err(Into::into);
         }
