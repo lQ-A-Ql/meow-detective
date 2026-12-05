@@ -3,7 +3,7 @@
 //! The case state hash captures key counts (files, artifacts, timeline
 //! events, graph nodes/edges) so that replays can detect state drift. Case-wide
 //! counts are aggregated through the shared ready-source router — per-source
-//! databases are the source of truth, never the case database's legacy tables.
+//! databases are the source of truth.
 
 use persistence_sqlite::repositories::notebook_repo::{InvestigationStep, NotebookRepo};
 use rusqlite::Connection;
@@ -15,15 +15,12 @@ use transport::dto::InvestigationStepDto;
 pub enum StepRecorderError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
-    #[error("{0}")]
-    Other(String),
 }
 
 impl transport::ServiceErrorCategory for StepRecorderError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
             Self::Db(_) => transport::ErrorCategory::Io,
-            Self::Other(_) => transport::ErrorCategory::Internal,
         }
     }
 }
@@ -32,11 +29,13 @@ impl transport::ServiceErrorCategory for StepRecorderError {
 ///
 /// Aggregates (file_count, artifact_count, timeline_count,
 /// graph_node_count, graph_edge_count) across every ready source database
-/// into a single digest string. Sources that are not ready contribute
-/// nothing; a source that cannot be opened fails the whole aggregation back
-/// to an all-zero digest rather than a partial one.
-pub fn compute_case_state_hash(conn: &Connection, case_root: &Path, case_id: &str) -> String {
-    let counts = aggregate_source_counts(conn, case_root, case_id).unwrap_or_default();
+/// into a single digest string. Sources that are not ready contribute nothing.
+pub fn compute_case_state_hash(
+    conn: &Connection,
+    case_root: &Path,
+    case_id: &str,
+) -> Result<String, StepRecorderError> {
+    let counts = aggregate_source_counts(conn, case_root, case_id)?;
     let state_str = format!(
         "files:{}|artifacts:{}|timeline:{}|graph_nodes:{}|graph_edges:{}",
         counts.file_count,
@@ -48,7 +47,7 @@ pub fn compute_case_state_hash(conn: &Connection, case_root: &Path, case_id: &st
 
     let mut hasher = Sha256::new();
     hasher.update(state_str.as_bytes());
-    hex::encode(hasher.finalize())
+    Ok(hex::encode(hasher.finalize()))
 }
 
 /// Parameters of one recorded investigation step.
@@ -71,7 +70,7 @@ pub fn record_step(
     input: CaseStepInput<'_>,
 ) -> Result<InvestigationStepDto, StepRecorderError> {
     let timestamp = chrono::Utc::now().to_rfc3339();
-    let case_state_hash = compute_case_state_hash(conn, case_root, input.case_id);
+    let case_state_hash = compute_case_state_hash(conn, case_root, input.case_id)?;
     let step = InvestigationStep {
         id: uuid::Uuid::new_v4().to_string(),
         case_id: input.case_id.to_string(),
@@ -99,11 +98,11 @@ pub fn record_step(
 
 #[derive(Default)]
 struct SourceCounts {
-    file_count: i64,
-    artifact_count: i64,
-    timeline_count: i64,
-    graph_node_count: i64,
-    graph_edge_count: i64,
+    file_count: u64,
+    artifact_count: u64,
+    timeline_count: u64,
+    graph_node_count: u64,
+    graph_edge_count: u64,
 }
 
 fn aggregate_source_counts(
@@ -122,29 +121,25 @@ fn aggregate_source_counts(
     {
         let native = source_kernel::source_db::ready_source_counts(&source_conn, &source_id)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        counts.file_count += i64::try_from(native.files)
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        counts.artifact_count += i64::try_from(native.artifacts)
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        counts.timeline_count += i64::try_from(native.timeline)
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        counts.graph_node_count += count_table_rows_for_case(
-            &source_conn,
-            "SELECT COUNT(*) FROM graph_nodes WHERE case_id = ?1",
-            case_id,
-        );
-        counts.graph_edge_count += count_table_rows_for_case(
-            &source_conn,
-            "SELECT COUNT(*) FROM graph_edges WHERE case_id = ?1",
-            case_id,
-        );
+        counts.file_count += native.files;
+        counts.artifact_count += native.artifacts;
+        counts.timeline_count += native.timeline;
+        let graph = persistence_sqlite::repositories::graph_repo::GraphRepo::new(&source_conn)
+            .get_snapshot(case_id)?;
+        counts.graph_node_count = counts
+            .graph_node_count
+            .checked_add(graph.total_nodes)
+            .ok_or_else(|| {
+                persistence_sqlite::DbError::System("graph node count overflows".into())
+            })?;
+        counts.graph_edge_count = counts
+            .graph_edge_count
+            .checked_add(graph.total_edges)
+            .ok_or_else(|| {
+                persistence_sqlite::DbError::System("graph edge count overflows".into())
+            })?;
     }
     Ok(counts)
-}
-
-fn count_table_rows_for_case(conn: &Connection, sql: &str, case_id: &str) -> i64 {
-    conn.query_row(sql, [case_id], |row| row.get(0))
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

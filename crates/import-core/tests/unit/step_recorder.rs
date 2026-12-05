@@ -76,8 +76,14 @@ fn register_ready_source(case: &TestCase, case_id: &str, source_id: &str) -> std
 #[test]
 fn case_state_hash_is_deterministic() {
     let case = setup("case-hash");
-    let hash1 = compute_case_state_hash(&case.conn, &case.case_root, "case-hash");
-    let hash2 = compute_case_state_hash(&case.conn, &case.case_root, "case-hash");
+    let hash1 = compute_case_state_hash(&case.conn, &case.case_root, "case-hash").unwrap();
+    let hash2 = compute_case_state_hash(&case.conn, &case.case_root, "case-hash").unwrap();
+    let mut digest = sha2::Sha256::new();
+    sha2::Digest::update(
+        &mut digest,
+        "files:0|artifacts:0|timeline:0|graph_nodes:0|graph_edges:0",
+    );
+    assert_eq!(hash1, hex::encode(digest.finalize()));
     assert_eq!(hash1, hash2);
     assert_eq!(hash1.len(), 64); // SHA-256 hex
 }
@@ -85,8 +91,9 @@ fn case_state_hash_is_deterministic() {
 #[test]
 fn case_state_hash_changes_when_counts_change() {
     let case = setup("case-hash-change");
+    let hash_before =
+        compute_case_state_hash(&case.conn, &case.case_root, "case-hash-change").unwrap();
     let _source_path = register_ready_source(&case, "case-hash-change", "ds-1");
-    let hash_before = compute_case_state_hash(&case.conn, &case.case_root, "case-hash-change");
 
     let source_conn = source_kernel::source_db::open_source_db(
         &case.case_root,
@@ -168,7 +175,8 @@ fn case_state_hash_changes_when_counts_change() {
             .unwrap(),
         1
     );
-    let hash_after = compute_case_state_hash(&case.conn, &case.case_root, "case-hash-change");
+    let hash_after =
+        compute_case_state_hash(&case.conn, &case.case_root, "case-hash-change").unwrap();
     assert_ne!(hash_before, hash_after);
     assert_eq!(hash_before.len(), 64);
     assert_eq!(hash_after.len(), 64);
@@ -191,9 +199,17 @@ fn case_state_hash_ignores_non_ready_sources() {
         .insert_with_storage(&CaseId("case-hash-pending".to_string()), &source, &storage)
         .unwrap();
 
-    let hash1 = compute_case_state_hash(&case.conn, &case.case_root, "case-hash-pending");
-    let hash2 = compute_case_state_hash(&case.conn, &case.case_root, "case-hash-pending");
+    let hash1 = compute_case_state_hash(&case.conn, &case.case_root, "case-hash-pending").unwrap();
+    let hash2 = compute_case_state_hash(&case.conn, &case.case_root, "case-hash-pending").unwrap();
     assert_eq!(hash1, hash2);
+}
+
+#[test]
+fn case_state_hash_rejects_unavailable_ready_source() {
+    let case = setup("case-hash-unavailable");
+    register_ready_source(&case, "case-hash-unavailable", "ds-unavailable");
+    std::fs::remove_file(case.case_root.join("sources/ds-unavailable/source.db")).unwrap();
+    assert!(compute_case_state_hash(&case.conn, &case.case_root, "case-hash-unavailable").is_err());
 }
 
 #[test]

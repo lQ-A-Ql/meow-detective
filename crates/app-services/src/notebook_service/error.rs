@@ -15,7 +15,6 @@ impl From<import_core::step_recorder::StepRecorderError> for NotebookError {
     fn from(error: import_core::step_recorder::StepRecorderError) -> Self {
         match error {
             import_core::step_recorder::StepRecorderError::Db(error) => Self::Db(error),
-            import_core::step_recorder::StepRecorderError::Other(message) => Self::Other(message),
         }
     }
 }
