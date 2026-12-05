@@ -252,10 +252,12 @@ fn edited_physical_plan_is_rejected_before_the_reader_can_publish_a_trace() {
 }
 
 #[test]
-fn corrupt_real_raw_unit_records_actual_service_failure_without_a_success_digest() {
+fn changed_raw_bytes_record_the_actual_trace_and_reject_the_previous_content_digest() {
     let fixture = Fixture::new();
     let bytes = bytes();
     let source = fixture.source("trace-corrupt", &bytes, &[]);
+    let mut actual = bytes.clone();
+    actual[..4096].fill(0x7f);
     let mut changed = std::fs::OpenOptions::new()
         .write(true)
         .open(fixture.path("trace-corrupt"))
@@ -283,18 +285,42 @@ fn corrupt_real_raw_unit_records_actual_service_failure_without_a_success_digest
     let mut view = open_verified_view(access, &cancel).unwrap();
     assert!(view.bind_operation_trace(observer.clone()).unwrap());
     let mut output = [0; 4096];
-    assert_eq!(
-        view.read_exact(&mut output).unwrap_err().kind(),
-        io::ErrorKind::InvalidData
-    );
-    assert_eq!(output, [0; 4096]);
+    view.read_exact(&mut output).unwrap();
+    assert_eq!(output, actual[..4096]);
     let events = observer.events();
     assert_eq!(events.len(), 1);
-    let failure = events[0].result.as_ref().unwrap_err();
-    assert_eq!(failure.kind, io::ErrorKind::InvalidData);
-    assert_eq!(failure.bytes_read, 0);
-    let service = failure.service.as_ref().unwrap();
+    let result = events[0].result.as_ref().unwrap();
+    assert_eq!(result.bytes_read, 4096);
+    assert_eq!(result.output_sha256, hex::encode(Sha256::digest(output)));
+    let service = result.service.as_ref().unwrap();
     assert_eq!(service.kind, NativeReadServiceKind::Loaded);
     assert_eq!(service.decoded_bytes, bytes.len() as u64);
-    assert_eq!(service.unit_sha256, None);
+    assert_eq!(
+        service.unit_sha256,
+        Some(hex::encode(Sha256::digest(&actual)))
+    );
+    let batch = source_kernel::source_runtime::verification::VerificationBatch::new(Some(
+        support::attempt(),
+    ))
+    .unwrap();
+    let error = evidence_access::structure_access::verify_registered_access_with_plan(
+        &fixture.conn,
+        fixture.root.path(),
+        evidence_access::structure_access::RegisteredAccessRequest {
+            demand: demand(&source, bytes.len() as u64, &[(0, 4096)], "corrupt-trace"),
+            file_id: None,
+        },
+        &selected,
+        &batch,
+        "registered-source/1",
+        Some(&hex::encode(Sha256::digest(&bytes[..4096]))),
+        false,
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        evidence_access::structure_access::TargetAccessError::Io(error)
+            if error.kind() == io::ErrorKind::InvalidData
+    ));
 }
