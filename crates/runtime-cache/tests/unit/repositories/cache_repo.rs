@@ -2,6 +2,25 @@ use super::*;
 use std::cell::Cell;
 
 #[test]
+fn corrupted_cache_payload_and_dates_return_storage_errors() {
+    let connection = crate::connection::open_in_memory().unwrap();
+    let repository = CacheRepo::new(&connection);
+    connection
+        .execute(
+            "INSERT INTO cache_entries(cache_key,namespace,value_json,created_at,last_accessed_at)
+         VALUES('corrupt','test','invalid-json','2026-12-05T00:00:00Z','2026-12-05T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    assert!(repository.get("corrupt").is_err());
+    connection.execute(
+        "UPDATE cache_entries SET value_json='{}',created_at='invalid-date' WHERE cache_key='corrupt'",
+        [],
+    ).unwrap();
+    assert!(repository.get("corrupt").is_err());
+}
+
+#[test]
 fn cache_set_get_delete() {
     let conn = crate::connection::open_in_memory().unwrap();
     let repo = CacheRepo::new(&conn);

@@ -33,10 +33,19 @@ impl<'a> CacheRepo<'a> {
                 cache_key: row.get(0)?,
                 namespace: row.get(1)?,
                 case_id: row.get(2)?,
-                value_json: serde_json::from_str(&value_str).unwrap_or_default(),
-                created_at: parse_datetime(&row.get::<_, String>(4)?),
-                expires_at: row.get::<_, Option<String>>(5)?.map(|s| parse_datetime(&s)),
-                last_accessed_at: parse_datetime(&row.get::<_, String>(6)?),
+                value_json: serde_json::from_str(&value_str).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        3,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })?,
+                created_at: parse_datetime(&row.get::<_, String>(4)?, 4)?,
+                expires_at: row
+                    .get::<_, Option<String>>(5)?
+                    .map(|value| parse_datetime(&value, 5))
+                    .transpose()?,
+                last_accessed_at: parse_datetime(&row.get::<_, String>(6)?, 6)?,
             })
         });
 
@@ -188,10 +197,16 @@ impl<'a> CacheRepo<'a> {
     }
 }
 
-fn parse_datetime(s: &str) -> DateTime<Utc> {
+fn parse_datetime(s: &str, column: usize) -> rusqlite::Result<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(s)
         .map(|dt| dt.with_timezone(&Utc))
-        .unwrap_or_else(|_| Utc::now())
+        .map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                column,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })
 }
 
 #[cfg(test)]

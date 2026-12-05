@@ -33,17 +33,19 @@ pub(super) fn node_type_str(node_type: &NodeType) -> &'static str {
 
 pub(super) fn row_to_notebook_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotebookEntry> {
     let tags_str: String = row.get(7)?;
-    let tags: Vec<String> = serde_json::from_str(&tags_str).unwrap_or_default();
+    let tags: Vec<String> = serde_json::from_str(&tags_str).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(7, rusqlite::types::Type::Text, Box::new(error))
+    })?;
     Ok(NotebookEntry {
         id: row.get(0)?,
         case_id: row.get(1)?,
         parent_id: row.get(2)?,
         author: row.get(3)?,
-        entry_type: parse_entry_type(&row.get::<_, String>(4)?),
+        entry_type: parse_entry_type(&row.get::<_, String>(4)?, 4)?,
         title: row.get(5)?,
         body_markdown: row.get(6)?,
         tags,
-        status: parse_entry_status(&row.get::<_, String>(8)?),
+        status: parse_entry_status(&row.get::<_, String>(8)?, 8)?,
         created_at: row.get(9)?,
         updated_at: row.get(10)?,
     })
@@ -53,7 +55,7 @@ pub(super) fn row_to_citation(row: &rusqlite::Row<'_>) -> rusqlite::Result<Evide
     Ok(EvidenceCitation {
         id: row.get(0)?,
         entry_id: row.get(1)?,
-        target_node_type: parse_node_type(&row.get::<_, String>(2)?),
+        target_node_type: parse_node_type(&row.get::<_, String>(2)?, 2)?,
         target_node_id: row.get(3)?,
         display_label: row.get(4)?,
         snippet: row.get(5)?,
@@ -75,35 +77,43 @@ pub(super) fn row_to_step(row: &rusqlite::Row<'_>) -> rusqlite::Result<Investiga
     })
 }
 
-fn parse_entry_type(value: &str) -> NotebookEntryType {
-    match value {
+fn parse_entry_type(value: &str, column: usize) -> rusqlite::Result<NotebookEntryType> {
+    Ok(match value {
         "observation" => NotebookEntryType::Observation,
         "hypothesis" => NotebookEntryType::Hypothesis,
         "finding" => NotebookEntryType::Finding,
         "action_item" => NotebookEntryType::ActionItem,
         "conclusion" => NotebookEntryType::Conclusion,
-        _ => NotebookEntryType::Observation,
-    }
+        _ => return Err(invalid_text(column, "unknown notebook entry type")),
+    })
 }
 
-fn parse_entry_status(value: &str) -> EntryStatus {
-    match value {
+fn parse_entry_status(value: &str, column: usize) -> rusqlite::Result<EntryStatus> {
+    Ok(match value {
         "draft" => EntryStatus::Draft,
         "reviewed" => EntryStatus::Reviewed,
         "final" => EntryStatus::Final,
         "deleted" => EntryStatus::Draft,
-        _ => EntryStatus::Draft,
-    }
+        _ => return Err(invalid_text(column, "unknown notebook entry status")),
+    })
 }
 
-fn parse_node_type(value: &str) -> NodeType {
-    match value {
+fn parse_node_type(value: &str, column: usize) -> rusqlite::Result<NodeType> {
+    Ok(match value {
         "file" => NodeType::File,
         "artifact" => NodeType::Artifact,
         "timeline_event" => NodeType::TimelineEvent,
         "entity" => NodeType::Entity,
         "lead" => NodeType::Lead,
         "notebook_entry" => NodeType::NotebookEntry,
-        _ => NodeType::Entity,
-    }
+        _ => return Err(invalid_text(column, "unknown citation node type")),
+    })
+}
+
+fn invalid_text(column: usize, message: &str) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(
+        column,
+        rusqlite::types::Type::Text,
+        std::io::Error::new(std::io::ErrorKind::InvalidData, message).into(),
+    )
 }

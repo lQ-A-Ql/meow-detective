@@ -2,6 +2,28 @@ use super::*;
 use crate::{connection::open_in_memory, runner};
 use domain::NodeType;
 
+#[test]
+fn invalid_notebook_fields_return_storage_errors() {
+    let (connection, repository) = setup();
+    let entry = make_entry(
+        "invalid",
+        "case-1",
+        None,
+        NotebookEntryType::Observation,
+        "Entry",
+        EntryStatus::Draft,
+    );
+    repository.create_entry(&entry).unwrap();
+    for update in [
+        "UPDATE notebook_entries SET tags='invalid-json' WHERE id='invalid'",
+        "UPDATE notebook_entries SET tags='[]',entry_type='unknown' WHERE id='invalid'",
+        "UPDATE notebook_entries SET entry_type='observation',status='unknown' WHERE id='invalid'",
+    ] {
+        connection.execute(update, []).unwrap();
+        assert!(repository.get_entry("invalid").is_err());
+    }
+}
+
 fn setup() -> (&'static Connection, NotebookRepo<'static>) {
     let conn = Box::new(open_in_memory().unwrap());
     let conn_ref: &'static Connection = Box::leak(conn);

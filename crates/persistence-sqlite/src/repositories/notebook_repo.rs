@@ -74,7 +74,8 @@ impl<'a> NotebookRepo<'a> {
             "INSERT INTO notebook_entries ({NOTEBOOK_ENTRY_COLUMNS})
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
         );
-        let tags_json = serde_json::to_string(&entry.tags).unwrap_or_default();
+        let tags_json = serde_json::to_string(&entry.tags)
+            .map_err(|error| crate::DbError::System(error.to_string()))?;
         self.conn.execute(
             &sql,
             params![
@@ -114,7 +115,11 @@ impl<'a> NotebookRepo<'a> {
             builder.push_eq("body_markdown", b.to_string());
         }
         if let Some(t) = tags {
-            builder.push_eq("tags", serde_json::to_string(t).unwrap_or_default());
+            builder.push_eq(
+                "tags",
+                serde_json::to_string(t)
+                    .map_err(|error| crate::DbError::System(error.to_string()))?,
+            );
         }
         if let Some(s) = status {
             builder.push_eq("status", entry_status_str(s).to_string());
