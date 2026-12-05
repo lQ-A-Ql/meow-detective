@@ -285,5 +285,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
         .expect_err("file browser offsets beyond the bounded window must fail closed");
-    assert!(bounded.to_string().contains("bounded catalog window"));
+    assert!(bounded
+        .to_string()
+        .contains("catalog browse window exceeds 8192"));
 }

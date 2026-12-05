@@ -17,6 +17,31 @@ use crate::{
 
 use super::shared::open_source_for_file_id;
 
+fn require_catalog_ready(
+    source_conn: &Connection,
+    source_id: &DataSourceId,
+) -> Result<(), FileServiceError> {
+    let store = persistence_source::detail::require_source_store(source_conn)?;
+    let runtime = crate::storage_runtime::ReadOnlyStorageRuntime::open(store.database().path())
+        .map_err(|error| FileServiceError::other(error.to_string()))?;
+    let source = runtime.source();
+    source
+        .require_projection_complete(&source.snapshot(), &source_id.0)
+        .map_err(|error| FileServiceError::other(error.to_string()))?;
+    Ok(())
+}
+
+fn open_browse_source(
+    case_conn: &Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    file_id: &str,
+) -> Result<(GlobalFileId, Connection), FileServiceError> {
+    let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
+    require_catalog_ready(&source_conn, &global_id.data_source_id)?;
+    Ok((global_id, source_conn))
+}
+
 fn wrap_tree_nodes(nodes: &mut [FileTreeNodeDto]) {
     for node in nodes {
         if let Some(data_source_id) = &node.data_source_id {
@@ -79,13 +104,9 @@ pub fn get_file_tree_for_case(
     for (source_id, source_conn) in
         crate::source_db::open_ready_source_connections_read_only(case_conn, case_root, case_id)?
     {
-        let mut nodes = if let Some(nodes) =
-            crate::file_service::fjall_read::tree(&source_conn, case_root, &source_id, show_hidden)?
-        {
-            nodes
-        } else {
-            crate::file_service::get_file_tree_real_with_visibility(&source_conn, show_hidden)?
-        };
+        require_catalog_ready(&source_conn, &source_id)?;
+        let mut nodes =
+            crate::file_service::get_file_tree_real_with_visibility(&source_conn, show_hidden)?;
         wrap_tree_nodes(&mut nodes);
         roots.extend(nodes);
     }
@@ -101,27 +122,14 @@ pub fn get_file_children_for_case(
     limit: u32,
     show_hidden: bool,
 ) -> Result<FileChildrenDto, FileServiceError> {
-    let (global_id, source_conn) =
-        open_source_for_file_id(case_conn, case_root, case_id, parent_id)?;
-    let mut children = if let Some(children) = crate::file_service::fjall_read::children(
+    let (global_id, source_conn) = open_browse_source(case_conn, case_root, case_id, parent_id)?;
+    let mut children = get_file_children_lazy_with_visibility(
         &source_conn,
-        case_root,
-        &global_id.data_source_id,
         &global_id.local_id.0,
         offset,
         limit,
         show_hidden,
-    )? {
-        children
-    } else {
-        get_file_children_lazy_with_visibility(
-            &source_conn,
-            &global_id.local_id.0,
-            offset,
-            limit,
-            show_hidden,
-        )?
-    };
+    )?;
     wrap_tree_nodes(&mut children.children);
     Ok(children)
 }
@@ -141,17 +149,10 @@ pub fn get_file_rows_for_case(
             truncated: false,
         });
     };
-    let (global_id, source_conn) =
-        open_source_for_file_id(case_conn, case_root, case_id, parent_id)?;
+    let (global_id, source_conn) = open_browse_source(case_conn, case_root, case_id, parent_id)?;
     let mut local_request = request.clone();
     local_request.parent_id = Some(global_id.local_id.0);
-    let mut page = if let Some(page) =
-        crate::file_service::fjall_read::rows(case_root, &global_id.data_source_id, &local_request)?
-    {
-        page
-    } else {
-        get_file_rows_for_request(&source_conn, &local_request)?
-    };
+    let mut page = get_file_rows_for_request(&source_conn, &local_request)?;
     for row in &mut page.rows {
         wrap_row_id(row, &global_id.data_source_id);
     }
@@ -172,7 +173,7 @@ pub fn get_file_jump_context_for_case(
     request: &GetFileJumpContextRequest,
 ) -> Result<FileJumpContextDto, FileServiceError> {
     let (global_id, source_conn) =
-        open_source_for_file_id(case_conn, case_root, case_id, &request.file_id)?;
+        open_browse_source(case_conn, case_root, case_id, &request.file_id)?;
     let mut local_request = request.clone();
     local_request.file_id = global_id.local_id.0.clone();
     let mut context = crate::file_service::get_file_jump_context(&source_conn, &local_request)?;

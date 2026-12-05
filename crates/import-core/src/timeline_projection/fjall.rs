@@ -299,7 +299,7 @@ pub(super) fn file_events_for_record(
     source: &str,
     platform: DataSourcePlatform,
 ) -> Vec<TimelineRecord> {
-    let file = evidence_access::file_service::record_to_domain(record);
+    let file = persistence_source::detail::file_entry(record);
     timeline::project_file_activity(&file)
         .into_iter()
         .map(|mut event| {

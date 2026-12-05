@@ -36,20 +36,10 @@ impl<'a> FileRepo<'a> {
         Self { conn }
     }
 
-    pub(super) fn fjall_entries_by_parent(
-        &self,
-        source_id: Option<&str>,
-        parent_id: Option<&str>,
-    ) -> DbResult<Option<Vec<FileEntry>>> {
-        let Some(configured_source_id) = crate::detail::source_id(self.conn)? else {
-            return Ok(None);
-        };
-        let source_id = source_id.unwrap_or(&configured_source_id);
-        if source_id != configured_source_id {
-            return Err(persistence_sqlite::DbError::System(
-                "source catalog owner mismatch".into(),
-            ));
-        }
+    pub(super) fn entries_by_parent(&self, parent_id: Option<&str>) -> DbResult<Vec<FileEntry>> {
+        let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+            persistence_sqlite::DbError::System("source identity is missing".into())
+        })?;
         let store = crate::detail::require_source_store(self.conn)?;
         let repository = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
         let snapshot = repository.read_snapshot();
@@ -60,7 +50,7 @@ impl<'a> FileRepo<'a> {
             let page = repository
                 .list_by_parent(
                     &snapshot,
-                    source_id,
+                    &source_id,
                     parent_id,
                     cursor.as_deref(),
                     persistence_fjall::ScanDirection::Forward,
@@ -75,15 +65,15 @@ impl<'a> FileRepo<'a> {
             }
             cursor = page.next_cursor;
             if cursor.is_none() {
-                return Ok(Some(entries));
+                return Ok(entries);
             }
         }
     }
 
-    pub(super) fn fjall_orphan_directories(&self) -> DbResult<Option<Vec<FileEntry>>> {
-        let Some(source_id) = crate::detail::source_id(self.conn)? else {
-            return Ok(None);
-        };
+    pub(super) fn orphan_directories(&self) -> DbResult<Vec<FileEntry>> {
+        let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+            persistence_sqlite::DbError::System("source identity is missing".into())
+        })?;
         let store = crate::detail::require_source_store(self.conn)?;
         let repository = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
         let snapshot = repository.read_snapshot();
@@ -100,7 +90,21 @@ impl<'a> FileRepo<'a> {
                     512,
                 )
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            entries.extend(page.records.into_iter().map(crate::detail::file_entry));
+            for record in page.records {
+                if let Some(parent) = &record.parent_id {
+                    if parent != &record.id
+                        && repository
+                            .get(&snapshot, &source_id, parent)
+                            .map_err(|error| {
+                                persistence_sqlite::DbError::System(error.to_string())
+                            })?
+                            .is_some()
+                    {
+                        continue;
+                    }
+                }
+                entries.push(crate::detail::file_entry(record));
+            }
             if entries.len() > MAX_FILE_QUERY_ROWS {
                 return Err(persistence_sqlite::DbError::System(
                     "file catalog query exceeds the bounded row limit".into(),
@@ -108,7 +112,7 @@ impl<'a> FileRepo<'a> {
             }
             cursor = page.next_cursor;
             if cursor.is_none() {
-                return Ok(Some(entries));
+                return Ok(entries);
             }
         }
     }

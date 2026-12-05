@@ -21,7 +21,7 @@ pub(super) fn visit_file_entries_from_fjall(
 ) -> Result<(), AnalysisServiceError> {
     visit_catalog_records_from_fjall(conn, |record| {
         if record.entry_type == CatalogEntryType::File {
-            visit(evidence_access::file_service::record_to_domain(record))?;
+            visit(persistence_source::detail::file_entry(record))?;
         }
         Ok(())
     })

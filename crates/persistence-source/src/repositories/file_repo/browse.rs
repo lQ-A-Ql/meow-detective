@@ -7,11 +7,7 @@ use super::FileRepo;
 
 impl FileRepo<'_> {
     pub fn find_children(&self, parent_id: &FileEntryId) -> DbResult<Vec<FileEntry>> {
-        let mut entries = self
-            .fjall_entries_by_parent(None, Some(&parent_id.0))?
-            .ok_or_else(|| {
-                persistence_sqlite::DbError::System("source identity is missing".into())
-            })?;
+        let mut entries = self.entries_by_parent(Some(&parent_id.0))?;
         sort_entries(&mut entries);
         Ok(entries)
     }
@@ -49,9 +45,7 @@ impl FileRepo<'_> {
     }
 
     pub fn find_root_entries(&self) -> DbResult<Vec<FileEntry>> {
-        let mut entries = self.fjall_entries_by_parent(None, None)?.ok_or_else(|| {
-            persistence_sqlite::DbError::System("source identity is missing".into())
-        })?;
+        let mut entries = self.entries_by_parent(None)?;
         sort_entries(&mut entries);
         Ok(entries)
     }
@@ -81,10 +75,7 @@ impl FileRepo<'_> {
 
     pub fn find_child_directories(&self, parent_id: &FileEntryId) -> DbResult<Vec<FileEntry>> {
         let mut entries = self
-            .fjall_entries_by_parent(None, Some(&parent_id.0))?
-            .ok_or_else(|| {
-                persistence_sqlite::DbError::System("source identity is missing".into())
-            })?
+            .entries_by_parent(Some(&parent_id.0))?
             .into_iter()
             .filter(FileEntry::is_directory)
             .collect::<Vec<_>>();
@@ -172,22 +163,16 @@ impl FileRepo<'_> {
     }
 
     pub fn find_root_directories(&self) -> DbResult<Vec<FileEntry>> {
-        if crate::detail::source_id(self.conn)?.is_some() {
-            let mut entries = self
-                .fjall_entries_by_parent(None, None)?
-                .unwrap_or_default()
-                .into_iter()
-                .filter(FileEntry::is_directory)
-                .collect::<Vec<_>>();
-            entries.extend(self.fjall_orphan_directories()?.unwrap_or_default());
-            entries.sort_by(|left, right| left.id.0.cmp(&right.id.0));
-            entries.dedup_by(|left, right| left.id == right.id);
-            entries.sort_by(|left, right| left.name.cmp(&right.name));
-            return Ok(entries);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
+        let mut entries = self
+            .entries_by_parent(None)?
+            .into_iter()
+            .filter(FileEntry::is_directory)
+            .collect::<Vec<_>>();
+        entries.extend(self.orphan_directories()?);
+        entries.sort_by(|left, right| left.id.0.cmp(&right.id.0));
+        entries.dedup_by(|left, right| left.id == right.id);
+        entries.sort_by(|left, right| left.name.cmp(&right.name));
+        Ok(entries)
     }
 
     pub fn find_root_directories_visible(&self, show_hidden: bool) -> DbResult<Vec<FileEntry>> {

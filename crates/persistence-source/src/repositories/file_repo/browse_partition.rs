@@ -9,10 +9,9 @@ impl FileRepo<'_> {
         partition: usize,
         paths: &[String],
         case_insensitive: bool,
-    ) -> DbResult<Option<Option<FileEntry>>> {
-        let Some(owner) = crate::detail::source_id(self.conn)? else {
-            return Ok(None);
-        };
+    ) -> DbResult<Option<FileEntry>> {
+        let owner = crate::detail::source_id(self.conn)?
+            .ok_or_else(|| DbError::System("source identity is missing".into()))?;
         if owner != source.0 {
             return Err(DbError::System("catalog source identity mismatch".into()));
         }
@@ -52,7 +51,7 @@ impl FileRepo<'_> {
                         && record.partition_index == Some(partition)
                         && (case_insensitive || record.path == *path)
                     {
-                        return Ok(Some(Some(crate::detail::file_entry(record))));
+                        return Ok(Some(crate::detail::file_entry(record)));
                     }
                 }
                 cursor = page.next_cursor;
@@ -61,7 +60,7 @@ impl FileRepo<'_> {
                 }
             }
         }
-        Ok(Some(None))
+        Ok(None)
     }
     pub fn find_mount_children_for_partition(
         &self,
@@ -69,20 +68,18 @@ impl FileRepo<'_> {
         source: &DataSourceId,
         partition: usize,
     ) -> DbResult<Vec<FileEntry>> {
-        if let Some(mut entries) = self.native_partition_entries(source, Some(parent), partition)? {
-            entries.sort_by(|a, b| {
-                b.is_directory()
-                    .cmp(&a.is_directory())
-                    .then_with(|| {
-                        a.name
-                            .to_ascii_lowercase()
-                            .cmp(&b.name.to_ascii_lowercase())
-                    })
-                    .then_with(|| a.id.0.cmp(&b.id.0))
-            });
-            return Ok(entries);
-        }
-        Err(DbError::System("source identity is missing".into()))
+        let mut entries = self.native_partition_entries(source, Some(parent), partition)?;
+        entries.sort_by(|a, b| {
+            b.is_directory()
+                .cmp(&a.is_directory())
+                .then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                })
+                .then_with(|| a.id.0.cmp(&b.id.0))
+        });
+        Ok(entries)
     }
 
     pub fn find_root_for_partition(
@@ -90,10 +87,8 @@ impl FileRepo<'_> {
         source: &DataSourceId,
         partition: usize,
     ) -> DbResult<Option<FileEntry>> {
-        if let Some(entries) = self.native_partition_entries(source, None, partition)? {
-            return Ok(entries.into_iter().min_by(|a, b| a.id.0.cmp(&b.id.0)));
-        }
-        Err(DbError::System("source identity is missing".into()))
+        let entries = self.native_partition_entries(source, None, partition)?;
+        Ok(entries.into_iter().min_by(|a, b| a.id.0.cmp(&b.id.0)))
     }
 
     pub fn find_children_page_for_partition(
@@ -104,20 +99,18 @@ impl FileRepo<'_> {
         offset: u64,
         limit: u32,
     ) -> DbResult<Vec<FileEntry>> {
-        if let Some(mut entries) = self.native_partition_entries(source, Some(parent), partition)? {
-            entries.sort_by(|a, b| {
-                b.is_directory()
-                    .cmp(&a.is_directory())
-                    .then_with(|| a.name.cmp(&b.name))
-                    .then_with(|| a.id.0.cmp(&b.id.0))
-            });
-            return Ok(entries
-                .into_iter()
-                .skip(offset as usize)
-                .take(limit as usize)
-                .collect());
-        }
-        Err(DbError::System("source identity is missing".into()))
+        let mut entries = self.native_partition_entries(source, Some(parent), partition)?;
+        entries.sort_by(|a, b| {
+            b.is_directory()
+                .cmp(&a.is_directory())
+                .then_with(|| a.name.cmp(&b.name))
+                .then_with(|| a.id.0.cmp(&b.id.0))
+        });
+        Ok(entries
+            .into_iter()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .collect())
     }
 
     fn native_partition_entries(
@@ -125,7 +118,7 @@ impl FileRepo<'_> {
         source: &DataSourceId,
         parent: Option<&FileEntryId>,
         partition: usize,
-    ) -> DbResult<Option<Vec<FileEntry>>> {
+    ) -> DbResult<Vec<FileEntry>> {
         let owner = crate::detail::source_id(self.conn)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
         if owner != source.0 {
@@ -162,7 +155,7 @@ impl FileRepo<'_> {
             }
             cursor = page.next_cursor;
             if cursor.is_none() {
-                return Ok(Some(entries));
+                return Ok(entries);
             }
         }
     }

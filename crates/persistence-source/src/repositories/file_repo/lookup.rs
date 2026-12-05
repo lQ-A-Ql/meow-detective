@@ -55,14 +55,7 @@ impl FileRepo<'_> {
             format!("[P{partition_index}]/{normalized}"),
             format!("/{normalized}"),
         ];
-        if let Some(entry) =
-            self.native_partition_path(data_source_id, partition_index, &candidates, false)?
-        {
-            return Ok(entry);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source detail storage is missing".into(),
-        ))
+        self.native_partition_path(data_source_id, partition_index, &candidates, false)
     }
 
     /// Case-insensitive variant for well-known Windows system paths: NTFS
@@ -75,14 +68,7 @@ impl FileRepo<'_> {
         path: &str,
     ) -> DbResult<Option<FileEntry>> {
         let candidates = [path.to_owned()];
-        if let Some(entry) =
-            self.native_partition_path(data_source_id, partition_index, &candidates, true)?
-        {
-            return Ok(entry);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source detail storage is missing".into(),
-        ))
+        self.native_partition_path(data_source_id, partition_index, &candidates, true)
     }
 
     pub fn count_by_data_source(&self, data_source_id: &DataSourceId) -> DbResult<u64> {

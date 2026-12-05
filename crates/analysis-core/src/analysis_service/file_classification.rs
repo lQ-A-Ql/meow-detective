@@ -146,7 +146,7 @@ fn classification_entries(
                 None => unknown += 1,
                 Some(false) => {}
             }
-            entries.push(evidence_access::file_service::record_to_domain(record));
+            entries.push(persistence_source::detail::file_entry(record));
         }
         Ok(())
     })?;
