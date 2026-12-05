@@ -58,13 +58,12 @@ fn read_preview_session_range_internal(
         return Ok(viewer_range_bytes(&session, request.offset, bytes));
     }
     request.handle_id = format!("file:{}", session.global_file_id());
-    let routed = match bitlocker_runtime {
+    match bitlocker_runtime {
         Some(runtime) => crate::file_service::read_file_range_for_source_case_with_bitlocker(
             runtime, case_conn, case_root, case_id, &request,
         ),
         None => read_file_range_for_source_case(case_conn, case_root, case_id, &request),
-    };
-    routed
+    }
 }
 
 fn empty_viewer_range(offset: u64) -> ViewerRangeResponseDto {
