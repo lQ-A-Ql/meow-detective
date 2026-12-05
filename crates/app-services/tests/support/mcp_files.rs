@@ -153,6 +153,7 @@ impl Fixture {
                 preview_runtime: &self.registry,
                 bitlocker_runtime: &self.bitlocker,
                 registry_browser: &self.registry_browser,
+                managed_destination: None,
             },
             name,
             &args,

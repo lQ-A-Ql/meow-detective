@@ -43,6 +43,7 @@ pub async fn extract_file(
                     file_id: &file_id,
                     destination_path: &destination,
                     overwrite,
+                    destination_scope: file_service::FileExtractionDestinationScope::External,
                 },
                 &mut report_progress,
             )

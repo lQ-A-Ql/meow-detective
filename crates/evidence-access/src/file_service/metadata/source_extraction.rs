@@ -8,6 +8,12 @@ use crate::file_service::{FileServiceError, SourceReadContext};
 
 use super::source_routing::open_source_for_file_id;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FileExtractionDestinationScope {
+    External,
+    CaseManaged,
+}
+
 pub struct CaseFileExtractionRequest<'a> {
     pub case_conn: &'a Connection,
     pub case_root: &'a Path,
@@ -15,6 +21,7 @@ pub struct CaseFileExtractionRequest<'a> {
     pub file_id: &'a str,
     pub destination_path: &'a Path,
     pub overwrite: bool,
+    pub destination_scope: FileExtractionDestinationScope,
 }
 
 pub fn extract_file_to_destination_for_case(
@@ -73,7 +80,7 @@ pub fn extract_file_to_destination_for_case_with_bitlocker_and_progress(
         file_id: request.file_id,
         destination_path: request.destination_path,
         overwrite: request.overwrite,
-        case_managed: false,
+        case_managed: request.destination_scope == FileExtractionDestinationScope::CaseManaged,
         progress: Some(progress),
     })
 }

@@ -218,6 +218,8 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                     file_id: &file_id,
                     destination_path: &destination,
                     overwrite: false,
+                    destination_scope:
+                        crate::file_service::FileExtractionDestinationScope::External,
                 },
                 &mut progress,
             )

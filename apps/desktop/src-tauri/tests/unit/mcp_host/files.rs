@@ -166,13 +166,17 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
     let (state, endpoint, temporary) = server().await;
     let file_id = attach_evidence(&state, &temporary);
     let arguments = json!({"fileId":file_id,"relativePath":"nested/proof.txt"});
-    assert_eq!(
-        call(&endpoint, "forensics.extract_file", arguments.clone()).await["isError"],
-        false
-    );
-    let destination = temporary
-        .path()
-        .join("Meow_Detective_Exports/mcp-http-files/nested/proof.txt");
+    let extraction = call(&endpoint, "forensics.extract_file", arguments.clone()).await;
+    assert_eq!(extraction["isError"], false, "{extraction}");
+    let case_root = state
+        .active_case
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .case_root
+        .clone();
+    let destination = case_root.join("exports/mcp/mcp-http-files/nested/proof.txt");
     assert_eq!(std::fs::read(&destination).unwrap(), b"MCP byte proof");
     assert_eq!(
         call(&endpoint, "forensics.extract_file", arguments).await["isError"],
@@ -195,11 +199,51 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
         );
     }
     let invalid = request(&endpoint, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"forensics.extract_file","arguments":{"fileId":file_id,"relativePath":42}}})).await;
+    let invalid: serde_json::Value = invalid.json().await.unwrap();
+    assert_eq!(invalid["result"]["isError"], true);
     assert_eq!(
-        invalid.json::<serde_json::Value>().await.unwrap()["result"]["isError"],
-        true
+        invalid["result"]["structuredContent"]["error"]["category"],
+        "validation"
     );
     assert!(!temporary.path().join("outside.txt").exists());
     assert_eq!(std::fs::read(&destination).unwrap(), b"MCP byte proof");
+    let protected_root = case_root.join("exports/mcp/mcp-http-files/protected");
+    std::fs::create_dir_all(&protected_root).unwrap();
+    std::fs::write(protected_root.join("proof.txt"), b"PROTECTED EVIDENCE").unwrap();
+    {
+        let active = state.active_case.lock().unwrap();
+        let case = active.as_ref().unwrap();
+        let protected_source = DataSource {
+            id: DataSourceId("protected-evidence".into()),
+            name: "Protected evidence".into(),
+            kind: DataSourceKind::LogicalDirectory,
+            source_path: protected_root.clone(),
+            imported_at: chrono::Utc::now(),
+            provenance: DataSourceProvenance::unknown(),
+        };
+        DataSourceRepo::new(&case.connection().unwrap())
+            .insert_with_storage(
+                &case.meta.id,
+                &protected_source,
+                &DataSourceStorage::source_db(&protected_source.id.0, Some("windows"), None),
+            )
+            .unwrap();
+    }
+    let protected = call(
+        &endpoint,
+        "forensics.extract_file",
+        json!({"fileId":file_id,"relativePath":"protected/new-directory/proof.txt"}),
+    )
+    .await;
+    assert_eq!(protected["isError"], true);
+    assert!(!protected_root.join("new-directory").exists());
+    assert_eq!(
+        std::fs::read(protected_root.join("proof.txt")).unwrap(),
+        b"PROTECTED EVIDENCE"
+    );
+    assert_eq!(
+        std::fs::read(temporary.path().join("evidence/proof.txt")).unwrap(),
+        b"MCP byte proof"
+    );
     state.mcp_host.shutdown();
 }

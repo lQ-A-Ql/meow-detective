@@ -253,6 +253,7 @@ fn query_active_case(
             case_meta: &active.meta,
         },
         request,
+        None,
     );
     invocation.check()?;
     Ok(tool_response(result))
@@ -266,25 +267,19 @@ fn dispatch_extract_file(
 ) -> Result<McpHostToolCallResultDto, CommandError> {
     let conn = app_services::connection::open_existing_case_db(&active.db_path())
         .map_err(app_services::connection::command_error_from_db)?;
-    let mut effective = request.clone();
-    if invocation.http {
-        let destination = app_services::mcp_host_service::resolve_export_destination(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-            &request.arguments,
+    let destination = if invocation.http {
+        Some(
+            app_services::mcp_host_service::resolve_export_destination(
+                &conn,
+                &active.case_root,
+                &active.meta.id,
+                &request.arguments,
+            )
+            .map_err(CommandError::from_typed_service_error)?,
         )
-        .map_err(CommandError::from_typed_service_error)?;
-        let arguments = effective
-            .arguments
-            .as_object_mut()
-            .ok_or_else(|| CommandError::invalid_input("工具参数必须是对象"))?;
-        arguments.remove("relativePath");
-        arguments.insert(
-            "destinationPath".into(),
-            serde_json::Value::String(destination.to_string_lossy().into_owned()),
-        );
-    }
+    } else {
+        None
+    };
     Ok(tool_response(dispatch_tool(
         state,
         McpHostQueryContext {
@@ -292,7 +287,8 @@ fn dispatch_extract_file(
             case_root: &active.case_root,
             case_meta: &active.meta,
         },
-        &effective,
+        request,
+        destination.as_deref(),
     )))
 }
 
@@ -335,6 +331,7 @@ fn dispatch_tool(
     state: &AppState,
     context: McpHostQueryContext<'_>,
     request: &McpHostToolCallRequestDto,
+    managed_destination: Option<&std::path::Path>,
 ) -> Result<serde_json::Value, app_services::mcp_host_service::McpHostServiceError> {
     if matches!(
         request.name.as_str(),
@@ -357,6 +354,7 @@ fn dispatch_tool(
                 preview_runtime: &state.preview_runtime,
                 bitlocker_runtime: &state.bitlocker_runtime,
                 registry_browser: &state.registry_browser,
+                managed_destination,
             },
             &request.name,
             &request.arguments,

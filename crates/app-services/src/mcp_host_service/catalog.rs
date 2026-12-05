@@ -183,7 +183,7 @@ fn file_tools() -> Vec<McpHostToolDto> {
         ),
         (
             "forensics.extract_file",
-            "将当前案件中的普通文件提取到数据源对应的受控 exports 目录；relativePath 为空时使用原文件名。桌面调试可使用已验证的绝对路径。默认拒绝覆盖。",
+            "将当前案件中的普通文件提取到数据源对应的受控 exports 目录；未指定 relativePath 时使用原文件名。桌面调试可使用已验证的绝对路径。默认拒绝覆盖。",
             json!({"fileId":identifier(), "destinationPath":{"type":"string","minLength":1,"maxLength":32767}, "relativePath":{"type":"string","minLength":1,"maxLength":32767}, "overwrite":{"type":"boolean","default":false}}),
             vec!["fileId"],
         ),

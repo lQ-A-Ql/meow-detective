@@ -1,4 +1,7 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use serde_json::Value;
 use transport::dto::mcp_host::{
@@ -18,6 +21,7 @@ pub struct McpHostFileQueryContext<'a> {
     pub preview_runtime: &'a PreviewRuntimeRegistry,
     pub bitlocker_runtime: &'a Arc<BitLockerUnlockRegistry>,
     pub registry_browser: &'a RegistryBrowserRegistry,
+    pub managed_destination: Option<&'a Path>,
 }
 
 pub fn execute_file_tool(
@@ -189,11 +193,22 @@ fn extract_file(
     request: &McpHostExtractFileRequestDto,
 ) -> Result<Value, McpHostServiceError> {
     request.validate().map_err(McpHostServiceError::Invalid)?;
-    let destination_path = request
-        .destination_path
-        .as_deref()
-        .ok_or_else(|| McpHostServiceError::Invalid("缺少导出目标路径".into()))?;
-    let destination = PathBuf::from(destination_path);
+    let (destination, destination_scope) = match context.managed_destination {
+        Some(destination) => (
+            destination.to_path_buf(),
+            crate::file_service::FileExtractionDestinationScope::CaseManaged,
+        ),
+        None => {
+            let destination = request
+                .destination_path
+                .as_deref()
+                .ok_or_else(|| McpHostServiceError::Invalid("缺少导出目标路径".into()))?;
+            (
+                PathBuf::from(destination),
+                crate::file_service::FileExtractionDestinationScope::External,
+            )
+        }
+    };
     let mut progress = |_| {};
     let result = crate::file_service::extract_file_for_case_with_audit(
         context.bitlocker_runtime,
@@ -204,6 +219,7 @@ fn extract_file(
             file_id: &request.file_id,
             destination_path: &destination,
             overwrite: request.overwrite,
+            destination_scope,
         },
         &mut progress,
     )

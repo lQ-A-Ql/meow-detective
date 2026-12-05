@@ -58,8 +58,8 @@ pub use extraction::{
     extract_file_to_destination_for_case, extract_file_to_destination_for_case_with_bitlocker,
     extract_file_to_destination_for_case_with_bitlocker_and_progress,
     prepare_case_export_destination, prepare_case_managed_export_destination,
-    record_file_extraction_audit, CaseFileExtractionRequest, FileExtractionProgressCallback,
-    FileExtractionProgressPhase, FileExtractionProgressUpdate,
+    record_file_extraction_audit, CaseFileExtractionRequest, FileExtractionDestinationScope,
+    FileExtractionProgressCallback, FileExtractionProgressPhase, FileExtractionProgressUpdate,
 };
 pub use file_graph::populate_file_graph_for_data_source;
 pub use filesystem_range::open_filesystem_range_file;
