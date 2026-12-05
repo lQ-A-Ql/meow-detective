@@ -51,7 +51,14 @@ pub(super) fn inspect(
     if !super::emulation_root_binding::matches(&plan.selected)? {
         blockers.insert("root-mount-mismatch".into());
     }
-    annotate_installs(&mut facts.preflight, &inventory, &mut blockers);
+    annotate_installs(
+        &mut facts.preflight,
+        &inventory,
+        &mut blockers,
+        &ready.connection,
+        &plan.selected,
+        &case.0,
+    )?;
     let boot = inventory.boot_candidates.first();
     if boot.is_none() {
         blockers.insert("no-boot-media".into());
@@ -96,22 +103,37 @@ fn annotate_installs(
     preflight: &mut EmulationPreflightDto,
     inventory: &super::emulation_boot_inventory::BootInventory,
     blockers: &mut BTreeSet<String>,
-) {
+    source_conn: &rusqlite::Connection,
+    source: &domain::DataSource,
+    case_id: &str,
+) -> Result<(), MountServiceError> {
     if preflight.installs.is_empty() {
         blockers.insert("no-linux-install".into());
     }
+    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(source_conn);
+    let context =
+        super::emulation::EvidenceContext::new(case_id, &source.source_path, &source.kind);
     for install in &mut preflight.installs {
-        if inventory.kernel_pair {
-            install.kernel_present = Some(true);
-            install.boot_risk_notes.retain(|note| note != "no-kernel");
+        let record = partitions
+            .find_by_data_source_and_index(&source.id.0, install.partition_index as usize)?
+            .ok_or_else(|| MountServiceError::NotFound("Linux system partition".into()))?;
+        let fs = super::emulation_linux::open_linux_fs(&context, &record)?;
+        let assets = super::emulation_boot_binding::inspect_bound_boot(fs.as_ref(), |spec| {
+            super::emulation_boot_binding::lookup_assets(&inventory.volumes, spec)
+        })?;
+        install.kernel_present = Some(assets.kernel);
+        install.boot_risk_notes.retain(|note| note != "no-kernel");
+        if !assets.kernel {
+            install.boot_risk_notes.push("no-kernel".into());
         }
         for note in &install.boot_risk_notes {
             if matches!(note.as_str(), "no-init" | "no-fstab") {
                 blockers.insert(note.clone());
             }
         }
-        if !inventory.kernel_pair {
+        if !assets.pair {
             blockers.insert("no-kernel-initramfs-pair".into());
         }
     }
+    Ok(())
 }

@@ -84,7 +84,7 @@ fn private_linux_parent_preserves_the_boot_chain_and_logical_root_files() {
         "parent boot firmware must be established"
     );
     assert!(
-        inventory.kernel_pair,
+        inventory.volumes.iter().any(|volume| volume.assets.pair),
         "matching kernel/initramfs files must be readable"
     );
     assert!(
@@ -92,8 +92,8 @@ fn private_linux_parent_preserves_the_boot_chain_and_logical_root_files() {
         "GRUB or loader configuration must be readable"
     );
     eprintln!(
-        "firmware={firmware:?}, kernel_pair={}, boot_configuration={}, efi_fallback={}",
-        inventory.kernel_pair, inventory.boot_configuration, inventory.needs_efi_fallback
+        "firmware={firmware:?}, boot_configuration={}, efi_fallback={}",
+        inventory.boot_configuration, inventory.needs_efi_fallback
     );
 }
 

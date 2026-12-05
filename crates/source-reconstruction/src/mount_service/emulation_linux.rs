@@ -62,7 +62,7 @@ fn path_present(
     path: &str,
 ) -> Result<bool, MountServiceError> {
     Ok(repo
-        .find_by_partition_and_path_ci(data_source_id, partition_index, path)?
+        .find_by_partition_and_path(data_source_id, partition_index, path)?
         .is_some())
 }
 
@@ -74,6 +74,7 @@ pub(crate) fn enrich_linux_installs_from_fs(
     data_source_id: &DataSourceId,
     installs: &mut [EmulationInstallDto],
 ) -> Result<(), MountServiceError> {
+    let all_partitions = partitions.find_by_data_source(&data_source_id.0)?;
     for install in installs.iter_mut() {
         let Some(probe) =
             probe_linux_install(context, partitions, data_source_id, install.partition_index)?
@@ -86,49 +87,38 @@ pub(crate) fn enrich_linux_installs_from_fs(
         install.kernel_present = Some(probe.kernel_present);
         install.fstab_present = Some(probe.fstab_present);
         install.boot_risk_notes = probe.risk_notes;
-    }
-    if installs
-        .iter()
-        .all(|install| install.kernel_present != Some(false))
-    {
-        return Ok(());
-    }
-    // Second pass: a kernel on ANY Linux partition satisfies the boot
-    // requirement (separate /boot partition layout).
-    let all_partitions = partitions.find_by_data_source(&data_source_id.0)?;
-    let mut kernel_elsewhere = false;
-    for record in &all_partitions {
-        if !matches!(record.filesystem.as_deref(), Some("Ext4" | "XFS" | "Btrfs")) {
-            continue;
-        }
-        if installs
+        let record = all_partitions
             .iter()
-            .any(|install| install.partition_index == record.partition_index)
-        {
-            continue;
-        }
-        let fs = open_linux_fs(context, record)?;
-        let boot = match fs.list_children("boot") {
-            Ok(children) => children,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(MountServiceError::SourceMetadata(error)),
-        };
-        let root = fs
-            .list_children("")
-            .map_err(MountServiceError::SourceMetadata)?;
-        if boot.iter().chain(root.iter()).any(|node| {
-            !node.is_dir && (node.name.starts_with("vmlinuz") || node.name.starts_with("bzImage"))
-        }) {
-            kernel_elsewhere = true;
-            break;
-        }
-    }
-    if kernel_elsewhere {
-        for install in installs.iter_mut() {
-            if install.kernel_present == Some(false) {
-                install.kernel_present = Some(true);
-                install.boot_risk_notes.retain(|note| note != "no-kernel");
+            .find(|record| record.partition_index == install.partition_index)
+            .ok_or_else(|| MountServiceError::NotFound("Linux system partition".into()))?;
+        let root = open_linux_fs(context, record)?;
+        let assets = super::emulation_boot_binding::inspect_bound_boot(root.as_ref(), |spec| {
+            let mut matches = all_partitions.iter().filter(|record| {
+                evidence_access::file_service::matches_linux_root_spec(
+                    spec,
+                    record.filesystem_uuid.as_deref(),
+                    record.gpt_partition_uuid.as_deref(),
+                    record
+                        .lvm_vg_name
+                        .as_deref()
+                        .zip(record.lvm_lv_name.as_deref()),
+                )
+            });
+            let Some(record) = matches.next() else {
+                return Ok(None);
+            };
+            if matches.next().is_some() {
+                return Err(MountServiceError::Unsupported(
+                    "ambiguous /boot volume".into(),
+                ));
             }
+            let fs = open_linux_fs(context, record)?;
+            super::emulation_boot_binding::inspect_assets(fs.as_ref(), "").map(Some)
+        })?;
+        install.kernel_present = Some(assets.kernel);
+        install.boot_risk_notes.retain(|note| note != "no-kernel");
+        if !assets.kernel {
+            install.boot_risk_notes.push("no-kernel".into());
         }
     }
     Ok(())
@@ -221,7 +211,7 @@ pub fn linux_guest_os_id(distro_id: Option<&str>) -> &'static str {
     }
 }
 
-fn open_linux_fs(
+pub(super) fn open_linux_fs(
     context: &EvidenceContext,
     record: &evidence_access::partition_query_service::PartitionRecord,
 ) -> Result<std::rc::Rc<dyn FileSystemReader>, MountServiceError> {

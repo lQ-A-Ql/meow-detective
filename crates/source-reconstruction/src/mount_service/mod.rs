@@ -3,6 +3,7 @@ mod cache;
 mod catalog;
 mod directory_cache;
 mod emulation;
+mod emulation_boot_binding;
 mod emulation_boot_inventory;
 mod emulation_layout;
 mod emulation_linux;

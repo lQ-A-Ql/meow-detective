@@ -1,3 +1,4 @@
+use super::emulation_boot_binding::{inspect_assets, BootVolume};
 use super::{emulation_linux_controller::LinuxControllerEvidence, MountServiceError};
 use evidence_core::{EvidenceReader, FileSystemReader};
 use source_kernel::partition_probe::{
@@ -8,7 +9,7 @@ use std::io::{Seek, SeekFrom};
 #[derive(Default)]
 pub(super) struct BootInventory {
     pub boot_candidates: Vec<(String, String)>,
-    pub kernel_pair: bool,
+    pub volumes: Vec<BootVolume>,
     pub boot_configuration: bool,
     pub needs_efi_fallback: bool,
     pub controllers: LinuxControllerEvidence,
@@ -64,31 +65,26 @@ impl BootInventory {
             }
             let fs = evidence_access::file_service::open_source_filesystem(open()?, candidate)
                 .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+            let partition = probe
+                .partitions
+                .iter()
+                .find(|record| record.offset == candidate.offset);
+            let volume = BootVolume {
+                filesystem_uuid: partition.and_then(|record| record.filesystem_uuid.clone()),
+                partition_uuid: partition.and_then(|record| record.gpt_partition_uuid.clone()),
+                lvm: candidate
+                    .lvm_identity
+                    .as_ref()
+                    .map(|identity| (identity.vg_name.clone(), identity.lv_name.clone())),
+                assets: inspect_assets(fs.as_ref(), "")?,
+            };
+            self.volumes.push(volume);
             self.inspect_fs(fs.as_ref());
         }
         Ok(())
     }
 
     fn inspect_fs(&mut self, fs: &dyn FileSystemReader) {
-        for directory in ["boot", ""] {
-            let children = fs.list_children(directory).unwrap_or_default();
-            for kernel in children.iter().filter(|node| {
-                !node.is_dir
-                    && node.size > 0
-                    && (node.name.starts_with("vmlinuz-") || node.name.starts_with("bzImage-"))
-            }) {
-                let version = kernel
-                    .name
-                    .split_once('-')
-                    .map_or("", |(_, version)| version);
-                self.kernel_pair |= children.iter().any(|node| {
-                    !node.is_dir
-                        && node.size > 0
-                        && (node.name == format!("initrd.img-{version}")
-                            || node.name == format!("initramfs-{version}.img"))
-                });
-            }
-        }
         self.boot_configuration |= [
             "boot/grub/grub.cfg",
             "boot/grub2/grub.cfg",
