@@ -2,7 +2,8 @@ use super::kubernetes_parser_error::Result;
 use evidence_access::bolt_reader_service::{decode, BoltReadMode};
 use std::{path::Path, sync::atomic::AtomicBool};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EtcdBoltSummary {
     pub page_size: u32,
     pub txid: u64,
@@ -13,7 +14,8 @@ pub struct EtcdBoltSummary {
     pub checksum_verified: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EtcdBoltEntry {
     pub bucket_path: String,
     pub key: String,

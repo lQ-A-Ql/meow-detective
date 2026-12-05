@@ -3,7 +3,8 @@ use serde_json::Value;
 use super::kubernetes_parser_error::{KubernetesParserError, Result};
 use super::kubernetes_yaml::{map_get, map_seq, map_string, parse_yaml_documents, YamlNode};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CniNetworkSummary {
     pub name: Option<String>,
     pub cni_version: Option<String>,

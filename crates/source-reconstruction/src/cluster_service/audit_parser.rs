@@ -6,14 +6,16 @@ const MAX_AUDIT_LINE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_AUDIT_EVENTS: usize = 131_072;
 const MAX_AUDIT_BYTES: usize = 512 * 1024 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KubernetesAuditParseResult {
     pub events: Vec<KubernetesAuditEvent>,
     pub invalid_lines: usize,
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KubernetesAuditEvent {
     pub line_number: u64,
     pub timestamp: Option<String>,
@@ -33,7 +35,8 @@ pub struct KubernetesAuditEvent {
     pub object_uid: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum KubernetesAuditIndicator {
     InteractiveExec,
     SecretAccess,

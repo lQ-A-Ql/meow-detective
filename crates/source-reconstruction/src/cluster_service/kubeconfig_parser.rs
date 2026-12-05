@@ -1,7 +1,8 @@
 use super::kubernetes_parser_error::Result;
 use super::kubernetes_yaml::{map_get, map_seq, map_string, parse_yaml_documents, YamlNode};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KubeconfigSummary {
     pub api_version: Option<String>,
     pub current_context: Option<String>,
@@ -10,7 +11,8 @@ pub struct KubeconfigSummary {
     pub users: Vec<KubeconfigUser>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KubeconfigCluster {
     pub name: Option<String>,
     pub server: Option<String>,
@@ -19,7 +21,8 @@ pub struct KubeconfigCluster {
     pub insecure_skip_tls_verify: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KubeconfigContext {
     pub name: Option<String>,
     pub cluster: Option<String>,
@@ -27,7 +30,8 @@ pub struct KubeconfigContext {
     pub namespace: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KubeconfigUser {
     pub name: Option<String>,
     pub client_certificate_path: Option<String>,

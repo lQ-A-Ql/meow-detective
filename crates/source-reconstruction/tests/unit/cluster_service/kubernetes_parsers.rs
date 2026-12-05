@@ -41,6 +41,15 @@ users:
     );
     assert!(summary.clusters[0].certificate_authority_data_present);
     assert!(summary.users[0].token_present);
+    let encoded = serde_json::to_value(&summary).unwrap();
+    assert_eq!(encoded["currentContext"], "prod-admin");
+    assert_eq!(encoded["users"][0]["tokenPresent"], true);
+    assert_eq!(
+        encoded["clusters"][0]["certificateAuthorityDataPresent"],
+        true
+    );
+    assert!(!encoded.to_string().contains("SUPER-SECRET"));
+    assert!(!encoded.to_string().contains("SECRET-CA"));
 }
 
 #[test]
@@ -71,6 +80,9 @@ spec:
     assert!(summaries[0].host_network);
     assert_eq!(summaries[0].host_path_count, 1);
     assert_eq!(summaries[0].privileged_container_count, 1);
+    let encoded = serde_json::to_value(&summaries[0]).unwrap();
+    assert_eq!(encoded["hostPathCount"], 1);
+    assert_eq!(encoded["containers"][0]["commandCount"], 1);
 }
 
 #[test]
@@ -125,6 +137,9 @@ fn etcd_bolt_parser_reads_bucket_geometry_and_redacts_values() {
     assert_eq!(key.bucket_path, "key");
     assert_eq!(key.value_length, Some(9));
     assert!(key.value_redacted);
+    let encoded = serde_json::to_value(key).unwrap();
+    assert_eq!(encoded["valueRedacted"], true);
+    assert!(encoded.get("value").is_none());
 }
 
 #[test]
@@ -143,6 +158,9 @@ fn etcd_wal_parser_validates_frame_and_protobuf_shape() {
     assert_eq!(summary.entry_count, 1);
     assert_eq!(summary.checksum_failures, 0);
     assert_eq!(summary.records[0].protobuf_field_count, 1);
+    let encoded = serde_json::to_value(&summary).unwrap();
+    assert_eq!(encoded["checksumFailures"], 0);
+    assert_eq!(encoded["records"][0]["protobufFieldCount"], 1);
 }
 
 #[test]
@@ -173,6 +191,12 @@ fn audit_parser_retains_only_structural_response_fields() {
     assert_eq!(pod["spec"]["nodeName"], "node-a");
     assert!(!pod.to_string().contains("sensitive-password"));
     assert!(pod["spec"]["containers"].is_null());
+    let encoded = serde_json::to_value(&parsed).unwrap();
+    assert_eq!(
+        encoded["events"][1]["resourceObject"]["spec"]["nodeName"],
+        "node-a"
+    );
+    assert!(!encoded.to_string().contains("sensitive-password"));
 }
 
 #[test]

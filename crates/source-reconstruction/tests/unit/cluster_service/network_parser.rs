@@ -16,6 +16,12 @@ fn cni_parser_preserves_network_plugin_and_ipam_evidence() {
     assert_eq!(summary.ipam_type.as_deref(), Some("host-local"));
     assert_eq!(summary.subnets, vec!["10.244.0.0/16"]);
     assert_eq!(summary.routes, vec!["0.0.0.0/0"]);
+    let encoded = serde_json::to_value(summary).unwrap();
+    assert_eq!(
+        encoded["pluginTypes"],
+        serde_json::json!(["calico", "portmap"])
+    );
+    assert_eq!(encoded["ipamType"], "host-local");
 }
 
 #[test]

@@ -3,7 +3,8 @@ use super::kubernetes_yaml::{
     map_bool, map_get, map_seq, map_string, parse_yaml_documents, YamlNode,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StaticPodManifestSummary {
     pub api_version: Option<String>,
     pub kind: Option<String>,
@@ -18,7 +19,8 @@ pub struct StaticPodManifestSummary {
     pub privileged_container_count: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ManifestContainer {
     pub name: Option<String>,
     pub image: Option<String>,

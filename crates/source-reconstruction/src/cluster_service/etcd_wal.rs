@@ -5,7 +5,8 @@ const MAX_ETCD_WAL_RECORDS: usize = 131_072;
 const MAX_ETCD_WAL_PAYLOAD: usize = 16 * 1024 * 1024;
 const RECORD_HEADER_SIZE: usize = 8;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EtcdWalSummary {
     pub records: Vec<EtcdWalRecord>,
     pub metadata_count: usize,
@@ -15,7 +16,8 @@ pub struct EtcdWalSummary {
     pub truncated_tail: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EtcdWalRecord {
     pub offset: u64,
     pub record_type: u8,
