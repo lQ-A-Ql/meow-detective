@@ -653,9 +653,7 @@ describe('EmulationWorkspace', () => {
           ],
           recommendedBootRoute: 'directSystem',
         },
-        needsFsRepair: (bootRiskNotes ?? []).some(
-          (note) => note === 'xfs-log-dirty' || note === 'ext4-journal-dirty',
-        ),
+        needsFsRepair: (bootRiskNotes ?? []).some((note) => note === 'xfs-log-dirty' || note === 'ext4-journal-dirty'),
         toggleRepairFilesystems,
       });
 
@@ -669,7 +667,6 @@ describe('EmulationWorkspace', () => {
     expect(
       screen.queryByRole('checkbox', { name: '启动前清理 Linux 文件系统日志（仅写入覆盖层）' }),
     ).not.toBeInTheDocument();
-
   });
 
   it('shows ext4 journal risk and the shared repair control', () => {
