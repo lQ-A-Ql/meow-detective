@@ -283,6 +283,7 @@ dependencies = [
  "ceph-reconstruction",
  "ceph-wire",
  "chrono",
+ "cpio",
  "crc32fast",
  "crossbeam-channel",
  "dirs",
@@ -1346,6 +1347,12 @@ dependencies = [
  "core-foundation",
  "libc",
 ]
+
+[[package]]
+name = "cpio"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd609f59ec3371b104ae6b123ff63e89736dc50bae0bb6650295993487197f48"
 
 [[package]]
 name = "cpubits"
@@ -6807,6 +6814,7 @@ dependencies = [
  "ceph-reconstruction",
  "ceph-wire",
  "chrono",
+ "cpio",
  "crossbeam-channel",
  "domain",
  "evidence-access",

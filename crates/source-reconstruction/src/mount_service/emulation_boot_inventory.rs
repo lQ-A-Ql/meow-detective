@@ -1,5 +1,5 @@
 use super::emulation_boot_binding::{inspect_assets, BootVolume};
-use super::{emulation_linux_controller::LinuxControllerEvidence, MountServiceError};
+use super::MountServiceError;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use source_kernel::partition_probe::{
     probe::detect_image_filesystem_from_tables, tables::PartitionTables,
@@ -12,7 +12,6 @@ pub(super) struct BootInventory {
     pub volumes: Vec<BootVolume>,
     pub boot_configuration: bool,
     pub needs_efi_fallback: bool,
-    pub controllers: LinuxControllerEvidence,
     efi_loader_count: usize,
 }
 
@@ -79,36 +78,44 @@ impl BootInventory {
                 assets: inspect_assets(fs.as_ref(), "")?,
             };
             self.volumes.push(volume);
-            self.inspect_fs(fs.as_ref());
+            self.inspect_fs(fs.as_ref())?;
         }
         Ok(())
     }
 
-    fn inspect_fs(&mut self, fs: &dyn FileSystemReader) {
-        self.boot_configuration |= [
+    fn inspect_fs(&mut self, fs: &dyn FileSystemReader) -> Result<(), MountServiceError> {
+        for path in [
             "boot/grub/grub.cfg",
             "boot/grub2/grub.cfg",
             "grub/grub.cfg",
             "grub2/grub.cfg",
             "loader/loader.conf",
-        ]
-        .iter()
-        .any(|path| fs.open_file(path).is_ok());
-        let fallback = fs.open_file("EFI/BOOT/BOOTX64.EFI").is_ok();
-        let vendor = fs
-            .list_children("EFI")
-            .unwrap_or_default()
-            .into_iter()
-            .any(|node| {
-                node.is_dir
-                    && ["shimx64.efi", "grubx64.efi", "systemd-bootx64.efi"]
-                        .iter()
-                        .any(|name| fs.open_file(&format!("EFI/{}/{name}", node.name)).is_ok())
-            });
+        ] {
+            self.boot_configuration |= file_present(fs, path)?;
+        }
+        let fallback = file_present(fs, "EFI/BOOT/BOOTX64.EFI")?;
+        let directories = match fs.list_children("EFI") {
+            Ok(directories) => directories,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(MountServiceError::SourceMetadata(error)),
+        };
+        let mut vendor = false;
+        for node in directories.into_iter().filter(|node| node.is_dir) {
+            for name in ["shimx64.efi", "grubx64.efi", "systemd-bootx64.efi"] {
+                vendor |= file_present(fs, &format!("EFI/{}/{name}", node.name))?;
+            }
+        }
         self.needs_efi_fallback |= vendor && !fallback;
         self.efi_loader_count += usize::from(vendor || fallback);
-        self.controllers
-            .merge(super::emulation_linux_controller::inspect_filesystem(fs));
+        Ok(())
+    }
+}
+
+fn file_present(fs: &dyn FileSystemReader, path: &str) -> Result<bool, MountServiceError> {
+    match fs.open_file(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(MountServiceError::SourceMetadata(error)),
     }
 }
 

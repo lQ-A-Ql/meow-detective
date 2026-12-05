@@ -60,6 +60,7 @@ libloading.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+cpio.workspace = true
 png.workspace = true
 sootmark-shell.workspace = true
 flate2.workspace = true

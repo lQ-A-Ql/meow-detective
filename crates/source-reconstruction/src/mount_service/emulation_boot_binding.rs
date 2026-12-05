@@ -7,6 +7,7 @@ use super::MountServiceError;
 pub(super) struct BootAssets {
     pub kernel: bool,
     pub pair: bool,
+    pub controllers: super::emulation_linux_controller::LinuxControllerEvidence,
 }
 
 #[derive(Default)]
@@ -84,12 +85,24 @@ pub(super) fn inspect_assets(
     }) {
         assets.kernel = true;
         if let Some((_, version)) = kernel.name.split_once('-') {
-            assets.pair |= children.iter().any(|node| {
+            for initramfs in children.iter().filter(|node| {
                 !node.is_dir
                     && node.size > 0
                     && (node.name == format!("initrd.img-{version}")
                         || node.name == format!("initramfs-{version}.img"))
-            });
+            }) {
+                assets.pair = true;
+                let path = if directory.is_empty() {
+                    initramfs.name.clone()
+                } else {
+                    format!("{directory}/{}", initramfs.name)
+                };
+                assets
+                    .controllers
+                    .merge(super::emulation_linux_controller::inspect_initramfs(
+                        fs, &path,
+                    )?);
+            }
         }
     }
     Ok(assets)

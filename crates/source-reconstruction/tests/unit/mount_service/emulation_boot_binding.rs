@@ -1,6 +1,15 @@
 use super::*;
 use evidence_core::LogicalFsReader;
 
+fn initramfs() -> Vec<u8> {
+    let archive = cpio::newc::Builder::new("kernel/ata_piix.ko")
+        .mode(0o100644)
+        .write(Vec::new(), 0)
+        .finish()
+        .unwrap();
+    cpio::newc::trailer(archive).unwrap()
+}
+
 #[test]
 fn each_install_uses_only_its_configured_boot_volume() {
     let directory = tempfile::tempdir().unwrap();
@@ -22,7 +31,7 @@ fn each_install_uses_only_its_configured_boot_volume() {
     )
     .unwrap();
     std::fs::write(boot.join("vmlinuz-6.1"), b"kernel").unwrap();
-    std::fs::write(boot.join("initrd.img-6.1"), b"initramfs").unwrap();
+    std::fs::write(boot.join("initrd.img-6.1"), initramfs()).unwrap();
     let boot_fs = LogicalFsReader::open(&boot, "boot").unwrap();
     let volumes = vec![BootVolume {
         filesystem_uuid: Some("boot-a".into()),
@@ -48,11 +57,11 @@ fn local_boot_requires_exact_names_and_a_matching_initramfs_version() {
     let fs = LogicalFsReader::open(directory.path(), "root").unwrap();
     assert!(!inspect_bound_boot(&fs, |_| unreachable!()).unwrap().kernel);
     std::fs::write(directory.path().join("boot/vmlinuz-6.2"), b"kernel").unwrap();
-    std::fs::write(directory.path().join("boot/initrd.img-5.1"), b"initramfs").unwrap();
+    std::fs::write(directory.path().join("boot/initrd.img-5.1"), initramfs()).unwrap();
     let assets = inspect_bound_boot(&fs, |_| unreachable!()).unwrap();
     assert!(assets.kernel);
     assert!(!assets.pair);
-    std::fs::write(directory.path().join("boot/initrd.img-6.2"), b"initramfs").unwrap();
+    std::fs::write(directory.path().join("boot/initrd.img-6.2"), initramfs()).unwrap();
     assert!(inspect_bound_boot(&fs, |_| unreachable!()).unwrap().pair);
 }
 

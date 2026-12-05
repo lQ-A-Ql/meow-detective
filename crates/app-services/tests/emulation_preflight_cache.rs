@@ -13,7 +13,13 @@ mod unified_import_fixture;
 fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
     let root = tempfile::tempdir().unwrap();
     let image = root.path().join("image.raw");
-    let bytes = testing::builders::ext4::linux_root_ext4_image();
+    let archive = cpio::newc::Builder::new("kernel/drivers/ata/ata_piix.ko")
+        .mode(0o100644)
+        .write(Vec::new(), 0)
+        .finish()
+        .unwrap();
+    let initramfs = cpio::newc::trailer(archive).unwrap();
+    let bytes = testing::builders::ext4::linux_root_ext4_image_with_initramfs(&initramfs);
     std::fs::write(&image, &bytes).unwrap();
     let active = case_service::create_case(root.path(), "preflight-cache", None).unwrap();
     let conn = active.connection().unwrap();

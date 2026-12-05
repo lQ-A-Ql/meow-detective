@@ -224,7 +224,7 @@ pub(super) fn linux_preflight(
     let path = ds_repo.source_path(data_source_id)?;
     let kind = ds_repo.source_kind(data_source_id)?;
     let context = EvidenceContext::new(&case_id.0, std::path::Path::new(&path), &kind);
-    super::emulation_linux::enrich_linux_installs_from_fs(
+    let controllers = super::emulation_linux::enrich_linux_installs_from_fs(
         &context,
         &partitions,
         data_source_id,
@@ -243,9 +243,17 @@ pub(super) fn linux_preflight(
         data_source_id,
         &mut installs,
     )?;
-    let guest = super::emulation_linux::inspect_guest_profile(&context, &records)?;
+    let guest = if matches!(kind, domain::DataSourceKind::LvmLogicalVolume) {
+        None
+    } else {
+        Some(super::emulation_linux::inspect_guest_profile(
+            &context,
+            &records,
+            controllers,
+        )?)
+    };
     Ok(super::preflight_cache::Facts {
-        guest: Some(guest),
+        guest,
         preflight: EmulationPreflightDto {
             data_source_id: data_source_id.0.clone(),
             media_plan: None,

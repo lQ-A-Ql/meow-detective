@@ -47,6 +47,20 @@ pub fn linux_root_ext4_image() -> Vec<u8> {
     build_linux_root(true, true, false)
 }
 
+pub fn linux_root_ext4_image_with_initramfs(initramfs: &[u8]) -> Vec<u8> {
+    assert!(initramfs.len() <= BLOCK_SIZE);
+    let mut image = linux_root_ext4_image();
+    write_extent_inode(&mut image, 14, 0x81a4, initramfs.len() as u64, 15);
+    image[15 * BLOCK_SIZE..15 * BLOCK_SIZE + initramfs.len()].copy_from_slice(initramfs);
+    write_dir(
+        &mut image[7 * BLOCK_SIZE..8 * BLOCK_SIZE],
+        6,
+        2,
+        &[(7, 1, "vmlinuz-5.14.0"), (14, 1, "initrd.img-5.14.0")],
+    );
+    image
+}
+
 /// Variant without `/boot` and without `/etc/fstab`: the probe must flag
 /// `no-kernel` and `no-fstab`.
 pub fn linux_root_ext4_image_without_boot_assets() -> Vec<u8> {

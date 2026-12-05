@@ -73,8 +73,9 @@ pub(crate) fn enrich_linux_installs_from_fs(
     partitions: &PartitionRepo<'_>,
     data_source_id: &DataSourceId,
     installs: &mut [EmulationInstallDto],
-) -> Result<(), MountServiceError> {
+) -> Result<LinuxControllerEvidence, MountServiceError> {
     let all_partitions = partitions.find_by_data_source(&data_source_id.0)?;
+    let mut controllers = LinuxControllerEvidence::default();
     for install in installs.iter_mut() {
         let Some(probe) =
             probe_linux_install(context, partitions, data_source_id, install.partition_index)?
@@ -116,12 +117,13 @@ pub(crate) fn enrich_linux_installs_from_fs(
             super::emulation_boot_binding::inspect_assets(fs.as_ref(), "").map(Some)
         })?;
         install.kernel_present = Some(assets.kernel);
+        controllers.merge(assets.controllers);
         install.boot_risk_notes.retain(|note| note != "no-kernel");
         if !assets.kernel {
             install.boot_risk_notes.push("no-kernel".into());
         }
     }
-    Ok(())
+    Ok(controllers)
 }
 
 pub(crate) struct LinuxFsProbe {
@@ -290,10 +292,9 @@ fn open_fs_by_label(
 pub(super) fn inspect_guest_profile(
     context: &EvidenceContext,
     all_partitions: &[evidence_access::partition_query_service::PartitionRecord],
+    controller_evidence: LinuxControllerEvidence,
 ) -> Result<LinuxGuestProfile, MountServiceError> {
-    let inspect_controller = !matches!(context.kind, domain::DataSourceKind::LvmLogicalVolume);
     let mut distro_id = None;
-    let mut controller_evidence = LinuxControllerEvidence::default();
     let mut network_pci_slot = None;
     for record in all_partitions {
         let Some(fs_label) = record.filesystem.as_deref() else {
@@ -303,11 +304,6 @@ pub(super) fn inspect_guest_profile(
             continue;
         }
         let fs = open_linux_fs(context, record)?;
-        if inspect_controller {
-            let current_evidence =
-                super::emulation_linux_controller::inspect_filesystem(fs.as_ref());
-            controller_evidence.merge(current_evidence);
-        }
         if distro_id.is_none() {
             distro_id = evidence_access::linux_identity_service::from_filesystem(fs.as_ref())?
                 .and_then(|info| info.id);
@@ -315,14 +311,11 @@ pub(super) fn inspect_guest_profile(
         if network_pci_slot.is_none() {
             network_pci_slot = linux_network_pci_slot(fs.as_ref());
         }
-        if distro_id.is_some()
-            && (controller_evidence.ide_is_decisive()
-                || !inspect_controller && network_pci_slot.is_some())
-        {
+        if distro_id.is_some() && network_pci_slot.is_some() {
             break;
         }
     }
-    let controller = controller_evidence.decision();
+    let controller = controller_evidence.decision()?;
     Ok(LinuxGuestProfile {
         guest_os: linux_guest_os_id(distro_id.as_deref()).to_string(),
         disk_adapter: controller.adapter,

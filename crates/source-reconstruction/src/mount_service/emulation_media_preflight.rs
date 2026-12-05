@@ -51,7 +51,7 @@ pub(super) fn inspect(
     if !super::emulation_root_binding::matches(&plan.selected)? {
         blockers.insert("root-mount-mismatch".into());
     }
-    annotate_installs(
+    let controllers = annotate_installs(
         &mut facts.preflight,
         &inventory,
         &mut blockers,
@@ -59,23 +59,23 @@ pub(super) fn inspect(
         &plan.selected,
         &case.0,
     )?;
+    let guest = media_guest_profile(
+        &ready.connection,
+        &case.0,
+        &plan.selected,
+        controllers,
+        plan.media.len(),
+    )?;
+    if plan.media.len() > 2 && guest.disk_adapter == evidence_emulation::VmdkAdapter::Ide {
+        blockers.insert("ide-media-limit".into());
+    }
+    facts.guest = Some(guest);
     let boot = inventory.boot_candidates.first();
     if boot.is_none() {
         blockers.insert("no-boot-media".into());
     }
     if !inventory.boot_configuration {
         blockers.insert("no-boot-configuration".into());
-    }
-    if let Some(guest) = facts.guest.as_mut() {
-        let decision = inventory.controllers.decision_for_media(plan.media.len());
-        guest.disk_adapter = decision.adapter;
-        guest.disk_adapter_reason = decision.reason.into();
-        if !inventory.controllers.has_supported_driver() {
-            blockers.insert("no-early-storage-driver".into());
-        }
-        if plan.media.len() > 2 && guest.disk_adapter == evidence_emulation::VmdkAdapter::Ide {
-            blockers.insert("ide-media-limit".into());
-        }
     }
     if inventory.needs_efi_fallback && boot.is_some_and(|(_, firmware)| firmware == "efi") {
         for install in &mut facts.preflight.installs {
@@ -99,6 +99,25 @@ pub(super) fn inspect(
     Ok(facts)
 }
 
+fn media_guest_profile(
+    connection: &rusqlite::Connection,
+    case_id: &str,
+    source: &domain::DataSource,
+    controllers: super::emulation_linux_controller::LinuxControllerEvidence,
+    media_count: usize,
+) -> Result<super::emulation_linux::LinuxGuestProfile, MountServiceError> {
+    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(connection)
+        .find_by_data_source(&source.id.0)?;
+    let context =
+        super::emulation::EvidenceContext::new(case_id, &source.source_path, &source.kind);
+    let mut guest =
+        super::emulation_linux::inspect_guest_profile(&context, &partitions, controllers)?;
+    let decision = controllers.decision_for_media(media_count)?;
+    guest.disk_adapter = decision.adapter;
+    guest.disk_adapter_reason = decision.reason.into();
+    Ok(guest)
+}
+
 fn annotate_installs(
     preflight: &mut EmulationPreflightDto,
     inventory: &super::emulation_boot_inventory::BootInventory,
@@ -106,13 +125,14 @@ fn annotate_installs(
     source_conn: &rusqlite::Connection,
     source: &domain::DataSource,
     case_id: &str,
-) -> Result<(), MountServiceError> {
+) -> Result<super::emulation_linux_controller::LinuxControllerEvidence, MountServiceError> {
     if preflight.installs.is_empty() {
         blockers.insert("no-linux-install".into());
     }
     let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(source_conn);
     let context =
         super::emulation::EvidenceContext::new(case_id, &source.source_path, &source.kind);
+    let mut controllers = super::emulation_linux_controller::LinuxControllerEvidence::default();
     for install in &mut preflight.installs {
         let record = partitions
             .find_by_data_source_and_index(&source.id.0, install.partition_index as usize)?
@@ -122,6 +142,7 @@ fn annotate_installs(
             super::emulation_boot_binding::lookup_assets(&inventory.volumes, spec)
         })?;
         install.kernel_present = Some(assets.kernel);
+        controllers.merge(assets.controllers);
         install.boot_risk_notes.retain(|note| note != "no-kernel");
         if !assets.kernel {
             install.boot_risk_notes.push("no-kernel".into());
@@ -135,5 +156,5 @@ fn annotate_installs(
             blockers.insert("no-kernel-initramfs-pair".into());
         }
     }
-    Ok(())
+    Ok(controllers)
 }
