@@ -1,6 +1,7 @@
 use super::{
     TimelineProgressCallback, TimelineProjectionError, TimelineWork, TimelineWriteTimings,
 };
+use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
 use persistence_source::fjall::{TimelineRecord, TimelineRecordStore};
 use persistence_sqlite::repositories::graph_repo::GraphRepo;
@@ -64,7 +65,7 @@ fn write_graph(
         let page = timeline.scan_by_source(&snapshot, source, cursor.as_deref(), 512)?;
         timings.graph_page += started.elapsed();
         timings.graph_buffer_rows = timings.graph_buffer_rows.max(page.records.len() as u64);
-        let (nodes, edges) = graph_records(page.records, &case, &created);
+        let (nodes, edges) = graph_records(page.records, &case, &created)?;
         let started = std::time::Instant::now();
         graph.insert_nodes_in_transaction(&nodes)?;
         timings.graph_nodes += started.elapsed();
@@ -90,7 +91,7 @@ fn graph_records(
     events: Vec<TimelineRecord>,
     case: &str,
     created: &str,
-) -> (Vec<GraphNode>, Vec<GraphEdge>) {
+) -> Result<(Vec<GraphNode>, Vec<GraphEdge>), TimelineProjectionError> {
     let mut nodes = Vec::with_capacity(events.len());
     let mut edges = Vec::with_capacity(events.len());
     for event in events {
@@ -111,10 +112,23 @@ fn graph_records(
                 target_id: event.source_object_id,
                 edge_type: EdgeType::References,
                 confidence: event.confidence.map(f64::from),
-                provenance: Some(format!("timeline:{}", event.event_type)),
+                provenance: Some(
+                    GraphProvenance {
+                        event_type: Some(event.event_type),
+                        source_parser: event.parser_id,
+                        parser_version: event.parser_version,
+                        ..GraphProvenance::new(GraphProvenanceKind::Timeline)
+                    }
+                    .encode()
+                    .map_err(|error| TimelineProjectionError::Other(error.to_string()))?,
+                ),
                 created_at: created.into(),
             });
         }
     }
-    (nodes, edges)
+    Ok((nodes, edges))
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/timeline_projection_graph.rs"]
+mod tests;

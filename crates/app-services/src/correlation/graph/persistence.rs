@@ -1,5 +1,6 @@
 use super::super::CorrelationError;
 use chrono::Utc;
+use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge};
 use persistence_source::repositories::correlation_repo;
 use persistence_sqlite::repositories::graph_repo::GraphRepo;
@@ -16,7 +17,7 @@ pub(crate) fn persist_correlation_edges(
     let Some(case_id) = resolve_case_id(conn)? else {
         return Ok(());
     };
-    let edges = build_edges(leads, &case_id, &Utc::now().to_rfc3339());
+    let edges = build_edges(leads, &case_id, &Utc::now().to_rfc3339())?;
     if edges.is_empty() {
         return Ok(());
     }
@@ -32,26 +33,30 @@ fn resolve_case_id(conn: &Connection) -> Result<Option<String>, CorrelationError
     })
 }
 
-fn build_edges(leads: &[CorrelationLeadDto], case_id: &str, created_at: &str) -> Vec<GraphEdge> {
-    leads
-        .iter()
-        .flat_map(|lead| {
-            let confidence = map_correlation_confidence(&lead.confidence);
-            lead.supporting_node_ids.iter().filter_map(move |node_id| {
-                let artifact_id = node_id.strip_prefix("artifact:")?;
-                Some(GraphEdge {
+fn build_edges(
+    leads: &[CorrelationLeadDto],
+    case_id: &str,
+    created_at: &str,
+) -> Result<Vec<GraphEdge>, CorrelationError> {
+    let mut edges = Vec::new();
+    for lead in leads {
+        let confidence = map_correlation_confidence(&lead.confidence);
+        for node_id in &lead.supporting_node_ids {
+            if let Some(artifact_id) = node_id.strip_prefix("artifact:") {
+                edges.push(GraphEdge {
                     id: format!("correlates_with:{artifact_id}:{}", lead.primary_file_id),
                     case_id: case_id.to_string(),
                     source_id: artifact_id.to_string(),
                     target_id: lead.primary_file_id.clone(),
                     edge_type: EdgeType::CorrelatesWith,
                     confidence: Some(confidence),
-                    provenance: Some(build_correlation_provenance(lead, artifact_id)),
+                    provenance: Some(build_correlation_provenance(lead, artifact_id)?),
                     created_at: created_at.to_string(),
-                })
-            })
-        })
-        .collect()
+                });
+            }
+        }
+    }
+    Ok(edges)
 }
 
 fn map_correlation_confidence(confidence: &CorrelationConfidenceDto) -> f64 {
@@ -63,29 +68,21 @@ fn map_correlation_confidence(confidence: &CorrelationConfidenceDto) -> f64 {
     }
 }
 
-fn build_correlation_provenance(lead: &CorrelationLeadDto, artifact_id: &str) -> String {
+fn build_correlation_provenance(
+    lead: &CorrelationLeadDto,
+    artifact_id: &str,
+) -> Result<String, serde_json::Error> {
     let origin = lead
         .provenance
         .iter()
         .find(|origin| origin.source_kind == "artifact" && origin.source_record_id == artifact_id);
-    let signals = if lead.match_signals.is_empty() {
-        serde_json::Value::Null
-    } else {
-        serde_json::Value::Array(
-            lead.match_signals
-                .iter()
-                .cloned()
-                .map(serde_json::Value::String)
-                .collect(),
-        )
-    };
-    serde_json::json!({
-        "kind": "correlation_rule",
-        "lead_id": lead.id,
-        "match_signals": signals,
-        "families": lead.families,
-        "source_parser": origin.and_then(|origin| origin.producer.as_deref()),
-        "parser_version": origin.and_then(|origin| origin.producer_version.as_deref()),
-    })
-    .to_string()
+    GraphProvenance {
+        lead_id: Some(lead.id.clone()),
+        match_signals: Some(lead.match_signals.clone()),
+        families: lead.families.clone(),
+        source_parser: origin.and_then(|origin| origin.producer.clone()),
+        parser_version: origin.and_then(|origin| origin.producer_version.clone()),
+        ..GraphProvenance::new(GraphProvenanceKind::CorrelationRule)
+    }
+    .encode()
 }

@@ -174,6 +174,22 @@ fn exact_entities_bridge_windows_and_linux_source_graphs() {
                     .count(),
                 2
             );
+            for edge in result
+                .edges
+                .iter()
+                .filter(|edge| edge.id.starts_with("case:edge:"))
+            {
+                let provenance =
+                    domain::graph::GraphProvenance::decode(edge.provenance.as_deref().unwrap())
+                        .unwrap();
+                assert_eq!(provenance.schema_version, Some(1));
+                assert_eq!(
+                    provenance.kind,
+                    Some(domain::graph::GraphProvenanceKind::CaseCrossSourceEntity)
+                );
+                assert!(provenance.source_parser.is_none());
+                assert!(provenance.parser_version.is_none());
+            }
             Ok(())
         })
         .unwrap();

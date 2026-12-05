@@ -5,6 +5,7 @@ use std::{
 };
 
 use chrono::Utc;
+use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
 use once_cell::sync::Lazy;
 use persistence_sqlite::repositories::{
@@ -254,18 +255,12 @@ fn project_groups(
             let source_id = domain::DataSourceId(member.data_source_id.clone());
             let scoped = scope_node(member.node, &source_id);
             let edge_id = case_edge_id(&hub_id, &scoped.id);
-            let provenance = serde_json::json!({
-                "kind": "case_cross_source_entity",
-                "lead_id": "case-cross-source-entity-exact-v1",
-                "families": ["entity_resolution"],
-                "match_signals": ["exact canonical entity identity across data sources"],
-                "entity_type": entity_type,
-                "canonical_hash": identity_hash(&entity_type, &canonical),
-                "data_source_id": member.data_source_id,
-                "peer_data_source_ids": source_ids,
-                "projection_version": CASE_GRAPH_PROJECTION_VERSION,
-            })
-            .to_string();
+            let provenance = entity_provenance(
+                &entity_type,
+                &canonical,
+                &member.data_source_id,
+                &source_ids,
+            )?;
             edges.push(GraphEdge {
                 id: edge_id,
                 case_id: case_id.to_string(),
@@ -303,6 +298,28 @@ fn project_groups(
         seed_ids,
         hub_count,
     })
+}
+
+fn entity_provenance(
+    entity_type: &str,
+    canonical: &str,
+    source_id: &str,
+    source_ids: &[String],
+) -> Result<String, GraphServiceError> {
+    Ok(GraphProvenance {
+        lead_id: Some("case-cross-source-entity-exact-v1".into()),
+        families: vec!["entity_resolution".into()],
+        match_signals: Some(vec![
+            "exact canonical entity identity across data sources".into()
+        ]),
+        canonical_hash: Some(identity_hash(entity_type, canonical)),
+        entity_type: Some(entity_type.into()),
+        data_source_id: Some(source_id.into()),
+        peer_data_source_ids: source_ids.to_vec(),
+        projection_version: Some(CASE_GRAPH_PROJECTION_VERSION.into()),
+        ..GraphProvenance::new(GraphProvenanceKind::CaseCrossSourceEntity)
+    }
+    .encode()?)
 }
 
 fn case_entity_id(entity_type: &str, canonical: &str) -> String {

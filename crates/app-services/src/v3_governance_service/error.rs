@@ -46,6 +46,9 @@ impl From<crate::graph_service::GraphServiceError> for V3GovernanceError {
         match error {
             crate::graph_service::GraphServiceError::Db(error) => Self::Io(error.to_string()),
             crate::graph_service::GraphServiceError::Json(error) => Self::Parser(error.to_string()),
+            crate::graph_service::GraphServiceError::Provenance(error) => {
+                Self::Parser(error.to_string())
+            }
             crate::graph_service::GraphServiceError::NotFound(message)
             | crate::graph_service::GraphServiceError::InvalidInput(message) => {
                 Self::Validation(message)

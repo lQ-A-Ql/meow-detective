@@ -5,6 +5,8 @@
 //! and notebook entries within a case.
 
 use serde::{Deserialize, Serialize};
+mod provenance;
+pub use provenance::{GraphProvenance, GraphProvenanceError, GraphProvenanceKind};
 
 /// The type of a graph node, categorizing the kind of investigative item it represents.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

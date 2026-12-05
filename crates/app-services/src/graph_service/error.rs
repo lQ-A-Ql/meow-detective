@@ -6,6 +6,8 @@ pub enum GraphServiceError {
     Db(#[from] persistence_sqlite::DbError),
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Provenance(#[from] domain::graph::GraphProvenanceError),
     #[error("not found: {0}")]
     NotFound(String),
     #[error("invalid input: {0}")]
@@ -45,7 +47,7 @@ impl transport::ServiceErrorCategory for GraphServiceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
             Self::Db(_) => transport::ErrorCategory::Io,
-            Self::Json(_) => transport::ErrorCategory::Parser,
+            Self::Json(_) | Self::Provenance(_) => transport::ErrorCategory::Parser,
             Self::NotFound(_) | Self::InvalidInput(_) => transport::ErrorCategory::Validation,
             Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
             Self::Cancelled => transport::ErrorCategory::Cancelled,

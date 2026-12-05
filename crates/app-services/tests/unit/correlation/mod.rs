@@ -309,6 +309,14 @@ fn correlation_snapshot_matches_lnk_target_path_to_file() {
         serde_json::from_str(edge.provenance.as_deref().unwrap()).unwrap();
     assert_eq!(provenance["source_parser"], "lnk");
     assert_eq!(provenance["parser_version"], "1.0.0");
+    let typed =
+        domain::graph::GraphProvenance::decode(edge.provenance.as_deref().unwrap()).unwrap();
+    assert_eq!(typed.schema_version, Some(1));
+    assert_eq!(
+        typed.kind,
+        Some(domain::graph::GraphProvenanceKind::CorrelationRule)
+    );
+    assert!(typed.source_rule_id.is_none());
 }
 
 #[test]

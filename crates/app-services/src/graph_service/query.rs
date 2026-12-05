@@ -15,27 +15,22 @@ pub fn provenance_chain(
         .find_edge_by_id(edge_id)
         .map_err(|error| GraphServiceError::Other(format!("edge query: {error}")))?
         .ok_or_else(|| GraphServiceError::NotFound(format!("edge not found: {edge_id}")))?;
-    Ok(provenance_entries(&edge))
+    provenance_entries(&edge)
 }
-fn provenance_entries(edge: &GraphEdge) -> Vec<GraphProvenanceEntryDto> {
+fn provenance_entries(edge: &GraphEdge) -> Result<Vec<GraphProvenanceEntryDto>, GraphServiceError> {
     let provenance = edge
         .provenance
         .as_deref()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
-    let field = |name: &str| {
-        provenance
-            .as_ref()
-            .and_then(|value| value.get(name))
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string)
-    };
-    vec![GraphProvenanceEntryDto {
+        .map(domain::graph::GraphProvenance::decode)
+        .transpose()?
+        .unwrap_or_default();
+    Ok(vec![GraphProvenanceEntryDto {
         edge_id: edge.id.clone(),
-        source_rule_id: field("source_rule_id"),
-        source_parser: field("source_parser"),
-        extraction_timestamp: field("extraction_timestamp"),
-        parser_version: field("parser_version"),
-    }]
+        source_rule_id: provenance.source_rule_id,
+        source_parser: provenance.source_parser,
+        extraction_timestamp: provenance.extraction_timestamp,
+        parser_version: provenance.parser_version,
+    }])
 }
 
 pub(super) fn node_to_dto(node: GraphNode) -> GraphNodeDto {

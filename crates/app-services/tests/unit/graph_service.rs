@@ -256,3 +256,33 @@ fn provenance_without_parser_does_not_scan_source_artifacts() {
         0
     );
 }
+
+#[test]
+fn provenance_rejects_corrupt_json_and_invalid_producer_fields() {
+    let conn = setup_case_db();
+    let repo = GraphRepo::new(&conn);
+    repo.insert_nodes_batch(&[
+        make_node("n1", "case-1", NodeType::File, "file"),
+        make_node("n2", "case-1", NodeType::Artifact, "artifact"),
+    ])
+    .unwrap();
+    repo.insert_edges_batch(&[make_edge(
+        "edge",
+        "case-1",
+        "n1",
+        "n2",
+        EdgeType::References,
+    )])
+    .unwrap();
+    for raw in ["{", r#"{"parser_version":5}"#, r#"{"schema_version":2}"#] {
+        conn.execute(
+            "UPDATE graph_edges SET provenance=?1 WHERE id='edge'",
+            [raw],
+        )
+        .unwrap();
+        assert!(matches!(
+            get_provenance_chain(&conn, "edge"),
+            Err(GraphServiceError::Provenance(_))
+        ));
+    }
+}
