@@ -8,6 +8,27 @@ fn source_connection(root: &std::path::Path) -> rusqlite::Connection {
     connection
 }
 
+#[test]
+fn catalog_staging_rejects_corrupt_timestamps() {
+    let root = tempfile::tempdir().unwrap();
+    let source = source_connection(root.path());
+    let stage = stage_catalog(root.path(), 1);
+    stage
+        .execute(
+            "UPDATE file_entries SET modified_at='invalid-date' WHERE id='file-1'",
+            [],
+        )
+        .unwrap();
+    assert!(persistence_source::staging::merge_staging_catalog(
+        &source,
+        &stage,
+        "source-1",
+        1,
+        "Partition",
+    )
+    .is_err());
+}
+
 fn stage_catalog(root: &std::path::Path, partition: usize) -> rusqlite::Connection {
     let stage =
         persistence_sqlite::connection::open_staging(&root.join(format!("stage-{partition}.db")))

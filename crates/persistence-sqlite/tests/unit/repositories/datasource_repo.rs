@@ -9,6 +9,7 @@ fn source_queries_reject_invalid_stored_fields() {
         "evidence_size=-1",
         "hash_status='invalid'",
         "provenance_status='invalid'",
+        "imported_at='invalid'",
     ] {
         let connection = setup_db();
         let repository = DataSourceRepo::new(&connection);

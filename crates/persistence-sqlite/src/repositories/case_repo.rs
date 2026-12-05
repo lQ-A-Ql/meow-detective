@@ -47,8 +47,8 @@ impl<'a> CaseRepo<'a> {
                 number: row.get(2)?,
                 examiner: row.get(3)?,
                 notes: row.get(4)?,
-                created_at: parse_datetime(&row.get::<_, String>(5)?),
-                updated_at: parse_datetime(&row.get::<_, String>(6)?),
+                created_at: parse_datetime(&row.get::<_, String>(5)?, 5)?,
+                updated_at: parse_datetime(&row.get::<_, String>(6)?, 6)?,
             })
         });
         match result {
@@ -84,8 +84,8 @@ impl<'a> CaseRepo<'a> {
                 number: row.get(2)?,
                 examiner: row.get(3)?,
                 notes: row.get(4)?,
-                created_at: parse_datetime(&row.get::<_, String>(5)?),
-                updated_at: parse_datetime(&row.get::<_, String>(6)?),
+                created_at: parse_datetime(&row.get::<_, String>(5)?, 5)?,
+                updated_at: parse_datetime(&row.get::<_, String>(6)?, 6)?,
             })
         })?;
         let mut cases = Vec::new();

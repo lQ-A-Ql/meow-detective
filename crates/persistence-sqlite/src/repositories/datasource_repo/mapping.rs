@@ -19,7 +19,7 @@ pub(super) fn data_source_from_row(row: &Row<'_>) -> rusqlite::Result<DataSource
         name: row.get(1)?,
         kind: str_to_kind(&row.get::<_, String>(2)?, 2)?,
         source_path: row.get::<_, String>(3)?.into(),
-        imported_at: crate::util::parse_datetime(&row.get::<_, String>(4)?),
+        imported_at: crate::util::parse_datetime(&row.get::<_, String>(4)?, 4)?,
         provenance: DataSourceProvenance {
             source_hash_sha256: row.get(5)?,
             hash_status: match row.get::<_, Option<String>>(6)?.as_deref() {

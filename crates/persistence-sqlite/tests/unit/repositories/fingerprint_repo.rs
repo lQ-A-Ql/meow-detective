@@ -24,6 +24,27 @@ fn fingerprint(object_id: &str) -> ForensicFingerprint {
 }
 
 #[test]
+fn fingerprint_query_rejects_corrupt_creation_time() {
+    let connection = open_in_memory().unwrap();
+    runner::run_all(&connection).unwrap();
+    let repository = ForensicFingerprintRepo::new(&connection);
+    repository.upsert(&fingerprint("invalid-date")).unwrap();
+    connection
+        .execute(
+            "UPDATE forensic_fingerprints SET created_at='invalid-date'",
+            [],
+        )
+        .unwrap();
+    assert!(repository
+        .find(
+            ForensicObjectType::FileEntry,
+            Some("source-1"),
+            "invalid-date"
+        )
+        .is_err());
+}
+
+#[test]
 fn upsert_round_trips_and_replaces_same_object() {
     let conn = open_in_memory().unwrap();
     runner::run_all(&conn).unwrap();

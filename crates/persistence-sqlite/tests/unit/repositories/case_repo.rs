@@ -1,5 +1,27 @@
 use super::*;
 
+#[test]
+fn timestamps_preserve_valid_formats_and_reject_corruption() {
+    let connection = setup_db();
+    let repository = CaseRepo::new(&connection);
+    let case = make_case("date-case", "Date case");
+    repository.create(&case).unwrap();
+    for timestamp in ["2026-12-05T08:30:00+08:00", "2026-12-05 00:30:00"] {
+        connection
+            .execute("UPDATE cases SET created_at=?1,updated_at=?1", [timestamp])
+            .unwrap();
+        let stored = repository.find_by_id(&case.id).unwrap().unwrap();
+        assert_eq!(stored.created_at.to_rfc3339(), "2026-12-05T00:30:00+00:00");
+        assert_eq!(stored.updated_at, stored.created_at);
+    }
+    for update in ["created_at='invalid'", "updated_at='2026-99-99'"] {
+        connection.execute(&format!(
+            "UPDATE cases SET created_at='2026-12-05 00:30:00',updated_at='2026-12-05 00:30:00',{update}"
+        ), []).unwrap();
+        assert!(repository.find_by_id(&case.id).is_err());
+        assert!(repository.list_all().is_err());
+    }
+}
 fn setup_db() -> rusqlite::Connection {
     let conn = crate::connection::open_in_memory().unwrap();
     conn.execute_batch(

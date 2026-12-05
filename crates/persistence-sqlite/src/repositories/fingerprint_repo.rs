@@ -196,7 +196,7 @@ fn row_to_fingerprint(row: &Row<'_>) -> rusqlite::Result<ForensicFingerprint> {
         metadata_sha256: row.get(8)?,
         parser_id: row.get(9)?,
         parser_version: row.get(10)?,
-        created_at: crate::util::parse_datetime(&row.get::<_, String>(11)?),
+        created_at: crate::util::parse_datetime(&row.get::<_, String>(11)?, 11)?,
     })
 }
 

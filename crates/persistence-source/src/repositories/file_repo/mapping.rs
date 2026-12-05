@@ -1,5 +1,5 @@
 use domain::{DataSourceId, EntryType, FileEncryptionStatus, FileEntry, FileEntryId};
-use persistence_sqlite::util::parse_opt_datetime;
+use persistence_sqlite::util::parse_datetime;
 
 pub fn row_to_file_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileEntry> {
     let entry_type: String = row.get(5)?;
@@ -23,16 +23,20 @@ pub fn row_to_file_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileEntry>
         encrypted: encryption_status.blocks_content(),
         created_at: row
             .get::<_, Option<String>>(11)?
-            .and_then(|value| parse_opt_datetime(&value)),
+            .map(|value| parse_datetime(&value, 11))
+            .transpose()?,
         modified_at: row
             .get::<_, Option<String>>(12)?
-            .and_then(|value| parse_opt_datetime(&value)),
+            .map(|value| parse_datetime(&value, 12))
+            .transpose()?,
         accessed_at: row
             .get::<_, Option<String>>(13)?
-            .and_then(|value| parse_opt_datetime(&value)),
+            .map(|value| parse_datetime(&value, 13))
+            .transpose()?,
         changed_at: row
             .get::<_, Option<String>>(14)?
-            .and_then(|value| parse_opt_datetime(&value)),
+            .map(|value| parse_datetime(&value, 14))
+            .transpose()?,
         hash_sha256: row.get(15)?,
         read_only: row.get::<_, i32>(17)? != 0,
         archive: row.get::<_, i32>(18)? != 0,
