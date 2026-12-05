@@ -227,13 +227,13 @@ impl Coordinator<'_> {
             pending_bindings: self.pending.len(),
         })?;
         let goals = super::goal_requirements::collect(
-            self.start.request,
-            self.start.registry,
+            &self.start,
             &self.dag,
             &self.capabilities,
             &plan,
             &report,
-            &self.target_control.submission,
+            &self.authorized_captures,
+            false,
         )?;
         let key = report
             .activities

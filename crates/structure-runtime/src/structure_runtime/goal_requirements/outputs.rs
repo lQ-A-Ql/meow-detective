@@ -6,7 +6,6 @@ use domain::structure::{
 };
 
 use super::super::RuntimeError;
-use super::completion::GoalContext;
 
 pub(super) fn empty(
     consumer: &str,
@@ -40,18 +39,12 @@ pub(super) fn fail(
 }
 
 pub(super) fn record(
-    context: &GoalContext<'_>,
-    key: &str,
+    activity: &persistence_sqlite::repositories::structure_activity_repo::ActivityRecord,
+    unavailable: Option<&TargetFailure>,
     result: &mut StructureGoalResult,
 ) -> Result<(), RuntimeError> {
-    let activity = context
-        .report
-        .activities
-        .iter()
-        .find(|activity| activity.work_key == key)
-        .ok_or(RuntimeError::InvalidOutput)?;
-    result.work_keys.insert(key.into());
-    if let Some(failure) = context.report.unavailable_activities.get(key) {
+    result.work_keys.insert(activity.work_key.clone());
+    if let Some(failure) = unavailable {
         fail(
             result,
             StructureGoalFailure::Target {

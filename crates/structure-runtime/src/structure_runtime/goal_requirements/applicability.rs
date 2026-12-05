@@ -45,7 +45,7 @@ pub(super) fn analysis_consumers(
                     request: context.request,
                     changed: entry,
                     capabilities: context.capabilities,
-                    admitted_captures: &context.captures,
+                    admitted_captures: context.captures,
                     source_queries: None,
                 };
                 let capture = binding.source_capture_for_view(&entry.capability.view_id)?;

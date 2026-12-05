@@ -182,23 +182,20 @@ pub(in crate::structure_runtime) fn generation_identity(
     root: &std::path::Path,
     source: &SourceRevisionRef,
 ) -> Result<String, RuntimeError> {
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
-        connection,
-        root,
-        &domain::DataSourceId(source.source_id.clone()),
-    )?;
-    let generation_name = persistence_source::detail::generation_name(&control)?;
+    SourceRevisionRepo::new(connection).require_current(source)?;
     let native = source_kernel::source_db::open_registered_fjall_source_read_only(
         root,
         &domain::DataSourceId(source.source_id.clone()),
     )
     .map_err(|error| RuntimeError::Io(std::io::Error::other(error)))?;
     let manifest = native
+        .catalog_handle(&source.source_id)
+        .map_err(|_| RuntimeError::InvalidDefinition)?
         .generation_manifest(&source.source_id)
         .map_err(|_| RuntimeError::InvalidDefinition)?;
     Ok(canonical_identity(
         "analysis-input-generation-v1",
-        &(generation_name, manifest),
+        &manifest,
     )?)
 }
 

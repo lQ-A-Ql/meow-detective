@@ -11,7 +11,7 @@ use super::super::{
 use super::producer::evaluate as producer;
 use super::{
     completion::{cancelled, GoalContext},
-    matching, outputs, validate_analysis_profiles,
+    matching, outputs,
 };
 
 pub(super) fn evaluate(
@@ -21,25 +21,24 @@ pub(super) fn evaluate(
 ) -> Result<StructureGoalResult, RuntimeError> {
     let mut result = outputs::empty(consumer, StructureGoal::Analyze, Some(profile));
     if cancelled(context, &mut result) {
-        return outputs::finish(result);
+        return finish(context, result, profile);
     }
     if profile == "native-import" && metadata_only(context, consumer, &mut result)? {
-        return outputs::finish(result);
+        return finish(context, result, profile);
     }
-    let plan =
-        validate_analysis_profiles(&context.request.goals, &context.request.analysis_profiles)?;
-    if let Some(selection) = plan
+    if let Some(selection) = context
+        .profiles
         .native
         .filter(|selection| selection.profile_id() == profile)
     {
-        match matching::namespace_scope(context, consumer) {
+        match matching::namespace_scope(context, consumer)? {
             Some(false) => {
                 outputs::fail(
                     &mut result,
                     StructureGoalFailure::UnsupportedScope,
                     TargetStatus::UnsupportedFeature,
                 );
-                return outputs::finish(result);
+                return finish(context, result, profile);
             }
             None if !context.request.targets.is_empty() => {
                 outputs::fail(
@@ -47,7 +46,7 @@ pub(super) fn evaluate(
                     matching::missing_namespace(),
                     TargetStatus::NeedsEvidence,
                 );
-                return outputs::finish(result);
+                return finish(context, result, profile);
             }
             _ => {}
         }
@@ -57,7 +56,7 @@ pub(super) fn evaluate(
                 matching::missing_namespace(),
                 TargetStatus::NeedsEvidence,
             );
-            return outputs::finish(result);
+            return finish(context, result, profile);
         };
         if selection == NativeProcessingSelection::Artifacts
             && platform == DataSourcePlatform::Unknown
@@ -69,7 +68,7 @@ pub(super) fn evaluate(
                 },
                 TargetStatus::UnsupportedFeature,
             );
-            return outputs::finish(result);
+            return finish(context, result, profile);
         }
         for kind in required_kinds(selection, platform) {
             producer(
@@ -91,7 +90,7 @@ pub(super) fn evaluate(
                         },
                         TargetStatus::UnsupportedFeature,
                     );
-                    return outputs::finish(result);
+                    return finish(context, result, profile);
                 }
             }
         }
@@ -102,6 +101,21 @@ pub(super) fn evaluate(
             "analyze-published-native-state",
             None,
         )?;
+    }
+    finish(context, result, profile)
+}
+
+fn finish(
+    context: &GoalContext<'_>,
+    mut result: StructureGoalResult,
+    profile: &str,
+) -> Result<StructureGoalResult, RuntimeError> {
+    if result.work_keys.is_empty() && result.error.is_none() {
+        outputs::fail(
+            &mut result,
+            matching::missing_profile(&context.profiles, profile)?,
+            TargetStatus::NeedsEvidence,
+        );
     }
     outputs::finish(result)
 }

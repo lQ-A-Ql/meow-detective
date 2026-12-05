@@ -237,6 +237,12 @@ impl StructureRunRepo<'_> {
                             SELECT 1 FROM structure_run_targets AS target
                             WHERE target.case_id=link.case_id AND target.run_id=link.run_id
                                 AND target.attempt_id=link.attempt_id AND target.target_id=activity.target_id
+                            UNION ALL
+                            SELECT 1 FROM structure_run_events AS support
+                            WHERE support.case_id=link.case_id AND support.run_id=link.run_id
+                                AND support.attempt_id=link.attempt_id AND support.work_key=link.work_key
+                                AND json_extract(support.event_json,'$.kind')='goal_support_recorded'
+                                AND json_extract(support.event_json,'$.goal')='analyze'
                         )
                         WHEN json_type(definition.definition_json,'$.kind') IS NULL
                             AND json_extract(definition.definition_json,'$.subject.kind')='source'

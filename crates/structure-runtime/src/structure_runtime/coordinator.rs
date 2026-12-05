@@ -393,8 +393,7 @@ impl Coordinator<'_> {
         report
             .activity_stages
             .retain(|key, _| self.states.contains_key(key));
-        report.goal_results =
-            super::window_archive::restore(&self.start, &self.capabilities, &mut report)?;
+        super::window_archive::restore(&self.start, &self.capabilities, &mut report)?;
         for (key, failure) in &self.target_control.unavailable {
             if let Some(result) = self
                 .dag
@@ -421,13 +420,13 @@ impl Coordinator<'_> {
         plan.retain_target_results(&mut report.target_results);
         report.target_results.extend(cancelled);
         report.goal_results = super::goal_requirements::collect(
-            self.start.request,
-            self.start.registry,
+            &self.start,
             &self.dag,
             &self.capabilities,
             &plan,
             &report,
-            &self.target_control.submission,
+            &self.authorized_captures,
+            true,
         )?;
         for failure in binding_failures {
             report.goal_results.retain(|result| {

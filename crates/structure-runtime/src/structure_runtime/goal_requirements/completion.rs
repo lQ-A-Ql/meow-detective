@@ -7,11 +7,14 @@ use domain::structure::{
 
 use super::super::{
     frontier::CapabilityIndex, target_control::DemandPlan, ActivityDag, ExecutableRegistry,
-    RuntimeError, RuntimeReport,
+    RuntimeError, RuntimeReport, RuntimeStart,
 };
-use super::{outputs, validate_analysis_profiles};
+use super::{outputs, validate_analysis_profiles, AnalysisRegistrationRequirements};
 
 pub(super) struct GoalContext<'a> {
+    pub start: &'a RuntimeStart<'a>,
+    pub finalizing: bool,
+    pub profiles: AnalysisRegistrationRequirements,
     pub request: &'a StructureRequest,
     pub registry: &'a ExecutableRegistry,
     pub dag: &'a ActivityDag,
@@ -19,40 +22,33 @@ pub(super) struct GoalContext<'a> {
     pub plan: &'a DemandPlan,
     pub report: &'a RuntimeReport,
     pub request_consumer_id: String,
-    pub captures: std::collections::BTreeMap<String, domain::structure::SourceCaptureRef>,
+    pub captures: &'a std::collections::BTreeMap<String, domain::structure::SourceCaptureRef>,
 }
 
 pub(in crate::structure_runtime) fn collect(
-    request: &StructureRequest,
-    registry: &ExecutableRegistry,
+    start: &RuntimeStart<'_>,
     dag: &ActivityDag,
     capabilities: &CapabilityIndex,
     plan: &DemandPlan,
     report: &RuntimeReport,
-    submission: &domain::structure::StructureSubmission,
+    captures: &std::collections::BTreeMap<String, domain::structure::SourceCaptureRef>,
+    finalizing: bool,
 ) -> Result<Vec<StructureGoalResult>, RuntimeError> {
-    validate_analysis_profiles(&request.goals, &request.analysis_profiles)?;
-    let mut captures = std::collections::BTreeMap::new();
-    for capture in request.source_scope.iter().chain(
-        report
-            .native_results
-            .values()
-            .map(|native| native.source_capture()),
-    ) {
-        captures.insert(
-            domain::structure::canonical_identity("source-capture-v1", capture)?,
-            capture.clone(),
-        );
-    }
+    let request = start.request;
+    let profiles = validate_analysis_profiles(&request.goals, &request.analysis_profiles)?;
     let context = GoalContext {
+        start,
+        finalizing,
+        profiles,
         request,
-        registry,
+        registry: start.registry,
         dag,
         capabilities,
         plan,
         report,
         request_consumer_id: if request.goals.contains(&StructureGoal::Analyze) {
-            submission
+            start
+                .submission
                 .identity()
                 .map_err(|_| RuntimeError::InvalidDefinition)?
         } else {
@@ -62,7 +58,7 @@ pub(in crate::structure_runtime) fn collect(
     };
     let mut results = Vec::new();
     let mut bytes = 0u64;
-    let consumers = consumers(&context)?;
+    let consumers = consumers(&context);
     for &goal in &request.goals {
         if goal == StructureGoal::Analyze {
             for profile in &request.analysis_profiles {
@@ -73,7 +69,7 @@ pub(in crate::structure_runtime) fn collect(
                         outputs::empty(&context.request_consumer_id, goal, Some(profile));
                     outputs::fail(
                         &mut result,
-                        super::matching::missing_profile(request, profile)?,
+                        super::matching::missing_profile(&context.profiles, profile)?,
                         TargetStatus::NeedsEvidence,
                     );
                     append(&mut results, &mut bytes, request, outputs::finish(result)?)?;
@@ -100,7 +96,11 @@ pub(in crate::structure_runtime) fn collect(
         }
     }
     for archived in &report.goal_results {
-        super::super::window_archive::merge_goal(&mut results, archived.clone());
+        if archived.goal != StructureGoal::Analyze
+            || plan.cancelled_targets.contains(&archived.consumer_id)
+        {
+            super::super::window_archive::merge_goal(&mut results, archived.clone());
+        }
     }
     Ok(results)
 }
@@ -122,34 +122,26 @@ fn append(
     Ok(())
 }
 
-fn consumers(context: &GoalContext<'_>) -> Result<BTreeSet<String>, RuntimeError> {
+fn consumers(context: &GoalContext<'_>) -> BTreeSet<String> {
     if !context.request.targets.is_empty() {
-        return Ok(context
+        return context
             .plan
             .active_targets
             .union(&context.plan.cancelled_targets)
             .cloned()
-            .collect());
+            .collect();
     }
     let mut sources = BTreeSet::new();
-    for capture in context.request.source_scope.iter().chain(
-        context
-            .report
-            .native_results
-            .values()
-            .map(|native| native.source_capture()),
-    ) {
-        let id = domain::structure::canonical_identity("source-capture-v1", capture)?;
-        if context.plan.active_targets.contains(&id) || context.plan.cancelled_targets.contains(&id)
-        {
-            sources.insert(id);
+    for id in context.captures.keys() {
+        if context.plan.active_targets.contains(id) || context.plan.cancelled_targets.contains(id) {
+            sources.insert(id.clone());
         }
     }
     if sources.is_empty() {
         sources.extend(context.plan.active_targets.iter().cloned());
         sources.extend(context.plan.cancelled_targets.iter().cloned());
     }
-    Ok(sources)
+    sources
 }
 
 pub(super) fn cancelled(context: &GoalContext<'_>, result: &mut StructureGoalResult) -> bool {
@@ -185,7 +177,14 @@ fn evaluate(
         if !belongs(context, definition, consumer)? || !supports(context, definition, goal)? {
             continue;
         }
-        outputs::record(context, &activity.work_key, &mut result)?;
+        outputs::record(
+            activity,
+            context
+                .report
+                .unavailable_activities
+                .get(&activity.work_key),
+            &mut result,
+        )?;
         if context
             .report
             .native_results

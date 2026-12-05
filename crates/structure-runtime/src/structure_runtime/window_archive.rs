@@ -53,7 +53,7 @@ pub(super) fn restore(
     start: &RuntimeStart<'_>,
     capabilities: &super::frontier::CapabilityIndex,
     report: &mut RuntimeReport,
-) -> Result<Vec<StructureGoalResult>, RuntimeError> {
+) -> Result<(), RuntimeError> {
     let repository = StructureRunRepo::new(start.connection);
     let mut cursor = None;
     loop {
@@ -92,7 +92,7 @@ pub(super) fn restore(
         .collect();
     super::report_targets::complete(start, capabilities, &mut targets)?;
     report.target_results = targets.into_values().collect();
-    Ok(std::mem::take(&mut report.goal_results))
+    Ok(())
 }
 
 fn merge_target(results: &mut Vec<TargetResult>, target: TargetResult) {

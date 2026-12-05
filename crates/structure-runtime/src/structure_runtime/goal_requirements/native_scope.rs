@@ -108,7 +108,7 @@ pub(super) fn consumer_capture(
             context.request,
             target,
             context.capabilities,
-            &context.captures,
+            context.captures,
         )? {
             return Ok(Some(capture));
         }
@@ -122,7 +122,7 @@ pub(super) fn consumer_capture(
             request: context.request,
             changed: entry,
             capabilities: context.capabilities,
-            admitted_captures: &context.captures,
+            admitted_captures: context.captures,
             source_queries: None,
         };
         if let Some(capture) = binding.source_capture_for_view(&entry.capability.view_id)? {

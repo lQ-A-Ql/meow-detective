@@ -1,5 +1,6 @@
 mod analysis;
 mod applicability;
+mod archived;
 mod bootstrap;
 mod completion;
 mod consumers;

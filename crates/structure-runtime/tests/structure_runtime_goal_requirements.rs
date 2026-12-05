@@ -253,6 +253,143 @@ fn analyze_without_targets_uses_actual_windows_timeline_output() {
 }
 
 #[test]
+fn complete_native_import_merges_actual_producers_across_retired_windows() {
+    assert_native_import_windows(false);
+}
+
+#[test]
+fn incomplete_native_import_keeps_its_actual_failure_across_retired_windows() {
+    assert_native_import_windows(true);
+}
+
+fn assert_native_import_windows(incomplete: bool) {
+    let fixture = Fixture::new();
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("home/analyst/.bash_history", b"whoami\n"),
+        ("etc/kubernetes/manifests/kube-apiserver.yaml", b"apiVersion: v1\nkind: Pod\nmetadata:\n  name: kube-apiserver\nspec:\n  containers:\n    - name: apiserver\n      image: registry.k8s.io/kube-apiserver:v1.31.0\n"),
+    ];
+    if incomplete {
+        files.push(("var/log/wtmp", &[0xff; 384]));
+    }
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "native-window-goals",
+        domain::DataSourcePlatform::Linux,
+        &files,
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals.insert(StructureGoal::Analyze);
+    request.analysis_profiles.insert("native-import".into());
+    request.resource_policy.active_work_items = 8;
+    request.resource_policy.page_rows = 1;
+    if incomplete {
+        let mut target = full_namespace(&fixture, &capture);
+        let TargetSelector::Namespace { query, .. } = &mut target else {
+            panic!("full namespace selector required");
+        };
+        query.page_size = request.resource_policy.page_rows;
+        request.targets = vec![target];
+        request.goals.remove(&StructureGoal::Inventory);
+        request.goals.insert(StructureGoal::NamespaceQuery);
+    }
+    let owner = fixture.running(&request, "native-window-goals");
+    let registry = registry(&request, true);
+    let submission = domain::structure::StructureSubmission::from_registered(&request).unwrap();
+    let execute = |stage| {
+        run(
+            RuntimeStart {
+                connection: &fixture.connection,
+                case_root: fixture.root.path(),
+                request: &request,
+                registry: &registry,
+                owner: &owner,
+                submission: &submission,
+                cancel: &fixture.cancel,
+            },
+            vec![published_source_seed(
+                &fixture.connection,
+                &capture,
+                &source_scope_id(&request).unwrap(),
+            )
+            .unwrap()],
+            vec![],
+        )
+        .unwrap_or_else(|error| panic!("{stage}: {error:?}"))
+    };
+    let report = execute("initial execution");
+    assert_eq!(report.failed_activity_count, 0, "{:?}", report.goal_results);
+    assert!(report.activity_count > report.activities.len() as u64);
+    assert!(report.resident_window.peak_activities <= 8);
+    let processing = analysis_results::read(
+        &fixture.connection,
+        fixture.root.path(),
+        &owner,
+        "native-processing",
+    );
+    assert_eq!(processing.len(), 5);
+    let metadata = analysis_results::read(
+        &fixture.connection,
+        fixture.root.path(),
+        &owner,
+        "kubernetes-metadata",
+    );
+    assert_eq!(metadata.len(), 1);
+    let expected = processing
+        .iter()
+        .chain(&metadata)
+        .map(|result| result.receipt.id.clone())
+        .collect::<BTreeSet<_>>();
+    let goal = report
+        .goal_results
+        .iter()
+        .find(|result| result.goal == StructureGoal::Analyze)
+        .unwrap();
+    assert_eq!(goal.work_keys.len(), 6);
+    assert_eq!(goal.evidence_ids, expected);
+    assert_eq!(
+        goal.status,
+        if incomplete {
+            TargetStatus::Partial
+        } else {
+            TargetStatus::Verified
+        }
+    );
+    assert_eq!(
+        goal.error,
+        incomplete.then_some(StructureGoalFailure::IncompleteOutput)
+    );
+    let restored = execute("persisted recovery");
+    assert_eq!(restored.goal_results, report.goal_results);
+    assert_eq!(restored.failed_activity_count, 0);
+    let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+        &fixture.connection,
+    );
+    runs.record_goal_results(&owner, &restored.goal_completion_metadata().unwrap())
+        .unwrap();
+    let state = if incomplete {
+        domain::structure::RunState::Partial
+    } else {
+        domain::structure::RunState::Succeeded
+    };
+    if incomplete {
+        assert!(matches!(
+            runs.transition(&owner, domain::structure::RunState::Running, state),
+            Err(
+                persistence_sqlite::repositories::structure_run_repo::RunRepoError::Invalid(
+                    "selected target has no persisted result"
+                )
+            )
+        ));
+    }
+    for target in &restored.target_results {
+        runs.record_target(&owner, target).unwrap();
+    }
+    runs.transition(&owner, domain::structure::RunState::Running, state)
+        .unwrap();
+    assert_eq!(runs.get(&owner.key).unwrap().unwrap().state, state);
+}
+
+#[test]
 fn unknown_platform_is_rejected_before_a_native_catalog_is_registered() {
     use domain::{DataSourceKind, DataSourcePlatform};
     use import_core::import_precheck::{
@@ -366,7 +503,8 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
     let fixture = Fixture::new();
     let captures = discovery::images(&fixture, "btrfs-pool/raid1", "member", 2);
     let mut request = fixture.request(captures.clone());
-    request.resource_policy.active_work_items = 256;
+    request.resource_policy.active_work_items = 16;
+    request.resource_policy.page_rows = 1;
     request.resource_policy.readers = 4;
     request.resource_policy.handles = 64;
     request.goals.insert(StructureGoal::Analyze);
@@ -418,6 +556,8 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
     )
     .unwrap();
     assert_eq!(report.failed_activity_count, 0, "{:?}", report.goal_results);
+    assert!(report.activity_count > report.activities.len() as u64);
+    assert!(report.resident_window.peak_activities <= 16);
     let derived_source =
         persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection)
             .find_by_case(&fixture.case_id)

@@ -2,9 +2,11 @@ use std::collections::BTreeSet;
 
 use domain::structure::{
     canonical_identity_digest, AcquisitionId, ActivityState, ActivitySubject, ByteCoverage,
-    ByteRange, CapabilityKind, OrderingRequirement, RunKey, RunOwner, RunRequestEnvelope, RunState,
-    SnapshotAnalysisReceipt, SourceCaptureRef, SourceRevisionContent, StructureAttemptRef,
-    TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus, WorkIdentity,
+    ByteRange, CapabilityKind, OrderingRequirement, ReadPriority, RunKey, RunOwner,
+    RunRequestEnvelope, RunState, SnapshotAnalysisReceipt, SourceCaptureRef, SourceRevisionContent,
+    StructureAttemptRef, StructureGoal, StructureRequest, StructureResourcePolicy,
+    StructureSubmission, TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus,
+    VersionSelection, WorkIdentity,
 };
 use persistence_sqlite::{
     open_in_memory,
@@ -45,14 +47,35 @@ fn setup(selected: &[TargetSelector]) -> (Connection, RunOwner) {
         attempt_id: "attempt".into(),
         owner_id: "owner".into(),
     };
-    let payload = json!({"caseId":"case","targets":selected,"goals":["inventory"]});
+    let submission = StructureSubmission::from_registered(&StructureRequest {
+        case_id: owner.key.case_id.clone(),
+        source_scope: vec![source_capture(&connection, &owner.key.case_id)],
+        targets: selected.to_vec(),
+        version_selection: VersionSelection::Current,
+        goals: BTreeSet::from([StructureGoal::Inventory]),
+        analysis_profiles: BTreeSet::new(),
+        resource_policy: StructureResourcePolicy {
+            bytes: 32 * 1024 * 1024,
+            readers: 2,
+            handles: 4,
+            cpu: 2,
+            io_domains: 2,
+            priority: ReadPriority::Normal,
+            deadline_unix_ms: None,
+            active_work_items: 64,
+            page_rows: 128,
+            page_bytes: 1024 * 1024,
+        },
+        adapter_hints: BTreeSet::new(),
+    })
+    .unwrap();
     let registration = RunRegistration {
         owner: owner.clone(),
         client_request_key: "submission".into(),
         request: RunRequestEnvelope::from_json(
             "structure-submission-v1",
-            canonical_identity_digest("completion-request", &payload).unwrap(),
-            &payload.to_string(),
+            submission.fingerprint().unwrap(),
+            &serde_json::to_string(&submission).unwrap(),
         )
         .unwrap(),
         engine_version: "runtime".into(),
@@ -244,31 +267,9 @@ fn succeeded_source_output(
     source_complete: Option<bool>,
     processing_complete: Option<bool>,
 ) -> (String, String) {
-    let source_id = format!("catalog-source-{}", uuid::Uuid::new_v4());
-    connection
-        .execute(
-            "INSERT INTO data_sources(id,case_id,name,kind,source_path)
-             VALUES(?1,?2,'catalog source','raw','catalog-source.raw')",
-            params![source_id, owner.key.case_id],
-        )
-        .unwrap();
-    let acquisition = AcquisitionId::new("catalog-acquisition").unwrap();
-    let source = SourceRevisionRepo::new(connection)
-        .bind(
-            &owner.key.case_id,
-            &source_id,
-            &SourceRevisionContent::captured(
-                acquisition.clone(),
-                4,
-                None,
-                canonical_identity_digest("catalog-completion-input", &"data").unwrap(),
-            ),
-            false,
-        )
-        .unwrap();
-    let subject = ActivitySubject::Source {
-        capture: SourceCaptureRef::new(source.clone(), acquisition).unwrap(),
-    };
+    let capture = source_capture(connection, &owner.key.case_id);
+    let source = capture.source.clone();
+    let subject = ActivitySubject::Source { capture };
     let work = WorkIdentity {
         operation_id: operation.into(),
         adapter_id: if operation.starts_with("process-") {
@@ -392,6 +393,32 @@ fn succeeded_source_output(
         .unwrap();
     transaction.commit().unwrap();
     (work_key, receipt.id)
+}
+
+fn source_capture(connection: &Connection, case_id: &str) -> SourceCaptureRef {
+    let source_id = format!("catalog-source-{}", uuid::Uuid::new_v4());
+    connection
+        .execute(
+            "INSERT INTO data_sources(id,case_id,name,kind,source_path)
+             VALUES(?1,?2,'catalog source','raw','catalog-source.raw')",
+            params![source_id, case_id],
+        )
+        .unwrap();
+    let acquisition = AcquisitionId::new("catalog-acquisition").unwrap();
+    let source = SourceRevisionRepo::new(connection)
+        .bind(
+            case_id,
+            &source_id,
+            &SourceRevisionContent::captured(
+                acquisition.clone(),
+                4,
+                None,
+                canonical_identity_digest("catalog-completion-input", &"data").unwrap(),
+            ),
+            false,
+        )
+        .unwrap();
+    SourceCaptureRef::new(source, acquisition).unwrap()
 }
 
 #[test]

@@ -6,45 +6,38 @@ use domain::{
 use super::super::RuntimeError;
 use super::completion::GoalContext;
 
-pub(super) fn namespace_scope(context: &GoalContext<'_>, consumer: &str) -> Option<bool> {
-    let target = context
+pub(super) fn namespace_scope(
+    context: &GoalContext<'_>,
+    consumer: &str,
+) -> Result<Option<bool>, RuntimeError> {
+    let Some(target) = context
         .request
         .targets
         .iter()
-        .find(|target| target.identity().is_ok_and(|id| id == consumer))?;
-    let TargetSelector::Namespace {
-        view_id,
-        namespace_snapshot,
-        root_id,
-        query,
-    } = target
+        .find(|target| target.identity().is_ok_and(|id| id == consumer))
     else {
-        return Some(false);
+        return Ok(None);
     };
+    if !matches!(target, TargetSelector::Namespace { .. }) {
+        return Ok(Some(false));
+    }
+    let archived = super::archived::namespace(context, consumer)?;
     let mut known = false;
     for entry in context
         .capabilities
         .entries()
-        .filter(|entry| &entry.capability.view_id == view_id)
+        .chain(archived.iter())
+        .filter(|entry| entry.capability.view_id == target.view_id())
     {
-        let TargetCoverage::Namespace(coverage) = &entry.capability.coverage else {
+        if !matches!(entry.capability.coverage, TargetCoverage::Namespace(_)) {
             continue;
-        };
+        }
         known = true;
-        if root_id == &coverage.root_id
-            && namespace_snapshot == &coverage.context.version.native_value
-            && query.filters.is_empty()
-            && query.cursor.is_none()
-            && query.fields.len() == 1
-            && query.fields.contains(
-                source_kernel::source_runtime::namespace_snapshot::FILE_NAMESPACE_PROJECTION,
-            )
-            && matches!(&query.ordering, domain::structure::NamespaceOrdering::Native { ordering_id } if ordering_id == &coverage.ordering_id)
-        {
-            return Some(true);
+        if super::consumers::namespace_matches(target, &entry.capability) {
+            return Ok(Some(true));
         }
     }
-    known.then_some(false)
+    Ok(known.then_some(false))
 }
 
 pub(super) fn platform(
@@ -57,20 +50,19 @@ pub(super) fn platform(
         .iter()
         .find(|target| target.identity().is_ok_and(|id| id == consumer));
     let mut platforms = std::collections::BTreeSet::new();
-    for entry in context.capabilities.entries() {
+    let archived = super::archived::namespace(context, consumer)?;
+    for entry in context.capabilities.entries().chain(archived.iter()) {
         let mut belongs = target.is_some_and(|target| target.view_id() == entry.capability.view_id);
         if target.is_none() {
-            for capture in context.captures.values() {
-                if canonical_identity("source-capture-v1", capture)? == consumer {
-                    belongs |= canonical_identity("registered-source-view-v1", capture)?
+            if let Some(capture) = context.captures.get(consumer) {
+                belongs |= canonical_identity("registered-source-view-v1", capture)?
+                    == entry.capability.view_id
+                    || canonical_identity("native-source-view-v1", capture)?
                         == entry.capability.view_id
-                        || canonical_identity("native-source-view-v1", capture)?
-                            == entry.capability.view_id
-                        || entry.native_roles.contains(&canonical_identity(
-                            "registered-derived-capture-v1",
-                            capture,
-                        )?);
-                }
+                    || entry.native_roles.contains(&canonical_identity(
+                        "registered-derived-capture-v1",
+                        capture,
+                    )?);
             }
         }
         if belongs {
@@ -113,10 +105,9 @@ pub(super) fn missing_namespace() -> StructureGoalFailure {
 }
 
 pub(super) fn missing_profile(
-    request: &domain::structure::StructureRequest,
+    plan: &super::AnalysisRegistrationRequirements,
     profile: &str,
 ) -> Result<StructureGoalFailure, RuntimeError> {
-    let plan = super::validate_analysis_profiles(&request.goals, &request.analysis_profiles)?;
     if plan
         .native
         .is_some_and(|native| native.profile_id() == profile)
@@ -151,7 +142,7 @@ pub(super) fn analysis_consumer(
             definition,
             target,
             context.capabilities,
-            &context.captures,
+            context.captures,
         );
     }
     if super::analysis_consumer(context.request, definition, consumer)? {

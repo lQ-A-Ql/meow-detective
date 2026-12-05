@@ -4,7 +4,7 @@ use import_core::native_processing_service::{NativeProcessingKind, NativeProcess
 use super::super::{
     native_processing::NATIVE_PROCESSING_ADAPTER, ActivityDefinition, RuntimeError,
 };
-use super::{completion::GoalContext, matching, outputs, validate_analysis_profiles};
+use super::{completion::GoalContext, matching, outputs};
 
 pub(super) fn evaluate(
     context: &GoalContext<'_>,
@@ -26,7 +26,7 @@ pub(super) fn evaluate(
         );
         return Ok(());
     }
-    let mut found = false;
+    let mut found = super::archived::evaluate(context, result, adapter, operation, kind)?;
     for activity in &context.report.activities {
         let definition = context
             .dag
@@ -39,7 +39,14 @@ pub(super) fn evaluate(
             continue;
         }
         found = true;
-        outputs::record(context, &activity.work_key, result)?;
+        outputs::record(
+            activity,
+            context
+                .report
+                .unavailable_activities
+                .get(&activity.work_key),
+            result,
+        )?;
         if !context
             .report
             .unavailable_activities
@@ -54,13 +61,12 @@ pub(super) fn evaluate(
             );
         }
     }
-    if !found {
-        let plan =
-            validate_analysis_profiles(&context.request.goals, &context.request.analysis_profiles)?;
+    if !found && context.finalizing {
         let missing = if adapter == NATIVE_PROCESSING_ADAPTER {
             matching::missing_namespace()
         } else {
-            let profile = plan
+            let profile = context
+                .profiles
                 .layers
                 .iter()
                 .find(|profile| profile.id() == adapter)

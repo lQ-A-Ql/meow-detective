@@ -1,12 +1,15 @@
 use domain::structure::{canonical_identity, TargetCoverage};
 
 use super::super::{LayerAnalysisProfile, RuntimeError};
-use super::{completion::GoalContext, validate_analysis_profiles};
+use super::completion::GoalContext;
 
 pub(super) fn has_namespace(
     context: &GoalContext<'_>,
     consumer: &str,
 ) -> Result<bool, RuntimeError> {
+    if super::archived::namespace(context, consumer)?.is_some() {
+        return Ok(true);
+    }
     if let Some(target) = context
         .request
         .targets
@@ -17,7 +20,7 @@ pub(super) fn has_namespace(
             context.request,
             target,
             context.capabilities,
-            &context.captures,
+            context.captures,
         )?
         .is_some());
     }
@@ -30,7 +33,7 @@ pub(super) fn has_namespace(
             request: context.request,
             changed: entry,
             capabilities: context.capabilities,
-            admitted_captures: &context.captures,
+            admitted_captures: context.captures,
             source_queries: None,
         };
         if let Some(capture) = binding.source_capture_for_view(&entry.capability.view_id)? {
@@ -46,17 +49,28 @@ pub(super) fn applicable(
     context: &GoalContext<'_>,
     consumer: &str,
 ) -> Result<Vec<LayerAnalysisProfile>, RuntimeError> {
-    let Some(capture) = super::native_scope::consumer_capture(context, consumer)? else {
-        return Ok(Vec::new());
-    };
-    let plan =
-        validate_analysis_profiles(&context.request.goals, &context.request.analysis_profiles)?;
-    let mut profiles = Vec::new();
-    for profile in plan
+    let plan = &context.profiles;
+    let archived = super::archived::work(context, consumer, Some("native-import"))
+        .map(|stored| {
+            let definition = stored?.registration.definition;
+            Ok(definition["work"]["adapterId"]
+                .as_str()
+                .ok_or(RuntimeError::InvalidOutput)?
+                .to_owned())
+        })
+        .collect::<Result<std::collections::BTreeSet<_>, RuntimeError>>()?;
+    let mut profiles = plan
         .layers
-        .into_iter()
-        .filter(|profile| *profile != LayerAnalysisProfile::GuestLinuxArtifacts)
-    {
+        .iter()
+        .copied()
+        .filter(|profile| archived.contains(profile.id()))
+        .collect::<Vec<_>>();
+    let Some(capture) = super::native_scope::consumer_capture(context, consumer)? else {
+        return Ok(profiles);
+    };
+    for profile in plan.layers.iter().copied().filter(|profile| {
+        *profile != LayerAnalysisProfile::GuestLinuxArtifacts && !archived.contains(profile.id())
+    }) {
         for entry in context.capabilities.entries().filter(|entry| {
             entry.native_roles.contains(profile.id())
                 || (profile == LayerAnalysisProfile::CephOsdMetadata
