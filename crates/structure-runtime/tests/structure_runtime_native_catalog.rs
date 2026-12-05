@@ -153,10 +153,6 @@ fn real_raw_bootstrap_catalog_runs_on_worker_reader_and_namespace_reaches_eof() 
         &fixture.connection,
     );
     for (key, native) in &report.native_results {
-        let checkpoint = run_repo
-            .latest_checkpoint(&owner.key, &owner.attempt_id, key)
-            .unwrap()
-            .unwrap();
         let receipt = report
             .activities
             .iter()
@@ -164,6 +160,10 @@ fn real_raw_bootstrap_catalog_runs_on_worker_reader_and_namespace_reaches_eof() 
             .unwrap()
             .output_receipt
             .as_deref()
+            .unwrap();
+        let checkpoint = run_repo
+            .get_checkpoint(&owner.key, &owner.attempt_id, key, receipt)
+            .unwrap()
             .unwrap();
         assert_eq!(checkpoint.checkpoint_id, receipt);
         match native {
@@ -795,18 +795,24 @@ fn unsupported_file_stream_and_range_selectors_do_not_bind_namespace_activities(
         let mut request = fixture.request(vec![input.capture.clone()]);
         request.targets = targets;
         request.validate().unwrap();
-        assert!(matches!(
-            operation
-                .bind(&BindingContext {
+        let page = operation
+            .bind_page(
+                &BindingContext {
                     request: &request,
                     changed: &entry,
                     capabilities: &capabilities,
                     admitted_captures: &admitted_captures,
                     source_queries: None,
-                })
-                .unwrap(),
-            BindingDecision::NotMatched
-        ));
+                },
+                0,
+                1,
+            )
+            .unwrap();
+        let BindingDecision::Bound(activities) = page.decision else {
+            panic!("namespace binding must return a completed page");
+        };
+        assert!(activities.is_empty());
+        assert!(page.next_position.is_none());
     }
 }
 
