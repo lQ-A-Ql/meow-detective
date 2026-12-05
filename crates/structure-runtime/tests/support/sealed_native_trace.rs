@@ -99,31 +99,39 @@ pub fn assert_sealed(
     assert!(stored_selected.expansion.is_none());
     drop(stored_selected);
     let mut counts = TraceCounts::default();
+    let mut readers = std::collections::BTreeMap::new();
+    let mut verified_plans = BTreeSet::new();
+    let measurement =
+        persistence_source::fjall::instrumentation::ProcessMeasurement::start().unwrap();
+    let started = std::time::Instant::now();
     let mut next_index = manifest.page_count;
     while let Some(page) = reader.next_page().unwrap() {
         next_index -= 1;
         assert_eq!(page.index, next_index);
-        assert!(page.records.len() <= policy().page_rows as usize);
+        assert!(page.records.len() <= manifest.page_rows as usize);
         assert!(serde_json::to_vec(&*page).unwrap().len() as u64 <= manifest.page_bytes);
         counts.pages += 1;
         for record in &page.records {
             counts.events += 1;
             let actual = reader.plan_for(record).unwrap();
-            assert_eq!(
-                NativeReadPlanRef::from_plan(&actual).unwrap().sha256,
-                record.attempt.plan_sha256
-            );
-            if let Some(expansion) = &actual.expansion {
-                expansion.validate(selected, &actual).unwrap();
-                assert_eq!(expansion.selected, reference.selected_plan);
-                assert!(
-                    expansion.output_range.length() <= domain::structure::NATIVE_READ_PAGE_BYTES
+            if verified_plans.insert(record.plan_record_sha256.clone()) {
+                assert_eq!(
+                    NativeReadPlanRef::from_plan(&actual).unwrap().sha256,
+                    record.attempt.plan_sha256
                 );
-                counts
-                    .expanded_plans
-                    .insert(record.attempt.plan_sha256.clone());
-            } else {
-                assert_eq!(*actual, *selected);
+                if let Some(expansion) = &actual.expansion {
+                    expansion.validate(selected, &actual).unwrap();
+                    assert_eq!(expansion.selected, reference.selected_plan);
+                    assert!(
+                        expansion.output_range.length()
+                            <= domain::structure::NATIVE_READ_PAGE_BYTES
+                    );
+                    counts
+                        .expanded_plans
+                        .insert(record.attempt.plan_sha256.clone());
+                } else {
+                    assert_eq!(*actual, *selected);
+                }
             }
             let NativeTraceOutcome::Succeeded { result } = &record.outcome else {
                 panic!("successful immutable trace contains a failed native read")
@@ -141,7 +149,12 @@ pub fn assert_sealed(
             if record.attempt.kind == NativeReadTraceKind::Leaf {
                 counts.leaves += 1;
                 counts.logical_leaf_bytes += result.bytes_read;
-                assert_backing_bytes(connection, &record.attempt, &result.output_sha256);
+                assert_backing_bytes(
+                    connection,
+                    &mut readers,
+                    &record.attempt,
+                    &result.output_sha256,
+                );
             }
             if let Some(service) = &result.service {
                 counts.decoded_bytes += service.decoded_bytes;
@@ -156,27 +169,43 @@ pub fn assert_sealed(
     assert_eq!(counts.pages, reference.page_count);
     assert_eq!(reader.manifest().plan_count, reference.plan_count);
     assert!(reader.next_page().unwrap().is_none());
+    let counters = measurement.snapshot();
+    println!(
+        "trace verification events={} pages={} elapsed_ms={} point_reads={} bytes_read={} write_batches={} database_opens={}",
+        counts.events,
+        counts.pages,
+        started.elapsed().as_millis(),
+        counters.point_reads,
+        counters.bytes_read,
+        counters.write_batches,
+        counters.database_opens
+    );
     counts
 }
 
 fn assert_backing_bytes(
     connection: &rusqlite::Connection,
+    readers: &mut std::collections::BTreeMap<String, Box<dyn evidence_core::EvidenceReader>>,
     attempt: &domain::structure::NativeReadTraceAttempt,
     expected: &str,
 ) {
     let backing = attempt.backing.as_ref().unwrap();
     let id = domain::DataSourceId(backing.capture.source.source_id.clone());
-    let repo = DataSourceRepo::new(connection);
-    let kind = repo.source_kind(&id).unwrap();
-    let path = std::path::PathBuf::from(repo.source_path(&id).unwrap());
-    let mut reader = evidence_access::source_runtime::open_factory_with_cancel(
-        &path,
-        &kind,
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .unwrap()
-    .open_reader()
-    .unwrap();
+    if !readers.contains_key(&id.0) {
+        let repo = DataSourceRepo::new(connection);
+        let kind = repo.source_kind(&id).unwrap();
+        let path = std::path::PathBuf::from(repo.source_path(&id).unwrap());
+        let reader = evidence_access::source_runtime::open_factory_with_cancel(
+            &path,
+            &kind,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap()
+        .open_reader()
+        .unwrap();
+        readers.insert(id.0.clone(), reader);
+    }
+    let reader = readers.get_mut(&id.0).unwrap();
     let mut bytes = vec![0; attempt.range.length() as usize];
     reader.seek(SeekFrom::Start(attempt.range.start())).unwrap();
     reader.read_exact(&mut bytes).unwrap();

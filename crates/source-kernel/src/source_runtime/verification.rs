@@ -1,25 +1,22 @@
 use std::{
     collections::BTreeMap,
-    io::{self, Read},
+    io,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
 };
 
+use super::{range_view::check_active, read_scope::SourceReadScope};
 use domain::structure::{
     ReadDemand, StructureAttemptRef, VerificationReceipt, VerificationReceiptIdentity,
 };
 use evidence_core::{reader::ReaderResourceHold, EvidenceReader};
-use sha2::{Digest, Sha256};
-
-use super::{
-    range_view::{check_active, VerifiedView},
-    read_scope::SourceReadScope,
-};
 
 mod build;
+mod digest;
 mod receipt;
+use digest::read_digest;
 
 const MAX_RECEIPTS: usize = 4096;
 type Entry = Arc<receipt::ReceiptEntry>;
@@ -340,32 +337,6 @@ fn release_unused(entries: &mut BTreeMap<String, Entry>) -> io::Result<()> {
         entries.remove(&key);
     }
     Ok(())
-}
-
-fn read_digest(
-    view: &mut VerifiedView<'_>,
-    demand: &ReadDemand,
-    cancel: &AtomicBool,
-    counter: &AtomicU64,
-) -> io::Result<(String, u64)> {
-    let mut digest = Sha256::new();
-    let mut count_total = 0;
-    let mut bytes = vec![0; 1024 * 1024];
-    loop {
-        let count = view.read(&mut bytes)?;
-        if count == 0 {
-            break;
-        }
-        let _cpu = super::work_admission::global_admission().acquire(
-            demand.priority,
-            cancel,
-            demand.deadline_unix_ms,
-        )?;
-        counter.fetch_add(count as u64, Ordering::AcqRel);
-        count_total += count as u64;
-        digest.update(&bytes[..count]);
-    }
-    Ok((hex::encode(digest.finalize()), count_total))
 }
 
 fn key(

@@ -2,6 +2,8 @@
 mod fixture;
 #[path = "support/structure_runtime_derived_fixture.rs"]
 mod native;
+#[path = "support/sealed_native_trace.rs"]
+mod sealed;
 #[path = "support/native_operation_trace.rs"]
 mod trace;
 
@@ -303,4 +305,72 @@ fn modified_native_mapping_or_page_parameters_cannot_select_the_previous_proof()
             _ => unreachable!(),
         }
     }
+}
+
+#[test]
+fn cancelled_deferred_page_does_not_expand_or_read_native_metadata() {
+    let native = NativeDerived::md();
+    let cancel = AtomicBool::new(false);
+    let range = ByteRange::new(0, native.size).unwrap();
+    let (access, binding) = trace::access(&native, &[range], &cancel);
+    let observer = Arc::new(trace::TraceObserver::new(binding));
+    let mut view = open_verified_view(access, &cancel).unwrap();
+    let bound = view.bind_operation_trace(observer.clone()).unwrap();
+    assert!(bound);
+    cancel.store(true, std::sync::atomic::Ordering::Release);
+    let error = view.read_exact(&mut [0; 32]).unwrap_err();
+    assert!(matches!(
+        error
+            .get_ref()
+            .and_then(|cause| cause
+                .downcast_ref::<source_kernel::source_runtime::range_view::RangeReadError>()),
+        Some(source_kernel::source_runtime::range_view::RangeReadError::Cancelled)
+    ));
+    assert!(observer.events().is_empty());
+    assert!(observer.plans.lock().unwrap().is_empty());
+}
+
+#[test]
+fn changed_selected_plan_cannot_produce_a_successful_receipt() {
+    let native = NativeDerived::md();
+    let cancel = AtomicBool::new(false);
+    let selected = plan_registered_read_operations(
+        &native.case.connection,
+        native.case.root.path(),
+        &native.capture().source,
+        sealed::whole_range(native.size),
+        &cancel,
+    )
+    .unwrap();
+    let mut changed = selected.clone();
+    let ReadOperation::NativeRange { page_bytes, .. } = &mut changed.operations[0].operation else {
+        unreachable!()
+    };
+    *page_bytes /= 2;
+    let attempt = domain::structure::StructureAttemptRef {
+        attempt_id: uuid::Uuid::new_v4().to_string(),
+        owner: "changed-plan-owner".into(),
+    };
+    let batch = sealed::batch(native.case.root.path(), &attempt);
+    let error = evidence_access::structure_access::verify_registered_access_with_plan(
+        &native.case.connection,
+        native.case.root.path(),
+        RegisteredAccessRequest {
+            demand: sealed::demand(&native.capture().source, native.size, &attempt),
+            file_id: None,
+        },
+        &changed,
+        &batch,
+        "sealed-native-range/1",
+        Some(native.expected),
+        false,
+        &cancel,
+    )
+    .err()
+    .unwrap();
+    assert!(matches!(
+        error,
+        evidence_access::structure_access::TargetAccessError::Io(_)
+    ));
+    assert_eq!(batch.stats().unwrap().verified_bytes, 0);
 }

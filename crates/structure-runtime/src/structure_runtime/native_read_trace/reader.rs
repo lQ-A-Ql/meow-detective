@@ -1,4 +1,4 @@
-use std::{ops::Deref, path::Path};
+use std::{ops::Deref, path::Path, sync::Arc};
 
 use domain::structure::{NativeReadTraceBinding, ReadOperationPlan, VerificationReceipt};
 use persistence_source::analysis_results::ReadOnlySourcePageStorage;
@@ -19,6 +19,9 @@ pub struct NativeTraceReader {
     next: Option<NativeTraceCursor>,
     remaining_pages: u64,
     read_events: u64,
+    binding_sha256: String,
+    selected: Option<VerifiedNativeTracePlan>,
+    expanded: Option<(String, VerifiedNativeTracePlan)>,
     _reservation: ResourcePermit,
 }
 
@@ -35,10 +38,12 @@ impl Deref for VerifiedNativeTracePage {
     }
 }
 
+#[derive(Clone)]
 pub struct VerifiedNativeTracePlan {
-    plan: ReadOperationPlan,
+    plan: Arc<ReadOperationPlan>,
     pub expansion: Option<domain::structure::NativeReadPlanExpansion>,
-    _reservation: ResourcePermit,
+    record_sha256: String,
+    _reservation: Arc<ResourcePermit>,
 }
 
 impl Deref for VerifiedNativeTracePlan {
@@ -88,6 +93,9 @@ impl NativeTraceReader {
             receipt: receipt.clone(),
             manifest,
             read_events: 0,
+            binding_sha256: storage::binding_digest(&binding)?,
+            selected: None,
+            expanded: None,
             _reservation: reservation,
         }))
     }
@@ -116,7 +124,7 @@ impl NativeTraceReader {
         if record.record_id != cursor.page_sha256
             || page.index != cursor.index
             || page.trace_id != self.manifest.trace_id
-            || page.binding_sha256 != storage::binding_digest(&self.manifest.binding)?
+            || page.binding_sha256 != self.binding_sha256
             || page.records.is_empty()
             || page.records.len() > self.manifest.page_rows as usize
             || page.index.checked_add(1) != Some(self.remaining_pages)
@@ -146,14 +154,14 @@ impl NativeTraceReader {
         }))
     }
 
-    pub fn plan(&self, digest: &str) -> Result<VerifiedNativeTracePlan> {
+    pub fn plan(&mut self, digest: &str) -> Result<VerifiedNativeTracePlan> {
         if digest != self.manifest.binding.selected_plan.sha256 {
             return Err(NativeTraceError::Binding);
         }
         self.read_plan(digest, None)
     }
 
-    pub fn plan_for(&self, record: &NativeTraceRecord) -> Result<VerifiedNativeTracePlan> {
+    pub fn plan_for(&mut self, record: &NativeTraceRecord) -> Result<VerifiedNativeTracePlan> {
         self.read_plan(
             &record.attempt.plan_sha256,
             Some(&record.plan_record_sha256),
@@ -161,10 +169,27 @@ impl NativeTraceReader {
     }
 
     fn read_plan(
-        &self,
+        &mut self,
         digest: &str,
         expected_record: Option<&str>,
     ) -> Result<VerifiedNativeTracePlan> {
+        let cached = if digest == self.manifest.binding.selected_plan.sha256 {
+            self.selected.as_ref()
+        } else {
+            self.expanded
+                .as_ref()
+                .filter(|(key, _)| key == digest)
+                .map(|(_, plan)| plan)
+        };
+        if let Some(plan) = cached {
+            if expected_record.is_some_and(|expected| expected != plan.record_sha256) {
+                return Err(NativeTraceError::Binding);
+            }
+            return Ok(plan.clone());
+        }
+        if digest != self.manifest.binding.selected_plan.sha256 {
+            self.expanded = None;
+        }
         let reservation = reserve(self.manifest.page_bytes)?;
         let record = storage::read(
             self.source.store()?,
@@ -181,25 +206,29 @@ impl NativeTraceReader {
             return Err(NativeTraceError::Binding);
         }
         let plan = stored.plan;
-        plan.validate().map_err(|_| NativeTraceError::Operation)?;
-        if domain::structure::canonical_identity_digest("native-executed-read-plan-v1", &plan)?
-            != digest
-        {
+        let reference = domain::structure::NativeReadPlanRef::from_plan(&plan)?;
+        if reference.sha256 != digest {
             return Err(NativeTraceError::Binding);
         }
         if let Some(expansion) = &stored.expansion {
-            let selected = self.plan(&self.manifest.binding.selected_plan.sha256)?;
+            let selected_digest = self.manifest.binding.selected_plan.sha256.clone();
+            let selected = self.read_plan(&selected_digest, None)?;
             expansion.validate(&selected, &plan)?;
-        } else if domain::structure::NativeReadPlanRef::from_plan(&plan)?
-            != self.manifest.binding.selected_plan
-        {
+        } else if reference != self.manifest.binding.selected_plan {
             return Err(NativeTraceError::Binding);
         }
-        Ok(VerifiedNativeTracePlan {
-            plan,
+        let plan = VerifiedNativeTracePlan {
+            plan: Arc::new(plan),
             expansion: stored.expansion,
-            _reservation: reservation,
-        })
+            record_sha256: record.record_id,
+            _reservation: Arc::new(reservation),
+        };
+        if digest == self.manifest.binding.selected_plan.sha256 {
+            self.selected = Some(plan.clone());
+        } else {
+            self.expanded = Some((digest.into(), plan.clone()));
+        }
+        Ok(plan)
     }
 }
 
@@ -219,7 +248,7 @@ pub(super) fn receipt_binding(
     }
 }
 
-fn reserve(bytes: u64) -> Result<ResourcePermit> {
+pub(super) fn reserve(bytes: u64) -> Result<ResourcePermit> {
     let bytes = bytes.checked_mul(2).ok_or(NativeTraceError::Binding)?;
     Ok(current_pool().acquire(
         Resources {

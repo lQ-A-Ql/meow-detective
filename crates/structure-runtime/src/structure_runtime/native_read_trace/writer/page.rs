@@ -1,13 +1,12 @@
 use domain::structure::{NativeReadTraceKind, ReadOperation, ResourceKind};
-use persistence_source::fjall::{KeyspaceName, PersistMode, WriteAction};
-use serde::{de::DeserializeOwned, Serialize};
+use persistence_source::fjall::{KeyspaceName, PersistMode, VersionedEnvelope, WriteAction};
+use serde::de::DeserializeOwned;
 
 use source_kernel::resource_budget::ResourceError;
 
 use super::super::{
     records::{
         EventIndex, NativeTraceCursor, NativeTraceOutcome, NativeTracePage, NativeTraceRecord,
-        StoredPlan,
     },
     storage, NativeTraceError, Result,
 };
@@ -99,7 +98,7 @@ impl WriterState {
             .store()?
             .source_store()
             .database()
-            .write_batch(&actions, PersistMode::SyncAll)?;
+            .write_batch(&actions, PersistMode::Buffer)?;
         self.page = NativeTracePage {
             binding_sha256: self.page.binding_sha256.clone(),
             trace_id: writer.trace_id.clone(),
@@ -114,14 +113,13 @@ impl WriterState {
         Ok(())
     }
 
-    pub(super) fn write_value(
+    pub(super) fn write_envelope(
         &mut self,
         writer: &NativeTraceWriter,
         kind: &str,
         item: &str,
-        value: &impl Serialize,
+        envelope: VersionedEnvelope,
     ) -> Result<bool> {
-        let envelope = storage::envelope(&writer.binding.source_revision, kind, value)?;
         if envelope.payload.len() as u64 > writer.configuration.policy.page_bytes {
             return Err(ResourceError::Limit {
                 resource: ResourceKind::Bytes,
@@ -158,12 +156,12 @@ impl WriterState {
         item: &str,
     ) -> Result<Option<T>> {
         let native = self.native(writer)?.store()?;
-        let record = native.read_envelope(
-            &native.snapshot(),
-            KeyspaceName::Meta,
-            &storage::key(&writer.trace_id, kind, item)?,
-        )?;
-        record
+        native
+            .read_envelope(
+                &native.snapshot(),
+                KeyspaceName::Meta,
+                &storage::key(&writer.trace_id, kind, item)?,
+            )?
             .map(|record| {
                 storage::validate_envelope(
                     &record,
@@ -176,24 +174,32 @@ impl WriterState {
             .transpose()
     }
 
-    pub(super) fn event(
-        &mut self,
-        writer: &NativeTraceWriter,
-        sequence: u64,
-    ) -> Result<Option<NativeTraceRecord>> {
+    pub(super) fn has_event(&mut self, writer: &NativeTraceWriter, sequence: u64) -> Result<bool> {
+        if self
+            .page
+            .records
+            .iter()
+            .any(|record| record.attempt.sequence == sequence)
+        {
+            return Ok(true);
+        }
+        Ok(self
+            .read_value::<EventIndex>(writer, storage::EVENT, &sequence.to_string())?
+            .is_some())
+    }
+
+    fn event(&mut self, writer: &NativeTraceWriter, sequence: u64) -> Result<NativeTraceRecord> {
         if let Some(record) = self
             .page
             .records
             .iter()
             .find(|record| record.attempt.sequence == sequence)
         {
-            return Ok(Some(record.clone()));
+            return Ok(record.clone());
         }
-        let Some(index) =
-            self.read_value::<EventIndex>(writer, storage::EVENT, &sequence.to_string())?
-        else {
-            return Ok(None);
-        };
+        let index = self
+            .read_value::<EventIndex>(writer, storage::EVENT, &sequence.to_string())?
+            .ok_or(NativeTraceError::Operation)?;
         let page = self
             .read_value::<NativeTracePage>(writer, storage::PAGE, &index.page.index.to_string())?
             .ok_or(NativeTraceError::Binding)?;
@@ -209,7 +215,7 @@ impl WriterState {
         if record.attempt.sequence != sequence {
             return Err(NativeTraceError::Binding);
         }
-        Ok(Some(record.clone()))
+        Ok(record.clone())
     }
 
     pub(super) fn validate_operation(
@@ -217,10 +223,11 @@ impl WriterState {
         writer: &NativeTraceWriter,
         record: &NativeTraceRecord,
     ) -> Result<String> {
-        let stored = self
-            .read_value::<StoredPlan>(writer, storage::PLAN, &record.attempt.plan_sha256)?
+        let cached = self
+            .plan_record(&record.attempt.plan_sha256)
             .ok_or(NativeTraceError::Operation)?;
-        let plan = &stored.plan;
+        let plan = &cached.stored.plan;
+        let record_sha256 = cached.record_sha256.clone();
         let operation = plan
             .operations
             .iter()
@@ -241,9 +248,7 @@ impl WriterState {
         }
         if let NativeTraceOutcome::Succeeded { result } = &record.outcome {
             if let Some(previous) = result.cached_from {
-                let prior = self
-                    .event(writer, previous)?
-                    .ok_or(NativeTraceError::Operation)?;
+                let prior = self.event(writer, previous)?;
                 if !matches!(prior.outcome, NativeTraceOutcome::Succeeded { .. })
                     || prior.attempt.range.start() > record.attempt.range.start()
                     || prior.attempt.range.end() < record.attempt.range.end()
@@ -252,6 +257,6 @@ impl WriterState {
                 }
             }
         }
-        Ok(storage::digest(&serde_json::to_vec(&stored)?))
+        Ok(record_sha256)
     }
 }

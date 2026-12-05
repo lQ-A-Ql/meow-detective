@@ -197,15 +197,17 @@ pub fn check_active(cancel: &AtomicBool, deadline: Option<u64>) -> io::Result<()
     if cancel.load(Ordering::Acquire) {
         return Err(io::Error::other(RangeReadError::Cancelled));
     }
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_millis();
-    if deadline.is_some_and(|deadline| now >= u128::from(deadline)) {
-        return Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "range read deadline expired",
-        ));
+    if let Some(deadline) = deadline {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_millis();
+        if now >= u128::from(deadline) {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "range read deadline expired",
+            ));
+        }
     }
     Ok(())
 }

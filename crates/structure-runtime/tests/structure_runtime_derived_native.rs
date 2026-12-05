@@ -226,7 +226,15 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
             VerificationBatch::new_deep(Some(attempt.clone())).unwrap()
         } else {
             VerificationBatch::new(Some(attempt.clone())).unwrap()
-        };
+        }
+        .with_native_trace(Arc::new(
+            structure_runtime::structure_runtime::native_read_trace::NativeTraceFactory::new(
+                native.case.root.path(),
+                &request.resource_policy,
+            )
+            .unwrap(),
+        ))
+        .unwrap();
         let registry = registered_registry().unwrap();
         let mut reader = evidence_access::source_runtime::open_factory_with_cancel(
             &native.source.source_path,

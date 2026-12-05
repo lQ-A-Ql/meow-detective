@@ -22,7 +22,13 @@ use sha2::{Digest, Sha256};
 #[test]
 fn production_sealed_md_and_lv_read_complete_oracles_with_selected_native_continuations() {
     for build in [NativeDerived::md, NativeDerived::lv] {
+        let fixture_started = std::time::Instant::now();
         let native = build();
+        eprintln!(
+            "native fixture kind={:?} elapsed_ms={}",
+            native.source.kind,
+            fixture_started.elapsed().as_millis()
+        );
         let source = native.capture().source;
         let cancel = AtomicBool::new(false);
         let selected = plan_registered_read_operations(
@@ -61,22 +67,51 @@ fn production_sealed_md_and_lv_read_complete_oracles_with_selected_native_contin
             )
             .unwrap()
         };
+        let started = std::time::Instant::now();
+        eprintln!(
+            "native read starting source={} bytes={}",
+            source.source_id, native.size
+        );
+        let work = persistence_source::fjall::instrumentation::ProcessMeasurement::start().unwrap();
         let first = read(false);
+        let read_ms = started.elapsed().as_millis();
+        eprintln!(
+            "native read complete elapsed_ms={} counters={:?}",
+            read_ms,
+            work.snapshot()
+        );
+        drop(work);
         assert_eq!(first.receipt().output_sha256, native.expected);
         assert_eq!(first.receipt().bytes_verified, native.size);
         assert_eq!(first.receipt().attempt, attempt);
         for parent in &native.parents {
             assert!(first.receipt().dependency_revisions.contains(parent));
         }
+        let started = std::time::Instant::now();
         let shared = read(false);
+        let shared_ms = started.elapsed().as_millis();
+        eprintln!("native receipt reuse elapsed_ms={}", shared_ms);
         assert!(Arc::ptr_eq(&first, &shared));
         assert_eq!(batch.stats().unwrap().verified_bytes, native.size);
         assert_eq!(batch.stats().unwrap().reused_receipts, 1);
+        let started = std::time::Instant::now();
+        eprintln!(
+            "native sealed verification starting events={}",
+            first.receipt().native_trace.as_ref().unwrap().event_count
+        );
         let counts = sealed::assert_sealed(
             &native.case.connection,
             native.case.root.path(),
             first.receipt(),
             &selected,
+        );
+        println!(
+            "production trace source={} bytes={} read_ms={} shared_ms={} sealed_verify_ms={}",
+            source.source_id,
+            native.size,
+            read_ms,
+            shared_ms,
+            started.elapsed().as_millis()
         );
         assert!(counts.pages > 1);
         assert!(counts.leaves > 0);

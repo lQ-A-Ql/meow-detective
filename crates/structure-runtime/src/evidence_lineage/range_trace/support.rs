@@ -3,7 +3,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 use super::super::{preparation::LineagePreparation, LineagePublicationResult};
 use super::spool::Spool;
 use crate::structure_runtime::{
-    native_read_trace::{NativeTraceOutcome, NativeTraceReader, VerifiedNativeTracePlan},
+    native_read_trace::{NativeTraceOutcome, NativeTraceReader},
     ActivityDefinition,
 };
 use domain::structure::VerificationReceipt;
@@ -21,12 +21,11 @@ pub(super) fn prepare(
     cancel: &AtomicBool,
     prepared: &mut LineagePreparation,
     spool: &Spool<'_>,
-    reader: &NativeTraceReader,
+    reader: &mut NativeTraceReader,
 ) -> LineagePublicationResult<()> {
     spool.require_complete()?;
     let connection = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
     let mut aggregate = aggregate::Aggregate::new(receipt);
-    let mut cached: Option<(String, VerifiedNativeTracePlan)> = None;
     for order in 0..spool.events {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
         let _memory = spool.reserve()?;
@@ -34,27 +33,14 @@ pub(super) fn prepare(
         if !matches!(&event.record.outcome, NativeTraceOutcome::Succeeded { .. }) {
             continue;
         }
-        if cached
-            .as_ref()
-            .is_none_or(|(digest, _)| digest != &event.record.plan_record_sha256)
-        {
-            drop(cached.take());
-            cached = Some((
-                event.record.plan_record_sha256.clone(),
-                reader.plan_for(&event.record)?,
-            ));
-        }
-        let plan = &cached
-            .as_ref()
-            .ok_or(super::super::LineagePublicationError::Binding)?
-            .1;
+        let plan = reader.plan_for(&event.record)?;
         if let Some(mut value) = content::build(
             activity,
             receipt,
             prepared,
             spool,
             &event,
-            plan,
+            &plan,
             &connection,
         )? {
             if event.record.attempt.parent_sequence.is_none() {

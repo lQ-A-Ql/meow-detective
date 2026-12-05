@@ -33,10 +33,18 @@ impl VerificationBatch {
             reader.configure_fresh_read();
         }
         let trace = match trace {
-            Some(trace) if reader.bind_operation_trace(trace.clone())? => Some(trace),
-            _ => None,
+            Some(trace) => {
+                if !reader.bind_operation_trace(trace.clone())? {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "selected read plan requires native trace support",
+                    ));
+                }
+                Some(trace)
+            }
+            None => None,
         };
-        let reservation = read_reservation(reader.as_ref())?;
+        let reservation = read_reservation(reader.as_ref(), request.demand)?;
         let mut view = VerifiedView::new(
             reader,
             request.demand.ranges.clone(),
@@ -149,14 +157,18 @@ impl VerificationBatch {
     }
 }
 
-fn read_reservation(reader: &dyn EvidenceReader) -> io::Result<Arc<dyn ReaderResourceHold>> {
-    match reader.reserve_work(1024 * 1024)? {
+fn read_reservation(
+    reader: &dyn EvidenceReader,
+    demand: &domain::structure::ReadDemand,
+) -> io::Result<Arc<dyn ReaderResourceHold>> {
+    let bytes = super::digest::buffer_bytes(demand);
+    match reader.reserve_work(bytes)? {
         Some(reservation) => Ok(reservation),
         None => Ok(Arc::new(
             crate::resource_budget::global_pool()
                 .acquire(
                     crate::resource_budget::Resources {
-                        bytes: 1024 * 1024,
+                        bytes,
                         ..Default::default()
                     },
                     None,

@@ -87,15 +87,17 @@ pub fn check_read_control(
             "evidence read cancelled",
         ));
     }
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_millis();
-    if deadline_unix_ms.is_some_and(|deadline| now >= u128::from(deadline)) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "evidence read deadline expired",
-        ));
+    if let Some(deadline) = deadline_unix_ms {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(std::io::Error::other)?
+            .as_millis();
+        if now >= u128::from(deadline) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "evidence read deadline expired",
+            ));
+        }
     }
     Ok(())
 }

@@ -14,12 +14,21 @@ use super::super::{
 };
 use super::NativeTraceWriter;
 
+pub(super) struct RecordedPlan {
+    pub digest: String,
+    pub stored: StoredPlan,
+    pub record_sha256: String,
+    pub _reservation: source_kernel::resource_budget::ResourcePermit,
+}
+
 pub(super) struct WriterState {
     pub native: Option<SourcePageStorage>,
     pub page: NativeTracePage,
     pub page_bytes: u64,
     pub events: u64,
     pub plans: u64,
+    pub selected: Option<RecordedPlan>,
+    pub expanded: Option<RecordedPlan>,
     pub pending_parents: BTreeSet<u64>,
     pub required_range: usize,
     pub required_offset: u64,
@@ -40,6 +49,8 @@ impl WriterState {
             page_bytes: 0,
             events: 0,
             plans: 0,
+            selected: None,
+            expanded: None,
             pending_parents: BTreeSet::new(),
             required_range: 0,
             required_offset: binding
@@ -69,26 +80,31 @@ impl WriterState {
         plan: &ReadOperationPlan,
         expansion: Option<&NativeReadPlanExpansion>,
     ) -> Result<()> {
-        if self.sealed
-            || domain::structure::canonical_identity_digest("native-executed-read-plan-v1", plan)?
-                != digest
-        {
+        if self.sealed {
             return Err(NativeTraceError::Binding);
         }
-        plan.validate().map_err(|_| NativeTraceError::Operation)?;
+        if let Some(prior) = self.plan_record(digest) {
+            return if prior.stored.plan == *plan && prior.stored.expansion.as_ref() == expansion {
+                Ok(())
+            } else {
+                Err(NativeTraceError::Binding)
+            };
+        }
+        let reference = NativeReadPlanRef::from_plan(plan)?;
+        if reference.sha256 != digest {
+            return Err(NativeTraceError::Binding);
+        }
         match expansion {
-            None if NativeReadPlanRef::from_plan(plan)? != writer.binding.selected_plan => {
+            None if reference != writer.binding.selected_plan => {
                 return Err(NativeTraceError::Binding);
             }
             Some(expansion) => {
                 let selected = self
-                    .read_value::<StoredPlan>(
-                        writer,
-                        storage::PLAN,
-                        &writer.binding.selected_plan.sha256,
-                    )?
+                    .selected
+                    .as_ref()
+                    .map(|plan| &plan.stored.plan)
                     .ok_or(NativeTraceError::Binding)?;
-                expansion.validate(&selected.plan, plan)?;
+                expansion.validate(selected, plan)?;
             }
             _ => {}
         }
@@ -107,10 +123,34 @@ impl WriterState {
             plan: plan.clone(),
             expansion: expansion.cloned(),
         };
-        if self.write_value(writer, storage::PLAN, digest, &record)? {
+        let envelope = storage::envelope(&writer.binding.source_revision, storage::PLAN, &record)?;
+        if expansion.is_some() {
+            self.expanded = None;
+        }
+        let reservation = super::super::reader::reserve(envelope.payload.len() as u64)?;
+        let record_sha256 = envelope.record_id.clone();
+        if self.write_envelope(writer, storage::PLAN, digest, envelope)? {
             self.plans = self.plans.checked_add(1).ok_or(NativeTraceError::Binding)?;
         }
+        let cached = RecordedPlan {
+            digest: digest.into(),
+            stored: record,
+            record_sha256,
+            _reservation: reservation,
+        };
+        if expansion.is_none() {
+            self.selected = Some(cached);
+        } else {
+            self.expanded = Some(cached);
+        }
         Ok(())
+    }
+
+    pub(super) fn plan_record(&self, digest: &str) -> Option<&RecordedPlan> {
+        self.selected
+            .iter()
+            .chain(self.expanded.iter())
+            .find(|plan| plan.digest == digest)
     }
 
     pub(super) fn record(
@@ -118,15 +158,14 @@ impl WriterState {
         writer: &NativeTraceWriter,
         mut record: NativeTraceRecord,
     ) -> Result<()> {
-        if self.sealed || self.event(writer, record.attempt.sequence)?.is_some() {
+        if self.sealed || self.has_event(writer, record.attempt.sequence)? {
             return Err(NativeTraceError::Binding);
         }
-        record.attempt.validate()?;
         record.plan_record_sha256 = self.validate_operation(writer, &record)?;
         record.validate()?;
         self.pending_parents.remove(&record.attempt.sequence);
         if let Some(parent) = record.attempt.parent_sequence {
-            if self.event(writer, parent)?.is_some() {
+            if self.has_event(writer, parent)? {
                 return Err(NativeTraceError::Operation);
             }
             self.pending_parents.insert(parent);
@@ -202,7 +241,7 @@ impl WriterState {
             &manifest,
         )?;
         let reference = manifest.reference(envelope.record_id.clone())?;
-        self.write_value(writer, storage::MANIFEST, "manifest", &manifest)?;
+        self.write_envelope(writer, storage::MANIFEST, "manifest", envelope)?;
         self.sealed = true;
         Ok(reference)
     }

@@ -11,7 +11,6 @@ use super::{
 use crate::structure_runtime::{
     native_read_trace::{
         NativeTraceCursor, NativeTraceOutcome, NativeTraceReader, NativeTraceRecord,
-        VerifiedNativeTracePlan,
     },
     ActivityDefinition,
 };
@@ -40,20 +39,12 @@ pub(super) fn prepare(
         cancel,
     )?;
     let mut cursor = Some(reader.manifest().last_page.clone());
-    let mut cached: Option<(String, VerifiedNativeTracePlan)> = None;
     while let Some(page) = reader.next_page()? {
         let locator = cursor.take().ok_or(LineagePublicationError::Binding)?;
         spool.authenticated_page(&page, &locator)?;
         for (offset, record) in page.records.iter().enumerate() {
             evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
-            if cached
-                .as_ref()
-                .is_none_or(|(digest, _)| digest != &record.plan_record_sha256)
-            {
-                drop(cached.take());
-                cached = Some((record.plan_record_sha256.clone(), reader.plan_for(record)?));
-            }
-            let plan = &cached.as_ref().ok_or(LineagePublicationError::Binding)?.1;
+            let plan = reader.plan_for(record)?;
             let node = plan
                 .operations
                 .iter()
@@ -78,7 +69,15 @@ pub(super) fn prepare(
         }
         cursor = page.previous.clone();
     }
-    support::prepare(activity, receipt, root, cancel, prepared, &spool, &reader)?;
+    support::prepare(
+        activity,
+        receipt,
+        root,
+        cancel,
+        prepared,
+        &spool,
+        &mut reader,
+    )?;
     Ok(())
 }
 
