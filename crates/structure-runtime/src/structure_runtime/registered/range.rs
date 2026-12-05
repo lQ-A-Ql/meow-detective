@@ -147,14 +147,6 @@ pub(super) fn requires_range(request: &domain::structure::StructureRequest) -> b
             && !request.analysis_profiles.contains("native-import"))
 }
 
-pub(super) fn bind_targets(
-    context: &BindingContext<'_>,
-    descriptor: ExecutableDescriptor,
-    source: &SourceCaptureRef,
-) -> Result<BindingDecision, RuntimeError> {
-    Ok(bind_target_page(context, descriptor, source, 0, usize::MAX)?.decision)
-}
-
 pub(super) fn bind_target_page(
     context: &BindingContext<'_>,
     descriptor: ExecutableDescriptor,

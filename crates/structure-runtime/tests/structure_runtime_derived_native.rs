@@ -46,6 +46,105 @@ fn derived_capabilities_and_successor_work_keys_are_stable_across_attempts() {
 }
 
 #[test]
+fn derived_range_binding_preserves_continuation_across_definition_byte_pages() {
+    let native = NativeDerived::md();
+    let (mut request, seed) = request(&native, StructureGoal::RangeRead);
+    let original_page_bytes = request.resource_policy.page_bytes;
+    let length = serde_json::to_vec(&activity(&request, &seed))
+        .unwrap()
+        .len() as u64;
+    request.targets = (0..9)
+        .map(|ordinal| TargetSelector::Block {
+            view_id: seed.capability.view_id.clone(),
+            range: ByteRange::new(ordinal * 512, 32).unwrap(),
+        })
+        .collect();
+    request.resource_policy.page_bytes = length * 2 + 128;
+    let registry = registered_registry().unwrap();
+    let handler = registry
+        .get("registered-source", "verify-derived-range")
+        .unwrap();
+    let captures = BTreeMap::from([(
+        domain::structure::canonical_identity("source-capture-v1", &native.capture()).unwrap(),
+        native.capture(),
+    )]);
+    let mut inputs = CapabilityIndex::new(8).unwrap();
+    inputs.publish(seed.clone()).unwrap();
+    let context = BindingContext {
+        request: &request,
+        changed: &seed,
+        capabilities: &inputs,
+        admitted_captures: &captures,
+        source_queries: None,
+    };
+    let mut position = 0;
+    let mut seen = BTreeSet::new();
+    let mut pages = 0;
+    loop {
+        let page = handler.bind_page(&context, position, 4).unwrap();
+        let BindingDecision::Bound(definitions) = page.decision else {
+            panic!("derived ranges must bind")
+        };
+        assert!(!definitions.is_empty());
+        assert!(definitions.len() < 4);
+        assert!(
+            definitions
+                .iter()
+                .map(|definition| serde_json::to_vec(definition).unwrap().len() as u64)
+                .sum::<u64>()
+                <= request.resource_policy.page_bytes
+        );
+        for definition in &definitions {
+            assert!(seen.insert(definition.subject.identity().unwrap()));
+        }
+        pages += 1;
+        let Some(next) = page.next_position else {
+            break;
+        };
+        assert_eq!(next, position + definitions.len() as u32);
+        position = next;
+    }
+    assert!(pages > 1);
+    assert_eq!(
+        seen,
+        request
+            .targets
+            .iter()
+            .map(|target| target.identity().unwrap())
+            .collect()
+    );
+    request.resource_policy.page_bytes = original_page_bytes;
+    request.resource_policy.active_work_items = 4;
+    request.resource_policy.page_rows = 2;
+    let owner = runs::running(
+        &native.case.connection,
+        &request,
+        "derived-window",
+        "attempt",
+        "owner",
+    );
+    let report = run(
+        RuntimeStart {
+            connection: &native.case.connection,
+            case_root: native.case.root.path(),
+            request: &request,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
+            registry: &registry,
+            owner: &owner,
+            cancel: &Arc::new(AtomicBool::new(false)),
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(report.failed_activity_count, 0);
+    assert_eq!(report.activity_count, 18);
+    assert!(report.resident_window.peak_activities <= 4);
+    assert_eq!(report.target_results.len(), 9);
+    assert!(report.goals_complete());
+}
+
+#[test]
 fn registered_raw_source_keeps_its_actual_byte_oracle_and_releases_read_ownership() {
     admission::assert_raw_source_execution();
 }
@@ -53,6 +152,7 @@ fn registered_raw_source_keeps_its_actual_byte_oracle_and_releases_read_ownershi
 fn request(native: &NativeDerived, goal: StructureGoal) -> (StructureRequest, CapabilityEntry) {
     let capture = native.capture();
     let mut request = native.case.request(vec![capture.clone()]);
+    request.resource_policy.readers = 4;
     let seed = registered_source_seed(
         &native.case.connection,
         &capture,
