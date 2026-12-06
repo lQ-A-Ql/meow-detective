@@ -62,6 +62,7 @@ impl OverlayDisk {
         config: CowDiskConfig,
     ) -> Result<Self, EmulationError> {
         validate_config(&identity, &parent, config)?;
+        parent.validate_read_scope()?;
         let overlay = Overlay::create(overlay_path, identity.clone(), config.cluster_size)?;
         Ok(Self {
             parent,
@@ -78,8 +79,14 @@ impl OverlayDisk {
         self.identity.logical_length()
     }
 
+    pub fn validate_read_scope(&self) -> Result<(), EmulationError> {
+        self.parent.validate_read_scope()?;
+        Ok(())
+    }
+
     pub fn read_exact_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), EmulationError> {
         validate_range(offset, buffer.len(), self.len())?;
+        self.validate_read_scope()?;
         let cluster_size = self.config.cluster_size as usize;
         let mut cluster = vec![0u8; cluster_size];
         let mut copied = 0usize;
@@ -136,6 +143,10 @@ impl OverlayDisk {
             buffer[copied..copied + count].copy_from_slice(&cluster[intra..intra + count]);
             copied += count;
         }
+        if let Err(error) = self.validate_read_scope() {
+            buffer.fill(0);
+            return Err(error);
+        }
         Ok(())
     }
 
@@ -147,6 +158,7 @@ impl OverlayDisk {
             });
         }
         validate_range(offset, buffer.len(), self.len())?;
+        self.validate_read_scope()?;
         if buffer.is_empty() {
             return Ok(());
         }
@@ -178,6 +190,7 @@ impl OverlayDisk {
             consumed += count;
             clusters.push((cluster_index, cluster));
         }
+        self.validate_read_scope()?;
         state.overlay.commit_clusters(&clusters)?;
         for (cluster_index, data) in clusters {
             state.cache.insert(cluster_index, &data);
@@ -245,9 +258,6 @@ fn validate_config(
     {
         return Err(EmulationError::InvalidClusterSize(config.cluster_size));
     }
-    // Length is the only parent-identity value this crate can enforce. The
-    // digest is an opaque session binding; source admission and availability
-    // remain the application service's responsibility.
     if parent.len() != identity.logical_length() {
         return Err(EmulationError::ParentMismatch);
     }

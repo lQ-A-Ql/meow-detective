@@ -12,6 +12,7 @@ pub trait CowDiskView: Send + Sync {
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
+    fn validate_read_scope(&self) -> Result<(), EmulationError>;
     fn read_exact_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), EmulationError>;
     fn write_all_at(&self, offset: u64, buffer: &[u8]) -> Result<(), EmulationError>;
     fn flush(&self) -> Result<(), EmulationError>;
@@ -43,6 +44,7 @@ impl CowDisk {
     }
 
     pub fn from_view(view: Arc<dyn CowDiskView>) -> Result<Self, EmulationError> {
+        view.validate_read_scope()?;
         if view.is_empty() || !view.len().is_multiple_of(512) {
             return Err(EmulationError::ParentMismatch);
         }
@@ -80,6 +82,13 @@ impl CowDisk {
         match &self.backing {
             Backing::Overlay(disk) => disk.read_exact_at(offset, buffer),
             Backing::View(view) => view.read_exact_at(offset, buffer),
+        }
+    }
+
+    pub fn validate_read_scope(&self) -> Result<(), EmulationError> {
+        match &self.backing {
+            Backing::Overlay(disk) => disk.validate_read_scope(),
+            Backing::View(view) => view.validate_read_scope(),
         }
     }
 

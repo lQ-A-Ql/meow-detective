@@ -140,6 +140,9 @@ impl BlockProvider for NtfsBootDisk {
     fn len(&self) -> u64 {
         self.length
     }
+    fn validate_read_scope(&self) -> Result<(), BlockDeviceError> {
+        self.parent.validate_read_scope()
+    }
     fn read_exact_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), BlockDeviceError> {
         let end = offset
             .checked_add(buffer.len() as u64)
@@ -151,6 +154,7 @@ impl BlockProvider for NtfsBootDisk {
                 size: self.length,
             });
         }
+        self.validate_read_scope()?;
         buffer.fill(0);
         if offset < 512 {
             let count = (512 - offset).min(buffer.len() as u64) as usize;
@@ -163,6 +167,10 @@ impl BlockProvider for NtfsBootDisk {
                 start - self.mapping.guest_volume_offset,
                 &mut buffer[begin..],
             )?;
+        }
+        if let Err(error) = self.validate_read_scope() {
+            buffer.fill(0);
+            return Err(error);
         }
         Ok(())
     }

@@ -109,15 +109,28 @@ impl CowDiskView for LvmSessionView {
         self.length
     }
 
+    fn validate_read_scope(&self) -> Result<(), EmulationError> {
+        for disk in &self.disks {
+            disk.validate_read_scope()?;
+        }
+        Ok(())
+    }
+
     fn read_exact_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), EmulationError> {
+        self.validate_read_scope()?;
         let pool = self.pool.lock().map_err(|_| EmulationError::LockPoisoned)?;
         let mut reader = pool.open_volume(self.index).map_err(mapping_error)?;
         reader.seek(SeekFrom::Start(offset))?;
         reader.read_exact(buffer)?;
+        if let Err(error) = self.validate_read_scope() {
+            buffer.fill(0);
+            return Err(error);
+        }
         Ok(())
     }
 
     fn write_all_at(&self, offset: u64, buffer: &[u8]) -> Result<(), EmulationError> {
+        self.validate_read_scope()?;
         if !self.writable {
             return Err(mapping_error(
                 "host edits require a linear or striped LVM mapping",

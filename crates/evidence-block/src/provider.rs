@@ -12,6 +12,10 @@ pub trait BlockProvider: Send + Sync {
         self.len() == 0
     }
 
+    fn validate_read_scope(&self) -> Result<(), BlockDeviceError> {
+        Ok(())
+    }
+
     fn read_exact_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), BlockDeviceError>;
 }
 

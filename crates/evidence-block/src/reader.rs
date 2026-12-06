@@ -38,6 +38,14 @@ impl<R: EvidenceReader + 'static> BlockProvider for EvidenceReaderBlockProvider<
         self.byte_len
     }
 
+    fn validate_read_scope(&self) -> Result<(), BlockDeviceError> {
+        self.reader
+            .lock()
+            .map_err(|_| BlockDeviceError::LockPoisoned)?
+            .validate_read_scope()?;
+        Ok(())
+    }
+
     fn read_exact_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), BlockDeviceError> {
         let request_len =
             u64::try_from(buffer.len()).map_err(|_| BlockDeviceError::ArithmeticOverflow)?;
@@ -55,8 +63,13 @@ impl<R: EvidenceReader + 'static> BlockProvider for EvidenceReaderBlockProvider<
             .reader
             .lock()
             .map_err(|_| BlockDeviceError::LockPoisoned)?;
+        reader.validate_read_scope()?;
         reader.seek(SeekFrom::Start(offset))?;
         reader.read_exact(buffer)?;
+        if let Err(error) = reader.validate_read_scope() {
+            buffer.fill(0);
+            return Err(error.into());
+        }
         Ok(())
     }
 }
