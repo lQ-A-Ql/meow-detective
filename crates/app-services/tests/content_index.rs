@@ -92,6 +92,19 @@ fn setup() -> fixture::EvidenceCase {
                 }])
                 .unwrap();
             writer.commit().unwrap();
+            import_core::search_metadata_projection::publish_generation(
+                &source,
+                &domain::DataSourceId("source".into()),
+                &app_services::source_db::registered_source_index_dir(
+                    conn,
+                    &case.active.case_root,
+                    &domain::DataSourceId("source".into()),
+                )
+                .unwrap(),
+                index.generation(),
+                index.schema_version(),
+            )
+            .unwrap();
             Ok(())
         })
         .unwrap();
@@ -279,4 +292,157 @@ fn changed_input_marks_published_coverage_stale_and_rebuilds_without_old_text() 
             Ok(())
         })
         .unwrap();
+}
+
+#[test]
+fn directory_switch_without_completion_never_skips_the_remaining_files() {
+    let case = setup();
+    case.active
+        .with_conn(|conn| {
+            let cancel = AtomicBool::new(false);
+            content_index_service::build(
+                conn,
+                &case.active.case_root,
+                &case.active.meta.id,
+                "source",
+                &cancel,
+                &|_, _| cancel.store(true, Ordering::Release),
+            )
+            .unwrap_err();
+            let current = app_services::source_db::registered_source_index_dir(
+                conn,
+                &case.active.case_root,
+                &domain::DataSourceId("source".into()),
+            )
+            .unwrap();
+            let next = std::fs::read_dir(current.parent().unwrap())
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .find(|path| {
+                    path.file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .contains(".content-")
+                })
+                .unwrap();
+            app_services::import_analysis::replace_index_generation(&next, &current).unwrap();
+            assert!(
+                content_index_service::coverage::get(
+                    conn,
+                    &case.active.case_root,
+                    &case.active.meta.id,
+                    "source"
+                )
+                .unwrap()
+                .stale
+            );
+            content_index_service::build(
+                conn,
+                &case.active.case_root,
+                &case.active.meta.id,
+                "source",
+                &AtomicBool::new(false),
+                &|_, _| {},
+            )
+            .unwrap();
+            assert_eq!(search(conn, &case, "distinctive").len(), 1);
+            assert!(
+                !content_index_service::coverage::get(
+                    conn,
+                    &case.active.case_root,
+                    &case.active.meta.id,
+                    "source"
+                )
+                .unwrap()
+                .stale
+            );
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn committed_directory_recovers_after_process_exit_without_reading_evidence_again() {
+    let case = setup();
+    drop(
+        persistence_source::runtime::close_source_store(&case.active.case_root, "source").unwrap(),
+    );
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "content_index_publication_process_worker",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(
+            "FORENSICS_CONTENT_INDEX_PROCESS_ROOT",
+            &case.active.case_root,
+        )
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(73));
+    case.active
+        .with_conn(|connection| {
+            let before: String = connection.query_row(
+            "SELECT index_generation FROM content_index_checkpoints WHERE sealed=1 AND published=0",
+            [], |row| row.get(0),
+        ).unwrap();
+            let reads = std::sync::atomic::AtomicU64::new(0);
+            let summary = content_index_service::build(
+                connection,
+                &case.active.case_root,
+                &case.active.meta.id,
+                "source",
+                &AtomicBool::new(false),
+                &|_, _| {
+                    reads.fetch_add(1, Ordering::Relaxed);
+                },
+            )
+            .unwrap();
+            assert!(summary.complete);
+            assert_eq!(reads.load(Ordering::Relaxed), 0);
+            let after: String = connection
+                .query_row(
+                    "SELECT index_generation FROM content_index_checkpoints WHERE published=1",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(before, after);
+            assert_eq!(search(connection, &case, "distinctive").len(), 1);
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+#[ignore = "process exit worker"]
+fn content_index_publication_process_worker() {
+    let root =
+        std::path::PathBuf::from(std::env::var_os("FORENSICS_CONTENT_INDEX_PROCESS_ROOT").unwrap());
+    let active = app_services::case_service::open_case(&root).unwrap();
+    let connection = active.connection().unwrap();
+    connection
+        .create_scalar_function(
+            "exit_content_publication",
+            0,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+            |_| -> rusqlite::Result<i64> { std::process::exit(73) },
+        )
+        .unwrap();
+    connection
+        .execute_batch(
+            "CREATE TEMP TRIGGER exit_content BEFORE UPDATE ON content_index_checkpoints
+        WHEN NEW.published=1 BEGIN SELECT exit_content_publication(); END;",
+        )
+        .unwrap();
+    content_index_service::build(
+        &connection,
+        &root,
+        &active.meta.id,
+        "source",
+        &AtomicBool::new(false),
+        &|_, _| {},
+    )
+    .unwrap();
 }

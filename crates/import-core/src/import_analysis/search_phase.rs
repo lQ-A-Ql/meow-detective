@@ -4,10 +4,8 @@ use std::{
     sync::atomic::Ordering,
 };
 
-use crate::search_metadata_projection::{MetadataProjection, SearchProjectionMarker};
-use persistence_source::fjall::{
-    CatalogEntryType, KeyPart, PersistMode, ScanDirection, VersionedEnvelope,
-};
+use crate::search_metadata_projection::MetadataProjection;
+use persistence_source::fjall::{CatalogEntryType, ScanDirection};
 use rusqlite::Connection;
 use search::{SearchIndex, SearchMetadataWriter};
 
@@ -101,40 +99,18 @@ fn write_search_marker(
 ) -> Result<(), ImportAnalysisError> {
     let connection =
         persistence_source::control::opening::open_source_database_read_only(&options.db_path)?;
-    let source = source_kernel::source_db::open_fjall_source_for_build(
+    if search_input_revision(&connection)? != input_revision {
+        return Err(ImportAnalysisError::Other(
+            "Search projection input changed".into(),
+        ));
+    }
+    crate::search_metadata_projection::publish_generation(
         &connection,
         &options.data_source_id,
-    )?;
-    let marker_payload = SearchProjectionMarker {
-        source_id: options.data_source_id.0.clone(),
-        input_revision: input_revision.to_owned(),
-        generation: generation.to_owned(),
+        &options.index_dir,
+        generation,
         schema_version,
-        index_path: options.index_dir.to_string_lossy().into_owned(),
-    };
-    let marker = VersionedEnvelope::from_serializable(
-        "search_projection_generation",
-        1,
-        format!("search:{}", options.data_source_id.0),
-        &options.data_source_id.0,
-        1,
-        &marker_payload,
     )
-    .map_err(|error| ImportAnalysisError::Other(error.to_string()))?;
-    let key = persistence_source::fjall::encode_key(
-        "search",
-        &[KeyPart::Text(options.data_source_id.0.clone())],
-    )
-    .map_err(|error| ImportAnalysisError::Other(error.to_string()))?;
-    source
-        .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
-            key,
-            &marker,
-            PersistMode::SyncAll,
-        )
-        .map_err(|error| ImportAnalysisError::Other(error.to_string()))?;
-    Ok(())
 }
 
 fn search_input_revision(conn: &Connection) -> Result<String, ImportAnalysisError> {
