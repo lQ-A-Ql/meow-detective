@@ -273,7 +273,7 @@ impl FileNamespaceSnapshot {
     }
 
     fn validate(&self) -> Result<(), NamespaceSnapshotError> {
-        self.scope.validate().map_err(classify_scope_error)?;
+        self.scope.validate_cached().map_err(classify_scope_error)?;
         let current = self.native.snapshot();
         if self
             .native
@@ -284,7 +284,7 @@ impl FileNamespaceSnapshot {
             return Err(NamespaceSnapshotError::SourceInvalidated);
         }
         self.cursors.validate_time()?;
-        self.scope.validate().map_err(classify_scope_error)
+        self.scope.validate_cached().map_err(classify_scope_error)
     }
 }
 

@@ -62,7 +62,7 @@ impl ValidatedReceipt {
 
     pub fn validate(&self) -> io::Result<()> {
         self.validate_epoch()?;
-        self.scope.validate()
+        self.scope.validate_full()
     }
 
     pub fn validate_epoch(&self) -> io::Result<()> {
@@ -206,7 +206,7 @@ impl VerificationBatch {
         scope: SourceReadScope,
         cancel: &AtomicBool,
     ) -> io::Result<Arc<ValidatedReceipt>> {
-        scope.validate()?;
+        scope.validate_full()?;
         if receipt.source_revision != *scope.source()
             || receipt.dependency_revisions != scope.dependencies()
             || receipt.scope_fingerprint != scope.fingerprint()
@@ -249,7 +249,7 @@ impl VerificationBatch {
                 "native-checksum verification requires an admitted native verifier",
             ));
         }
-        scope.validate()?;
+        scope.validate_full()?;
         let failed = self.failure_window(&scope)?;
         if failed.load(Ordering::Acquire) {
             return Err(io::Error::other("verification window failed"));

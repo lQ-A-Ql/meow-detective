@@ -6,6 +6,9 @@
 //! E01 reader plans and caching, source publication leases, scoped background
 //! task execution, and the partition probe model. It must never depend on `app-services`.
 
+#[cfg(test)]
+extern crate self as source_kernel;
+
 pub mod active_case;
 pub mod artifact_storage_service;
 pub mod connection;

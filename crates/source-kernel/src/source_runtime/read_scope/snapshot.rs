@@ -31,27 +31,6 @@ pub(super) fn capture_physical(
     source: &SourceRevisionRef,
     dependencies: &[SourceRevisionRef],
 ) -> io::Result<ScopeSnapshot> {
-    let id = DataSourceId(source.source_id.clone());
-    let (_, content) = SourceRevisionRepo::new(conn)
-        .current(&source.case_id, &source.source_id)
-        .map_err(io::Error::other)?;
-    if dependencies != std::slice::from_ref(source)
-        || !matches!(
-            DataSourceRepo::new(conn)
-                .source_kind(&id)
-                .map_err(io::Error::other)?,
-            domain::DataSourceKind::Raw | domain::DataSourceKind::E01
-        )
-        || !content
-            .metadata_identity
-            .as_deref()
-            .is_some_and(|value| value.starts_with("metadata-v2:"))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "physical content scope requires one captured RAW/E01 metadata identity",
-        ));
-    }
     capture_with_policy(conn, source, dependencies, true)
 }
 
@@ -64,6 +43,10 @@ fn capture_with_policy(
     let revisions = SourceRevisionRepo::new(conn);
     let sources = DataSourceRepo::new(conn);
     let source_id = DataSourceId(source.source_id.clone());
+    let mut source_kind = None;
+    if physical_content && dependencies != std::slice::from_ref(source) {
+        return Err(invalid_physical_scope());
+    }
     let bindings = dependencies
         .iter()
         .map(|reference| {
@@ -74,9 +57,17 @@ fn capture_with_policy(
             if current != *reference {
                 return Err(io::Error::other(super::super::SourceInvalidated));
             }
-            let physical = matches!(sources.source_kind(&id).map_err(io::Error::other)?,
+            let kind = sources.source_kind(&id).map_err(io::Error::other)?;
+            let path = sources.source_path(&id).map_err(io::Error::other)?;
+            if reference == source {
+                source_kind = Some(kind.clone());
+            }
+            let physical = matches!(kind,
                 domain::DataSourceKind::Raw | domain::DataSourceKind::E01)
                 && revision.metadata_identity.as_deref().is_some_and(|value| value.starts_with("metadata-v2:"));
+            if physical_content && !physical {
+                return Err(invalid_physical_scope());
+            }
             let physical_dependency = physical && (physical_content || reference != source);
             if !physical && !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
                 return Err(io::Error::other("source dependency has neither published data nor captured physical metadata"));
@@ -93,11 +84,8 @@ fn capture_with_policy(
             }
             Ok((
                 reference.clone(),
-                sources.source_path(&id).map_err(io::Error::other)?,
-                sources
-                    .source_kind(&id)
-                    .map_err(io::Error::other)?
-                    .to_string(),
+                path,
+                kind.to_string(),
                 binding.to_string(),
             ))
         })
@@ -109,6 +97,27 @@ fn capture_with_policy(
     {
         return Err(io::Error::other(super::super::SourceInvalidated));
     }
+    let source_kind =
+        source_kind.ok_or_else(|| io::Error::other(super::super::SourceInvalidated))?;
+    let versions = capture_versions(conn, source, &source_kind, physical_content)?;
+    let publication = if physical_content {
+        "captured_physical_metadata".into()
+    } else {
+        capture_publication(conn, source, &source_id)?
+    };
+    Ok(ScopeSnapshot {
+        dependencies: bindings,
+        versions,
+        publication,
+    })
+}
+
+fn capture_versions(
+    conn: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    kind: &domain::DataSourceKind,
+    physical_content: bool,
+) -> io::Result<String> {
     let versions = if physical_content {
         Vec::new()
     } else {
@@ -117,7 +126,7 @@ fn capture_with_policy(
             .map_err(io::Error::other)?
     };
     if matches!(
-        sources.source_kind(&source_id).map_err(io::Error::other)?,
+        kind,
         domain::DataSourceKind::MdRaid
             | domain::DataSourceKind::LvmLogicalVolume
             | domain::DataSourceKind::BtrfsPool
@@ -141,16 +150,14 @@ fn capture_with_policy(
         version_states
             .push(serde_json::json!({"version": version, "identityState": object.identity_state}));
     }
-    let publication = if physical_content {
-        "captured_physical_metadata".into()
-    } else {
-        capture_publication(conn, source, &source_id)?
-    };
-    Ok(ScopeSnapshot {
-        dependencies: bindings,
-        versions: serde_json::to_string(&version_states).map_err(io::Error::other)?,
-        publication,
-    })
+    serde_json::to_string(&version_states).map_err(io::Error::other)
+}
+
+fn invalid_physical_scope() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "physical content scope requires one captured RAW/E01 metadata identity",
+    )
 }
 
 fn capture_publication(

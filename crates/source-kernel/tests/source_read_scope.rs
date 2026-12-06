@@ -1,0 +1,279 @@
+#[allow(dead_code)]
+#[path = "support/namespace_snapshot.rs"]
+mod fixture;
+
+use std::{
+    io::{Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
+
+use evidence_core::RawImageReader;
+use persistence_source::fjall;
+use source_kernel::source_runtime::{read_scope::SourceReadScope, SourceInvalidated};
+
+use fixture::Fixture;
+
+fn physical(fixture: &Fixture) -> (SourceReadScope, PathBuf) {
+    let path = fixture.root.path().join("scope-backing.raw");
+    std::fs::write(&path, [0x31; 8192]).unwrap();
+    let scope = SourceReadScope::acquire(fixture.root.path(), &fixture.source)
+        .unwrap()
+        .with_backing_files(std::slice::from_ref(&path))
+        .unwrap();
+    (scope, path)
+}
+
+fn replace_bytes(path: &Path) {
+    let modified = path.metadata().unwrap().modified().unwrap();
+    let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.write_all(&[0x72; 8192]).unwrap();
+    file.sync_all().unwrap();
+    file.set_times(std::fs::FileTimes::new().set_modified(modified))
+        .unwrap();
+}
+
+fn assert_invalidated(error: std::io::Error) {
+    assert!(error
+        .get_ref()
+        .is_some_and(|cause| cause.is::<SourceInvalidated>()));
+}
+
+fn data_version(connection: &rusqlite::Connection) -> u64 {
+    connection
+        .pragma_query_value(None, "data_version", |row| row.get(0))
+        .unwrap()
+}
+
+fn clone_generation(fixture: &Fixture, name: &str) -> PathBuf {
+    let control = fixture.control();
+    let previous = persistence_source::detail::generation_name(&control).unwrap();
+    let source = persistence_source::detail::require_source_store(&control).unwrap();
+    let target = source.database().path().parent().unwrap().join(name);
+    let cancel = AtomicBool::new(false);
+    let (cloned, receipt) = fjall::clone_verified_generation_with_control(
+        &source,
+        &fixture.source.source_id,
+        &target,
+        fjall::DatabaseConfig::default(),
+        &cancel,
+        |_| {},
+    )
+    .unwrap();
+    receipt.seal(&cloned, name, &cancel).unwrap();
+    persistence_source::detail::bind_generation_if_current(&control, &previous, name).unwrap();
+    target
+}
+
+fn publish_changed_catalog(fixture: &Fixture, name: &str) {
+    let control = fixture.control();
+    let previous = persistence_source::detail::generation_name(&control).unwrap();
+    let source = persistence_source::detail::require_source_store(&control).unwrap();
+    let target = source.database().path().parent().unwrap().join(name);
+    let cancel = AtomicBool::new(false);
+    let successor = fjall::clone_catalog_generation_with_control(
+        &source,
+        &fixture.source.source_id,
+        target,
+        fjall::DatabaseConfig::default(),
+        &cancel,
+        |_| {},
+    )
+    .unwrap();
+    let mut changed = fixture::entry(1, None, false);
+    changed.data_source_id = domain::DataSourceId(fixture.source.source_id.clone());
+    fjall::CatalogRecordStore::from_source_store(successor.clone())
+        .upsert(
+            &persistence_source::detail::file_record(&changed),
+            fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
+    let source_id = &fixture.source.source_id;
+    let key = fjall::encode_key("projection", &[fjall::KeyPart::Text(source_id.clone())]).unwrap();
+    let marker = fjall::VersionedEnvelope::new(
+        "source_projection_complete",
+        1,
+        format!("projection:{source_id}"),
+        source_id,
+        1,
+        source_id.as_bytes().to_vec(),
+    );
+    let receipt = successor
+        .write_envelope(
+            fjall::KeyspaceName::Meta,
+            key,
+            &marker,
+            fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
+    fjall::seal_source_generation_with_control(
+        &successor,
+        source_id,
+        name,
+        &hex::encode(receipt.batch_digest),
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
+    fjall::pin_verified_immutable_catalog(&successor, source_id, &cancel).unwrap();
+    persistence_source::detail::bind_generation_if_current(&control, &previous, name).unwrap();
+}
+
+#[test]
+fn lease_checks_share_discovered_physical_failure_without_rechecking_file_identity() {
+    let fixture = Fixture::new(1);
+    let (scope, path) = physical(&fixture);
+    let worker = scope.fork().unwrap();
+    replace_bytes(&path);
+    scope.validate_lease().unwrap();
+    worker.validate_lease().unwrap();
+    assert_invalidated(scope.validate_physical().unwrap_err());
+    assert_invalidated(scope.validate_lease().unwrap_err());
+    assert_invalidated(worker.validate_lease().unwrap_err());
+    assert_invalidated(worker.validate_epoch().unwrap_err());
+}
+
+#[test]
+fn default_stream_rejects_external_physical_change_and_clears_entire_output() {
+    let fixture = Fixture::new(1);
+    let (scope, path) = physical(&fixture);
+    let mut reader = scope
+        .wrap(Box::new(RawImageReader::open(&path).unwrap()))
+        .unwrap();
+    let mut bytes = [0xa5; 64];
+    reader.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, [0x31; 64]);
+    replace_bytes(&path);
+    bytes.fill(0xa5);
+    assert_invalidated(reader.read(&mut bytes).unwrap_err());
+    assert_eq!(bytes, [0; 64]);
+    bytes.fill(0xa5);
+    assert_invalidated(
+        reader
+            .read_with_control(&mut bytes, &AtomicBool::new(false), None)
+            .unwrap_err(),
+    );
+    assert_eq!(bytes, [0; 64]);
+}
+
+#[test]
+fn bounded_internal_reader_keeps_external_validation_at_its_range_boundary() {
+    let fixture = Fixture::new(1);
+    let (scope, path) = physical(&fixture);
+    let mut reader = scope
+        .wrap_for_bounded_read(Box::new(RawImageReader::open(&path).unwrap()))
+        .unwrap();
+    scope.validate_cached().unwrap();
+    let mut bytes = [0xa5; 64];
+    reader.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, [0x31; 64]);
+    replace_bytes(&path);
+    scope.validate_lease().unwrap();
+    assert_invalidated(reader.validate_read_scope().unwrap_err());
+    bytes.fill(0xa5);
+    assert_invalidated(reader.read(&mut bytes).unwrap_err());
+    assert_eq!(bytes, [0; 64]);
+}
+
+#[test]
+fn controlled_stream_preserves_cancellation_and_clears_entire_output() {
+    let fixture = Fixture::new(1);
+    let (scope, path) = physical(&fixture);
+    let mut reader = scope
+        .wrap(Box::new(RawImageReader::open(&path).unwrap()))
+        .unwrap();
+    let mut bytes = [0xa5; 64];
+    let error = reader
+        .read_with_control(&mut bytes, &AtomicBool::new(true), None)
+        .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+    assert_eq!(bytes, [0; 64]);
+}
+
+#[test]
+fn case_registration_changes_are_observed_by_each_worker_connection() {
+    let fixture = Fixture::new(1);
+    let scope = SourceReadScope::acquire(fixture.root.path(), &fixture.source).unwrap();
+    let worker = scope.fork().unwrap();
+    fixture
+        .case
+        .execute(
+            "UPDATE data_sources SET source_path='changed-source' WHERE id=?1",
+            [&fixture.source.source_id],
+        )
+        .unwrap();
+    scope.validate_lease().unwrap();
+    worker.validate_lease().unwrap();
+    assert_invalidated(scope.validate_cached().unwrap_err());
+    assert_invalidated(worker.validate_cached().unwrap_err());
+    assert_invalidated(scope.validate_full().unwrap_err());
+}
+
+#[test]
+fn control_generation_rebinding_preserves_only_identical_catalog_content() {
+    let fixture = Fixture::new(1);
+    let scope = SourceReadScope::acquire(fixture.root.path(), &fixture.source).unwrap();
+    let worker = scope.fork().unwrap();
+    let case_version = data_version(&fixture.case);
+    clone_generation(&fixture, "source.fjall.build.same-content");
+    assert_eq!(data_version(&fixture.case), case_version);
+    scope.validate_cached().unwrap();
+    worker.validate_cached().unwrap();
+    scope.validate_cached().unwrap();
+    clone_generation(&fixture, "source.fjall.build.next-content");
+    scope.validate_full().unwrap();
+    publish_changed_catalog(&fixture, "source.fjall.build.changed-catalog");
+    assert_eq!(data_version(&fixture.case), case_version);
+    assert_invalidated(scope.validate_cached().unwrap_err());
+    assert_invalidated(worker.validate_cached().unwrap_err());
+}
+
+#[test]
+fn unchanged_database_versions_do_not_hide_pinned_or_current_generation_file_changes() {
+    let fixture = Fixture::new(1);
+    let scope = SourceReadScope::acquire(fixture.root.path(), &fixture.source).unwrap();
+    let original = persistence_source::runtime::open_source_read_only(
+        fixture.root.path(),
+        &fixture.source.source_id,
+    )
+    .unwrap()
+    .source_root()
+    .to_owned();
+    let current = clone_generation(&fixture, "source.fjall.build.seal-window");
+    scope.validate_cached().unwrap();
+    let control = fixture.control();
+    for path in [original, current] {
+        for name in [
+            fjall::SOURCE_GENERATION_SEAL_FILE,
+            fjall::SOURCE_GENERATION_MANIFEST_FILE,
+        ] {
+            let case_version = data_version(&fixture.case);
+            let control_version = data_version(&control);
+            let marker = path.join(name);
+            let expected = std::fs::read(&marker).unwrap();
+            std::fs::write(&marker, b"invalid-generation-marker").unwrap();
+            assert!(scope.validate_cached().is_err());
+            assert!(scope.validate_cached().is_err());
+            assert_eq!(data_version(&fixture.case), case_version);
+            assert_eq!(data_version(&control), control_version);
+            std::fs::write(marker, expected).unwrap();
+            scope.validate_cached().unwrap();
+        }
+    }
+}
+
+#[test]
+fn eof_and_seek_still_reject_revoked_direct_streams() {
+    let fixture = Fixture::new(1);
+    let (scope, path) = physical(&fixture);
+    let mut reader = scope
+        .wrap(Box::new(RawImageReader::open(&path).unwrap()))
+        .unwrap();
+    reader.seek(SeekFrom::End(0)).unwrap();
+    source_kernel::source_runtime::lease::invalidate_source(
+        &fixture.source.case_id,
+        &fixture.source.source_id,
+    );
+    assert_invalidated(reader.read(&mut []).unwrap_err());
+    assert_invalidated(reader.seek(SeekFrom::End(0)).unwrap_err());
+}

@@ -88,7 +88,7 @@ impl SourcePublicationLease {
 
     /// Published-scope consumers share the current source owner and its revocation epoch.
     pub fn acquire_verified_scope(scope: super::read_scope::SourceReadScope) -> io::Result<Self> {
-        scope.validate()?;
+        scope.validate_full()?;
         let reference = scope.source().clone();
         let lease =
             Self::acquire_basis(&reference.case_id, &reference.source_id, None, Some(scope));
@@ -151,7 +151,7 @@ impl SourcePublicationLease {
             factory.validate_snapshot()?;
         }
         if let Some(scope) = &self.read_scope {
-            scope.validate()?;
+            scope.validate_full()?;
         }
         for receipt in &self.receipts {
             receipt.validate()?;

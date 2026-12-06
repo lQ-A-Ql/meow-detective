@@ -84,7 +84,7 @@ impl SnapshotAnalysisSession {
                 "snapshot analysis generation identity is empty",
             ));
         }
-        scope.validate()?;
+        scope.validate_full()?;
         Ok(Self {
             scope,
             target_id,
@@ -97,10 +97,10 @@ impl SnapshotAnalysisSession {
     }
 
     pub fn seal<T: Serialize>(self, output: &T) -> io::Result<SnapshotAnalysisProof> {
-        self.scope.validate()?;
+        self.scope.validate_full()?;
         let bytes = serde_json::to_vec(output).map_err(io::Error::other)?;
         let output_sha256 = hex::encode(Sha256::digest(&bytes));
-        self.scope.validate()?;
+        self.scope.validate_full()?;
         let receipt = SnapshotAnalysisReceipt::new(
             self.scope.source().clone(),
             self.scope.dependencies().to_vec(),
@@ -154,7 +154,7 @@ impl SnapshotAnalysisProof {
     }
 
     pub fn validate(&self) -> io::Result<()> {
-        self.scope.validate()?;
+        self.scope.validate_full()?;
         self.receipt.validate().map_err(io::Error::other)?;
         if self.receipt.source_revision != *self.scope.source()
             || self.receipt.dependency_revisions.as_slice() != self.scope.dependencies()
@@ -163,7 +163,7 @@ impl SnapshotAnalysisProof {
         {
             return Err(io::Error::other(SourceInvalidated));
         }
-        self.scope.validate()
+        self.scope.validate_full()
     }
 }
 

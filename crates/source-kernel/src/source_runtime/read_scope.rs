@@ -3,6 +3,7 @@ mod fork;
 mod physical;
 mod reader;
 mod snapshot;
+mod validation;
 
 use std::{
     io,
@@ -48,7 +49,14 @@ struct Generation {
     native: ReadOnlySourceStorageHandle,
     binding: String,
     root: std::path::PathBuf,
-    control: Mutex<rusqlite::Connection>,
+    control: Mutex<GenerationControl>,
+}
+
+struct GenerationControl {
+    connection: rusqlite::Connection,
+    data_version: Option<u64>,
+    verified_binding: String,
+    current: ReadOnlySourceStorageHandle,
 }
 
 struct Database {
@@ -133,7 +141,7 @@ impl SourceReadScope {
             physical_content,
             _reservation: reservation,
         }));
-        scope.validate()?;
+        scope.validate_full()?;
         Ok(scope)
     }
 
@@ -147,7 +155,7 @@ impl SourceReadScope {
         )
         .map_err(io::Error::other)?;
         scope.physical = Some(Arc::new(physical));
-        self.validate()?;
+        self.validate_full()?;
         Ok(self)
     }
 
@@ -167,12 +175,12 @@ impl SourceReadScope {
         &self.0.manifest_identity
     }
     pub fn host_io_domain(&self) -> io::Result<super::leaf_schedule::HostIoDomainId> {
-        self.validate()?;
+        self.validate_cached()?;
         let domain = match &self.0.physical {
             Some(physical) => physical.host_io_domain()?,
             None => super::leaf_schedule::HostIoDomainId::unknown(),
         };
-        self.validate()?;
+        self.validate_cached()?;
         Ok(domain)
     }
     pub fn fence_connection<'a>(
@@ -182,73 +190,23 @@ impl SourceReadScope {
         super::lease::SourcePublicationFence::install_read_scope(connection, self.clone())
     }
 
-    pub fn validate(&self) -> io::Result<()> {
-        self.validate_epoch()?;
-        let mut database = self
-            .0
-            .database
-            .lock()
-            .map_err(|_| io::Error::other("source scope lock poisoned"))?;
-        let data_version = snapshot::data_version(&database.connection)?;
-        if Some(data_version) != database.data_version {
-            let transaction = database
-                .connection
-                .unchecked_transaction()
-                .map_err(io::Error::other)?;
-            let current = if self.0.physical_content {
-                snapshot::capture_physical(&transaction, &self.0.source, &self.0.dependencies)?
-            } else {
-                snapshot::capture(&transaction, &self.0.source, &self.0.dependencies)?
-            };
-            if current != database.snapshot {
-                return Err(io::Error::other(super::lease::SourceInvalidated));
-            }
-            transaction.commit().map_err(io::Error::other)?;
-            database.data_version = Some(data_version);
-        }
-        drop(database);
-        if let Some(generation) = &self.0.generation {
-            let control = generation
-                .control
-                .lock()
-                .map_err(|_| io::Error::other("source control lock poisoned"))?;
-            let bound =
-                persistence_source::detail::generation_name(&control).map_err(io::Error::other)?;
-            if snapshot::manifest_identity(&generation.native, &self.0.source.source_id)?
-                != self.0.manifest_identity
-                || bound != generation.binding
-                    && snapshot::manifest_identity(
-                        &persistence_source::runtime::open_source_read_only(
-                            &generation.root,
-                            &self.0.source.source_id,
-                        )
-                        .map_err(io::Error::other)?,
-                        &self.0.source.source_id,
-                    )
-                    .map_err(io::Error::other)?
-                        != self.0.manifest_identity
-            {
-                return Err(io::Error::other(super::lease::SourceInvalidated));
-            }
-        }
-        self.validate_epoch()
-    }
-
-    pub fn validate_epoch(&self) -> io::Result<()> {
-        if let Some(physical) = &self.0.physical {
-            physical.validate()?;
-        }
-        for lease in &self.0.leases {
-            lease.validate()?;
-        }
-        Ok(())
-    }
     pub fn wrap(
         &self,
         reader: Box<dyn evidence_core::EvidenceReader>,
     ) -> io::Result<Box<dyn evidence_core::EvidenceReader>> {
-        self.validate()?;
+        self.validate_cached()?;
         Ok(Box::new(ScopedEvidenceReader::new(reader, self.clone())))
+    }
+
+    pub fn wrap_for_bounded_read(
+        &self,
+        reader: Box<dyn evidence_core::EvidenceReader>,
+    ) -> io::Result<Box<dyn evidence_core::EvidenceReader>> {
+        self.validate_cached()?;
+        Ok(Box::new(ScopedEvidenceReader::for_bounded_read(
+            reader,
+            self.clone(),
+        )))
     }
 }
 
@@ -284,10 +242,15 @@ fn open_generation(
     let identity = snapshot::manifest_identity(&native, &source.source_id)?;
     Ok((
         Some(Generation {
-            native,
-            binding,
+            native: native.clone(),
+            binding: binding.clone(),
             root: root.into(),
-            control: Mutex::new(control),
+            control: Mutex::new(GenerationControl {
+                connection: control,
+                data_version: None,
+                verified_binding: binding,
+                current: native,
+            }),
         }),
         identity,
     ))

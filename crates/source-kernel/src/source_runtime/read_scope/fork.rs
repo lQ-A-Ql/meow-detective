@@ -5,7 +5,7 @@ use std::{io, path::Path, sync::Arc};
 impl SourceReadScope {
     /// Retains source identity and revocation while giving a worker its own SQLite readers.
     pub fn fork(&self) -> io::Result<Self> {
-        self.validate()?;
+        self.validate_full()?;
         let mut worker = {
             let database = self
                 .0
@@ -39,8 +39,8 @@ impl SourceReadScope {
             .ok_or_else(|| io::Error::other("worker scope was shared during creation"))?;
         owned.physical = self.0.physical.clone();
         owned.fingerprint = self.0.fingerprint.clone();
-        worker.validate()?;
-        self.validate()?;
+        worker.validate_full()?;
+        self.validate_full()?;
         Ok(worker)
     }
 }

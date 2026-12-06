@@ -28,7 +28,7 @@ impl VerificationBatch {
         open: impl FnOnce() -> io::Result<Box<dyn EvidenceReader>>,
     ) -> io::Result<Arc<ValidatedReceipt>> {
         let trace = self.trace_writer(&scope, request, cancel)?;
-        let mut reader = scope.wrap(open()?)?;
+        let mut reader = scope.wrap_for_bounded_read(open()?)?;
         if request.fresh {
             reader.configure_fresh_read();
         }
@@ -70,14 +70,14 @@ impl VerificationBatch {
                 "verification coverage is incomplete",
             ));
         }
-        scope.validate()?;
+        scope.validate_full()?;
         check_active(cancel, request.demand.deadline_unix_ms)?;
         let native_trace = trace
             .as_ref()
             .map(|trace| trace.finish(&actual))
             .transpose()?;
         let receipt = self.receipt_body(&scope, request, actual, bytes_verified, native_trace)?;
-        scope.validate()?;
+        scope.validate_full()?;
         check_active(cancel, request.demand.deadline_unix_ms)?;
         let reservation = crate::resource_budget::global_pool()
             .acquire(

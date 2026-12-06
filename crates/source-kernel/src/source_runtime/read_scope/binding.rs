@@ -16,9 +16,9 @@ impl transport::ServiceErrorCategory for BindingError {
         match self {
             Self::Changed => transport::ErrorCategory::Validation,
             Self::Scope(error)
-                if error
-                    .get_ref()
-                    .is_some_and(|source| source.is::<crate::source_runtime::SourceInvalidated>()) =>
+                if error.get_ref().is_some_and(|source| {
+                    source.is::<crate::source_runtime::SourceInvalidated>()
+                }) =>
             {
                 transport::ErrorCategory::Validation
             }
@@ -56,7 +56,7 @@ pub fn require_match(
     scope: &SourceReadScope,
     expected: Option<&SourceBinding>,
 ) -> Result<(), BindingError> {
-    scope.validate().map_err(BindingError::Scope)?;
+    scope.validate_full().map_err(BindingError::Scope)?;
     let Some(expected) = expected else {
         return Ok(());
     };

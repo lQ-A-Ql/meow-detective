@@ -13,31 +13,59 @@ use super::SourceReadScope;
 pub struct ScopedEvidenceReader {
     inner: Box<dyn EvidenceReader>,
     scope: SourceReadScope,
+    validation: ReadValidation,
+}
+
+enum ReadValidation {
+    Cached,
+    Lease,
 }
 
 impl ScopedEvidenceReader {
     pub(super) fn new(inner: Box<dyn EvidenceReader>, scope: SourceReadScope) -> Self {
-        Self { inner, scope }
+        Self {
+            inner,
+            scope,
+            validation: ReadValidation::Cached,
+        }
+    }
+
+    pub(super) fn for_bounded_read(inner: Box<dyn EvidenceReader>, scope: SourceReadScope) -> Self {
+        Self {
+            inner,
+            scope,
+            validation: ReadValidation::Lease,
+        }
+    }
+
+    fn validate_read(&self) -> io::Result<()> {
+        match self.validation {
+            ReadValidation::Cached => self.scope.validate_cached(),
+            ReadValidation::Lease => self.scope.validate_lease(),
+        }
     }
 }
 
 impl Read for ScopedEvidenceReader {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.scope.validate()?;
-        let count = self.inner.read(bytes)?;
-        if let Err(error) = self.scope.validate() {
-            bytes[..count].fill(0);
-            return Err(error);
+        let result = (|| {
+            self.validate_read()?;
+            let count = self.inner.read(bytes)?;
+            self.validate_read()?;
+            Ok(count)
+        })();
+        if result.is_err() {
+            bytes.fill(0);
         }
-        Ok(count)
+        result
     }
 }
 
 impl Seek for ScopedEvidenceReader {
     fn seek(&mut self, target: SeekFrom) -> io::Result<u64> {
-        self.scope.validate()?;
+        self.validate_read()?;
         let position = self.inner.seek(target)?;
-        self.scope.validate()?;
+        self.validate_read()?;
         Ok(position)
     }
 }
@@ -47,7 +75,7 @@ impl EvidenceReader for ScopedEvidenceReader {
         &mut self,
         sink: Arc<dyn evidence_core::reader::NativeReadTraceSink>,
     ) -> io::Result<bool> {
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         self.inner.bind_operation_trace(sink)
     }
     fn read_with_control(
@@ -56,18 +84,21 @@ impl EvidenceReader for ScopedEvidenceReader {
         cancel: &std::sync::atomic::AtomicBool,
         deadline_unix_ms: Option<u64>,
     ) -> io::Result<usize> {
-        self.scope.validate()?;
-        let length = self
-            .inner
-            .read_with_control(bytes, cancel, deadline_unix_ms)?;
-        if let Err(error) = self.scope.validate() {
-            bytes[..length].fill(0);
-            return Err(error);
+        let result = (|| {
+            self.validate_read()?;
+            let length = self
+                .inner
+                .read_with_control(bytes, cancel, deadline_unix_ms)?;
+            self.validate_read()?;
+            Ok(length)
+        })();
+        if result.is_err() {
+            bytes.fill(0);
         }
-        Ok(length)
+        result
     }
     fn validate_read_scope(&self) -> io::Result<()> {
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         self.inner.validate_read_scope()
     }
     fn info(&self) -> &ReaderInfo {
@@ -83,7 +114,7 @@ impl EvidenceReader for ScopedEvidenceReader {
         self.inner.configure_fresh_read();
     }
     fn reserve_work(&self, bytes: u64) -> io::Result<Option<Arc<dyn ReaderResourceHold>>> {
-        self.scope.validate()?;
+        self.scope.validate_lease()?;
         self.inner.reserve_work(bytes)
     }
     fn preferred_read_granularity(&self) -> usize {

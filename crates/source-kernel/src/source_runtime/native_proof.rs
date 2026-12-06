@@ -160,13 +160,13 @@ impl NativeProofReader {
         deadline: Option<u64>,
     ) -> io::Result<usize> {
         evidence_core::reader::check_read_control(cancel, deadline)?;
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         let length = output.len().min(NATIVE_READ_PAGE_BYTES as usize);
         let result = self
             .inner
             .read_with_control(&mut output[..length], cancel, deadline)
             .and_then(|count| {
-                self.scope.validate()?;
+                self.scope.validate_cached()?;
                 Ok(count)
             });
         let reads = self.log.take()?;
@@ -233,7 +233,7 @@ impl Read for NativeProofReader {
 
 impl Seek for NativeProofReader {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         self.position = self.inner.seek(position)?;
         Ok(self.position)
     }
@@ -273,7 +273,7 @@ impl EvidenceReader for NativeProofReader {
         self.read_controlled(output, cancel, deadline)
     }
     fn validate_read_scope(&self) -> io::Result<()> {
-        self.scope.validate()
+        self.scope.validate_cached()
     }
     fn configure_fresh_read(&mut self) {
         self.inner.configure_fresh_read();

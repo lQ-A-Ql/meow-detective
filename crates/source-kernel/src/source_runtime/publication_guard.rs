@@ -39,7 +39,7 @@ impl SourcePublicationGuard {
 
     pub fn validate(&self) -> io::Result<()> {
         self.validate_window()?;
-        self.scope.validate()
+        self.scope.validate_full()
     }
 
     pub(crate) fn validate_epoch(&self) -> io::Result<()> {

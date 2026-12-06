@@ -273,10 +273,33 @@ fn bound_workspace_pool_carries_reader_allocation_until_reader_drops() {
     assert_eq!(root.snapshot().0, Resources::default());
 }
 
-fn verified_scope_fixture() -> (tempfile::TempDir, domain::structure::SourceRevisionRef) {
-    use domain::structure::{AcquisitionId, SourceRevisionContent};
-    use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+fn captured_raw_content(
+    path: &Path,
+    acquisition: &str,
+) -> domain::structure::SourceRevisionContent {
+    use domain::structure::{canonical_identity_digest, AcquisitionId, SourceRevisionContent};
     use sha2::{Digest, Sha256};
+
+    let bytes = std::fs::read(path).unwrap();
+    let metadata = canonical_identity_digest(
+        "physical-source-metadata-v2",
+        &(
+            path.canonicalize().unwrap(),
+            bytes.len() as u64,
+            crate::source_runtime::read_scope::physical_file_identity(path).unwrap(),
+        ),
+    )
+    .unwrap();
+    SourceRevisionContent::captured(
+        AcquisitionId::new(acquisition).unwrap(),
+        bytes.len() as u64,
+        Some(format!("metadata-v2:{metadata}")),
+        hex::encode(Sha256::digest(&bytes)),
+    )
+}
+
+fn verified_scope_fixture() -> (tempfile::TempDir, domain::structure::SourceRevisionRef) {
+    use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
     let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/test-workspaces/source-publication-scope");
@@ -311,12 +334,7 @@ fn verified_scope_fixture() -> (tempfile::TempDir, domain::structure::SourceRevi
         .bind(
             &case_id,
             "source",
-            &SourceRevisionContent::captured(
-                AcquisitionId::new("scope-acquisition").unwrap(),
-                bytes.len() as u64,
-                None,
-                hex::encode(Sha256::digest(bytes)),
-            ),
+            &captured_raw_content(&path, "scope-acquisition"),
             true,
         )
         .unwrap();
@@ -382,9 +400,7 @@ fn concurrent_verified_scope_consumers_share_the_owner_and_commit_independent_ou
 
 #[test]
 fn shared_verified_scope_leases_reject_a_replaced_revision_and_an_exclusive_new_owner() {
-    use domain::structure::{AcquisitionId, SourceRevisionContent};
     use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-    use sha2::{Digest, Sha256};
 
     let (root, source) = verified_scope_fixture();
     let scope = SourceReadScope::acquire_physical(root.path(), &source).unwrap();
@@ -400,12 +416,7 @@ fn shared_verified_scope_leases_reject_a_replaced_revision_and_an_exclusive_new_
         .bind(
             &source.case_id,
             &source.source_id,
-            &SourceRevisionContent::captured(
-                AcquisitionId::new("replacement-acquisition").unwrap(),
-                bytes.len() as u64,
-                None,
-                hex::encode(Sha256::digest(bytes)),
-            ),
+            &captured_raw_content(&path, "replacement-acquisition"),
             true,
         )
         .unwrap();
