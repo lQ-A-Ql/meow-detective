@@ -9,7 +9,7 @@ flags			0x1
 magic			_BHRfS_M [match]
 fsid			036ed38b-6fb3-4e8b-b24d-96c074d9c8cc
 metadata_uuid		00000000-0000-0000-0000-000000000000
-label			
+label
 generation		9
 root			30523392
 sys_array_size		129
@@ -107,5 +107,3 @@ backup_roots[4]:
 		backup_total_bytes:	268435456
 		backup_bytes_used:	688128
 		backup_num_devices:	1
-
-

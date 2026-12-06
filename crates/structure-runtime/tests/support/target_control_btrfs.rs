@@ -12,9 +12,14 @@ use persistence_sqlite::repositories::{
 use crate::fixture::Fixture;
 
 pub fn source(fixture: &Fixture) -> SourceCaptureRef {
+    source_profile(fixture, "raid1", 2)
+}
+
+pub fn source_profile(fixture: &Fixture, profile: &str, count: usize) -> SourceCaptureRef {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../testdata/fixtures/public-small/btrfs-pool/raid1");
-    let paths = (0..2)
+        .join("../../testdata/fixtures/public-small/btrfs-pool")
+        .join(profile);
+    let paths = (0..count)
         .map(|index| {
             let path = fixture
                 .root

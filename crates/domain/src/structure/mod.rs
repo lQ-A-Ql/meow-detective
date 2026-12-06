@@ -99,10 +99,11 @@ pub use identity::{
     RevisionConsistency, SourceRevisionContent, SourceRevisionRef, StructureIdentityError,
 };
 pub use native_read_trace::{
-    NativeReadContinuation, NativeReadPlanExpansion, NativeReadPlanRef, NativeReadSelectedInput,
-    NativeReadSelection, NativeReadSelectionBranch, NativeReadService, NativeReadServiceKind,
-    NativeReadTraceAttempt, NativeReadTraceBinding, NativeReadTraceError, NativeReadTraceKind,
-    NativeReadTraceRef, NativeReadTraceSuccess, NATIVE_READ_PAGE_BYTES,
+    NativeObjectReadState, NativeReadContinuation, NativeReadObservation, NativeReadPlanExpansion,
+    NativeReadPlanRef, NativeReadSelectedInput, NativeReadSelection, NativeReadSelectionBranch,
+    NativeReadService, NativeReadServiceKind, NativeReadTraceAttempt, NativeReadTraceBinding,
+    NativeReadTraceError, NativeReadTraceKind, NativeReadTraceRef, NativeReadTraceSuccess,
+    NATIVE_READ_PAGE_BYTES,
 };
 pub use native_version::{MdMetadataVersion, NativeVersion};
 pub use object_version::{

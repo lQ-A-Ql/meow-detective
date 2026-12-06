@@ -4,9 +4,6 @@ use domain::{
     evidence_lineage::{EvidenceRef, EvidenceScope, SupportGroup, SupportMember, SupportSemantics},
     structure::{NativeMappingRef, ReadOperation, StorageObjectVersion, VerificationReceipt},
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo, storage_object_repo::StorageObjectRepo,
-};
 
 use super::super::{LineagePublicationError, LineagePublicationResult};
 
@@ -20,25 +17,20 @@ impl NativeVersionResolver {
         connection: &rusqlite::Connection,
         receipt: &VerificationReceipt,
     ) -> LineagePublicationResult<Self> {
-        let objects = StorageObjectRepo::new(connection);
-        let revisions = SourceRevisionRepo::new(connection);
         let mut versions = BTreeMap::new();
         for source in &receipt.dependency_revisions {
-            let content = revisions
-                .find_revision(source)?
-                .ok_or(LineagePublicationError::Binding)?;
-            if let Some(identity) = content.metadata_identity {
-                if let Some(version) = objects.version_by_id(&source.case_id, &identity)? {
-                    if version.owner_source_id != source.source_id
-                        || version
-                            .parent_source_revisions
-                            .iter()
-                            .any(|parent| !receipt.dependency_revisions.contains(parent))
-                    {
-                        return Err(LineagePublicationError::Binding);
-                    }
-                    versions.insert(identity, version);
+            if let Some(version) =
+                source_kernel::source_runtime::object_version::for_revision(connection, source)?
+            {
+                if version.owner_source_id != source.source_id
+                    || version
+                        .parent_source_revisions
+                        .iter()
+                        .any(|parent| !receipt.dependency_revisions.contains(parent))
+                {
+                    return Err(LineagePublicationError::Binding);
                 }
+                versions.insert(version.id.0.clone(), version);
             }
         }
         let bytes = serde_json::to_vec(&versions)?.len() as u64 * 2;

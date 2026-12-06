@@ -42,7 +42,7 @@ pub fn discover(
         .into_values()
         .map(|mut members| {
             members.sort_by_key(|member| member.identity.devid);
-            let (_, identity) = super::reader::mount(&members, cancel)?;
+            let (_, identity) = super::reader::mount(&members, cancel, None)?;
             let plan = BtrfsPoolPlan {
                 adapter_version: ADAPTER_VERSION.into(),
                 policy_version: POLICY_VERSION.into(),

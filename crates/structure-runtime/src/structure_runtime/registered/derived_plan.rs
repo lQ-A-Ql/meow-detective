@@ -11,12 +11,13 @@ pub(super) fn build(
     context: &ExecutionContext<'_>,
     source: &SourceRevisionRef,
     range: ByteRange,
-) -> Result<Option<ReadOperationPlan>, RuntimeError> {
+) -> Result<ReadOperationPlan, RuntimeError> {
     let kind = DataSourceRepo::new(context.connection)
         .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
     match kind {
-        domain::DataSourceKind::CephRbd => return Ok(None),
-        domain::DataSourceKind::MdRaid | domain::DataSourceKind::LvmLogicalVolume => {}
+        domain::DataSourceKind::CephRbd
+        | domain::DataSourceKind::MdRaid
+        | domain::DataSourceKind::LvmLogicalVolume => {}
         _ => return Err(super::derived::unsupported()),
     }
     let plan = plan_registered_read_operations(
@@ -46,7 +47,7 @@ pub(super) fn build(
     {
         return Err(super::derived::conflict(ConflictReason::NativeVersion));
     }
-    Ok(Some(plan))
+    Ok(plan)
 }
 
 pub(super) fn mapping_error(error: RegisteredMappingError) -> RuntimeError {

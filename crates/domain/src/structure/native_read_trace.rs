@@ -1,9 +1,11 @@
 use serde::{Deserialize, Serialize};
 
+mod observed;
 mod reference;
 mod selected;
 mod selection;
 mod service;
+pub use observed::{NativeObjectReadState, NativeReadObservation};
 pub use reference::NativeReadTraceRef;
 pub use selected::{
     NativeReadContinuation, NativeReadPlanExpansion, NativeReadPlanRef, NATIVE_READ_PAGE_BYTES,
@@ -88,11 +90,39 @@ pub struct NativeReadTraceAttempt {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backing: Option<BackingVersionRef>,
     pub kind: NativeReadTraceKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_reads: Option<Vec<NativeReadObservation>>,
 }
 
 impl NativeReadTraceAttempt {
+    pub fn validate_native_inputs(
+        &self,
+        operation: &super::ReadOperation,
+        dependencies: &[SourceRevisionRef],
+    ) -> Result<(), NativeReadTraceError> {
+        let Some(reads) = &self.native_reads else {
+            return Ok(());
+        };
+        if self.kind != NativeReadTraceKind::Operation
+            || !matches!(operation, super::ReadOperation::NativeRange { mapping, .. }
+                if matches!(mapping.adapter_id.as_str(), "fs-btrfs" | "ceph-rbd"))
+            || reads
+                .iter()
+                .flat_map(|read| read.sources())
+                .any(|source| !dependencies.contains(source))
+        {
+            return Err(NativeReadTraceError::Invalid("native observation inputs"));
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), NativeReadTraceError> {
         digest(&self.plan_sha256)?;
+        if let Some(reads) = &self.native_reads {
+            for read in reads {
+                read.validate()?;
+            }
+        }
         text(&self.operation_id)?;
         text(&self.role)?;
         if self

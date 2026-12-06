@@ -449,3 +449,54 @@ fn native_algorithm_and_mapping_digests_are_validated() {
     }
     assert_rejected(&invalid);
 }
+
+#[test]
+fn native_observations_preserve_sources_ranges_and_object_versions() {
+    use domain::structure::{NativeObjectReadState, NativeReadObservation};
+    let source = SourceRevisionRef {
+        case_id: "native-case".into(),
+        source_id: "physical-source".into(),
+        revision: 1,
+    };
+    let records = [
+        NativeReadObservation::Device {
+            source: source.clone(),
+            native_identity: "btrfs:fsid:1".into(),
+            range: ByteRange::new(65536, 4096).unwrap(),
+            bytes_read: 4096,
+            error_kind: None,
+        },
+        NativeReadObservation::RbdObject {
+            native_identity: "rbd:1:head:object".into(),
+            range: ByteRange::new(0, 4096).unwrap(),
+            state: NativeObjectReadState::Present,
+            sources: vec![source],
+            policy_sha256: "a".repeat(64),
+            object_versions: vec!["b".repeat(64)],
+        },
+    ];
+    for record in records {
+        record.validate().unwrap();
+        let restored: NativeReadObservation =
+            serde_json::from_value(serde_json::to_value(&record).unwrap()).unwrap();
+        assert_eq!(restored, record);
+    }
+    let sparse = NativeReadObservation::RbdObject {
+        native_identity: "rbd:1:head:absent".into(),
+        range: ByteRange::new(0, 4096).unwrap(),
+        state: NativeObjectReadState::ProvenSparse,
+        sources: vec![SourceRevisionRef {
+            case_id: "native-case".into(),
+            source_id: "physical-source".into(),
+            revision: 1,
+        }],
+        policy_sha256: "a".repeat(64),
+        object_versions: vec![],
+    };
+    sparse.validate().unwrap();
+    let mut invalid = sparse;
+    if let NativeReadObservation::RbdObject { state, .. } = &mut invalid {
+        *state = NativeObjectReadState::Present;
+    }
+    assert!(invalid.validate().is_err());
+}

@@ -53,6 +53,10 @@ pub(super) fn prepare(
                 .iter()
                 .find(|node| node.id == record.attempt.operation_id)
                 .ok_or(LineagePublicationError::Binding)?;
+            record
+                .attempt
+                .validate_native_inputs(&node.operation, &receipt.dependency_revisions)
+                .map_err(|_| LineagePublicationError::Binding)?;
             if record.attempt.range.start() < node.output_range.start()
                 || record.attempt.range.end() > node.output_range.end()
                 || (record.attempt.kind == NativeReadTraceKind::Leaf

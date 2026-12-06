@@ -223,6 +223,7 @@ impl Trace {
             algorithm: branch.as_ref().and_then(|branch| branch.algorithm.clone()),
             backing: backing.cloned(),
             kind,
+            native_reads: None,
         };
         self.frames.push(Frame {
             sequence,

@@ -27,6 +27,7 @@ pub struct RadosObjectReader {
 }
 
 pub(super) struct RadosObjectLayout {
+    pub(super) version_sha256: String,
     object_identity: String,
     object_size: u64,
     logical_extents: Vec<LogicalExtent>,
@@ -71,6 +72,18 @@ impl RadosObjectReader {
         let blobs = build_blob_plans(plan)?;
         let logical_extents = build_logical_extents(plan, &blobs)?;
         Ok(Arc::new(RadosObjectLayout {
+            version_sha256: domain::structure::canonical_identity_digest(
+                "ceph-native-object-version-v1",
+                &(
+                    &plan.inventory_id,
+                    &plan.object_identity_sha256,
+                    &plan.object.generation_hex,
+                    plan.object.nid,
+                    plan.object.size,
+                    &plan.object.attributes_sha256,
+                ),
+            )
+            .map_err(|error| RadosReadError::InvalidPlan(error.to_string()))?,
             object_identity: plan.object_identity_sha256.clone(),
             object_size: plan.object.size,
             logical_extents,

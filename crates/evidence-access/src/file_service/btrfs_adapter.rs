@@ -7,6 +7,8 @@ pub(crate) fn open_evidence_file(
     root: &Path,
     source: &SourceRevisionRef,
     file_id: &FileEntryId,
+    selected: Option<std::sync::Arc<domain::structure::ReadOperationPlan>>,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<Box<dyn evidence_core::EvidenceReader>, FileServiceError> {
     let source_id = DataSourceId(source.source_id.clone());
     let case_id = CaseId(source.case_id.clone());
@@ -25,6 +27,23 @@ pub(crate) fn open_evidence_file(
         .path
         .strip_prefix("[P0]/")
         .unwrap_or(&descriptor.path);
+    if let Some(selected) = selected {
+        let scope =
+            source_kernel::source_runtime::read_scope::SourceReadScope::acquire(root, source)?;
+        let (filesystem, observations) =
+            crate::btrfs_pool::open_observed_filesystem(conn, source, &scope, cancel)
+                .map_err(|error| FileServiceError::Io(std::io::Error::other(error)))?;
+        let reader =
+            crate::btrfs_pool::open_file_in_filesystem(&filesystem, path, descriptor.size)?;
+        return Ok(Box::new(
+            source_kernel::source_runtime::native_proof::NativeProofReader::new(
+                reader,
+                scope,
+                selected,
+                observations,
+            )?,
+        ));
+    }
     crate::btrfs_pool::open_file(conn, root, source, path, descriptor.size)
         .map_err(|error| FileServiceError::Io(std::io::Error::other(error)))
 }
@@ -54,5 +73,7 @@ pub(super) fn open_descriptor(
         root,
         &reference,
         &FileEntryId(descriptor.file_id.clone()),
+        None,
+        &std::sync::atomic::AtomicBool::new(false),
     )?)))
 }

@@ -13,6 +13,7 @@ mod cache;
 mod content;
 mod groups;
 mod members;
+mod observed;
 
 pub(super) fn prepare(
     activity: &ActivityDefinition,

@@ -4,7 +4,6 @@ use domain::{
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
 };
 
 use super::RegisteredMappingError;
@@ -19,8 +18,7 @@ pub fn registered_block_view_id(
     if matches!(kind, DataSourceKind::Raw | DataSourceKind::E01) {
         return Ok(canonical_identity("registered-backing-view-v1", source)?);
     }
-    let version = StorageObjectRepo::new(connection)
-        .version_for_source(&source.case_id, &source.source_id)?
+    let version = source_kernel::source_runtime::object_version::for_revision(connection, source)?
         .ok_or(RegisteredMappingError::MissingVersion)?;
     version_block_view_id(source, &version, &kind)
 }

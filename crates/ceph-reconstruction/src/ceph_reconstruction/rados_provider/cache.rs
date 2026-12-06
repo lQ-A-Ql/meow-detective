@@ -11,7 +11,7 @@ const CACHE_QUEUE_COMPACTION_FACTOR: usize = 4;
 
 #[derive(Clone)]
 pub(super) enum VerifiedObject {
-    Present(Arc<[u8]>),
+    Present(Arc<[u8]>, Arc<[String]>),
     Missing,
 }
 
@@ -159,7 +159,7 @@ pub(super) fn copy_verified_segment(
     output: &mut [u8],
     verified: &VerifiedObject,
 ) -> Result<RbdObjectReadOutcome, RbdObjectProviderError> {
-    let VerifiedObject::Present(bytes) = verified else {
+    let VerifiedObject::Present(bytes, _) = verified else {
         return Ok(RbdObjectReadOutcome::Missing);
     };
     let segment_start = usize::try_from(request.object_offset.saturating_sub(page_offset))
@@ -179,12 +179,6 @@ pub(super) fn copy_verified_segment(
             reason: "RBD request exceeds the verified page".to_string(),
         }
     })?;
-    if source.len() != output.len() {
-        return Err(RbdObjectProviderError::ReadFailed {
-            object_identity: request.object_identity.clone(),
-            reason: "verified RBD page returned a short range".to_string(),
-        });
-    }
     output.copy_from_slice(source);
     Ok(RbdObjectReadOutcome::Present {
         object_identity: request.object_identity.clone(),
@@ -194,7 +188,9 @@ pub(super) fn copy_verified_segment(
 
 fn verified_object_size(value: &VerifiedObject) -> usize {
     match value {
-        VerifiedObject::Present(bytes) => bytes.len(),
+        VerifiedObject::Present(bytes, versions) => {
+            bytes.len() + versions.iter().map(String::len).sum::<usize>()
+        }
         VerifiedObject::Missing => 0,
     }
 }

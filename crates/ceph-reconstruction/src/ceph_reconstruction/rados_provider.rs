@@ -99,6 +99,7 @@ impl RadosReplicaSource {
 /// from a directory scan. A missing object is treated as a sparse hole only
 /// after the provider has verified that the supplied source set is complete.
 pub struct SourceDbRadosObjectProvider {
+    pub(super) observations: Option<super::native_observations::CephReadObservations>,
     replicas: Vec<ReplicaRuntime>,
     pool: i64,
     namespace: Vec<u8>,
@@ -206,6 +207,7 @@ impl SourceDbRadosObjectProvider {
             });
         }
         Ok(Self {
+            observations: None,
             replicas: replicas
                 .into_iter()
                 .map(|binding| ReplicaRuntime {

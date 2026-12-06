@@ -22,6 +22,7 @@ pub struct DerivedRbdRuntime {
 
 struct PreviewBluestoreDeviceOpener {
     case_id: String,
+    observations: Option<super::native_observations::CephReadObservations>,
 }
 
 impl BluestoreDeviceOpener for PreviewBluestoreDeviceOpener {
@@ -31,6 +32,20 @@ impl BluestoreDeviceOpener for PreviewBluestoreDeviceOpener {
         data_source_id: &DataSourceId,
         inventory_id: &str,
     ) -> Result<Box<dyn evidence_core::EvidenceReader>, SourceBoundLvmError> {
+        if let Some(observations) = &self.observations {
+            return super::source_bound_lvm::open_source_bound_bluestore_lvm_with_opener(
+                source_connection,
+                data_source_id,
+                inventory_id,
+                &super::native_observations::ObservedEvidenceOpener {
+                    base: super::source_bound_lvm::CaseScopedFilesystemEvidenceOpener {
+                        case_id: &self.case_id,
+                    },
+                    observations,
+                    inventory_id,
+                },
+            );
+        }
         super::source_bound_lvm::open_source_bound_bluestore_lvm_for_case(
             source_connection,
             data_source_id,
@@ -92,6 +107,33 @@ pub fn build_derived_rbd_runtime(
     case_id: &CaseId,
     derived_data_source_id: &DataSourceId,
 ) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
+    build_runtime(case_conn, case_root, case_id, derived_data_source_id, None)
+}
+
+pub fn open_observed_derived_rbd_reader(
+    case_conn: &rusqlite::Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    derived_data_source_id: &DataSourceId,
+    observations: evidence_core::reader::NativeReadLog,
+) -> Result<Box<dyn evidence_core::EvidenceReader>, DerivedRbdReaderError> {
+    build_runtime(
+        case_conn,
+        case_root,
+        case_id,
+        derived_data_source_id,
+        Some(observations),
+    )?
+    .open_reader()
+}
+
+fn build_runtime(
+    case_conn: &rusqlite::Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    derived_data_source_id: &DataSourceId,
+    observations: Option<evidence_core::reader::NativeReadLog>,
+) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
     let (reference, _) =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
             .current(&case_id.0, &derived_data_source_id.0)?;
@@ -100,8 +142,7 @@ pub fn build_derived_rbd_runtime(
             .map_err(|error| DerivedRbdReaderError::Open(error.to_string()))?;
     let aggregate = load_lineage(case_conn, derived_data_source_id)?;
     let version =
-        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(case_conn)
-            .version_for_source(&case_id.0, &derived_data_source_id.0)?
+        source_kernel::source_runtime::object_version::for_revision(case_conn, &reference)?
             .ok_or_else(|| {
                 DerivedRbdReaderError::Provider("RBD public object version is missing".into())
             })?;
@@ -132,16 +173,29 @@ pub fn build_derived_rbd_runtime(
     }
     let replicas = build_replica_bindings(case_conn, case_root, case_id, &aggregate)?;
     let descriptor = descriptor_from_lineage(&aggregate);
-    let provider = SourceDbRadosObjectProvider::with_device_opener_with_policy(
+    let observations = observations
+        .map(|log| {
+            super::native_observations::CephReadObservations::new(
+                case_conn,
+                scope.dependencies(),
+                log,
+                policy_fingerprint,
+                descriptor.metadata.data_pool_id,
+            )
+        })
+        .transpose()?;
+    let mut provider = SourceDbRadosObjectProvider::with_device_opener_with_policy(
         replicas,
         descriptor.metadata.data_pool_id,
         Vec::new(),
         policy,
         Box::new(PreviewBluestoreDeviceOpener {
             case_id: case_id.0.clone(),
+            observations: observations.clone(),
         }),
     )
     .map_err(|error| DerivedRbdReaderError::Provider(error.to_string()))?;
+    provider.observations = observations;
     let cache_capacity_bytes = provider.cache_capacity_bytes();
 
     Ok(DerivedRbdRuntime {

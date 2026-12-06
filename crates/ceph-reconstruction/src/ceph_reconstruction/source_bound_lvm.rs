@@ -223,8 +223,8 @@ pub(crate) fn open_source_bound_bluestore_lvm_for_case(
     )
 }
 
-struct CaseScopedFilesystemEvidenceOpener<'a> {
-    case_id: &'a str,
+pub(super) struct CaseScopedFilesystemEvidenceOpener<'a> {
+    pub case_id: &'a str,
 }
 
 impl SourceBoundEvidenceOpener for CaseScopedFilesystemEvidenceOpener<'_> {

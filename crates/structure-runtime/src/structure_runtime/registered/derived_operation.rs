@@ -101,7 +101,7 @@ impl StructureOperation for DerivedRangeOperation {
             &parameters,
             range,
             &version.adapter_version,
-            read_plan.as_ref(),
+            Some(&read_plan),
         )?;
         proof
             .validate()
@@ -124,7 +124,7 @@ impl StructureOperation for DerivedRangeOperation {
             )?,
         };
         let mut output = range::range_output(activity, parameters, range, proof, integrity)?;
-        output.read_plan = read_plan;
+        output.read_plan = Some(read_plan);
         Ok(output)
     }
 }

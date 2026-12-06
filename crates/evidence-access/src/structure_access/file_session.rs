@@ -28,7 +28,7 @@ use super::{
 };
 
 enum FileSessionBackend {
-    Btrfs(fs_btrfs::BtrfsReader),
+    Btrfs(fs_btrfs::BtrfsReader, evidence_core::reader::NativeReadLog),
     CephFs,
 }
 
@@ -83,12 +83,13 @@ impl RegisteredFileSession {
             return Err(RegisteredFileSessionError::SourceMismatch);
         }
         let backend = match kind {
-            DataSourceKind::BtrfsPool => FileSessionBackend::Btrfs(
-                crate::btrfs_pool::open_registered_filesystem_in_scope(
+            DataSourceKind::BtrfsPool => {
+                let (filesystem, observations) = crate::btrfs_pool::open_observed_filesystem(
                     connection, &source, &scope, cancel,
                 )
-                .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?,
-            ),
+                .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?;
+                FileSessionBackend::Btrfs(filesystem, observations)
+            }
             DataSourceKind::CephFs => FileSessionBackend::CephFs,
             _ => unreachable!(),
         };
@@ -171,17 +172,38 @@ impl RegisteredFileSession {
         {
             return Err(RegisteredFileSessionError::EntryChanged);
         }
+        let selected = if matches!(self.backend, FileSessionBackend::Btrfs(..)) {
+            let ranges = request.demand.ranges.ranges();
+            let range = domain::structure::ByteRange::new(
+                ranges[0].start(),
+                ranges.last().unwrap().end() - ranges[0].start(),
+            )
+            .map_err(std::io::Error::other)?;
+            Some(
+                super::read_operations::selected::observed(
+                    connection,
+                    &self.source,
+                    range,
+                    &request.demand.target_fingerprint,
+                )
+                .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?
+                .plan,
+            )
+        } else {
+            None
+        };
         Ok(verify_registered_access_in_scope(
             connection,
             &self.case_root,
             &request,
             self.scope.clone(),
+            selected.as_deref(),
             batch,
             &self.adapter_version,
             expected,
             fresh,
             cancel,
-            || self.open_file(connection, &entry),
+            || self.open_file(connection, &entry, selected.clone()),
         )?)
     }
 
@@ -189,16 +211,25 @@ impl RegisteredFileSession {
         &self,
         connection: &Connection,
         entry: &FileEntry,
+        selected: Option<Arc<domain::structure::ReadOperationPlan>>,
     ) -> Result<Box<dyn EvidenceReader>, TargetAccessError> {
         self.scope.validate()?;
         let reader = match &self.backend {
-            FileSessionBackend::Btrfs(filesystem) => {
+            FileSessionBackend::Btrfs(filesystem, observations) => {
                 let path = entry.path.strip_prefix("[P0]/").unwrap_or(&entry.path);
-                crate::btrfs_pool::open_file_in_filesystem(
+                let reader = crate::btrfs_pool::open_file_in_filesystem(
                     filesystem,
                     path,
                     entry.size.ok_or(TargetAccessError::UnsupportedTarget)?,
-                )?
+                )?;
+                Box::new(
+                    source_kernel::source_runtime::native_proof::NativeProofReader::new(
+                        reader,
+                        self.scope.clone(),
+                        selected.ok_or(TargetAccessError::UnsupportedTarget)?,
+                        observations.clone(),
+                    )?,
+                ) as Box<dyn EvidenceReader>
             }
             FileSessionBackend::CephFs => {
                 crate::file_service::cephfs_adapter::open_evidence_file_with_control(

@@ -193,17 +193,6 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
     assert!(selected_page.eof_witness.is_some());
     drop(single);
     drop(namespace);
-    let verifier = NamespaceFileVerifier::new(
-        &connection,
-        &case.case_root,
-        reference.clone(),
-        StructureAttemptRef {
-            attempt_id: "selected-file".into(),
-            owner: "native-btrfs-large-test".into(),
-        },
-        &cancel,
-    )
-    .unwrap();
     let policy = StructureResourcePolicy {
         bytes: 32 * 1024 * 1024,
         readers: 1,
@@ -216,6 +205,18 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
         page_rows: 512,
         page_bytes: 1024 * 1024,
     };
+    let verifier = NamespaceFileVerifier::new(
+        &connection,
+        &case.case_root,
+        reference.clone(),
+        StructureAttemptRef {
+            attempt_id: "selected-file".into(),
+            owner: "native-btrfs-large-test".into(),
+        },
+        &policy,
+        &cancel,
+    )
+    .unwrap();
     let proof = verifier
         .verify(
             &connection,

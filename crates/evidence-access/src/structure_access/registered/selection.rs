@@ -128,7 +128,7 @@ pub fn verify_registered_access_with_scope(
     super::validate_target(conn, &request)?;
     let prepared = prepare(conn, root, &request, selected, cancel)?;
     let selected_plan = prepared.as_ref().map(|prepared| prepared.plan.clone());
-    super::verify_selected_in_scope(
+    super::verify_registered_access_in_scope(
         conn,
         root,
         &request,
@@ -153,14 +153,17 @@ fn prepare(
     let kind = DataSourceRepo::new(conn).source_kind(&domain::DataSourceId(
         request.demand.source_revision.source_id.clone(),
     ))?;
-    if request.file_id.is_some()
-        || !matches!(
-            kind,
-            DataSourceKind::Raw
-                | DataSourceKind::E01
-                | DataSourceKind::MdRaid
-                | DataSourceKind::LvmLogicalVolume
-        )
+    let observed_file = request.file_id.is_some() && kind == DataSourceKind::BtrfsPool;
+    if !observed_file
+        && (request.file_id.is_some()
+            || !matches!(
+                kind,
+                DataSourceKind::Raw
+                    | DataSourceKind::E01
+                    | DataSourceKind::MdRaid
+                    | DataSourceKind::LvmLogicalVolume
+                    | DataSourceKind::CephRbd
+            ))
     {
         return match selected {
             Some(_) => Err(TargetAccessError::UnsupportedTarget),
@@ -171,6 +174,19 @@ fn prepare(
     let start = ranges.first().map_or(0, |range| range.start());
     let end = ranges.last().map_or(0, |range| range.end());
     let range = ByteRange::new(start, end - start).map_err(std::io::Error::other)?;
+    if observed_file {
+        let prepared = selected::observed(
+            conn,
+            &request.demand.source_revision,
+            range,
+            &request.demand.target_fingerprint,
+        )
+        .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?;
+        if selected.is_some_and(|plan| *plan != *prepared.plan) {
+            return Err(TargetAccessError::UnsupportedTarget);
+        }
+        return Ok(Some(prepared));
+    }
     let prepared = match selected {
         Some(plan) => {
             let root_node = plan

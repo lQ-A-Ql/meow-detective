@@ -233,6 +233,9 @@ impl WriterState {
             .iter()
             .find(|node| node.id == record.attempt.operation_id)
             .ok_or(NativeTraceError::Operation)?;
+        record
+            .attempt
+            .validate_native_inputs(&operation.operation, &writer.binding.dependency_revisions)?;
         if record.attempt.range.start() < operation.output_range.start()
             || record.attempt.range.end() > operation.output_range.end()
         {

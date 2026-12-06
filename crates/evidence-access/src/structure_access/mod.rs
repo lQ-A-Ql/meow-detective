@@ -37,5 +37,6 @@ pub use read_operations::{
     expand_registered_read_operations, plan_registered_read_operations, RegisteredReadPlanPage,
     NATIVE_OPERATION_PAGE_BYTES,
 };
+pub(crate) use source_binding::bind_version_sources;
 pub use source_binding::BoundMappingSource;
 pub use source_kernel::source_runtime::range_view::VerifiedView;

@@ -37,7 +37,12 @@ pub(super) fn build(
         .iter()
         .find(|node| node.id == record.attempt.operation_id)
         .ok_or(LineagePublicationError::Binding)?;
-    let (mut groups, dependencies) = if let Some(previous) = result.cached_from {
+    let (mut groups, dependencies) = if record.attempt.native_reads.is_some() {
+        (
+            super::observed::groups(connection, receipt, &record.attempt, &node.operation)?,
+            vec![],
+        )
+    } else if let Some(previous) = result.cached_from {
         let Some(cached) = super::cache::resolve(spool, event, previous)? else {
             return Ok(None);
         };

@@ -29,6 +29,7 @@ fn ordinary_raw_sources_are_rejected_without_opening_a_file_reader() {
         fixture.root.path(),
         capture.source,
         attempt(),
+        &fixture.request(vec![]).resource_policy,
         &AtomicBool::new(false),
     )
     .err()
@@ -53,6 +54,7 @@ fn empty_attempt_and_unregistered_source_revision_are_rejected() {
             fixture.root.path(),
             capture.source.clone(),
             invalid_attempt,
+            &fixture.request(vec![]).resource_policy,
             &AtomicBool::new(false),
         ),
         Err(NamespaceFileVerificationError::InvalidIdentity)
@@ -65,6 +67,7 @@ fn empty_attempt_and_unregistered_source_revision_are_rejected() {
             fixture.root.path(),
             invalid_source,
             attempt(),
+            &fixture.request(vec![]).resource_policy,
             &AtomicBool::new(false),
         ),
         Err(NamespaceFileVerificationError::InvalidIdentity)

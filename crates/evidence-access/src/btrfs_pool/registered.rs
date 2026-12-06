@@ -103,6 +103,17 @@ pub(crate) fn open_registered_filesystem_in_scope(
     scope: &SourceReadScope,
     cancel: &AtomicBool,
 ) -> Result<fs_btrfs::BtrfsReader, BtrfsSourceError> {
+    let plan = registered_plan(conn, source, scope)?;
+    let filesystem = super::open_filesystem(&plan, cancel)?;
+    scope.validate()?;
+    Ok(filesystem)
+}
+
+fn registered_plan(
+    conn: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    scope: &SourceReadScope,
+) -> Result<super::BtrfsPoolPlan, BtrfsSourceError> {
     let id = DataSourceId(source.source_id.clone());
     if scope.source() != source
         || DataSourceRepo::new(conn).source_kind(&id)? != DataSourceKind::BtrfsPool
@@ -112,9 +123,42 @@ pub(crate) fn open_registered_filesystem_in_scope(
     scope.validate()?;
     let plan = super::read_descriptor(Path::new(&DataSourceRepo::new(conn).source_path(&id)?))?;
     validate_registered(conn, source, &plan)?;
-    let filesystem = super::open_filesystem(&plan, cancel)?;
+    Ok(plan)
+}
+
+pub(crate) fn open_observed_filesystem(
+    conn: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    scope: &SourceReadScope,
+    cancel: &AtomicBool,
+) -> Result<(fs_btrfs::BtrfsReader, evidence_core::reader::NativeReadLog), BtrfsSourceError> {
+    let plan = registered_plan(conn, source, scope)?;
+    let version = StorageObjectRepo::new(conn)
+        .version_for_source(&source.case_id, &source.source_id)?
+        .ok_or(BtrfsSourceError::Identity)?;
+    let bindings = crate::structure_access::bind_version_sources(
+        conn,
+        &version,
+        &plan
+            .members
+            .iter()
+            .map(|member| {
+                (
+                    std::path::PathBuf::from(member.content.source_path()),
+                    member.content.source_kind().clone(),
+                )
+            })
+            .collect::<Vec<_>>(),
+    )
+    .map_err(std::io::Error::other)?;
+    let log = source_kernel::source_runtime::native_proof::observation_log()?;
+    let (filesystem, identity) =
+        super::reader::mount(&plan.members, cancel, Some((&bindings, &log)))?;
+    if identity != plan.identity {
+        return Err(BtrfsSourceError::Identity);
+    }
     scope.validate()?;
-    Ok(filesystem)
+    Ok((filesystem, log))
 }
 
 pub fn open_file(

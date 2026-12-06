@@ -19,6 +19,7 @@ use source_kernel::source_runtime::{
 
 use super::{TargetAccessError, TargetAccessPlan};
 
+mod rbd;
 mod selection;
 pub use selection::{
     plan_registered_access_with_plan, verify_registered_access_with_plan,
@@ -69,34 +70,6 @@ pub fn verify_registered_access(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn verify_registered_access_in_scope(
-    conn: &rusqlite::Connection,
-    root: &Path,
-    request: &RegisteredAccessRequest,
-    scope: SourceReadScope,
-    batch: &VerificationBatch,
-    adapter_version: &str,
-    expected_sha256: Option<&str>,
-    fresh: bool,
-    cancel: &AtomicBool,
-    open: impl FnOnce() -> Result<Box<dyn EvidenceReader>, TargetAccessError>,
-) -> Result<Arc<ValidatedReceipt>, TargetAccessError> {
-    verify_selected_in_scope(
-        conn,
-        root,
-        request,
-        scope,
-        None,
-        batch,
-        adapter_version,
-        expected_sha256,
-        fresh,
-        cancel,
-        open,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn verify_selected_in_scope(
     conn: &rusqlite::Connection,
     root: &Path,
     request: &RegisteredAccessRequest,
@@ -223,7 +196,12 @@ fn open_reader(
             .as_ref()
             .ok_or(TargetAccessError::UnsupportedTarget)?;
         return crate::file_service::btrfs_adapter::open_evidence_file(
-            conn, root, reference, file_id,
+            conn,
+            root,
+            reference,
+            file_id,
+            selected.map(|prepared| prepared.plan),
+            cancel,
         )
         .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)));
     }
@@ -255,10 +233,12 @@ fn open_reader(
         ));
     }
     if kind == DataSourceKind::CephRbd {
-        return ceph_reconstruction::ceph_reconstruction::open_derived_rbd_reader(
-            conn, root, &case_id, &source_id,
-        )
-        .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)));
+        return rbd::open(
+            conn,
+            root,
+            scope,
+            selected.ok_or(TargetAccessError::UnsupportedTarget)?.plan,
+        );
     }
     let path = std::path::PathBuf::from(repo.source_path(&source_id)?);
     match kind {

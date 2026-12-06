@@ -247,19 +247,19 @@ fn verified_object_cache_is_bounded_and_uses_lru_order() {
     cache.insert(
         "object-a",
         0,
-        VerifiedObject::Present(Arc::from(vec![1, 2, 3, 4])),
+        VerifiedObject::Present(Arc::from(vec![1, 2, 3, 4]), Arc::from([])),
     );
     cache.insert(
         "object-b",
         0,
-        VerifiedObject::Present(Arc::from(vec![5, 6, 7, 8])),
+        VerifiedObject::Present(Arc::from(vec![5, 6, 7, 8]), Arc::from([])),
     );
     assert!(cache.get("object-a", 0).is_some());
 
     cache.insert(
         "object-c",
         0,
-        VerifiedObject::Present(Arc::from(vec![9, 10, 11, 12])),
+        VerifiedObject::Present(Arc::from(vec![9, 10, 11, 12]), Arc::from([])),
     );
 
     assert!(cache.get("object-a", 0).is_some());
@@ -269,7 +269,7 @@ fn verified_object_cache_is_bounded_and_uses_lru_order() {
 
 #[test]
 fn verified_object_range_copy_is_exact_and_bounded() {
-    let verified = VerifiedObject::Present(Arc::from(vec![10, 20, 30, 40, 50]));
+    let verified = VerifiedObject::Present(Arc::from(vec![10, 20, 30, 40, 50]), Arc::from([]));
     let request = RbdObjectReadRequest {
         object_no: 0,
         object_identity: "object-a".to_string(),
@@ -342,7 +342,7 @@ fn coalescing_stops_before_an_already_cached_page() {
     cache.insert(
         "object-a",
         PAGE_BYTES as u64,
-        VerifiedObject::Present(Arc::from(vec![1; PAGE_BYTES])),
+        VerifiedObject::Present(Arc::from(vec![1; PAGE_BYTES]), Arc::from([])),
     );
     let request = RbdObjectReadRequest {
         object_no: 0,

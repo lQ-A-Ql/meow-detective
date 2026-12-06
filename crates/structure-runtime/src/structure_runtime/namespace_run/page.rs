@@ -121,6 +121,7 @@ fn verify_files(
         root,
         run.request.source.clone(),
         run.request.attempt.clone(),
+        &run.request.policy,
         cancel,
     )?;
     let mut receipts = Vec::new();

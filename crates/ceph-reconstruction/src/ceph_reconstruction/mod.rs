@@ -7,6 +7,7 @@ mod cephfs_source;
 mod cluster_evidence;
 mod derived_reader;
 mod derived_runtime;
+mod native_observations;
 mod object_version;
 mod osdmap_evidence;
 mod pool_evidence;
@@ -49,9 +50,9 @@ pub use cephfs_presence::{
 pub use cephfs_presence_storage::read_presence_evidence as read_cephfs_presence_evidence;
 pub use cephfs_source::{
     materialize_cephfs_source, verify_cephfs_published_source,
-    verify_cephfs_published_source_for_presence, CephFsEvidenceReader,
-    CephFsSourceCapability, CephFsSourceError, CephFsSourceMaterializationRequest,
-    CephFsSourceResult, MaterializedCephFsSource,
+    verify_cephfs_published_source_for_presence, CephFsEvidenceReader, CephFsSourceCapability,
+    CephFsSourceError, CephFsSourceMaterializationRequest, CephFsSourceResult,
+    MaterializedCephFsSource,
 };
 pub use cephfs_source::{open_cephfs_file_reader, CephFsFileReadRequest, PreparedCephFsFileReader};
 pub use cluster_evidence::{
@@ -59,6 +60,7 @@ pub use cluster_evidence::{
     PoolReplicaEvidence, RbdReplicaPolicy, ReplicaIdentity, ReplicaPolicyError,
 };
 pub use derived_reader::{open_derived_rbd_reader, DerivedRbdReaderError};
+pub use derived_runtime::open_observed_derived_rbd_reader;
 pub use derived_runtime::{build_derived_rbd_runtime, load_lineage_fingerprint, DerivedRbdRuntime};
 pub use osdmap_evidence::{evidence_is_present, validate_inventory_membership};
 pub use pool_evidence::resolve_rbd_replica_policy;

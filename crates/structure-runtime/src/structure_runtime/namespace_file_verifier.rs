@@ -32,6 +32,7 @@ impl NamespaceFileVerifier {
         case_root: &Path,
         source: SourceRevisionRef,
         attempt: StructureAttemptRef,
+        policy: &StructureResourcePolicy,
         cancel: &AtomicBool,
     ) -> Result<Self, NamespaceFileVerificationError> {
         if source.case_id.trim().is_empty()
@@ -51,7 +52,9 @@ impl NamespaceFileVerifier {
         Ok(Self {
             source,
             session,
-            batch: VerificationBatch::new(Some(attempt.clone()))?,
+            batch: VerificationBatch::new(Some(attempt.clone()))?.with_native_trace(Arc::new(
+                super::native_read_trace::NativeTraceFactory::new(case_root, policy)?,
+            ))?,
             attempt,
         })
     }
@@ -177,6 +180,8 @@ pub enum NamespaceFileVerificationError {
     Database(#[from] DbError),
     #[error(transparent)]
     Session(#[from] RegisteredFileSessionError),
+    #[error(transparent)]
+    Trace(#[from] super::native_read_trace::NativeTraceError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

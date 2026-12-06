@@ -37,6 +37,10 @@ impl SourceDbRadosObjectProvider {
             };
             replica_reads.push((inventory_id, device, plan));
         }
+        let versions: Arc<[String]> = replica_reads
+            .iter()
+            .map(|(_, _, plan)| plan.version_sha256.clone())
+            .collect();
         let results = read_replica_pages_in_parallel(replica_reads, first_page_offset, length)?;
         for (_, bytes, elapsed) in &results {
             self.read_metrics.replica_device_reads =
@@ -53,7 +57,7 @@ impl SourceDbRadosObjectProvider {
         let present_count = results.len();
         self.validate_replica_presence(&batch_request, present_count)?;
         match compare_replica_bytes(results)? {
-            Some(bytes) => split_verified_pages(first_page_offset, bytes),
+            Some(bytes) => split_verified_pages(first_page_offset, bytes, versions),
             None => missing_pages(first_page_offset, page_count),
         }
     }
@@ -154,10 +158,12 @@ impl RbdObjectProvider for SourceDbRadosObjectProvider {
                 object_offset: cursor,
                 length: segment_length,
             };
+            let mut cached = false;
             let verified = if let Some(verified) = self
                 .verified_objects
                 .get(&request.object_identity, page_offset)
             {
+                cached = true;
                 self.read_metrics.verified_cache_hits =
                     self.read_metrics.verified_cache_hits.saturating_add(1);
                 verified
@@ -176,6 +182,26 @@ impl RbdObjectProvider for SourceDbRadosObjectProvider {
             match copy_verified_segment(&segment_request, page_offset, output_slice, &verified)? {
                 RbdObjectReadOutcome::Present { .. } => any_page_present = true,
                 RbdObjectReadOutcome::Missing => output_slice.fill(0),
+            }
+            if let Some(observations) = &self.observations {
+                let object_versions = match &verified {
+                    VerifiedObject::Present(_, versions) => versions.to_vec(),
+                    VerifiedObject::Missing => vec![],
+                };
+                let state = match &verified {
+                    VerifiedObject::Missing => {
+                        domain::structure::NativeObjectReadState::ProvenSparse
+                    }
+                    VerifiedObject::Present(..) if cached => {
+                        domain::structure::NativeObjectReadState::CacheReuse
+                    }
+                    VerifiedObject::Present(..) => {
+                        domain::structure::NativeObjectReadState::Present
+                    }
+                };
+                observations
+                    .object(&segment_request, state, object_versions)
+                    .map_err(|error| read_failed(request, &error.to_string()))?;
             }
             cursor = segment_end;
             output_offset += segment_length;
@@ -223,6 +249,7 @@ pub(super) fn coalesced_page_count(
 fn split_verified_pages(
     first_page_offset: u64,
     bytes: Vec<u8>,
+    versions: Arc<[String]>,
 ) -> Result<Vec<(u64, VerifiedObject)>, RadosProviderError> {
     if bytes.is_empty() {
         return Err(object_read_error(
@@ -236,7 +263,10 @@ fn split_verified_pages(
             let offset = first_page_offset
                 .checked_add((index * PAGE_BYTES) as u64)
                 .ok_or_else(|| object_read_error("verified page offset overflow"))?;
-            Ok((offset, VerifiedObject::Present(Arc::from(page))))
+            Ok((
+                offset,
+                VerifiedObject::Present(Arc::from(page), versions.clone()),
+            ))
         })
         .collect()
 }

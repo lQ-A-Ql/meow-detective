@@ -32,7 +32,10 @@ pub(super) fn validate_operation(operation: &ReadOperation) -> Result<(), Operat
                         mapping.adapter_id.as_str(),
                         mapping.adapter_version.as_str()
                     ),
-                    ("fs-lvm/mdraid", "native-md-range/1") | ("fs-lvm", "native-lv-range/1")
+                    ("fs-lvm/mdraid", "native-md-range/1")
+                        | ("fs-lvm", "native-lv-range/1")
+                        | ("fs-btrfs", "native-btrfs-file/1")
+                        | ("ceph-rbd", "native-rbd-range/1")
                 )
             {
                 return Err(OperationModelError::InvalidNativeRange);

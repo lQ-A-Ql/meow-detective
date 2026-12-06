@@ -59,31 +59,12 @@ pub(super) fn version(
     if current != capture.source || content.acquisition_id != capture.acquisition_id {
         return Err(conflict(ConflictReason::InputChanged));
     }
-    let versions = StorageObjectRepo::new(connection)
-        .versions_for_source(&capture.source.case_id, &capture.source.source_id)?;
-    let matching = versions
-        .into_iter()
-        .filter(|version| {
-            version.version_kind == StorageObjectVersionKind::DerivedOutput
-                && content.metadata_identity.as_deref()
-                    == Some(
-                        if kind == domain::DataSourceKind::CephRbd {
-                            source_kernel::derived_source_catalog::catalog_fingerprint(
-                                &version.mapping_sha256,
-                            )
-                        } else {
-                            version.id.0.clone()
-                        }
-                        .as_str(),
-                    )
-        })
-        .collect::<Vec<_>>();
-    let [version] = matching.as_slice() else {
-        return Err(conflict(ConflictReason::NativeVersion));
-    };
-    validate_version(version, capture, &kind)?;
-    validate_parents(connection, capture, version)?;
-    Ok(version.clone())
+    let version =
+        source_kernel::source_runtime::object_version::for_revision(connection, &capture.source)?
+            .ok_or_else(|| conflict(ConflictReason::NativeVersion))?;
+    validate_version(&version, capture, &kind)?;
+    validate_parents(connection, capture, &version)?;
+    Ok(version)
 }
 
 fn validate_version(
@@ -109,6 +90,7 @@ fn validate_version(
     )
     .map_err(|_| conflict(ConflictReason::NativeVersion))?;
     if rebuilt.id != version.id
+        || version.version_kind != StorageObjectVersionKind::DerivedOutput
         || version.owner_source_id != capture.source.source_id
         || version.derived_source_id != capture.source.source_id
         || version.consistency != RevisionConsistency::Coherent

@@ -34,6 +34,7 @@ pub(in crate::structure_access) struct PreparedReadPlan {
 enum PreparedBody {
     Detailed(Arc<RegisteredBlockMapping>),
     Deferred,
+    Observed,
 }
 
 pub(in crate::structure_access) struct PreparedReadPage {
@@ -63,6 +64,12 @@ pub(in crate::structure_access) fn prepare(
     range.validate(revision.logical_size)?;
     let kind = DataSourceRepo::new(connection)
         .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
+    if kind == domain::DataSourceKind::CephRbd {
+        let version =
+            source_kernel::source_runtime::object_version::for_revision(connection, source)?
+                .ok_or(RegisteredMappingError::MissingVersion)?;
+        return observed(connection, source, range, &version.mapping_sha256);
+    }
     if matches!(
         kind,
         domain::DataSourceKind::MdRaid | domain::DataSourceKind::LvmLogicalVolume
@@ -98,7 +105,7 @@ fn retained(
         PreparedBody::Detailed(mapping) => serde_json::to_vec(mapping.as_ref())
             .map_err(std::io::Error::other)?
             .len(),
-        PreparedBody::Deferred => 0,
+        PreparedBody::Deferred | PreparedBody::Observed => 0,
     };
     let bytes = serialized
         .checked_add(native)
@@ -121,6 +128,23 @@ fn retained(
         body,
         _metadata: metadata,
     })
+}
+
+pub(in crate::structure_access) fn observed(
+    connection: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    range: ByteRange,
+    target: &str,
+) -> Result<PreparedReadPlan, RegisteredMappingError> {
+    let revisions = SourceRevisionRepo::new(connection);
+    revisions.require_current(source)?;
+    let (_, revision) = revisions.current(&source.case_id, &source.source_id)?;
+    let version = source_kernel::source_runtime::object_version::for_revision(connection, source)?
+        .ok_or(RegisteredMappingError::MissingVersion)?;
+    let capture = domain::structure::SourceCaptureRef::new(source.clone(), revision.acquisition_id)
+        .map_err(|_| RegisteredMappingError::Changed)?;
+    let plan = source_kernel::source_runtime::native_proof::plan(capture, &version, target, range)?;
+    retained(source, Arc::new(plan), PreparedBody::Observed)
 }
 
 pub(in crate::structure_access) fn accept(
@@ -170,6 +194,7 @@ impl PreparedReadPlan {
             return Err(RegisteredMappingError::Changed);
         }
         match &self.body {
+            PreparedBody::Observed => Err(RegisteredMappingError::Unsupported),
             PreparedBody::Detailed(mapping) => Ok(PreparedReadPage {
                 plan: self.plan.clone(),
                 mapping: mapping.clone(),

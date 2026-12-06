@@ -5,8 +5,10 @@ mod admission;
 mod boxed;
 mod factory;
 mod metrics;
+mod native_observation;
 mod native_trace;
 pub use metrics::EvidenceReadMetrics;
+pub use native_observation::NativeReadLog;
 pub use native_trace::{
     NativeReadTraceFactory, NativeReadTraceFailure, NativeReadTraceSession, NativeReadTraceSink,
 };
