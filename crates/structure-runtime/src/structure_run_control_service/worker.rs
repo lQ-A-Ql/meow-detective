@@ -75,6 +75,11 @@ pub(super) fn execute_validated_and_publish(
     let connection = execution.connection;
     let owner = execution.owner;
     let root = execution.case_root;
+    crate::structure_import_service::recover_pending_manifests(
+        connection,
+        root,
+        &owner.key.case_id,
+    )?;
     run.require_queued(owner)
         .map_err(|_| StructureRunControlError::Unavailable)?;
     let _import_group = match acquire_import_group(connection, root, owner, run, execution.cancel) {

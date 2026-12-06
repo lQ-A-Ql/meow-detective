@@ -250,6 +250,10 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0091_lifecycle_integrity",
         include_str!("scripts/0091_lifecycle_integrity.sql"),
     ),
+    (
+        "0092_content_index_handoff",
+        include_str!("scripts/0092_content_index_handoff.sql"),
+    ),
 ];
 
 pub use super::case_graph::{

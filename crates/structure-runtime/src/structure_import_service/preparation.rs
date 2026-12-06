@@ -31,9 +31,12 @@ pub(super) fn prepare(
             "structure-import-authorization-v1",
             &(
                 &request.case_id.0,
-                &request.job_id.0,
+                request.client_request_key,
                 index,
                 &config.source_path,
+                config.kind.to_string(),
+                config.platform.as_storage_str(),
+                &config.profile,
             ),
         )?;
         let source_id = config

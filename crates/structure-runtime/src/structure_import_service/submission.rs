@@ -26,14 +26,21 @@ fn submit_with_evidence_task(
     evidence_task_id: Option<&str>,
 ) -> StructureImportResult {
     let client_key = format!("source-import:{}", request.client_request_key);
-    let submission = preparation::prepare(&request)?;
-    if let Some(existing) = resume_existing(&request, &client_key, &submission)? {
+    if request.connection.is_autocommit() {
+        super::recovery::recover_pending_manifests(
+            request.connection,
+            request.case_root,
+            &request.case_id.0,
+        )?;
+    }
+    if let Some(existing) = resume_existing(&request, &client_key)? {
         if let Some(task_id) = evidence_task_id {
             StructureLifecycleRepo::new(request.connection)
                 .bind_evidence_task(&existing.run.registration.owner, task_id)?;
         }
         return Ok(existing);
     }
+    let submission = preparation::prepare(&request)?;
 
     let manifest = request
         .evidence_set
@@ -47,38 +54,43 @@ fn submit_with_evidence_task(
         })
         .transpose()?;
 
-    let transaction =
-        Transaction::new_unchecked(request.connection, TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    authorize_inputs(&request, &submission, &transaction)?;
+    let transaction = request
+        .connection
+        .is_autocommit()
+        .then(|| Transaction::new_unchecked(request.connection, TransactionBehavior::Immediate))
+        .transpose()
+        .map_err(persistence_sqlite::DbError::from)?;
+    let connection = request.connection;
+    authorize_inputs(&request, &submission, connection)?;
     if let Some(plan) = request.evidence_set {
         source_reconstruction::cluster_service::register_linux_evidence_set_import(
-            &transaction,
+            connection,
             request.case_id,
             plan,
         )?;
     }
     let creation = crate::structure_run_service::submit_structure_run(
-        &transaction,
+        connection,
         request.case_id,
         &submission,
         &client_key,
         Some(request.job_id.0.clone()),
     )?;
     let run_id = &creation.run.registration.owner.key.run_id;
-    StructureLifecycleRepo::new(&transaction).insert_request(
+    StructureLifecycleRepo::new(connection).insert_request(
         &request.case_id.0,
         request.client_request_key,
         run_id,
         &request.job_id.0,
         &creation.run.registration.request.request_sha256,
+        &super::recovery::request_identity(&request)?,
     )?;
     if let Some(task_id) = evidence_task_id {
-        StructureLifecycleRepo::new(&transaction)
+        StructureLifecycleRepo::new(connection)
             .bind_evidence_task(&creation.run.registration.owner, task_id)?;
     }
     if let (Some(plan), Some((_, payload))) = (request.evidence_set, &manifest) {
-        StructureLifecycleRepo::new(&transaction).insert_manifest(
+        StructureLifecycleRepo::new(connection).insert_manifest(
             &request.case_id.0,
             run_id,
             &plan.import_set_id,
@@ -87,27 +99,15 @@ fn submit_with_evidence_task(
             &digest(payload),
         )?;
     }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-
-    if let Some((import_set_id, payload)) = manifest {
-        match source_reconstruction::cluster_service::write_linux_evidence_set_manifest_payload(
+    if let Some(transaction) = transaction {
+        transaction
+            .commit()
+            .map_err(persistence_sqlite::DbError::from)?;
+        super::recovery::recover_pending_manifests(
+            connection,
             request.case_root,
-            &import_set_id,
-            &payload,
-        ) {
-            Ok(_) => StructureLifecycleRepo::new(request.connection)
-                .mark_manifest_written(&request.case_id.0, run_id)?,
-            Err(error) => {
-                StructureLifecycleRepo::new(request.connection).mark_manifest_failed(
-                    &request.case_id.0,
-                    run_id,
-                    &error.to_string(),
-                )?;
-                return Err(error.into());
-            }
-        }
+            &request.case_id.0,
+        )?;
     }
     Ok(creation)
 }
@@ -115,14 +115,14 @@ fn submit_with_evidence_task(
 fn resume_existing(
     request: &StructureImportRequest<'_>,
     client_key: &str,
-    submission: &StructureSubmission,
 ) -> Result<Option<RunCreation>, StructureImportError> {
     let Some(binding) = StructureLifecycleRepo::new(request.connection)
         .find_request(&request.case_id.0, request.client_request_key)?
     else {
         return Ok(None);
     };
-    if binding.request_sha256 != submission.fingerprint()? {
+    if binding.input_sha256.as_deref() != Some(super::recovery::request_identity(request)?.as_str())
+    {
         return Err(StructureImportError::InputSettings);
     }
     let run = StructureRunRepo::new(request.connection)
@@ -136,40 +136,10 @@ fn resume_existing(
     {
         return Err(StructureImportError::InputSettings);
     }
-    if let Some(handoff) = StructureLifecycleRepo::new(request.connection)
-        .find_manifest(&request.case_id.0, &binding.run_id)?
-    {
-        if handoff.status != "written" {
-            let import_set_id = manifest_import_set_id(&run)?;
-            source_reconstruction::cluster_service::write_linux_evidence_set_manifest_payload(
-                request.case_root,
-                import_set_id,
-                handoff.manifest_payload.as_bytes(),
-            )?;
-            StructureLifecycleRepo::new(request.connection)
-                .mark_manifest_written(&request.case_id.0, &binding.run_id)?;
-        }
-    }
     Ok(Some(RunCreation {
         created: false,
         run,
     }))
-}
-
-fn manifest_import_set_id(
-    run: &persistence_sqlite::repositories::structure_run_repo::RunRecord,
-) -> Result<&str, StructureImportError> {
-    run.registration
-        .request
-        .payload
-        .get("importOptions")
-        .and_then(|value| value.get("sources"))
-        .and_then(|value| value.as_array())
-        .and_then(|value| value.first())
-        .and_then(|value| value.get("importSet"))
-        .and_then(|value| value.get("id"))
-        .and_then(|value| value.as_str())
-        .ok_or(StructureImportError::InputSettings)
 }
 
 fn authorize_inputs(

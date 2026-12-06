@@ -14,6 +14,7 @@ pub fn recover_case_runs(
     case_root: &Path,
     case_id: &str,
 ) -> Result<u32> {
+    crate::structure_import_service::recover_pending_manifests(connection, case_root, case_id)?;
     let runs = StructureRunRepo::new(connection);
     let mut recovered = 0;
     let mut after = None;

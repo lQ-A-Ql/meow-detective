@@ -369,6 +369,39 @@ fn import_job_replay_preserves_the_run_and_rejects_changed_analysis_settings() {
 }
 
 #[test]
+fn replay_import_job_reuses_the_existing_job_and_run() {
+    use structure_runtime::structure_import_service::{submit_import_job, ImportJobRequest};
+    let fixture = Fixture::new();
+    let config = prepare_import_source_config_with_kind(
+        iso_path().to_str().unwrap(),
+        DataSourcePlatform::Linux,
+        None,
+        Some(DataSourceKind::Raw),
+    )
+    .unwrap();
+    let submit = || {
+        submit_import_job(ImportJobRequest {
+            connection: &fixture.connection,
+            root: fixture.root.path(),
+            case_id: &fixture.case_id,
+            request_key: "stable-import",
+            input_sha256: &"f".repeat(64),
+            sources: vec![config.clone()],
+            evidence_set: None,
+            max_import_workers: Some(1),
+            max_analysis_workers: Some(1),
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+        })
+    };
+    let first = submit().unwrap();
+    let replay = submit().unwrap();
+    assert!(!replay.created);
+    assert_eq!(first.run.registration.owner, replay.run.registration.owner);
+    let jobs = JobRepo::new(&fixture.connection).list_recent(20).unwrap();
+    assert_eq!(jobs.len(), 1);
+}
+
+#[test]
 fn automatic_worker_settings_remain_unspecified_in_the_persisted_submission() {
     let fixture = Fixture::new();
     let job = JobRepo::new(&fixture.connection)

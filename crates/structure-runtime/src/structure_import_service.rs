@@ -1,7 +1,9 @@
+mod job_submission;
 mod outcome;
 mod outcome_counts;
 mod preparation;
 mod processing;
+mod recovery;
 mod submission;
 
 use std::path::Path;
@@ -15,11 +17,14 @@ use source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan;
 use crate::structure_intake_service::StructureIntakeServiceError;
 
 pub use crate::structure_runtime::native_processing::NativeProcessingSelection;
+pub use job_submission::{replay_import_job, submit_import_job, ImportJobRequest};
 pub use outcome::publish_import_outcome;
 pub(crate) use outcome::publish_validated_import_outcome;
 pub(crate) use outcome_counts::collect as collect_outcome;
 pub(crate) use outcome_counts::OutcomeReport;
 pub use processing::{submit_structure_processing, StructureProcessingRequest};
+pub use recovery::recover_pending_manifests;
+pub use recovery::request_identity as import_request_identity;
 pub use submission::{submit_structure_import, submit_structure_import_for_task};
 
 pub struct StructureImportRequest<'a> {

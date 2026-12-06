@@ -4,16 +4,21 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::{DbError, DbResult};
 
 mod followups;
+mod manifests;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestBinding {
     pub run_id: String,
     pub job_id: String,
     pub request_sha256: String,
+    pub input_sha256: Option<String>,
+    pub desktop_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManifestHandoff {
+    pub run_id: String,
+    pub import_set_id: String,
     pub manifest_payload: String,
     pub manifest_sha256: String,
     pub status: String,
@@ -77,7 +82,7 @@ impl<'a> StructureLifecycleRepo<'a> {
     ) -> DbResult<Option<RequestBinding>> {
         self.conn
             .query_row(
-                "SELECT run_id,job_id,request_sha256
+                "SELECT run_id,job_id,request_sha256,input_sha256,desktop_sha256
                  FROM structure_request_bindings
                  WHERE case_id=?1 AND client_request_key=?2",
                 params![case_id, client_request_key],
@@ -86,6 +91,8 @@ impl<'a> StructureLifecycleRepo<'a> {
                         run_id: row.get(0)?,
                         job_id: row.get(1)?,
                         request_sha256: row.get(2)?,
+                        input_sha256: row.get(3)?,
+                        desktop_sha256: row.get(4)?,
                     })
                 },
             )
@@ -100,77 +107,33 @@ impl<'a> StructureLifecycleRepo<'a> {
         run_id: &str,
         job_id: &str,
         request_sha256: &str,
+        input_sha256: &str,
     ) -> DbResult<()> {
         self.conn.execute(
             "INSERT INTO structure_request_bindings(
-                case_id,client_request_key,run_id,job_id,request_sha256
-             ) VALUES(?1,?2,?3,?4,?5)",
-            params![case_id, client_request_key, run_id, job_id, request_sha256],
-        )?;
-        Ok(())
-    }
-
-    pub fn find_manifest(&self, case_id: &str, run_id: &str) -> DbResult<Option<ManifestHandoff>> {
-        self.conn
-            .query_row(
-                "SELECT manifest_payload,manifest_sha256,status
-                 FROM structure_import_manifest_handoffs
-                 WHERE case_id=?1 AND run_id=?2",
-                params![case_id, run_id],
-                |row| {
-                    Ok(ManifestHandoff {
-                        manifest_payload: row.get(0)?,
-                        manifest_sha256: row.get(1)?,
-                        status: row.get(2)?,
-                    })
-                },
-            )
-            .optional()
-            .map_err(Into::into)
-    }
-
-    pub fn insert_manifest(
-        &self,
-        case_id: &str,
-        run_id: &str,
-        import_set_id: &str,
-        manifest_schema: &str,
-        manifest_payload: &str,
-        manifest_sha256: &str,
-    ) -> DbResult<()> {
-        self.conn.execute(
-            "INSERT INTO structure_import_manifest_handoffs(
-                run_id,case_id,import_set_id,manifest_schema,manifest_payload,manifest_sha256,status
-             ) VALUES(?1,?2,?3,?4,?5,?6,'prepared')",
+                case_id,client_request_key,run_id,job_id,request_sha256,input_sha256
+             ) VALUES(?1,?2,?3,?4,?5,?6)",
             params![
-                run_id,
                 case_id,
-                import_set_id,
-                manifest_schema,
-                manifest_payload,
-                manifest_sha256
+                client_request_key,
+                run_id,
+                job_id,
+                request_sha256,
+                input_sha256
             ],
         )?;
         Ok(())
     }
 
-    pub fn mark_manifest_written(&self, case_id: &str, run_id: &str) -> DbResult<()> {
-        self.conn.execute(
-            "UPDATE structure_import_manifest_handoffs
-             SET status='written',error_message=NULL,updated_at=datetime('now')
-             WHERE case_id=?1 AND run_id=?2 AND status='prepared'",
-            params![case_id, run_id],
+    pub fn bind_desktop_request(&self, case_id: &str, key: &str, digest: &str) -> DbResult<()> {
+        let changed = self.conn.execute(
+            "UPDATE structure_request_bindings SET desktop_sha256=?3
+             WHERE case_id=?1 AND client_request_key=?2 AND desktop_sha256 IS NULL",
+            params![case_id, key, digest],
         )?;
-        Ok(())
-    }
-
-    pub fn mark_manifest_failed(&self, case_id: &str, run_id: &str, message: &str) -> DbResult<()> {
-        self.conn.execute(
-            "UPDATE structure_import_manifest_handoffs
-             SET status='failed',error_message=?3,updated_at=datetime('now')
-             WHERE case_id=?1 AND run_id=?2",
-            params![case_id, run_id, message],
-        )?;
+        if changed != 1 {
+            return Err(DbError::System("desktop import binding is missing".into()));
+        }
         Ok(())
     }
 

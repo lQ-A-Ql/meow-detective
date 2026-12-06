@@ -29,6 +29,11 @@ pub(super) fn retry(
         let connection = active
             .connection()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
+        crate::structure_import_service::recover_pending_manifests(
+            &connection,
+            &active.case_root,
+            &active.meta.id.0,
+        )?;
         let run = metadata::run(&connection, &active.meta.id, &request.run_id)?;
         let job = metadata::job(&connection, &run.record)?;
         let controls = StructureRunControlRepo::new(&connection);
