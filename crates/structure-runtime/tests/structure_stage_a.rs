@@ -208,17 +208,29 @@ fn serial_and_pipelined_reads_seal_identical_real_bytes_and_release_resources() 
     )
     .unwrap();
     let expected = infrastructure::hashing::sha256_bytes(&bytes);
-    for cpu in [1, 2] {
+    for (cpu, workers_busy) in [(1, false), (2, false), (2, true)] {
         let mut policy = sealed::policy();
         policy.cpu = cpu;
         let resources =
             structure_runtime::structure_runtime::run_resources::RunResources::new(&policy)
                 .unwrap();
         let _scope = resources.enter();
+        let held = workers_busy.then(|| {
+            resources
+                .pool()
+                .acquire(
+                    source_kernel::resource_budget::Resources {
+                        workers: cpu as u64,
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .unwrap()
+        });
         let before = resources.pool().snapshot().0;
         {
             let attempt = domain::structure::StructureAttemptRef {
-                attempt_id: format!("pipeline-{cpu}"),
+                attempt_id: format!("pipeline-{cpu}-{workers_busy}"),
                 owner: "pipeline-owner".into(),
             };
             let batch = sealed::batch(fixture.root.path(), &attempt);
@@ -253,5 +265,18 @@ fn serial_and_pipelined_reads_seal_identical_real_bytes_and_release_resources() 
             .unwrap();
         assert_eq!(resources.pool().snapshot().0, before);
         assert!(resources.pool().snapshot().1.cpu <= cpu as u64);
+        assert_eq!(
+            resources.pool().snapshot().1.workers,
+            if workers_busy {
+                cpu as u64
+            } else {
+                u64::from(cpu > 1)
+            }
+        );
+        drop(held);
+        assert_eq!(
+            resources.pool().snapshot().0,
+            source_kernel::resource_budget::Resources::default()
+        );
     }
 }

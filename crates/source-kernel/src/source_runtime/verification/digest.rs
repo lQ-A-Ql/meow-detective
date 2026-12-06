@@ -19,8 +19,8 @@ pub(super) fn buffer_bytes(demand: &ReadDemand) -> u64 {
 }
 
 fn pipelined(demand: &ReadDemand) -> bool {
-    crate::resource_budget::current_pool().limits().cpu > 1
-        && demand.ranges.covered_bytes() > BUFFER_BYTES as u64
+    let limits = crate::resource_budget::current_pool().limits();
+    limits.cpu > 1 && limits.workers > 0 && demand.ranges.covered_bytes() > BUFFER_BYTES as u64
 }
 
 pub(super) fn read_digest(
@@ -33,6 +33,19 @@ pub(super) fn read_digest(
     if !pipelined(demand) {
         return serial(view, demand, cancel, counter);
     }
+    let worker_permit = match pool.acquire(
+        crate::resource_budget::Resources {
+            workers: 1,
+            ..Default::default()
+        },
+        None,
+    ) {
+        Ok(permit) => permit,
+        Err(crate::resource_budget::ResourceError::Busy) => {
+            return serial(view, demand, cancel, counter);
+        }
+        Err(error) => return Err(error.into_io()),
+    };
     std::thread::scope(|scope| {
         let (ready, completed) = mpsc::sync_channel(1);
         let (recycle, available) = mpsc::sync_channel(2);
@@ -45,6 +58,7 @@ pub(super) fn read_digest(
         let worker = std::thread::Builder::new()
             .name("evidence-verification-read".into())
             .spawn_scoped(scope, move || {
+                let _worker = worker_permit;
                 let _resources = pool.enter();
                 produce(view, ready, available);
             })?;
