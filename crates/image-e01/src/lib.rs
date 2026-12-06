@@ -1,6 +1,7 @@
 //! Read-only E01/EWF image access with multi-segment support.
 
 mod checksum;
+mod chunk;
 mod geometry;
 mod open;
 mod open_limits;

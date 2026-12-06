@@ -695,7 +695,7 @@ fn native_scan_has_no_speculative_reads_and_reuses_decoder_after_checksum_error(
     let mut encoder = flate2::write::ZlibEncoder::new(&mut encoded, flate2::Compression::default());
     encoder.write_all(&bytes).unwrap();
     encoder.finish().unwrap();
-    let context = crate::reader::ChunkReadContext {
+    let context = crate::chunk::ChunkReadContext {
         index: 0,
         segment: 0,
         offset: 0,
@@ -706,10 +706,10 @@ fn native_scan_has_no_speculative_reads_and_reuses_decoder_after_checksum_error(
     let mut decoder = flate2::Decompress::new(true);
     let last = encoded.len() - 1;
     encoded[last] ^= 0x80;
-    assert!(crate::reader::decode_compressed_chunk(&mut decoder, &encoded, &context).is_err());
+    assert!(crate::chunk::decode_compressed_chunk(&mut decoder, &encoded, &context).is_err());
     encoded[last] ^= 0x80;
     assert_eq!(
-        crate::reader::decode_compressed_chunk(&mut decoder, &encoded, &context).unwrap(),
+        crate::chunk::decode_compressed_chunk(&mut decoder, &encoded, &context).unwrap(),
         bytes
     );
 }
