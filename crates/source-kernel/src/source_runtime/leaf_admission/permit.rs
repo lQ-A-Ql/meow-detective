@@ -63,7 +63,10 @@ impl<'cancel> LeafIoPermit<'cancel> {
 
     /// Call before each physical read; an issued ticket still settles on Drop.
     pub fn check_active(&self) -> Result<(), LeafAdmissionError> {
-        let result = unix_ms().and_then(|now| check_active(self.cancel, self.deadline, now));
+        let result = self
+            .deadline
+            .map_or(Ok(0), |_| unix_ms())
+            .and_then(|now| check_active(self.cancel, self.deadline, now));
         if let Err(error) = &result {
             self.admission
                 .inner

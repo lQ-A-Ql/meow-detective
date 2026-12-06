@@ -64,10 +64,11 @@ fn native_segmented_e01_binds_every_segment_to_its_actual_storage_device() {
 }
 
 #[test]
+#[ignore = "requires FORENSICS_HOST_IO_DISTINCT_FILE on a proven different native device"]
 fn distinct_native_devices_run_together_and_multibacking_respects_shared_capacity() {
     let (_root, first, _) = fixture();
-    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32/ntdll.dll");
-    let second = Source::new(system, false);
+    let other = PathBuf::from(std::env::var_os("FORENSICS_HOST_IO_DISTINCT_FILE").unwrap());
+    let second = Source::new(other, false);
     support::verify_independent_domains(&first, &second);
     let (combined, single) = support::overlapping_sources(&first, &second);
     verify_shared_domain(&combined, &single, 1);
