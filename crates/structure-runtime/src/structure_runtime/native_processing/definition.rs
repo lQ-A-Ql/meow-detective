@@ -7,7 +7,6 @@ use domain::structure::{
 use super::{
     super::{ActivityDefinition, RuntimeError, StructureOperation},
     binding::{matches_request, validate_input, Parameters, ProcessingOperation},
-    NATIVE_PROCESSING_VERSION,
 };
 
 pub(super) fn build(
@@ -36,7 +35,7 @@ pub(super) fn build(
             )?,
             scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &scope_id)?,
             ordering: OrderingRequirement::Unordered,
-            policy_version: NATIVE_PROCESSING_VERSION.into(),
+            policy_version: operation.kind.producer_policy().into(),
         },
         stage: descriptor.stage,
         subject,

@@ -63,11 +63,7 @@ impl StructureOperation for LayerAnalysisOperation {
     fn descriptor(&self) -> ExecutableDescriptor {
         ExecutableDescriptor {
             adapter_id: self.profile.id().into(),
-            adapter_version: if self.profile == LayerAnalysisProfile::GuestLinuxArtifacts {
-                "layer-analysis-v2".into()
-            } else {
-                "layer-analysis-v1".into()
-            },
+            adapter_version: self.profile.version().into(),
             operation_id: "analyze-published-native-state".into(),
             stage: StructureStage::InvestigationAnalysis,
             input_kind: self.profile.input_kind(),

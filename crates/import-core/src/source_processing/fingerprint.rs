@@ -32,7 +32,7 @@ pub(super) fn phase_input_fingerprint_with_contract(
     )
 }
 
-fn phase_policy_version(phase: ProcessingPhase) -> &'static str {
+pub(crate) fn phase_policy_version(phase: ProcessingPhase) -> &'static str {
     match phase {
         ProcessingPhase::Catalog => source_kernel::derived_source_catalog::CATALOG_POLICY_VERSION,
         ProcessingPhase::Graph => "source-file-graph-v1",

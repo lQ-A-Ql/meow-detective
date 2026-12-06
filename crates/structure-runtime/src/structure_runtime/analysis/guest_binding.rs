@@ -110,7 +110,9 @@ fn bind_page(
             )?,
             scope_witness_sha256: canonical_identity_digest("analysis-scope-v1", &entry.scope_id)?,
             ordering: OrderingRequirement::Unordered,
-            policy_version: "layer-analysis-v2".into(),
+            policy_version: super::LayerAnalysisProfile::GuestLinuxArtifacts
+                .version()
+                .into(),
         },
         stage: descriptor.stage,
         subject: ActivitySubject::Target { selector: target },

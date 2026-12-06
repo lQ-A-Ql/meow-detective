@@ -24,6 +24,13 @@ pub enum LayerAnalysisProfile {
 }
 
 impl LayerAnalysisProfile {
+    pub(crate) fn version(self) -> &'static str {
+        match self {
+            Self::GuestLinuxArtifacts => "layer-analysis-v2",
+            _ => "layer-analysis-v1",
+        }
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             Self::CephOsdMetadata => "ceph-osd-metadata",
@@ -258,7 +265,7 @@ pub(super) fn bind(
             version_witness_sha256: identity_digest("analysis-capability-v1", &entry.capability)?,
             scope_witness_sha256: identity_digest("analysis-scope-v1", &entry.scope_id)?,
             ordering: OrderingRequirement::Unordered,
-            policy_version: "layer-analysis-v1".into(),
+            policy_version: profile.version().into(),
         },
         stage: descriptor.stage,
         subject: ActivitySubject::Target { selector: target },

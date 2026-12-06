@@ -47,6 +47,19 @@ pub enum NativeProcessingKind {
 }
 
 impl NativeProcessingKind {
+    pub fn producer_policy(self) -> &'static str {
+        use persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase;
+        let phase = match self {
+            Self::Graph => ProcessingPhase::Graph,
+            Self::Platform => ProcessingPhase::Platform,
+            Self::Artifacts | Self::Email => ProcessingPhase::Artifacts,
+            Self::Search => ProcessingPhase::Search,
+            Self::Timeline => ProcessingPhase::Timeline,
+            Self::Android => return "android.system-packages.v1",
+        };
+        crate::source_processing::fingerprint::phase_policy_version(phase)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Graph => "graph",

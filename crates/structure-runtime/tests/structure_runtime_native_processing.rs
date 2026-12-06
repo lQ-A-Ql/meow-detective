@@ -27,6 +27,10 @@ fn search_mode_and_worker_budget_are_bound_into_the_activity_identity() {
     assert_ne!(first.key().unwrap(), second.key().unwrap());
     assert_eq!(first.parameters["settings"]["maxWorkers"], 1);
     assert_eq!(second.parameters["settings"]["analysisMode"], "fullContent");
+    assert_eq!(
+        first.work.policy_version,
+        import_core::native_processing_service::NativeProcessingKind::Search.producer_policy()
+    );
     assert!(!metadata
         .descriptors()
         .iter()
@@ -75,6 +79,10 @@ fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
         &input.capture,
     );
     assert_ne!(activity.key().unwrap(), other_activity.key().unwrap());
+    assert_eq!(
+        activity.work.policy_version,
+        import_core::native_processing_service::NativeProcessingKind::Timeline.producer_policy()
+    );
     assert_eq!(
         activity.parameters["settings"]["projectionPolicy"]["workspaceKiB"],
         policy.workspace_kib
@@ -187,16 +195,21 @@ fn changed_processing_settings_fail_before_the_native_graph_is_modified() {
     let request = support::request(&fixture, &input.capture);
     let entry = support::seed(&fixture, &request, &input.capture);
     let registry = support::registry(ImportAnalysisMode::MetadataOnly, None);
-    let mut activity = support::bound(&registry, "graph", &request, &entry, &input.capture);
-    activity.parameters["settings"]["analysisMode"] = "fullContent".into();
+    let activity = support::bound(&registry, "graph", &request, &entry, &input.capture);
+    let mut changed_settings = activity.clone();
+    changed_settings.parameters["settings"]["analysisMode"] = "fullContent".into();
+    let mut changed_policy = activity;
+    changed_policy.work.policy_version = "retired-graph-policy".into();
     let owner = fixture.running(&request, "changed-settings-processing");
-    fixture.admit(&owner, &activity);
     let before = support::graph_count(&fixture, &input.capture);
-    assert!(matches!(
-        fixture.execute(&registry, &request, &owner, &activity),
-        Err(RuntimeError::InvalidDefinition)
-    ));
-    assert_eq!(support::graph_count(&fixture, &input.capture), before);
+    for activity in [changed_settings, changed_policy] {
+        fixture.admit(&owner, &activity);
+        assert!(matches!(
+            fixture.execute(&registry, &request, &owner, &activity),
+            Err(RuntimeError::InvalidDefinition)
+        ));
+        assert_eq!(support::graph_count(&fixture, &input.capture), before);
+    }
 }
 
 #[test]

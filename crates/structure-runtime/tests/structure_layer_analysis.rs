@@ -557,6 +557,78 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
     );
     assert_eq!(control.len(), 1);
     assert!(control[0].output["controlPlaneObserved"].as_bool().unwrap());
+    assert_current_layer_facts_available(&fixture);
+}
+
+fn assert_current_layer_facts_available(fixture: &Fixture) {
+    use domain::evidence_lineage::{AssertionSemanticVersion, EvidenceAvailability, EvidenceRef};
+    use transport::dto::evidence_lineage::{
+        EvidenceLineageDirectionDto, EvidenceLineageEntryDto, EvidenceLineageRequestDto,
+    };
+    let active = source_kernel::active_case::ActiveCase::new(
+        persistence_sqlite::repositories::case_repo::CaseRepo::new(&fixture.connection)
+            .find_by_id(&fixture.case_id)
+            .unwrap()
+            .unwrap(),
+        fixture.root.path().to_owned(),
+        persistence_sqlite::open_existing_case_read_only(&fixture.root.path().join("app.db"))
+            .unwrap(),
+    );
+    let service = structure_runtime::evidence_lineage_service::EvidenceLineageService::new();
+    let facts: Vec<AssertionSemanticVersion> = fixture
+        .connection
+        .prepare("SELECT version_json FROM provenance_assertion_versions ORDER BY version_id")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
+        .collect();
+    let mut profiles = std::collections::BTreeSet::new();
+    for fact in facts {
+        let profile = &fact.definition().parser_id;
+        if !["guest-linux-artifacts", "kubernetes-metadata"].contains(&profile.as_str()) {
+            continue;
+        }
+        profiles.insert(profile.clone());
+        let subject = EvidenceRef::assertion(fact.identity().clone()).unwrap();
+        let subject_json = serde_json::to_string(&subject).unwrap();
+        let page = service
+            .get(
+                &active,
+                &EvidenceLineageRequestDto {
+                    subject_json: subject_json.clone(),
+                    direction: EvidenceLineageDirectionDto::Reverse,
+                    relations: vec![],
+                    max_depth: 1,
+                    max_nodes: 32,
+                    max_edges: 64,
+                    page_size: 64,
+                    page_bytes: 1024 * 1024,
+                    include_execution: false,
+                    cursor: None,
+                },
+            )
+            .unwrap();
+        let available = page
+            .entries
+            .iter()
+            .find_map(|entry| match entry {
+                EvidenceLineageEntryDto::Node {
+                    reference_json,
+                    availability_json,
+                    ..
+                } if *reference_json == subject_json => {
+                    Some(serde_json::from_str::<EvidenceAvailability>(availability_json).unwrap())
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert!(available.is_available(), "{profile}: {available:?}");
+    }
+    assert_eq!(
+        profiles,
+        ["guest-linux-artifacts".into(), "kubernetes-metadata".into()].into()
+    );
 }
 
 #[test]
