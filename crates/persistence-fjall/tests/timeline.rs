@@ -34,6 +34,49 @@ fn record(
 }
 
 #[test]
+fn bounded_source_scan_preserves_every_record_and_rejects_an_oversized_body() {
+    let root = tempfile::tempdir().unwrap();
+    let store = TimelineRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
+    let records = (0..9)
+        .map(|index| {
+            record(
+                "source",
+                &format!("event-{index}"),
+                "FILE_CREATED",
+                "file",
+                index,
+            )
+        })
+        .collect::<Vec<_>>();
+    store.upsert_batch(&records, PersistMode::SyncAll).unwrap();
+    let snapshot = store.read_snapshot();
+    let mut cursor = None;
+    let mut actual = Vec::new();
+    loop {
+        let page = store
+            .scan_by_source_bounded(&snapshot, "source", cursor.as_deref(), 2, 4096)
+            .unwrap();
+        assert!(page.records.len() <= 2);
+        actual.extend(page.records.into_iter().map(|record| record.id));
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(
+        actual,
+        records
+            .iter()
+            .map(|record| record.id.clone())
+            .collect::<Vec<_>>()
+    );
+    assert!(matches!(
+        store.scan_by_source_bounded(&snapshot, "source", None, 2, 1),
+        Err(FjallStorageError::ReadPageLimit { .. })
+    ));
+}
+
+#[test]
 fn replacement_commits_records_counts_indexes_and_revision_together() {
     let root = tempfile::tempdir().unwrap();
     let store = TimelineRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();

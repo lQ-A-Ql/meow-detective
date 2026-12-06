@@ -95,21 +95,18 @@ impl<'a> ReportRepo<'a> {
     }
 
     pub fn update_status(&self, id: &str, status: &str, progress: Option<u32>) -> DbResult<()> {
-        self.conn.execute(
-            "UPDATE reports SET status = ?1, progress = ?2 WHERE id = ?3",
+        require_updated(self.conn.execute(
+            "UPDATE reports SET status = ?1, progress = ?2 WHERE id = ?3 AND status = 'running'",
             params![status, progress, id],
-        )?;
-        Ok(())
+        )?)
     }
 
     pub fn complete(&self, id: &str, size: u64, sha256: &str) -> DbResult<()> {
-        self.conn.execute("UPDATE reports SET status = 'completed', progress = 100, file_size = ?2, sha256 = ?3, error_code = NULL, error_message = NULL WHERE id = ?1 AND status = 'running'", params![id, size, sha256])?;
-        Ok(())
+        require_updated(self.conn.execute("UPDATE reports SET status = 'completed', progress = 100, file_size = ?2, sha256 = ?3, error_code = NULL, error_message = NULL WHERE id = ?1 AND status = 'running'", params![id, size, sha256])?)
     }
 
     pub fn fail(&self, id: &str, status: &str, code: &str, message: &str) -> DbResult<()> {
-        self.conn.execute("UPDATE reports SET status = ?2, error_code = ?3, error_message = ?4 WHERE id = ?1 AND status = 'running'", params![id, status, code, message])?;
-        Ok(())
+        require_updated(self.conn.execute("UPDATE reports SET status = ?2, error_code = ?3, error_message = ?4 WHERE id = ?1 AND status = 'running'", params![id, status, code, message])?)
     }
 
     pub fn find_by_id(&self, case_id: &str, id: &str) -> DbResult<Option<ReportRecord>> {
@@ -121,6 +118,14 @@ impl<'a> ReportRepo<'a> {
                 request_json: row.get(8)?, error_code: row.get(9)?, error_message: row.get(10)?, file_size: row.get(11)?, sha256: row.get(12)?,
             }),
         ).optional()?)
+    }
+}
+
+fn require_updated(changes: usize) -> DbResult<()> {
+    if changes == 1 {
+        Ok(())
+    } else {
+        Err(rusqlite::Error::QueryReturnedNoRows.into())
     }
 }
 

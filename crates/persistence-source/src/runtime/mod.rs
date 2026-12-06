@@ -14,6 +14,7 @@ pub mod search_marker;
 mod source_counts;
 mod storage;
 mod timeline_gate;
+mod timeline_pages;
 
 use std::path::{Path, PathBuf};
 pub use timeline_gate::require_timeline_projection_complete;

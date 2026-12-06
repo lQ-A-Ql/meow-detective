@@ -31,6 +31,39 @@ fn completed_report_preserves_size_hash_and_case_scope() {
     assert_eq!(saved.file_size, Some(123));
     assert_eq!(saved.sha256.as_deref(), Some("a".repeat(64).as_str()));
     assert!(repo.find_by_id("other-case", "report-1").unwrap().is_none());
+    assert!(repo.complete("report-1", 321, &"b".repeat(64)).is_err());
+    assert!(repo.complete("missing", 321, &"b".repeat(64)).is_err());
+    assert!(repo.update_status("report-1", "running", Some(50)).is_err());
+    assert!(repo
+        .fail("report-1", "failed", "REPORT_IO", "failure")
+        .is_err());
+    assert_eq!(
+        repo.find_by_id("case-1", "report-1")
+            .unwrap()
+            .unwrap()
+            .file_size,
+        Some(123)
+    );
+}
+
+#[test]
+fn report_completion_uses_the_callers_transaction() {
+    let connection = setup();
+    ReportRepo::new(&connection).insert(&record()).unwrap();
+    {
+        let tx = connection.unchecked_transaction().unwrap();
+        ReportRepo::new(&tx)
+            .complete("report-1", 123, &"a".repeat(64))
+            .unwrap();
+    }
+    assert_eq!(
+        ReportRepo::new(&connection)
+            .find_by_id("case-1", "report-1")
+            .unwrap()
+            .unwrap()
+            .status,
+        "running"
+    );
 }
 
 #[test]
