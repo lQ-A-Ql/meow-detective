@@ -164,27 +164,13 @@ fn resume_cursor(
         }
         let snapshot = source.snapshot();
         let revision = source.timeline_cursor_revision(&snapshot)?;
-        let current_count = count_source(&source, &snapshot, &source_id.0, context)?;
         if revision != source_state.revision {
-            let current_upper_bound =
-                source_upper_bound(&source, &snapshot, &source_id.0, context)?;
-            // Newer rows sort ahead of the frozen rows and are filtered by the upper
-            // bound, so ahead-only growth is harmless only until this source has
-            // consumed rows; backdated rows sort after the consumed prefix and stay
-            // excluded by the frozen count.
-            let grew_ahead = current_upper_bound > source_state.snapshot_upper_bound;
-            let ahead_shift = grew_ahead && source_state.consumed > 0;
-            if current_count <= source_state.count || ahead_shift {
-                return Err(invalid_cursor(format!(
-                    "timeline snapshot changed for source {}",
-                    source_id.0
-                )));
-            }
+            return Err(invalid_cursor(format!(
+                "timeline snapshot changed for source {}",
+                source_id.0
+            )));
         }
-        let mut page = FjallSourcePage::from_state(source, snapshot, source_state.clone());
-        if revision != source_state.revision {
-            page.state.revision = revision;
-        }
+        let page = FjallSourcePage::from_state(source, snapshot, source_state.clone());
         pages.push(page);
     }
     Ok((state, pages))

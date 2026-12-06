@@ -48,7 +48,7 @@ fn event(id: String) -> domain::TimelineEvent {
 }
 
 #[test]
-fn equal_timestamp_pages_cross_lookahead_boundaries_and_exclude_later_backdated_events() {
+fn equal_timestamp_pages_cross_lookahead_boundaries() {
     let temp = tempfile::tempdir().unwrap();
     let active = case_service::create_case(temp.path(), "cursor-ties", None).unwrap();
     active
@@ -77,14 +77,6 @@ fn equal_timestamp_pages_cross_lookahead_boundaries_and_exclude_later_backdated_
                 assert_eq!(result.total, 240);
                 ids.extend(result.items.into_iter().map(|row| row.id));
                 cursor = result.next_cursor;
-                if page == 0 {
-                    let db =
-                        source_db::open_source_db(&active.case_root, &DataSourceId("a".into()))?;
-                    let mut appended = event("appended-backdated".into());
-                    appended.timestamp -= chrono::Duration::days(10);
-                    TimelineRepo::new(&db)
-                        .insert_batch_with_case(&[appended], &active.meta.id.0)?;
-                }
                 if cursor.is_none() {
                     break;
                 }
@@ -130,6 +122,50 @@ fn source_retirement_invalidates_existing_cursor_with_a_validation_error() {
         assert!(fresh.items.iter().all(|row| row.id.starts_with("ds:a:")));
         Ok(())
     }).unwrap();
+}
+
+#[test]
+fn insertion_at_any_timestamp_invalidates_cursor() {
+    for inserted_day in [5, 25, 30, 31] {
+        let temp = tempfile::tempdir().unwrap();
+        let active = case_service::create_case(temp.path(), "cursor-insert", None).unwrap();
+        active
+            .with_conn(|conn| {
+                let db = register_source(conn, &active.case_root, &active.meta.id, "a");
+                let events = [30, 20, 10].map(|day| {
+                    let mut record = event(format!("event-{day}"));
+                    record.timestamp = Utc.with_ymd_and_hms(2026, 10, day, 0, 0, 0).unwrap();
+                    record
+                });
+                TimelineRepo::new(&db).insert_batch_with_case(&events, &active.meta.id.0)?;
+                publish_source(&db, "a");
+                let first = timeline_service::query_timeline_for_case(
+                    conn, &active.case_root, &active.meta.id, 0, 1,
+                )
+                .unwrap();
+                assert_eq!(first.total, 3);
+                let mut inserted = event(format!("inserted-{inserted_day}"));
+                inserted.timestamp = Utc
+                    .with_ymd_and_hms(2026, 10, inserted_day, 0, 0, 0)
+                    .unwrap();
+                TimelineRepo::new(&db).insert_batch_with_case(&[inserted], &active.meta.id.0)?;
+                let mut query = TimelineQuery::unfiltered(0, 2);
+                query.cursor = first.next_cursor.as_deref();
+                let error = timeline_service::query_timeline_filtered_for_case(
+                    conn, &active.case_root, &active.meta.id, query,
+                )
+                .unwrap_err();
+                assert!(matches!(error, TimelineServiceError::InvalidInput(ref message) if message.contains("snapshot changed")));
+                let fresh = timeline_service::query_timeline_for_case(
+                    conn, &active.case_root, &active.meta.id, 0, 20,
+                )
+                .unwrap();
+                assert_eq!(fresh.total, 4);
+                assert_eq!(fresh.items.len(), 4);
+                Ok(())
+            })
+            .unwrap();
+    }
 }
 
 fn publish_source(conn: &Connection, source_id: &str) {
