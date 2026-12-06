@@ -4,12 +4,27 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HexViewer } from '@/components/viewers/HexViewer';
 import type { FileChildrenPage, ViewerRangeResponse } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { FileRangeSchema } from '@/gen/proto/meow/viewer/v1/viewer_pb';
+import { SourceRevisionRefSchema } from '@/gen/proto/meow/common/v1/identity_pb';
+import { EvidenceBindingSchema } from '@/gen/proto/meow/evidence/v1/binding_pb';
+
+const viewerSource = create(SourceRevisionRefSchema, {
+  caseId: 'viewer-case',
+  sourceId: 'viewer-source',
+  revision: 1n,
+});
+const viewerBinding = create(EvidenceBindingSchema, {
+  capture: { source: viewerSource, acquisitionId: 'viewer-capture' },
+  scopeFingerprint: new Uint8Array(32),
+  generationIdentity: 'viewer-generation',
+  dependencies: [viewerSource],
+});
 
 const mocks = vi.hoisted(() => ({
   getFileTree: vi.fn(),
   getFileChildrenPage: vi.fn(),
   getMediaUrl: vi.fn(),
-  readMediaRange: vi.fn(),
   openFileHandle: vi.fn(),
   closeFileHandle: vi.fn(),
   readFileRange: vi.fn(),
@@ -21,7 +36,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/api/files', () => ({
   getFileTree: mocks.getFileTree,
   getMediaUrl: mocks.getMediaUrl,
-  readMediaRange: mocks.readMediaRange,
   getFileRows: vi.fn(),
   getFileRowsPage: vi.fn(),
   getFileJumpContext: vi.fn(),
@@ -159,6 +173,7 @@ describe('files hooks', () => {
     it('passes the typed request object unchanged to the real API boundary', async () => {
       mocks.importDataSource.mockResolvedValue('job-import-1');
       const request = {
+        clientRequestKey: 'import-hook-request',
         sourcePath: 'D:/evidence/linux.E01',
         platform: 'linux' as const,
       };
@@ -200,7 +215,7 @@ describe('files hooks', () => {
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(result.current.data?.previewMode).toBe('protocol');
       expect(result.current.data?.url).toBe('evidence-media://handle/abc123');
-      expect(mocks.readMediaRange).not.toHaveBeenCalled();
+      expect(mocks.readFileRange).not.toHaveBeenCalled();
       unmount();
       await waitFor(() => expect(mocks.closeFileHandle).toHaveBeenCalledWith('abc123'));
     });
@@ -230,9 +245,8 @@ describe('files hooks', () => {
         mimeType: 'video/mp4',
         canReadRanges: true,
       });
-      mocks.readMediaRange.mockResolvedValue({
-        bytesRead: 4,
-        bytesBase64: btoa('test'),
+      mocks.readFileRange.mockResolvedValue({
+        data: new TextEncoder().encode('test'),
       });
 
       const { result } = renderHook(() => useMediaUrl('file-3'), {
@@ -240,25 +254,24 @@ describe('files hooks', () => {
       });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(mocks.readMediaRange).toHaveBeenCalledWith({
+      expect(mocks.readFileRange).toHaveBeenCalledWith({
         handleId: 'h2',
-        offset: 0,
+        offset: 0n,
         length: 1024 * 1024,
       });
       expect(result.current.data?.previewMode).toBe('rangeFallback');
       expect(result.current.data?.previewBytes).toBe(4);
     });
 
-    it('returns rangeFallback with 0 bytes when readMediaRange returns empty', async () => {
+    it('returns rangeFallback with 0 bytes when the range is empty', async () => {
       mocks.getMediaUrl.mockResolvedValue({
         url: null,
         handleId: 'h3',
         mimeType: 'video/mp4',
         canReadRanges: true,
       });
-      mocks.readMediaRange.mockResolvedValue({
-        bytesRead: 0,
-        bytesBase64: '',
+      mocks.readFileRange.mockResolvedValue({
+        data: new Uint8Array(),
       });
 
       const { result } = renderHook(() => useMediaUrl('file-4'), {
@@ -277,7 +290,7 @@ describe('files hooks', () => {
         mimeType: 'video/mp4',
         canReadRanges: true,
       });
-      mocks.readMediaRange.mockRejectedValue(new Error('range failed'));
+      mocks.readFileRange.mockRejectedValue(new Error('range failed'));
 
       const { result } = renderHook(() => useMediaUrl('file-failed'), {
         wrapper: createWrapper(),
@@ -320,22 +333,23 @@ describe('files hooks', () => {
       expect(mocks.getTextPreview).not.toHaveBeenCalled();
       expect(mocks.getImagePreview).not.toHaveBeenCalled();
       expect(mocks.getMediaUrl).not.toHaveBeenCalled();
-      expect(mocks.readMediaRange).not.toHaveBeenCalled();
+      expect(mocks.readFileRange).not.toHaveBeenCalled();
     });
   });
 
   describe('useFileViewer', () => {
     it('reuses the active hex session when its tab is hidden and restored', async () => {
       mocks.openFileHandle.mockResolvedValue({
+        binding: viewerBinding,
         handleId: 'file:tab-toggle',
-        size: 4096,
+        size: 4096n,
         mime: 'application/octet-stream',
       });
       mocks.readFileRange.mockResolvedValue({
-        offset: 0,
-        bytesRead: 1,
+        sourceRevision: viewerSource,
+        offset: 0n,
         eof: false,
-        rawBytes: [0x41],
+        data: new Uint8Array([0x41]),
       });
 
       const { result, rerender, unmount } = renderHook(({ enabled }) => useFileViewer('file-tab-toggle', enabled), {
@@ -358,15 +372,16 @@ describe('files hooks', () => {
 
     it('loads small files completely instead of fixed 96 bytes', async () => {
       mocks.openFileHandle.mockResolvedValue({
+        binding: viewerBinding,
         handleId: 'file:small',
-        size: 4096,
+        size: 4096n,
         mime: 'application/octet-stream',
       });
       mocks.readFileRange.mockResolvedValue({
-        offset: 0,
-        bytesRead: 4096,
+        sourceRevision: viewerSource,
+        offset: 0n,
         eof: true,
-        rawBytes: Array.from({ length: 4096 }, (_, index) => index % 256),
+        data: Uint8Array.from({ length: 4096 }, (_, index) => index % 256),
       });
 
       const { result } = renderHook(() => useFileViewer('file-small'), {
@@ -376,7 +391,7 @@ describe('files hooks', () => {
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(mocks.readFileRange).toHaveBeenCalledWith({
         handleId: 'file:small',
-        offset: 0,
+        offset: 0n,
         length: 4096,
       });
       expect(result.current.data?.mode).toBe('full');
@@ -385,22 +400,23 @@ describe('files hooks', () => {
 
     it('loads large files in 64KB chunks and can jump to a later chunk', async () => {
       mocks.openFileHandle.mockResolvedValue({
+        binding: viewerBinding,
         handleId: 'file:large',
-        size: 3 * 1024 * 1024,
+        size: 3n * 1024n * 1024n,
         mime: 'application/octet-stream',
       });
       mocks.readFileRange
         .mockResolvedValueOnce({
-          offset: 0,
-          bytesRead: 4,
+          sourceRevision: viewerSource,
+          offset: 0n,
           eof: false,
-          rawBytes: [0x41, 0x42, 0x43, 0x44],
+          data: new Uint8Array([0x41, 0x42, 0x43, 0x44]),
         })
         .mockResolvedValueOnce({
-          offset: 64 * 1024,
-          bytesRead: 4,
+          sourceRevision: viewerSource,
+          offset: 64n * 1024n,
           eof: false,
-          rawBytes: [0x45, 0x46, 0x47, 0x48],
+          data: new Uint8Array([0x45, 0x46, 0x47, 0x48]),
         });
 
       const { result } = renderHook(() => useFileViewer('file-large'), {
@@ -410,13 +426,13 @@ describe('files hooks', () => {
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(mocks.readFileRange).toHaveBeenNthCalledWith(1, {
         handleId: 'file:large',
-        offset: 0,
+        offset: 0n,
         length: 64 * 1024,
       });
       expect(result.current.data?.mode).toBe('chunked');
       expect(result.current.data?.chunkSize).toBe(64 * 1024);
-      expect(result.current.data?.rawBytes).toEqual([0x41, 0x42, 0x43, 0x44]);
-      expect(result.current.data?.baseOffset).toBe(0);
+      expect(result.current.data?.rawBytes).toEqual(new Uint8Array([0x41, 0x42, 0x43, 0x44]));
+      expect(result.current.data?.baseOffset).toBe(0n);
 
       await act(async () => {
         result.current.jumpToOffset('0x10000');
@@ -425,28 +441,29 @@ describe('files hooks', () => {
       await waitFor(() => {
         expect(mocks.readFileRange).toHaveBeenNthCalledWith(2, {
           handleId: 'file:large',
-          offset: 64 * 1024,
+          offset: 64n * 1024n,
           length: 64 * 1024,
         });
       });
       await waitFor(() => {
-        expect(result.current.data?.activeOffset).toBe(64 * 1024);
-        expect(result.current.data?.baseOffset).toBe(64 * 1024);
-        expect(result.current.data?.rawBytes).toEqual([0x45, 0x46, 0x47, 0x48]);
+        expect(result.current.data?.activeOffset).toBe(64n * 1024n);
+        expect(result.current.data?.baseOffset).toBe(64n * 1024n);
+        expect(result.current.data?.rawBytes).toEqual(new Uint8Array([0x45, 0x46, 0x47, 0x48]));
       });
     });
 
     it('renders the returned bytes in the hex viewer', async () => {
       mocks.openFileHandle.mockResolvedValue({
+        binding: viewerBinding,
         handleId: 'file:raw-only',
-        size: 2 * 1024 * 1024,
+        size: 2n * 1024n * 1024n,
         mime: 'application/octet-stream',
       });
       mocks.readFileRange.mockResolvedValue({
-        offset: 0,
-        bytesRead: 4,
+        sourceRevision: viewerSource,
+        offset: 0n,
         eof: false,
-        rawBytes: [0x4d, 0x5a, 0x00, 0xff],
+        data: new Uint8Array([0x4d, 0x5a, 0x00, 0xff]),
       });
 
       const { result } = renderHook(() => useFileViewer('file-raw-only'), {
@@ -455,7 +472,7 @@ describe('files hooks', () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(result.current.data?.rawBytes.length).toBeGreaterThan(0);
-      expect(result.current.data?.rawBytes).toEqual([0x4d, 0x5a, 0x00, 0xff]);
+      expect(result.current.data?.rawBytes).toEqual(new Uint8Array([0x4d, 0x5a, 0x00, 0xff]));
 
       render(
         createElement(HexViewer, {
@@ -477,13 +494,16 @@ describe('files hooks', () => {
 
     it('deduplicates overlapping range loads before React publishes loading state', async () => {
       mocks.openFileHandle.mockResolvedValue({
+        binding: viewerBinding,
         handleId: 'file-range-dedupe',
-        size: 3 * 1024 * 1024,
+        size: 3n * 1024n * 1024n,
         mime: 'application/octet-stream',
       });
       const nextRange = deferred<ViewerRangeResponse>();
       mocks.readFileRange
-        .mockResolvedValueOnce({ offset: 0, bytesRead: 1, eof: false, rawBytes: [0x41] })
+        .mockResolvedValueOnce(
+          create(FileRangeSchema, { sourceRevision: viewerSource, offset: 0n, data: new Uint8Array([0x41]) }),
+        )
         .mockReturnValueOnce(nextRange.promise);
 
       const { result } = renderHook(() => useFileViewer('file-range-dedupe'), {
@@ -497,21 +517,24 @@ describe('files hooks', () => {
       });
 
       expect(mocks.readFileRange).toHaveBeenCalledTimes(2);
-      nextRange.resolve({ offset: 64 * 1024, bytesRead: 1, eof: false, rawBytes: [0x42] });
-      await waitFor(() => expect(result.current.data?.activeOffset).toBe(64 * 1024));
+      nextRange.resolve(
+        create(FileRangeSchema, { sourceRevision: viewerSource, offset: 64n * 1024n, data: new Uint8Array([0x42]) }),
+      );
+      await waitFor(() => expect(result.current.data?.activeOffset).toBe(64n * 1024n));
     });
 
     it('records the bytes the backend actually returned instead of the requested length', async () => {
       mocks.openFileHandle.mockResolvedValue({
+        binding: viewerBinding,
         handleId: 'file:short-read',
-        size: 4096,
+        size: 4096n,
         mime: 'application/octet-stream',
       });
       mocks.readFileRange.mockResolvedValue({
-        offset: 0,
-        bytesRead: 100,
+        sourceRevision: viewerSource,
+        offset: 0n,
         eof: false,
-        rawBytes: Array.from({ length: 100 }, (_, index) => index & 0xff),
+        data: Uint8Array.from({ length: 100 }, (_, index) => index & 0xff),
       });
 
       const { result } = renderHook(() => useFileViewer('file:short-read'), {
@@ -521,12 +544,12 @@ describe('files hooks', () => {
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(mocks.readFileRange).toHaveBeenCalledWith({
         handleId: 'file:short-read',
-        offset: 0,
+        offset: 0n,
         length: 4096,
       });
       // A truncated response must not be recorded as the whole requested window: the
       // remaining bytes then look loaded and are never requested again.
-      expect(result.current.data?.loadedRanges).toEqual([{ start: 0, end: 100 }]);
+      expect(result.current.data?.loadedRanges).toEqual([{ start: 0n, end: 100n }]);
       expect(result.current.data?.isFullyLoaded).toBe(false);
       expect(result.current.data?.hasMoreAfter).toBe(true);
     });
@@ -538,11 +561,14 @@ describe('files hooks', () => {
       );
       try {
         mocks.openFileHandle.mockResolvedValue({
+          binding: viewerBinding,
           handleId: 'file:oversized-window',
-          size: 3 * 1024 * 1024,
+          size: 3n * 1024n * 1024n,
           mime: 'application/octet-stream',
         });
-        mocks.readFileRange.mockResolvedValue({ offset: 0, bytesRead: 1, eof: false, rawBytes: [0x41] });
+        mocks.readFileRange.mockResolvedValue(
+          create(FileRangeSchema, { sourceRevision: viewerSource, offset: 0n, data: new Uint8Array([0x41]) }),
+        );
 
         const { result } = renderHook(() => useFileViewer('file:oversized-window'), {
           wrapper: createWrapper(),
@@ -553,7 +579,7 @@ describe('files hooks', () => {
         // never ask for more than that (otherwise windows drift by the clamped amount).
         expect(mocks.readFileRange).toHaveBeenCalledWith({
           handleId: 'file:oversized-window',
-          offset: 0,
+          offset: 0n,
           length: 1024 * 1024,
         });
         expect(result.current.data?.chunkSize).toBe(1024 * 1024);
@@ -563,21 +589,41 @@ describe('files hooks', () => {
     });
 
     it.each(['PREVIEW_HANDLE_EXPIRED', 'PREVIEW_SCOPE_CHANGED'])(
-      're-opens for %s and retries the range',
+      'surfaces %s until an explicit refresh creates a new session',
       async (code) => {
         mocks.openFileHandle
-          .mockResolvedValueOnce({ handleId: 'file:stale-1', size: 2 * 1024 * 1024, mime: undefined })
-          .mockResolvedValueOnce({ handleId: 'file:stale-2', size: 2 * 1024 * 1024, mime: undefined });
+          .mockResolvedValueOnce({
+            binding: viewerBinding,
+            handleId: 'file:stale-1',
+            size: 2n * 1024n * 1024n,
+            mime: undefined,
+          })
+          .mockResolvedValueOnce({
+            binding: viewerBinding,
+            handleId: 'file:stale-2',
+            size: 2n * 1024n * 1024n,
+            mime: undefined,
+          });
         mocks.readFileRange
-          .mockResolvedValueOnce({ offset: 0, bytesRead: 1, eof: false, rawBytes: [0x41] })
+          .mockResolvedValueOnce(
+            create(FileRangeSchema, { sourceRevision: viewerSource, offset: 0n, data: new Uint8Array([0x41]) }),
+          )
           .mockRejectedValueOnce({
             code,
             message: 'Preview handle expired or invalid',
             category: 'validation',
             recoverable: true,
           })
-          .mockResolvedValueOnce({ offset: 0, bytesRead: 1, eof: false, rawBytes: [0x42] })
-          .mockResolvedValueOnce({ offset: 64 * 1024, bytesRead: 2, eof: false, rawBytes: [0x43, 0x44] });
+          .mockResolvedValueOnce(
+            create(FileRangeSchema, { sourceRevision: viewerSource, offset: 0n, data: new Uint8Array([0x42]) }),
+          )
+          .mockResolvedValueOnce(
+            create(FileRangeSchema, {
+              sourceRevision: viewerSource,
+              offset: 64n * 1024n,
+              data: new Uint8Array([0x43, 0x44]),
+            }),
+          );
 
         const { result } = renderHook(() => useFileViewer('file:stale'), {
           wrapper: createWrapper(),
@@ -588,26 +634,39 @@ describe('files hooks', () => {
           await result.current.loadNextRange();
         });
 
-        await waitFor(() => expect(result.current.data?.baseOffset).toBe(64 * 1024));
+        expect(mocks.openFileHandle).toHaveBeenCalledTimes(1);
+        expect(result.current.data?.error).toBe('Preview handle expired or invalid');
+
+        act(() => result.current.refetch());
+        await waitFor(() => expect(result.current.data?.handle.handleId).toBe('file:stale-2'));
+        expect(result.current.data?.baseOffset).toBe(0n);
+        expect(result.current.data?.loadedRanges).toEqual([{ start: 0n, end: 1n }]);
+        await act(async () => {
+          await result.current.loadNextRange();
+        });
+        await waitFor(() => expect(result.current.data?.baseOffset).toBe(64n * 1024n));
         expect(mocks.openFileHandle).toHaveBeenCalledTimes(2);
         expect(mocks.readFileRange).toHaveBeenLastCalledWith({
           handleId: 'file:stale-2',
-          offset: 64 * 1024,
+          offset: 64n * 1024n,
           length: 64 * 1024,
         });
-        expect(result.current.data?.rawBytes).toEqual([0x43, 0x44]);
+        expect(result.current.data?.rawBytes).toEqual(new Uint8Array([0x43, 0x44]));
         expect(result.current.data?.error).toBeUndefined();
       },
     );
 
     it('surfaces the typed range error message instead of a generic placeholder', async () => {
       mocks.openFileHandle.mockResolvedValue({
+        binding: viewerBinding,
         handleId: 'file:range-error',
-        size: 2 * 1024 * 1024,
+        size: 2n * 1024n * 1024n,
         mime: undefined,
       });
       mocks.readFileRange
-        .mockResolvedValueOnce({ offset: 0, bytesRead: 1, eof: false, rawBytes: [0x41] })
+        .mockResolvedValueOnce(
+          create(FileRangeSchema, { sourceRevision: viewerSource, offset: 0n, data: new Uint8Array([0x41]) }),
+        )
         .mockRejectedValueOnce({
           code: 'COMMAND_READ_FILE_RANGE_FAILED',
           message: 'Unsupported filesystem layout',
@@ -630,7 +689,7 @@ describe('files hooks', () => {
     it('closes the handle when the initial hex range fails', async () => {
       mocks.openFileHandle.mockResolvedValue({
         handleId: 'file:range-failed',
-        size: 4096,
+        size: 4096n,
         mime: 'application/octet-stream',
       });
       mocks.readFileRange.mockRejectedValue(new Error('range failed'));
@@ -649,12 +708,12 @@ describe('files hooks', () => {
       mocks.openFileHandle
         .mockResolvedValueOnce({
           handleId: 'file:strict-replayed',
-          size: 4096,
+          size: 4096n,
           mime: 'application/octet-stream',
         })
         .mockResolvedValueOnce({
           handleId: 'file:strict-live',
-          size: 4096,
+          size: 4096n,
           mime: 'application/octet-stream',
         });
 
@@ -671,7 +730,7 @@ describe('files hooks', () => {
     });
 
     it('closes a handle that resolves after the hook was unmounted', async () => {
-      const pending = deferred<{ handleId: string; size: number; mime: string }>();
+      const pending = deferred<{ handleId: string; size: bigint; mime: string }>();
       mocks.openFileHandle.mockReturnValue(pending.promise);
 
       const { unmount } = renderHook(() => useFileHandle('file-pending'), {
@@ -680,7 +739,7 @@ describe('files hooks', () => {
       unmount();
       pending.resolve({
         handleId: 'file:late',
-        size: 4096,
+        size: 4096n,
         mime: 'application/octet-stream',
       });
 

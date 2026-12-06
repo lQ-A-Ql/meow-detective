@@ -140,7 +140,7 @@ function CandidateDetail({ model }: { model: DeletedRecoveryViewModel }) {
               loadedRanges={[
                 {
                   start: model.preview.offset,
-                  end: model.preview.offset + model.preview.bytes.length,
+                  end: model.preview.offset + BigInt(model.preview.bytes.length),
                 },
               ]}
             />

@@ -12,9 +12,9 @@ export type DeletedRecoveryViewState = 'unsupported' | 'unscanned' | 'loading' |
 
 export interface DeletedRecoveryPreviewWindow {
   recoveryId: string;
-  offset: number;
-  bytes: number[];
-  declaredSize: number;
+  offset: bigint;
+  bytes: Uint8Array;
+  declaredSize: bigint;
   eof: boolean;
   verifiedRangeOrdinals: number[];
 }

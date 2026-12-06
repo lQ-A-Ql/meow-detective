@@ -1,5 +1,6 @@
 import type { useHexViewerModel } from '../../hooks/use-hex-viewer-model';
 import { HexByteRow } from '@/components/viewers/HexByteRow';
+import { maxByteOffset } from '@/lib/byte-offset';
 
 export function HexViewerView({ model }: { model: ReturnType<typeof useHexViewerModel> }) {
   const {
@@ -82,7 +83,7 @@ export function HexViewerView({ model }: { model: ReturnType<typeof useHexViewer
           {loadedRanges
             .map(
               (range) =>
-                `0x${range.start.toString(16).toUpperCase()}-0x${Math.max(range.start, range.end - 1)
+                `0x${range.start.toString(16).toUpperCase()}-0x${maxByteOffset(range.start, range.end - 1n)
                   .toString(16)
                   .toUpperCase()}`,
             )

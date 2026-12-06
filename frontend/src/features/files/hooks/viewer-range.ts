@@ -1,6 +1,8 @@
-import type { ViewerRangeResponse } from '@/types/models';
+import type { HexLoadedRange, ViewerHandle, ViewerRangeResponse } from '@/types/models';
 import { clampViewerRangeLength } from '@/lib/preview-limits';
-import { errorMessage, isApiErrorDto } from '@/lib/errors';
+import { mergeLoadedRanges } from '@/lib/hex-range-merger';
+import { compareByteOffsets, maxByteOffset, minByteOffset } from '@/lib/byte-offset';
+import i18n from '@/i18n';
 
 /**
  * Chunks retained per open hex viewer. The hook's state survives preview-tab switches, so the map needs an
@@ -8,8 +10,8 @@ import { errorMessage, isApiErrorDto } from '@/lib/errors';
  */
 export const MAX_RETAINED_HEX_CHUNKS = 8;
 
-export function getHexWindowSize(fileSize: number, maxViewerRangeLength: number, hexChunkBytes: number) {
-  return fileSize <= maxViewerRangeLength ? fileSize : hexChunkBytes;
+export function getHexWindowSize(fileSize: bigint, maxViewerRangeLength: number, hexChunkBytes: number) {
+  return fileSize <= BigInt(maxViewerRangeLength) ? Number(fileSize) : hexChunkBytes;
 }
 
 /**
@@ -27,34 +29,67 @@ export function clampRequestedRangeLength(length: number) {
  * backend response) shifts the windows, so the closest loaded offset wins.
  */
 export function resolveWindowBaseOffset(
-  activeOffset: number,
+  activeOffset: bigint,
   chunkSize: number,
-  loadedChunks: Record<number, ViewerRangeResponse>,
+  loadedChunks: Record<string, ViewerRangeResponse>,
 ) {
-  let base = Math.max(0, Math.floor(activeOffset / chunkSize) * chunkSize);
+  const length = BigInt(chunkSize);
+  let base = (activeOffset / length) * length;
   for (const key of Object.keys(loadedChunks)) {
-    const offset = Number(key);
+    const offset = BigInt(key);
     if (offset <= activeOffset && offset > base) base = offset;
   }
   return base;
 }
 
-/**
- * A preview handle is a short-lived, case-scoped credential (30 minute TTL, invalidated by
- * source refreshes and BitLocker unlock). Losing it is a normal condition, not a corrupt
- * file, so the viewer re-opens the handle once instead of latching an error forever.
- */
-export function isStalePreviewHandleError(error: unknown) {
-  if (isApiErrorDto(error)) {
-    return error.code === 'PREVIEW_HANDLE_EXPIRED' || error.code === 'PREVIEW_SCOPE_CHANGED';
-  }
-  const message = errorMessage(error, '').toLowerCase();
-  if (!message) return false;
-  return (
-    (message.includes('handle') || message.includes('session')) &&
-    (message.includes('expired') ||
-      message.includes('invalid') ||
-      message.includes('not found') ||
-      message.includes('unavailable'))
+export function retainedHexRanges(chunks: Record<string, ViewerRangeResponse>): HexLoadedRange[] {
+  return Object.values(chunks).reduce<HexLoadedRange[]>(
+    (ranges, chunk) =>
+      mergeLoadedRanges(ranges, { start: chunk.offset, end: chunk.offset + BigInt(chunk.data.length) }),
+    [],
   );
+}
+
+export function retainHexChunk(
+  chunks: Record<string, ViewerRangeResponse>,
+  incoming: ViewerRangeResponse,
+): Record<string, ViewerRangeResponse> {
+  const next = { ...chunks, [incoming.offset.toString()]: incoming };
+  const offsets = Object.keys(next).map(BigInt);
+  if (offsets.length <= MAX_RETAINED_HEX_CHUNKS) return next;
+  const retained = offsets
+    .sort((left, right) =>
+      compareByteOffsets(
+        maxByteOffset(left, incoming.offset) - minByteOffset(left, incoming.offset),
+        maxByteOffset(right, incoming.offset) - minByteOffset(right, incoming.offset),
+      ),
+    )
+    .slice(0, MAX_RETAINED_HEX_CHUNKS);
+  return Object.fromEntries(retained.map((offset) => [offset.toString(), next[offset.toString()]]));
+}
+
+export function viewerRangeBelongsToSession(
+  current: object,
+  requested: object,
+  handle: ViewerHandle,
+  range: ViewerRangeResponse,
+): boolean {
+  const expected = handle.binding?.capture?.source;
+  const actual = range.sourceRevision;
+  return (
+    current === requested &&
+    expected !== undefined &&
+    actual !== undefined &&
+    expected.caseId === actual.caseId &&
+    expected.sourceId === actual.sourceId &&
+    expected.revision === actual.revision
+  );
+}
+export function changedViewerSource() {
+  return {
+    code: 'EVIDENCE_BINDING_CHANGED',
+    category: 'validation' as const,
+    message: i18n.t('viewer.error.title'),
+    recoverable: false,
+  };
 }

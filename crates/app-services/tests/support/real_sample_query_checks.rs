@@ -9,6 +9,7 @@ use app_services::timeline_service::{
     query_timeline_filtered_for_case as timeline_page, TimelineQuery,
 };
 use chrono::{TimeZone, Utc};
+use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, DataSourceId, FileEntryId};
 use evidence_access::file_service::{
     get_file_rows_for_case as file_rows, get_file_tree_for_case as file_roots,
@@ -27,7 +28,6 @@ use transport::commands::{
     FileSortDirectionDto, GetFileRowsRequest, SearchEntryTypeDto, SearchFilesRequest,
     SearchSortKeyDto,
 };
-use transport::dto::ViewerRangeRequestDto;
 
 type State = (String, u64, u64, u64, u64, u64, u64, u64, String);
 
@@ -422,7 +422,7 @@ fn header(
                 .encode()
                 .0;
             tried += 1;
-            let request = ViewerRangeRequestDto {
+            let request = FileRangeRequest {
                 handle_id: format!("file:{global}"),
                 offset: 0,
                 length: record.size.unwrap().min(4096) as u32,

@@ -22,20 +22,20 @@ describe('hex band geometry', () => {
 describe('search spans per row', () => {
   it('clips matches to the row and keeps row-local indices', () => {
     const ranges = [
-      { start: 4, end: 8 },
-      { start: 14, end: 20 },
-      { start: 32, end: 34 },
+      { start: 4n, end: 8n },
+      { start: 14n, end: 20n },
+      { start: 32n, end: 34n },
     ];
-    expect(searchSpansForRow(ranges, 0, 16)).toEqual([
+    expect(searchSpansForRow(ranges, 0n, 16n)).toEqual([
       { start: 4, end: 8 },
       { start: 14, end: 16 },
     ]);
-    expect(searchSpansForRow(ranges, 0, 32)).toEqual([
+    expect(searchSpansForRow(ranges, 0n, 32n)).toEqual([
       { start: 4, end: 8 },
       { start: 14, end: 20 },
     ]);
-    expect(searchSpansForRow(ranges, 16, 32)).toEqual([{ start: 0, end: 4 }]);
-    expect(searchSpansForRow(ranges, 32, 48)).toEqual([{ start: 0, end: 2 }]);
-    expect(searchSpansForRow(ranges, 48, 64)).toEqual([]);
+    expect(searchSpansForRow(ranges, 16n, 32n)).toEqual([{ start: 0, end: 4 }]);
+    expect(searchSpansForRow(ranges, 32n, 48n)).toEqual([{ start: 0, end: 2 }]);
+    expect(searchSpansForRow(ranges, 48n, 64n)).toEqual([]);
   });
 });

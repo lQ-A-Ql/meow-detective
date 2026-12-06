@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
-import { getMediaUrl, readMediaRange } from '@/lib/api/files';
+import { getMediaUrl, readFileRange } from '@/lib/api/files';
 import type { MediaPreview } from '@/types/models';
 import { getPreviewSettings } from '@/lib/settings';
 import {
@@ -17,7 +17,7 @@ import { PREVIEW_STALE_TIME } from './preview-constants';
  */
 export function useMediaUrl(fileId?: string, enabled = true, caseId?: string) {
   const preview = useMemo(() => getPreviewSettings(), []);
-  const owner = usePreviewHandleOwner(`${fileId ?? ''}:media`);
+  const owner = usePreviewHandleOwner(`${caseId ?? ''}:${fileId ?? ''}:media`);
   const query = useQuery<MediaPreview | null, Error>({
     queryKey: ['files', 'media', caseId ?? null, fileId],
     enabled: Boolean(fileId) && enabled,
@@ -44,25 +44,20 @@ export function useMediaUrl(fileId?: string, enabled = true, caseId?: string) {
           };
         }
 
-        const range = await readMediaRange({
+        const range = await readFileRange({
           handleId: media.handleId,
-          offset: 0,
+          offset: 0n,
           length: preview.maxViewerRangeLength,
         });
         await ensurePreviewRequestActive(owner, media.handleId, signal);
-        if (!range.bytesRead) {
+        if (!range.data.length) {
           return {
             ...media,
             previewMode: 'rangeFallback' as const,
             previewBytes: 0,
           };
         }
-        const byteCharacters = atob(range.bytesBase64);
-        const byteNumbers = new Array(byteCharacters.length);
-        for (let index = 0; index < byteCharacters.length; index += 1) {
-          byteNumbers[index] = byteCharacters.charCodeAt(index);
-        }
-        const blob = new Blob([new Uint8Array(byteNumbers)], { type: media.mimeType });
+        const blob = new Blob([new Uint8Array(range.data)], { type: media.mimeType });
         const objectUrl = URL.createObjectURL(blob);
         if (signal.aborted) {
           // React Query discards an aborted result, so the revoke effect keyed on the query
@@ -74,7 +69,7 @@ export function useMediaUrl(fileId?: string, enabled = true, caseId?: string) {
           ...media,
           mode: media.mode ?? 'rangeFallback',
           previewMode: 'rangeFallback' as const,
-          previewBytes: range.bytesRead,
+          previewBytes: range.data.length,
           url: objectUrl,
         };
       } catch (error) {

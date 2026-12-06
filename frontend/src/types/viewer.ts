@@ -1,39 +1,29 @@
-export interface ViewerHandle {
-  handleId: string;
-  size: number;
-  mime?: string;
-  previewKind?: 'image' | 'video' | 'audio' | 'document' | 'imageMetadataOnly';
-}
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import type { ReadFileRangeRequestSchema } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 
-export interface ViewerRangeRequest {
-  handleId: string;
-  offset: number;
-  length: number;
-}
-
-export interface ViewerRangeResponse {
-  offset: number;
-  bytesRead: number;
-  eof: boolean;
-  rawBytes: number[];
-}
+export type {
+  FileHandle as ViewerHandle,
+  FileRange as ViewerRangeResponse,
+} from '@/gen/proto/meow/viewer/v1/viewer_pb';
+export type ViewerRangeRequest = MessageInitShape<typeof ReadFileRangeRequestSchema>;
+import type { FileHandle } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 
 export type HexViewerMode = 'full' | 'chunked';
 
 export interface HexLoadedRange {
-  start: number;
-  end: number;
+  start: bigint;
+  end: bigint;
 }
 
 export interface FileHexViewerState {
-  handle: ViewerHandle;
+  handle: FileHandle;
   mode: HexViewerMode;
   chunkSize: number;
-  fileSize: number;
-  rawBytes: number[];
-  baseOffset: number;
+  fileSize: bigint;
+  rawBytes: Uint8Array;
+  baseOffset: bigint;
   loadedRanges: HexLoadedRange[];
-  activeOffset: number;
+  activeOffset: bigint;
   jumpOffsetInput: string;
   isFullyLoaded: boolean;
   isLoadingMore: boolean;
@@ -47,26 +37,13 @@ export interface MediaUrl {
   url?: string;
   handleId?: string;
   mimeType: string;
-  size: number;
+  size: bigint;
   canReadRanges: boolean;
 }
 
 export interface MediaPreview extends MediaUrl {
   previewMode: 'inline' | 'protocol' | 'rangeFallback' | 'range';
   previewBytes?: number;
-}
-
-export interface MediaRangeRequest {
-  handleId: string;
-  offset: number;
-  length: number;
-}
-
-export interface MediaRangeResponse {
-  offset: number;
-  bytesBase64: string;
-  bytesRead: number;
-  eof: boolean;
 }
 
 export interface TextPreviewResponse {

@@ -21,6 +21,7 @@ use app_services::datasource_service::{self, ImageFilesystemKind, PartitionStatu
 use app_services::derived_source_service::verify_derived_source_catalog;
 use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::evidence_io::FileRangeRequest;
 use domain::{
     structure::{RunOwner, RunState},
     CaseId, CaseMeta, DataSource, DataSourceId, EntryType, FileEntryId,
@@ -50,7 +51,6 @@ use tempfile::TempDir;
 use transport::commands::{
     FileSortDirectionDto, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
 };
-use transport::dto::ViewerRangeRequestDto;
 
 const PVE_CLUSTER_ROOT_ENV: &str = "FORENSICS_PVE_CLUSTER_ROOT";
 const PVE_CASE_OUTPUT_ROOT_ENV: &str = "FORENSICS_PVE_CASE_OUTPUT_ROOT";
@@ -1320,7 +1320,7 @@ fn assert_derived_rbd_sources(
         case_conn,
         case_root,
         case_id,
-        &ViewerRangeRequestDto {
+        &FileRangeRequest {
             handle_id: handle.handle_id,
             offset: 0,
             length: 512,
@@ -1825,7 +1825,7 @@ fn assert_file_preview(
         case_conn,
         case_root,
         case_id,
-        &ViewerRangeRequestDto {
+        &FileRangeRequest {
             handle_id: handle.handle_id,
             offset: 0,
             length: 512,

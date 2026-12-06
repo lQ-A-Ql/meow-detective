@@ -1,77 +1,97 @@
+mod codec;
+
 use app_services::evidence::EvidenceService;
-use tauri::State;
-use transport::{
-    commands::OpenFileHandleRequest,
-    dto::{ViewerHandleDto, ViewerRangeRequestDto, ViewerRangeResponseDto},
-    CommandError,
+use domain::evidence_io::{BoundFileRange, FileRangeRequest};
+use tauri::{
+    ipc::{Request, Response},
+    State,
 };
+use transport::{proto::meow::viewer::v1 as wire, CommandError};
 
 use crate::state::AppState;
 
 use super::support::run_read_case_command;
 
-/// Open a file handle for preview (returns handle ID and metadata).
-async fn open_file_handle(
+#[tauri::command(async)]
+pub fn open_file_handle_request(
     state: State<'_, AppState>,
-    file_id: String,
-) -> Result<ViewerHandleDto, CommandError> {
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = codec::decode::<wire::OpenFileHandleRequest>(request.body())
+        .and_then(transport::viewer::open_request);
     let app_state = state.inner().clone();
-    let preview_runtime = app_state.preview_runtime.clone();
-    let bitlocker_runtime = app_state.bitlocker_runtime.clone();
-    let evidence = EvidenceService::new(preview_runtime, bitlocker_runtime);
-    run_read_case_command(app_state, move |connection, active| {
-        evidence
-            .open(connection, &active.case_root, &active.meta.id, &file_id)
-            .map_err(CommandError::from_typed_service_error)
-    })
-    .await
-}
-
-/// Open a file handle with explicit request.
-#[tauri::command]
-pub async fn open_file_handle_request(
-    state: State<'_, AppState>,
-    request: OpenFileHandleRequest,
-) -> Result<ViewerHandleDto, CommandError> {
-    request.validate().map_err(CommandError::invalid_input)?;
-    open_file_handle(state, request.file_id).await
-}
-
-/// Close an opaque preview handle and release its prepared reader.
-#[tauri::command]
-pub fn close_file_handle(
-    state: State<'_, AppState>,
-    handle_id: String,
-) -> Result<bool, CommandError> {
-    if handle_id.trim().is_empty() {
-        return Err(CommandError::invalid_input("handleId is required"));
+    async move {
+        let result = match decoded {
+            Ok((file_id, expected)) => {
+                let evidence = EvidenceService::new(
+                    app_state.preview_runtime.clone(),
+                    app_state.bitlocker_runtime.clone(),
+                );
+                run_read_case_command(app_state, move |connection, active| {
+                    evidence
+                        .open(
+                            connection,
+                            &active.case_root,
+                            &active.meta.id,
+                            &file_id,
+                            expected.as_ref(),
+                        )
+                        .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::viewer::opened_response(result))
     }
-    let active = crate::commands::command_support::require_active_case(state.inner())?;
+}
+
+#[tauri::command]
+pub fn close_file_handle(state: State<'_, AppState>, request: Request<'_>) -> Response {
+    let result = codec::decode::<wire::CloseFileHandleRequest>(request.body())
+        .and_then(|request| close_for_state(state.inner(), &request.handle_id));
+    Response::new(transport::viewer::closed_response(result))
+}
+
+fn close_for_state(state: &AppState, handle_id: &str) -> Result<bool, CommandError> {
+    if handle_id.trim().is_empty() {
+        return Err(transport::viewer::invalid_request("handleId is required"));
+    }
+    let active = crate::commands::command_support::require_active_case(state)?;
     EvidenceService::new(
         state.preview_runtime.clone(),
         state.bitlocker_runtime.clone(),
     )
-    .close(&active.meta.id, &handle_id)
+    .close(&active.meta.id, handle_id)
     .map_err(CommandError::from_typed_service_error)
 }
 
-/// Read a range of bytes from a file (for hex/text viewer).
-#[tauri::command]
-pub async fn read_file_range(
+#[tauri::command(async)]
+pub fn read_file_range(
     state: State<'_, AppState>,
-    mut request: ViewerRangeRequestDto,
-) -> Result<ViewerRangeResponseDto, CommandError> {
-    request.validate().map_err(CommandError::invalid_input)?;
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = codec::decode::<wire::ReadFileRangeRequest>(request.body())
+        .map(transport::viewer::range_request);
     let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || read_file_range_for_state(&app_state, &request))
-        .await
-        .map_err(CommandError::from_join_error)?
+    async move {
+        let result = match decoded {
+            Ok(request) => tauri::async_runtime::spawn_blocking(move || {
+                read_file_range_for_state(&app_state, &request)
+            })
+            .await
+            .map_err(CommandError::from_join_error)
+            .and_then(|result| result),
+            Err(error) => Err(error),
+        };
+        Response::new(transport::viewer::range_response(result))
+    }
 }
 
 pub(super) fn read_file_range_for_state(
     state: &AppState,
-    request: &ViewerRangeRequestDto,
-) -> Result<ViewerRangeResponseDto, CommandError> {
+    request: &FileRangeRequest,
+) -> Result<BoundFileRange, CommandError> {
     let active = crate::commands::command_support::require_active_case(state)?;
     EvidenceService::new(
         state.preview_runtime.clone(),

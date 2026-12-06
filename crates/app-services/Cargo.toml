@@ -59,6 +59,7 @@ libloading.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+prost.workspace = true
 rand.workspace = true
 cpio.workspace = true
 png.workspace = true

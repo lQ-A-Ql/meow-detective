@@ -50,7 +50,7 @@ export function useNtfsTechnicalFile(caseId?: string, fileId?: string, isFile = 
     hex:
       range && technical && range.offset + range.length <= technical.recordRaw.length
         ? {
-            bytes: decoded ? technical.recordDecoded : technical.recordRaw,
+            bytes: Uint8Array.from(decoded ? technical.recordDecoded : technical.recordRaw),
             offset: range.offset,
             length: range.length,
             decoded,

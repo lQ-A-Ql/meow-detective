@@ -4,19 +4,17 @@ use std::{
 };
 
 use app_services::import_analysis::{current_rss_mb, peak_rss_mb};
-use base64::{engine::general_purpose::STANDARD, Engine as _};
 use domain::{CaseId, DataSourceKind, FileEntryId};
 use evidence_access::file_service::{
     close_preview_session_for_case, extract_file_to_destination_for_case,
-    open_preview_session_for_case, read_preview_session_bytes_for_case,
-    read_preview_session_media_range_for_case, FileServiceError, PreviewRuntimeRegistry,
-    PreviewRuntimeStats,
+    open_preview_session_for_case, read_preview_session_bytes_for_case, FileServiceError,
+    PreviewRuntimeRegistry, PreviewRuntimeStats,
 };
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use source_kernel::source_db::{GlobalFileId, SourceConnectionManager};
-use transport::dto::MediaRangeRequestDto;
 
 const CASE_ROOT_ENV: &str = "FORENSICS_PVE_RBD_PREVIEW_CASE_ROOT";
 const ORACLE_ENV: &str = "FORENSICS_PVE_RBD_PREVIEW_ORACLE";
@@ -99,15 +97,16 @@ struct RuntimeStatsReport {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct MediaParityReport {
+struct BinaryRangeReport {
     offset: u64,
     requested_bytes: u32,
-    viewer_bytes: usize,
-    media_bytes: u32,
-    media_base64_chars: usize,
-    viewer_sha256: String,
-    media_sha256: String,
-    exact_match: bool,
+    raw_byte_length: usize,
+    encoded_byte_length: usize,
+    raw_sha256: String,
+    decoded_sha256: String,
+    protobuf_sha256: String,
+    source_revision_matches: bool,
+    bytes_match: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -140,7 +139,7 @@ struct InvalidationCycleReport {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PreviewLifecycleReport {
-    media_parity: MediaParityReport,
+    binary_range: BinaryRangeReport,
     source_invalidation: InvalidationCycleReport,
     case_invalidation: InvalidationCycleReport,
     checkpoints: Vec<LifecycleCheckpoint>,
@@ -394,7 +393,7 @@ fn retained_pve_rbd_preview_performance() {
     }
     metrics.push(metric("largeRandom64KiB", &random_large));
 
-    let media_parity = verify_media_range_parity(
+    let binary_range = verify_binary_range_round_trip(
         &read_context,
         &medium_handle,
         u64::from(RANGE_64_KIB),
@@ -426,7 +425,7 @@ fn retained_pve_rbd_preview_performance() {
         &source.id,
         &targets[0],
         &fixed_small_sha256,
-        media_parity,
+        binary_range,
         live_stats,
         post_close_stats,
     );
@@ -468,44 +467,61 @@ fn retained_pve_rbd_preview_performance() {
     );
 }
 
-fn verify_media_range_parity(
+fn verify_binary_range_round_trip(
     context: &PreviewReadContext<'_>,
     handle: &str,
     offset: u64,
     length: u32,
-) -> MediaParityReport {
+) -> BinaryRangeReport {
     let viewer_bytes = read_range(context.registry, context.case_id, handle, offset, length);
-    let media = read_preview_session_media_range_for_case(
+    let bound = evidence_access::file_service::read_bound_preview_session_range_for_case(
         context.registry,
         context.case_id,
-        &MediaRangeRequestDto {
+        &domain::evidence_io::FileRangeRequest {
             handle_id: handle.to_string(),
             offset,
             length,
         },
     )
-    .expect("read media bytes from the preview session");
-    let media_bytes = STANDARD
-        .decode(media.bytes_base64.as_bytes())
-        .expect("decode preview media base64");
-
-    assert_eq!(media.offset, offset);
-    assert_eq!(media.bytes_read as usize, media_bytes.len());
-    assert_eq!(media.bytes_read as usize, viewer_bytes.len());
-    assert_eq!(
-        media_bytes, viewer_bytes,
-        "viewer and media paths returned different evidence bytes"
+    .expect("read source-bound bytes from the preview session");
+    let source_revision = bound.source_revision.clone();
+    let protobuf = transport::viewer::range_response(Ok(bound));
+    let protobuf_sha256 = sha256_hex(&protobuf);
+    let decoded =
+        transport::proto::meow::viewer::v1::ReadFileRangeResponse::decode(protobuf.as_slice())
+            .expect("decode Protobuf range response");
+    let Some(transport::proto::meow::viewer::v1::read_file_range_response::Result::Value(range)) =
+        decoded.result
+    else {
+        panic!("source-bound range must encode a value");
+    };
+    let expected_revision = transport::proto::meow::common::v1::SourceRevisionRef {
+        case_id: source_revision.case_id.clone(),
+        source_id: source_revision.source_id.clone(),
+        revision: source_revision.revision,
+    };
+    let bytes_match = range.data == viewer_bytes;
+    let source_revision_matches = range.source_revision.as_ref() == Some(&expected_revision);
+    assert_eq!(range.offset, offset);
+    assert!(
+        bytes_match,
+        "decoded Protobuf bytes differ from the original bytes"
+    );
+    assert!(
+        source_revision_matches,
+        "decoded Protobuf range lost part of its source revision"
     );
 
-    MediaParityReport {
+    BinaryRangeReport {
         offset,
         requested_bytes: length,
-        viewer_bytes: viewer_bytes.len(),
-        media_bytes: media.bytes_read,
-        media_base64_chars: media.bytes_base64.len(),
-        viewer_sha256: sha256_hex(&viewer_bytes),
-        media_sha256: sha256_hex(&media_bytes),
-        exact_match: true,
+        raw_byte_length: viewer_bytes.len(),
+        encoded_byte_length: protobuf.len(),
+        raw_sha256: sha256_hex(&viewer_bytes),
+        decoded_sha256: sha256_hex(&range.data),
+        protobuf_sha256,
+        source_revision_matches,
+        bytes_match,
     }
 }
 
@@ -514,7 +530,7 @@ fn verify_preview_lifecycle(
     data_source_id: &domain::DataSourceId,
     target: &TargetFile,
     fixed_sha256: &str,
-    media_parity: MediaParityReport,
+    binary_range: BinaryRangeReport,
     steady_live: PreviewRuntimeStats,
     steady_closed: PreviewRuntimeStats,
 ) -> PreviewLifecycleReport {
@@ -552,7 +568,7 @@ fn verify_preview_lifecycle(
     );
 
     PreviewLifecycleReport {
-        media_parity,
+        binary_range,
         source_invalidation,
         case_invalidation,
         checkpoints,

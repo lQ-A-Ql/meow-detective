@@ -7,8 +7,7 @@ use crate::{
     file_service::{
         viewer::{
             image_metadata_for_file, image_preview_for_file, media_preview_plan_for_file,
-            media_range_for_file, read_preview_bytes_for_file, text_preview_for_file,
-            MediaPreviewPlan,
+            read_preview_bytes_for_file, text_preview_for_file, MediaPreviewPlan,
         },
         FileServiceError,
     },
@@ -122,27 +121,6 @@ pub fn media_preview_plan_for_source_case(
         dto.handle_id = Some(format!("file:{global_file_id}"));
     }
     Ok(plan)
-}
-
-pub fn media_range_for_source_case(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    file_id: &str,
-    request: &transport::dto::MediaRangeRequestDto,
-) -> Result<transport::dto::MediaRangeResponseDto, FileServiceError> {
-    let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
-    media_range_for_file(
-        scoped_context(
-            &source_conn,
-            case_conn,
-            case_root,
-            case_id,
-            &global_id.data_source_id,
-        ),
-        &global_id.local_id.0,
-        request,
-    )
 }
 
 pub fn read_preview_bytes_for_source_case(

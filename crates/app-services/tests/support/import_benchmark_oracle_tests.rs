@@ -294,7 +294,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
                 case_conn,
                 root,
                 &case_id,
-                &transport::dto::ViewerRangeRequestDto {
+                &domain::evidence_io::FileRangeRequest {
                     handle_id: handle.handle_id,
                     offset: 2,
                     length: 5,

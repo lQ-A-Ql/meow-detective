@@ -237,7 +237,7 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                &transport::dto::ViewerRangeRequestDto {
+                &domain::evidence_io::FileRangeRequest {
                     handle_id: handle.handle_id.clone(),
                     offset: 0,
                     length: 11,
@@ -268,7 +268,7 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                     conn,
                     &case.active.case_root,
                     &case.active.meta.id,
-                    &transport::dto::ViewerRangeRequestDto {
+                    &domain::evidence_io::FileRangeRequest {
                         handle_id: handle.handle_id,
                         offset: 0,
                         length: 11,

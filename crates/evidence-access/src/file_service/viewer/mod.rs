@@ -28,7 +28,7 @@ pub use image::image_preview_for_file;
 pub use image_metadata::image_metadata_for_file;
 pub use image_steg::image_steg_for_file;
 pub use io::skip_reader_bytes;
-pub use media::{media_preview_plan_for_file, media_range_for_file, MediaPreviewPlan};
+pub use media::{media_preview_plan_for_file, MediaPreviewPlan};
 pub use path::safe_relative_path;
 pub use preview_bytes::read_preview_bytes_for_file;
 pub(crate) use range::open_range_content_for_descriptor_with_context;

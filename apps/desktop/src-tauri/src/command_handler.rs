@@ -88,7 +88,6 @@ macro_rules! desktop_command_handler {
             get_document_preview,
             inspect_ntfs_file,
             get_media_url,
-            read_media_range,
             search_files_request,
             get_app_settings,
             save_app_settings,

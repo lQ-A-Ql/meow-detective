@@ -7,7 +7,7 @@ describe('NtfsStructureHex', () => {
     const onDecodedChange = vi.fn();
     const { rerender } = render(
       <NtfsStructureHex
-        hex={{ bytes: [0x46, 0x49, 0x4c, 0x45], offset: 0, length: 4, decoded: false }}
+        hex={{ bytes: new Uint8Array([0x46, 0x49, 0x4c, 0x45]), offset: 0, length: 4, decoded: false }}
         sourceRanges={[]}
         onDecodedChange={onDecodedChange}
       />,
@@ -22,7 +22,7 @@ describe('NtfsStructureHex', () => {
 
     rerender(
       <NtfsStructureHex
-        hex={{ bytes: [0x46, 0x49, 0x4c, 0x45], offset: 0, length: 4, decoded: true }}
+        hex={{ bytes: new Uint8Array([0x46, 0x49, 0x4c, 0x45]), offset: 0, length: 4, decoded: true }}
         sourceRanges={[]}
         onDecodedChange={onDecodedChange}
       />,

@@ -4,9 +4,9 @@ export interface SearchSpan {
 }
 
 export function searchSpansForRow(
-  ranges: ReadonlyArray<{ start: number; end: number }>,
-  rowStart: number,
-  rowEnd: number,
+  ranges: ReadonlyArray<{ start: bigint; end: bigint }>,
+  rowStart: bigint,
+  rowEnd: bigint,
 ): SearchSpan[] {
   let low = 0;
   let high = ranges.length;
@@ -17,8 +17,8 @@ export function searchSpansForRow(
   }
   const spans: SearchSpan[] = [];
   for (let i = low; i < ranges.length && ranges[i].start < rowEnd; i += 1) {
-    const start = Math.max(rowStart, ranges[i].start) - rowStart;
-    const end = Math.min(rowEnd, ranges[i].end) - rowStart;
+    const start = Number((rowStart > ranges[i].start ? rowStart : ranges[i].start) - rowStart);
+    const end = Number((rowEnd < ranges[i].end ? rowEnd : ranges[i].end) - rowStart);
     if (end > start) spans.push({ start, end });
   }
   return spans;

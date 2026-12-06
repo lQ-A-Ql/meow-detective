@@ -51,7 +51,7 @@ pub(crate) use crate::commands::{
         get_image_preview, get_media_url, get_text_preview, import_unlocked_bitlocker_catalog,
         inspect_bitlocker_volume, inspect_ntfs_file, list_deleted_recoveries, list_local_disks,
         lock_bitlocker_volume, open_file_handle_request, read_deleted_recovery_range,
-        read_file_range, read_media_range, restore_persisted_bitlocker_key, run_deleted_recovery,
+        read_file_range, restore_persisted_bitlocker_key, run_deleted_recovery,
         search_deleted_recoveries_by_hash, start_bitlocker_dictionary_attack, start_hex_search,
         unlock_bitlocker_with_memory_image, unlock_bitlocker_with_password,
         unlock_bitlocker_with_recovery_password,

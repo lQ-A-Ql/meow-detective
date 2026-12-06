@@ -28,6 +28,27 @@ pub struct PreviewSession {
 }
 
 impl PreviewSession {
+    pub(crate) fn source_revision(
+        &self,
+    ) -> Result<domain::structure::SourceRevisionRef, FileServiceError> {
+        self.read_scope
+            .as_ref()
+            .map(|scope| scope.source().clone())
+            .ok_or_else(|| FileServiceError::other("Preview session has no source binding"))
+    }
+
+    pub(crate) fn binding(
+        &self,
+        expected: Option<&domain::structure::SourceBinding>,
+    ) -> Result<domain::structure::SourceBinding, FileServiceError> {
+        let scope = self
+            .read_scope
+            .as_ref()
+            .ok_or_else(|| FileServiceError::other("Preview session has no source binding"))?;
+        source_kernel::source_runtime::read_scope::require_match(scope, expected)?;
+        Ok(source_kernel::source_runtime::read_scope::binding_for_scope(scope))
+    }
+
     pub fn metadata_only(
         case_id: String,
         data_source_id: String,

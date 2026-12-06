@@ -27,9 +27,8 @@ pub use digest::CalculateEvidenceDigestRequest;
 pub use files::{
     ExportDeletedRecoveryRequest, ExtractFileRequest, FileSortDirectionDto, FileSortKeyDto,
     GetFileChildrenRequest, GetFileJumpContextRequest, GetFileRowsRequest, GetFileTreeRequest,
-    ListDeletedRecoveriesRequest, OpenFileHandleRequest, ReadDeletedRecoveryRangeRequest,
-    RunDeletedRecoveryRequest, SearchDeletedRecoveriesByHashRequest, SearchEntryTypeDto,
-    SearchFilesRequest, SearchSortKeyDto,
+    ListDeletedRecoveriesRequest, ReadDeletedRecoveryRangeRequest, RunDeletedRecoveryRequest,
+    SearchDeletedRecoveriesByHashRequest, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
 };
 pub use import::{ImportDataSourceRequest, ImportSourceKindDto};
 pub use platform::ImportTargetPlatformDto;
@@ -46,6 +45,5 @@ pub use crate::dto::{
     FileChildrenDto, FileEntryRowDto, FileJumpContextDto, FileRowsPageDto, FileTreeNodeDto,
     JobSnapshotDto, NestedEvidenceLineageDto, RecentCaseDto, RecentObjectDto, ReportHistoryItemDto,
     SearchFileResultPageDto, SearchResultPageDto, TimelineEventDto, TraceItemDto,
-    V2GovernanceSnapshotDto, ViewerHandleDto, ViewerRangeRequestDto, ViewerRangeResponseDto,
-    WarningItemDto,
+    V2GovernanceSnapshotDto, WarningItemDto,
 };

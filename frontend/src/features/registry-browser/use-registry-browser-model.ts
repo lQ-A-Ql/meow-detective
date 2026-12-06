@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { RegistryBrowserClient } from '@/lib/api/registry-browser';
 import type { RegistryKeyMetadata, RegistryHiveView } from '@/types/registryBrowser';
 import { REGISTRY_BROWSER_LAYOUT } from '@/design/registry-browser';
+import { jsonByteOffset } from '@/lib/byte-offset';
 import { useRegistryHives } from './hooks/use-registry-hives';
 import { useRegistrySession } from './hooks/use-registry-session';
 import { useRegistryTree } from './hooks/use-registry-tree';
@@ -58,6 +59,17 @@ export function useRegistryBrowserModel(
       : undefined;
   const [offset, setOffset] = useState(0);
   const range = useRegistryValueRange(client, session, selectedKey, selectedValue, offset);
+  const rangePreview = useMemo(
+    () =>
+      range.data
+        ? {
+            bytes: Uint8Array.from(range.data.bytes),
+            offset: jsonByteOffset(range.data.offset),
+            totalLength: jsonByteOffset(range.data.totalLength),
+          }
+        : undefined,
+    [range.data],
+  );
   const expired =
     registryBrowserErrorCode(values.error) === 'expiredSession' ||
     registryBrowserErrorCode(range.error) === 'expiredSession' ||
@@ -270,6 +282,7 @@ export function useRegistryBrowserModel(
     selectedKey,
     selectedValue,
     range,
+    rangePreview,
     values,
     registrySearch,
     locateSearchHit,

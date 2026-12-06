@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package meow.viewer.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/common/v1/identity.proto";
+import "meow/evidence/v1/binding.proto";
+
+enum FilePreviewKind {
+  FILE_PREVIEW_KIND_UNSPECIFIED = 0;
+  FILE_PREVIEW_KIND_IMAGE = 1;
+  FILE_PREVIEW_KIND_VIDEO = 2;
+  FILE_PREVIEW_KIND_AUDIO = 3;
+  FILE_PREVIEW_KIND_DOCUMENT = 4;
+  FILE_PREVIEW_KIND_IMAGE_METADATA_ONLY = 5;
+}
+
+message OpenFileHandleRequest {
+  string file_id = 1;
+  optional meow.evidence.v1.EvidenceBinding expected_binding = 2;
+}
+
+message FileHandle {
+  string handle_id = 1;
+  uint64 size = 2;
+  optional string mime = 3;
+  optional FilePreviewKind preview_kind = 4;
+  meow.evidence.v1.EvidenceBinding binding = 5;
+}
+
+message OpenFileHandleResponse {
+  oneof result {
+    FileHandle value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ReadFileRangeRequest {
+  string handle_id = 1;
+  uint64 offset = 2;
+  uint32 length = 3;
+}
+
+message FileRange {
+  uint64 offset = 1;
+  bytes data = 2;
+  bool eof = 3;
+  meow.common.v1.SourceRevisionRef source_revision = 4;
+}
+
+message ReadFileRangeResponse {
+  oneof result {
+    FileRange value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message CloseFileHandleRequest {
+  string handle_id = 1;
+}
+
+message CloseFileHandleResult {
+  bool closed = 1;
+}
+
+message CloseFileHandleResponse {
+  oneof result {
+    CloseFileHandleResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

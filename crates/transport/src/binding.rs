@@ -52,7 +52,7 @@ pub fn from_proto(
     .map_err(BindingError::from)
 }
 
-fn revision_to_proto(
+pub(crate) fn revision_to_proto(
     value: &SourceRevisionRef,
 ) -> crate::proto::meow::common::v1::SourceRevisionRef {
     crate::proto::meow::common::v1::SourceRevisionRef {

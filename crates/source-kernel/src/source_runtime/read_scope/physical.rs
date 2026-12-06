@@ -31,8 +31,8 @@ pub(super) struct PhysicalScope {
 }
 
 impl PhysicalScope {
-    pub(super) fn host_io_domain(&self) -> io::Result<super::super::leaf_schedule::HostIoDomainId> {
-        super::super::host_io_domain::identify(self.files.iter().map(|(file, _)| file.as_file()))
+    pub(super) fn files(&self) -> impl Iterator<Item = &std::fs::File> {
+        self.files.iter().map(|(file, _)| file.as_file())
     }
 
     pub(super) fn acquire(paths: &[PathBuf]) -> io::Result<Self> {

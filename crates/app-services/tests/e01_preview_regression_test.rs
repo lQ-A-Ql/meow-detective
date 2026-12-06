@@ -8,6 +8,7 @@
 //!   cargo test -p app-services --test e01_preview_regression_test -- --ignored --nocapture
 
 use app_services::{case_service, datasource_service};
+use domain::evidence_io::FileRangeRequest;
 use evidence_access::file_service;
 use evidence_core::filesystem::FileSystemReader;
 use image_e01::E01Reader;
@@ -17,7 +18,6 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::time::Instant;
 use tempfile::TempDir;
-use transport::dto::ViewerRangeRequestDto;
 #[path = "support/ntfs_catalog.rs"]
 mod ntfs_catalog;
 
@@ -294,7 +294,7 @@ fn preview_large_7z_head_range(
             let first_start = Instant::now();
             let first = file_service::read_file_range_for_case(
                 &source_conn,
-                &ViewerRangeRequestDto {
+                &FileRangeRequest {
                     handle_id: handle.handle_id.clone(),
                     offset: 0,
                     length: 64 * 1024,
@@ -307,7 +307,7 @@ fn preview_large_7z_head_range(
             let second_start = Instant::now();
             let second = file_service::read_file_range_for_case(
                 &source_conn,
-                &ViewerRangeRequestDto {
+                &FileRangeRequest {
                     handle_id: handle.handle_id,
                     offset: mid_offset,
                     length: 64 * 1024,
@@ -374,7 +374,7 @@ fn preview_liuyang_attribute_list_7z(active: &source_kernel::active_case::Active
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let first = file_service::read_file_range_for_case(
                 &source_conn,
-                &ViewerRangeRequestDto {
+                &FileRangeRequest {
                     handle_id: handle.handle_id.clone(),
                     offset: 0,
                     length: 64 * 1024,
@@ -383,7 +383,7 @@ fn preview_liuyang_attribute_list_7z(active: &source_kernel::active_case::Active
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let middle = file_service::read_file_range_for_case(
                 &source_conn,
-                &ViewerRangeRequestDto {
+                &FileRangeRequest {
                     handle_id: handle.handle_id,
                     offset: 64 * 1024 * 1024,
                     length: 64 * 1024,
@@ -633,7 +633,7 @@ fn liuyang_seeded_app_services_inode_128026_reads_open_and_ranges() {
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let first = file_service::read_file_range_for_case(
                 &source_conn,
-                &ViewerRangeRequestDto {
+                &FileRangeRequest {
                     handle_id: handle.handle_id.clone(),
                     offset: 0,
                     length: 64 * 1024,
@@ -642,7 +642,7 @@ fn liuyang_seeded_app_services_inode_128026_reads_open_and_ranges() {
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let middle = file_service::read_file_range_for_case(
                 &source_conn,
-                &ViewerRangeRequestDto {
+                &FileRangeRequest {
                     handle_id: handle.handle_id,
                     offset: 64 * 1024 * 1024,
                     length: 64 * 1024,

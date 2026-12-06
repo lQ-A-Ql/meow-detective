@@ -1,9 +1,7 @@
 use base64::Engine;
 
-use super::{
-    media_data_url_for_file, media_range_for_file, support, MediaPreviewModeDto,
-    MediaRangeRequestDto, MAX_VIEWER_RANGE_LENGTH,
-};
+use super::{media_data_url_for_file, support, MediaPreviewModeDto};
+use domain::evidence_io::MAX_FILE_RANGE_LENGTH;
 
 fn open_media_session(
     state: &crate::state::AppState,
@@ -23,6 +21,23 @@ fn open_media_session(
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
 }
 
+fn read_session_range(
+    state: &crate::state::AppState,
+    case_id: &str,
+    handle_id: &str,
+    offset: u64,
+    length: u32,
+) -> Result<domain::evidence_io::FileRange, evidence_access::file_service::FileServiceError> {
+    evidence_access::file_service::read_preview_session_range_for_case(
+        &state.preview_runtime,
+        &domain::CaseId(case_id.to_string()),
+        &domain::evidence_io::FileRangeRequest {
+            handle_id: handle_id.to_string(),
+            offset,
+            length,
+        },
+    )
+}
 #[test]
 fn media_preview_returns_data_url_without_host_path() {
     let content = support::wav_fixture(64);
@@ -136,22 +151,11 @@ fn oversized_media_preview_returns_scoped_handle_and_range_reads() {
                 Some(format!("file:{file_id}").as_str())
             );
 
-            let range = media_range_for_file(
-                &state,
-                &MediaRangeRequestDto {
-                    handle_id: media.handle_id.expect("handle"),
-                    offset: 0,
-                    length: 4,
-                },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+            let handle_id = media.handle_id.expect("handle");
+            let range = read_session_range(&state, &case_id, &handle_id, 0, 4)
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert_eq!(range.bytes_read, 4);
-            assert_eq!(
-                base64::engine::general_purpose::STANDARD
-                    .decode(range.bytes_base64)
-                    .unwrap(),
-                b"RIFF"
-            );
+            assert_eq!(range.raw_bytes, b"RIFF");
             assert!(!range.eof);
 
             Ok(())
@@ -168,18 +172,11 @@ fn media_range_offset_at_size_returns_empty_eof() {
         |connection, case_id, file_id, _, case_root| {
             let state = support::test_state_with_case(&case_id, case_root.clone());
             let handle_id = open_media_session(&state, connection, &case_id, &case_root, &file_id)?;
-            let range = media_range_for_file(
-                &state,
-                &MediaRangeRequestDto {
-                    handle_id,
-                    offset: 10,
-                    length: 8,
-                },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+            let range = read_session_range(&state, &case_id, &handle_id, 10, 8)
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
             assert_eq!(range.offset, 10);
-            assert_eq!(range.bytes_base64, "");
+            assert!(range.raw_bytes.is_empty());
             assert_eq!(range.bytes_read, 0);
             assert!(range.eof);
 
@@ -198,26 +195,12 @@ fn media_range_mid_file_reads_raw_bytes_without_hex_viewer_path() {
         |connection, case_id, file_id, _, case_root| {
             let state = support::test_state_with_case(&case_id, case_root.clone());
             let handle_id = open_media_session(&state, connection, &case_id, &case_root, &file_id)?;
-            let calls_before = support::media_range_call_count(&case_id);
-            let range = media_range_for_file(
-                &state,
-                &MediaRangeRequestDto {
-                    handle_id,
-                    offset: 17,
-                    length: 12,
-                },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+            let range = read_session_range(&state, &case_id, &handle_id, 17, 12)
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
             assert_eq!(range.offset, 17);
             assert_eq!(range.bytes_read, 12);
-            assert_eq!(support::media_range_call_count(&case_id) - calls_before, 1);
-            assert_eq!(
-                base64::engine::general_purpose::STANDARD
-                    .decode(range.bytes_base64.as_bytes())
-                    .unwrap(),
-                content[17..29].to_vec()
-            );
+            assert_eq!(range.raw_bytes, content[17..29]);
             assert!(!range.eof);
 
             Ok(())
@@ -233,26 +216,12 @@ fn media_range_mid_raw_image_reads_via_bytes_only_service_path() {
         |connection, case_id, file_id, case_root| {
             let state = support::test_state_with_case(&case_id, case_root.clone());
             let handle_id = open_media_session(&state, connection, &case_id, &case_root, &file_id)?;
-            let calls_before = support::media_range_call_count(&case_id);
-            let range = media_range_for_file(
-                &state,
-                &MediaRangeRequestDto {
-                    handle_id,
-                    offset: 512 + 7,
-                    length: 9,
-                },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+            let range = read_session_range(&state, &case_id, &handle_id, 512 + 7, 9)
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
             assert_eq!(range.offset, 512 + 7);
             assert_eq!(range.bytes_read, 9);
-            assert_eq!(support::media_range_call_count(&case_id) - calls_before, 1);
-            assert_eq!(
-                base64::engine::general_purpose::STANDARD
-                    .decode(range.bytes_base64.as_bytes())
-                    .unwrap(),
-                vec![b'B'; 9]
-            );
+            assert_eq!(range.raw_bytes, vec![b'B'; 9]);
             assert!(!range.eof);
 
             Ok(())
@@ -268,17 +237,10 @@ fn media_range_rejects_invalid_handle() {
         b"0123456789",
         |_, case_id, _, _, case_root| {
             let state = support::test_state_with_case(&case_id, case_root.clone());
-            let error = media_range_for_file(
-                &state,
-                &MediaRangeRequestDto {
-                    handle_id: "C:/evidence/clip.mp4".to_string(),
-                    offset: 0,
-                    length: 8,
-                },
-            )
-            .expect_err("host paths must not be valid media handles");
+            let error = read_session_range(&state, &case_id, "C:/evidence/clip.mp4", 0, 8)
+                .expect_err("host paths must not be valid media handles");
 
-            assert!(error.message.contains("Preview handle"));
+            assert!(error.to_string().contains("Preview handle"));
 
             Ok(())
         },
@@ -287,7 +249,7 @@ fn media_range_rejects_invalid_handle() {
 
 #[test]
 fn media_range_clamps_length_to_one_megabyte() {
-    let content = vec![b'B'; MAX_VIEWER_RANGE_LENGTH as usize + 16];
+    let content = vec![b'B'; MAX_FILE_RANGE_LENGTH as usize + 16];
     support::with_logical_case_file(
         "media-clamp",
         "large.mp4",
@@ -295,51 +257,12 @@ fn media_range_clamps_length_to_one_megabyte() {
         |connection, case_id, file_id, _, case_root| {
             let state = support::test_state_with_case(&case_id, case_root.clone());
             let handle_id = open_media_session(&state, connection, &case_id, &case_root, &file_id)?;
-            let mut request = MediaRangeRequestDto {
-                handle_id,
-                offset: 0,
-                length: u32::MAX,
-            };
-            request
-                .validate()
-                .map_err(persistence_sqlite::DbError::System)?;
-
-            let range = media_range_for_file(&state, &request)
-                .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
-
-            assert_eq!(request.length, MAX_VIEWER_RANGE_LENGTH);
-            assert_eq!(range.bytes_read, MAX_VIEWER_RANGE_LENGTH);
-            assert!(!range.eof);
-
-            Ok(())
-        },
-    );
-}
-
-#[test]
-fn media_range_response_does_not_leak_host_path() {
-    support::with_logical_case_file(
-        "media-no-leak",
-        "clip.mp4",
-        b"0123456789",
-        |connection, case_id, file_id, evidence_dir, case_root| {
-            let state = support::test_state_with_case(&case_id, case_root.clone());
-            let handle_id = open_media_session(&state, connection, &case_id, &case_root, &file_id)?;
-            let range = media_range_for_file(
-                &state,
-                &MediaRangeRequestDto {
-                    handle_id,
-                    offset: 2,
-                    length: 4,
-                },
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
-            let json = serde_json::to_string(&range)
+            let range = read_session_range(&state, &case_id, &handle_id, 0, u32::MAX)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
-            assert!(!json.contains(&evidence_dir.to_string_lossy().to_string()));
-            assert!(!json.contains("clip.mp4"));
-            assert!(!json.contains(&file_id));
+            assert_eq!(range.bytes_read, MAX_FILE_RANGE_LENGTH);
+            assert_eq!(range.raw_bytes.len(), MAX_FILE_RANGE_LENGTH as usize);
+            assert!(!range.eof);
 
             Ok(())
         },

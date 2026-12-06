@@ -2,11 +2,10 @@
 //! (docx/xlsx/pptx), and SQLite databases. Output is a bounded text
 //! extraction, never a layout render or inlined binary payload.
 
+use domain::evidence_io::FilePreviewKind;
 use rusqlite::{serialize::OwnedData, Connection};
 use std::ptr::NonNull;
-use transport::dto::{
-    DocumentPreviewDto, DocumentSectionDto, DocumentTableDto, ViewerPreviewKindDto,
-};
+use transport::dto::{DocumentPreviewDto, DocumentSectionDto, DocumentTableDto};
 
 use super::office_preview::{office_docx_lines, preview_office_part, preview_pptx, preview_xlsx};
 use super::{
@@ -66,7 +65,7 @@ where
     C: PreviewReadContext,
 {
     let handle = open_file_handle_real(&mut context, file_id)?;
-    if handle.preview_kind != Some(ViewerPreviewKindDto::Document) {
+    if handle.preview_kind != Some(FilePreviewKind::Document) {
         return Err(FileServiceError::invalid_input(
             "Not a document-like file (PDF, Office, or SQLite)",
         ));

@@ -9,6 +9,7 @@ import type { RegistryDetailTab } from '../types';
 export function RegistryValueDetail({ model }: { model: RegistryBrowserModel }) {
   const { t } = model;
   const range = model.range.data;
+  const rangePreview = model.rangePreview;
   return (
     <section className="registry-browser-pane" aria-label={t('registryBrowser.detailsTitle')}>
       <div className="registry-browser-pane-heading">
@@ -54,8 +55,12 @@ export function RegistryValueDetail({ model }: { model: RegistryBrowserModel }) 
               </ScrollArea>
             </TabsContent>
             <TabsContent value="hex" className="registry-browser-detail-content">
-              {range ? (
-                <HexViewer rawBytes={range.bytes} baseOffset={range.offset} fileSize={range.totalLength} />
+              {rangePreview ? (
+                <HexViewer
+                  rawBytes={rangePreview.bytes}
+                  baseOffset={rangePreview.offset}
+                  fileSize={rangePreview.totalLength}
+                />
               ) : null}
             </TabsContent>
             <TabsContent value="provenance" className="registry-browser-detail-content">

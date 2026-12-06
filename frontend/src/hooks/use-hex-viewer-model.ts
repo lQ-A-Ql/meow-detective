@@ -2,18 +2,19 @@ import { useMemo, useRef, useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BYTES_PER_ROW, formatByteWindowLine, formatOffset } from '@/components/viewers/hex-viewer-model';
 import type { HexLoadedRange } from '@/types/models';
+import { minByteOffset, maxByteOffset } from '@/lib/byte-offset';
 
 interface HexViewerProps {
-  rawBytes: number[];
-  baseOffset?: number;
-  fileSize?: number;
+  rawBytes: Uint8Array;
+  baseOffset?: bigint;
+  fileSize?: bigint;
   lineHeight?: number;
-  activeOffset?: number;
-  highlightRange?: { start: number; end: number };
+  activeOffset?: bigint;
+  highlightRange?: { start: bigint; end: bigint };
   loadedRanges?: HexLoadedRange[];
   onNeedMoreRange?: (direction: 'previous' | 'next') => void;
-  searchRanges?: Array<{ start: number; end: number }>;
-  activeMatchStart?: number;
+  searchRanges?: Array<{ start: bigint; end: bigint }>;
+  activeMatchStart?: bigint;
 }
 
 const DEFAULT_CONTAINER_HEIGHT = 600;
@@ -26,19 +27,19 @@ interface VisibleRange {
 }
 
 interface ByteSelection {
-  anchor: number;
-  focus: number;
+  anchor: bigint;
+  focus: bigint;
 }
 
-function byteOffsetFromTarget(target: EventTarget | null): number | undefined {
+function byteOffsetFromTarget(target: EventTarget | null): bigint | undefined {
   if (!(target instanceof Element)) return undefined;
   const cell = target.closest<HTMLElement>('[data-byte-offset]');
   if (!cell) return undefined;
-  const offset = Number(cell.dataset.byteOffset);
-  return Number.isSafeInteger(offset) && offset >= 0 ? offset : undefined;
+  const offset = cell.dataset.byteOffset;
+  return offset && /^[0-9]+$/.test(offset) ? BigInt(offset) : undefined;
 }
 
-function byteOffsetFromPointer(event: React.PointerEvent<HTMLDivElement>): number | undefined {
+function byteOffsetFromPointer(event: React.PointerEvent<HTMLDivElement>): bigint | undefined {
   const directOffset = byteOffsetFromTarget(event.target);
   if (directOffset !== undefined) return directOffset;
   if (typeof document.elementFromPoint !== 'function') return undefined;
@@ -58,7 +59,7 @@ function visibleRangeFor(
 }
 export function useHexViewerModel({
   rawBytes,
-  baseOffset = 0,
+  baseOffset = 0n,
   fileSize,
   lineHeight = 24,
   activeOffset,
@@ -72,13 +73,13 @@ export function useHexViewerModel({
 
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const dragAnchorRef = useRef<number>();
+  const dragAnchorRef = useRef<bigint>();
 
   const draggingRef = useRef(false);
 
   const [containerHeight, setContainerHeight] = useState(DEFAULT_CONTAINER_HEIGHT);
 
-  const [hoveredOffset, setHoveredOffset] = useState<number>();
+  const [hoveredOffset, setHoveredOffset] = useState<bigint>();
 
   const [selection, setSelection] = useState<ByteSelection>();
 
@@ -90,7 +91,7 @@ export function useHexViewerModel({
     if (byteWindow.rawBytes.length) {
       return {
         start: byteWindow.baseOffset,
-        end: byteWindow.baseOffset + byteWindow.rawBytes.length - 1,
+        end: byteWindow.baseOffset + BigInt(byteWindow.rawBytes.length) - 1n,
       };
     }
     return undefined;
@@ -170,12 +171,13 @@ export function useHexViewerModel({
       if (nextScrollTop <= lineHeight * OVERSCAN_ROWS) {
         // A first chunk starts at zero. Do not duplicate the initial IPC range
         // read when a new viewport reports its initial scroll position.
-        if (byteWindow.baseOffset > 0) {
+        if (byteWindow.baseOffset > 0n) {
           onNeedMoreRange('previous');
         }
       } else if (maxScrollTop - nextScrollTop <= lineHeight * (OVERSCAN_ROWS + 2)) {
         const hasMoreAfter =
-          byteWindow.fileSize === undefined || byteWindow.baseOffset + byteWindow.rawBytes.length < byteWindow.fileSize;
+          byteWindow.fileSize === undefined ||
+          byteWindow.baseOffset + BigInt(byteWindow.rawBytes.length) < byteWindow.fileSize;
         if (hasMoreAfter) {
           onNeedMoreRange('next');
         }
@@ -243,28 +245,28 @@ export function useHexViewerModel({
       let next = current;
       switch (event.key) {
         case 'ArrowLeft':
-          next -= 1;
+          next -= 1n;
           break;
         case 'ArrowRight':
-          next += 1;
+          next += 1n;
           break;
         case 'ArrowUp':
-          next -= BYTES_PER_ROW;
+          next -= BigInt(BYTES_PER_ROW);
           break;
         case 'ArrowDown':
-          next += BYTES_PER_ROW;
+          next += BigInt(BYTES_PER_ROW);
           break;
         case 'Home':
-          next = current - ((current - selectableRange.start) % BYTES_PER_ROW);
+          next = current - ((current - selectableRange.start) % BigInt(BYTES_PER_ROW));
           break;
         case 'End':
-          next = current + (BYTES_PER_ROW - 1 - ((current - selectableRange.start) % BYTES_PER_ROW));
+          next = current + (BigInt(BYTES_PER_ROW) - 1n - ((current - selectableRange.start) % BigInt(BYTES_PER_ROW)));
           break;
         default:
           return;
       }
       event.preventDefault();
-      next = Math.min(selectableRange.end, Math.max(selectableRange.start, next));
+      next = minByteOffset(selectableRange.end, maxByteOffset(selectableRange.start, next));
       setHoveredOffset(undefined);
       setSelection({
         anchor: event.shiftKey ? (selection?.anchor ?? current) : next,
@@ -273,7 +275,7 @@ export function useHexViewerModel({
 
       const container = containerRef.current;
       if (!container) return;
-      const rowIndex = Math.floor((next - selectableRange.start) / BYTES_PER_ROW);
+      const rowIndex = Number((next - selectableRange.start) / BigInt(BYTES_PER_ROW));
       const rowTop = rowIndex * lineHeight;
       const rowBottom = rowTop + lineHeight;
       let nextScrollTop = container.scrollTop;
@@ -308,7 +310,12 @@ export function useHexViewerModel({
     const firstVisibleOffset = byteWindow.baseOffset;
     const lineIndex = Math.min(
       Math.max(0, rowCount - 1),
-      Math.max(0, Math.floor((activeOffset - firstVisibleOffset) / BYTES_PER_ROW)),
+      Number(
+        minByteOffset(
+          BigInt(Math.max(0, rowCount - 1)),
+          maxByteOffset(0n, (activeOffset - firstVisibleOffset) / BigInt(BYTES_PER_ROW)),
+        ),
+      ),
     );
     const nextScrollTop = lineIndex * lineHeight;
     containerRef.current.scrollTop = nextScrollTop;
@@ -318,17 +325,17 @@ export function useHexViewerModel({
   const offsetWidth = useMemo(() => {
     if (rowCount === 0) return 80;
     const lastOffset = formatOffset(
-      Math.max(
-        byteWindow.baseOffset + Math.max(0, byteWindow.rawBytes.length - 1),
-        byteWindow.fileSize ? byteWindow.fileSize - 1 : 0,
+      maxByteOffset(
+        byteWindow.baseOffset + BigInt(Math.max(0, byteWindow.rawBytes.length - 1)),
+        byteWindow.fileSize ? byteWindow.fileSize - 1n : 0n,
       ),
     );
     return Math.max(80, lastOffset.length * 10 + 16);
   }, [byteWindow, rowCount]);
 
-  const selectionStart = selection ? Math.min(selection.anchor, selection.focus) : highlightRange?.start;
+  const selectionStart = selection ? minByteOffset(selection.anchor, selection.focus) : highlightRange?.start;
 
-  const selectionEnd = selection ? Math.max(selection.anchor, selection.focus) : highlightRange?.end;
+  const selectionEnd = selection ? maxByteOffset(selection.anchor, selection.focus) : highlightRange?.end;
   const handlePointerLeave = () => {
     if (!draggingRef.current) setHoveredOffset(undefined);
   };

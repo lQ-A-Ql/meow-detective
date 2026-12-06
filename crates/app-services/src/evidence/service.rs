@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
+use domain::evidence_io::{BoundFileRange, FileRangeRequest, OpenedFile};
 use domain::CaseId;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{
     close_preview_session_for_case, open_preview_session_for_case_with_bitlocker,
-    read_preview_session_range_for_case,
+    preview_session_binding, read_bound_preview_session_range_for_case,
 };
 pub use evidence_access::file_service::{FileServiceError, PreviewRuntimeRegistry};
-use transport::dto::{ViewerHandleDto, ViewerRangeRequestDto, ViewerRangeResponseDto};
 
 pub struct EvidenceService {
     pub(super) preview: Arc<PreviewRuntimeRegistry>,
@@ -28,23 +28,33 @@ impl EvidenceService {
         case_root: &std::path::Path,
         case_id: &CaseId,
         file_id: &str,
-    ) -> Result<ViewerHandleDto, FileServiceError> {
-        open_preview_session_for_case_with_bitlocker(
+        expected: Option<&domain::structure::SourceBinding>,
+    ) -> Result<OpenedFile, FileServiceError> {
+        let info = open_preview_session_for_case_with_bitlocker(
             &self.bitlocker,
             &self.preview,
             connection,
             case_root,
             case_id,
             file_id,
-        )
+        )?;
+        let binding =
+            match preview_session_binding(&self.preview, case_id, &info.handle_id, expected) {
+                Ok(binding) => binding,
+                Err(error) => {
+                    let _ = self.close(case_id, &info.handle_id);
+                    return Err(error);
+                }
+            };
+        Ok(OpenedFile { info, binding })
     }
 
     pub fn read(
         &self,
         case_id: &CaseId,
-        request: &ViewerRangeRequestDto,
-    ) -> Result<ViewerRangeResponseDto, FileServiceError> {
-        read_preview_session_range_for_case(&self.preview, case_id, request)
+        request: &FileRangeRequest,
+    ) -> Result<BoundFileRange, FileServiceError> {
+        read_bound_preview_session_range_for_case(&self.preview, case_id, request)
     }
 
     pub fn close(&self, case_id: &CaseId, handle_id: &str) -> Result<bool, FileServiceError> {

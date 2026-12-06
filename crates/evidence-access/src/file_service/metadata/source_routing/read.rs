@@ -1,8 +1,8 @@
 use std::path::Path;
 
+use domain::evidence_io::{FileHandleInfo, FileRange, FileRangeRequest};
 use domain::CaseId;
 use rusqlite::Connection;
-use transport::dto::{ViewerHandleDto, ViewerRangeRequestDto, ViewerRangeResponseDto};
 
 use crate::{
     file_service::{
@@ -19,7 +19,7 @@ pub fn open_file_handle_for_case(
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<ViewerHandleDto, FileServiceError> {
+) -> Result<FileHandleInfo, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     let mut handle = open_file_handle_real(
         scoped_context(
@@ -44,8 +44,8 @@ pub fn read_file_range_for_source_case(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
-    request: &ViewerRangeRequestDto,
-) -> Result<ViewerRangeResponseDto, FileServiceError> {
+    request: &FileRangeRequest,
+) -> Result<FileRange, FileServiceError> {
     let file_id = file_id_from_handle(&request.handle_id)?;
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     let mut local_request = request.clone();

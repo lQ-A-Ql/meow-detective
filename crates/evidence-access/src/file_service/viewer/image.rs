@@ -1,6 +1,7 @@
 use base64::Engine;
+use domain::evidence_io::FilePreviewKind;
 use std::sync::atomic::AtomicBool;
-use transport::dto::{ImagePreviewDto, ViewerPreviewKindDto};
+use transport::dto::ImagePreviewDto;
 
 use crate::file_service::FileServiceError;
 
@@ -18,7 +19,7 @@ where
 {
     let handle = open_file_handle_real(&mut context, file_id)?;
     let mime = handle.mime.as_deref().unwrap_or("");
-    if handle.preview_kind != Some(ViewerPreviewKindDto::Image) {
+    if handle.preview_kind != Some(FilePreviewKind::Image) {
         return Err(FileServiceError::Unsupported(
             "format has no inline preview".to_string(),
         ));

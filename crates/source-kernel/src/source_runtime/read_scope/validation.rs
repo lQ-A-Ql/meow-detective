@@ -16,7 +16,7 @@ mod tests;
 
 impl SourceReadScope {
     pub fn validate_lease(&self) -> io::Result<()> {
-        if let Some(physical) = &self.0.physical {
+        for physical in &self.0.physical {
             physical.validate_epoch()?;
         }
         for lease in &self.0.leases {
@@ -26,7 +26,7 @@ impl SourceReadScope {
     }
 
     pub fn validate_physical(&self) -> io::Result<()> {
-        if let Some(physical) = &self.0.physical {
+        for physical in &self.0.physical {
             physical.validate()?;
         }
         Ok(())

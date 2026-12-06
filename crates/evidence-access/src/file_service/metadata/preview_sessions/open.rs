@@ -1,7 +1,7 @@
 use std::{path::Path, sync::Arc};
 
+use domain::evidence_io::FileHandleInfo;
 use domain::CaseId;
-use transport::dto::ViewerHandleDto;
 
 use ::ceph_reconstruction::ceph_reconstruction::open_cephfs_file_reader;
 
@@ -25,7 +25,7 @@ pub fn open_preview_session_for_case(
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<ViewerHandleDto, FileServiceError> {
+) -> Result<FileHandleInfo, FileServiceError> {
     open_preview_session_internal(registry, case_conn, case_root, case_id, file_id, None)
 }
 
@@ -36,7 +36,7 @@ pub fn open_preview_session_for_case_with_bitlocker(
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<ViewerHandleDto, FileServiceError> {
+) -> Result<FileHandleInfo, FileServiceError> {
     open_preview_session_internal(
         registry,
         case_conn,
@@ -63,7 +63,7 @@ fn open_preview_session_internal(
     case_id: &CaseId,
     file_id: &str,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
-) -> Result<ViewerHandleDto, FileServiceError> {
+) -> Result<FileHandleInfo, FileServiceError> {
     let parsed = GlobalFileId::parse(&domain::FileEntryId(file_id.into()))?;
     let reference =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
@@ -106,7 +106,7 @@ fn open_preview_session_internal(
     opened.read_scope.validate_full()?;
     let session = session.with_read_scope(opened.read_scope.clone());
     let handle_id = registry.insert_session(&scope, session)?;
-    Ok(ViewerHandleDto {
+    Ok(FileHandleInfo {
         handle_id,
         size: opened.descriptor.size,
         mime: opened.effective_mime,
@@ -124,6 +124,28 @@ fn resolve_opened_preview(
     read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<OpenedPreview, FileServiceError> {
     let descriptor = preview_descriptor_for_case(source_conn, &case_id.0, &global_id.local_id)?;
+    let logical_path = match descriptor.source_kind.as_str() {
+        "logical_directory" => {
+            let context = SourceReadContext::new(
+                source_conn,
+                case_conn,
+                case_root,
+                case_id,
+                &global_id.data_source_id,
+            )
+            .with_read_scope(read_scope.clone())?;
+            Some(crate::file_service::get_file_path_for_entry(
+                context,
+                &global_id.local_id.0,
+            )?)
+        }
+        "logical_archive" => Some(std::path::PathBuf::from(&descriptor.source_path)),
+        _ => None,
+    };
+    let read_scope = match logical_path {
+        Some(path) => read_scope.with_backing_files(&[path])?,
+        None => read_scope,
+    };
     let detected = detect_preview(
         source_conn,
         case_conn,

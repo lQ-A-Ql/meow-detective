@@ -1,11 +1,11 @@
 use std::io::{self, Read};
 use std::path::Path;
 
+use domain::evidence_io::{FileRange, FileRangeRequest};
 use domain::{FileEntry, FileEntryId};
 use evidence_core::FileSystemReader;
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
-use transport::dto::{ViewerRangeRequestDto, ViewerRangeResponseDto};
 
 use crate::file_service::{
     viewer::{
@@ -30,13 +30,13 @@ use super::content::{
 
 pub fn read_file_range_for_case<C>(
     context: C,
-    request: &ViewerRangeRequestDto,
-) -> Result<ViewerRangeResponseDto, FileServiceError>
+    request: &FileRangeRequest,
+) -> Result<FileRange, FileServiceError>
 where
     C: PreviewReadContext,
 {
     let mut request = request.clone();
-    request.validate().map_err(FileServiceError::InvalidInput)?;
+    request.validate()?;
     let file_id = file_id_from_handle(&request.handle_id)?;
     let bytes = read_file_bytes_for_case(
         context,
@@ -44,7 +44,7 @@ where
         request.offset,
         request.length,
     )?;
-    Ok(ViewerRangeResponseDto {
+    Ok(FileRange {
         offset: request.offset,
         bytes_read: bytes.len() as u32,
         eof: bytes.len() < request.length as usize,

@@ -1,10 +1,11 @@
 use app_services::case_service;
+use domain::evidence_io::FileRangeRequest;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::fjall::{PersistMode, ScanDirection};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use tempfile::TempDir;
-use transport::{commands::GetFileRowsRequest, dto::ViewerRangeRequestDto};
+use transport::commands::GetFileRowsRequest;
 
 fn publish_source(source_conn: &rusqlite::Connection, source_id: &domain::DataSourceId) {
     let store = persistence_source::detail::open_store_for_write(source_conn)
@@ -526,7 +527,7 @@ fn deterministic_handle_reads_real_logical_file_bytes_as_hex() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &ViewerRangeRequestDto {
+                &FileRangeRequest {
                     handle_id: handle.handle_id,
                     offset: 1,
                     length: 5,
@@ -553,7 +554,7 @@ fn read_file_range_rejects_invalid_handles_instead_of_faking_bytes() {
         .with_conn(|conn| {
             let err = file_service::read_file_range_for_case(
                 conn,
-                &ViewerRangeRequestDto {
+                &FileRangeRequest {
                     handle_id: "handle-random".to_string(),
                     offset: 0,
                     length: 16,
@@ -610,7 +611,7 @@ fn open_file_content_by_id_reads_uuid_backed_logical_file() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &ViewerRangeRequestDto {
+                &FileRangeRequest {
                     handle_id: handle.handle_id,
                     offset: 0,
                     length: 4,

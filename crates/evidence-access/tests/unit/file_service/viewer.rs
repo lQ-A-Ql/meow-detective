@@ -9,6 +9,7 @@ use crate::file_service::{
     source_read::MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES,
     FileServiceError,
 };
+use domain::evidence_io::FileRangeRequest;
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
@@ -21,7 +22,6 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use test_support::NativeSourceFixture;
-use transport::dto::ViewerRangeRequestDto;
 
 #[path = "viewer/header_capacity.rs"]
 mod header_capacity;
@@ -1006,7 +1006,7 @@ fn logical_directory_mid_file_range_uses_seek_not_linear_skip() {
 
     let response = read_file_range_for_case(
         conn,
-        &ViewerRangeRequestDto {
+        &FileRangeRequest {
             handle_id: "file:file-sample".to_string(),
             offset: 17,
             length: 12,
@@ -1684,7 +1684,7 @@ fn prepared_ntfs_session_rejects_source_revision_changes() {
         "ds:revision-preview:mft:0:6",
     )
     .unwrap();
-    let request = ViewerRangeRequestDto {
+    let request = FileRangeRequest {
         handle_id: handle.handle_id,
         offset,
         length: marker.len() as u32,
@@ -2199,7 +2199,7 @@ fn raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize() {
 
     let response = read_file_range_for_case(
         conn,
-        &ViewerRangeRequestDto {
+        &FileRangeRequest {
             handle_id: "file:file-raw-exfat-large".to_string(),
             offset: 512 + 7,
             length: 9,
@@ -2221,7 +2221,7 @@ fn raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize() {
 
     let error = read_file_range_for_case(
         conn,
-        &ViewerRangeRequestDto {
+        &FileRangeRequest {
             handle_id: "file:file-raw-exfat-large".to_string(),
             offset: 512 + 7,
             length: 9,

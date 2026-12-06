@@ -1,8 +1,8 @@
 use base64::Engine;
+use domain::evidence_io::FileRangeRequest;
 use sha2::{Digest, Sha256};
-use transport::dto::{
-    mcp_host::{McpHostFileChunkDto, McpHostFileEncodingDto, McpHostReadFileRequestDto},
-    ViewerRangeRequestDto,
+use transport::dto::mcp_host::{
+    McpHostFileChunkDto, McpHostFileEncodingDto, McpHostReadFileRequestDto,
 };
 
 use super::{McpHostFileQueryContext, McpHostServiceError};
@@ -71,7 +71,7 @@ pub(super) fn read_file(
         file_service::read_preview_session_range_for_case(
             context.preview_runtime,
             &query.case_meta.id,
-            &ViewerRangeRequestDto {
+            &FileRangeRequest {
                 handle_id: session.handle_id.clone(),
                 offset: request.offset,
                 length: expected_length,

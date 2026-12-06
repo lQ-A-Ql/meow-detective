@@ -214,7 +214,7 @@ describe('useDeletedRecoveryModel', () => {
     await waitFor(() => expect(result.current.selectedRangeOrdinal).toBe(1));
     act(() => result.current.readSelectedRange());
 
-    await waitFor(() => expect(result.current.preview?.bytes).toEqual([0, 65, 66, 67]));
+    await waitFor(() => expect(result.current.preview?.bytes).toEqual(new Uint8Array([0, 65, 66, 67])));
     expect(mocks.readDeletedRecoveryRange).toHaveBeenCalledWith(source.id, recoveryId, 0, 4);
   });
 

@@ -322,6 +322,7 @@
       "empty": "选择文件后显示十六进制预览",
       "emptyFile": "空文件（0 字节），没有可显示的十六进制内容",
       "emptyRange": "该范围没有返回可显示的字节",
+      "invalidOffset": "请输入有效的字节位置",
       "loadedRanges": "已加载区间",
       "efsTitle": "EFS 加密",
       "efsDetail": "该文件使用 NTFS 加密文件系统加密，缺少私钥时无法解密内容。"

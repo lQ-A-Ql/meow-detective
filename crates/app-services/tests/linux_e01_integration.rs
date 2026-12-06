@@ -26,6 +26,7 @@ use app_services::{
     },
     structure_run_capabilities::StructureRunCapabilityPort,
 };
+use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, FileEntryId};
 use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
@@ -40,7 +41,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use transport::dto::{AnalysisExtractionRunDto, AnalysisParseStatusDto, ViewerRangeRequestDto};
+use transport::dto::{AnalysisExtractionRunDto, AnalysisParseStatusDto};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
@@ -1582,7 +1583,7 @@ fn assert_preview_range(
 ) -> Vec<u8> {
     let response = file_service::read_file_range_for_case(
         conn,
-        &ViewerRangeRequestDto {
+        &FileRangeRequest {
             handle_id: format!("file:{}", entry.file_id.0),
             offset,
             length,
@@ -3914,7 +3915,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                     case_conn,
                     &active.case_root,
                     &active.meta.id,
-                    &ViewerRangeRequestDto {
+                    &FileRangeRequest {
                         handle_id: handle.handle_id,
                         offset: 0,
                         length: 512,

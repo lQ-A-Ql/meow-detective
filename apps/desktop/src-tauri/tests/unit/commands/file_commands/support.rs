@@ -1,8 +1,4 @@
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-    sync::{LazyLock, Mutex},
-};
+use std::path::{Path, PathBuf};
 
 use app_services::case_service;
 use evidence_access::file_service;
@@ -12,24 +8,6 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 use tempfile::TempDir;
 
 use crate::state::AppState;
-
-static MEDIA_RANGE_CALLS: LazyLock<Mutex<HashMap<String, usize>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-pub(super) fn increment_media_range_call(case_id: &str) {
-    let Ok(mut counts) = MEDIA_RANGE_CALLS.lock() else {
-        return;
-    };
-    *counts.entry(case_id.to_string()).or_insert(0) += 1;
-}
-
-pub(super) fn media_range_call_count(case_id: &str) -> usize {
-    MEDIA_RANGE_CALLS
-        .lock()
-        .ok()
-        .and_then(|counts| counts.get(case_id).copied())
-        .unwrap_or(0)
-}
 
 pub(super) fn test_state_with_case(case_id: &str, case_root: impl Into<PathBuf>) -> AppState {
     let state = AppState::default();

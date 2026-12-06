@@ -496,7 +496,7 @@ fn assert_source_file_extraction(
         )
         .encode()
         .0;
-        let preview = transport::dto::ViewerRangeRequestDto {
+        let preview = domain::evidence_io::FileRangeRequest {
             handle_id: format!("file:{global_id}"),
             offset: 0,
             length: size.min(4_096) as u32,

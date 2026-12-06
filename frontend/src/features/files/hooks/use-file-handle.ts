@@ -4,7 +4,7 @@ import { adoptPreviewHandle, usePreviewHandleOwner } from '../previewHandleOwner
 import { PREVIEW_STALE_TIME } from './preview-constants';
 
 export function useFileHandle(fileId?: string, enabled = true, caseId?: string) {
-  const owner = usePreviewHandleOwner(`${fileId ?? ''}:handle`);
+  const owner = usePreviewHandleOwner(`${caseId ?? ''}:${fileId ?? ''}:handle`);
   const query = useQuery({
     queryKey: ['files', 'handle', caseId ?? null, fileId ?? null],
     enabled: Boolean(fileId) && enabled,

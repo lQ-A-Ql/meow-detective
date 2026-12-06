@@ -119,7 +119,7 @@ fn env_bool(name: &str) -> bool {
 }
 
 fn preview_candidate(context: &Context<'_>, global_id: &str) -> Result<(), String> {
-    let request = transport::dto::ViewerRangeRequestDto {
+    let request = domain::evidence_io::FileRangeRequest {
         handle_id: format!("file:{global_id}"),
         offset: 0,
         length: 4_096,

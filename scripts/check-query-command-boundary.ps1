@@ -41,7 +41,7 @@ $policies = [ordered]@{
     "get_document_preview"
   )
   "file_commands/ntfs.rs" = @("inspect_ntfs_file")
-  "file_commands/media.rs" = @("get_media_url", "read_media_range")
+  "file_commands/media.rs" = @("get_media_url")
   "file_commands/registry.rs" = @("browse_registry_key")
   "registry_browser_commands/discovery.rs" = @("list_registry_hives")
   "registry_browser_commands/opening.rs" = @("open_registry_hive")

@@ -11,6 +11,7 @@ import i18n from '@/i18n';
 import type { ApiErrorDto, FileEntryRow } from '@/types/models';
 import type { FilePreviewKind, PreviewViewerTab } from '@/components/preview/FilePreviewTabs';
 import { errorMessage, isApiErrorDto } from '@/lib/errors';
+import { FilePreviewKind as ProtoPreviewKind } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 
 interface UseFilePreviewOptions {
   selectedFile: FileEntryRow | undefined;
@@ -20,14 +21,21 @@ interface UseFilePreviewOptions {
 
 const IMAGE_PREVIEW_BYTES_LIMIT = 5 * 1024 * 1024;
 
-function getPreviewKindFromHandle(value: unknown): FilePreviewKind | undefined {
-  return value === 'image' ||
-    value === 'video' ||
-    value === 'audio' ||
-    value === 'document' ||
-    value === 'imageMetadataOnly'
-    ? value
-    : undefined;
+function getPreviewKindFromHandle(value: ProtoPreviewKind | undefined): FilePreviewKind | undefined {
+  switch (value) {
+    case ProtoPreviewKind.IMAGE:
+      return 'image';
+    case ProtoPreviewKind.VIDEO:
+      return 'video';
+    case ProtoPreviewKind.AUDIO:
+      return 'audio';
+    case ProtoPreviewKind.DOCUMENT:
+      return 'document';
+    case ProtoPreviewKind.IMAGE_METADATA_ONLY:
+      return 'imageMetadataOnly';
+    default:
+      return undefined;
+  }
 }
 
 function normalizePreviewError(error: unknown): ApiErrorDto | null {
@@ -81,11 +89,12 @@ export function useFilePreview({ selectedFile, viewerTab, caseId }: UseFilePrevi
               ? mediaQuery
               : documentQuery;
   const previewError = normalizePreviewError(activePreviewQuery.error);
-  const onRetryPreview = activePreviewQuery.isError
-    ? () => {
-        void activePreviewQuery.refetch();
-      }
-    : undefined;
+  const onRetryPreview =
+    activePreviewQuery.isError && (viewerTab === 'hex' || previewError?.recoverable)
+      ? () => {
+          void activePreviewQuery.refetch();
+        }
+      : undefined;
 
   return {
     fileHandle,

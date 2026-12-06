@@ -1,4 +1,5 @@
 import type { HexLoadedRange } from '@/types/models';
+import { compareByteOffsets, maxByteOffset } from '@/lib/byte-offset';
 
 /**
  * Merge a new range into existing loaded ranges, coalescing adjacent or overlapping ranges.
@@ -15,7 +16,7 @@ import type { HexLoadedRange } from '@/types/models';
  * // => [{start: 0, end: 300}]
  */
 export function mergeLoadedRanges(ranges: HexLoadedRange[], nextRange: HexLoadedRange): HexLoadedRange[] {
-  const all = [...ranges, nextRange].sort((left, right) => left.start - right.start);
+  const all = [...ranges, nextRange].sort((left, right) => compareByteOffsets(left.start, right.start));
   const merged: HexLoadedRange[] = [];
 
   for (const range of all) {
@@ -24,7 +25,7 @@ export function mergeLoadedRanges(ranges: HexLoadedRange[], nextRange: HexLoaded
       merged.push({ ...range });
       continue;
     }
-    last.end = Math.max(last.end, range.end);
+    last.end = maxByteOffset(last.end, range.end);
   }
 
   return merged;

@@ -5,15 +5,15 @@ use crate::file_service::viewer::{
     validate_readable_file_entry, PreviewReadContext, FILE_HANDLE_PREFIX,
 };
 use crate::file_service::{metadata::lookup::mime_for_entry, FileServiceError};
+use domain::evidence_io::{FileHandleInfo, FilePreviewKind};
 use domain::FileEntryId;
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
 use std::path::PathBuf;
-use transport::dto::{ViewerHandleDto, ViewerPreviewKindDto};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DetectedPreview {
-    pub(crate) kind: ViewerPreviewKindDto,
+    pub(crate) kind: FilePreviewKind,
     pub(crate) mime: &'static str,
 }
 
@@ -33,11 +33,11 @@ where
         return Ok(None);
     };
     let kind = match magic.file_type {
-        "JPEG" | "PNG" | "GIF" | "BMP" | "WEBP" | "ICO" => ViewerPreviewKindDto::Image,
-        "TIFF" => ViewerPreviewKindDto::ImageMetadataOnly,
-        "MP4" | "MKV" | "AVI" => ViewerPreviewKindDto::Video,
-        "MP3" | "M4A" | "WAV" | "FLAC" | "OGG" => ViewerPreviewKindDto::Audio,
-        "PDF" | "DOCX" | "XLSX" | "PPTX" | "SQLite" => ViewerPreviewKindDto::Document,
+        "JPEG" | "PNG" | "GIF" | "BMP" | "WEBP" | "ICO" => FilePreviewKind::Image,
+        "TIFF" => FilePreviewKind::ImageMetadataOnly,
+        "MP4" | "MKV" | "AVI" => FilePreviewKind::Video,
+        "MP3" | "M4A" | "WAV" | "FLAC" | "OGG" => FilePreviewKind::Audio,
+        "PDF" | "DOCX" | "XLSX" | "PPTX" | "SQLite" => FilePreviewKind::Document,
         _ => return Ok(None),
     };
     Ok(Some(DetectedPreview {
@@ -49,7 +49,7 @@ where
 pub fn open_file_handle_real<C>(
     mut context: C,
     file_id: &str,
-) -> Result<ViewerHandleDto, FileServiceError>
+) -> Result<FileHandleInfo, FileServiceError>
 where
     C: PreviewReadContext,
 {
@@ -65,7 +65,7 @@ where
         .map(|value| value.mime.to_string())
         .or(descriptor.mime);
 
-    Ok(ViewerHandleDto {
+    Ok(FileHandleInfo {
         handle_id: format!("{FILE_HANDLE_PREFIX}{}", descriptor.file_id),
         size: descriptor.size,
         mime,
@@ -76,7 +76,7 @@ where
 pub(crate) fn open_file_handle_uncached(
     conn: &Connection,
     file_id: &str,
-) -> Result<ViewerHandleDto, FileServiceError> {
+) -> Result<FileHandleInfo, FileServiceError> {
     let repo = FileRepo::new(conn);
     let entry = repo
         .find_by_id(&FileEntryId(file_id.to_string()))?
@@ -90,7 +90,7 @@ pub(crate) fn open_file_handle_uncached(
         .map(|value| value.mime.to_string())
         .or_else(|| mime_for_entry(&entry));
 
-    Ok(ViewerHandleDto {
+    Ok(FileHandleInfo {
         handle_id: format!("{FILE_HANDLE_PREFIX}{}", entry.id.0),
         size: entry.size.unwrap_or(0),
         mime,

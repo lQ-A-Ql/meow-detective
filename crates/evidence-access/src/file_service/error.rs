@@ -4,6 +4,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum FileServiceError {
+    #[error(transparent)]
+    Binding(#[from] source_kernel::source_runtime::read_scope::BindingError),
     #[error("database error: {0}")]
     Db(#[from] DbError),
     #[error(transparent)]
@@ -67,6 +69,12 @@ impl From<String> for FileServiceError {
     }
 }
 
+impl From<domain::evidence_io::FileRangeError> for FileServiceError {
+    fn from(error: domain::evidence_io::FileRangeError) -> Self {
+        Self::InvalidInput(error.to_string())
+    }
+}
+
 impl From<crate::source_db::ReadySourceError> for FileServiceError {
     fn from(error: crate::source_db::ReadySourceError) -> Self {
         match error {
@@ -127,6 +135,7 @@ impl From<persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamesp
 impl transport::ServiceErrorCategory for FileServiceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::Binding(error) => error.category(),
             Self::Io(error)
                 if error.get_ref().is_some_and(|cause| {
                     cause.is::<source_kernel::source_runtime::SourceInvalidated>()
@@ -150,6 +159,7 @@ impl transport::ServiceErrorCategory for FileServiceError {
             return error.code();
         }
         match self {
+            Self::Binding(error) => error.code(),
             Self::Io(error)
                 if error.get_ref().is_some_and(|cause| {
                     cause.is::<source_kernel::source_runtime::SourceInvalidated>()

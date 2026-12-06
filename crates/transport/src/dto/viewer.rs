@@ -1,64 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-pub const MAX_VIEWER_RANGE_LENGTH: u32 = 1024 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ViewerPreviewKindDto {
-    Image,
-    Video,
-    Audio,
-    Document,
-    /// Container metadata is available, but the format has no inline preview.
-    ImageMetadataOnly,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ViewerHandleDto {
-    pub handle_id: String,
-    pub size: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mime: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub preview_kind: Option<ViewerPreviewKindDto>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ViewerRangeRequestDto {
-    pub handle_id: String,
-    pub offset: u64,
-    pub length: u32,
-}
-
-impl ViewerRangeRequestDto {
-    /// Validate and normalize a range request before it reaches evidence readers.
-    pub fn validate(&mut self) -> Result<(), String> {
-        if self.handle_id.trim().is_empty() {
-            return Err("handleId is required".to_string());
-        }
-        if self.length == 0 {
-            return Err("length must be greater than zero".to_string());
-        }
-        self.length = self.length.min(MAX_VIEWER_RANGE_LENGTH);
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ViewerRangeResponseDto {
-    /// Start offset of the returned bytes.
-    pub offset: u64,
-    /// Number of bytes actually returned. This may be shorter than requested.
-    pub bytes_read: u32,
-    /// True when the response reaches the catalogued end of the file.
-    pub eof: bool,
-    /// Raw bytes for hex preview (single-response payload, currently up to 1MB).
-    pub raw_bytes: Vec<u8>,
-}
-
 /// Text preview DTO
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -300,39 +241,6 @@ pub enum MediaPreviewModeDto {
     Inline,
     Protocol,
     RangeFallback,
-}
-
-/// Raw media byte range request.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MediaRangeRequestDto {
-    pub handle_id: String,
-    pub offset: u64,
-    pub length: u32,
-}
-
-impl MediaRangeRequestDto {
-    /// Validate and normalize a media byte range request.
-    pub fn validate(&mut self) -> Result<(), String> {
-        if self.handle_id.trim().is_empty() {
-            return Err("handleId is required".to_string());
-        }
-        if self.length == 0 {
-            return Err("length must be greater than zero".to_string());
-        }
-        self.length = self.length.min(MAX_VIEWER_RANGE_LENGTH);
-        Ok(())
-    }
-}
-
-/// Raw media byte range response.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MediaRangeResponseDto {
-    pub offset: u64,
-    pub bytes_base64: String,
-    pub bytes_read: u32,
-    pub eof: bool,
 }
 
 pub const DEFAULT_HEX_SEARCH_MAX_MATCHES: u32 = 1_000;

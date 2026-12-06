@@ -104,7 +104,7 @@ fn tiff_handles_are_metadata_only_and_reject_inline_preview() {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         assert_eq!(
             handle.preview_kind,
-            Some(transport::dto::ViewerPreviewKindDto::ImageMetadataOnly)
+            Some(domain::evidence_io::FilePreviewKind::ImageMetadataOnly)
         );
         assert_eq!(handle.mime.as_deref(), Some("image/tiff"));
         assert!(matches!(
@@ -173,37 +173,24 @@ fn oversized_media_preview_returns_protocol_plan_without_host_path() {
 }
 
 #[test]
-fn media_range_returns_base64_bytes() {
+fn media_file_range_returns_requested_bytes() {
     let content: Vec<u8> = (0u8..64).collect();
     with_logical_case_file(
         "media-range-preview",
         "clip.mp4",
         &content,
         |conn, file_id| {
-            let request = transport::dto::MediaRangeRequestDto {
-                handle_id: "scoped-handle-owned-by-tauri".to_string(),
-                offset: 17,
-                length: 12,
-            };
-            let range = media_range_for_file(conn, &file_id, &request)
+            let bytes = read_preview_bytes_for_file(conn, &file_id, 17, 12)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            assert_eq!(range.offset, 17);
-            assert_eq!(range.bytes_read, 12);
-            assert_eq!(
-                base64::engine::general_purpose::STANDARD
-                    .decode(range.bytes_base64.as_bytes())
-                    .unwrap(),
-                content[17..29].to_vec()
-            );
-            assert!(!range.eof);
+            assert_eq!(bytes, content[17..29]);
             Ok(())
         },
     );
 }
 
 #[test]
-fn preview_and_media_ranges_clamp_unvalidated_lengths_to_one_megabyte() {
-    let max = transport::dto::MAX_VIEWER_RANGE_LENGTH as usize;
+fn preview_range_clamps_unvalidated_length_to_one_megabyte() {
+    let max = domain::evidence_io::MAX_FILE_RANGE_LENGTH as usize;
     let content = vec![b'R'; max + 17];
     with_logical_case_file(
         "bounded-range-preview",
@@ -213,15 +200,6 @@ fn preview_and_media_ranges_clamp_unvalidated_lengths_to_one_megabyte() {
             let preview = read_preview_bytes_for_file(conn, &file_id, 0, u32::MAX)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert_eq!(preview.len(), max);
-
-            let request = transport::dto::MediaRangeRequestDto {
-                handle_id: "unvalidated-service-request".to_string(),
-                offset: 0,
-                length: u32::MAX,
-            };
-            let media = media_range_for_file(conn, &file_id, &request)
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            assert_eq!(media.bytes_read as usize, max);
             Ok(())
         },
     );

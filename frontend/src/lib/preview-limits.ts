@@ -1,7 +1,7 @@
 /**
  * Mirrors of the Rust transport contract for preview ranges.
  *
- * `transport::dto::MAX_VIEWER_RANGE_LENGTH` is 1 MiB and
+ * `domain::evidence_io::MAX_FILE_RANGE_LENGTH` is 1 MiB and
  * `transport::commands::AppSettingsDto::validate` rejects values below 4 KiB for a
  * viewer range and below 1 KiB for a hex chunk. The backend *clamps* an oversized
  * range it receives, so a frontend that asks for more than the cap silently gets a

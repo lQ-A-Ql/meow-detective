@@ -40,7 +40,7 @@ struct Scope {
     leases: Vec<SourceReadLease>,
     generation: Option<Generation>,
     manifest_identity: String,
-    physical: Option<Arc<physical::PhysicalScope>>,
+    physical: Vec<Arc<physical::PhysicalScope>>,
     physical_content: bool,
     _reservation: crate::resource_budget::ResourcePermit,
 }
@@ -137,7 +137,7 @@ impl SourceReadScope {
             leases,
             generation,
             manifest_identity,
-            physical: None,
+            physical: Vec::new(),
             physical_content,
             _reservation: reservation,
         }));
@@ -154,7 +154,7 @@ impl SourceReadScope {
             &(&scope.fingerprint, physical.fingerprint()?),
         )
         .map_err(io::Error::other)?;
-        scope.physical = Some(Arc::new(physical));
+        scope.physical.push(Arc::new(physical));
         self.validate_full()?;
         Ok(self)
     }
@@ -176,10 +176,9 @@ impl SourceReadScope {
     }
     pub fn host_io_domain(&self) -> io::Result<super::leaf_schedule::HostIoDomainId> {
         self.validate_cached()?;
-        let domain = match &self.0.physical {
-            Some(physical) => physical.host_io_domain()?,
-            None => super::leaf_schedule::HostIoDomainId::unknown(),
-        };
+        let domain = super::host_io_domain::identify(
+            self.0.physical.iter().flat_map(|physical| physical.files()),
+        )?;
         self.validate_cached()?;
         Ok(domain)
     }

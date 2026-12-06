@@ -4,6 +4,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ArtifactServiceError {
+    #[error(transparent)]
+    Binding(#[from] source_kernel::source_runtime::read_scope::BindingError),
     #[error("{0}")]
     Bolt(#[from] crate::bolt_reader_service::BoltReadError),
     #[error("database error: {0}")]
@@ -27,6 +29,7 @@ pub enum ArtifactServiceError {
 impl transport::ServiceErrorCategory for ArtifactServiceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::Binding(error) => error.category(),
             Self::Bolt(error) => error.category(),
             Self::Db(_) | Self::Io(_) => transport::ErrorCategory::Io,
             Self::Extractor(_) => transport::ErrorCategory::Parser,
@@ -37,8 +40,16 @@ impl transport::ServiceErrorCategory for ArtifactServiceError {
         }
     }
 
+    fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Binding(error) => error.code(),
+            _ => None,
+        }
+    }
+
     fn recoverable(&self) -> Option<bool> {
         match self {
+            Self::Binding(error) => error.recoverable(),
             Self::Bolt(error) => error.recoverable(),
             _ => matches!(self, Self::Cancelled).then_some(true),
         }
@@ -66,6 +77,7 @@ impl ArtifactServiceError {
 impl From<FileServiceError> for ArtifactServiceError {
     fn from(error: FileServiceError) -> Self {
         match error {
+            FileServiceError::Binding(error) => Self::Binding(error),
             FileServiceError::Db(error) => Self::Db(error),
             FileServiceError::Run(error) => Self::Other(error.to_string()),
             FileServiceError::Io(error) => Self::Io(error),

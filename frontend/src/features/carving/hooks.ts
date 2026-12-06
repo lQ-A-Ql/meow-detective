@@ -17,7 +17,7 @@ export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId
   const [length, setLength] = useState('');
   const [query, setQueryValue] = useState('');
   const [cursor, setCursor] = useState<string>();
-  const [preview, setPreview] = useState<{ id: string; bytes: number[] }>();
+  const [preview, setPreview] = useState<{ id: string; bytes: Uint8Array }>();
   const [exported, setExported] = useState<CarvedExport>();
   const [operationError, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -71,7 +71,7 @@ export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId
     void perform(async () => {
       const response = await readCarvedArtifactRange(artifact.artifactId);
       if (live.current === selected && generation === attempt.current)
-        setPreview({ id: artifact.artifactId, bytes: Array.from(atob(response.base64), (c) => c.charCodeAt(0)) });
+        setPreview({ id: artifact.artifactId, bytes: Uint8Array.from(atob(response.base64), (c) => c.charCodeAt(0)) });
     });
   };
   const extract = (artifact: CarvedArtifact) => {

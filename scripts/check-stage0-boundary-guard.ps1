@@ -190,16 +190,16 @@ foreach ($file in $frontendProductionFiles) {
 # map instead of repeating bare Tauri command strings.
 $frontendFilesApi = Read-RepoFile "frontend/src/lib/api/files.ts"
 
-if ($frontendFilesApi -notmatch 'export\s+async\s+function\s+getMediaUrl\s*\([^)]*\)[\s\S]{0,800}?apiClient\.request<MediaUrl>\(\s*COMMANDS\.files\.GET_MEDIA_URL') {
+if ($frontendFilesApi -notmatch 'export\s+async\s+function\s+getMediaUrl\s*\([^)]*\)[\s\S]{0,800}?apiClient\.request(?:<[^;\r\n]+>)?\(\s*COMMANDS\.files\.GET_MEDIA_URL') {
   $violations += "frontend/src/lib/api/files.ts: getMediaUrl must call apiClient.request with COMMANDS.files.GET_MEDIA_URL"
 }
 
-if ($frontendFilesApi -notmatch 'export\s+async\s+function\s+readMediaRange\s*\([^)]*\)[\s\S]{0,800}?apiClient\.request<MediaRangeResponse>\(\s*COMMANDS\.files\.READ_MEDIA_RANGE') {
-  $violations += "frontend/src/lib/api/files.ts: readMediaRange must call apiClient.request with COMMANDS.files.READ_MEDIA_RANGE"
+if ($frontendFilesApi -notmatch 'export\s+async\s+function\s+readFileRange\s*\([^)]*\)[\s\S]{0,1200}?apiClient\.requestProto\([\s\S]{0,300}?COMMANDS\.files\.READ_FILE_RANGE') {
+  $violations += "frontend/src/lib/api/files.ts: readFileRange must use the binary API with COMMANDS.files.READ_FILE_RANGE"
 }
 
-if ($frontendFilesApi -match 'apiClient\.request(?:<[^>]+>)?\(\s*[''"](get_media_url|read_media_range)[''"]') {
-  $violations += "frontend/src/lib/api/files.ts: media commands must not be passed as bare string literals"
+if ($frontendFilesApi -match 'apiClient\.request(?:<[^>]+>)?\(\s*[''"]get_media_url[''"]') {
+  $violations += "frontend/src/lib/api/files.ts: get_media_url must use the central command map"
 }
 
 if ($violations.Count -gt 0) {

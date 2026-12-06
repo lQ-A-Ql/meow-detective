@@ -15,7 +15,7 @@ pub fn read_preview_bytes_for_file<C>(
 where
     C: PreviewReadContext,
 {
-    let length = length.min(transport::dto::MAX_VIEWER_RANGE_LENGTH);
+    let length = length.min(domain::evidence_io::MAX_FILE_RANGE_LENGTH);
     if let Ok(path) = get_file_path_for_entry(&mut context, file_id) {
         let mut file = std::fs::File::open(path)?;
         file.seek(SeekFrom::Start(offset))?;
@@ -44,7 +44,7 @@ where
     let mut offset = 0u64;
 
     while offset < size {
-        let length = (size - offset).min(transport::dto::MAX_VIEWER_RANGE_LENGTH as u64) as u32;
+        let length = (size - offset).min(domain::evidence_io::MAX_FILE_RANGE_LENGTH as u64) as u32;
         if length == 0 {
             break;
         }

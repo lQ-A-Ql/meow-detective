@@ -375,12 +375,8 @@ Assert-MaskedPattern `
   'file viewer range reads must retain the bounded MAX_RANGE_LENGTH clamp'
 Assert-MaskedPattern `
   'crates/evidence-access/src/file_service/viewer/preview_bytes.rs' `
-  'length\s*\.\s*min\s*\(\s*transport::dto::MAX_VIEWER_RANGE_LENGTH\s*\)' `
-  'public preview byte reads must clamp unvalidated lengths to MAX_VIEWER_RANGE_LENGTH'
-Assert-MaskedPattern `
-  'crates/evidence-access/src/file_service/viewer/media.rs' `
-  '\.\s*min\s*\(\s*transport::dto::MAX_VIEWER_RANGE_LENGTH\s*\)' `
-  'public media range reads must clamp unvalidated lengths to MAX_VIEWER_RANGE_LENGTH'
+  'length\s*\.\s*min\s*\(\s*domain::evidence_io::MAX_FILE_RANGE_LENGTH\s*\)' `
+  'public preview byte reads must clamp unvalidated lengths to MAX_FILE_RANGE_LENGTH'
 
 $artifactExtraction = Get-MaskedRust (
   Read-StrictUtf8 (

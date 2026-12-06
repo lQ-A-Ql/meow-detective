@@ -17,7 +17,7 @@ export function HexPreviewContentView({ model }: { model: ReturnType<typeof useH
   if (viewer.rawBytes.length === 0) {
     return (
       <div className="text-forensics-muted">
-        {viewer.fileSize === 0 ? t('viewer.hex.emptyFile') : t('viewer.hex.emptyRange')}
+        {viewer.fileSize === 0n ? t('viewer.hex.emptyFile') : t('viewer.hex.emptyRange')}
       </div>
     );
   }
@@ -52,7 +52,7 @@ export function HexPreviewContentView({ model }: { model: ReturnType<typeof useH
             </span>
             <span>
               {t('preview.hex.loaded')}{' '}
-              {formatBytes(viewer.loadedRanges.reduce((total, range) => total + (range.end - range.start), 0))} /{' '}
+              {formatBytes(viewer.loadedRanges.reduce((total, range) => total + (range.end - range.start), 0n))} /{' '}
               {formatBytes(viewer.fileSize)}
             </span>
             <span>offset={viewer.activeOffset.toString(16).toUpperCase().padStart(8, '0')}</span>

@@ -1,5 +1,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum V3GovernanceError {
+    #[error(transparent)]
+    Binding(#[from] source_kernel::source_runtime::read_scope::BindingError),
     #[error("{0}")]
     Bolt(#[from] crate::bolt_reader_service::BoltReadError),
     #[error("database error: {0}")]
@@ -19,12 +21,27 @@ pub enum V3GovernanceError {
 impl transport::ServiceErrorCategory for V3GovernanceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::Binding(error) => error.category(),
             Self::Bolt(error) => error.category(),
             Self::Db(_) | Self::Io(_) => transport::ErrorCategory::Io,
             Self::Parser(_) => transport::ErrorCategory::Parser,
             Self::Validation(_) => transport::ErrorCategory::Validation,
             Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
             Self::Other(_) => transport::ErrorCategory::Internal,
+        }
+    }
+
+    fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Binding(error) => error.code(),
+            _ => None,
+        }
+    }
+
+    fn recoverable(&self) -> Option<bool> {
+        match self {
+            Self::Binding(error) => error.recoverable(),
+            _ => None,
         }
     }
 }
@@ -67,6 +84,7 @@ impl From<crate::graph_service::GraphServiceError> for V3GovernanceError {
 impl From<crate::artifact_service::ArtifactServiceError> for V3GovernanceError {
     fn from(error: crate::artifact_service::ArtifactServiceError) -> Self {
         match error {
+            crate::artifact_service::ArtifactServiceError::Binding(error) => Self::Binding(error),
             crate::artifact_service::ArtifactServiceError::Bolt(error) => Self::Bolt(error),
             crate::artifact_service::ArtifactServiceError::Db(error) => Self::Io(error.to_string()),
             crate::artifact_service::ArtifactServiceError::Io(error) => Self::Io(error.to_string()),

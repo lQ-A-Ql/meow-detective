@@ -11,6 +11,7 @@ import {
   searchDeletedRecoveriesByHash,
 } from '@/lib/api/files';
 import { errorMessage, isApiErrorDto } from '@/lib/errors';
+import { jsonByteOffset } from '@/lib/byte-offset';
 import { saveDialog } from '@/lib/platform/dialog';
 import i18n from '@/i18n';
 import type {
@@ -35,7 +36,7 @@ function isMissingScan(error: unknown) {
 
 function decodeBase64(value: string) {
   const encoded = atob(value);
-  return Array.from(encoded, (character) => character.charCodeAt(0));
+  return Uint8Array.from(encoded, (character) => character.charCodeAt(0));
 }
 
 function isValidRecoveryHash(value: string) {
@@ -176,9 +177,9 @@ export function useDeletedRecoveryModel(
       return {
         dataSourceId: recovery.dataSourceId,
         recoveryId: response.recoveryId,
-        offset: response.offset,
+        offset: jsonByteOffset(response.offset),
         bytes: decodeBase64(response.bytesBase64),
-        declaredSize: response.declaredSize,
+        declaredSize: jsonByteOffset(response.declaredSize),
         eof: response.eof,
         verifiedRangeOrdinals: response.verifiedRangeOrdinals,
       };

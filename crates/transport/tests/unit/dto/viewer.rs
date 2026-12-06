@@ -1,54 +1,6 @@
 use super::*;
 
 #[test]
-fn test_viewer_handle_dto_serialization() {
-    let dto = ViewerHandleDto {
-        handle_id: "file:123".to_string(),
-        size: 1024,
-        mime: Some("text/plain".to_string()),
-        preview_kind: None,
-    };
-    let json = serde_json::to_string(&dto).unwrap();
-    assert!(json.contains("handleId"));
-    assert!(json.contains("file:123"));
-    assert!(json.contains("1024"));
-}
-
-#[test]
-fn viewer_range_round_trip_preserves_exact_bytes_and_position() {
-    let response = ViewerRangeResponseDto {
-        offset: 17,
-        bytes_read: 3,
-        eof: true,
-        raw_bytes: vec![0, 128, 255],
-    };
-    let value = serde_json::to_value(&response).unwrap();
-    assert_eq!(
-        value,
-        serde_json::json!({
-            "offset": 17, "bytesRead": 3, "eof": true, "rawBytes": [0, 128, 255],
-        })
-    );
-    let decoded: ViewerRangeResponseDto = serde_json::from_value(value).unwrap();
-    assert_eq!(decoded.raw_bytes, response.raw_bytes);
-    assert_eq!(decoded.offset, response.offset);
-    assert_eq!(decoded.bytes_read, response.bytes_read);
-    assert_eq!(decoded.eof, response.eof);
-}
-
-#[test]
-fn test_viewer_handle_dto_no_mime() {
-    let dto = ViewerHandleDto {
-        handle_id: "file:123".to_string(),
-        size: 1024,
-        mime: None,
-        preview_kind: None,
-    };
-    let json = serde_json::to_string(&dto).unwrap();
-    assert!(!json.contains("mime"));
-}
-
-#[test]
 fn test_text_preview_dto_serialization() {
     let dto = TextPreviewDto {
         content: "Hello World".to_string(),
@@ -109,74 +61,6 @@ fn test_media_url_protocol_serialization() {
     assert!(json.contains("\"mode\":\"protocol\""));
     assert!(json.contains("evidence-media://handle/file%3Aabc"));
     assert!(json.contains("handleId"));
-}
-
-#[test]
-fn test_viewer_range_request_deserialization() {
-    let json = r#"{"handleId":"file:123","offset":0,"length":1024}"#;
-    let dto: ViewerRangeRequestDto = serde_json::from_str(json).unwrap();
-    assert_eq!(dto.handle_id, "file:123");
-    assert_eq!(dto.offset, 0);
-    assert_eq!(dto.length, 1024);
-}
-
-#[test]
-fn viewer_range_request_clamps_oversized_length() {
-    let mut dto = ViewerRangeRequestDto {
-        handle_id: "file:123".to_string(),
-        offset: 0,
-        length: u32::MAX,
-    };
-
-    dto.validate().unwrap();
-
-    assert_eq!(dto.length, MAX_VIEWER_RANGE_LENGTH);
-}
-
-#[test]
-fn viewer_range_request_rejects_empty_handle() {
-    let mut dto = ViewerRangeRequestDto {
-        handle_id: " ".to_string(),
-        offset: 0,
-        length: 1024,
-    };
-
-    assert!(dto.validate().is_err());
-}
-
-#[test]
-fn viewer_range_request_rejects_zero_length() {
-    let mut dto = ViewerRangeRequestDto {
-        handle_id: "file:123".to_string(),
-        offset: 0,
-        length: 0,
-    };
-
-    assert!(dto.validate().is_err());
-}
-
-#[test]
-fn media_range_request_clamps_oversized_length() {
-    let mut dto = MediaRangeRequestDto {
-        handle_id: "file:123".to_string(),
-        offset: 0,
-        length: u32::MAX,
-    };
-
-    dto.validate().unwrap();
-
-    assert_eq!(dto.length, MAX_VIEWER_RANGE_LENGTH);
-}
-
-#[test]
-fn media_range_request_rejects_zero_length() {
-    let mut dto = MediaRangeRequestDto {
-        handle_id: "file:123".to_string(),
-        offset: 0,
-        length: 0,
-    };
-
-    assert!(dto.validate().is_err());
 }
 
 #[test]

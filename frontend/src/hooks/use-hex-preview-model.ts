@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useHexSearch, hexPatternByteLength } from '@/features/files/hooks/use-hex-search';
 import { useHexSearchToolbarModel } from '@/features/files/hooks/use-hex-search-toolbar-model';
 import type { FilePreviewTabsProps } from '@/components/preview/FilePreviewTabs';
+import { jsonByteOffset } from '@/lib/byte-offset';
 export type HexPreviewProps = Pick<
   FilePreviewTabsProps,
   'viewer' | 'onHexJumpInputChange' | 'onHexJump' | 'onLoadNextHexRange' | 'onLoadPreviousHexRange'
@@ -21,10 +22,12 @@ export function useHexPreviewModel(props: HexPreviewProps) {
   const matches = search.state?.matches;
   const searchRanges = useMemo(() => {
     if (!matches || matchLength === undefined) return undefined;
-    return matches.map((start) => ({ start, end: start + matchLength }));
+    return matches.map((start) => ({ start: jsonByteOffset(start), end: jsonByteOffset(start) + BigInt(matchLength) }));
   }, [matchLength, matches]);
   const activeMatchStart =
-    search.state && search.state.activeIndex >= 0 ? search.state.matches[search.state.activeIndex] : undefined;
+    search.state && search.state.activeIndex >= 0
+      ? jsonByteOffset(search.state.matches[search.state.activeIndex])
+      : undefined;
   const { onLoadNextHexRange, onLoadPreviousHexRange } = props;
   const key = props.viewer?.handle.handleId;
   const [disclosure, setDisclosure] = useState({ key, expanded: false });

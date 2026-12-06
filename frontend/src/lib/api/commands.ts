@@ -72,7 +72,6 @@ export const COMMANDS = {
     BROWSE_REGISTRY_KEY: 'browse_registry_key',
     GET_DOCUMENT_PREVIEW: 'get_document_preview',
     GET_MEDIA_URL: 'get_media_url',
-    READ_MEDIA_RANGE: 'read_media_range',
     EXTRACT_FILE: 'extract_file',
     GET_FILE_JUMP_CONTEXT: 'get_file_jump_context',
     INSPECT_NTFS_FILE: 'inspect_ntfs_file',

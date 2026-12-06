@@ -10,34 +10,30 @@
  * @param input - User input string
  * @returns Parsed offset as non-negative integer, or null if invalid
  */
-export function parseOffsetInput(input: string): number | null {
+export function parseOffsetInput(input: string): bigint | null {
   const trimmed = input.trim();
   if (!trimmed) {
     return null;
   }
 
   // Hex with 0x prefix
-  if (/^0x/i.test(trimmed)) {
-    const parsed = Number.parseInt(trimmed.slice(2), 16);
-    return Number.isNaN(parsed) || parsed < 0 ? null : parsed;
+  if (/^0x[0-9a-f]+$/i.test(trimmed)) {
+    return BigInt(trimmed);
   }
 
   // Intel hex suffix (1234h)
   if (/^[0-9a-f]+h$/i.test(trimmed)) {
-    const parsed = Number.parseInt(trimmed.slice(0, -1), 16);
-    return Number.isNaN(parsed) || parsed < 0 ? null : parsed;
+    return BigInt(`0x${trimmed.slice(0, -1)}`);
   }
 
   // Pure decimal (digits only)
   if (/^[0-9]+$/.test(trimmed)) {
-    const parsed = Number.parseInt(trimmed, 10);
-    return Number.isNaN(parsed) || parsed < 0 ? null : parsed;
+    return BigInt(trimmed);
   }
 
   // Bare hex (contains a-f, no prefix/suffix)
   if (/^[0-9a-f]+$/i.test(trimmed)) {
-    const parsed = Number.parseInt(trimmed, 16);
-    return Number.isNaN(parsed) || parsed < 0 ? null : parsed;
+    return BigInt(`0x${trimmed}`);
   }
 
   return null;

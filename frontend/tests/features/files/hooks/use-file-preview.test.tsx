@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiErrorDto } from '@/types/models';
+import { FilePreviewKind } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 
 const mocks = vi.hoisted(() => ({
   useFileHandle: vi.fn(),
@@ -52,7 +53,11 @@ function setQueries(options: {
 }) {
   mocks.useFileHandle.mockReturnValue({
     ...inert(),
-    data: { handleId: 'handle-1', size: options.size ?? selectedFile.size, previewKind: options.previewKind },
+    data: {
+      handleId: 'handle-1',
+      size: BigInt(options.size ?? selectedFile.size!),
+      previewKind: options.previewKind === 'image' ? FilePreviewKind.IMAGE : FilePreviewKind.IMAGE_METADATA_ONLY,
+    },
     error: options.handleError ?? null,
   });
   for (const hook of [

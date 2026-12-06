@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FilePreviewTabs } from '@/components/preview/FilePreviewTabs';
 import type { FileHexViewerState, ImageMetadata } from '@/types/viewer';
+import { create } from '@bufbuild/protobuf';
+import { FileHandleSchema, FilePreviewKind } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 
 const metadata: ImageMetadata = {
   status: 'present',
@@ -37,14 +39,14 @@ function renderPreview(overrides: Partial<ComponentProps<typeof FilePreviewTabs>
 
 function emptyHexState(overrides: Partial<FileHexViewerState>): FileHexViewerState {
   return {
-    handle: { handleId: 'file:empty', size: 0, mime: undefined },
+    handle: create(FileHandleSchema, { handleId: 'file:empty', size: 0n }),
     mode: 'full',
     chunkSize: 64 * 1024,
-    fileSize: 0,
-    rawBytes: [],
-    baseOffset: 0,
-    loadedRanges: [{ start: 0, end: 0 }],
-    activeOffset: 0,
+    fileSize: 0n,
+    rawBytes: new Uint8Array(),
+    baseOffset: 0n,
+    loadedRanges: [{ start: 0n, end: 0n }],
+    activeOffset: 0n,
     jumpOffsetInput: '0x0',
     isFullyLoaded: true,
     isLoadingMore: false,
@@ -161,7 +163,12 @@ describe('FilePreviewTabs', () => {
       viewerTab: 'metadata',
       previewKind: 'image',
       imageMetadata: metadata,
-      fileHandle: { handleId: 'handle:1', size: 1024, mime: 'image/jpeg', previewKind: 'image' },
+      fileHandle: create(FileHandleSchema, {
+        handleId: 'handle:1',
+        size: 1024n,
+        mime: 'image/jpeg',
+        previewKind: FilePreviewKind.IMAGE,
+      }),
     });
     expect(screen.getByText('EXIF 属性')).toBeDefined();
     expect(screen.getByText('tiff')).toBeDefined();

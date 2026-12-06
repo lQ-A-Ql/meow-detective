@@ -1,6 +1,6 @@
 use domain::CaseId;
 use evidence_access::file_service::{self, MediaPreviewPlan};
-use transport::dto::{MediaRangeRequestDto, MediaRangeResponseDto, MediaUrlDto};
+use transport::dto::MediaUrlDto;
 
 use super::EvidenceService;
 
@@ -25,24 +25,16 @@ impl EvidenceService {
                 size,
                 can_read_ranges,
             } => {
-                let handle = self.open(connection, case_root, case_id, file_id)?;
+                let handle = self.open(connection, case_root, case_id, file_id, None)?;
                 Ok(MediaUrlDto {
                     mode: transport::dto::MediaPreviewModeDto::Protocol,
                     url: None,
-                    handle_id: Some(handle.handle_id),
+                    handle_id: Some(handle.info.handle_id),
                     mime_type,
                     size,
                     can_read_ranges,
                 })
             }
         }
-    }
-
-    pub fn read_media(
-        &self,
-        case_id: &CaseId,
-        request: &MediaRangeRequestDto,
-    ) -> Result<MediaRangeResponseDto, file_service::FileServiceError> {
-        file_service::read_preview_session_media_range_for_case(&self.preview, case_id, request)
     }
 }

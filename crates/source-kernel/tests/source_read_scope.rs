@@ -135,6 +135,50 @@ fn lease_checks_share_discovered_physical_failure_without_rechecking_file_identi
 }
 
 #[test]
+fn adding_backing_files_preserves_validation_of_the_original_group() {
+    let fixture = Fixture::new(1);
+    let (scope, first) = physical(&fixture);
+    let previous = scope.fingerprint().to_owned();
+    let second = fixture.root.path().join("second-backing.raw");
+    std::fs::write(&second, [0x42; 8192]).unwrap();
+    let scope = scope
+        .with_backing_files(std::slice::from_ref(&second))
+        .unwrap();
+    assert_ne!(scope.fingerprint(), previous);
+    scope.validate_cached().unwrap();
+    scope.validate_full().unwrap();
+    replace_bytes(&first);
+    assert_eq!(std::fs::read(&second).unwrap(), [0x42; 8192]);
+    assert_invalidated(scope.validate_cached().unwrap_err());
+    assert_invalidated(scope.validate_full().unwrap_err());
+    assert_invalidated(scope.validate_lease().unwrap_err());
+}
+
+#[test]
+fn fork_retains_each_backing_group_after_the_original_scope_is_dropped() {
+    for selected in [0, 1] {
+        let fixture = Fixture::new(1);
+        let (scope, first) = physical(&fixture);
+        let second = fixture.root.path().join("second-backing.raw");
+        std::fs::write(&second, [0x42; 8192]).unwrap();
+        let scope = scope
+            .with_backing_files(std::slice::from_ref(&second))
+            .unwrap();
+        let expected = scope.fingerprint().to_owned();
+        let worker = scope.fork().unwrap();
+        assert_eq!(worker.fingerprint(), expected);
+        worker.validate_cached().unwrap();
+        worker.validate_full().unwrap();
+        drop(scope);
+        let paths = [first, second];
+        replace_bytes(&paths[selected]);
+        assert_invalidated(worker.validate_cached().unwrap_err());
+        assert_invalidated(worker.validate_full().unwrap_err());
+        assert_invalidated(worker.validate_lease().unwrap_err());
+    }
+}
+
+#[test]
 fn default_stream_rejects_external_physical_change_and_clears_entire_output() {
     let fixture = Fixture::new(1);
     let (scope, path) = physical(&fixture);

@@ -6,7 +6,7 @@ use tauri::http::{self, header, StatusCode};
 use tauri::{AppHandle, Manager, Wry};
 
 pub const EVIDENCE_MEDIA_SCHEME: &str = "evidence-media";
-pub const MAX_MEDIA_PROTOCOL_READ_BYTES: u64 = transport::dto::MAX_VIEWER_RANGE_LENGTH as u64;
+pub const MAX_MEDIA_PROTOCOL_READ_BYTES: u64 = domain::evidence_io::MAX_FILE_RANGE_LENGTH as u64;
 type ProtocolError = (StatusCode, String);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,7 +267,7 @@ fn read_media_protocol_bytes(
     )
     .read(
         case_id,
-        &transport::dto::ViewerRangeRequestDto {
+        &domain::evidence_io::FileRangeRequest {
             handle_id: handle_id.to_string(),
             offset,
             length,
@@ -286,7 +286,7 @@ fn read_media_protocol_bytes(
             )
         }
     })?;
-    Ok(response.raw_bytes)
+    Ok(response.range.raw_bytes)
 }
 
 fn range_not_satisfiable_response(

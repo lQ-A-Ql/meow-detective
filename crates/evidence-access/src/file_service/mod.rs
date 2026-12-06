@@ -62,9 +62,9 @@ pub use file_graph::populate_file_graph_for_data_source;
 pub use filesystem_range::open_filesystem_range_file;
 pub use metadata::preview_sessions::{
     close_preview_session_for_case, invalidate_preview_source, open_preview_session_for_case,
-    open_preview_session_for_case_with_bitlocker, preview_session_file_id,
-    preview_session_metadata, read_preview_session_bytes_for_case,
-    read_preview_session_media_range_for_case, read_preview_session_range_for_case,
+    open_preview_session_for_case_with_bitlocker, preview_session_binding, preview_session_file_id,
+    preview_session_metadata, read_bound_preview_session_range_for_case,
+    read_preview_session_bytes_for_case, read_preview_session_range_for_case,
 };
 pub use metadata::source_bitlocker::{
     document_preview_for_source_case_with_bitlocker, image_metadata_for_source_case_with_bitlocker,
@@ -79,9 +79,9 @@ pub use metadata::source_routing::{
     get_data_sources_for_case, get_file_children_for_case, get_file_jump_context_for_case,
     get_file_metadata_for_case, get_file_rows_for_case, get_file_tree_for_case,
     image_metadata_for_source_case, image_preview_for_source_case, inspect_ntfs_file_for_case,
-    list_file_entries_page_for_case, media_preview_plan_for_source_case,
-    media_range_for_source_case, open_file_handle_for_case, read_file_range_for_source_case,
-    read_preview_bytes_for_source_case, text_preview_for_source_case,
+    list_file_entries_page_for_case, media_preview_plan_for_source_case, open_file_handle_for_case,
+    read_file_range_for_source_case, read_preview_bytes_for_source_case,
+    text_preview_for_source_case,
 };
 pub use native_filesystem::open_source_filesystem;
 pub use parallel_enumeration::enumerate_partition_parallel_with_readers;
@@ -100,12 +100,11 @@ pub use viewer::image_structure::{
 };
 pub use viewer::{
     clear_e01_reader_cache, clear_e01_reader_cache_for_case, get_file_path_for_entry,
-    image_preview_for_file, media_preview_plan_for_file, media_range_for_file,
-    open_file_content_by_id, open_file_handle_real, read_file_bytes_for_case,
-    read_file_header_by_id, read_file_range_for_case, read_preview_bytes_for_file,
-    safe_relative_path, scan_chunks, scan_preview_session_bytes, skip_reader_bytes,
-    text_preview_for_file, FileHeaderReadCache, HexScanOutcome, HexScanProgress,
-    HexScanSessionRequest, MediaPreviewPlan, HEX_SCAN_CHUNK_BYTES,
+    image_preview_for_file, media_preview_plan_for_file, open_file_content_by_id,
+    open_file_handle_real, read_file_bytes_for_case, read_file_header_by_id,
+    read_file_range_for_case, read_preview_bytes_for_file, safe_relative_path, scan_chunks,
+    scan_preview_session_bytes, skip_reader_bytes, text_preview_for_file, FileHeaderReadCache,
+    HexScanOutcome, HexScanProgress, HexScanSessionRequest, MediaPreviewPlan, HEX_SCAN_CHUNK_BYTES,
 };
 pub use viewer::{
     entry_image_path_candidates, open_candidate_block_reader_with_lvm_cache,

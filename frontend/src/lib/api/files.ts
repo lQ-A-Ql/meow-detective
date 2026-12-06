@@ -12,8 +12,6 @@ import {
   ImagePreviewResponse,
   ImportDataSourceRequest,
   LocalDisk,
-  MediaRangeRequest,
-  MediaRangeResponse,
   MediaUrl,
   TextPreviewResponse,
   ViewerHandle,
@@ -35,6 +33,17 @@ import {
 import { type FileSortKey, type FileSortDirection } from '@/lib/file-sort';
 import { COMMANDS } from './commands';
 import { apiClient } from './client';
+import { jsonByteOffset } from '@/lib/byte-offset';
+import { protobufValue } from './protobuf';
+import type { EvidenceBinding } from '@/gen/proto/meow/evidence/v1/binding_pb';
+import {
+  OpenFileHandleRequestSchema,
+  OpenFileHandleResponseSchema,
+  ReadFileRangeRequestSchema,
+  ReadFileRangeResponseSchema,
+  CloseFileHandleRequestSchema,
+  CloseFileHandleResponseSchema,
+} from '@/gen/proto/meow/viewer/v1/viewer_pb';
 
 export async function getFileTree(showHidden = false) {
   return apiClient.request<FileTreeNode[]>(COMMANDS.files.GET_FILE_TREE_REQUEST, { request: { showHidden } });
@@ -108,18 +117,36 @@ export async function getFileChildrenPage(
   });
 }
 
-export async function openFileHandle(fileId: string): Promise<ViewerHandle> {
-  return apiClient.request(COMMANDS.files.OPEN_FILE_HANDLE_REQUEST, { request: { fileId } });
+export async function openFileHandle(fileId: string, expectedBinding?: EvidenceBinding): Promise<ViewerHandle> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.OPEN_FILE_HANDLE_REQUEST,
+    OpenFileHandleRequestSchema,
+    { fileId, expectedBinding },
+    OpenFileHandleResponseSchema,
+  );
+  return protobufValue(response.result);
 }
 
 export async function closeFileHandle(handleId: string): Promise<boolean> {
-  return apiClient.request(COMMANDS.files.CLOSE_FILE_HANDLE, { handleId });
+  const response = await apiClient.requestProto(
+    COMMANDS.files.CLOSE_FILE_HANDLE,
+    CloseFileHandleRequestSchema,
+    { handleId },
+    CloseFileHandleResponseSchema,
+  );
+  return protobufValue(response.result).closed;
 }
 
 export async function readFileRange(
   request: ViewerRangeRequest,
 ): Promise<import('@/types/models').ViewerRangeResponse> {
-  return apiClient.request(COMMANDS.files.READ_FILE_RANGE, { request });
+  const response = await apiClient.requestProto(
+    COMMANDS.files.READ_FILE_RANGE,
+    ReadFileRangeRequestSchema,
+    request,
+    ReadFileRangeResponseSchema,
+  );
+  return protobufValue(response.result);
 }
 
 export async function inspectBitLockerVolume(
@@ -284,11 +311,10 @@ export async function getDocumentPreview(fileId: string): Promise<DocumentPrevie
  * Returns an opaque media handle and, for small media only, an inline data URL.
  */
 export async function getMediaUrl(fileId: string): Promise<MediaUrl> {
-  return apiClient.request<MediaUrl>(COMMANDS.files.GET_MEDIA_URL, { fileId });
-}
-
-export async function readMediaRange(request: MediaRangeRequest): Promise<MediaRangeResponse> {
-  return apiClient.request<MediaRangeResponse>(COMMANDS.files.READ_MEDIA_RANGE, { request });
+  const media = await apiClient.request<Omit<MediaUrl, 'size'> & { size: number }>(COMMANDS.files.GET_MEDIA_URL, {
+    fileId,
+  });
+  return { ...media, size: jsonByteOffset(media.size) };
 }
 
 export async function extractFileToPath(request: ExtractFileRequest): Promise<FileExtractionResult> {

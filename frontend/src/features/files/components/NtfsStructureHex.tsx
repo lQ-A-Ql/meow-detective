@@ -7,7 +7,7 @@ import { KeyValueField } from '@/components/data-display';
 import type { NtfsRecordSourceRange } from '@/types/files';
 
 export interface NtfsStructureHexProps {
-  hex?: { bytes: number[]; offset: number; length: number; decoded: boolean };
+  hex?: { bytes: Uint8Array; offset: number; length: number; decoded: boolean };
   sourceRanges: NtfsRecordSourceRange[];
   onDecodedChange?: (decoded: boolean) => void;
 }
@@ -48,9 +48,9 @@ export function NtfsStructureHex({ hex, sourceRanges, onDecodedChange }: NtfsStr
       <div className="h-56 overflow-auto">
         <HexViewer
           rawBytes={hex.bytes}
-          fileSize={hex.bytes.length}
-          activeOffset={hex.offset}
-          highlightRange={{ start: hex.offset, end: hex.offset + hex.length - 1 }}
+          fileSize={BigInt(hex.bytes.length)}
+          activeOffset={BigInt(hex.offset)}
+          highlightRange={{ start: BigInt(hex.offset), end: BigInt(hex.offset + hex.length - 1) }}
         />
       </div>
     </div>

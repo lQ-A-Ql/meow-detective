@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, CaseMeta, DataSourceId, DataSourcePlatform, FileEntryId};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
@@ -19,7 +20,7 @@ use persistence_sqlite::repositories::{
 };
 use source_kernel::source_db::{self, GlobalFileId};
 use tempfile::TempDir;
-use transport::dto::{ReleaseGateStatusDto, ViewerRangeRequestDto};
+use transport::dto::ReleaseGateStatusDto;
 
 #[path = "../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
 mod unified_import;
@@ -389,7 +390,7 @@ fn assert_preview_smoke(
         };
         assert!(handle.handle_id.starts_with("file:ds:"));
 
-        let mut request = ViewerRangeRequestDto {
+        let mut request = FileRangeRequest {
             handle_id: handle.handle_id,
             offset: 0,
             length: 16,

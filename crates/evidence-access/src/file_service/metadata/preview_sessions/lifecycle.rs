@@ -2,6 +2,17 @@ use domain::{CaseId, DataSourceId};
 
 use crate::file_service::{FileServiceError, PreviewRuntimeRegistry};
 
+pub fn preview_session_binding(
+    registry: &PreviewRuntimeRegistry,
+    case_id: &CaseId,
+    handle_id: &str,
+    expected: Option<&domain::structure::SourceBinding>,
+) -> Result<domain::structure::SourceBinding, FileServiceError> {
+    registry
+        .get_session(&case_id.0, handle_id)?
+        .binding(expected)
+}
+
 pub fn close_preview_session_for_case(
     registry: &PreviewRuntimeRegistry,
     case_id: &CaseId,

@@ -3,18 +3,19 @@ import { cn } from '@/app/components/ui/utils';
 import { formatAsciiByte, formatByte, formatOffset, type HexParsedLine } from '@/components/viewers/hex-viewer-model';
 import { asciiBandGeometry, hexBandGeometry, type HexBandGeometry } from '@/components/viewers/hex-band-layout';
 import { searchSpansForRow } from '@/components/viewers/hex-search-spans';
+import { minByteOffset, maxByteOffset } from '@/lib/byte-offset';
 
 interface HexByteRowProps {
   line: HexParsedLine;
   lineIndex: number;
   lineHeight: number;
   offsetWidth: number;
-  highlightedOffset?: number;
-  selectionStart?: number;
-  selectionEnd?: number;
-  selectionFocus?: number;
-  searchRanges?: ReadonlyArray<{ start: number; end: number }>;
-  activeMatchStart?: number;
+  highlightedOffset?: bigint;
+  selectionStart?: bigint;
+  selectionEnd?: bigint;
+  selectionFocus?: bigint;
+  searchRanges?: ReadonlyArray<{ start: bigint; end: bigint }>;
+  activeMatchStart?: bigint;
 }
 
 interface BandProps {
@@ -35,10 +36,10 @@ function Band({ geometry, className, testId }: BandProps) {
   );
 }
 
-function clippedBand(absoluteStart: number, absoluteEnd: number, rowStart: number, rowEnd: number) {
-  const start = Math.max(absoluteStart, rowStart);
-  const end = Math.min(absoluteEnd, rowEnd);
-  return end > start ? { start: start - rowStart, count: end - start } : undefined;
+function clippedBand(absoluteStart: bigint, absoluteEnd: bigint, rowStart: bigint, rowEnd: bigint) {
+  const start = maxByteOffset(absoluteStart, rowStart);
+  const end = minByteOffset(absoluteEnd, rowEnd);
+  return end > start ? { start: Number(start - rowStart), count: Number(end - start) } : undefined;
 }
 
 export const HexByteRow = memo(function HexByteRow({
@@ -53,17 +54,17 @@ export const HexByteRow = memo(function HexByteRow({
   searchRanges,
   activeMatchStart,
 }: HexByteRowProps) {
-  const cells = line.bytes.map((byte, byteIndex) => ({
-    absoluteOffset: line.offsetValue + byteIndex,
+  const cells = Array.from(line.bytes, (byte, byteIndex) => ({
+    absoluteOffset: line.offsetValue + BigInt(byteIndex),
     ascii: formatAsciiByte(byte),
     byteIndex,
     hex: formatByte(byte),
   }));
   const rowStart = line.offsetValue;
-  const rowEnd = rowStart + cells.length;
+  const rowEnd = rowStart + BigInt(cells.length);
   const searchSpans = searchRanges ? searchSpansForRow(searchRanges, rowStart, rowEnd) : [];
 
-  const isSelected = (absoluteOffset: number) =>
+  const isSelected = (absoluteOffset: bigint) =>
     selectionStart !== undefined &&
     selectionEnd !== undefined &&
     absoluteOffset >= selectionStart &&
@@ -71,7 +72,7 @@ export const HexByteRow = memo(function HexByteRow({
 
   const selectionBand =
     selectionStart !== undefined && selectionEnd !== undefined
-      ? clippedBand(selectionStart, selectionEnd + 1, rowStart, rowEnd)
+      ? clippedBand(selectionStart, selectionEnd + 1n, rowStart, rowEnd)
       : undefined;
   const activeRange =
     activeMatchStart !== undefined ? searchRanges?.find((range) => range.start === activeMatchStart) : undefined;
@@ -79,7 +80,7 @@ export const HexByteRow = memo(function HexByteRow({
   const isActive = (localIndex: number) =>
     activeBand !== undefined && localIndex >= activeBand.start && localIndex < activeBand.start + activeBand.count;
 
-  const byteCellClass = (absoluteOffset: number, localIndex: number, widthClass: string) => {
+  const byteCellClass = (absoluteOffset: bigint, localIndex: number, widthClass: string) => {
     const selected = isSelected(absoluteOffset);
     return cn(
       'relative z-10 inline-flex shrink-0 cursor-crosshair select-none items-center justify-center font-mono text-[12px] leading-none tracking-normal transition-none',
@@ -138,7 +139,7 @@ export const HexByteRow = memo(function HexByteRow({
           {cells.length > 0
             ? cells.map((cell) => (
                 <span
-                  key={cell.absoluteOffset}
+                  key={cell.absoluteOffset.toString()}
                   role="gridcell"
                   aria-label={`offset 0x${formatOffset(cell.absoluteOffset)}，Hex ${cell.hex}`}
                   aria-selected={isSelected(cell.absoluteOffset)}
@@ -146,7 +147,7 @@ export const HexByteRow = memo(function HexByteRow({
                     byteCellClass(cell.absoluteOffset, cell.byteIndex, 'w-[2ch]'),
                     cell.byteIndex === 7 && cells.length > 8 ? 'mr-[1ch]' : '',
                   )}
-                  data-byte-offset={cell.absoluteOffset}
+                  data-byte-offset={cell.absoluteOffset.toString()}
                   data-byte-side="hex"
                   data-highlighted={
                     highlightedOffset === cell.absoluteOffset || isSelected(cell.absoluteOffset) || undefined
@@ -189,7 +190,7 @@ export const HexByteRow = memo(function HexByteRow({
           ) : null}
           {cells.map((cell) => (
             <span
-              key={cell.absoluteOffset}
+              key={cell.absoluteOffset.toString()}
               role="gridcell"
               aria-label={`offset 0x${formatOffset(cell.absoluteOffset)}，ASCII ${cell.ascii}`}
               aria-selected={isSelected(cell.absoluteOffset)}
@@ -197,7 +198,7 @@ export const HexByteRow = memo(function HexByteRow({
                 byteCellClass(cell.absoluteOffset, cell.byteIndex, 'w-[1ch]'),
                 cell.byteIndex === 7 && cells.length > 8 ? 'mr-[1ch]' : '',
               )}
-              data-byte-offset={cell.absoluteOffset}
+              data-byte-offset={cell.absoluteOffset.toString()}
               data-byte-side="ascii"
               data-highlighted={
                 highlightedOffset === cell.absoluteOffset || isSelected(cell.absoluteOffset) || undefined

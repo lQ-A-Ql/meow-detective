@@ -1,9 +1,9 @@
 use std::{path::Path, sync::Arc};
 
+use domain::evidence_io::{FileRange, FileRangeRequest};
 use domain::{CaseId, DataSourceId};
 use transport::dto::{
     DocumentPreviewDto, ImageMetadataDto, ImagePreviewDto, ImageStegDto, TextPreviewDto,
-    ViewerRangeRequestDto, ViewerRangeResponseDto,
 };
 
 use crate::{
@@ -77,8 +77,8 @@ pub fn read_file_range_for_source_case_with_bitlocker(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
     case_id: &CaseId,
-    request: &ViewerRangeRequestDto,
-) -> Result<ViewerRangeResponseDto, FileServiceError> {
+    request: &FileRangeRequest,
+) -> Result<FileRange, FileServiceError> {
     let file_id = crate::file_service::viewer::file_id_from_handle(&request.handle_id)?;
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     let mut local_request = request.clone();

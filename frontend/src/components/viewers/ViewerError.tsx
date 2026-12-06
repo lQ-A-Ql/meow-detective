@@ -52,7 +52,7 @@ export const ViewerError = memo(function ViewerError({ error, onRetry }: ViewerE
               <ActionIcon name="copy" />
             </Button>
           </Tooltip>
-          {error.recoverable && onRetry && (
+          {onRetry && (
             <Tooltip content={t('viewer.error.retryPreview')}>
               <Button
                 type="button"

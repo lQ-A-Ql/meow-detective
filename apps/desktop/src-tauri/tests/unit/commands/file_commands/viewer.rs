@@ -7,7 +7,7 @@ use super::{
 #[test]
 fn read_file_range_requires_active_case_instead_of_empty_hex_fallback() {
     let state = AppState::default();
-    let request = transport::dto::ViewerRangeRequestDto {
+    let request = domain::evidence_io::FileRangeRequest {
         handle_id: "file:any".to_string(),
         offset: 0,
         length: 16,

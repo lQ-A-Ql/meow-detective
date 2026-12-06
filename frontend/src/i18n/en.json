@@ -322,6 +322,7 @@
       "empty": "Select a file to preview hexadecimal data",
       "emptyFile": "Empty file (0 bytes); there is no hex content to show",
       "emptyRange": "This range returned no bytes to display",
+      "invalidOffset": "Enter a valid byte offset",
       "loadedRanges": "Loaded ranges",
       "efsTitle": "EFS Encrypted",
       "efsDetail": "This file is encrypted with NTFS Encrypting File System. Content cannot be decrypted without the private key."

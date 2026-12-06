@@ -14,11 +14,22 @@ beforeEach(() => {
 });
 
 describe('HexViewer', () => {
+  it('keeps displayed and selected offsets exact above the safe integer range', () => {
+    const baseOffset = 9007199254740993n;
+    render(<HexViewer rawBytes={new Uint8Array([0x41, 0x42, 0x43])} baseOffset={baseOffset} />);
+    const offset = baseOffset + 1n;
+    fireEvent.pointerDown(screen.getByTestId(`hex-byte-${offset}`), { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(screen.getByTestId(`ascii-byte-${offset}`)).toHaveAttribute('data-selected', 'true');
+    fireEvent.keyDown(screen.getByTestId('hex-scroll-container'), { key: 'ArrowRight' });
+    expect(screen.getByTestId(`hex-byte-${offset + 1n}`)).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByRole('rowheader')).toHaveTextContent('20000000000001');
+  });
   it('renders hex bytes', () => {
-    const rawBytes = [
+    const rawBytes = new Uint8Array([
       0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0xff, 0xff, 0, 0, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0x40, 0, 0, 0, 0, 0, 0,
       0,
-    ];
+    ]);
 
     render(<HexViewer rawBytes={rawBytes} />);
 
@@ -30,7 +41,7 @@ describe('HexViewer', () => {
   });
 
   it('shows empty state when no data', () => {
-    render(<HexViewer rawBytes={[]} />);
+    render(<HexViewer rawBytes={new Uint8Array()} />);
 
     expect(screen.getByText('选择文件后显示十六进制预览')).toBeDefined();
   });
@@ -38,14 +49,14 @@ describe('HexViewer', () => {
   it('renders when ResizeObserver is unavailable', () => {
     vi.unstubAllGlobals();
 
-    render(<HexViewer rawBytes={[0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0xff, 0xff, 0, 0]} />);
+    render(<HexViewer rawBytes={new Uint8Array([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0xff, 0xff, 0, 0])} />);
 
     expect(screen.getByText('00000000')).toBeDefined();
     expect(screen.getByTestId('hex-byte-0')).toHaveTextContent('4D');
   });
 
   it('renders only the visible window for large hex datasets', () => {
-    const rawBytes = Array.from({ length: 16_000 }, (_, index) => 0x41 + (index % 16));
+    const rawBytes = Uint8Array.from({ length: 16_000 }, (_, index) => 0x41 + (index % 16));
 
     render(<HexViewer rawBytes={rawBytes} lineHeight={20} />);
 
@@ -66,7 +77,7 @@ describe('HexViewer', () => {
   });
 
   it('requests more data when scrolling near the bottom edge', () => {
-    const rawBytes = Array.from({ length: 16_000 }, (_, index) => 0x41 + (index % 16));
+    const rawBytes = Uint8Array.from({ length: 16_000 }, (_, index) => 0x41 + (index % 16));
     const onNeedMoreRange = vi.fn();
 
     render(<HexViewer rawBytes={rawBytes} lineHeight={20} onNeedMoreRange={onNeedMoreRange} />);
@@ -81,9 +92,9 @@ describe('HexViewer', () => {
 
   it('does not request a previous range for the initial chunk', () => {
     const onNeedMoreRange = vi.fn();
-    const rawBytes = Array.from({ length: 64 * 1024 }, (_, index) => index % 256);
+    const rawBytes = Uint8Array.from({ length: 64 * 1024 }, (_, index) => index % 256);
 
-    render(<HexViewer rawBytes={rawBytes} baseOffset={0} fileSize={128 * 1024} onNeedMoreRange={onNeedMoreRange} />);
+    render(<HexViewer rawBytes={rawBytes} baseOffset={0n} fileSize={128n * 1024n} onNeedMoreRange={onNeedMoreRange} />);
 
     fireEvent.scroll(screen.getByTestId('hex-scroll-container'), {
       target: { scrollTop: 0 },
@@ -94,10 +105,15 @@ describe('HexViewer', () => {
 
   it('requests a previous range from a later chunk', () => {
     const onNeedMoreRange = vi.fn();
-    const rawBytes = Array.from({ length: 64 * 1024 }, (_, index) => index % 256);
+    const rawBytes = Uint8Array.from({ length: 64 * 1024 }, (_, index) => index % 256);
 
     render(
-      <HexViewer rawBytes={rawBytes} baseOffset={64 * 1024} fileSize={128 * 1024} onNeedMoreRange={onNeedMoreRange} />,
+      <HexViewer
+        rawBytes={rawBytes}
+        baseOffset={64n * 1024n}
+        fileSize={128n * 1024n}
+        onNeedMoreRange={onNeedMoreRange}
+      />,
     );
 
     fireEvent.scroll(screen.getByTestId('hex-scroll-container'), {
@@ -108,7 +124,7 @@ describe('HexViewer', () => {
   });
 
   it('links Hex and ASCII highlighting by absolute byte offset', () => {
-    render(<HexViewer rawBytes={[0x41, 0x42, 0x00]} baseOffset={32} fileSize={35} />);
+    render(<HexViewer rawBytes={new Uint8Array([0x41, 0x42, 0x00])} baseOffset={32n} fileSize={35n} />);
 
     const hex = screen.getByTestId('hex-byte-33');
     const ascii = screen.getByTestId('ascii-byte-33');
@@ -125,7 +141,7 @@ describe('HexViewer', () => {
   });
 
   it('locks linked highlighting on pointer selection and supports keyboard byte navigation', () => {
-    render(<HexViewer rawBytes={[0x41, 0x42, 0x43]} baseOffset={16} />);
+    render(<HexViewer rawBytes={new Uint8Array([0x41, 0x42, 0x43])} baseOffset={16n} />);
 
     const container = screen.getByTestId('hex-scroll-container');
     fireEvent.pointerDown(screen.getByTestId('ascii-byte-16'), { button: 0, pointerId: 1 });
@@ -142,7 +158,7 @@ describe('HexViewer', () => {
   });
 
   it('does not jump highlighting to the active first byte over cell gaps', () => {
-    render(<HexViewer rawBytes={[0x41, 0x42, 0x43]} baseOffset={64} activeOffset={64} />);
+    render(<HexViewer rawBytes={new Uint8Array([0x41, 0x42, 0x43])} baseOffset={64n} activeOffset={64n} />);
 
     const container = screen.getByTestId('hex-scroll-container');
     fireEvent.pointerMove(screen.getByTestId('hex-byte-66'));
@@ -158,7 +174,7 @@ describe('HexViewer', () => {
   });
 
   it('selects a linked Hex and ASCII byte range by plain pointer drag', () => {
-    render(<HexViewer rawBytes={[0x41, 0x42, 0x43, 0x44, 0x45, 0x46]} baseOffset={16} />);
+    render(<HexViewer rawBytes={new Uint8Array([0x41, 0x42, 0x43, 0x44, 0x45, 0x46])} baseOffset={16n} />);
 
     fireEvent.pointerDown(screen.getByTestId('hex-byte-17'), { button: 0, pointerId: 2 });
     fireEvent.pointerMove(screen.getByTestId('ascii-byte-20'), { buttons: 1, pointerId: 2 });
@@ -173,7 +189,7 @@ describe('HexViewer', () => {
   });
 
   it('ends plain pointer selection when the pointer is released outside the viewer', () => {
-    render(<HexViewer rawBytes={[0x41, 0x42, 0x43, 0x44]} baseOffset={32} />);
+    render(<HexViewer rawBytes={new Uint8Array([0x41, 0x42, 0x43, 0x44])} baseOffset={32n} />);
 
     fireEvent.pointerDown(screen.getByTestId('hex-byte-32'), { button: 0, pointerId: 3 });
     fireEvent.pointerMove(screen.getByTestId('hex-byte-34'), { buttons: 1, pointerId: 3 });
@@ -185,7 +201,7 @@ describe('HexViewer', () => {
   });
 
   it('ends plain pointer selection when the window loses focus', () => {
-    render(<HexViewer rawBytes={[0x41, 0x42, 0x43, 0x44]} baseOffset={48} />);
+    render(<HexViewer rawBytes={new Uint8Array([0x41, 0x42, 0x43, 0x44])} baseOffset={48n} />);
 
     fireEvent.pointerDown(screen.getByTestId('hex-byte-48'), { button: 0, pointerId: 4 });
     fireEvent.pointerMove(screen.getByTestId('hex-byte-50'), { buttons: 1, pointerId: 4 });
@@ -197,19 +213,19 @@ describe('HexViewer', () => {
   });
 
   it('preserves selection when the viewport options change', () => {
-    const rawBytes = [0x41, 0x42, 0x43];
-    const { rerender } = render(<HexViewer rawBytes={rawBytes} baseOffset={80} lineHeight={20} />);
+    const rawBytes = new Uint8Array([0x41, 0x42, 0x43]);
+    const { rerender } = render(<HexViewer rawBytes={rawBytes} baseOffset={80n} lineHeight={20} />);
 
     fireEvent.pointerDown(screen.getByTestId('hex-byte-81'), { button: 0, pointerId: 5 });
     fireEvent.pointerUp(window, { pointerId: 5 });
-    rerender(<HexViewer rawBytes={rawBytes} baseOffset={80} lineHeight={24} />);
+    rerender(<HexViewer rawBytes={rawBytes} baseOffset={80n} lineHeight={24} />);
 
     expect(screen.getByTestId('hex-byte-81')).toHaveAttribute('data-selected', 'true');
     expect(screen.getByTestId('ascii-byte-81')).toHaveAttribute('data-selected', 'true');
   });
 
   it('renders one continuous selection band per row instead of per-byte backgrounds', () => {
-    render(<HexViewer rawBytes={[0x41, 0x42, 0x43, 0x44, 0x45]} baseOffset={16} />);
+    render(<HexViewer rawBytes={new Uint8Array([0x41, 0x42, 0x43, 0x44, 0x45])} baseOffset={16n} />);
 
     fireEvent.pointerDown(screen.getByTestId('hex-byte-17'), { button: 0, pointerId: 6 });
     fireEvent.pointerMove(screen.getByTestId('ascii-byte-19'), { buttons: 1, pointerId: 6 });
@@ -227,7 +243,7 @@ describe('HexViewer', () => {
   });
 
   it('splits a selection band across the byte-8 group gap', () => {
-    render(<HexViewer rawBytes={Array.from({ length: 16 }, (_, index) => index)} baseOffset={0} />);
+    render(<HexViewer rawBytes={Uint8Array.from({ length: 16 }, (_, index) => index)} baseOffset={0n} />);
 
     fireEvent.pointerDown(screen.getByTestId('hex-byte-6'), { button: 0, pointerId: 7 });
     fireEvent.pointerMove(screen.getByTestId('ascii-byte-9'), { buttons: 1, pointerId: 7 });
@@ -244,13 +260,13 @@ describe('HexViewer', () => {
   it('draws search hits and the active match above the selection layer', () => {
     render(
       <HexViewer
-        rawBytes={Array.from({ length: 16 }, (_, index) => index)}
-        baseOffset={0}
+        rawBytes={Uint8Array.from({ length: 16 }, (_, index) => index)}
+        baseOffset={0n}
         searchRanges={[
-          { start: 1, end: 5 },
-          { start: 8, end: 9 },
+          { start: 1n, end: 5n },
+          { start: 8n, end: 9n },
         ]}
-        activeMatchStart={8}
+        activeMatchStart={8n}
       />,
     );
 

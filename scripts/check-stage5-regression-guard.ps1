@@ -290,7 +290,6 @@ foreach ($pattern in @(
     'pub\s+fn\s+text_preview_for_file',
     'pub\s+fn\s+image_preview_for_file',
     'pub\s+fn\s+media_preview_plan_for_file',
-    'pub\s+fn\s+media_range_for_file',
     'pub\s+fn\s+read_preview_bytes_for_file'
   )) {
   Assert-Matches `
@@ -307,21 +306,20 @@ Assert-NotMatchesCaseSensitive `
 foreach ($pattern in @(
     'file_service::open_preview_session_for_case',
     'file_service::read_preview_session_range_for_case',
-    'file_service::read_preview_session_media_range_for_case',
     'file_service::close_preview_session_for_case',
     'file_service::image_preview_for_source_case',
     'file_service::media_preview_plan_for_source_case',
     'file_service::text_preview_for_source_case'
   )) {
-  Assert-Matches `
+  Assert-NotMatches `
     -Content $fileCommands `
     -Pattern $pattern `
-    -Message "file_commands.rs must delegate preview/range work to app-services: $pattern"
+    -Message "file commands must use the evidence capability instead of preview internals: $pattern"
 }
 
 Assert-NotMatches `
   -Content $fileCommands `
-  -Pattern 'file_service::(?:read_file_range_for_source_case|media_range_for_source_case)' `
+  -Pattern 'file_service::read_file_range_for_source_case' `
   -Message "file_commands.rs must not bypass opaque preview sessions for range or media reads"
 
 # Datasource probing and LVM expansion were split into focused modules. The

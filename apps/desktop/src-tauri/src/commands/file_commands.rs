@@ -26,7 +26,7 @@ pub use browse::{
 };
 pub use extract::extract_file;
 pub use hex_search::{cancel_hex_search, get_hex_search_status, start_hex_search};
-pub use media::{get_media_url, read_media_range};
+pub use media::get_media_url;
 pub use ntfs::inspect_ntfs_file;
 pub use preview::{
     analyze_image_steg, get_document_preview, get_image_metadata, get_image_preview,

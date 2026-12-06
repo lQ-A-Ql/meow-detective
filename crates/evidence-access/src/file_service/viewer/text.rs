@@ -13,7 +13,7 @@ where
 {
     let max = max_bytes
         .unwrap_or(infrastructure::constants::DEFAULT_TEXT_PREVIEW_MAX_BYTES)
-        .min(transport::dto::MAX_VIEWER_RANGE_LENGTH as usize) as u32;
+        .min(domain::evidence_io::MAX_FILE_RANGE_LENGTH as usize) as u32;
     let content_bytes = read_preview_bytes_for_file(&mut context, file_id, 0, max)?;
     let preview =
         TextService::extract_text_preview(&mut std::io::Cursor::new(&content_bytes), max as usize)?;

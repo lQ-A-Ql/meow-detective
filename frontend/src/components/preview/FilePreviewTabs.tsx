@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { formatBytes } from '@/lib/format-bytes';
 import { HexPreviewContent } from './containers/HexPreviewContentContainer';
 
 import { useTranslation } from 'react-i18next';
@@ -53,20 +54,6 @@ export interface FilePreviewTabsProps {
   onRetryPreview?: () => void;
 }
 
-function formatBytes(bytes?: number) {
-  if (!bytes) {
-    return '0 B';
-  }
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value >= 10 || unitIndex === 0 ? Math.round(value) : value.toFixed(1)} ${units[unitIndex]}`;
-}
-
 function LargeMediaFallback({
   mediaType,
   previewBytes,
@@ -75,21 +62,21 @@ function LargeMediaFallback({
 }: {
   mediaType: 'video' | 'audio';
   previewBytes?: number;
-  totalBytes?: number;
+  totalBytes?: bigint;
   protocol?: boolean;
 }) {
   const { t } = useTranslation();
   const titleKey = protocol ? 'preview.media.largeTitleProtocol' : 'preview.media.largeTitleChunked';
   const detailKey = protocol ? 'preview.media.largeDetailProtocol' : 'preview.media.largeDetailChunked';
   const title = t(titleKey, { type: mediaType === 'video' ? t('media.video') : t('media.audio') });
-  const detail = t(detailKey, protocol ? { bytes: formatBytes(previewBytes) } : undefined);
+  const detail = t(detailKey, protocol ? { bytes: formatBytes(previewBytes ?? 0) } : undefined);
   return (
     <div className="flex h-full items-center justify-center px-6 text-center text-forensics-text-tertiary">
       <div className="max-w-md space-y-2">
         <div className="text-[12px] font-light text-forensics-text">{title}</div>
         <div className="text-[11px] leading-5">{detail}</div>
         <div className="font-mono text-[10px] text-forensics-muted-light">
-          total={formatBytes(totalBytes)} / source=opaque handle
+          total={formatBytes(totalBytes ?? 0n)} / source=opaque handle
         </div>
       </div>
     </div>
@@ -189,7 +176,7 @@ function MediaPreviewContent({
         <div className="flex h-full flex-col">
           <div className="min-h-0 flex-1">{player}</div>
           <div className="border-t border-forensics-border bg-forensics-panel px-3 py-1 text-[10px] text-forensics-muted">
-            {t('preview.media.rangeBanner', { bytes: formatBytes(mediaUrl.previewBytes) })}
+            {t('preview.media.rangeBanner', { bytes: formatBytes(mediaUrl.previewBytes ?? 0) })}
           </div>
         </div>
       );
@@ -383,7 +370,7 @@ export function FilePreviewTabs({
                   ) : null}
                   <div className="space-y-1">
                     <div>handle_id: {fileHandle?.handleId ?? viewer?.handle.handleId ?? '-'}</div>
-                    <div>size: {fileHandle?.size ?? viewer?.handle.size ?? selectedFile?.size ?? '-'}</div>
+                    <div>size: {(fileHandle?.size ?? viewer?.handle.size ?? selectedFile?.size ?? '-').toString()}</div>
                     <div>mime: {fileHandle?.mime ?? viewer?.handle.mime ?? '-'}</div>
                     <div>path: {selectedFile?.path ?? '-'}</div>
                   </div>

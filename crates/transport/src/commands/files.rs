@@ -5,21 +5,6 @@ use crate::paging::validate_opaque_cursor;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct OpenFileHandleRequest {
-    pub file_id: String,
-}
-
-impl OpenFileHandleRequest {
-    pub fn validate(&self) -> Result<(), String> {
-        if self.file_id.trim().is_empty() {
-            return Err("fileId is required".to_string());
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ExtractFileRequest {
     pub operation_id: String,
     pub file_id: String,

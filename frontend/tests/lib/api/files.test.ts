@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/lib/api/client';
 import { COMMANDS } from '@/lib/api/commands';
+import { create } from '@bufbuild/protobuf';
+import {
+  OpenFileHandleRequestSchema,
+  OpenFileHandleResponseSchema,
+  CloseFileHandleRequestSchema,
+  CloseFileHandleResponseSchema,
+  ReadFileRangeRequestSchema,
+  ReadFileRangeResponseSchema,
+} from '@/gen/proto/meow/viewer/v1/viewer_pb';
 import {
   cancelImport,
   cancelBitLockerDictionaryAttack,
@@ -21,7 +30,6 @@ import {
   closeFileHandle,
   readDeletedRecoveryRange,
   readFileRange,
-  readMediaRange,
   runDeletedRecovery,
   importUnlockedBitLockerCatalog,
   inspectBitLockerVolume,
@@ -37,6 +45,7 @@ import {
 vi.mock('@/lib/api/client', () => ({
   apiClient: {
     request: vi.fn(),
+    requestProto: vi.fn(),
   },
 }));
 
@@ -45,10 +54,12 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 }));
 
 const requestMock = vi.mocked(apiClient.request);
+const protoMock = vi.mocked(apiClient.requestProto);
 
 describe('files API', () => {
   beforeEach(() => {
     requestMock.mockReset();
+    protoMock.mockReset();
   });
 
   it('getFileTree sends showHidden in request', async () => {
@@ -157,26 +168,43 @@ describe('files API', () => {
   });
 
   it('openFileHandle sends fileId in request', async () => {
-    requestMock.mockResolvedValueOnce({ handle: 'h-1' } as never);
+    protoMock.mockResolvedValueOnce(
+      create(OpenFileHandleResponseSchema, { result: { case: 'value', value: { handleId: 'h-1', size: 12n } } }),
+    );
     await openFileHandle('file-1');
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.OPEN_FILE_HANDLE_REQUEST, {
-      request: { fileId: 'file-1' },
-    });
+    expect(protoMock).toHaveBeenCalledWith(
+      COMMANDS.files.OPEN_FILE_HANDLE_REQUEST,
+      OpenFileHandleRequestSchema,
+      { fileId: 'file-1', expectedBinding: undefined },
+      OpenFileHandleResponseSchema,
+    );
   });
 
   it('closeFileHandle sends the opaque handle ID', async () => {
-    requestMock.mockResolvedValue(true as never);
+    protoMock.mockResolvedValueOnce(
+      create(CloseFileHandleResponseSchema, { result: { case: 'value', value: { closed: true } } }),
+    );
     await closeFileHandle('preview-1');
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.CLOSE_FILE_HANDLE, {
-      handleId: 'preview-1',
-    });
+    expect(protoMock).toHaveBeenCalledWith(
+      COMMANDS.files.CLOSE_FILE_HANDLE,
+      CloseFileHandleRequestSchema,
+      { handleId: 'preview-1' },
+      CloseFileHandleResponseSchema,
+    );
   });
 
   it('readFileRange sends the request object', async () => {
-    const req = { handleId: 'h-1', offset: 0, length: 1024 };
-    requestMock.mockResolvedValueOnce({ data: [] } as never);
+    const req = { handleId: 'h-1', offset: 0n, length: 1024 };
+    protoMock.mockResolvedValueOnce(
+      create(ReadFileRangeResponseSchema, { result: { case: 'value', value: { offset: 0n, data: new Uint8Array() } } }),
+    );
     await readFileRange(req);
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.READ_FILE_RANGE, { request: req });
+    expect(protoMock).toHaveBeenCalledWith(
+      COMMANDS.files.READ_FILE_RANGE,
+      ReadFileRangeRequestSchema,
+      req,
+      ReadFileRangeResponseSchema,
+    );
   });
 
   it('routes BitLocker inspection and catalog import by source and partition', async () => {
@@ -311,18 +339,11 @@ describe('files API', () => {
   });
 
   it('getMediaUrl sends fileId', async () => {
-    requestMock.mockResolvedValueOnce({ handle: 'media-1' } as never);
-    await getMediaUrl('file-3');
+    requestMock.mockResolvedValueOnce({ handleId: 'media-1', size: 12 } as never);
+    expect((await getMediaUrl('file-3')).size).toBe(12n);
     expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.GET_MEDIA_URL, {
       fileId: 'file-3',
     });
-  });
-
-  it('readMediaRange sends the request object', async () => {
-    const req = { handleId: 'media-1', offset: 0, length: 4096 };
-    requestMock.mockResolvedValueOnce({ data: [] } as never);
-    await readMediaRange(req);
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.READ_MEDIA_RANGE, { request: req });
   });
 
   it('getFileJumpContext sends fileId and options', async () => {

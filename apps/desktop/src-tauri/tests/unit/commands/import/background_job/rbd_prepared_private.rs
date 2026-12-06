@@ -31,7 +31,7 @@ fn retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes() {
         &case_conn,
         &root,
         &case.id,
-        &transport::dto::ViewerRangeRequestDto {
+        &domain::evidence_io::FileRangeRequest {
             handle_id: handle.handle_id,
             offset: 0,
             length: 1_048_576,
