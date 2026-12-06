@@ -1,0 +1,12 @@
+  {
+      "report": [
+          {
+              "lv": [
+                  {"vg_name":"forensic_stage_d_5839_1", "vg_uuid":"02Mkr4-1QYY-LzEp-betb-5Usg-SMpR-p8HpVZ", "lv_name":"block", "lv_uuid":"Ee64Tj-dS5p-U91W-9bvY-f6uu-2CE8-wcrwQ1", "lv_size":"1.00g"}
+              ]
+          }
+      ]
+      ,
+      "log": [
+      ]
+  }

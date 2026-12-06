@@ -1,0 +1,10 @@
+  --- Physical volume ---
+  PV Name               /dev/loop0
+  VG Name               forensic_stage_d_5839_0
+  PV Size               1.17 GiB / not usable 4.00 MiB
+  Allocatable           yes
+  PE Size               4.00 MiB
+  Total PE              299
+  Free PE               43
+  Allocated PE          256
+  PV UUID               XzUu8X-897z-nEvf-rDvL-ycaw-tl9d-CSUZci
