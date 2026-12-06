@@ -18,7 +18,7 @@ use super::{
     LineagePublicationError, LineagePublicationResult, PreparedLineage,
 };
 
-const LEASE_MS: u32 = 300_000;
+pub(super) const LEASE_MS: u32 = 300_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineageDrainReport {

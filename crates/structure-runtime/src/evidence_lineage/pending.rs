@@ -1,16 +1,14 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
+use super::{LineagePublicationError, LineagePublicationResult};
 use domain::structure::{RunOwner, RunState, StructureResourcePolicy, StructureSubmission};
 use persistence_sqlite::repositories::{
     evidence_lineage_repo::{
-        EvidenceLineageRepo, LineagePageRequest, ProjectionIntent, ProjectionState,
-        MAX_LINEAGE_PAGE_BYTES, MAX_LINEAGE_PAGE_ROWS,
+        EvidenceLineageRepo, LineagePageRequest, ProjectionIntent, MAX_LINEAGE_PAGE_BYTES,
+        MAX_LINEAGE_PAGE_ROWS,
     },
     structure_run_repo::StructureRunRepo,
 };
-use rusqlite::{Transaction, TransactionBehavior};
-
-use super::{LineagePublicationError, LineagePublicationResult};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunLineageRecoveryReport {
@@ -85,6 +83,7 @@ pub fn recover_pending_for_run(
                 super::investigation::recover(connection, root, owner, policy, cancel)?;
             report.completed_intents += investigation.completed_intents;
             report.failed_investigation_intents = investigation.failed_investigation_intents;
+            report.unavailable_intents += investigation.unavailable_intents;
             return Ok(report);
         }
     }
@@ -100,48 +99,8 @@ fn recover_intent(
 ) -> LineagePublicationResult<bool> {
     let (checkpoint, manifest, _) =
         super::recovery_manifest::load(connection, &owner.key.case_id, &intent.intent_id)?;
-    if manifest.binding.owner.key != owner.key {
-        return Err(LineagePublicationError::Binding);
-    }
     let (now, cancel) = control;
-    if intent.state == ProjectionState::Running {
-        let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-        if !EvidenceLineageRepo::new(&tx).recover_expired_projection_for_run_in_transaction(
-            &tx,
-            &owner.key,
-            &intent.intent_id,
-            super::manifest::PROJECTION,
-            now,
-        )? {
-            return Err(persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::LostProjectionOwner.into());
-        }
-        tx.commit().map_err(persistence_sqlite::DbError::from)?;
-    }
-    let available = EvidenceLineageRepo::new(connection).availability(
-        &domain::evidence_lineage::EvidenceRef::receipt(manifest.binding.receipt.clone())?,
-    )?;
-    if !available.is_available() {
-        let tx = connection
-            .unchecked_transaction()
-            .map_err(persistence_sqlite::DbError::from)?;
-        let repo = EvidenceLineageRepo::new(&tx);
-        let claim = repo.claim_projection_in_transaction(
-            &tx,
-            &intent.case_id,
-            &intent.intent_id,
-            &owner.owner_id,
-            now,
-            300_000,
-        )?;
-        repo.finish_projection_in_transaction(
-            &tx,
-            &claim,
-            &intent.progress,
-            now,
-            Some("source_unavailable"),
-        )?;
-        tx.commit().map_err(persistence_sqlite::DbError::from)?;
+    if !super::recovery_state::prepare(connection, owner, intent, &manifest, now)? {
         return Ok(false);
     }
     let mut restored = super::recover(connection, root, &checkpoint, policy, cancel)?;

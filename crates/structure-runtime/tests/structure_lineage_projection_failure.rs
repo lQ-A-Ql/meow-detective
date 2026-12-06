@@ -145,6 +145,123 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
     );
 }
 
+#[test]
+fn replaced_source_during_investigation_recovery_preserves_an_independent_projection() {
+    let case = fixture::Fixture::new();
+    let inputs = ["replaced", "independent"].map(|name| {
+        case.observed_directory_with_files(name, &[("home/analyst/.bash_history", b"whoami\nid\n")])
+    });
+    let mut request = case.request(inputs.iter().map(|input| input.capture.clone()).collect());
+    request
+        .goals
+        .insert(domain::structure::StructureGoal::Analyze);
+    request.analysis_profiles.insert("native-artifacts".into());
+    request.resource_policy.page_rows = 1;
+    let owner = case.running(&request, "investigation-source-replacement");
+    let mut registry = ExecutableRegistry::new(16).unwrap();
+    register_published_catalog(&mut registry).unwrap();
+    register_selected_native_processing(
+        &mut registry,
+        vec![],
+        ImportAnalysisMode::MetadataOnly,
+        None,
+        Default::default(),
+        NativeProcessingSelection::Artifacts,
+        None,
+    )
+    .unwrap();
+    case.connection
+        .execute_batch(
+            "CREATE TRIGGER reject_investigation BEFORE INSERT ON analysis_object_links
+             BEGIN SELECT RAISE(ABORT,'investigation unavailable'); END;",
+        )
+        .unwrap();
+    let scope = source_scope_id(&request).unwrap();
+    let seeds = inputs
+        .iter()
+        .map(|input| published_source_seed(&case.connection, &input.capture, &scope).unwrap())
+        .collect();
+    let report = run(
+        RuntimeStart {
+            connection: &case.connection,
+            case_root: case.root.path(),
+            request: &request,
+            registry: &registry,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
+            cancel: &case.cancel,
+        },
+        seeds,
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(report.failed_activity_count, 0);
+    assert_eq!(report.analysis_results.len(), 2);
+    let facts = versions(&case.connection);
+    let replaced = &inputs[0].capture.source;
+    let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+        &case.connection,
+    );
+    let (_, mut content) = revisions
+        .current(&replaced.case_id, &replaced.source_id)
+        .unwrap();
+    content.metadata_identity = Some("replaced-after-canonical-publication".into());
+    revisions
+        .bind(&replaced.case_id, &replaced.source_id, &content, true)
+        .unwrap();
+    case.connection
+        .execute_batch("DROP TRIGGER reject_investigation")
+        .unwrap();
+    for expected_completed in [1, 0] {
+        let recovered = structure_runtime::evidence_lineage::recover_pending_for_run(
+            &case.connection,
+            case.root.path(),
+            &owner,
+            &request.resource_policy,
+            &case.cancel,
+        )
+        .unwrap();
+        assert_eq!(recovered.completed_intents, expected_completed);
+        assert_eq!(recovered.unavailable_intents, 1);
+        assert_eq!(recovered.failed_investigation_intents, 0);
+        assert_eq!(versions(&case.connection), facts);
+    }
+    let failed: u64 = case
+        .connection
+        .query_row(
+            "SELECT count(*) FROM lineage_projection_intents
+         WHERE projection='native-investigation-v1' AND state='failed'
+         AND failure_code='source_unavailable'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(failed, 1);
+    let linked_sources: Vec<String> = case.connection
+        .prepare("SELECT DISTINCT evidence_source_id FROM analysis_object_links ORDER BY evidence_source_id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        linked_sources,
+        vec![inputs[1].capture.source.source_id.clone()]
+    );
+    for result in report.analysis_results.values() {
+        let stored = persistence_source::analysis_results::read_analysis_result(
+            case.root.path(),
+            &result.source_revision,
+            &result.receipt.id,
+        );
+        if result.source_revision == inputs[1].capture.source {
+            assert_eq!(stored.unwrap().receipt, result.receipt);
+        } else {
+            assert!(stored.is_err());
+        }
+    }
+}
+
 fn versions(connection: &rusqlite::Connection) -> Vec<(String, String)> {
     connection
         .prepare(

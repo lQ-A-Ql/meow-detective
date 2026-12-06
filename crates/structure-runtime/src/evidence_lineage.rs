@@ -23,6 +23,7 @@ mod range;
 mod range_trace;
 mod recovery;
 mod recovery_manifest;
+mod recovery_state;
 mod source_metadata;
 mod timeline;
 mod topology;
