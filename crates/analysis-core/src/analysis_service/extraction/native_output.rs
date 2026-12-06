@@ -26,12 +26,13 @@ impl StagedGeneration {
         self.committed = true;
     }
 
-    pub fn bind(&self, conn: &Connection) -> Result<(), AnalysisServiceError> {
+    pub fn bind(&self, conn: &rusqlite::Transaction<'_>) -> Result<(), AnalysisServiceError> {
         persistence_source::detail::bind_generation_if_current(
             conn,
             &self.parent_generation,
             &self.name,
         )?;
+        persistence_source::publication::case_projection::request_in_transaction(conn, &self.name)?;
         Ok(())
     }
 

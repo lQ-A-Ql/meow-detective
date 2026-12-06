@@ -57,7 +57,9 @@ pub fn recover_pending_case_projections(
             &connection,
         )
         .list_pending_followups(case_id)?;
-    if pending.is_empty() {
+    if pending.is_empty()
+        && super::followups::source_requests(&connection, root, case_id)?.is_empty()
+    {
         return Ok(None);
     }
     schedule_case_projection(runtime, case_id, root)

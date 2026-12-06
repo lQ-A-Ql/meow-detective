@@ -67,6 +67,7 @@ pub fn rebuild_case_projections(
             case_conn,
         )
         .list_pending_followups(case_id)?;
+    let source_requests = followups::source_requests(case_conn, case_root, case_id)?;
     crate::correlation::rebuild_correlation_snapshot_for_case(
         case_conn,
         case_root,
@@ -84,6 +85,7 @@ pub fn rebuild_case_projections(
     crate::graph_service::rebuild_case_graph_for_case(case_conn, case_root, case_id, cancel_token)?;
     ensure_not_cancelled(cancel_token)?;
     followups::complete(case_conn, case_id, &pending)?;
+    followups::complete_sources(case_conn, case_id, &source_requests)?;
     Ok(CaseProjectionBuildReport {
         graph_rebuilt: true,
         correlation_rebuilt: true,

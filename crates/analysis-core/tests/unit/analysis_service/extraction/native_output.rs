@@ -91,6 +91,62 @@ fn event(id: &str, object: &str, parser: &str) -> TimelineEvent {
 }
 
 #[test]
+fn publication_and_projection_request_commit_together() {
+    let (root, connection, _source) = setup();
+    let before = persistence_source::detail::require_source_store(&connection)
+        .unwrap()
+        .database()
+        .path()
+        .to_owned();
+    let mut staged = super::stage(
+        &connection,
+        &root.path().join("case"),
+        "source-1",
+        &[artifact("published", "object", "linux.web.current")],
+        &[],
+        &[],
+    )
+    .unwrap();
+    let transaction = connection.unchecked_transaction().unwrap();
+    staged.bind(&transaction).unwrap();
+    assert_eq!(
+        persistence_source::publication::case_projection::requested(&transaction)
+            .unwrap()
+            .as_deref(),
+        Some(staged.name.as_str())
+    );
+    drop(transaction);
+    assert!(
+        persistence_source::publication::case_projection::requested(&connection)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        persistence_source::detail::require_source_store(&connection)
+            .unwrap()
+            .database()
+            .path(),
+        before
+    );
+    let transaction = connection.unchecked_transaction().unwrap();
+    staged.bind(&transaction).unwrap();
+    transaction.commit().unwrap();
+    staged.commit();
+    assert_eq!(
+        persistence_source::publication::case_projection::requested(&connection)
+            .unwrap()
+            .as_deref(),
+        Some(staged.name.as_str())
+    );
+    let current = persistence_source::detail::require_source_store(&connection).unwrap();
+    let artifacts = ArtifactRecordStore::from_source_store((*current).clone());
+    assert!(artifacts
+        .get(&artifacts.read_snapshot(), "source-1", "published")
+        .unwrap()
+        .is_some());
+}
+
+#[test]
 fn concurrent_staged_generations_require_the_original_publication() {
     let (root, connection, _source) = setup();
     let case_root = root.path().join("case");
@@ -112,9 +168,13 @@ fn concurrent_staged_generations_require_the_original_publication() {
         &[],
     )
     .unwrap();
-    first.bind(&connection).unwrap();
+    let transaction = connection.unchecked_transaction().unwrap();
+    first.bind(&transaction).unwrap();
+    transaction.commit().unwrap();
     first.commit();
-    assert!(second.bind(&connection).is_err());
+    let transaction = connection.unchecked_transaction().unwrap();
+    assert!(second.bind(&transaction).is_err());
+    drop(transaction);
     let current = persistence_source::detail::require_source_store(&connection).unwrap();
     let artifacts = ArtifactRecordStore::from_source_store((*current).clone());
     let snapshot = artifacts.read_snapshot();
@@ -233,7 +293,9 @@ fn streaming_summary_tracks_relevant_insertions_and_removals() {
     generation.rebuild_derived_metrics(&cancel, |_| {}).unwrap();
     assert_eq!(read_summary(&generation.store).browsers.record_count, 1);
     let mut staged = generation.seal(&cancel, |_, _| {}).unwrap();
-    staged.bind(&connection).unwrap();
+    let transaction = connection.unchecked_transaction().unwrap();
+    staged.bind(&transaction).unwrap();
+    transaction.commit().unwrap();
     staged.commit();
 
     let generation = super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();

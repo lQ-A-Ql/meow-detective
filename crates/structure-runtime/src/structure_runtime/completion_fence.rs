@@ -364,7 +364,7 @@ fn commit_success(
         lineage,
     )?;
     if let Some(analysis) = &output.analysis {
-        analysis.publish_processing(&transaction)?;
+        analysis.publish_processing(&transaction, owner)?;
     }
     require_owner(start, output)?;
     source_kernel::source_runtime::range_view::check_active(

@@ -1,10 +1,41 @@
 use domain::structure::RunOwner;
 use rusqlite::params;
+use rusqlite::OptionalExtension;
 
 use super::{FollowupProjection, StructureLifecycleRepo};
 use crate::DbResult;
 
 impl StructureLifecycleRepo<'_> {
+    pub fn completed_source_projection(
+        &self,
+        case_id: &str,
+        source_id: &str,
+    ) -> DbResult<Option<String>> {
+        Ok(self.conn.query_row("SELECT generation FROM case_projection_source_receipts WHERE case_id=?1 AND source_id=?2",
+            params![case_id,source_id], |row| row.get(0)).optional()?)
+    }
+    pub fn complete_source_projection(
+        &self,
+        case_id: &str,
+        source_id: &str,
+        generation: &str,
+    ) -> DbResult<()> {
+        self.conn.execute("INSERT INTO case_projection_source_receipts(case_id,source_id,generation) VALUES(?1,?2,?3)
+            ON CONFLICT(case_id,source_id) DO UPDATE SET generation=excluded.generation", params![case_id,source_id,generation])?;
+        Ok(())
+    }
+    pub fn request_case_projection(&self, owner: &RunOwner) -> DbResult<()> {
+        self.conn.execute(
+            "INSERT INTO structure_followup_projections(
+                case_id,run_id,attempt_id,projection_kind,requested_version,status
+             ) VALUES(?1,?2,?3,'case-graph',1,'pending')
+             ON CONFLICT(case_id,run_id,attempt_id,projection_kind) DO UPDATE SET
+                 requested_version=requested_version+1,status='pending',last_error=NULL,
+                 updated_at=datetime('now')",
+            params![owner.key.case_id, owner.key.run_id, owner.attempt_id],
+        )?;
+        Ok(())
+    }
     pub fn enqueue_followup(
         &self,
         owner: &RunOwner,

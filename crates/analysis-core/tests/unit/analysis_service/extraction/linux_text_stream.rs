@@ -78,7 +78,9 @@ fn file_backed_plain_and_gzip_logs_publish_every_line_after_ten_thousand() {
         );
         generation.rebuild_derived_metrics(&cancel, |_| {}).unwrap();
         let mut staged = generation.seal(&cancel, |_, _| {}).unwrap();
-        staged.bind(&source.connection).unwrap();
+        let transaction = source.connection.unchecked_transaction().unwrap();
+        staged.bind(&transaction).unwrap();
+        transaction.commit().unwrap();
         staged.commit();
         assert_eq!(
             persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source.connection)

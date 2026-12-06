@@ -69,7 +69,9 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
     )
     .unwrap();
     let bound_generation = staged.name.clone();
-    staged.bind(&control).unwrap();
+    let transaction = control.unchecked_transaction().unwrap();
+    staged.bind(&transaction).unwrap();
+    transaction.commit().unwrap();
     staged.commit();
     drop(control);
     let unchanged = fixture

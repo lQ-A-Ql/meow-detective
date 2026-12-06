@@ -6,6 +6,7 @@ impl LayerAnalysisResult {
     pub(super) fn publish_processing(
         &self,
         transaction: &rusqlite::Transaction<'_>,
+        owner: &domain::structure::RunOwner,
     ) -> Result<(), RuntimeError> {
         if self.profile_id == NATIVE_PROCESSING_ADAPTER {
             let result: NativeProcessingResult = serde_json::from_value(self.details.clone())?;
@@ -15,6 +16,10 @@ impl LayerAnalysisResult {
                 Some(&self.receipt),
             )
             .map_err(RuntimeError::ProcessingPublication)?;
+            if result.kind != import_core::native_processing_service::NativeProcessingKind::Search {
+                persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(transaction)
+                    .request_case_projection(owner)?;
+            }
         }
         Ok(())
     }
