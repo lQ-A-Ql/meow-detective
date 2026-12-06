@@ -1,0 +1,37 @@
+btrfs-progs v7.1
+chunk tree
+leaf 22036480 items 4 free space 15749 generation 9 owner CHUNK_TREE
+leaf 22036480 flags 0x1(WRITTEN) backref revision 1
+fs uuid 036ed38b-6fb3-4e8b-b24d-96c074d9c8cc
+chunk uuid 7c45324d-c8e6-43c8-bba1-a1603e1251bd
+	item 0 key (DEV_ITEMS DEV_ITEM 1) itemoff 16185 itemsize 98
+		devid 1 total_bytes 268435456 bytes_used 218103808
+		io_align 4096 io_width 4096 sector_size 4096 type 0
+		generation 0 start_offset 0 dev_group 0
+		seek_speed 0 bandwidth 0
+		uuid 6b8676ce-e538-4119-b8f3-466d1589a006
+		fsid 036ed38b-6fb3-4e8b-b24d-96c074d9c8cc
+	item 1 key (FIRST_CHUNK_TREE CHUNK_ITEM 22020096) itemoff 16073 itemsize 112
+		length 8388608 owner 2 stripe_len 65536 type SYSTEM|DUP
+		io_align 65536 io_width 65536 sector_size 4096
+		num_stripes 2 sub_stripes 1
+			stripe 0 devid 1 offset 22020096
+			dev_uuid 6b8676ce-e538-4119-b8f3-466d1589a006
+			stripe 1 devid 1 offset 30408704
+			dev_uuid 6b8676ce-e538-4119-b8f3-466d1589a006
+	item 2 key (FIRST_CHUNK_TREE CHUNK_ITEM 30408704) itemoff 15961 itemsize 112
+		length 33554432 owner 2 stripe_len 65536 type METADATA|DUP
+		io_align 65536 io_width 65536 sector_size 4096
+		num_stripes 2 sub_stripes 1
+			stripe 0 devid 1 offset 38797312
+			dev_uuid 6b8676ce-e538-4119-b8f3-466d1589a006
+			stripe 1 devid 1 offset 72351744
+			dev_uuid 6b8676ce-e538-4119-b8f3-466d1589a006
+	item 3 key (FIRST_CHUNK_TREE CHUNK_ITEM 63963136) itemoff 15849 itemsize 112
+		length 67108864 owner 2 stripe_len 65536 type DATA|DUP
+		io_align 65536 io_width 65536 sector_size 4096
+		num_stripes 2 sub_stripes 1
+			stripe 0 devid 1 offset 105906176
+			dev_uuid 6b8676ce-e538-4119-b8f3-466d1589a006
+			stripe 1 devid 1 offset 173015040
+			dev_uuid 6b8676ce-e538-4119-b8f3-466d1589a006

@@ -1,0 +1,19 @@
+[1/8] checking log skipped (none written)
+[2/8] checking root items
+[3/8] checking extents
+[4/8] checking free space tree
+[5/8] checking fs roots
+[6/8] checking only csums items (without verifying data)
+[7/8] checking root refs
+[8/8] checking quota groups skipped (not enabled on this FS)
+Opening filesystem to check...
+Checking filesystem on /mnt/d/process/forensic/.codex-tmp/structure-runtime-production/stage-d-20261206/btrfs-native-dup/member.raw
+UUID: 036ed38b-6fb3-4e8b-b24d-96c074d9c8cc
+found 688128 bytes used, no error found
+total csum bytes: 512
+total tree bytes: 163840
+total fs tree bytes: 32768
+total extent tree bytes: 16384
+btree space waste bytes: 155268
+file data blocks allocated: 524288
+ referenced 524288

@@ -1,0 +1,27 @@
+btrfs-progs v7.1
+See https://btrfs.readthedocs.io for more information.
+
+NOTE: default settings have changed in version 6.19 (supported since linux 6.1):
+      - enable block-group-tree (-O bgt)
+
+Rootdir from:       /mnt/d/process/forensic/.codex-tmp/structure-runtime-production/stage-d-20261206/btrfs-native-dup/tree
+  Compress:         no
+  Shrink:           no
+Label:              (null)
+UUID:               036ed38b-6fb3-4e8b-b24d-96c074d9c8cc
+Node size:          16384
+Sector size:        4096	(CPU page size: 4096)
+Filesystem size:    256.00MiB
+Block group profiles:
+  Data:             DUP              64.00MiB
+  Metadata:         DUP              32.00MiB
+  System:           DUP               8.00MiB
+SSD detected:       no
+Zoned device:       no
+Features:           extref, skinny-metadata, no-holes, free-space-tree, block-group-tree
+Checksum:           crc32c
+Number of devices:  1
+Devices:
+   ID        SIZE  PATH                                                                                             
+    1   256.00MiB  /mnt/d/process/forensic/.codex-tmp/structure-runtime-production/stage-d-20261206/btrfs-native-dup
+
