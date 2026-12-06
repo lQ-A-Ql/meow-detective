@@ -1,16 +1,10 @@
 use super::super::{invocation::Invocation, result::tool_response};
-use crate::commands::command_support::ActiveCaseSnapshot;
-use crate::state::AppState;
-use infrastructure::hashing::sha256_bytes;
-use persistence_sqlite::repositories::mcp_task_binding_repo::{McpTaskBinding, McpTaskBindingRepo};
+use crate::{commands::command_support::ActiveCaseSnapshot, state::AppState};
+use app_services::mcp_host_service::task_submission::{self, TaskSubmission};
 use transport::{
-    dto::{
-        mcp_host::{
-            McpHostJobRequestDto, McpHostStartContentIndexRequestDto,
-            McpHostStartReportExportRequestDto, McpHostToolCallRequestDto,
-            McpHostToolCallResultDto,
-        },
-        EvidenceTaskDto,
+    dto::mcp_host::{
+        McpHostJobRequestDto, McpHostStartContentIndexRequestDto,
+        McpHostStartReportExportRequestDto, McpHostToolCallRequestDto, McpHostToolCallResultDto,
     },
     CommandError,
 };
@@ -37,9 +31,7 @@ pub(super) fn cancel_job(
     let job = app_services::job_service::get_job_from_db(&connection, &job_id)
         .map_err(CommandError::from_typed_service_error)?;
     Ok(tool_response(Ok(serde_json::json!({
-        "jobId": input.job_id,
-        "cancelRequested": changed,
-        "status": job.status,
+        "jobId": input.job_id, "cancelRequested": changed, "status": job.status,
     }))))
 }
 
@@ -52,82 +44,26 @@ pub(super) fn start_content_index(
     let input: McpHostStartContentIndexRequestDto =
         serde_json::from_value(request.arguments.clone())
             .map_err(|_| CommandError::invalid_input("内容索引数据源无效"))?;
-    let _binding_guard = if input.idempotency_key.is_some() {
-        Some(state.mcp_host.lock_task_bindings())
-    } else {
-        None
-    };
-    let arguments_sha256 = sha256_bytes(input.data_source_id.as_bytes());
-    let binding_connection = if input.idempotency_key.is_some() {
-        Some(
-            app_services::connection::open_existing_case_db(&active.db_path())
-                .map_err(app_services::connection::command_error_from_db)?,
-        )
-    } else {
-        None
-    };
-    if let (Some(idempotency_key), Some(connection)) = (
-        input.idempotency_key.as_deref(),
-        binding_connection.as_ref(),
-    ) {
-        let repo = McpTaskBindingRepo::new(connection);
-        if let Some(binding) = repo
-            .find(
-                &active.meta.id.0,
-                &invocation.actor,
-                "start_content_index",
-                idempotency_key,
-            )
-            .map_err(app_services::connection::command_error_from_db)?
-        {
-            if binding.arguments_sha256 != arguments_sha256 {
-                return Err(CommandError::conflict("幂等键已用于其他内容索引请求"));
-            }
-            let task =
-                app_services::evidence_tasks::get(connection, &active.meta.id, &binding.task_id)?;
-            return serialize_task(task);
-        }
-    }
+    let connection = app_services::connection::open_existing_case_db(&active.db_path())
+        .map_err(app_services::connection::command_error_from_db)?;
+    let plan = task_submission::content(
+        TaskSubmission {
+            connection: &connection,
+            root: &active.case_root,
+            case_id: &active.meta.id,
+            session_id: &active.session_id,
+            principal_id: &invocation.actor,
+            idempotency_key: input.idempotency_key.as_deref(),
+        },
+        &input.data_source_id,
+    )?;
     let app = state
         .app_handle()
         .ok_or_else(|| CommandError::internal("桌面应用句柄尚未初始化"))?;
-    let task = crate::evidence_task_jobs::start(
-        state.clone(),
-        app,
-        transport::dto::EvidenceTaskRequestDto::ContentIndex {
-            data_source_id: input.data_source_id.clone(),
-        },
-    )?;
-    if let (Some(idempotency_key), Some(connection)) = (
-        input.idempotency_key.as_deref(),
-        binding_connection.as_ref(),
-    ) {
-        let binding = McpTaskBinding {
-            case_id: active.meta.id.0.clone(),
-            case_session_id: active.session_id.clone(),
-            principal_id: invocation.actor.clone(),
-            operation: "start_content_index".into(),
-            idempotency_key: idempotency_key.into(),
-            arguments_sha256,
-            task_id: task.task_id.clone(),
-        };
-        let selected = McpTaskBindingRepo::new(connection)
-            .insert_or_get(&binding)
-            .map_err(app_services::connection::command_error_from_db)?;
-        if selected.task_id != task.task_id {
-            let _ = crate::evidence_task_jobs::cancel(state, &task.task_id);
-            let existing =
-                app_services::evidence_tasks::get(connection, &active.meta.id, &selected.task_id)?;
-            return serialize_task(existing);
-        }
-    }
-    serialize_task(task)
-}
-
-fn serialize_task(task: EvidenceTaskDto) -> Result<McpHostToolCallResultDto, CommandError> {
-    let value =
-        serde_json::to_value(task).map_err(|error| CommandError::internal(error.to_string()))?;
-    Ok(tool_response(Ok(value)))
+    let task = crate::evidence_task_jobs::launch(state.clone(), app, active.clone(), plan)?;
+    Ok(tool_response(Ok(
+        serde_json::to_value(task).map_err(CommandError::from_service_error)?
+    )))
 }
 
 pub(super) fn start_report_export(
@@ -139,125 +75,36 @@ pub(super) fn start_report_export(
     let input: McpHostStartReportExportRequestDto =
         serde_json::from_value(request.arguments.clone())
             .map_err(|_| CommandError::invalid_input("报告导出参数无效"))?;
-    let arguments_sha256 = sha256_bytes(
-        &serde_json::to_vec(&serde_json::json!({
-            "templateId": &input.template_id,
-            "format": &input.format,
-        }))
-        .map_err(|error| CommandError::internal(error.to_string()))?,
-    );
-    let binding_connection = if input.idempotency_key.is_some() {
-        Some(
-            app_services::connection::open_existing_case_db(&active.db_path())
-                .map_err(app_services::connection::command_error_from_db)?,
-        )
-    } else {
-        None
-    };
-    let _binding_guard = if input.idempotency_key.is_some() {
-        Some(state.mcp_host.lock_task_bindings())
-    } else {
-        None
-    };
-    if let (Some(key), Some(connection)) = (
-        input.idempotency_key.as_deref(),
-        binding_connection.as_ref(),
-    ) {
-        if let Some(job) = find_report_binding(
-            connection,
-            active,
-            &invocation.actor,
-            key,
-            &arguments_sha256,
-        )? {
-            return Ok(tool_response(Ok(serde_json::to_value(job)
-                .map_err(|error| CommandError::internal(error.to_string()))?)));
-        }
-    }
-    let task_id = crate::mcp_report_task::start(
-        state,
-        &active.meta,
-        &active.meta.id.0,
-        &active.case_root,
-        &input.template_id,
-        &input.format,
-    )?;
-    if let (Some(key), Some(connection)) = (
-        input.idempotency_key.as_deref(),
-        binding_connection.as_ref(),
-    ) {
-        if let Some(job) = bind_report_task(
-            connection,
-            active,
-            &invocation.actor,
-            key,
-            &arguments_sha256,
-            &task_id,
-            state,
-        )? {
-            return Ok(tool_response(Ok(serde_json::to_value(job)
-                .map_err(|error| CommandError::internal(error.to_string()))?)));
-        }
-    }
-    Ok(tool_response(Ok(serde_json::json!({
-        "jobId": task_id,
-        "kind": "Report export",
-        "status": "pending",
-    }))))
-}
-
-fn find_report_binding(
-    connection: &rusqlite::Connection,
-    active: &ActiveCaseSnapshot,
-    principal_id: &str,
-    key: &str,
-    arguments_sha256: &str,
-) -> Result<Option<transport::dto::JobSnapshotDto>, CommandError> {
-    let Some(binding) = McpTaskBindingRepo::new(connection)
-        .find(&active.meta.id.0, principal_id, "start_report_export", key)
-        .map_err(app_services::connection::command_error_from_db)?
-    else {
-        return Ok(None);
-    };
-    if binding.arguments_sha256 != arguments_sha256 {
-        return Err(CommandError::conflict("幂等键已用于其他报告导出请求"));
-    }
-    app_services::job_service::get_job_from_db(connection, &domain::JobId(binding.task_id))
-        .map(Some)
-        .map_err(CommandError::from_typed_service_error)
-}
-
-fn bind_report_task(
-    connection: &rusqlite::Connection,
-    active: &ActiveCaseSnapshot,
-    principal_id: &str,
-    key: &str,
-    arguments_sha256: &str,
-    task_id: &str,
-    state: &AppState,
-) -> Result<Option<transport::dto::JobSnapshotDto>, CommandError> {
-    let binding = McpTaskBinding {
-        case_id: active.meta.id.0.clone(),
-        case_session_id: active.session_id.clone(),
-        principal_id: principal_id.into(),
-        operation: "start_report_export".into(),
-        idempotency_key: key.into(),
-        arguments_sha256: arguments_sha256.into(),
-        task_id: task_id.into(),
-    };
-    let selected = McpTaskBindingRepo::new(connection)
-        .insert_or_get(&binding)
+    let connection = app_services::connection::open_existing_case_db(&active.db_path())
         .map_err(app_services::connection::command_error_from_db)?;
-    if selected.task_id == task_id {
-        return Ok(None);
+    let admitted = task_submission::report(
+        TaskSubmission {
+            connection: &connection,
+            root: &active.case_root,
+            case_id: &active.meta.id,
+            session_id: &active.session_id,
+            principal_id: &invocation.actor,
+            idempotency_key: input.idempotency_key.as_deref(),
+        },
+        &input,
+    )?;
+    if admitted.launch {
+        crate::mcp_report_task::start_existing(
+            state,
+            &active.meta,
+            &active.case_root,
+            admitted.request,
+            admitted.job_id.0.clone(),
+        )?;
     }
-    let _ = state.task_manager.cancel(task_id);
-    let _ = app_services::job_service::request_cancellation(
-        connection,
-        &domain::JobId(task_id.to_owned()),
-        "Duplicate MCP report task cancelled",
-    );
-    app_services::job_service::get_job_from_db(connection, &domain::JobId(selected.task_id))
-        .map(Some)
-        .map_err(CommandError::from_typed_service_error)
+    let value = if admitted.created {
+        serde_json::json!({"jobId":admitted.job_id.0,"kind":"Report export","status":"pending"})
+    } else {
+        serde_json::to_value(
+            app_services::job_service::get_job_from_db(&connection, &admitted.job_id)
+                .map_err(CommandError::from_typed_service_error)?,
+        )
+        .map_err(CommandError::from_service_error)?
+    };
+    Ok(tool_response(Ok(value)))
 }

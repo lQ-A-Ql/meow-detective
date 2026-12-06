@@ -2,6 +2,65 @@ use super::{call, request, server};
 use serde_json::{json, Value};
 
 #[tokio::test]
+async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding() {
+    let (state, endpoint, temporary) = server().await;
+    let active =
+        app_services::case_service::create_case(temporary.path(), "Report recovery", None).unwrap();
+    let case_root = active.case_root.clone();
+    let connection = active.connection().unwrap();
+    let input = transport::dto::mcp_host::McpHostStartReportExportRequestDto {
+        template_id: "report-summary".into(),
+        format: "json".into(),
+        idempotency_key: Some("pending-report".into()),
+    };
+    let admitted = app_services::mcp_host_service::task_submission::report(
+        app_services::mcp_host_service::task_submission::TaskSubmission {
+            connection: &connection,
+            root: &case_root,
+            case_id: &active.meta.id,
+            session_id: &active.session_id,
+            principal_id: "http",
+            idempotency_key: input.idempotency_key.as_deref(),
+        },
+        &input,
+    )
+    .unwrap();
+    drop(connection);
+    drop(active);
+    let reopened = app_services::case_service::open_case(&case_root).unwrap();
+    app_services::job_service::recover_interrupted_jobs(&reopened.connection().unwrap()).unwrap();
+    *state.active_case.lock().unwrap() = Some(reopened);
+    let snapshot = crate::commands::command_support::require_active_case(&state).unwrap();
+    crate::mcp_host::recovery::recover_pending(&state, &snapshot).unwrap();
+    for (_, result) in state
+        .task_manager
+        .wait_all(std::time::Duration::from_secs(10))
+    {
+        result.unwrap();
+    }
+    let arguments = serde_json::to_value(input).unwrap();
+    let replay = call(&endpoint, "forensics.start_report_export", arguments).await;
+    assert_eq!(replay["isError"], false, "{replay}");
+    assert_eq!(replay["structuredContent"]["id"], admitted.job_id.0);
+    assert_eq!(replay["structuredContent"]["status"], "completed");
+    let connection = app_services::connection::open_existing_case_db(&snapshot.db_path()).unwrap();
+    assert_eq!(
+        persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
+            .list_recent(10)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        app_services::report::get_report_history(&connection, &snapshot.case_id)
+            .unwrap()
+            .len(),
+        1
+    );
+    state.mcp_host.shutdown();
+}
+
+#[tokio::test]
 async fn report_requests_share_idempotency_across_connections() {
     let (state, endpoint, temporary) = server().await;
     *state.active_case.lock().unwrap() = Some(

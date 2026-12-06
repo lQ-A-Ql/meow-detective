@@ -5,6 +5,7 @@ mod context;
 mod execution;
 mod handler;
 mod invocation;
+pub(crate) mod recovery;
 mod result;
 mod runtime;
 

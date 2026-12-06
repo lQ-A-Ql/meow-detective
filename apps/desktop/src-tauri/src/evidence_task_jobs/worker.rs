@@ -68,8 +68,8 @@ fn execute(
             "Evidence changed while task was queued",
         ));
     }
-    if !persistence_sqlite::repositories::job_repo::JobRepo::new(conn)
-        .start(&domain::JobId(ctx.plan.task.task_id.clone()))
+    if !persistence_sqlite::repositories::mcp_task_binding_repo::McpTaskBindingRepo::new(conn)
+        .start_job(&domain::JobId(ctx.plan.task.task_id.clone()))
         .map_err(app_services::connection::command_error_from_db)?
     {
         return Err(CommandError::cancelled(

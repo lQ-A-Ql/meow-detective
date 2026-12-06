@@ -23,7 +23,16 @@ impl<'a> EvidenceTaskRepo<'a> {
         self.conn.query_row("SELECT COUNT(*) FROM evidence_tasks WHERE case_id=?1 AND state IN ('queued','running','cancelling')",[case_id],|row|row.get(0)).map_err(Into::into)
     }
     pub fn recover_all(&self) -> DbResult<()> {
-        self.conn.execute("UPDATE evidence_tasks SET state='failed',error_code='interrupted',updated_at=datetime('now') WHERE state IN ('queued','running','cancelling')",[])?;
+        self.conn.execute(
+            "UPDATE evidence_tasks SET state='failed',error_code='interrupted',updated_at=datetime('now')
+             WHERE state IN ('queued','running','cancelling') AND NOT (
+                 state='queued' AND EXISTS(
+                     SELECT 1 FROM mcp_task_dispatch AS dispatch JOIN jobs ON jobs.id=dispatch.task_id
+                     WHERE dispatch.task_id=evidence_tasks.task_id AND dispatch.started=0 AND jobs.status='pending'
+                 )
+             )",
+            [],
+        )?;
         Ok(())
     }
     pub fn request_cancel(&self, case_id: &str, task_id: &str) -> DbResult<()> {

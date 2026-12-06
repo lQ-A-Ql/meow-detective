@@ -23,8 +23,21 @@ pub(crate) fn start(
     let conn = app_services::connection::open_existing_case_db(&db_path)
         .map_err(app_services::connection::command_error_from_db)?;
     let plan = evidence_tasks::plan(&conn, &active.case_root, &case, request)?;
+    launch(state, app, active, plan)
+}
+
+pub(crate) fn launch(
+    state: AppState,
+    app: AppHandle,
+    active: crate::commands::command_support::ActiveCaseSnapshot,
+    plan: evidence_tasks::EvidenceTaskPlan,
+) -> Result<EvidenceTaskDto, CommandError> {
+    let case = domain::CaseId(active.case_id.clone());
+    let db_path = active.db_path();
+    let conn = app_services::connection::open_existing_case_db(&db_path)
+        .map_err(app_services::connection::command_error_from_db)?;
     let task = plan.task.clone();
-    if !plan.launch {
+    if !plan.launch || state.task_manager.is_running(&task.task_id) {
         return Ok(task);
     }
     let token = Arc::new(AtomicBool::new(false));
@@ -70,6 +83,12 @@ pub(crate) fn start(
     if let Err(error) = manager.spawn_scoped(task.task_id.clone(), scope, token, move || {
         worker::run(context, worker_token)
     }) {
+        if matches!(
+            error,
+            app_services::task_runtime::TaskRegistrationError::DuplicateTaskId(_)
+        ) {
+            return Ok(task);
+        }
         let error = CommandError::internal(format!("Task registration failed: {error}"));
         evidence_tasks::finish(
             &conn,

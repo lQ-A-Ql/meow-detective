@@ -269,7 +269,19 @@ pub fn recover_interrupted_jobs(conn: &Connection) -> Result<RecoveryResult, Job
 
     let recovered_job_ids: Vec<String> = interrupted_ids
         .into_iter()
+        .filter_map(|id| {
+            match persistence_sqlite::repositories::mcp_task_binding_repo::McpTaskBindingRepo::new(
+                conn,
+            )
+            .awaiting_dispatch(&id.0)
+            {
+                Ok(true) => None,
+                Ok(false) => Some(Ok(id)),
+                Err(error) => Some(Err(error)),
+            }
+        })
         .map(|id| {
+            let id = id?;
             repo.fail_interrupted(&id, "Interrupted — application exited unexpectedly")?;
             Ok(id.0)
         })

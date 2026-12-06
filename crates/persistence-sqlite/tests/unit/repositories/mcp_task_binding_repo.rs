@@ -20,7 +20,7 @@ fn setup() -> rusqlite::Connection {
 }
 
 #[test]
-fn binding_is_idempotent_and_scoped_to_the_case_and_entry_point() {
+fn binding_is_unique_and_scoped_to_the_case_and_entry_point() {
     let connection = setup();
     let repo = McpTaskBindingRepo::new(&connection);
     let binding = McpTaskBinding {
@@ -33,8 +33,8 @@ fn binding_is_idempotent_and_scoped_to_the_case_and_entry_point() {
         task_id: "job-1".into(),
     };
 
-    assert_eq!(repo.insert_or_get(&binding).unwrap(), binding);
-    assert_eq!(repo.insert_or_get(&binding).unwrap(), binding);
+    repo.insert(&binding).unwrap();
+    assert!(repo.insert(&binding).is_err());
     assert_eq!(
         repo.find("case-1", "http", "start_content_index", "request-1")
             .unwrap(),

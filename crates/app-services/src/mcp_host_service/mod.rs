@@ -13,6 +13,7 @@ mod queries;
 mod read_file;
 mod sanitization;
 mod search;
+pub mod task_submission;
 mod timeline;
 
 pub use analysis::{execute_analysis_tool, McpHostAnalysisQueryContext};

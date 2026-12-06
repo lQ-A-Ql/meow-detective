@@ -37,16 +37,21 @@ pub fn plan(
     let json = serde_json::to_string(&request)
         .map_err(|_| CommandError::internal("Task request encoding failed"))?;
     let fingerprint = hex::encode(Sha256::digest(format!("{json}:{revision}")));
-    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+    let transaction = conn
+        .is_autocommit()
+        .then(|| {
+            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+        })
+        .transpose()
         .map_err(CommandError::from_service_error)?;
-    if let Some(record) = EvidenceTaskRepo::new(&tx)
+    if let Some(record) = EvidenceTaskRepo::new(conn)
         .reusable(&case.0, &fingerprint)
         .map_err(CommandError::from_service_error)?
     {
         let reusable = record.state != "completed"
             || (kind == "digest"
                 && !digest_requests_recompute(&request)
-                && completed_digest_is_current(&tx, root, case, &request, &record)?);
+                && completed_digest_is_current(conn, root, case, &request, &record)?);
         if reusable {
             return Ok(EvidenceTaskPlan {
                 task: dto(record)?,
@@ -55,14 +60,14 @@ pub fn plan(
             });
         }
     }
-    if EvidenceTaskRepo::new(&tx)
+    if EvidenceTaskRepo::new(conn)
         .active_count(&case.0)
         .map_err(CommandError::from_service_error)?
         >= 32
     {
         return Err(CommandError::conflict("Evidence task queue is full"));
     }
-    let id = JobRepo::new(&tx)
+    let id = JobRepo::new(conn)
         .create(&case.0, kind)
         .map_err(CommandError::from_service_error)?;
     let record = EvidenceTaskRecord {
@@ -78,14 +83,37 @@ pub fn plan(
         result_json: None,
         error_code: None,
     };
-    EvidenceTaskRepo::new(&tx)
+    EvidenceTaskRepo::new(conn)
         .insert(&record)
         .map_err(CommandError::from_service_error)?;
-    tx.commit().map_err(CommandError::from_service_error)?;
+    if let Some(transaction) = transaction {
+        transaction
+            .commit()
+            .map_err(CommandError::from_service_error)?;
+    }
     Ok(EvidenceTaskPlan {
         task: dto(record)?,
         request,
         launch: true,
+    })
+}
+
+pub fn plan_relaunch(
+    conn: &rusqlite::Connection,
+    case: &CaseId,
+    task_id: &str,
+) -> Result<EvidenceTaskPlan, CommandError> {
+    let record = EvidenceTaskRepo::new(conn)
+        .find(&case.0, task_id)
+        .map_err(CommandError::from_service_error)?
+        .ok_or_else(|| CommandError::not_found("Evidence task"))?;
+    let launch = record.state == "queued";
+    let request = serde_json::from_str(&record.request_json)
+        .map_err(|_| CommandError::internal("Stored evidence task request is invalid"))?;
+    Ok(EvidenceTaskPlan {
+        task: dto(record)?,
+        request,
+        launch,
     })
 }
 

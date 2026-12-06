@@ -1,4 +1,4 @@
-use crate::{DbError, DbResult};
+use crate::DbResult;
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub struct McpTaskBindingRepo<'a> {
@@ -60,19 +60,49 @@ impl<'a> McpTaskBindingRepo<'a> {
         Ok(())
     }
 
-    pub fn insert_or_get(&self, binding: &McpTaskBinding) -> DbResult<McpTaskBinding> {
-        match self.insert(binding) {
-            Ok(()) => Ok(binding.clone()),
-            Err(DbError::Sqlite(rusqlite::Error::SqliteFailure(_, _))) => self
-                .find(
-                    &binding.case_id,
-                    &binding.principal_id,
-                    &binding.operation,
-                    &binding.idempotency_key,
-                )?
-                .ok_or_else(|| DbError::System("MCP task binding conflict".into())),
-            Err(error) => Err(error),
+    pub fn pending_dispatches(&self, case_id: &str) -> DbResult<Vec<(String, String, String)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT dispatch.task_id,jobs.kind,dispatch.request_json FROM mcp_task_dispatch AS dispatch
+             JOIN jobs ON jobs.id=dispatch.task_id
+             WHERE jobs.case_id=?1 AND jobs.status='pending' AND dispatch.started=0 ORDER BY dispatch.task_id",
+        )?;
+        let rows =
+            statement.query_map([case_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+    pub fn prepare_dispatch(&self, task_id: &str, request_json: &str) -> DbResult<()> {
+        self.conn.execute(
+            "INSERT INTO mcp_task_dispatch(task_id,request_json) VALUES(?1,?2) ON CONFLICT(task_id) DO NOTHING",
+            params![task_id, request_json],
+        )?;
+        Ok(())
+    }
+    pub fn awaiting_dispatch(&self, task_id: &str) -> DbResult<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM mcp_task_dispatch JOIN jobs ON jobs.id=task_id
+             WHERE task_id=?1 AND started=0 AND jobs.status='pending')",
+            [task_id],
+            |row| row.get(0),
+        )?)
+    }
+    pub fn dispatch_request(&self, task_id: &str) -> DbResult<String> {
+        Ok(self.conn.query_row(
+            "SELECT request_json FROM mcp_task_dispatch WHERE task_id=?1",
+            [task_id],
+            |row| row.get(0),
+        )?)
+    }
+    pub fn start_job(&self, task_id: &domain::JobId) -> DbResult<bool> {
+        let transaction = self.conn.unchecked_transaction()?;
+        let started = super::job_repo::JobRepo::new(&transaction).start(task_id)?;
+        if started {
+            transaction.execute(
+                "UPDATE mcp_task_dispatch SET started=1 WHERE task_id=?1",
+                [&task_id.0],
+            )?;
         }
+        transaction.commit()?;
+        Ok(started)
     }
 }
 
