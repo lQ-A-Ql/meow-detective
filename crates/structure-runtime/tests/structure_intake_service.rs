@@ -416,6 +416,21 @@ fn raw_observation_persists_metadata_receipt_and_native_bytes() {
         PathBuf::from(sources.source_path(&source_id).unwrap()),
         path.canonicalize().unwrap()
     );
+    let registered = sources
+        .find_by_case(&fixture.case_id)
+        .unwrap()
+        .into_iter()
+        .find(|source| source.id == source_id)
+        .unwrap();
+    assert_eq!(
+        registered.provenance.canonical_source_path,
+        Some(path.canonicalize().unwrap())
+    );
+    assert_eq!(registered.provenance.reader_kind.as_deref(), Some("raw"));
+    assert_eq!(
+        registered.provenance.provenance_status,
+        domain::DataSourceProvenanceStatus::Recorded
+    );
     let (reference, revision) = SourceRevisionRepo::new(&fixture.connection)
         .current(&input.case_id, &input.source_id)
         .unwrap();

@@ -2,6 +2,7 @@ use chrono::Utc;
 use domain::{
     structure::{SourceRevisionContent, SourceRevisionRef},
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
+    DataSourceProvenanceStatus,
 };
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -153,10 +154,13 @@ fn data_source(locator: &IntakeLocator) -> Result<DataSource, StructureIntakeSer
             .and_then(|value| value.to_str())
             .ok_or(StructureIntakeServiceError::InvalidLocator)?
             .into(),
-        kind,
+        kind: kind.clone(),
         source_path: path.clone(),
         imported_at: Utc::now(),
         provenance: DataSourceProvenance {
+            canonical_source_path: Some(path.clone()),
+            reader_kind: Some(kind.to_string()),
+            provenance_status: DataSourceProvenanceStatus::Recorded,
             evidence_size,
             ..DataSourceProvenance::unknown()
         },
