@@ -6,13 +6,19 @@ use crate::evidence_lineage::{self, LineagePublicationError, PreparedLineage};
 use super::{ActivityDefinition, ActivityOutput, RuntimeError, RuntimeStart};
 
 pub(super) fn recover(start: &RuntimeStart<'_>) -> Result<(), RuntimeError> {
-    evidence_lineage::recover_pending_for_run(
+    let recovered = evidence_lineage::recover_pending_for_run(
         start.connection,
         start.case_root,
         start.owner,
         &start.request.resource_policy,
         start.cancel,
     )?;
+    if recovered.unavailable_intents != 0 {
+        tracing::warn!(
+            unavailable_intents = recovered.unavailable_intents,
+            "Historical lineage inputs are unavailable"
+        );
+    }
     Ok(())
 }
 
@@ -101,6 +107,13 @@ pub(super) fn drain(
     if !report.complete {
         return Err(RuntimeError::InvalidOutput);
     }
+    evidence_lineage::recover_investigation_for_run(
+        start.connection,
+        start.case_root,
+        start.owner,
+        &start.request.resource_policy,
+        start.cancel,
+    )?;
     Ok(())
 }
 

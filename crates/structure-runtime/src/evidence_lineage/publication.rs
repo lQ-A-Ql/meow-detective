@@ -41,6 +41,14 @@ pub fn stage_in_transaction(
     let version = manifest::assertion(manifest)?;
     let repository = EvidenceLineageRepo::new(transaction);
     repository.record_receipt_in_transaction(transaction, &binding.receipt)?;
+    let mut projections = vec![ProjectionRequest {
+        projection: manifest::PROJECTION.into(),
+    }];
+    if manifest::has_investigation(manifest) {
+        projections.push(ProjectionRequest {
+            projection: manifest::INVESTIGATION.into(),
+        });
+    }
     let published = repository.publish_in_transaction(
         transaction,
         &AssertionPublication {
@@ -48,12 +56,13 @@ pub fn stage_in_transaction(
             relation: domain::evidence_lineage::LineageRelationKind::Observation,
             head: HeadExpectation::Preserve,
             actor_id: "system",
-            projections: &[ProjectionRequest {
-                projection: manifest::PROJECTION.into(),
-            }],
+            projections: &projections,
         },
     )?;
-    if published.projection_intent_ids != [checkpoint.intent_id.clone()] {
+    if !published
+        .projection_intent_ids
+        .contains(&checkpoint.intent_id)
+    {
         return Err(LineagePublicationError::Binding);
     }
     let fact = PreparedFact {
@@ -95,9 +104,7 @@ pub(super) fn publish_fact(
             projections: &[],
         },
     )?;
-    record_execution(transaction, binding, fact, evidence, Some(authority))?;
-    super::topology_projection::project(transaction, fact)?;
-    super::analysis_links::project(transaction, fact)
+    record_execution(transaction, binding, fact, evidence, Some(authority))
 }
 
 fn record_execution(

@@ -11,8 +11,11 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use super::{
-    manifest::LineageCheckpoint, page_storage, publication::publish_fact,
-    recovery::RecoveredLineage, LineagePublicationError, LineagePublicationResult, PreparedLineage,
+    manifest::{self, LineageCheckpoint},
+    page_storage,
+    publication::publish_fact,
+    recovery::RecoveredLineage,
+    LineagePublicationError, LineagePublicationResult, PreparedLineage,
 };
 
 const LEASE_MS: u32 = 300_000;
@@ -59,6 +62,7 @@ impl PreparedLineage {
             next,
             completed_pages: 0,
             claim: None,
+            investigation: false,
         })
     }
 }
@@ -75,7 +79,13 @@ pub fn drain(
         return Err(LineagePublicationError::Binding);
     }
     recovered.pages.manifest.require_policy(policy)?;
-    let checkpoint = super::manifest::checkpoint(&recovered.pages.manifest)?;
+    let projection = if recovered.investigation {
+        manifest::INVESTIGATION
+    } else {
+        manifest::PROJECTION
+    };
+    let checkpoint =
+        super::manifest::checkpoint_for_projection(&recovered.pages.manifest, projection)?;
     if recovered.claim.is_none() && !claim(connection, recovered, &checkpoint, projection_owner)? {
         return Ok(report(recovered, checkpoint));
     }
@@ -108,7 +118,12 @@ pub fn drain(
         let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
             .map_err(persistence_sqlite::DbError::from)?;
         recovered.pages.native.store()?;
-        {
+        if recovered.investigation {
+            for fact in page.facts.iter().rev() {
+                super::topology_projection::project(&tx, fact)?;
+                super::analysis_links::project(&tx, fact)?;
+            }
+        } else {
             let authority = EvidenceLineageRepo::new(&tx).projection_execution_authority(
                 &tx,
                 recovered

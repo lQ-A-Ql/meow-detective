@@ -56,9 +56,10 @@ impl EvidenceLineageRepo<'_> {
         raws.into_iter().map(parse).collect()
     }
 
-    pub fn recoverable_native_projections_for_run(
+    pub fn recoverable_projections_for_run(
         &self,
         key: &RunKey,
+        projection: &str,
         now_ms: u64,
         snapshot: &LineageSnapshot,
         page: LineagePageRequest,
@@ -66,6 +67,7 @@ impl EvidenceLineageRepo<'_> {
         storage::consistent_read(self.conn, || {
             key.validate()
                 .map_err(|_| LineageRepoError::Invalid("projection run"))?;
+            storage::text(projection)?;
             self.validate_snapshot(snapshot)?;
             if snapshot.case_id() != key.case_id {
                 return Err(LineageRepoError::InvalidCursor);
@@ -73,7 +75,14 @@ impl EvidenceLineageRepo<'_> {
             storage::number(now_ms)?;
             let query = canonical_identity_digest(
                 "native-lineage-run-recovery-v1",
-                &(key, now_ms, snapshot, page.limit, page.max_bytes),
+                &(
+                    key,
+                    projection,
+                    now_ms,
+                    snapshot,
+                    page.limit,
+                    page.max_bytes,
+                ),
             )?;
             page.validate(&query, snapshot.high_water())?;
             let (after, after_id) = page.after();
@@ -83,12 +92,13 @@ impl EvidenceLineageRepo<'_> {
                 params![
                     key.case_id,
                     key.run_id,
-                    NATIVE_EXECUTION_PROJECTION,
+                    projection,
                     now_ms,
                     snapshot.high_water(),
                     after,
                     after_id,
                     u32::from(page.limit) + 1,
+                    NATIVE_EXECUTION_PROJECTION,
                 ],
                 &page,
                 snapshot.high_water(),
@@ -115,8 +125,7 @@ const RUN_RECOVERY: &str =
         ON assertion.case_id=intent.case_id AND assertion.version_id=intent.assertion_version_id
      WHERE checkpoint.case_id=?1 AND checkpoint.run_id=?2
         AND intent.case_id=checkpoint.case_id
-        AND intent.intent_id=json_extract(checkpoint.checkpoint_json,'$.intentId')
-        AND checkpoint.checkpoint_id='lineage:'||intent.intent_id
+        AND checkpoint.checkpoint_id='lineage:'||json_extract(checkpoint.checkpoint_json,'$.intentId')
         AND json_extract(checkpoint.checkpoint_json,'$.caseId')=checkpoint.case_id
         AND json_extract(checkpoint.checkpoint_json,'$.assertionVersionId')=intent.assertion_version_id
         AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.key.caseId')=?1
@@ -124,6 +133,9 @@ const RUN_RECOVERY: &str =
         AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.attemptId')=checkpoint.attempt_id
         AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.workKey')=checkpoint.work_key
         AND intent.projection=?3 AND intent.ledger_sequence<=?5
+        AND (?3=?9 OR EXISTS(SELECT 1 FROM lineage_projection_intents AS native
+            WHERE native.case_id=intent.case_id AND native.assertion_version_id=intent.assertion_version_id
+                AND native.projection=?9 AND native.state='completed'))
         AND (intent.state IN ('pending','failed')
             OR (intent.state='running' AND intent.lease_until_ms<=?4))
         AND (intent.ledger_sequence>?6 OR (intent.ledger_sequence=?6 AND intent.intent_id>?7))

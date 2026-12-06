@@ -1816,8 +1816,9 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     .unwrap();
     let snapshot = repository.snapshot(&fixture.case_id.0).unwrap();
     let pending = repository
-        .recoverable_native_projections_for_run(
+        .recoverable_projections_for_run(
             &retry.key,
+            structure_runtime::evidence_lineage::NATIVE_LINEAGE_PROJECTION,
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
@@ -1837,8 +1838,9 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     let mut other_run = retry.key.clone();
     other_run.run_id = "independent-run-without-native-projection".into();
     assert!(repository
-        .recoverable_native_projections_for_run(
+        .recoverable_projections_for_run(
             &other_run,
+            structure_runtime::evidence_lineage::NATIVE_LINEAGE_PROJECTION,
             1,
             &snapshot,
             LineagePageRequest::default(),

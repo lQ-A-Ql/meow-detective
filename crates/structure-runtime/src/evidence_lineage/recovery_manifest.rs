@@ -24,7 +24,10 @@ pub(super) fn load(
     let intent = repository
         .projection_intent(case_id, intent_id)?
         .ok_or(LineagePublicationError::Binding)?;
-    if intent.projection != manifest::PROJECTION {
+    if !matches!(
+        intent.projection.as_str(),
+        manifest::PROJECTION | manifest::INVESTIGATION
+    ) {
         return Err(LineagePublicationError::Binding);
     }
     let record = repository
@@ -32,7 +35,7 @@ pub(super) fn load(
         .ok_or(LineagePublicationError::Binding)?;
     let manifest: LineageManifest =
         serde_json::from_value(record.version.definition().payload["manifest"].clone())?;
-    let checkpoint = manifest::checkpoint(&manifest)?;
+    let checkpoint = manifest::checkpoint_for_projection(&manifest, &intent.projection)?;
     if checkpoint.case_id != case_id
         || checkpoint.intent_id != intent_id
         || checkpoint.assertion_version_id != intent.assertion_version_id

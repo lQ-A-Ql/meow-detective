@@ -15,6 +15,8 @@ use super::{LineagePublicationError, LineagePublicationResult};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunLineageRecoveryReport {
     pub completed_intents: u64,
+    pub failed_investigation_intents: u64,
+    pub unavailable_intents: u64,
 }
 
 pub fn recover_pending_for_run(
@@ -59,8 +61,9 @@ pub fn recover_pending_for_run(
             },
             Some(cancel),
         )?;
-        let page = repository.recoverable_native_projections_for_run(
+        let page = repository.recoverable_projections_for_run(
             &owner.key,
+            super::manifest::PROJECTION,
             now,
             &snapshot,
             LineagePageRequest {
@@ -70,14 +73,18 @@ pub fn recover_pending_for_run(
             },
         )?;
         for intent in page.items {
-            recover_intent(connection, root, owner, &intent, policy, (now, cancel))?;
-            report.completed_intents = report
-                .completed_intents
-                .checked_add(1)
-                .ok_or(LineagePublicationError::Binding)?;
+            if recover_intent(connection, root, owner, &intent, policy, (now, cancel))? {
+                report.completed_intents += 1;
+            } else {
+                report.unavailable_intents += 1;
+            }
         }
         cursor = page.next;
         if cursor.is_none() {
+            let investigation =
+                super::investigation::recover(connection, root, owner, policy, cancel)?;
+            report.completed_intents += investigation.completed_intents;
+            report.failed_investigation_intents = investigation.failed_investigation_intents;
             return Ok(report);
         }
     }
@@ -90,7 +97,7 @@ fn recover_intent(
     intent: &ProjectionIntent,
     policy: &StructureResourcePolicy,
     control: (u64, &AtomicBool),
-) -> LineagePublicationResult<()> {
+) -> LineagePublicationResult<bool> {
     let (checkpoint, manifest, _) =
         super::recovery_manifest::load(connection, &owner.key.case_id, &intent.intent_id)?;
     if manifest.binding.owner.key != owner.key {
@@ -100,15 +107,42 @@ fn recover_intent(
     if intent.state == ProjectionState::Running {
         let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
             .map_err(persistence_sqlite::DbError::from)?;
-        if !EvidenceLineageRepo::new(&tx).recover_expired_native_projection_for_run_in_transaction(
+        if !EvidenceLineageRepo::new(&tx).recover_expired_projection_for_run_in_transaction(
             &tx,
             &owner.key,
             &intent.intent_id,
+            super::manifest::PROJECTION,
             now,
         )? {
             return Err(persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::LostProjectionOwner.into());
         }
         tx.commit().map_err(persistence_sqlite::DbError::from)?;
+    }
+    let available = EvidenceLineageRepo::new(connection).availability(
+        &domain::evidence_lineage::EvidenceRef::receipt(manifest.binding.receipt.clone())?,
+    )?;
+    if !available.is_available() {
+        let tx = connection
+            .unchecked_transaction()
+            .map_err(persistence_sqlite::DbError::from)?;
+        let repo = EvidenceLineageRepo::new(&tx);
+        let claim = repo.claim_projection_in_transaction(
+            &tx,
+            &intent.case_id,
+            &intent.intent_id,
+            &owner.owner_id,
+            now,
+            300_000,
+        )?;
+        repo.finish_projection_in_transaction(
+            &tx,
+            &claim,
+            &intent.progress,
+            now,
+            Some("source_unavailable"),
+        )?;
+        tx.commit().map_err(persistence_sqlite::DbError::from)?;
+        return Ok(false);
     }
     let mut restored = super::recover(connection, root, &checkpoint, policy, cancel)?;
     let drained = super::drain(
@@ -122,5 +156,5 @@ fn recover_intent(
     if !drained.complete {
         return Err(LineagePublicationError::Binding);
     }
-    Ok(())
+    Ok(true)
 }

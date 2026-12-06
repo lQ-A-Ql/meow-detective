@@ -22,6 +22,7 @@ pub struct RecoveredLineage {
     pub(super) next: Option<LineagePageCursor>,
     pub(super) completed_pages: u64,
     pub(super) claim: Option<ProjectionClaim>,
+    pub(super) investigation: bool,
 }
 
 pub fn recover(
@@ -36,7 +37,10 @@ pub fn recover(
     }
     let (_, manifest, intent) =
         super::recovery_manifest::load(connection, &checkpoint.case_id, &checkpoint.intent_id)?;
-    manifest::require_checkpoint(&manifest, checkpoint)?;
+    if manifest::checkpoint_for_projection(&manifest, &intent.projection)? != *checkpoint {
+        return Err(LineagePublicationError::Binding);
+    }
+    let investigation = intent.projection == manifest::INVESTIGATION;
     manifest.require_policy(policy)?;
     let original = StructureReceiptRepo::new(connection)
         .get_for_run(&manifest.binding.owner, manifest.binding.receipt.id())?
@@ -87,6 +91,7 @@ pub fn recover(
         next,
         completed_pages: intent.progress.completed_items,
         claim: None,
+        investigation,
     })
 }
 

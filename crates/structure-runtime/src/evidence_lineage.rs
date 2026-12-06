@@ -4,6 +4,7 @@ mod analysis;
 mod analysis_links;
 mod definition;
 mod error;
+mod investigation;
 mod manifest;
 mod namespace;
 mod native;
@@ -28,6 +29,7 @@ mod topology;
 mod topology_projection;
 
 pub use error::LineagePublicationError;
+pub use investigation::recover as recover_investigation_for_run;
 pub use manifest::LineageCheckpoint;
 pub use pages::{
     LineageBinding, LineageManifest, LineageOrigin, LineagePageCursor, LineageVerification,
