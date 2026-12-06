@@ -1,5 +1,7 @@
 #[path = "support/evidence_case.rs"]
 mod fixture;
+#[path = "nested_evidence/revision_binding.rs"]
+mod revision_binding;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;

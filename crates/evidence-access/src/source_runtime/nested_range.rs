@@ -1,15 +1,17 @@
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
-use domain::{CaseId, DataSourceId, FileEntryId};
+use domain::{structure::SourceRevisionRef, CaseId, DataSourceId, DataSourceKind, FileEntryId};
 use evidence_core::{EvidenceReader, EvidenceReaderFactory, ReaderCapabilities, ReaderInfo};
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::nested_evidence_repo::{
-    NestedEvidenceRepo, NestedRangeLocator,
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo,
+    nested_evidence_repo::{NestedEvidenceRepo, NestedRangeLocator},
 };
+use source_kernel::source_runtime::read_scope::SourceReadScope;
 
 use crate::digest_service::{identity, DigestTarget};
-use crate::file_service::{read_file_bytes_for_case, SourceReadContext};
+use crate::file_service::{read_file_bytes_for_case, SourceReadContext, SourceReadSession};
 
 /// A fixed VHD stored as a file in a registered parent source.
 pub struct NestedRangeFactory {
@@ -50,20 +52,20 @@ impl NestedRangeFactory {
         }
     }
 
-    fn open_case(&self) -> io::Result<rusqlite::Connection> {
-        let conn = rusqlite::Connection::open_with_flags(
-            self.case_root.join("app.db"),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(io::Error::other)?;
-        let repo = NestedEvidenceRepo::new(&conn);
+    fn open_case(&self) -> io::Result<(rusqlite::Connection, SourceRevisionRef, Vec<PathBuf>)> {
+        let conn = persistence_sqlite::open_existing_case_read_only(&self.case_root.join("app.db"))
+            .map_err(io::Error::other)?;
+        let transaction = conn.unchecked_transaction().map_err(io::Error::other)?;
+        let repo = NestedEvidenceRepo::new(&transaction);
         let mut parent = self.parent_id.clone();
         let mut file = self.file_id.clone();
         let mut revision = self.revision.clone();
+        let mut parent_revision = None;
+        let mut paths = Vec::new();
         for _ in 0..4 {
             let file_id = crate::source_db::encode_source_scoped_id(&parent, &file.0);
             let current = identity::snapshot(
-                &conn,
+                &transaction,
                 &self.case_root,
                 &self.case_id,
                 &DigestTarget {
@@ -76,8 +78,40 @@ impl NestedRangeFactory {
             if current.revision != revision {
                 return Err(io::Error::other(super::SourceInvalidated));
             }
+            if parent_revision.is_none() {
+                parent_revision = Some(current.capture.source);
+            }
+            if DataSourceRepo::new(&transaction)
+                .source_kind(&parent)
+                .map_err(io::Error::other)?
+                == DataSourceKind::LogicalDirectory
+            {
+                let source = crate::source_db::open_ready_source_read_only_by_id(
+                    &transaction,
+                    &self.case_root,
+                    &self.case_id,
+                    &parent,
+                )
+                .map_err(io::Error::other)?;
+                let mut context = SourceReadContext::new(
+                    &source.connection,
+                    &transaction,
+                    &self.case_root,
+                    &self.case_id,
+                    &parent,
+                );
+                paths.push(
+                    crate::file_service::get_file_path_for_entry(&mut context, &file.0)
+                        .map_err(io::Error::other)?,
+                );
+            }
             let Some(locator) = repo.find_range(&parent).map_err(io::Error::other)? else {
-                return Ok(conn);
+                transaction.commit().map_err(io::Error::other)?;
+                return Ok((
+                    conn,
+                    parent_revision.expect("the first parent snapshot was verified"),
+                    paths,
+                ));
             };
             parent = locator.parent_id;
             file = locator.file_id;
@@ -88,23 +122,37 @@ impl NestedRangeFactory {
             "nested evidence exceeds four levels",
         ))
     }
-}
 
-impl EvidenceReaderFactory for NestedRangeFactory {
-    fn open_reader(&self) -> io::Result<Box<dyn EvidenceReader>> {
-        let case_conn = self.open_case()?;
-        let parent = crate::source_db::open_ready_source_read_only_by_id(
-            &case_conn,
-            &self.case_root,
-            &self.case_id,
-            &self.parent_id,
-        )
-        .map_err(io::Error::other)?;
+    pub fn open_bound_reader(&self) -> io::Result<(Box<dyn EvidenceReader>, SourceReadScope)> {
+        let (case_conn, parent_revision, mut paths) = self.open_case()?;
+        let mut scope =
+            super::content::acquire_catalog_scope(&case_conn, &self.case_root, &parent_revision)
+                .map_err(io::Error::other)?;
+        if !paths.is_empty() {
+            paths.extend(
+                super::content::physical_backing_paths(
+                    &case_conn,
+                    &self.case_root,
+                    &parent_revision,
+                )
+                .map_err(io::Error::other)?,
+            );
+            paths.sort();
+            paths.dedup();
+            scope = scope.with_backing_files(&paths)?;
+        }
+        let mut session = SourceReadSession::open(&self.case_root, &self.case_id, &self.parent_id)
+            .and_then(|session| {
+                session.configured(|context| context.with_read_scope(scope.clone()))
+            })
+            .map_err(io::Error::other)?;
         let physical_length = self.length.checked_add(512).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "nested VHD length overflow")
         })?;
-        let entry = FileRepo::new(&parent.connection)
-            .find_by_id(&self.file_id)
+        let entry = session
+            .with_context(|context| {
+                Ok(FileRepo::new(context.source_connection()).find_by_id(&self.file_id)?)
+            })
             .map_err(io::Error::other)?
             .filter(|entry| {
                 entry.is_file()
@@ -113,11 +161,7 @@ impl EvidenceReaderFactory for NestedRangeFactory {
             })
             .ok_or_else(|| io::Error::other(super::SourceInvalidated))?;
         let reader = ParentFileReader {
-            source_conn: parent.connection,
-            case_conn,
-            case_root: self.case_root.clone(),
-            case_id: self.case_id.clone(),
-            parent_id: self.parent_id.clone(),
+            session,
             file_id: entry.id,
             info: ReaderInfo {
                 path: PathBuf::from(entry.path),
@@ -126,8 +170,16 @@ impl EvidenceReaderFactory for NestedRangeFactory {
             },
             position: 0,
         };
-        evidence_core::reader::open_fixed_vhd_payload(Box::new(reader))
-            .map(|reader| Box::new(reader) as Box<dyn EvidenceReader>)
+        let reader = evidence_core::reader::open_fixed_vhd_payload(Box::new(reader))?;
+        self.validate_snapshot()?;
+        scope.validate_full()?;
+        Ok((scope.wrap(Box::new(reader))?, scope))
+    }
+}
+
+impl EvidenceReaderFactory for NestedRangeFactory {
+    fn open_reader(&self) -> io::Result<Box<dyn EvidenceReader>> {
+        self.open_bound_reader().map(|(reader, _)| reader)
     }
 
     fn logical_size(&self) -> u64 {
@@ -152,11 +204,7 @@ impl EvidenceReaderFactory for NestedRangeFactory {
 }
 
 struct ParentFileReader {
-    source_conn: rusqlite::Connection,
-    case_conn: rusqlite::Connection,
-    case_root: PathBuf,
-    case_id: CaseId,
-    parent_id: DataSourceId,
+    session: SourceReadSession,
     file_id: FileEntryId,
     info: ReaderInfo,
     position: u64,
@@ -170,14 +218,11 @@ impl Read for ParentFileReader {
         if length == 0 {
             return Ok(0);
         }
-        let mut context = SourceReadContext::new(
-            &self.source_conn,
-            &self.case_conn,
-            &self.case_root,
-            &self.case_id,
-            &self.parent_id,
-        );
-        let bytes = read_file_bytes_for_case(&mut context, &self.file_id, self.position, length)
+        let bytes = self
+            .session
+            .with_context(|context| {
+                read_file_bytes_for_case(context, &self.file_id, self.position, length)
+            })
             .map_err(io::Error::other)?;
         if bytes.is_empty() || bytes.len() > length as usize {
             return Err(io::Error::new(

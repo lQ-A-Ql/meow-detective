@@ -4,7 +4,8 @@ use std::{
 };
 
 use domain::{
-    CaseId, DataSource, DataSourceId, DataSourceKind, FileEntryId, NestedEvidenceLineage,
+    structure::SourceRevisionRef, CaseId, DataSource, DataSourceId, DataSourceKind, FileEntryId,
+    NestedEvidenceLineage,
 };
 use evidence_access::source_runtime::nested_range::NestedRangeFactory;
 use evidence_core::EvidenceReaderFactory;
@@ -68,28 +69,40 @@ pub fn register_fixed_vhd_range(
         probe_kind: "vhd-fixed-range".into(),
     };
     let repo = NestedEvidenceRepo::new(conn);
-    let probe = if let Some(existing) = repo.find_range(&source_id)? {
-        if existing != locator {
-            return Err(NestedEvidenceError::WrongCase);
-        }
-        factory.validate_snapshot()?;
-        bind_nested_parent(conn, case_id, &source_id, &locator.parent_id)?;
+    let existing = repo.find_range(&source_id)?;
+    if existing
+        .as_ref()
+        .is_some_and(|existing| existing != &locator)
+    {
+        return Err(NestedEvidenceError::WrongCase);
+    }
+    let (mut reader, parent_scope) = factory.open_bound_reader()?;
+    let detected = if existing.is_some() {
         None
     } else {
-        let mut reader = factory.open_reader()?;
-        let detected = super::platform::detect(reader.as_mut())?;
-        factory.validate_snapshot()?;
-        check_cancel(cancel)?;
+        Some(super::platform::detect(reader.as_mut())?)
+    };
+    factory.validate_snapshot()?;
+    parent_scope.validate_full()?;
+    check_cancel(cancel)?;
+    let _fence = parent_scope.fence_connection(conn);
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(persistence_sqlite::DbError::from)?;
+    if let Some(detected) = &detected {
         persist_range(
-            conn,
-            case_id,
+            &tx,
             &source_id,
             &locator,
             &lineage,
             detected.platform,
+            parent_scope.source(),
         )?;
-        Some(detected.probe)
-    };
+    } else {
+        bind_nested_parent(&tx, &source_id, parent_scope.source())?;
+    }
+    parent_scope.validate_full()?;
+    tx.commit().map_err(persistence_sqlite::DbError::from)?;
     Ok(NestedEvidenceMaterialized {
         result: NestedEvidenceMaterializedDto {
             lineage: super::to_dto(lineage),
@@ -97,17 +110,17 @@ pub fn register_fixed_vhd_range(
             import_state: "pending".into(),
             import_job_id: None,
         },
-        probe,
+        probe: detected.map(|detected| detected.probe),
     })
 }
 
 fn persist_range(
     conn: &Connection,
-    case_id: &CaseId,
     id: &DataSourceId,
     locator: &NestedRangeLocator,
     lineage: &NestedEvidenceLineage,
     platform: &str,
+    parent: &SourceRevisionRef,
 ) -> Result<(), NestedEvidenceError> {
     let mut provenance = domain::DataSourceProvenance::unknown();
     provenance.evidence_size = Some(locator.length);
@@ -120,29 +133,25 @@ fn persist_range(
         imported_at: chrono::Utc::now(),
         provenance,
     };
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
+    let case_id = CaseId(parent.case_id.clone());
     let storage = DataSourceStorage::source_db(&id.0, Some(platform), Some("nested_range".into()));
-    DataSourceRepo::new(&tx).insert_with_storage(case_id, &source, &storage)?;
-    let repo = NestedEvidenceRepo::new(&tx);
+    DataSourceRepo::new(conn).insert_with_storage(&case_id, &source, &storage)?;
+    let repo = NestedEvidenceRepo::new(conn);
     repo.insert_range(id, locator)?;
     repo.upsert(lineage)?;
-    bind_nested_parent(&tx, case_id, id, &locator.parent_id)?;
-    tx.commit().map_err(persistence_sqlite::DbError::from)?;
+    bind_nested_parent(conn, id, parent)?;
     Ok(())
 }
 
 fn bind_nested_parent(
     conn: &Connection,
-    case_id: &CaseId,
     derived_id: &DataSourceId,
-    parent_id: &DataSourceId,
+    parent: &SourceRevisionRef,
 ) -> Result<(), NestedEvidenceError> {
     let revisions = SourceRevisionRepo::new(conn);
-    let (parent, _) = revisions.current(&case_id.0, &parent_id.0)?;
+    revisions.require_current(parent)?;
     revisions
-        .bind_inputs(&case_id.0, &derived_id.0, &[parent])
+        .bind_inputs(&parent.case_id, &derived_id.0, std::slice::from_ref(parent))
         .map_err(Into::into)
 }
 
