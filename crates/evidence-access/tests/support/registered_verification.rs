@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use super::evidence;
 
 use chrono::Utc;
 use domain::{
@@ -103,7 +104,7 @@ impl Fixture {
         )
     }
 
-    fn register(
+    pub(super) fn register(
         &self,
         id: &str,
         kind: DataSourceKind,
@@ -133,7 +134,7 @@ impl Fixture {
         if !parents.is_empty() {
             revisions.bind_inputs(&self.case_id.0, id, parents).unwrap();
         }
-        let content = evidence_access::source_runtime::content::capture(
+        let content = evidence::source_runtime::content::capture(
             &source.source_path,
             &source.kind,
             &std::sync::atomic::AtomicBool::new(false),
@@ -152,7 +153,7 @@ impl Fixture {
                 true,
             )
             .unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
+        evidence::source_runtime::content::persist_registered_content(
             &control, &reference, &content,
         )
         .unwrap();

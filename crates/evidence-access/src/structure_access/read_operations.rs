@@ -29,7 +29,7 @@ pub fn plan_registered_read_operations(
 ) -> Result<ReadOperationPlan, RegisteredMappingError> {
     let scope = super::acquire_registered_scope(connection, case_root, source)?;
     let selected = selected::prepare(connection, case_root, source, range, cancel)?;
-    scope.validate()?;
+    scope.validate_full()?;
     source_kernel::source_runtime::range_view::check_active(cancel, None)?;
     Ok(selected.plan.as_ref().clone())
 }

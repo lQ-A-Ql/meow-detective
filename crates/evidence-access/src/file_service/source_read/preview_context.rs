@@ -59,6 +59,9 @@ impl PreviewReadContext for SourceReadContext<'_> {
             &self.case_id.0,
         )?;
         match &self.state.read_scope {
+            Some(scope) if self.state.bounded_readers => {
+                scope.wrap_for_bounded_read(reader).map_err(Into::into)
+            }
             Some(scope) => scope.wrap(reader).map_err(Into::into),
             None => Ok(reader),
         }
@@ -70,13 +73,7 @@ impl PreviewReadContext for SourceReadContext<'_> {
         candidate: &crate::file_service::viewer::PreviewPartitionCandidate,
     ) -> Result<(Box<dyn evidence_core::EvidenceReader>, u64, String), FileServiceError> {
         self.validate_scope()?;
-        let (reader, offset, kind) =
-            bitlocker::open_candidate_block_reader(self, descriptor, candidate)?;
-        let reader = match &self.state.read_scope {
-            Some(scope) => scope.wrap(reader)?,
-            None => reader,
-        };
-        Ok((reader, offset, kind))
+        bitlocker::open_candidate_block_reader(self, descriptor, candidate)
     }
 
     fn is_bitlocker_candidate(
@@ -132,5 +129,18 @@ impl PreviewReadContext for SourceReadContext<'_> {
             .read_range(offset, length)
             .map(Some)
             .map_err(Into::into)
+    }
+}
+
+impl SourceReadContext<'_> {
+    pub(crate) fn open_candidate_for_bounded_read(
+        &mut self,
+        descriptor: &PreviewDescriptor,
+        candidate: &crate::file_service::viewer::PreviewPartitionCandidate,
+    ) -> Result<(Box<dyn evidence_core::EvidenceReader>, u64, String), FileServiceError> {
+        let previous = std::mem::replace(&mut self.state.bounded_readers, true);
+        let result = self.open_candidate_block_reader(descriptor, candidate);
+        self.state.bounded_readers = previous;
+        result
     }
 }

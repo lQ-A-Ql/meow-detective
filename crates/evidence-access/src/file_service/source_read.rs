@@ -76,6 +76,7 @@ struct SourceReadState {
     cephfs_readers: HashMap<String, PreparedCephFsFileReader>,
     bitlocker_runtime: Option<Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
     read_scope: Option<source_kernel::source_runtime::read_scope::SourceReadScope>,
+    bounded_readers: bool,
     prepared_lvm: Option<Arc<crate::lvm::PreparedLvmFilesystem>>,
     prepared_lvm_partitions: Option<Vec<crate::file_service::viewer::PreviewPartitionCandidate>>,
 }

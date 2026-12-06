@@ -1,4 +1,5 @@
 use std::{collections::BTreeSet, path::PathBuf};
+use super::kernel;
 
 use chrono::Utc;
 use domain::{
@@ -15,7 +16,7 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
 };
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::namespace_snapshot::{
+use kernel::source_runtime::namespace_snapshot::{
     FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
 };
 
@@ -66,7 +67,7 @@ impl Fixture {
         DataSourceRepo::new(&case)
             .insert_with_storage(&case_id, &source, &storage)
             .unwrap();
-        let control = source_kernel::source_db::open_source_db(root.path(), &source_id).unwrap();
+        let control = kernel::source_db::open_source_db(root.path(), &source_id).unwrap();
         DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case_id, &source)
             .unwrap();
@@ -100,7 +101,7 @@ impl Fixture {
     }
 
     pub fn control(&self) -> rusqlite::Connection {
-        source_kernel::source_db::open_registered_source_db(
+        kernel::source_db::open_registered_source_db(
             &self.case,
             self.root.path(),
             &DataSourceId(self.source.source_id.clone()),

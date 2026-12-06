@@ -98,7 +98,7 @@ impl MountFileHandle for FilesystemRangeHandle {
     }
 
     fn read_at(&mut self, offset: u64, length: usize) -> io::Result<Vec<u8>> {
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         if offset > self.size {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -113,7 +113,7 @@ impl MountFileHandle for FilesystemRangeHandle {
         }
 
         if let Some(mut data) = self.cached_range(offset, bounded_length) {
-            if let Err(error) = self.scope.validate() {
+            if let Err(error) = self.scope.validate_cached() {
                 data.fill(0);
                 return Err(error);
             }
@@ -123,7 +123,7 @@ impl MountFileHandle for FilesystemRangeHandle {
 
         let fetch_length = self.fetch_length(offset, bounded_length);
         let mut fetched = self.read_from_filesystem(offset, fetch_length)?;
-        if let Err(error) = self.scope.validate() {
+        if let Err(error) = self.scope.validate_cached() {
             fetched.fill(0);
             return Err(error);
         }

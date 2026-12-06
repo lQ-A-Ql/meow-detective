@@ -51,7 +51,7 @@ impl LeafContentReader {
         {
             return Err(invalid("leaf content scope differs from its backing"));
         }
-        scope.validate()?;
+        scope.validate_full()?;
         let host_domain = scope.host_io_domain()?;
         let trace = trace::LeafTrace::new(selected, demand.priority);
         Ok(Self {
@@ -106,7 +106,7 @@ impl LeafContentReader {
         deadline: Option<u64>,
     ) -> io::Result<usize> {
         evidence_core::reader::check_read_control(cancel, deadline)?;
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         if output.is_empty() || self.position >= self.content.logical_size {
             return Ok(0);
         }
@@ -157,7 +157,7 @@ impl LeafContentReader {
         let start = (self.position - range.start()) as usize;
         let count = output.len().min(buffer.bytes().len() - start);
         output[..count].copy_from_slice(&buffer.bytes()[start..start + count]);
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         evidence_core::reader::check_read_control(cancel, deadline)?;
         self.position += count as u64;
         Ok(count)
@@ -172,7 +172,7 @@ impl Read for LeafContentReader {
 
 impl Seek for LeafContentReader {
     fn seek(&mut self, target: SeekFrom) -> io::Result<u64> {
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         let next = match target {
             SeekFrom::Start(value) => i128::from(value),
             SeekFrom::Current(value) => i128::from(self.position) + i128::from(value),
@@ -210,7 +210,7 @@ impl EvidenceReader for LeafContentReader {
     }
 
     fn validate_read_scope(&self) -> io::Result<()> {
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         self.inner.validate_read_scope()
     }
 

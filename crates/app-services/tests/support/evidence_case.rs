@@ -13,7 +13,10 @@ pub struct EvidenceCase {
 }
 impl EvidenceCase {
     pub fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
+        let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.codex-tmp/evidence-fixtures");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let temp = tempfile::tempdir_in(workspace).unwrap();
         let active = app_services::case_service::create_case(
             &temp.path().join("cases"),
             "evidence-test",
@@ -42,27 +45,44 @@ impl EvidenceCase {
         DataSourceRepo::new(conn)
             .insert_with_storage(&self.active.meta.id, &source, &storage)
             .unwrap();
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .bind(
-                &self.active.meta.id.0,
-                &source.id.0,
-                &domain::structure::SourceRevisionContent::observed(
-                    domain::structure::AcquisitionId::new("evidence-fixture").unwrap(),
-                    if path.is_file() {
-                        path.metadata().unwrap().len()
-                    } else {
-                        0
-                    },
-                    None,
-                ),
-                true,
+        let content = matches!(source.kind, DataSourceKind::Raw | DataSourceKind::E01).then(|| {
+            evidence_access::source_runtime::content::capture(
+                path,
+                &source.kind,
+                &std::sync::atomic::AtomicBool::new(false),
             )
-            .unwrap();
+            .unwrap()
+        });
+        let reference =
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+                .bind(
+                    &self.active.meta.id.0,
+                    &source.id.0,
+                    &domain::structure::SourceRevisionContent::observed(
+                        domain::structure::AcquisitionId::new("evidence-fixture").unwrap(),
+                        if let Some(content) = &content {
+                            content.logical_size
+                        } else if path.is_file() {
+                            path.metadata().unwrap().len()
+                        } else {
+                            0
+                        },
+                        content.as_ref().map(|content| content.metadata_identity()),
+                    ),
+                    true,
+                )
+                .unwrap();
         let local =
             source_kernel::source_db::open_source_db(&self.active.case_root, &source.id).unwrap();
         DataSourceRepo::new(&local)
             .upsert_source_local_metadata(&self.active.meta.id, &source)
             .unwrap();
+        if let Some(content) = &content {
+            evidence_access::source_runtime::content::persist_registered_content(
+                &local, &reference, content,
+            )
+            .unwrap();
+        }
         publish_source(&local, &source.id);
         local
     }

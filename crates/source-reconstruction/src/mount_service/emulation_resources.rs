@@ -62,7 +62,7 @@ impl PreparedEmulationMedium {
 
 impl PreparedEmulationResources {
     pub fn validate(&self) -> Result<(), MountServiceError> {
-        self.scope.validate().map_err(Into::into)
+        self.scope.validate_full().map_err(Into::into)
     }
 
     pub fn facts(&self) -> &EmulationPreflightFacts {
@@ -154,7 +154,7 @@ impl<'a> EmulationService<'a> {
                 }]
             }
         };
-        input.scope.validate()?;
+        input.scope.validate_full()?;
         Ok(PreparedEmulationResources {
             scope: input.scope,
             facts,
@@ -192,7 +192,7 @@ impl<'a> EmulationService<'a> {
         transaction
             .commit()
             .map_err(persistence_sqlite::DbError::from)?;
-        scope.validate()?;
+        scope.validate_full()?;
         Ok(ResolvedInput {
             source,
             scope,

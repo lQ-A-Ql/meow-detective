@@ -79,7 +79,7 @@ fn read_source(
         )?;
     }
     let summary = summarize(context, &handle, &scope, lineage)?;
-    scope.validate()?;
+    scope.validate_full()?;
     Ok(ReportSourceDto {
         data_source_id: source.id.0,
         name: source.name,

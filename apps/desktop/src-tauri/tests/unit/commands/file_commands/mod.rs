@@ -16,11 +16,10 @@ use transport::{
 
 fn media_range_for_file(
     state: &AppState,
-    connection: &rusqlite::Connection,
     request: &MediaRangeRequestDto,
 ) -> Result<MediaRangeResponseDto, CommandError> {
     support::increment_media_range_call(
         &crate::commands::command_support::require_active_case(state)?.case_id,
     );
-    media_range_for_file_inner(state, connection, request)
+    media_range_for_file_inner(state, request)
 }

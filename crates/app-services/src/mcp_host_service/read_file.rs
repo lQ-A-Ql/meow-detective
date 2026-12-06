@@ -68,11 +68,8 @@ pub(super) fn read_file(
     let bytes = if expected_length == 0 {
         Vec::new()
     } else {
-        file_service::read_preview_session_range_for_case_with_bitlocker(
-            context.bitlocker_runtime,
+        file_service::read_preview_session_range_for_case(
             context.preview_runtime,
-            query.connection,
-            query.case_root,
             &query.case_meta.id,
             &ViewerRangeRequestDto {
                 handle_id: session.handle_id.clone(),

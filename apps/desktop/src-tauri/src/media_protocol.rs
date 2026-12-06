@@ -2,7 +2,6 @@ use crate::state::AppState;
 use app_services::evidence::EvidenceService;
 use base64::Engine;
 use std::borrow::Cow;
-use std::path::PathBuf;
 use tauri::http::{self, header, StatusCode};
 use tauri::{AppHandle, Manager, Wry};
 
@@ -164,17 +163,7 @@ fn handle_media_protocol_request_inner(
         .map(str::to_string);
 
     let app_state = app_state.inner().clone();
-    let connection = app_state.get_read_connection().map_err(|error| {
-        let status = if error.contains("No active case") {
-            StatusCode::NOT_FOUND
-        } else {
-            StatusCode::INTERNAL_SERVER_ERROR
-        };
-        (status, "media backend unavailable".to_string())
-    })?;
-    let (case_id, case_root) = active_media_case(&app_state)?;
-
-    let case_id = domain::CaseId(case_id);
+    let case_id = domain::CaseId(active_media_case(&app_state)?);
     let (size, mime) = preview_session_metadata(&app_state, &case_id, &handle_id)?;
     let range = match parse_media_range_header(
         range_header.as_deref(),
@@ -187,8 +176,6 @@ fn handle_media_protocol_request_inner(
 
     let bytes = read_media_protocol_bytes(
         &app_state,
-        &connection,
-        &case_root,
         &case_id,
         &handle_id,
         range.start,
@@ -232,7 +219,7 @@ fn handle_media_protocol_request_inner(
         .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))
 }
 
-fn active_media_case(state: &AppState) -> Result<(String, PathBuf), ProtocolError> {
+fn active_media_case(state: &AppState) -> Result<String, ProtocolError> {
     let guard = state.active_case.lock().map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -245,7 +232,7 @@ fn active_media_case(state: &AppState) -> Result<(String, PathBuf), ProtocolErro
             "media handle unavailable".to_string(),
         )
     })?;
-    Ok((active.meta.id.0.clone(), active.case_root.clone()))
+    Ok(active.meta.id.0.clone())
 }
 
 fn preview_session_metadata(
@@ -269,8 +256,6 @@ fn preview_session_metadata(
 
 fn read_media_protocol_bytes(
     state: &AppState,
-    conn: &rusqlite::Connection,
-    case_root: &std::path::Path,
     case_id: &domain::CaseId,
     handle_id: &str,
     offset: u64,
@@ -281,8 +266,6 @@ fn read_media_protocol_bytes(
         state.bitlocker_runtime.clone(),
     )
     .read(
-        conn,
-        case_root,
         case_id,
         &transport::dto::ViewerRangeRequestDto {
             handle_id: handle_id.to_string(),

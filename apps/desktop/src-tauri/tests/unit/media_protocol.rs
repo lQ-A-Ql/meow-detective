@@ -237,12 +237,8 @@ fn protocol_mid_raw_image_range_reads_expected_bytes() {
             &file_id,
         )
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        let read_conn = persistence_sqlite::open_existing_case_read_only(&case_root.join("app.db"))
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         let bytes = read_media_protocol_bytes(
             state,
-            &read_conn,
-            case_root,
             &case_id,
             &handle.handle_id,
             512 + 7,
@@ -251,9 +247,6 @@ fn protocol_mid_raw_image_range_reads_expected_bytes() {
         .map_err(|(_, message)| persistence_sqlite::DbError::System(message))?;
 
         assert_eq!(bytes, vec![b'B'; 9]);
-        assert!(read_conn
-            .execute("UPDATE cases SET name='forbidden'", [])
-            .is_err());
         Ok(())
     });
 }

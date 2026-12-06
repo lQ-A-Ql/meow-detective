@@ -4,7 +4,7 @@ use domain::CaseId;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{
     close_preview_session_for_case, open_preview_session_for_case_with_bitlocker,
-    read_preview_session_range_for_case_with_bitlocker,
+    read_preview_session_range_for_case,
 };
 pub use evidence_access::file_service::{FileServiceError, PreviewRuntimeRegistry};
 use transport::dto::{ViewerHandleDto, ViewerRangeRequestDto, ViewerRangeResponseDto};
@@ -41,19 +41,10 @@ impl EvidenceService {
 
     pub fn read(
         &self,
-        connection: &rusqlite::Connection,
-        case_root: &std::path::Path,
         case_id: &CaseId,
         request: &ViewerRangeRequestDto,
     ) -> Result<ViewerRangeResponseDto, FileServiceError> {
-        read_preview_session_range_for_case_with_bitlocker(
-            &self.bitlocker,
-            &self.preview,
-            connection,
-            case_root,
-            case_id,
-            request,
-        )
+        read_preview_session_range_for_case(&self.preview, case_id, request)
     }
 
     pub fn close(&self, case_id: &CaseId, handle_id: &str) -> Result<bool, FileServiceError> {

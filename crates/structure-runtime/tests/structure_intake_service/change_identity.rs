@@ -75,7 +75,7 @@ fn completed_capture_keeps_its_history_and_rejects_reopened_native_readers_after
     assert_eq!(&original, b"original bytes!!");
     reader.seek(SeekFrom::Start(0)).unwrap();
     rewrite_with_preserved_mtime(&path, b"changed bytes!!!");
-    assert!(scope.validate().is_err());
+    assert!(scope.validate_full().is_err());
     let mut output = [0x5a; 16];
     assert!(reader.read_exact(&mut output).is_err());
     assert_eq!(output, [0; 16]);

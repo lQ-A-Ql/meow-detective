@@ -89,7 +89,11 @@ impl ParallelArtifactReads {
             .transpose()?;
         let scope = match &prepared_rbd {
             Some(runtime) => runtime.read_scope().clone(),
-            None => SourceReadScope::acquire(root, &reference)?,
+            None => evidence_access::source_runtime::content::acquire_catalog_scope(
+                conn,
+                root,
+                &reference,
+            )?,
         };
         Ok(Self {
             root: root.into(),
@@ -146,7 +150,7 @@ impl ParallelArtifactReads {
         limit: usize,
     ) -> Result<CandidateSource, FileServiceError> {
         let _activity = OpeningActivity::new(self.metrics.clone());
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         self.runtime.validate_publication()?;
         let pool = self.runtime.resource_pool();
         let _routing = pool.enter();
@@ -180,7 +184,7 @@ impl ParallelArtifactReads {
             CandidateSource::Reader(reader) => RangeContentReader::Streaming(reader),
             CandidateSource::Deferred(_) => unreachable!("worker reader opens source content"),
         };
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         let active = self.metrics.active.fetch_add(1, Ordering::AcqRel) + 1;
         self.metrics.peak.fetch_max(active, Ordering::Relaxed);
         let seekable = matches!(reader, RangeContentReader::Seekable(_));
@@ -299,7 +303,7 @@ impl WorkerReader {
             ));
         }
         self.owner.runtime.validate_publication()?;
-        self.owner.scope.validate()
+        self.owner.scope.validate_cached()
     }
 }
 

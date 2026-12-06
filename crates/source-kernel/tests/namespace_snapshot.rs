@@ -1,5 +1,6 @@
 #[path = "support/namespace_snapshot.rs"]
 mod fixture;
+use source_kernel as kernel;
 
 #[path = "namespace_snapshot/analysis_generation.rs"]
 mod analysis_generation;

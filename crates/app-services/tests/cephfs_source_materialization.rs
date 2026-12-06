@@ -576,8 +576,6 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
     assert_eq!(
         read_preview_session_bytes_for_case(
             &registry,
-            &fixture.case_conn,
-            fixture.root.path(),
             &fixture.case_id,
             &handle.handle_id,
             0,

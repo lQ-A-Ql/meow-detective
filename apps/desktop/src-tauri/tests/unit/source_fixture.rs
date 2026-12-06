@@ -11,8 +11,24 @@ pub(crate) fn seal_source(
             .case_id(source_id)?;
     let sources =
         persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection);
-    let size = if sources.source_kind(source_id)? == domain::DataSourceKind::Raw {
-        std::fs::metadata(sources.source_path(source_id)?)?.len()
+    let kind = sources.source_kind(source_id)?;
+    let content = if matches!(
+        kind,
+        domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+    ) {
+        Some(
+            evidence_access::source_runtime::content::capture(
+                std::path::Path::new(&sources.source_path(source_id)?),
+                &kind,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?,
+        )
+    } else {
+        None
+    };
+    let size = if let Some(content) = &content {
+        content.logical_size
     } else {
         persistence_source::repositories::file_repo::FileRepo::new(connection)
             .find_by_data_source(source_id)?
@@ -20,16 +36,23 @@ pub(crate) fn seal_source(
             .filter_map(|entry| entry.size)
             .sum()
     };
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case).bind(
-        &case_id.0,
-        &source_id.0,
-        &domain::structure::SourceRevisionContent::observed(
-            domain::structure::AcquisitionId::new("desktop-fixture").unwrap(),
-            size,
-            None,
-        ),
-        true,
-    )?;
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
+            .bind(
+                &case_id.0,
+                &source_id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId::new("desktop-fixture").unwrap(),
+                    size,
+                    content.as_ref().map(|content| content.metadata_identity()),
+                ),
+                true,
+            )?;
+    if let Some(content) = &content {
+        evidence_access::source_runtime::content::persist_registered_content(
+            connection, &reference, content,
+        )?;
+    }
     let source = source_kernel::source_db::open_fjall_source_for_build(connection, source_id)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let key =

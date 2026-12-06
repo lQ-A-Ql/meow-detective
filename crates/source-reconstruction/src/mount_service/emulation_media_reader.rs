@@ -21,7 +21,7 @@ pub(super) fn open_for_scope(
     source: &DataSource,
     scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<Box<dyn EvidenceReader>, MountServiceError> {
-    scope.validate()?;
+    scope.validate_full()?;
     let reader = match source.kind {
         DataSourceKind::CephRbd => {
             ceph_reconstruction::ceph_reconstruction::open_derived_rbd_reader(

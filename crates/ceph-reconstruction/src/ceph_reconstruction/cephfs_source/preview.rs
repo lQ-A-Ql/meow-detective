@@ -40,10 +40,10 @@ pub struct PreparedCephFsFileReader {
 
 impl PreparedCephFsFileReader {
     pub fn validate_scope(&self) -> CephFsSourceResult<()> {
-        Ok(self.scope.validate()?)
+        Ok(self.scope.validate_cached()?)
     }
     pub fn read_range(&mut self, offset: u64, length: usize) -> CephFsSourceResult<Vec<u8>> {
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         if offset > self.size {
             return Err(CephFsSourceError::InvalidInput(
                 "preview offset exceeds file size",
@@ -56,7 +56,7 @@ impl PreparedCephFsFileReader {
             .read_range(offset, length)
             .map(|range| range.bytes)
             .map_err(|error| CephFsSourceError::InconsistentState(error.to_string()))?;
-        if let Err(error) = self.scope.validate() {
+        if let Err(error) = self.scope.validate_cached() {
             bytes.fill(0);
             return Err(error.into());
         }

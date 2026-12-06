@@ -4,6 +4,11 @@ use source_kernel::source_runtime::read_scope::SourceReadScope;
 use std::sync::Arc;
 
 impl SourceReadContext<'_> {
+    pub(crate) fn for_bounded_read(mut self) -> Self {
+        self.state.bounded_readers = true;
+        self
+    }
+
     pub fn with_read_scope(mut self, scope: SourceReadScope) -> Result<Self, FileServiceError> {
         if scope.source().case_id != self.case_id.0
             || scope.source().source_id != self.data_source_id.0
@@ -12,7 +17,7 @@ impl SourceReadContext<'_> {
                 "read scope belongs to another source or case",
             ));
         }
-        scope.validate()?;
+        scope.validate_cached()?;
         self.state.read_scope = Some(scope);
         Ok(self)
     }

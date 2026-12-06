@@ -1,5 +1,6 @@
 use std::{path::Path, sync::Arc};
 
+use super::{MountServiceError, PreparedPhysicalImageKind};
 use domain::{structure::SourceRevisionRef, CaseId, DataSourceId};
 use evidence_block::{BlockProvider, EvidenceReaderBlockProvider, ReadOnlyScsiDevice};
 use evidence_mount::{MountReadPolicy, MountSession};
@@ -7,9 +8,6 @@ use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 use rusqlite::Connection;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
-
-use super::{MountServiceError, PreparedPhysicalImageKind};
 
 pub struct MountService<'a> {
     connection: &'a Connection,
@@ -97,24 +95,15 @@ pub(super) fn catalog_scope(
     conn: &Connection,
     root: &Path,
     reference: &SourceRevisionRef,
-) -> Result<SourceReadScope, MountServiceError> {
+) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, MountServiceError> {
     let kind = DataSourceRepo::new(conn).source_kind(&DataSourceId(reference.source_id.clone()))?;
     if matches!(
         kind,
         domain::DataSourceKind::Raw | domain::DataSourceKind::E01
     ) {
-        let scope = SourceReadScope::acquire(root, reference)?;
-        let (content, _permit) = evidence_access::source_runtime::content::load_registered_content(
-            conn, root, reference,
-        )?;
-        let paths = content
-            .snapshot
-            .paths()
-            .map(Path::to_path_buf)
-            .collect::<Vec<_>>();
-        let scope = scope.with_backing_files(&paths)?;
-        content.snapshot.validate()?;
-        return Ok(scope);
+        return Ok(
+            evidence_access::source_runtime::content::acquire_catalog_scope(conn, root, reference)?,
+        );
     }
     super::emulation_media::media_source_scope(conn, root, reference)
 }

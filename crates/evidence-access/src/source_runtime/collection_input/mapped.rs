@@ -173,7 +173,7 @@ impl MappedCollectionInput {
         }
         crate::structure_access::acquire_registered_scope(connection, root, &self.capture.source)
             .map_err(content_error)?
-            .validate()?;
+            .validate_cached()?;
         Ok(())
     }
 

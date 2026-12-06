@@ -36,7 +36,7 @@ impl LeafContentReader {
                 range,
                 cancel,
                 deadline,
-                || scope.validate(),
+                || scope.validate_cached(),
                 |control_cancel| {
                     Self::read_service(
                         inner.as_mut(),
@@ -57,7 +57,7 @@ impl LeafContentReader {
                 range,
                 cancel,
                 deadline,
-                || scope.validate(),
+                || scope.validate_cached(),
                 |control| {
                     let cancel = control.cancel_flag()?;
                     Self::read_service(

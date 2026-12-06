@@ -1,6 +1,7 @@
 #[allow(dead_code)]
 #[path = "../support/namespace_snapshot.rs"]
 mod fixture;
+use crate as kernel;
 
 use std::{
     collections::BTreeSet,

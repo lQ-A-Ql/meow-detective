@@ -161,11 +161,11 @@ fn save_result(
         repo.write(RESULT_KEY, &encoded)?;
     }
     check_active(cancel)?;
-    scope.validate()?;
+    scope.validate_full()?;
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
-    scope.validate()?;
+    scope.validate_full()?;
     Ok(())
 }
 

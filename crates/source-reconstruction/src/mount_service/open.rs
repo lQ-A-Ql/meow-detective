@@ -24,7 +24,7 @@ pub(super) fn prepare_mount_session(
     policy: MountReadPolicy,
     scope: SourceReadScope,
 ) -> Result<MountSession, MountServiceError> {
-    scope.validate()?;
+    scope.validate_full()?;
     let source = DataSourceRepo::new(case_conn)
         .find_by_id(case_id, data_source_id)?
         .ok_or_else(|| MountServiceError::NotFound("data source".to_string()))?;
@@ -86,7 +86,7 @@ pub(super) fn prepare_mount_session(
     session
         .read_directory(&evidence_mount::MountPath::root(), None, 1)
         .map_err(|error| MountServiceError::Catalog(error.to_string()))?;
-    scope.validate()?;
+    scope.validate_full()?;
     Ok(session)
 }
 

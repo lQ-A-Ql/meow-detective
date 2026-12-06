@@ -185,7 +185,7 @@ fn changing_the_backing_file_invalidates_the_probe_and_its_forked_physical_scope
         .unwrap()
         .set_len(1024)
         .unwrap();
-    assert!(scope.validate().is_err());
-    assert!(worker.validate().is_err());
+    assert!(scope.validate_full().is_err());
+    assert!(worker.validate_full().is_err());
     assert!(output.proof.validate().is_err());
 }

@@ -125,7 +125,7 @@ fn source_revision_change_rejects_frozen_report_inputs_and_preserves_history() {
     revisions
         .bind(&source.case_id, &source.source_id, &content, true)
         .unwrap();
-    assert!(pending.scopes[0].validate().is_err());
+    assert!(pending.scopes[0].validate_full().is_err());
     {
         let tx = connection.unchecked_transaction().unwrap();
         assert!(pending

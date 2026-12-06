@@ -104,7 +104,7 @@ pub fn discover_volumes_from_registered_sources(
         .collect::<Result<Vec<_>, LvmPlanError>>()?;
     snapshot.validate()?;
     for scope in scopes {
-        scope.validate()?;
+        scope.validate_full()?;
     }
     for input in inputs {
         revisions.require_current(&input.source)?;

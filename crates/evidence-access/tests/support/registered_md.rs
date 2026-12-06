@@ -1,0 +1,252 @@
+use std::{fs::File, path::PathBuf, sync::atomic::AtomicBool};
+
+use chrono::Utc;
+use domain::{
+    structure::{
+        AcquisitionId, NativeObjectId, RevisionConsistency, SourceRevisionContent,
+        SourceRevisionRef, StorageObjectVersion, StorageObjectVersionKind, StructureViewAttempt,
+    },
+    DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
+};
+use evidence_access::mdraid::{self, MdRaidArrayPlan, MdRaidDiscoveryMember};
+use persistence_source::{fjall, runtime::partition_marker::partition_projection_marker};
+use persistence_sqlite::repositories::{
+    catalog_publication_repo::CatalogPublicationRepo,
+    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    processing_phase_repo::{
+        DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
+        ProcessingPhaseCompletion, ProcessingPhaseTransition,
+    },
+    source_revision_repo::SourceRevisionRepo,
+    storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
+    structure_view_attempt_repo::StructureViewAttemptRepo,
+};
+
+use crate::support::Fixture;
+
+pub struct RegisteredArray {
+    pub source: SourceRevisionRef,
+    pub parents: Vec<SourceRevisionRef>,
+    pub size: u64,
+    pub physical_bytes: u64,
+    pub oracle: Vec<u8>,
+}
+
+pub fn array(fixture: &Fixture) -> RegisteredArray {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/mdraid");
+    let mut parents = Vec::new();
+    let mut paths = Vec::new();
+    let mut physical_bytes = 0;
+    for index in 0..2 {
+        let path = fixture.root.path().join(format!("md-member-{index}.raw"));
+        std::io::copy(
+            &mut flate2::read::GzDecoder::new(
+                File::open(
+                    root.join("raid0-v12")
+                        .join(format!("member-{index}.raw.gz")),
+                )
+                .unwrap(),
+            ),
+            &mut File::create(&path).unwrap(),
+        )
+        .unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        physical_bytes += bytes.len() as u64;
+        parents.push(fixture.register(
+            &format!("md-physical-{index}"),
+            DataSourceKind::Raw,
+            path.clone(),
+            &bytes,
+            &[],
+        ));
+        paths.push(path);
+    }
+    let kind = DataSourceKind::Raw;
+    let members = paths
+        .iter()
+        .map(|path| MdRaidDiscoveryMember {
+            source_path: path,
+            source_kind: &kind,
+        })
+        .collect::<Vec<_>>();
+    let mut plans = mdraid::discover_linux_evidence_set_mdraid(&members).unwrap();
+    assert_eq!(plans.len(), 1);
+    let plan = plans.pop().unwrap();
+    let size = mdraid::open_mdraid_reader(&plan, &AtomicBool::new(false))
+        .unwrap()
+        .logical_size();
+    let fingerprint = mdraid::mdraid_array_fingerprint(&plan).unwrap();
+    let source = DataSource {
+        id: DataSourceId(mdraid::registered_source_id(
+            &plan.array_uuid,
+            &fingerprint,
+            &parents,
+        )),
+        name: "Verified native MD array".into(),
+        kind: DataSourceKind::MdRaid,
+        source_path: mdraid::write_mdraid_descriptor(fixture.root.path(), &plan).unwrap(),
+        imported_at: Utc::now(),
+        provenance: DataSourceProvenance::unknown(),
+    };
+    let mut storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
+    storage.import_state = "ready_metadata".into();
+    DataSourceRepo::new(&fixture.conn)
+        .insert_with_storage(&fixture.case_id, &source, &storage)
+        .unwrap();
+    let reference = bind_version(fixture, &source, &plan, &parents, &fingerprint, size);
+    publish_metadata(fixture, &source, &fingerprint);
+    RegisteredArray {
+        source: reference,
+        parents,
+        size,
+        physical_bytes,
+        oracle: std::fs::read(root.join("oracle.bin")).unwrap(),
+    }
+}
+
+fn bind_version(
+    fixture: &Fixture,
+    source: &DataSource,
+    plan: &MdRaidArrayPlan,
+    parents: &[SourceRevisionRef],
+    fingerprint: &str,
+    size: u64,
+) -> SourceRevisionRef {
+    let revisions = SourceRevisionRepo::new(&fixture.conn);
+    revisions
+        .bind_inputs(&fixture.case_id.0, &source.id.0, parents)
+        .unwrap();
+    let native = NativeObjectId::new(
+        "fs-lvm",
+        "mdraid.array_uuid",
+        hex::encode(plan.array_uuid),
+        domain::structure::canonical_identity("md-test-inputs-v1", parents).unwrap(),
+    )
+    .unwrap();
+    let acquisition = AcquisitionId(native.scope.clone());
+    let mut native_versions = Vec::new();
+    for member in &plan.members {
+        let version = mdraid::mdraid_native_version(&member.superblock);
+        if !native_versions.contains(&version) {
+            native_versions.push(version);
+        }
+    }
+    let version = StorageObjectVersion::new(
+        native,
+        revisions.acquisition_ids(parents).unwrap(),
+        source.id.0.clone(),
+        source.id.0.clone(),
+        "fs-lvm/mdraid-v3".into(),
+        "mdraid-policy-v1".into(),
+        fingerprint.into(),
+        parents.to_vec(),
+        native_versions,
+        RevisionConsistency::Coherent,
+        StorageObjectVersionKind::DerivedOutput,
+    )
+    .unwrap();
+    let objects = StorageObjectRepo::new(&fixture.conn);
+    objects
+        .insert_if_absent(&StorageObjectRecord {
+            id: version.storage_object_id.clone(),
+            case_id: fixture.case_id.0.clone(),
+            object_kind: "md_raid".into(),
+            name: source.name.clone(),
+            identity_state: "proven".into(),
+            status: "discovered".into(),
+            provenance_json: serde_json::to_string(plan).unwrap(),
+        })
+        .unwrap();
+    objects.bind_version(&fixture.case_id.0, &version).unwrap();
+    revisions
+        .bind(
+            &fixture.case_id.0,
+            &source.id.0,
+            &SourceRevisionContent::derived(acquisition, size, version.id.0),
+            true,
+        )
+        .unwrap()
+}
+
+fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerprint: &str) {
+    let control =
+        source_kernel::source_db::open_source_db(fixture.root.path(), &source.id).unwrap();
+    DataSourceRepo::new(&control)
+        .upsert_source_local_metadata(&fixture.case_id, source)
+        .unwrap();
+    let phases = DataSourceProcessingPhaseRepo::new(&fixture.conn);
+    let ProcessingPhaseClaim::Acquired(claim) = phases
+        .claim(
+            &source.id,
+            ProcessingPhase::Catalog,
+            1,
+            fingerprint,
+            "native-md-test",
+        )
+        .unwrap()
+    else {
+        panic!("new native array must acquire its publication");
+    };
+    let attempt = claim.attempt_id.as_deref().unwrap();
+    let store = persistence_source::detail::open_store_for_write(&control)
+        .unwrap()
+        .unwrap();
+    let (keyspace, key, marker) = partition_projection_marker(&source.id.0).unwrap();
+    store
+        .write_envelope(keyspace, key, &marker, fjall::PersistMode::SyncAll)
+        .unwrap();
+    drop(store);
+    super::support::seal(&control, &source.id.0, attempt, fingerprint);
+    let store = persistence_source::detail::require_source_store(&control).unwrap();
+    let generation = persistence_source::detail::generation_name(&control).unwrap();
+    let digest = fjall::read_source_generation_manifest(&store, &source.id.0)
+        .unwrap()
+        .immutable_data_digest;
+    StructureViewAttemptRepo::new(&fixture.conn)
+        .bind(
+            &fixture.case_id.0,
+            &StructureViewAttempt {
+                derived_source_id: source.id.0.clone(),
+                input_fingerprint: fingerprint.into(),
+                attempt_id: attempt.into(),
+                owner_id: "native-md-test".into(),
+                generation,
+                receipt: digest.clone(),
+            },
+        )
+        .unwrap();
+    let publications = CatalogPublicationRepo::new(&fixture.conn);
+    let publication = publications
+        .prepare(
+            &source.id,
+            attempt,
+            fingerprint,
+            &persistence_source::control::canonical_source_db_rel_path(&source.id),
+            &digest,
+        )
+        .unwrap();
+    publications
+        .mark_published(&source.id, attempt, &publication.seal)
+        .unwrap();
+    phases
+        .finish(
+            &source.id,
+            ProcessingPhase::Catalog,
+            ProcessingPhaseCompletion::new(
+                1,
+                fingerprint,
+                "native-md-test",
+                attempt,
+                ProcessingPhaseTransition::ready("{}"),
+            ),
+        )
+        .unwrap();
+    persistence_source::publication::catalog_publication::verify_registered_catalog(
+        &fixture.conn,
+        fixture.root.path(),
+        &fixture.case_id,
+        &source.id,
+    )
+    .unwrap();
+}

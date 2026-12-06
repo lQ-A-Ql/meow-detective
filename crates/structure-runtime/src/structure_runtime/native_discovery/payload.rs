@@ -158,7 +158,7 @@ impl NativeObservationResult {
         super::collection_scope::require_same(connection, &self.inputs)?;
         for input in &self.inputs {
             super::validation::current_capture(connection, &input.capture)?;
-            super::probe::observation_scope(connection, root, &input.capture)?.validate()?;
+            super::probe::observation_scope(connection, root, &input.capture)?.validate_full()?;
         }
         for plan in &self.plans {
             super::inputs::validate_plan_parents(connection, plan)?;

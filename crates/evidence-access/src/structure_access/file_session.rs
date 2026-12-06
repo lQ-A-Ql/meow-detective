@@ -93,7 +93,7 @@ impl RegisteredFileSession {
             DataSourceKind::CephFs => FileSessionBackend::CephFs,
             _ => unreachable!(),
         };
-        scope.validate()?;
+        scope.validate_full()?;
         super::plan::check_cancel(cancel)?;
         Ok(Self {
             source,
@@ -111,7 +111,7 @@ impl RegisteredFileSession {
     }
 
     pub fn file_entry(&self, id: &FileEntryId) -> Result<FileEntry, RegisteredFileSessionError> {
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         let entry = FileRepo::new(&self.control)
             .find_by_id(id)?
             .ok_or(RegisteredFileSessionError::MissingFile)?;
@@ -121,7 +121,7 @@ impl RegisteredFileSession {
         if !entry.is_file() {
             return Err(RegisteredFileSessionError::NotFile);
         }
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         Ok(entry)
     }
 
@@ -213,7 +213,7 @@ impl RegisteredFileSession {
         entry: &FileEntry,
         selected: Option<Arc<domain::structure::ReadOperationPlan>>,
     ) -> Result<Box<dyn EvidenceReader>, TargetAccessError> {
-        self.scope.validate()?;
+        self.scope.validate_full()?;
         let reader = match &self.backend {
             FileSessionBackend::Btrfs(filesystem, observations) => {
                 let path = entry.path.strip_prefix("[P0]/").unwrap_or(&entry.path);
@@ -242,7 +242,7 @@ impl RegisteredFileSession {
                 .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?
             }
         };
-        self.scope.validate()?;
+        self.scope.validate_full()?;
         Ok(reader)
     }
 }

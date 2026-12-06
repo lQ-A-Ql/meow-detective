@@ -5,7 +5,7 @@ use domain::{CaseId, DataSourceId};
 use super::{PreviewRuntimeRegistry, PreviewSession};
 
 fn routed_session(case_id: &str, source_id: &str, file_id: &str) -> PreviewSession {
-    PreviewSession::routed(
+    PreviewSession::metadata_only(
         case_id.to_string(),
         source_id.to_string(),
         file_id.to_string(),

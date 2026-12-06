@@ -3,8 +3,11 @@ mod isolated_process;
 #[cfg(windows)]
 #[path = "support/leaf_host_domain.rs"]
 mod leaf_host_domain;
+#[path = "support/registered_md.rs"]
+mod registered_md;
 #[path = "support/registered_verification.rs"]
 mod support;
+use evidence_access as evidence;
 
 use std::{
     io::{Read, Seek, SeekFrom},
@@ -149,32 +152,47 @@ fn more_than_4096_actual_ranges_release_unused_receipts_and_preserve_the_first_p
     let fixture = Fixture::new();
     let bytes = bytes();
     let source = fixture.source("paged-receipts", &bytes, &[]);
+    let scope = evidence_access::structure_access::acquire_registered_scope(
+        &fixture.conn,
+        fixture.root.path(),
+        &source,
+    )
+    .unwrap();
     let batch = VerificationBatch::new(Some(attempt())).unwrap();
     let cancel = AtomicBool::new(false);
     let mut first_guard = None;
+    let mut receipts = std::collections::BTreeSet::new();
+    let path = fixture.path("paged-receipts");
+    let mut opened = 0;
     for offset in 0..4097 {
         let expected = hex::encode(Sha256::digest(&bytes[offset..offset + 1]));
-        let proof = verify_registered_access(
-            &fixture.conn,
-            fixture.root.path(),
-            RegisteredAccessRequest {
-                demand: demand(
-                    &source,
-                    bytes.len() as u64,
-                    &[(offset as u64, 1)],
-                    "paged-read",
-                ),
-                file_id: None,
-            },
-            &batch,
-            "raw/1",
-            Some(&expected),
-            false,
-            &cancel,
-        )
-        .unwrap();
+        let demand = demand(
+            &source,
+            bytes.len() as u64,
+            &[(offset as u64, 1)],
+            "paged-read",
+        );
+        let proof = batch
+            .verify(
+                scope.clone(),
+                VerificationRequest {
+                    demand: &demand,
+                    adapter_version: "raw/1",
+                    policy_version: evidence_access::structure_access::REGISTERED_READ_POLICY,
+                    expected_sha256: Some(&expected),
+                    fresh: false,
+                    selected_plan: None,
+                },
+                &cancel,
+                || {
+                    opened += 1;
+                    Ok(support::raw(&path))
+                },
+            )
+            .unwrap();
         assert_eq!(proof.receipt().bytes_verified, 1);
         assert_eq!(proof.receipt().output_sha256, expected);
+        assert!(receipts.insert(proof.receipt().id.clone()));
         if offset == 0 {
             first_guard = Some(proof.publication_guard());
         }
@@ -189,6 +207,9 @@ fn more_than_4096_actual_ranges_release_unused_receipts_and_preserve_the_first_p
     let stats = batch.stats().unwrap();
     assert_eq!(stats.verified_bytes, 4097);
     assert_eq!(stats.retained_receipts, 0);
+    assert_eq!(receipts.len(), 4097);
+    assert_eq!(opened, 4097);
+    drop(scope);
     first_guard.as_ref().unwrap().validate().unwrap();
     invalidate_source(&fixture.case_id.0, &source.source_id);
     assert!(first_guard.unwrap().validate().is_err());
@@ -339,8 +360,8 @@ fn a_changed_parent_invalidates_its_descendants_and_preserves_an_unrelated_branc
     let child_scope = SourceReadScope::acquire(fixture.root.path(), &child).unwrap();
     let other_scope = SourceReadScope::acquire(fixture.root.path(), &other).unwrap();
     fixture.revise(&parent);
-    assert!(child_scope.validate().is_err());
-    other_scope.validate().unwrap();
+    assert!(child_scope.validate_cached().is_err());
+    other_scope.validate_cached().unwrap();
 }
 
 #[test]
@@ -358,9 +379,9 @@ fn borrowed_reader_survives_owner_eviction_and_rejects_source_or_case_invalidati
     invalidate_source(&fixture.case_id.0, "first");
     assert!(reader.read(&mut output).is_err());
     let scope = SourceReadScope::acquire(fixture.root.path(), &second).unwrap();
-    scope.validate().unwrap();
+    scope.validate_full().unwrap();
     invalidate_case(&fixture.case_id.0);
-    assert!(scope.validate().is_err());
+    assert!(scope.validate_cached().is_err());
 }
 
 #[test]
@@ -384,10 +405,10 @@ fn same_content_generation_replacement_keeps_old_readers_and_other_sources() {
         "replacement",
         &hex::encode(Sha256::digest(b"new-generation")),
     );
-    old.validate().unwrap();
+    old.validate_cached().unwrap();
     assert_eq!(old.fingerprint(), fingerprint);
     assert_eq!(old.generation_identity(), generation);
-    other.validate().unwrap();
+    other.validate_cached().unwrap();
 }
 
 #[test]
@@ -427,8 +448,8 @@ fn changed_catalog_generation_rejects_old_readers_without_affecting_other_source
         "catalog-change",
         &hex::encode(receipt.batch_digest),
     );
-    assert!(old.validate().is_err());
-    other.validate().unwrap();
+    assert!(old.validate_cached().is_err());
+    other.validate_cached().unwrap();
 }
 
 #[test]
@@ -468,7 +489,7 @@ fn grouped_publication_retains_each_verification_window_failure_after_receipts_a
             "replacement",
             &hex::encode(written.batch_digest),
         );
-        assert!(old.validate().is_err());
+        assert!(old.validate_cached().is_err());
         let scope = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
         let demand = demand(
             &source,
@@ -523,7 +544,7 @@ fn grouped_publication_retains_each_verification_window_failure_after_receipts_a
                 || Ok(stale_reader),
             )
             .is_err());
-        scope.validate().unwrap();
+        scope.validate_cached().unwrap();
         assert!(guards[failed_window].validate().is_err());
         guards[1 - failed_window].validate().unwrap();
         assert!(transaction.commit().is_err());
@@ -598,7 +619,7 @@ fn explicit_deep_verification_reads_again_and_invalidates_a_failed_branch() {
     )
     .is_err());
     assert!(proof.validate().is_err());
-    other.validate().unwrap();
+    other.validate_cached().unwrap();
 }
 
 #[test]
@@ -809,6 +830,13 @@ fn verified_physical_inputs_remain_readable_without_a_filesystem_catalog() {
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.conn)
         .update_import_state(&domain::DataSourceId("physical".into()), "pending", None)
         .unwrap();
+    let scope = evidence_access::structure_access::acquire_registered_scope(
+        &fixture.conn,
+        fixture.root.path(),
+        &source,
+    )
+    .unwrap();
+    let binding = source_kernel::source_runtime::read_scope::binding_for_scope(&scope);
     let batch = VerificationBatch::new(Some(attempt())).unwrap();
     let proof = verify_registered_access(
         &fixture.conn,
@@ -832,8 +860,14 @@ fn verified_physical_inputs_remain_readable_without_a_filesystem_catalog() {
     assert_eq!(proof.receipt().bytes_verified, bytes.len() as u64);
     assert_eq!(
         proof.receipt().generation_identity,
-        "verified-physical-revision:1"
+        binding.generation_identity()
     );
+    assert_eq!(
+        proof.receipt().scope_fingerprint,
+        binding.scope_fingerprint()
+    );
+    assert_eq!(proof.receipt().source_revision, binding.capture().source);
+    assert_eq!(proof.receipt().dependency_revisions, binding.dependencies());
 }
 
 #[test]
@@ -895,26 +929,31 @@ fn an_exhausted_range_view_still_checks_invalidation_on_empty_reads_and_eof_seek
 #[test]
 fn one_deep_window_verifies_shared_physical_dependencies_once_for_multiple_targets() {
     let fixture = Fixture::new();
-    let bytes = bytes();
-    let first = fixture.source("first", &bytes, &[]);
-    let second = fixture.source("second", &bytes, &[]);
-    let child = fixture.source("child", &bytes[..4096], &[first.clone(), second.clone()]);
+    let array = registered_md::array(&fixture);
+    let dependencies =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &fixture.conn,
+        )
+        .dependency_revisions(&array.source)
+        .unwrap();
+    assert_eq!(dependencies.len(), 3);
+    assert!(array
+        .parents
+        .iter()
+        .all(|parent| dependencies.contains(parent)));
     let batch = VerificationBatch::new_deep(Some(attempt())).unwrap();
-    for (source, content) in [
-        (&child, &bytes[..4096]),
-        (&first, bytes.as_slice()),
-        (&second, bytes.as_slice()),
-    ] {
+    for offset in [0, 4096] {
+        let content = &array.oracle[offset..offset + 4096];
         let request = RegisteredAccessRequest {
             demand: demand(
-                source,
-                content.len() as u64,
-                &[(0, content.len() as u64)],
+                &array.source,
+                array.size,
+                &[(offset as u64, content.len() as u64)],
                 "deep",
             ),
             file_id: None,
         };
-        verify_registered_access(
+        let proof = verify_registered_access(
             &fixture.conn,
             fixture.root.path(),
             request,
@@ -925,10 +964,19 @@ fn one_deep_window_verifies_shared_physical_dependencies_once_for_multiple_targe
             &AtomicBool::new(false),
         )
         .unwrap();
+        assert_eq!(proof.receipt().bytes_verified, 4096);
+        assert_eq!(
+            proof.receipt().output_sha256,
+            hex::encode(Sha256::digest(content))
+        );
+        assert!(array
+            .parents
+            .iter()
+            .all(|parent| proof.receipt().dependency_revisions.contains(parent)));
     }
     assert_eq!(
         batch.stats().unwrap().verified_bytes,
-        (2 * bytes.len() + 4096) as u64
+        array.physical_bytes + 8192
     );
     assert_eq!(batch.stats().unwrap().reused_receipts, 2);
 }
@@ -1086,9 +1134,9 @@ fn scope_fingerprint_is_stable_and_binds_the_registered_source_path() {
         .unwrap();
     let relocated = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
     assert_ne!(original.fingerprint(), relocated.fingerprint());
-    assert!(original.validate().is_err());
-    assert!(repeated.validate().is_err());
-    relocated.validate().unwrap();
+    assert!(original.validate_cached().is_err());
+    assert!(repeated.validate_cached().is_err());
+    relocated.validate_cached().unwrap();
 }
 
 #[test]
@@ -1106,11 +1154,11 @@ fn physical_scope_fingerprint_is_stable_and_rejects_changed_backing_bytes() {
     let second = acquire();
     assert_eq!(first.fingerprint().len(), 64);
     assert_eq!(first.fingerprint(), second.fingerprint());
-    first.validate().unwrap();
-    second.validate().unwrap();
+    first.validate_cached().unwrap();
+    second.validate_cached().unwrap();
     replace_raw_bytes(&fixture.path("physical-scope-identity"));
-    assert!(first.validate().is_err());
-    assert!(second.validate().is_err());
+    assert!(first.validate_cached().is_err());
+    assert!(second.validate_cached().is_err());
 }
 
 #[test]
@@ -1122,11 +1170,11 @@ fn worker_read_scopes_preserve_identity_and_share_source_revocation() {
     assert_eq!(worker.source(), original.source());
     assert_eq!(worker.fingerprint(), original.fingerprint());
     assert_eq!(worker.generation_identity(), original.generation_identity());
-    original.validate().unwrap();
-    worker.validate().unwrap();
+    original.validate_cached().unwrap();
+    worker.validate_cached().unwrap();
     invalidate_source(&source.case_id, &source.source_id);
-    assert!(original.validate().is_err());
-    assert!(worker.validate().is_err());
+    assert!(original.validate_cached().is_err());
+    assert!(worker.validate_cached().is_err());
     assert!(original.fork().is_err());
 }
 
@@ -1156,7 +1204,7 @@ fn worker_read_scope_retains_physical_identity_and_detects_registration_changes(
                 )
                 .unwrap();
         }
-        assert!(original.validate().is_err());
-        assert!(worker.validate().is_err());
+        assert!(original.validate_cached().is_err());
+        assert!(worker.validate_cached().is_err());
     }
 }

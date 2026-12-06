@@ -40,18 +40,9 @@ impl EvidenceService {
 
     pub fn read_media(
         &self,
-        connection: &rusqlite::Connection,
-        case_root: &std::path::Path,
         case_id: &CaseId,
         request: &MediaRangeRequestDto,
     ) -> Result<MediaRangeResponseDto, file_service::FileServiceError> {
-        file_service::read_preview_session_media_range_for_case_with_bitlocker(
-            &self.bitlocker,
-            &self.preview,
-            connection,
-            case_root,
-            case_id,
-            request,
-        )
+        file_service::read_preview_session_media_range_for_case(&self.preview, case_id, request)
     }
 }

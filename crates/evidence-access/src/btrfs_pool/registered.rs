@@ -105,7 +105,7 @@ pub(crate) fn open_registered_filesystem_in_scope(
 ) -> Result<fs_btrfs::BtrfsReader, BtrfsSourceError> {
     let plan = registered_plan(conn, source, scope)?;
     let filesystem = super::open_filesystem(&plan, cancel)?;
-    scope.validate()?;
+    scope.validate_full()?;
     Ok(filesystem)
 }
 
@@ -120,7 +120,7 @@ fn registered_plan(
     {
         return Err(BtrfsSourceError::Identity);
     }
-    scope.validate()?;
+    scope.validate_full()?;
     let plan = super::read_descriptor(Path::new(&DataSourceRepo::new(conn).source_path(&id)?))?;
     validate_registered(conn, source, &plan)?;
     Ok(plan)
@@ -157,7 +157,7 @@ pub(crate) fn open_observed_filesystem(
     if identity != plan.identity {
         return Err(BtrfsSourceError::Identity);
     }
-    scope.validate()?;
+    scope.validate_full()?;
     Ok((filesystem, log))
 }
 

@@ -28,8 +28,14 @@ impl<'a> SourceReadContext<'a> {
         max_bytes: usize,
     ) -> Result<Vec<u8>, FileServiceError> {
         self.validate_scope()?;
-        let bytes = self.read_file_header_inner(file_id, max_bytes)?;
-        self.validate_scope()?;
+        let previous = std::mem::replace(&mut self.state.bounded_readers, true);
+        let result = self.read_file_header_inner(file_id, max_bytes);
+        self.state.bounded_readers = previous;
+        let mut bytes = result?;
+        if let Err(error) = self.validate_scope() {
+            bytes.fill(0);
+            return Err(error);
+        }
         Ok(bytes)
     }
 
@@ -38,7 +44,6 @@ impl<'a> SourceReadContext<'a> {
         file_id: &FileEntryId,
         max_bytes: usize,
     ) -> Result<Vec<u8>, FileServiceError> {
-        self.validate_scope()?;
         let descriptor = descriptor_for_file_with_cache(&mut *self, file_id)?;
         if descriptor.source_kind == "ceph_rbd" {
             let runtime = self.derived_runtime()?.clone();
@@ -68,8 +73,24 @@ impl<'a> SourceReadContext<'a> {
         }
         metadata::validate_hint_encryption(self.source_conn, &hint)?;
         self.validate_scope()?;
+        let previous = std::mem::replace(&mut self.state.bounded_readers, true);
+        let result = self.read_file_header_metadata_inner(hint, max_bytes);
+        self.state.bounded_readers = previous;
+        let mut bytes = result?;
+        if let Err(error) = self.validate_scope() {
+            bytes.fill(0);
+            return Err(error);
+        }
+        Ok(bytes)
+    }
+
+    fn read_file_header_metadata_inner(
+        &mut self,
+        hint: SourceReadFileHint,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, FileServiceError> {
         let Some(partition_index) = hint.partition_index else {
-            return self.read_file_header_by_id(&hint.file_id, max_bytes);
+            return self.read_file_header_inner(&hint.file_id, max_bytes);
         };
         let (source_kind, source_path) = self.source_location()?.clone();
         let descriptor =

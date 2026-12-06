@@ -70,7 +70,7 @@ fn verify_registered_host_domain(e01: bool) {
             .io_domains,
         0
     );
-    scope.validate().unwrap();
+    scope.validate_full().unwrap();
 }
 
 #[test]

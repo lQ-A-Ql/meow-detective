@@ -68,7 +68,7 @@ impl DerivedRbdRuntime {
     }
 
     pub fn validate(&self) -> std::io::Result<()> {
-        self.scope.validate()
+        self.scope.validate_cached()
     }
     pub fn data_source_id(&self) -> &DataSourceId {
         &self.data_source_id

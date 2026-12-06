@@ -289,7 +289,7 @@ pub fn expand_registered_read_operations(
         crate::structure_access::acquire_registered_scope(connection, root, &capture.source)?;
     let range = ByteRange::new(continuation.next_start, length)?;
     let page = prepared.page(connection, root, range, cancel)?;
-    scope.validate()?;
+    scope.validate_full()?;
     source_kernel::source_runtime::range_view::check_active(cancel, None)?;
     Ok(RegisteredReadPlanPage {
         plan: page.plan.as_ref().clone(),

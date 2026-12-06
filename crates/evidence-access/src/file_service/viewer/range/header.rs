@@ -101,7 +101,7 @@ impl FileHeaderReadCache {
         }
         let scope = self.source_scope(conn)?;
         read_header_chunks(max_bytes, |offset, length| {
-            scope.validate()?;
+            scope.validate_cached()?;
             let get_cache = |key: &str| self.descriptors.borrow().get(key).cloned();
             let set_cache = |key: &str, value: &Value| self.cache_descriptor(key, value);
             let mut bytes = read_file_bytes_for_case(
@@ -110,7 +110,7 @@ impl FileHeaderReadCache {
                 offset,
                 length,
             )?;
-            if let Err(error) = scope.validate() {
+            if let Err(error) = scope.validate_cached() {
                 bytes.fill(0);
                 return Err(error.into());
             }
@@ -126,7 +126,7 @@ impl FileHeaderReadCache {
             FileServiceError::security("source-bound header read requires a source database")
         })?;
         if let Some(scope) = self.scopes.borrow().get(&source) {
-            scope.validate()?;
+            scope.validate_cached()?;
             return Ok(scope.clone());
         }
         let root =
@@ -138,7 +138,7 @@ impl FileHeaderReadCache {
             persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
                 .current(&self.case_id, &source)?;
         let scope =
-            source_kernel::source_runtime::read_scope::SourceReadScope::acquire(&root, &reference)?;
+            crate::source_runtime::content::acquire_catalog_scope(&case, &root, &reference)?;
         if self.scopes.borrow().len() >= 64 {
             return Err(FileServiceError::other(
                 "source-bound header scope limit exceeded",

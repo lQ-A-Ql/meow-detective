@@ -1,5 +1,11 @@
 use super::*;
 use crate::file_service::PreviewPartitionCandidate;
+use domain::DataSourceId;
+use crate as evidence;
+
+#[allow(dead_code)]
+#[path = "../../support/registered_verification.rs"]
+mod fixture;
 
 fn descriptor(path: &Path) -> PreviewDescriptor {
     PreviewDescriptor {
@@ -27,19 +33,33 @@ fn descriptor(path: &Path) -> PreviewDescriptor {
 
 #[test]
 fn native_preview_preparation_propagates_invalid_filesystem_and_partition() {
-    let root = tempfile::tempdir().unwrap();
-    let image = root.path().join("invalid.raw");
-    std::fs::write(&image, [0; 8192]).unwrap();
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let fixture = fixture::Fixture::new();
+    let reference = fixture.source("source", &[0; 8192], &[]);
+    let image = fixture.path("source");
+    let read_scope = source_kernel::source_runtime::read_scope::SourceReadScope::acquire(
+        fixture.root.path(),
+        &reference,
+    )
+    .unwrap();
     let mut descriptor = descriptor(&image);
     let prepare = |descriptor: &PreviewDescriptor| {
+        let opened = OpenedPreview {
+            global_id: GlobalFileId::new(
+                DataSourceId("source".into()),
+                domain::FileEntryId(descriptor.file_id.clone()),
+            ),
+            descriptor: descriptor.clone(),
+            detected: None,
+            effective_mime: None,
+            global_file_id: "ds:source:mft:0:6".into(),
+            read_scope: read_scope.clone(),
+        };
         prepare_native_filesystem_file(
-            &connection,
-            &connection,
-            root.path(),
-            &CaseId("preview-errors".into()),
-            &DataSourceId("source".into()),
-            descriptor,
+            &fixture.conn,
+            &fixture.conn,
+            fixture.root.path(),
+            &fixture.case_id,
+            &opened,
         )
     };
     assert!(prepare(&descriptor).is_err());

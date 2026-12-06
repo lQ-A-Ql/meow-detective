@@ -143,7 +143,7 @@ fn complete(
     )?;
     super::ensure_active(context.cancel)?;
     for scope in &lineage.scopes {
-        scope.validate()?;
+        scope.validate_full()?;
     }
     tx.commit().map_err(persistence_sqlite::DbError::from)?;
     Ok(())

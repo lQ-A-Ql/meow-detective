@@ -76,12 +76,12 @@ fn a_revoked_input_prevents_atomic_report_publication_and_preserves_retry_state(
     assert!(report
         .publication_guards
         .values()
-        .all(|scope| scope.validate().is_ok()));
+        .all(|scope| scope.validate_full().is_ok()));
     source_kernel::source_runtime::lease::invalidate_source(&fixture.case_id.0, "second");
     assert!(report
         .publication_guards
         .values()
-        .any(|scope| scope.validate().is_err()));
+        .any(|scope| scope.validate_full().is_err()));
     let outcome = commit_report(
         &fixture.connection,
         &owner,

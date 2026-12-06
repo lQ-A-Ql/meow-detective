@@ -47,7 +47,7 @@ impl CatalogMountFileSystem {
 
     fn entry_for_path(&self, path: &MountPath) -> Result<Arc<FileEntry>, MountError> {
         self.scope
-            .validate()
+            .validate_cached()
             .map_err(|error| MountError::Filesystem(error.to_string()))?;
         if let Some(entry) = self
             .metadata_cache
@@ -180,7 +180,7 @@ impl MountFileSystem for CatalogMountFileSystem {
         let entry = self.entry_for_path(path)?;
         let result = self.node_for_entry(path, &entry);
         self.scope
-            .validate()
+            .validate_cached()
             .map_err(|error| MountError::Filesystem(error.to_string()))?;
         Ok(result)
     }
@@ -204,7 +204,7 @@ impl MountFileSystem for CatalogMountFileSystem {
         let next_offset = offset.saturating_add(nodes.len());
         let next_cursor = (next_offset < snapshot.len()).then(|| next_offset.to_string());
         self.scope
-            .validate()
+            .validate_cached()
             .map_err(|error| MountError::Filesystem(error.to_string()))?;
         Ok(DirectoryPage {
             entries: nodes,

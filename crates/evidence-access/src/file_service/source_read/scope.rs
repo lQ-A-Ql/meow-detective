@@ -40,7 +40,7 @@ impl SourceReadContext<'_> {
     pub fn validate_scope(&mut self) -> Result<(), FileServiceError> {
         persistence_sqlite::read_operation::ensure_active()?;
         if let Some(scope) = &self.state.read_scope {
-            return scope.validate().map_err(Into::into);
+            return scope.validate_cached().map_err(Into::into);
         }
         let storage = DataSourceRepo::new(self.case_conn)
             .find_storage(self.data_source_id)?
@@ -50,7 +50,11 @@ impl SourceReadContext<'_> {
         }
         let (reference, _) = SourceRevisionRepo::new(self.case_conn)
             .current(&self.case_id.0, &self.data_source_id.0)?;
-        self.state.read_scope = Some(SourceReadScope::acquire(self.case_root, &reference)?);
+        self.state.read_scope = Some(crate::source_runtime::content::acquire_catalog_scope(
+            self.case_conn,
+            self.case_root,
+            &reference,
+        )?);
         Ok(())
     }
 
@@ -85,20 +89,22 @@ struct ScopedFileReader<Reader> {
 }
 impl<Reader: Read> Read for ScopedFileReader<Reader> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.scope.validate()?;
-        let count = self.inner.read(bytes)?;
-        if let Err(error) = self.scope.validate() {
-            bytes[..count].fill(0);
-            return Err(error);
+        self.scope.validate_cached()?;
+        let result = self.inner.read(bytes).and_then(|count| {
+            self.scope.validate_cached()?;
+            Ok(count)
+        });
+        if result.is_err() {
+            bytes.fill(0);
         }
-        Ok(count)
+        result
     }
 }
 impl<Reader: Seek> Seek for ScopedFileReader<Reader> {
     fn seek(&mut self, target: SeekFrom) -> io::Result<u64> {
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         let position = self.inner.seek(target)?;
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         Ok(position)
     }
 }

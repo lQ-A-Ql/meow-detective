@@ -30,12 +30,9 @@ pub async fn read_media_range(
 ) -> Result<MediaRangeResponseDto, CommandError> {
     request.validate().map_err(CommandError::invalid_input)?;
     let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let connection = crate::commands::command_support::get_case_read_connection(&app_state)?;
-        media_range_for_file(&app_state, &connection, &request)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+    tauri::async_runtime::spawn_blocking(move || media_range_for_file(&app_state, &request))
+        .await
+        .map_err(CommandError::from_join_error)?
 }
 
 pub(super) fn media_data_url_for_file(
@@ -64,7 +61,6 @@ pub(super) fn media_data_url_for_file(
 
 pub(super) fn media_range_for_file(
     state: &AppState,
-    connection: &rusqlite::Connection,
     request: &MediaRangeRequestDto,
 ) -> Result<MediaRangeResponseDto, CommandError> {
     let active = crate::commands::command_support::require_active_case(state)?;
@@ -72,6 +68,6 @@ pub(super) fn media_range_for_file(
         state.preview_runtime.clone(),
         state.bitlocker_runtime.clone(),
     )
-    .read_media(connection, &active.case_root, &active.meta.id, request)
+    .read_media(&active.meta.id, request)
     .map_err(CommandError::from_typed_service_error)
 }

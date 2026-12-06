@@ -82,7 +82,7 @@ pub fn complete_structure_intake_observation(
             execution.owner_id,
             capture,
         )?;
-        scope.validate().map_err(snapshot_io)?;
+        scope.validate_full().map_err(snapshot_io)?;
         transaction
             .commit()
             .map_err(persistence_sqlite::DbError::from)?;

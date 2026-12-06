@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Arc};
 
-use domain::{CaseId, DataSourceId};
+use domain::CaseId;
 use transport::dto::ViewerHandleDto;
 
 use ::ceph_reconstruction::ceph_reconstruction::open_cephfs_file_reader;
@@ -8,7 +8,7 @@ use ::ceph_reconstruction::ceph_reconstruction::open_cephfs_file_reader;
 use crate::{
     file_service::{
         metadata::source_routing::open_source_for_file_id,
-        preview_runtime::{PreparedFile, PreviewScopeToken, PreviewSession},
+        preview_runtime::{PreparedFile, PreparedSourceFile, PreviewScopeToken, PreviewSession},
         viewer::{
             detect_preview_for_file, exact_partition_candidate, mft_file_locator_from_entry_id,
             open_filesystem_reader, preview_descriptor_for_case, DetectedPreview,
@@ -53,6 +53,7 @@ struct OpenedPreview {
     detected: Option<DetectedPreview>,
     effective_mime: Option<String>,
     global_file_id: String,
+    read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
 }
 
 fn open_preview_session_internal(
@@ -63,6 +64,13 @@ fn open_preview_session_internal(
     file_id: &str,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
 ) -> Result<ViewerHandleDto, FileServiceError> {
+    let parsed = GlobalFileId::parse(&domain::FileEntryId(file_id.into()))?;
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+            .current(&case_id.0, &parsed.data_source_id.0)?
+            .0;
+    let read_scope =
+        crate::source_runtime::content::acquire_catalog_scope(case_conn, case_root, &reference)?;
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     let scope = registry.begin_session(case_id, &global_id.data_source_id)?;
     let opened = resolve_opened_preview(
@@ -72,25 +80,8 @@ fn open_preview_session_internal(
         case_id,
         global_id,
         bitlocker_runtime,
+        read_scope,
     )?;
-    let read_scope = if matches!(
-        opened.descriptor.source_kind.as_str(),
-        "e01" | "raw" | "local_disk"
-    ) {
-        let reference =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                case_conn,
-            )
-            .current(&case_id.0, &opened.global_id.data_source_id.0)?
-            .0;
-        Some(
-            source_kernel::source_runtime::read_scope::SourceReadScope::acquire(
-                case_root, &reference,
-            )?,
-        )
-    } else {
-        None
-    };
     let prepared_file = build_prepared_file(
         bitlocker_runtime,
         &source_conn,
@@ -108,16 +99,12 @@ fn open_preview_session_internal(
             case_root,
             case_id,
             opened: &opened,
+            bitlocker_runtime,
         },
         prepared_file,
     )?;
-    let session = match read_scope {
-        Some(read_scope) => {
-            read_scope.validate()?;
-            session.with_read_scope(read_scope)
-        }
-        None => session,
-    };
+    opened.read_scope.validate_full()?;
+    let session = session.with_read_scope(opened.read_scope.clone());
     let handle_id = registry.insert_session(&scope, session)?;
     Ok(ViewerHandleDto {
         handle_id,
@@ -134,6 +121,7 @@ fn resolve_opened_preview(
     case_id: &CaseId,
     global_id: GlobalFileId,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
+    read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<OpenedPreview, FileServiceError> {
     let descriptor = preview_descriptor_for_case(source_conn, &case_id.0, &global_id.local_id)?;
     let detected = detect_preview(
@@ -143,6 +131,7 @@ fn resolve_opened_preview(
         case_id,
         &global_id,
         bitlocker_runtime,
+        &read_scope,
     )?;
     let effective_mime = detected
         .as_ref()
@@ -158,6 +147,7 @@ fn resolve_opened_preview(
         detected,
         effective_mime,
         global_file_id,
+        read_scope,
     })
 }
 
@@ -168,6 +158,7 @@ fn detect_preview(
     case_id: &CaseId,
     global_id: &GlobalFileId,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
+    read_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<Option<DetectedPreview>, FileServiceError> {
     let context = SourceReadContext::new(
         source_conn,
@@ -175,7 +166,9 @@ fn detect_preview(
         case_root,
         case_id,
         &global_id.data_source_id,
-    );
+    )
+    .with_read_scope(read_scope.clone())?
+    .for_bounded_read();
     let mut context = match bitlocker_runtime {
         Some(runtime) => context.with_bitlocker_runtime(runtime.clone()),
         None => context,
@@ -200,8 +193,7 @@ fn build_prepared_file(
         case_conn,
         case_root,
         case_id,
-        &opened.global_id.data_source_id,
-        &opened.descriptor,
+        opened,
     )
 }
 
@@ -213,6 +205,7 @@ struct SessionBuildContext<'a, 'registry> {
     case_root: &'a Path,
     case_id: &'a CaseId,
     opened: &'a OpenedPreview,
+    bitlocker_runtime: Option<&'a Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
 }
 
 fn build_preview_session(
@@ -227,10 +220,11 @@ fn build_preview_session(
         case_root,
         case_id,
         opened,
+        bitlocker_runtime,
     } = context;
     let descriptor = &opened.descriptor;
     if descriptor.size == 0 {
-        return Ok(PreviewSession::routed(
+        return Ok(PreviewSession::metadata_only(
             case_id.0.clone(),
             opened.global_id.data_source_id.0.clone(),
             opened.global_file_id.clone(),
@@ -262,12 +256,21 @@ fn build_preview_session(
     if descriptor.source_kind == "ceph_fs" {
         return build_ceph_fs_session(case_conn, case_root, case_id, opened);
     }
-    Ok(PreviewSession::routed(
+    let file = PreparedSourceFile::open(
+        case_root,
+        case_id,
+        &opened.global_id.data_source_id,
+        opened.global_id.local_id.clone(),
+        opened.read_scope.clone(),
+        bitlocker_runtime,
+    )?;
+    Ok(PreviewSession::prepared_source(
         case_id.0.clone(),
         opened.global_id.data_source_id.0.clone(),
         opened.global_file_id.clone(),
         descriptor.size,
         opened.effective_mime.clone(),
+        file,
     ))
 }
 
@@ -337,8 +340,7 @@ fn prepare_local_preview_file(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
     case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    descriptor: &PreviewDescriptor,
+    opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {
     let prepared_bitlocker = prepare_bitlocker_ntfs_file(
         bitlocker_runtime,
@@ -346,20 +348,12 @@ fn prepare_local_preview_file(
         case_conn,
         case_root,
         case_id,
-        data_source_id,
-        descriptor,
+        opened,
     )?;
     if prepared_bitlocker.is_some() {
         return Ok(prepared_bitlocker);
     }
-    prepare_native_filesystem_file(
-        source_conn,
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        descriptor,
-    )
+    prepare_native_filesystem_file(source_conn, case_conn, case_root, case_id, opened)
 }
 
 fn prepare_bitlocker_ntfs_file(
@@ -368,9 +362,10 @@ fn prepare_bitlocker_ntfs_file(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
     case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    descriptor: &PreviewDescriptor,
+    opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {
+    let data_source_id = &opened.global_id.data_source_id;
+    let descriptor = &opened.descriptor;
     let Some(runtime) = runtime else {
         return Ok(None);
     };
@@ -385,12 +380,13 @@ fn prepare_bitlocker_ntfs_file(
     }
     let mut context =
         SourceReadContext::new(source_conn, case_conn, case_root, case_id, data_source_id)
+            .with_read_scope(opened.read_scope.clone())?
             .with_bitlocker_runtime(runtime.clone());
     if !context.is_bitlocker_candidate(candidate)? {
         return Ok(None);
     }
     let (reader, filesystem_offset, filesystem_kind) =
-        context.open_candidate_block_reader(descriptor, candidate)?;
+        context.open_candidate_for_bounded_read(descriptor, candidate)?;
     if !filesystem_kind.eq_ignore_ascii_case("NTFS") {
         return Ok(None);
     }
@@ -402,9 +398,10 @@ fn prepare_native_filesystem_file(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
     case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    descriptor: &PreviewDescriptor,
+    opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {
+    let data_source_id = &opened.global_id.data_source_id;
+    let descriptor = &opened.descriptor;
     if !matches!(
         descriptor.source_kind.as_str(),
         "e01" | "raw" | "local_disk"
@@ -413,12 +410,13 @@ fn prepare_native_filesystem_file(
     }
     let candidate = exact_partition_candidate(descriptor)?;
     let mut context =
-        SourceReadContext::new(source_conn, case_conn, case_root, case_id, data_source_id);
+        SourceReadContext::new(source_conn, case_conn, case_root, case_id, data_source_id)
+            .with_read_scope(opened.read_scope.clone())?;
     if context.is_bitlocker_candidate(candidate)? {
         return Ok(None);
     }
     let (reader, filesystem_offset, filesystem_kind) =
-        context.open_candidate_block_reader(descriptor, candidate)?;
+        context.open_candidate_for_bounded_read(descriptor, candidate)?;
     if filesystem_kind.eq_ignore_ascii_case("NTFS") {
         if let Some((partition_index, inode)) = mft_file_locator_from_entry_id(&descriptor.file_id)
         {

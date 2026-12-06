@@ -141,7 +141,12 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
     );
     drop(factory);
     let mut tampered = plans[0].clone();
-    tampered.source_content[0].source_path.clear();
+    let evidence_access::source_runtime::collection_input::CollectionInput::PhysicalManifest(content) =
+        &mut tampered.source_content[0]
+    else {
+        panic!("the public MD fixture uses physical members");
+    };
+    content.source_path.clear();
     std::fs::write(&descriptor, serde_json::to_vec(&tampered).unwrap()).unwrap();
     assert!(matches!(
         evidence_access::mdraid::read_mdraid_descriptor(&descriptor),

@@ -120,6 +120,6 @@ pub fn media_source_scope(
             content.snapshot.validate()?;
         }
     }
-    scope.validate()?;
+    scope.validate_full()?;
     Ok(scope)
 }

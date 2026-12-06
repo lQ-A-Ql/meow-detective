@@ -127,6 +127,13 @@ impl From<persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamesp
 impl transport::ServiceErrorCategory for FileServiceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::Io(error)
+                if error.get_ref().is_some_and(|cause| {
+                    cause.is::<source_kernel::source_runtime::SourceInvalidated>()
+                }) =>
+            {
+                transport::ErrorCategory::Validation
+            }
             Self::Db(_) | Self::Io(_) => transport::ErrorCategory::Io,
             Self::NotFound(_) => transport::ErrorCategory::Validation,
             Self::InvalidInput(_) | Self::PathTraversal(_) => transport::ErrorCategory::Validation,
@@ -143,6 +150,13 @@ impl transport::ServiceErrorCategory for FileServiceError {
             return error.code();
         }
         match self {
+            Self::Io(error)
+                if error.get_ref().is_some_and(|cause| {
+                    cause.is::<source_kernel::source_runtime::SourceInvalidated>()
+                }) =>
+            {
+                Some("EVIDENCE_BINDING_CHANGED")
+            }
             Self::NotFound(message) if message.contains("Preview handle") => {
                 Some("PREVIEW_HANDLE_EXPIRED")
             }
@@ -168,6 +182,7 @@ impl transport::ServiceErrorCategory for FileServiceError {
                     | "PREVIEW_SCOPE_CHANGED"
                     | "PREVIEW_PREPARED_UNAVAILABLE"
                     | "PREVIEW_READ_FAILED"
+                    | "EVIDENCE_BINDING_CHANGED"
             )
         })
     }

@@ -118,13 +118,13 @@ pub fn get_storage_range_plan(
     revisions.require_current(&source)?;
     range.validate(content.logical_size)?;
     let scope = acquire_registered_scope(&transaction, case_root, &source)?;
-    scope.validate()?;
+    scope.validate_full()?;
     check_cancel(cancel)?;
     let plan = plan_registered_read_operations(&transaction, case_root, &source, range, cancel)?;
     plan.validate()?;
     let plan_json = serde_json::to_string(&plan)?;
     revisions.require_current(&source)?;
-    scope.validate()?;
+    scope.validate_cached()?;
     check_cancel(cancel)?;
     transaction
         .commit()

@@ -1617,26 +1617,17 @@ fn prepared_ntfs_session_reuses_reader_for_nonsequential_ranges() {
     drop(token);
 
     let session = registry.get_session(&case_id.0, &handle).unwrap();
+    assert_eq!(session.read_range(0, 64 * 1024).unwrap().len(), 64 * 1024);
     assert_eq!(
         session
-            .read_prepared_range(0, 64 * 1024)
-            .unwrap()
+            .read_range(sparse_prefix_bytes / 2, 64 * 1024)
             .unwrap()
             .len(),
         64 * 1024
     );
     assert_eq!(
         session
-            .read_prepared_range(sparse_prefix_bytes / 2, 64 * 1024)
-            .unwrap()
-            .unwrap()
-            .len(),
-        64 * 1024
-    );
-    assert_eq!(
-        session
-            .read_prepared_range(sparse_prefix_bytes, marker.len())
-            .unwrap()
+            .read_range(sparse_prefix_bytes, marker.len())
             .unwrap(),
         marker
     );
@@ -1698,15 +1689,8 @@ fn prepared_ntfs_session_rejects_source_revision_changes() {
         offset,
         length: marker.len() as u32,
     };
-    let read = || {
-        crate::file_service::read_preview_session_range_for_case(
-            &registry,
-            &connection,
-            &root,
-            &case_id,
-            &request,
-        )
-    };
+    let read =
+        || crate::file_service::read_preview_session_range_for_case(&registry, &case_id, &request);
     assert_eq!(read().unwrap().raw_bytes, marker);
     let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
         &connection,

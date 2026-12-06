@@ -1,72 +1,25 @@
-use std::{path::Path, sync::Arc};
-
 use base64::Engine;
 use domain::CaseId;
 use transport::dto::{
     MediaRangeRequestDto, MediaRangeResponseDto, ViewerRangeRequestDto, ViewerRangeResponseDto,
 };
 
-use crate::file_service::{
-    metadata::source_routing::read_file_range_for_source_case, FileServiceError,
-    PreviewRuntimeRegistry,
-};
+use crate::file_service::{FileServiceError, PreviewRuntimeRegistry};
 
 pub fn read_preview_session_range_for_case(
     registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
     case_id: &CaseId,
     request: &ViewerRangeRequestDto,
-) -> Result<ViewerRangeResponseDto, FileServiceError> {
-    read_preview_session_range_internal(registry, case_conn, case_root, case_id, request, None)
-}
-
-pub fn read_preview_session_range_for_case_with_bitlocker(
-    bitlocker_runtime: &Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
-    registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    request: &ViewerRangeRequestDto,
-) -> Result<ViewerRangeResponseDto, FileServiceError> {
-    read_preview_session_range_internal(
-        registry,
-        case_conn,
-        case_root,
-        case_id,
-        request,
-        Some(bitlocker_runtime),
-    )
-}
-
-fn read_preview_session_range_internal(
-    registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    request: &ViewerRangeRequestDto,
-    bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
 ) -> Result<ViewerRangeResponseDto, FileServiceError> {
     let mut request = request.clone();
     request.validate().map_err(FileServiceError::InvalidInput)?;
     let session = registry.get_session(&case_id.0, &request.handle_id)?;
     if request.offset >= session.size() {
+        session.validate_read_scope()?;
         return Ok(empty_viewer_range(request.offset));
     }
     let length = (request.length as usize).min(infrastructure::constants::MAX_RANGE_LENGTH);
-    let bytes = match session.read_prepared_range(request.offset, length)? {
-        Some(bytes) => bytes,
-        None => {
-            request.handle_id = format!("file:{}", session.global_file_id());
-            let response = match bitlocker_runtime {
-                Some(runtime) => crate::file_service::read_file_range_for_source_case_with_bitlocker(
-                    runtime, case_conn, case_root, case_id, &request,
-                ),
-                None => read_file_range_for_source_case(case_conn, case_root, case_id, &request),
-            }?;
-            response.raw_bytes
-        }
-    };
+    let bytes = session.read_range(request.offset, length)?;
     Ok(viewer_range_bytes(&session, request.offset, bytes))
 }
 
@@ -94,44 +47,12 @@ fn viewer_range_bytes(
 
 pub fn read_preview_session_media_range_for_case(
     registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
     case_id: &CaseId,
     request: &MediaRangeRequestDto,
-) -> Result<MediaRangeResponseDto, FileServiceError> {
-    read_preview_session_media_range_internal(
-        registry, case_conn, case_root, case_id, request, None,
-    )
-}
-
-pub fn read_preview_session_media_range_for_case_with_bitlocker(
-    bitlocker_runtime: &Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
-    registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    request: &MediaRangeRequestDto,
-) -> Result<MediaRangeResponseDto, FileServiceError> {
-    read_preview_session_media_range_internal(
-        registry,
-        case_conn,
-        case_root,
-        case_id,
-        request,
-        Some(bitlocker_runtime),
-    )
-}
-
-fn read_preview_session_media_range_internal(
-    registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    request: &MediaRangeRequestDto,
-    bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
 ) -> Result<MediaRangeResponseDto, FileServiceError> {
     let session = registry.get_session(&case_id.0, &request.handle_id)?;
     if request.offset >= session.size() {
+        session.validate_read_scope()?;
         return Ok(MediaRangeResponseDto {
             offset: request.offset,
             bytes_base64: String::new(),
@@ -148,23 +69,7 @@ fn read_preview_session_media_range_internal(
         offset: request.offset,
         length: readable_len,
     };
-    let response = match bitlocker_runtime {
-        Some(runtime) => read_preview_session_range_for_case_with_bitlocker(
-            runtime,
-            registry,
-            case_conn,
-            case_root,
-            case_id,
-            &range_request,
-        )?,
-        None => read_preview_session_range_for_case(
-            registry,
-            case_conn,
-            case_root,
-            case_id,
-            &range_request,
-        )?,
-    };
+    let response = read_preview_session_range_for_case(registry, case_id, &range_request)?;
     let bytes = response.raw_bytes;
     let bytes_read = bytes.len();
     Ok(MediaRangeResponseDto {
@@ -177,8 +82,6 @@ fn read_preview_session_media_range_internal(
 
 pub fn read_preview_session_bytes_for_case(
     registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
     case_id: &CaseId,
     handle_id: &str,
     offset: u64,
@@ -189,7 +92,6 @@ pub fn read_preview_session_bytes_for_case(
         offset,
         length,
     };
-    let response =
-        read_preview_session_range_for_case(registry, case_conn, case_root, case_id, &request)?;
+    let response = read_preview_session_range_for_case(registry, case_id, &request)?;
     Ok(response.raw_bytes)
 }

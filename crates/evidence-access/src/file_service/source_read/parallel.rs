@@ -3,7 +3,7 @@ use crate::file_service::{
     FileServiceError,
 };
 
-use super::{bitlocker, SourceReadContext};
+use super::SourceReadContext;
 
 const PARALLEL_EXTRACTION_MIN_BYTES: u64 = 512 * 1024 * 1024;
 const PARALLEL_EXTRACTION_WORKERS: usize = 2;
@@ -45,7 +45,7 @@ impl SourceReadContext<'_> {
         let mut readers = Vec::with_capacity(worker_count);
         for _ in 0..worker_count {
             let (reader, filesystem_offset, filesystem_kind) =
-                bitlocker::open_candidate_block_reader(self, descriptor, candidate)?;
+                self.open_candidate_for_bounded_read(descriptor, candidate)?;
             if !filesystem_kind.eq_ignore_ascii_case("NTFS") {
                 return Ok(None);
             }

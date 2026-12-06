@@ -72,12 +72,11 @@ pub(super) fn read_file_range_for_state(
     state: &AppState,
     request: &ViewerRangeRequestDto,
 ) -> Result<ViewerRangeResponseDto, CommandError> {
-    let connection = crate::commands::command_support::get_case_read_connection(state)?;
     let active = crate::commands::command_support::require_active_case(state)?;
     EvidenceService::new(
         state.preview_runtime.clone(),
         state.bitlocker_runtime.clone(),
     )
-    .read(&connection, &active.case_root, &active.meta.id, request)
+    .read(&active.meta.id, request)
     .map_err(CommandError::from_typed_service_error)
 }

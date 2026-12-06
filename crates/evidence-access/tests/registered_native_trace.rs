@@ -3,6 +3,7 @@ mod isolated_process;
 #[allow(dead_code)]
 #[path = "support/registered_verification.rs"]
 mod support;
+use evidence_access as evidence;
 #[path = "support/native_trace_observer.rs"]
 mod trace;
 

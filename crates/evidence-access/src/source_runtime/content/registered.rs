@@ -118,6 +118,40 @@ pub(crate) fn physical_backing_paths(
     Ok(paths.into_iter().collect())
 }
 
+pub fn acquire_catalog_scope(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    source: &SourceRevisionRef,
+) -> persistence_sqlite::DbResult<source_kernel::source_runtime::read_scope::SourceReadScope> {
+    let mut scope =
+        source_kernel::source_runtime::read_scope::SourceReadScope::acquire(root, source)
+            .map_err(error)?;
+    let sources = DataSourceRepo::new(conn);
+    let mut contents = Vec::new();
+    let mut paths = std::collections::BTreeSet::new();
+    for dependency in scope.dependencies() {
+        let id = domain::DataSourceId(dependency.source_id.clone());
+        if matches!(
+            sources.source_kind(&id)?,
+            domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+        ) {
+            let content = load_registered_content(conn, root, dependency)?;
+            paths.extend(content.0.snapshot.paths().map(Path::to_path_buf));
+            contents.push(content);
+        }
+    }
+    if !paths.is_empty() {
+        scope = scope
+            .with_backing_files(&paths.into_iter().collect::<Vec<_>>())
+            .map_err(error)?;
+        for (content, _permit) in &contents {
+            content.snapshot.validate().map_err(error)?;
+        }
+    }
+    scope.validate_full().map_err(error)?;
+    Ok(scope)
+}
+
 fn error(error: impl std::fmt::Display) -> persistence_sqlite::DbError {
     persistence_sqlite::DbError::System(error.to_string())
 }

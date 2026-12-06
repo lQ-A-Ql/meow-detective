@@ -8,7 +8,7 @@ use domain::DataSourceKind;
 mod registered;
 mod snapshot_factory;
 mod snapshot_reader;
-pub use registered::{load_registered_content, persist_registered_content};
+pub use registered::{acquire_catalog_scope, load_registered_content, persist_registered_content};
 pub(crate) use registered::{physical_backing_paths, physical_manifest_sha256};
 pub use snapshot_factory::SnapshotFactory;
 pub(crate) use snapshot_reader::SnapshotReader;

@@ -1,6 +1,7 @@
 #[allow(dead_code)]
 #[path = "support/namespace_snapshot.rs"]
 mod fixture;
+use source_kernel as kernel;
 
 use std::{
     io::{Read, Seek, SeekFrom, Write},

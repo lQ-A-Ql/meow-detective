@@ -20,7 +20,7 @@ impl super::RunResources {
             .lock()
             .expect("run analysis scope cache poisoned");
         if let Some(scope) = scopes.get(&key) {
-            scope.validate()?;
+            scope.validate_cached()?;
             return Ok(scope.clone());
         }
         let _resource_scope = self.enter();
@@ -47,7 +47,7 @@ impl super::RunResources {
             .lock()
             .expect("run source scope cache poisoned");
         if let Some(scope) = scopes.get(&key) {
-            scope.validate()?;
+            scope.validate_cached()?;
             return Ok(scope.clone());
         }
         let _resource_scope = self.enter();

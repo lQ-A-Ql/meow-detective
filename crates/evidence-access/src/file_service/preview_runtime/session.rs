@@ -4,7 +4,7 @@ use ::ceph_reconstruction::ceph_reconstruction::PreparedCephFsFileReader;
 
 use crate::file_service::{
     preview_runtime::prepared_ceph::{PreparedCephFile, SharedPreparedFilesystem},
-    preview_runtime::PreparedFile,
+    preview_runtime::{PreparedFile, PreparedSourceFile},
     viewer::PreviewDescriptor,
     FileServiceError,
 };
@@ -13,6 +13,7 @@ enum PreparedPreview {
     Filesystem(Box<Mutex<PreparedFile>>),
     Rbd(Mutex<PreparedCephFile>),
     CephFs(Box<Mutex<PreparedCephFsFileReader>>),
+    Source(Box<Mutex<PreparedSourceFile>>),
 }
 
 pub struct PreviewSession {
@@ -27,7 +28,7 @@ pub struct PreviewSession {
 }
 
 impl PreviewSession {
-    pub fn routed(
+    pub fn metadata_only(
         case_id: String,
         data_source_id: String,
         global_file_id: String,
@@ -89,6 +90,26 @@ impl PreviewSession {
         }
     }
 
+    pub(crate) fn prepared_source(
+        case_id: String,
+        data_source_id: String,
+        global_file_id: String,
+        size: u64,
+        mime: Option<String>,
+        file: PreparedSourceFile,
+    ) -> Self {
+        Self {
+            case_id,
+            data_source_id,
+            global_file_id,
+            size,
+            mime,
+            runtime_fingerprint: None,
+            read_scope: None,
+            prepared: Some(PreparedPreview::Source(Box::new(Mutex::new(file)))),
+        }
+    }
+
     pub fn prepared_cephfs(
         case_id: String,
         global_file_id: String,
@@ -142,37 +163,40 @@ impl PreviewSession {
         self
     }
 
-    pub fn read_prepared_range(
-        &self,
-        offset: u64,
-        length: usize,
-    ) -> Result<Option<Vec<u8>>, FileServiceError> {
+    pub(crate) fn validate_read_scope(&self) -> Result<(), FileServiceError> {
         if let Some(scope) = &self.read_scope {
-            scope.validate()?;
+            scope.validate_cached()?;
         }
-        let Some(prepared) = &self.prepared else {
-            return Ok(None);
-        };
-        let bytes = match prepared {
+        Ok(())
+    }
+
+    pub fn read_range(&self, offset: u64, length: usize) -> Result<Vec<u8>, FileServiceError> {
+        self.validate_read_scope()?;
+        let prepared = self.prepared.as_ref().ok_or_else(|| {
+            FileServiceError::Unsupported("Preview session has no content reader".into())
+        })?;
+        let mut bytes = match prepared {
             PreparedPreview::Filesystem(prepared) => prepared
                 .lock()
                 .map_err(|_| FileServiceError::other("Preview session lock is poisoned"))?
-                .read_range(offset, length)
-                .map(Some),
+                .read_range(offset, length),
             PreparedPreview::Rbd(prepared) => prepared
                 .lock()
                 .map_err(|_| FileServiceError::other("Preview session lock is poisoned"))?
-                .read_range(offset, length)
-                .map(Some),
+                .read_range(offset, length),
             PreparedPreview::CephFs(prepared) => prepared
                 .lock()
                 .map_err(|_| FileServiceError::other("CephFS preview session lock is poisoned"))?
                 .read_range(offset, length)
-                .map(Some)
                 .map_err(Into::into),
+            PreparedPreview::Source(prepared) => prepared
+                .lock()
+                .map_err(|_| FileServiceError::other("Source preview session lock is poisoned"))?
+                .read_range(offset, length),
         }?;
-        if let Some(scope) = &self.read_scope {
-            scope.validate()?;
+        if let Err(error) = self.validate_read_scope() {
+            bytes.fill(0);
+            return Err(error);
         }
         Ok(bytes)
     }

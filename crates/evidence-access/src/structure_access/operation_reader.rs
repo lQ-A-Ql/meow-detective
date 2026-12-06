@@ -78,7 +78,7 @@ impl OperationReader {
         deadline: Option<u64>,
     ) -> io::Result<()> {
         evidence_core::reader::check_read_control(cancel, deadline)?;
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         self.page = Vec::new();
         self.page_permit = None;
         self.page_trace = None;
@@ -109,7 +109,7 @@ impl OperationReader {
         if self.page.len() as u64 != range.length() {
             return Err(invalid("native operation output is incomplete"));
         }
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         self.page_start = range.start();
         self.page_permit = Some(permit);
         Ok(())
@@ -194,7 +194,7 @@ impl OperationReader {
         deadline: Option<u64>,
     ) -> io::Result<usize> {
         evidence_core::reader::check_read_control(cancel, deadline)?;
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         if output.is_empty() || self.position >= self.info.size {
             return Ok(0);
         }
@@ -228,7 +228,7 @@ impl OperationReader {
         self.position += length as u64;
         if let Err(error) = self
             .scope
-            .validate()
+            .validate_cached()
             .and_then(|_| evidence_core::reader::check_read_control(cancel, deadline))
         {
             output[..length].fill(0);
@@ -240,7 +240,7 @@ impl OperationReader {
 
 impl Seek for OperationReader {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
-        self.scope.validate()?;
+        self.scope.validate_cached()?;
         let next = match position {
             SeekFrom::Start(value) => i128::from(value),
             SeekFrom::Current(value) => i128::from(self.position) + i128::from(value),
@@ -286,7 +286,7 @@ impl EvidenceReader for OperationReader {
         &self.info
     }
     fn validate_read_scope(&self) -> io::Result<()> {
-        self.scope.validate()
+        self.scope.validate_cached()
     }
     fn configure_fresh_read(&mut self) {
         self.fresh = true;

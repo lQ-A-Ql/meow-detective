@@ -138,7 +138,6 @@ fn oversized_media_preview_returns_scoped_handle_and_range_reads() {
 
             let range = media_range_for_file(
                 &state,
-                connection,
                 &MediaRangeRequestDto {
                     handle_id: media.handle_id.expect("handle"),
                     offset: 0,
@@ -171,7 +170,6 @@ fn media_range_offset_at_size_returns_empty_eof() {
             let handle_id = open_media_session(&state, connection, &case_id, &case_root, &file_id)?;
             let range = media_range_for_file(
                 &state,
-                connection,
                 &MediaRangeRequestDto {
                     handle_id,
                     offset: 10,
@@ -203,7 +201,6 @@ fn media_range_mid_file_reads_raw_bytes_without_hex_viewer_path() {
             let calls_before = support::media_range_call_count(&case_id);
             let range = media_range_for_file(
                 &state,
-                connection,
                 &MediaRangeRequestDto {
                     handle_id,
                     offset: 17,
@@ -239,7 +236,6 @@ fn media_range_mid_raw_image_reads_via_bytes_only_service_path() {
             let calls_before = support::media_range_call_count(&case_id);
             let range = media_range_for_file(
                 &state,
-                connection,
                 &MediaRangeRequestDto {
                     handle_id,
                     offset: 512 + 7,
@@ -270,11 +266,10 @@ fn media_range_rejects_invalid_handle() {
         "media-invalid-handle",
         "clip.mp4",
         b"0123456789",
-        |connection, case_id, _, _, case_root| {
+        |_, case_id, _, _, case_root| {
             let state = support::test_state_with_case(&case_id, case_root.clone());
             let error = media_range_for_file(
                 &state,
-                connection,
                 &MediaRangeRequestDto {
                     handle_id: "C:/evidence/clip.mp4".to_string(),
                     offset: 0,
@@ -309,7 +304,7 @@ fn media_range_clamps_length_to_one_megabyte() {
                 .validate()
                 .map_err(persistence_sqlite::DbError::System)?;
 
-            let range = media_range_for_file(&state, connection, &request)
+            let range = media_range_for_file(&state, &request)
                 .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
 
             assert_eq!(request.length, MAX_VIEWER_RANGE_LENGTH);
@@ -332,7 +327,6 @@ fn media_range_response_does_not_leak_host_path() {
             let handle_id = open_media_session(&state, connection, &case_id, &case_root, &file_id)?;
             let range = media_range_for_file(
                 &state,
-                connection,
                 &MediaRangeRequestDto {
                     handle_id,
                     offset: 2,

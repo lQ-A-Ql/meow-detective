@@ -12,8 +12,7 @@ use memchr::memmem;
 use crate::{
     bitlocker_runtime::BitLockerUnlockRegistry,
     file_service::{
-        open_preview_session_for_case_with_bitlocker, open_source_for_file_id,
-        read_file_bytes_for_case, FileServiceError, PreviewRuntimeRegistry, SourceReadContext,
+        open_preview_session_for_case_with_bitlocker, FileServiceError, PreviewRuntimeRegistry,
     },
 };
 
@@ -87,24 +86,8 @@ pub fn scan_preview_session_bytes(
     let session = registry.get_session(case_id.0.as_str(), &handle.handle_id)?;
     let total_bytes = session.size();
 
-    let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
-    let mut fallback = SourceReadContext::new(
-        &source_conn,
-        case_conn,
-        case_root,
-        case_id,
-        &global_id.data_source_id,
-    )
-    .with_bitlocker_runtime(Arc::clone(bitlocker_runtime));
-
     let mut read_chunk = |offset: u64, length: usize| -> Result<Vec<u8>, FileServiceError> {
-        match session.read_prepared_range(offset, length) {
-            Ok(Some(bytes)) => Ok(bytes),
-            Ok(None) => {
-                read_file_bytes_for_case(&mut fallback, &global_id.local_id, offset, length as u32)
-            }
-            Err(error) => Err(error),
-        }
+        session.read_range(offset, length)
     };
     scan_chunks(
         total_bytes,

@@ -65,7 +65,7 @@ impl MappedFactory {
     }
 
     fn wrap_reader(&self, source: Box<dyn EvidenceReader>) -> io::Result<Box<dyn EvidenceReader>> {
-        self.scope.validate()?;
+        self.scope.validate_full()?;
         Ok(Box::new(ReadRecorder {
             reader: self.scope.wrap(source)?,
             position: 0,
@@ -111,7 +111,7 @@ impl EvidenceReaderFactory for MappedFactory {
                 "mapped native input verification failed",
             ));
         }
-        self.scope.validate()?;
+        self.scope.validate_full()?;
         self.inner.validate_snapshot()
     }
     fn metadata_identity(&self) -> Option<&str> {

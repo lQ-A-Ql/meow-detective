@@ -93,7 +93,7 @@ impl Trace {
     ) -> io::Result<bool> {
         let binding = sink.binding();
         binding.validate().map_err(io::Error::other)?;
-        scope.validate()?;
+        scope.validate_full()?;
         if self.sink.is_some()
             || self.next_sequence != 0
             || binding.source_revision != *scope.source()

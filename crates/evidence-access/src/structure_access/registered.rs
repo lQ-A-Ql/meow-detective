@@ -91,7 +91,7 @@ pub(super) fn verify_registered_access_in_scope(
     if scope.source() != &request.demand.source_revision {
         return Err(TargetAccessError::UnsupportedTarget);
     }
-    scope.validate()?;
+    scope.validate_full()?;
     if fresh || batch.requires_input_verification() {
         super::deep::verify_inputs(conn, root, &request.demand, batch, cancel)?;
     }

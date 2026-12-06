@@ -46,17 +46,42 @@ pub(crate) fn publish_source(
     let store = persistence_source::detail::require_source_store(source_connection).unwrap();
     let manifest =
         persistence_source::fjall::read_source_generation_manifest(&store, &source_id.0).unwrap();
-    SourceRevisionRepo::new(&connection)
+    let content = matches!(
+        source.kind,
+        domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+    )
+    .then(|| {
+        crate::source_runtime::content::capture(
+            &source.source_path,
+            &source.kind,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap()
+    });
+    let reference = SourceRevisionRepo::new(&connection)
         .bind(
             &case_id.0,
             &source_id.0,
             &SourceRevisionContent::observed(
                 AcquisitionId(source_id.0.clone()),
-                logical_size,
-                Some(format!("source-catalog:{}", manifest.immutable_data_digest)),
+                content
+                    .as_ref()
+                    .map_or(logical_size, |content| content.logical_size),
+                Some(match &content {
+                    Some(content) => content.metadata_identity(),
+                    None => format!("source-catalog:{}", manifest.immutable_data_digest),
+                }),
             ),
             true,
         )
         .unwrap();
+    if let Some(content) = &content {
+        crate::source_runtime::content::persist_registered_content(
+            source_connection,
+            &reference,
+            content,
+        )
+        .unwrap();
+    }
     connection
 }

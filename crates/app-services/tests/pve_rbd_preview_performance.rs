@@ -250,15 +250,7 @@ fn retained_pve_rbd_preview_performance() {
     let small_open_elapsed = small_open_started.elapsed();
     handles.push(small_handle.clone());
     let small_read_started = Instant::now();
-    let small_bytes = read_range(
-        &registry,
-        &case_conn,
-        &case_root,
-        &case_id,
-        &small_handle,
-        0,
-        RANGE_64_KIB,
-    );
+    let small_bytes = read_range(&registry, &case_id, &small_handle, 0, RANGE_64_KIB);
     let small_read_elapsed = small_read_started.elapsed();
     let cold_elapsed = cold_started.elapsed();
     let fixed_small_sha256 = sha256_hex(&small_bytes);
@@ -300,15 +292,7 @@ fn retained_pve_rbd_preview_performance() {
         let open_elapsed = open_started.elapsed();
         handles.push(handle.clone());
         let started = Instant::now();
-        let bytes = read_range(
-            &registry,
-            &case_conn,
-            &case_root,
-            &case_id,
-            &handle,
-            0,
-            RANGE_64_KIB,
-        );
+        let bytes = read_range(&registry, &case_id, &handle, 0, RANGE_64_KIB);
         let elapsed = started.elapsed();
         ranges.push(oracle(read_scenario, 0, RANGE_64_KIB, elapsed, &bytes));
         metrics.push(metric(open_scenario, &[open_elapsed]));
@@ -490,19 +474,9 @@ fn verify_media_range_parity(
     offset: u64,
     length: u32,
 ) -> MediaParityReport {
-    let viewer_bytes = read_range(
-        context.registry,
-        context.case_conn,
-        context.case_root,
-        context.case_id,
-        handle,
-        offset,
-        length,
-    );
+    let viewer_bytes = read_range(context.registry, context.case_id, handle, offset, length);
     let media = read_preview_session_media_range_for_case(
         context.registry,
-        context.case_conn,
-        context.case_root,
         context.case_id,
         &MediaRangeRequestDto {
             handle_id: handle.to_string(),
@@ -652,15 +626,7 @@ fn verify_invalidation_cycle(
         context.case_id,
         target,
     );
-    let before_bytes = read_range(
-        context.registry,
-        context.case_conn,
-        context.case_root,
-        context.case_id,
-        &handle,
-        0,
-        RANGE_64_KIB,
-    );
+    let before_bytes = read_range(context.registry, context.case_id, &handle, 0, RANGE_64_KIB);
     let before_sha256 = sha256_hex(&before_bytes);
     assert_eq!(
         before_sha256,
@@ -739,8 +705,6 @@ fn verify_invalidation_cycle(
     );
     let rebuilt_bytes = read_range(
         context.registry,
-        context.case_conn,
-        context.case_root,
         context.case_id,
         &rebuilt_handle,
         0,
@@ -821,16 +785,9 @@ fn verify_invalidation_cycle(
 }
 
 fn assert_invalidated_handle_rejected(context: &PreviewReadContext<'_>, handle: &str) {
-    let error = read_preview_session_bytes_for_case(
-        context.registry,
-        context.case_conn,
-        context.case_root,
-        context.case_id,
-        handle,
-        0,
-        1,
-    )
-    .expect_err("invalidated preview handle must fail");
+    let error =
+        read_preview_session_bytes_for_case(context.registry, context.case_id, handle, 0, 1)
+            .expect_err("invalidated preview handle must fail");
     assert!(
         matches!(error, FileServiceError::NotFound(_)),
         "invalidated preview handle must return not found"
@@ -1023,32 +980,22 @@ fn timed_range(
     length: u32,
 ) -> (Duration, RangeOracle) {
     let started = Instant::now();
-    let bytes = read_range(
-        context.registry,
-        context.case_conn,
-        context.case_root,
-        context.case_id,
-        handle,
-        offset,
-        length,
-    );
+    let bytes = read_range(context.registry, context.case_id, handle, offset, length);
     let elapsed = started.elapsed();
     (elapsed, oracle(scenario, offset, length, elapsed, &bytes))
 }
 
 fn read_range(
     registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
     case_id: &CaseId,
     handle: &str,
     offset: u64,
     length: u32,
 ) -> Vec<u8> {
-    let bytes = read_preview_session_bytes_for_case(
-        registry, case_conn, case_root, case_id, handle, offset, length,
-    )
-    .unwrap_or_else(|error| panic!("read preview range offset={offset} length={length}: {error}"));
+    let bytes = read_preview_session_bytes_for_case(registry, case_id, handle, offset, length)
+        .unwrap_or_else(|error| {
+            panic!("read preview range offset={offset} length={length}: {error}")
+        });
     assert!(
         !bytes.is_empty(),
         "preview range must return evidence bytes"

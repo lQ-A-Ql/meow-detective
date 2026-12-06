@@ -53,7 +53,7 @@ fn identity(
         .map_err(|error| MountServiceError::SourceNotReady(error.to_string()))?;
     let repo = DataSourceRepo::new(conn);
     let kind = repo.source_kind(source)?;
-    input.scope.validate()?;
+    input.scope.validate_full()?;
     let (files, revisions) = if let Some(plan) = &input.plan {
         (
             Vec::new(),
