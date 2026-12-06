@@ -72,7 +72,7 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
     )
     .unwrap();
     assert_eq!(execution.retryable_failure_count, 1);
-    let source_connection = app_services::connection::open_existing_case_read_only(
+    let source_connection = source_kernel::connection::open_existing_case_read_only(
         &active
             .case_root
             .join("sources")

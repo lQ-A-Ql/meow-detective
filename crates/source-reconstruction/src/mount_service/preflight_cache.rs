@@ -1,3 +1,4 @@
+use super::emulation_resources::ResolvedInput;
 use super::{emulation::inspect_preflight, MountServiceError};
 use domain::{CaseId, DataSourceId};
 use moka::sync::Cache;
@@ -46,31 +47,26 @@ fn identity(
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
-    scope: Option<&super::EmulationSourceScope>,
+    input: &ResolvedInput,
 ) -> Result<Identity, MountServiceError> {
     source_kernel::source_db::resolve_ready_source_platform(conn, case, source)
         .map_err(|error| MountServiceError::SourceNotReady(error.to_string()))?;
     let repo = DataSourceRepo::new(conn);
     let kind = repo.source_kind(source)?;
-    let composed = super::emulation_media::is_composed_source(conn, source)?;
-    let (files, revisions, media_identity) = if composed {
-        let plan = super::emulation_media::plan_emulation_media(conn, case, source)?;
-        let scope = scope.expect("composed preflight owns its source scope");
-        scope.validate()?;
+    input.scope.validate()?;
+    let (files, revisions) = if let Some(plan) = &input.plan {
         (
             Vec::new(),
             plan.dependencies
-                .into_iter()
-                .map(|reference| (reference.source_id, reference.revision))
+                .iter()
+                .map(|reference| (reference.source_id.clone(), reference.revision))
                 .collect(),
-            Some(scope.fingerprint().to_owned()),
         )
     } else {
         let prepared = super::prepare_physical_mount_source(conn, source)?;
         (
             super::preflight_identity::evidence_files(&prepared.source_path, &kind, &case.0)?,
             Vec::new(),
-            None,
         )
     };
     let generation = persistence_source::control::current_source_generation_root(root, source)?;
@@ -90,38 +86,28 @@ fn identity(
         files,
         epoch: EPOCH.load(Ordering::Acquire),
         revisions,
-        media_identity,
+        media_identity: Some(input.scope.fingerprint().to_owned()),
     })
 }
 
-pub fn prepare_emulation_preflight(
+pub(super) fn prepare_resolved(
     conn: &Connection,
     root: &Path,
     case: &CaseId,
-    source: &DataSourceId,
+    input: &ResolvedInput,
 ) -> Result<Facts, MountServiceError> {
-    let scope = if super::emulation_media::is_composed_source(conn, source)? {
-        let reference =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-                .current(&case.0, &source.0)?
-                .0;
-        Some(super::emulation_media::media_source_scope(
-            conn, root, &reference,
-        )?)
-    } else {
-        None
-    };
-    let key = identity(conn, root, case, source, scope.as_ref())?;
+    let source = &input.source.id;
+    let key = identity(conn, root, case, source, input)?;
     let result = CACHE.try_get_with(key.clone(), || {
         let started = std::time::Instant::now();
-        let result = inspect_preflight(conn, root, case, source)?;
-        if identity(conn, root, case, source, scope.as_ref())? != key {
+        let result = inspect_preflight(conn, root, case, source, input.plan.as_ref())?;
+        if identity(conn, root, case, source, input)? != key {
             return Err(MountServiceError::SourceNotReady("source changed during preflight".into()));
         }
         tracing::info!(case_id = %case.0, data_source_id = %source.0, elapsed_ms = started.elapsed().as_millis() as u64, "Emulation preflight computed");
         Ok(result)
     }).map_err(MountServiceError::Preflight)?;
-    if identity(conn, root, case, source, scope.as_ref())? != key {
+    if identity(conn, root, case, source, input)? != key {
         CACHE.invalidate(&key);
         return Err(MountServiceError::SourceNotReady(
             "source changed during preflight".into(),
@@ -136,5 +122,7 @@ pub(super) fn read(
     case: &CaseId,
     source: &DataSourceId,
 ) -> Result<EmulationPreflightDto, MountServiceError> {
-    Ok(prepare_emulation_preflight(conn, root, case, source)?.preflight)
+    Ok(super::EmulationService::new(conn, root, case)
+        .preflight(source)?
+        .preflight)
 }

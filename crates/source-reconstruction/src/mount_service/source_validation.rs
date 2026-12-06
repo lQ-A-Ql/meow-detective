@@ -1,17 +1,8 @@
 use std::path::Path;
 
-use domain::{DataSourceId, DataSourceKind};
+use domain::DataSourceKind;
 
 use super::MountServiceError;
-
-pub(super) fn mount_source_binding(
-    data_source_id: &DataSourceId,
-    source_hash: Option<String>,
-) -> String {
-    source_hash
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| format!("data-source-id:{}", data_source_id.0))
-}
 
 pub(super) fn validate_source_kind(source_kind: &DataSourceKind) -> Result<(), MountServiceError> {
     if matches!(

@@ -33,12 +33,12 @@ pub enum McpHostServiceError {
     #[error("未找到：{0}")]
     NotFoundDetail(String),
     #[error("读取文件失败")]
-    File(#[source] crate::file_service::FileServiceError),
+    File(#[source] evidence_access::file_service::FileServiceError),
     #[error("读取文件 {file_id} 失败：{source}")]
     FileRead {
         file_id: String,
         #[source]
-        source: crate::file_service::FileServiceError,
+        source: evidence_access::file_service::FileServiceError,
     },
     #[error("文件读取不完整，请检查数据源状态")]
     IncompleteRead,
@@ -47,7 +47,7 @@ pub enum McpHostServiceError {
     #[error("该数据块不是有效的 UTF-8，请使用 auto 或 base64 编码")]
     InvalidUtf8,
     #[error("读取数据源信息失败")]
-    DataSource(#[from] crate::file_service::FileServiceError),
+    DataSource(#[from] evidence_access::file_service::FileServiceError),
     #[error("读取分析数据失败")]
     Analysis(#[source] crate::analysis_service::AnalysisServiceError),
     #[error("读取报告摘要失败")]

@@ -29,7 +29,7 @@ fn sha256_file(path: &std::path::Path) -> String {
 }
 
 fn register_windows_source(
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     source_path: &std::path::Path,
 ) -> domain::DataSourceId {
     let source_id = domain::DataSourceId("liuyang-ntfs-recovery".to_string());
@@ -50,7 +50,7 @@ fn register_windows_source(
         })
         .unwrap();
 
-    let source_conn = app_services::source_db::open_source_db(&active.case_root, &source_id)
+    let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &source_id)
         .expect("create source database");
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
@@ -72,7 +72,7 @@ fn register_windows_source(
         "Liu Yang fixture must expose an NTFS candidate"
     );
     app_services::partition_storage_service::replace_from_probe(
-        &app_services::source_db::open_fjall_source_read_write(&active.case_root, &source_id.0)
+        &source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &source_id.0)
             .unwrap(),
         &source_id,
         &probe.partitions,
@@ -245,7 +245,7 @@ fn liuyang_ntfs_deleted_recovery_scans_reads_and_exports_verified_candidates() {
         content_candidate.content_sha256
     );
 
-    let source_conn = app_services::source_db::open_source_db(&active.case_root, &source_id)
+    let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &source_id)
         .expect("open source database after recovery");
     let persisted_scan = DeletedRecoveryRepo::new(&source_conn)
         .list_by_partition(&source_id.0, content_candidate.partition_index)

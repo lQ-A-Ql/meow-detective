@@ -205,7 +205,7 @@ pub fn revision(
         {
             return Err(CommandError::invalid_input("Invalid registry search"));
         }
-        crate::file_service::open_source_for_file_id(conn, root, case, file_id)
+        evidence_access::file_service::open_source_for_file_id(conn, root, case, file_id)
             .map_err(CommandError::from_typed_service_error)?;
         return Ok(format!("registry-session:{session_id}"));
     }

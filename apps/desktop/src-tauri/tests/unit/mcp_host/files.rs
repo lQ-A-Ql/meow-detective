@@ -1,13 +1,12 @@
 use super::{call, request, server};
 use crate::state::AppState;
-use app_services::{
-    case_service, file_service,
-    source_db::{self, GlobalFileId},
-};
+use app_services::case_service;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use serde_json::json;
+use source_kernel::source_db::{self, GlobalFileId};
 use transport::dto::mcp_host::McpHostSettingsDto;
 
 fn attach_evidence(state: &AppState, temporary: &tempfile::TempDir) -> String {

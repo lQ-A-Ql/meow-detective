@@ -61,7 +61,7 @@ pub fn get_correlation_snapshot_for_case(
 ) -> Result<CorrelationSnapshotDto, CorrelationError> {
     let mut merged = empty_snapshot();
     for (source_id, source_conn) in
-        crate::source_db::open_ready_source_connections(case_conn, case_root, case_id)?
+        source_kernel::source_db::open_ready_source_connections(case_conn, case_root, case_id)?
     {
         merge_source_snapshot(
             &mut merged,
@@ -80,7 +80,9 @@ pub fn get_correlation_snapshot_read_only_for_case(
 ) -> Result<CorrelationSnapshotDto, CorrelationError> {
     let mut merged = empty_snapshot();
     for (source_id, source_conn) in
-        crate::source_db::open_ready_source_connections_read_only(case_conn, case_root, case_id)?
+        source_kernel::source_db::open_ready_source_connections_read_only(
+            case_conn, case_root, case_id,
+        )?
     {
         merge_source_snapshot(
             &mut merged,

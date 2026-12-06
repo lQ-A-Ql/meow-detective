@@ -1,8 +1,9 @@
-use app_services::{active_case::ActiveCase, analysis_service, case_service, source_db};
+use app_services::{analysis_service, case_service};
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_source::fjall::{CatalogRecordStore, ScanDirection};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use serde_json::json;
+use source_kernel::{active_case::ActiveCase, source_db};
 use std::{
     collections::BTreeMap,
     fs::OpenOptions,

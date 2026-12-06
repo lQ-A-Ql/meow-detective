@@ -3,9 +3,9 @@ use app_services::timeline_service::{
     get_timeline_projection_status, rebuild_timeline_projection, TimelineProjectionPolicy,
 };
 use app_services::{
-    capability_service, case_service, post_import_service, source_db,
-    task_runtime::{TaskManager, TaskPriority, TaskScope},
+    capability_service, case_service, post_import_service,
 };
+use source_kernel::{source_db, task_runtime::{TaskManager, TaskPriority, TaskScope}};
 use domain::{
     structure::{ActivityState, RunState},
     DataSourceId, DataSourcePlatform,
@@ -29,7 +29,7 @@ use transport::dto::{CapabilityKindDto, CapabilityStateDto, TimelineProjectionSt
 mod unified_import_fixture;
 
 struct ImportedCase {
-    case: app_services::active_case::ActiveCase,
+    case: source_kernel::active_case::ActiveCase,
     source: DataSourceId,
     outcome: unified_import_fixture::ImportOutcome,
     _root: tempfile::TempDir,

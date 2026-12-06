@@ -1,13 +1,14 @@
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use app_services::{
-    case_service, digest_service, file_service, import_analysis::ImportAnalysisMode,
-    import_precheck, source_db,
+    case_service, digest_service, import_analysis::ImportAnalysisMode, import_precheck,
 };
 use domain::DataSourcePlatform;
+use evidence_access::file_service;
 use persistence_source::{detail, repositories::file_repo::FileRepo};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, evidence_digest_repo::EvidenceDigestRepo, job_repo::JobRepo,
 };
+use source_kernel::source_db;
 use std::sync::{atomic::AtomicBool, Arc};
 use transport::{
     commands::GetFileRowsRequest,

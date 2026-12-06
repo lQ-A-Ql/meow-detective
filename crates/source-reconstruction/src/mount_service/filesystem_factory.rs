@@ -12,6 +12,7 @@ use evidence_access::file_service::{
 use super::MountServiceError;
 
 pub(crate) fn open_partition_filesystem(
+    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
     source_path: &Path,
     source_kind: &DataSourceKind,
     case_id: &str,
@@ -21,8 +22,9 @@ pub(crate) fn open_partition_filesystem(
     let candidate = preview_partition_candidate_from_record(partition);
     let mut lvm_cache = LvmPoolRequestCache::new();
     let mut open_reader = |path: &Path| {
-        open_host_evidence_reader(&source_kind, path, case_id)
-            .map_err(|error| io::Error::other(error.to_string()))
+        let reader = open_host_evidence_reader(&source_kind, path, case_id)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        scope.wrap(reader)
     };
     let (reader, offset) = open_candidate_block_reader_with_lvm_cache(
         source_path,

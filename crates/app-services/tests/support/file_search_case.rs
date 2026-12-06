@@ -1,4 +1,4 @@
-use app_services::{active_case::ActiveCase, case_service, source_db};
+use app_services::case_service;
 use chrono::Utc;
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
@@ -7,6 +7,7 @@ use domain::{
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use search::{SearchFileDocument, SearchIndex};
+use source_kernel::{active_case::ActiveCase, source_db};
 use std::path::PathBuf;
 
 pub struct SearchCase {

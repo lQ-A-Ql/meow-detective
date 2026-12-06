@@ -58,7 +58,7 @@ impl EmulationRegistry {
             }
             entry.media.clear();
             entry.disk.take();
-            entry.source_scope.take();
+            entry.source_resources.take();
             entry.workspace.remove_best_effort();
             return Err(EmulationRegistryError::AlreadyActive {
                 session_id: entry.status.session_id.clone(),

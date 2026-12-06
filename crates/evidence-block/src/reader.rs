@@ -59,17 +59,20 @@ impl<R: EvidenceReader + 'static> BlockProvider for EvidenceReaderBlockProvider<
                 size: self.byte_len,
             });
         }
-        let mut reader = self
-            .reader
-            .lock()
-            .map_err(|_| BlockDeviceError::LockPoisoned)?;
-        reader.validate_read_scope()?;
-        reader.seek(SeekFrom::Start(offset))?;
-        reader.read_exact(buffer)?;
-        if let Err(error) = reader.validate_read_scope() {
+        let result = (|| {
+            let mut reader = self
+                .reader
+                .lock()
+                .map_err(|_| BlockDeviceError::LockPoisoned)?;
+            reader.validate_read_scope()?;
+            reader.seek(SeekFrom::Start(offset))?;
+            reader.read_exact(buffer)?;
+            reader.validate_read_scope()?;
+            Ok(())
+        })();
+        if result.is_err() {
             buffer.fill(0);
-            return Err(error.into());
         }
-        Ok(())
+        result
     }
 }

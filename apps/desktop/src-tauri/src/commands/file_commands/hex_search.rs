@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::task_runtime::TaskPriority;
 use domain::CaseId;
+use source_kernel::task_runtime::TaskPriority;
 use tauri::State;
 use transport::{
     dto::{HexSearchFileRequestDto, HexSearchRequestDto, HexSearchStatusDto},
@@ -142,7 +142,7 @@ async fn resolve_data_source_id(
     let file_id = file_id.to_string();
     tauri::async_runtime::spawn_blocking(move || -> Result<String, CommandError> {
         let connection = get_case_read_connection(&app_state)?;
-        let (global_id, _source_connection) = app_services::file_service::open_source_for_file_id(
+        let global_id = app_services::evidence::EvidenceService::source_for_file(
             &connection,
             &case_root,
             &case_id,
@@ -155,7 +155,7 @@ async fn resolve_data_source_id(
     .map_err(CommandError::from_join_error)?
 }
 
-fn source_resolution_error(error: app_services::file_service::FileServiceError) -> CommandError {
+fn source_resolution_error(error: app_services::evidence::FileServiceError) -> CommandError {
     let (code, message) = match error.category() {
         transport::ErrorCategory::Unsupported => (
             "unsupported_source",

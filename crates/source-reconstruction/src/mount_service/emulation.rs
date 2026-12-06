@@ -1,63 +1,13 @@
-use std::path::PathBuf;
-
 use domain::{CaseId, DataSourceId};
 use evidence_core::FileSystemReader;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
-use sha2::{Digest, Sha256};
 use transport::dto::{EmulationBootRouteDto, EmulationInstallDto, EmulationPreflightDto};
 
-use super::{prepare_physical_mount_source, MountServiceError, PreparedPhysicalImageKind};
+use super::{prepare_physical_mount_source, MountServiceError};
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use source_kernel::source_db::{self, ReadySourceError};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PreparedEmulationSource {
-    pub source_path: PathBuf,
-    pub image_kind: PreparedPhysicalImageKind,
-    pub source_identity_sha256: [u8; 32],
-}
-
-pub fn prepare_emulation_source(
-    case_conn: &Connection,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-) -> Result<PreparedEmulationSource, MountServiceError> {
-    let prepared = prepare_physical_mount_source(case_conn, data_source_id)?;
-    let source_identity_sha256 =
-        source_identity_sha256(case_id, data_source_id, prepared.image_kind);
-    Ok(PreparedEmulationSource {
-        source_path: prepared.source_path,
-        image_kind: prepared.image_kind,
-        source_identity_sha256,
-    })
-}
-
-fn source_identity_sha256(
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    image_kind: PreparedPhysicalImageKind,
-) -> [u8; 32] {
-    let mut digest = Sha256::new();
-    update_identity_field(&mut digest, b"meow-detective-emulation-source-identity-v1");
-    update_identity_field(&mut digest, case_id.0.as_bytes());
-    update_identity_field(&mut digest, data_source_id.0.as_bytes());
-    update_identity_field(
-        &mut digest,
-        match image_kind {
-            PreparedPhysicalImageKind::E01 => b"e01",
-            PreparedPhysicalImageKind::Raw => b"raw",
-            PreparedPhysicalImageKind::MdRaid => b"md_raid",
-        },
-    );
-    digest.finalize().into()
-}
-
-fn update_identity_field(digest: &mut Sha256, value: &[u8]) {
-    digest.update((value.len() as u64).to_le_bytes());
-    digest.update(value);
-}
 
 /// Read-only pre-flight: locates the operating system installations and
 /// their bypass feasibility. The probe branches on the data source platform
@@ -79,13 +29,15 @@ pub(super) fn inspect_preflight(
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    plan: Option<&super::emulation_media::EmulationMediaPlan>,
 ) -> Result<super::preflight_cache::Facts, MountServiceError> {
-    if super::emulation_media::is_composed_source(case_conn, data_source_id)? {
+    if let Some(plan) = plan {
         return super::emulation_media_preflight::inspect(
             case_conn,
             case_root,
             case_id,
             data_source_id,
+            plan,
         );
     }
     prepare_physical_mount_source(case_conn, data_source_id)?;

@@ -18,9 +18,9 @@ pub fn get_case_metrics_for_case(
         artifact_count: 0,
     };
     for (source_id, source_conn) in
-        crate::source_db::open_ready_source_connections_read_only(conn, case_root, case_id)?
+        source_kernel::source_db::open_ready_source_connections_read_only(conn, case_root, case_id)?
     {
-        let counts = crate::source_db::ready_source_counts(&source_conn, &source_id)
+        let counts = source_kernel::source_db::ready_source_counts(&source_conn, &source_id)
             .map_err(|error| DbError::System(error.to_string()))?;
         metrics.indexed_file_count = metrics.indexed_file_count.saturating_add(counts.files);
         metrics.timeline_event_count = metrics.timeline_event_count.saturating_add(counts.timeline);

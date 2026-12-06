@@ -1,4 +1,4 @@
-use app_services::file_service::{self, MediaPreviewPlan};
+use app_services::evidence::EvidenceService;
 use tauri::State;
 use transport::{
     dto::{MediaPreviewModeDto, MediaRangeRequestDto, MediaRangeResponseDto, MediaUrlDto},
@@ -44,39 +44,22 @@ pub(super) fn media_data_url_for_file(
     file_id: &str,
 ) -> Result<MediaUrlDto, CommandError> {
     let active = crate::commands::command_support::require_active_case(state)?;
-    let plan = file_service::media_preview_plan_for_source_case_with_bitlocker(
-        &state.bitlocker_runtime,
-        connection,
-        &active.case_root,
-        &active.meta.id,
-        file_id,
+    let url = EvidenceService::new(
+        state.preview_runtime.clone(),
+        state.bitlocker_runtime.clone(),
     )
+    .media_url(connection, &active.case_root, &active.meta.id, file_id)
     .map_err(CommandError::from_typed_service_error)?;
-
-    match plan {
-        MediaPreviewPlan::Inline(dto) => Ok(dto),
-        MediaPreviewPlan::Protocol {
-            mime_type,
-            size,
-            can_read_ranges,
-        } => {
-            let handle = file_service::open_preview_session_for_case_with_bitlocker(
-                &state.bitlocker_runtime,
-                &state.preview_runtime,
-                connection,
-                &active.case_root,
-                &active.meta.id,
-                file_id,
-            )
-            .map_err(CommandError::from_typed_service_error)?;
-            Ok(protocol_media_url(
-                &handle.handle_id,
-                mime_type,
-                size,
-                can_read_ranges,
-            ))
-        }
+    if url.mode != MediaPreviewModeDto::Protocol {
+        return Ok(url);
     }
+    Ok(MediaUrlDto {
+        url: url
+            .handle_id
+            .as_deref()
+            .map(crate::media_protocol::media_protocol_url),
+        ..url
+    })
 }
 
 pub(super) fn media_range_for_file(
@@ -85,29 +68,10 @@ pub(super) fn media_range_for_file(
     request: &MediaRangeRequestDto,
 ) -> Result<MediaRangeResponseDto, CommandError> {
     let active = crate::commands::command_support::require_active_case(state)?;
-    file_service::read_preview_session_media_range_for_case_with_bitlocker(
-        &state.bitlocker_runtime,
-        &state.preview_runtime,
-        connection,
-        &active.case_root,
-        &active.meta.id,
-        request,
+    EvidenceService::new(
+        state.preview_runtime.clone(),
+        state.bitlocker_runtime.clone(),
     )
+    .read_media(connection, &active.case_root, &active.meta.id, request)
     .map_err(CommandError::from_typed_service_error)
-}
-
-fn protocol_media_url(
-    handle_id: &str,
-    mime_type: String,
-    size: u64,
-    can_read_ranges: bool,
-) -> MediaUrlDto {
-    MediaUrlDto {
-        mode: MediaPreviewModeDto::Protocol,
-        url: Some(crate::media_protocol::media_protocol_url(handle_id)),
-        handle_id: Some(handle_id.to_string()),
-        mime_type,
-        size,
-        can_read_ranges,
-    }
 }

@@ -7,7 +7,8 @@
 //!   $env:FORENSICS_LIUYANG_E01_FIXTURE='<path-to-private-liuyang-sample.E01>'
 //!   cargo test -p app-services --test e01_preview_regression_test -- --ignored --nocapture
 
-use app_services::{case_service, datasource_service, file_service};
+use app_services::{case_service, datasource_service};
+use evidence_access::file_service;
 use evidence_core::filesystem::FileSystemReader;
 use image_e01::E01Reader;
 use persistence_source::repositories::file_repo::FileRepo;
@@ -38,7 +39,7 @@ fn liuyang_path() -> PathBuf {
 
 /// Full setup: probe E01 → store partitions → MFT enumerate → preview.
 /// Returns (tmp_dir, active_case, actual_data_source_id)
-fn setup(e01_path: &std::path::Path) -> (TempDir, app_services::active_case::ActiveCase, String) {
+fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::ActiveCase, String) {
     let tmp = TempDir::new().unwrap();
     let active =
         case_service::create_case(&tmp.path().join("cases"), "preview-test", Some("tester"))
@@ -57,8 +58,9 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, app_services::active_case::Act
                 domain::DataSourcePlatform::Windows,
             )
             .map_err(|e| persistence_sqlite::DbError::System(format!("attach: {e}")))?;
-            let source_conn = app_services::source_db::open_source_db(&active.case_root, &ds.id)
-                .map_err(|e| persistence_sqlite::DbError::System(format!("source db: {e}")))?;
+            let source_conn =
+                source_kernel::source_db::open_source_db(&active.case_root, &ds.id)
+                    .map_err(|e| persistence_sqlite::DbError::System(format!("source db: {e}")))?;
             DataSourceRepo::new(conn)
                 .update_import_state(&ds.id, "ready", None)
                 .map_err(|e| persistence_sqlite::DbError::System(format!("ready: {e}")))?;
@@ -76,7 +78,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, app_services::active_case::Act
 
             // 3. Store partition metadata in the source Fjall generation.
             let partition_storage =
-                app_services::source_db::open_fjall_source_read_write(&active.case_root, &ds.id.0)
+                source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &ds.id.0)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             app_services::partition_storage_service::replace_from_probe(
                 &partition_storage,
@@ -171,10 +173,10 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, app_services::active_case::Act
     (tmp, active, ds_id_result)
 }
 
-fn preview_and_assert(active: &app_services::active_case::ActiveCase, ds_id: &str, label: &str) {
+fn preview_and_assert(active: &source_kernel::active_case::ActiveCase, ds_id: &str, label: &str) {
     active
         .with_conn(|_conn| {
-            let source_conn = app_services::source_db::open_source_db(
+            let source_conn = source_kernel::source_db::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -209,10 +211,10 @@ fn preview_and_assert(active: &app_services::active_case::ActiveCase, ds_id: &st
         .unwrap();
 }
 
-fn preview_chinese_path(active: &app_services::active_case::ActiveCase, ds_id: &str, label: &str) {
+fn preview_chinese_path(active: &source_kernel::active_case::ActiveCase, ds_id: &str, label: &str) {
     active
         .with_conn(|_conn| {
-            let source_conn = app_services::source_db::open_source_db(
+            let source_conn = source_kernel::source_db::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -254,13 +256,13 @@ fn preview_chinese_path(active: &app_services::active_case::ActiveCase, ds_id: &
 }
 
 fn preview_large_7z_head_range(
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     ds_id: &str,
     label: &str,
 ) {
     active
         .with_conn(|_conn| {
-            let source_conn = app_services::source_db::open_source_db(
+            let source_conn = source_kernel::source_db::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -346,10 +348,10 @@ fn is_liuyang_attribute_list_7z_target(file: &domain::FileEntry) -> bool {
     file.id.0 == "mft:128026" || file.id.0.ends_with(":128026")
 }
 
-fn preview_liuyang_attribute_list_7z(active: &app_services::active_case::ActiveCase, ds_id: &str) {
+fn preview_liuyang_attribute_list_7z(active: &source_kernel::active_case::ActiveCase, ds_id: &str) {
     active
         .with_conn(|_conn| {
-            let source_conn = app_services::source_db::open_source_db(
+            let source_conn = source_kernel::source_db::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -545,7 +547,7 @@ fn liuyang_seeded_app_services_inode_128026_reads_open_and_ranges() {
                 .update_import_state(&data_source_id, "ready", None)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let source_conn =
-                app_services::source_db::open_source_db(&active.case_root, &data_source_id)
+                source_kernel::source_db::open_source_db(&active.case_root, &data_source_id)
                     .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(
@@ -560,7 +562,7 @@ fn liuyang_seeded_app_services_inode_128026_reads_open_and_ranges() {
                     },
                 )
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            let partition_storage = app_services::source_db::open_fjall_source_read_write(
+            let partition_storage = source_kernel::source_db::open_fjall_source_read_write(
                 &active.case_root,
                 &data_source_id.0,
             )

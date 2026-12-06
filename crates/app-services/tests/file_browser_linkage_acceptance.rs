@@ -1,8 +1,10 @@
-use app_services::{case_service, file_service, source_db};
+use app_services::case_service;
 use domain::{CaseId, DataSourceId, EntryType};
+use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
 use serde_json::{json, Value};
+use source_kernel::source_db;
 use std::{collections::BTreeSet, io::Write, path::Path};
 use transport::commands::{GetFileJumpContextRequest, GetFileRowsRequest};
 

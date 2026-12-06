@@ -1,0 +1,144 @@
+use std::{path::PathBuf, sync::atomic::AtomicBool};
+
+use chrono::Utc;
+use domain::{
+    structure::{AcquisitionId, SourceRevisionContent, SourceRevisionRef},
+    CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
+};
+use persistence_source::fjall;
+use persistence_sqlite::repositories::{
+    case_repo::CaseRepo,
+    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    source_revision_repo::SourceRevisionRepo,
+};
+use sha2::{Digest, Sha256};
+
+pub struct RegisteredCase {
+    pub connection: rusqlite::Connection,
+    pub case: CaseId,
+    pub source: DataSource,
+    pub reference: SourceRevisionRef,
+    pub root: tempfile::TempDir,
+}
+
+impl RegisteredCase {
+    pub fn new(bytes: &[u8]) -> Self {
+        let workspace =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/mount-resources");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let root = tempfile::tempdir_in(workspace).unwrap();
+        std::fs::create_dir_all(root.path().join("artifacts/objects")).unwrap();
+        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
+        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let case = CaseId(uuid::Uuid::new_v4().to_string());
+        CaseRepo::new(&connection)
+            .create(&CaseMeta {
+                id: case.clone(),
+                name: "Mount resources".into(),
+                number: None,
+                examiner: None,
+                notes: None,
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+            })
+            .unwrap();
+        let path = root.path().join("evidence.raw");
+        std::fs::write(&path, bytes).unwrap();
+        let source = DataSource {
+            id: DataSourceId(uuid::Uuid::new_v4().to_string()),
+            name: "Registered image".into(),
+            kind: DataSourceKind::Raw,
+            source_path: path,
+            imported_at: Utc::now(),
+            provenance: DataSourceProvenance::unknown(),
+        };
+        let mut storage = DataSourceStorage::source_db(&source.id.0, Some("windows"), None);
+        storage.import_state = "ready".into();
+        DataSourceRepo::new(&connection)
+            .insert_with_storage(&case, &source, &storage)
+            .unwrap();
+        let control = source_kernel::source_db::open_source_db(root.path(), &source.id).unwrap();
+        DataSourceRepo::new(&control)
+            .upsert_source_local_metadata(&case, &source)
+            .unwrap();
+        let content = evidence_access::source_runtime::content::capture(
+            &source.source_path,
+            &source.kind,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let digest = hex::encode(Sha256::digest(bytes));
+        let reference = SourceRevisionRepo::new(&connection)
+            .bind(
+                &case.0,
+                &source.id.0,
+                &SourceRevisionContent::captured(
+                    AcquisitionId(format!("capture:{}", source.id.0)),
+                    bytes.len() as u64,
+                    Some(content.metadata_identity()),
+                    digest.clone(),
+                ),
+                true,
+            )
+            .unwrap();
+        evidence_access::source_runtime::content::persist_registered_content(
+            &control, &reference, &content,
+        )
+        .unwrap();
+        seal(&control, &source.id.0, &digest);
+        Self {
+            connection,
+            case,
+            source,
+            reference,
+            root,
+        }
+    }
+
+    pub fn replace_revision(&self) {
+        let revisions = SourceRevisionRepo::new(&self.connection);
+        let (_, mut content) = revisions.current(&self.case.0, &self.source.id.0).unwrap();
+        content.acquisition_id = AcquisitionId(format!("replacement:{}", uuid::Uuid::new_v4()));
+        revisions
+            .bind(&self.case.0, &self.source.id.0, &content, true)
+            .unwrap();
+    }
+}
+
+impl Drop for RegisteredCase {
+    fn drop(&mut self) {
+        persistence_source::runtime::close_case_source_stores(self.root.path()).unwrap();
+    }
+}
+
+fn seal(control: &rusqlite::Connection, source: &str, digest: &str) {
+    let store = persistence_source::detail::open_store_for_write(control)
+        .unwrap()
+        .unwrap();
+    let runtime = source_kernel::source_db::open_fjall_source_for_build(
+        control,
+        &DataSourceId(source.into()),
+    )
+    .unwrap();
+    runtime
+        .partition_replace_by_source(source, &[], fjall::PersistMode::SyncAll)
+        .unwrap();
+    runtime.partition_projection_publish(source).unwrap();
+    fjall::replace_source_generation(&store, source, "mount-fixture", digest).unwrap();
+    let key = fjall::encode_key("projection", &[fjall::KeyPart::Text(source.into())]).unwrap();
+    store
+        .write_envelope(
+            fjall::KeyspaceName::Meta,
+            key,
+            &fjall::VersionedEnvelope::new(
+                "source_projection_complete",
+                1,
+                format!("projection:{source}"),
+                source,
+                1,
+                source.as_bytes().to_vec(),
+            ),
+            fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
+}

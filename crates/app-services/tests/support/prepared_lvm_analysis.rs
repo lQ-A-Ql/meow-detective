@@ -1,6 +1,7 @@
-use app_services::{connection, file_service, source_db};
 use domain::{CaseId, DataSourceId};
+use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
+use source_kernel::{connection, source_db};
 use std::{io::Read, path::Path, sync::Arc};
 
 pub fn verify(

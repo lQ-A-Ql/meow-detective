@@ -55,6 +55,8 @@ pub(super) fn persist_file_extract_audit(
     file_id: &str,
     details: serde_json::Value,
 ) -> Result<(), CommandError> {
-    app_services::file_service::record_file_extraction_audit(connection, case_id, file_id, &details)
-        .map_err(CommandError::from_typed_service_error)
+    app_services::evidence::EvidenceService::record_extraction_audit(
+        connection, case_id, file_id, &details,
+    )
+    .map_err(CommandError::from_typed_service_error)
 }

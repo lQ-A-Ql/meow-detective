@@ -1,6 +1,6 @@
-use super::{invalidate_case, invalidate_source};
-use crate::source_runtime::{open_factory, SourceIdentity, SourceRuntime};
 use domain::{DataSourceId, DataSourceKind};
+use evidence_access::source_runtime::{open_factory, SourceIdentity, SourceRuntime};
+use source_kernel::source_runtime::lease::{invalidate_case, invalidate_source};
 use std::sync::{atomic::AtomicBool, Arc};
 
 fn runtime(temp: &tempfile::TempDir) -> SourceRuntime {
@@ -27,7 +27,7 @@ fn resource_test_root() -> tempfile::TempDir {
 
 #[test]
 fn superseded_generation_cannot_open_or_commit_even_when_factory_survives() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = resource_test_root();
     let mut runtime = runtime(&temp);
     let old = runtime.publication_lease();
     let old_factory = runtime.factory(&Arc::new(AtomicBool::new(false)), None);
@@ -54,7 +54,7 @@ fn superseded_generation_cannot_open_or_commit_even_when_factory_survives() {
 
 #[test]
 fn physical_member_change_between_begin_and_commit_rolls_back_output() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = resource_test_root();
     let runtime = runtime(&temp);
     let c = rusqlite::Connection::open_in_memory().unwrap();
     c.execute_batch("CREATE TABLE output(id INTEGER PRIMARY KEY)")
@@ -75,7 +75,7 @@ fn physical_member_change_between_begin_and_commit_rolls_back_output() {
 
 #[test]
 fn invalidation_inside_sql_callback_never_waits_for_the_current_publisher() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = resource_test_root();
     let runtime = runtime(&temp);
     let c = rusqlite::Connection::open_in_memory().unwrap();
     c.execute_batch("CREATE TABLE output(id INTEGER PRIMARY KEY)")
@@ -103,8 +103,8 @@ fn invalidation_inside_sql_callback_never_waits_for_the_current_publisher() {
 
 #[test]
 fn case_invalidation_cancels_only_its_live_leases_and_weak_entries_do_not_own_runtime() {
-    let first_temp = tempfile::tempdir().unwrap();
-    let second_temp = tempfile::tempdir().unwrap();
+    let first_temp = resource_test_root();
+    let second_temp = resource_test_root();
     let first = runtime(&first_temp);
     let second = runtime(&second_temp);
     let old = first.publication_lease();
@@ -118,9 +118,9 @@ fn case_invalidation_cancels_only_its_live_leases_and_weak_entries_do_not_own_ru
 
 #[test]
 fn actual_preview_lifecycle_invalidates_an_import_scope_without_open_preview_sessions() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = resource_test_root();
     let runtime = runtime(&temp);
-    let registry = crate::file_service::PreviewRuntimeRegistry::default();
+    let registry = evidence_access::file_service::PreviewRuntimeRegistry::default();
     registry
         .invalidate_source(&runtime.identity().case_id, "source")
         .unwrap();
@@ -129,10 +129,10 @@ fn actual_preview_lifecycle_invalidates_an_import_scope_without_open_preview_ses
 
 #[test]
 fn closing_and_reactivating_preview_case_never_revalidates_the_old_import_lease() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = resource_test_root();
     let runtime = runtime(&temp);
     let lease = runtime.publication_lease();
-    let registry = crate::file_service::PreviewRuntimeRegistry::default();
+    let registry = evidence_access::file_service::PreviewRuntimeRegistry::default();
     assert!(registry
         .retire_case_and_drain(&runtime.identity().case_id, std::time::Duration::ZERO)
         .unwrap());
@@ -148,7 +148,7 @@ fn closing_and_reactivating_preview_case_never_revalidates_the_old_import_lease(
 
 #[test]
 fn superseded_failure_cannot_overwrite_newer_ready_even_after_new_runtime_drops() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = resource_test_root();
     let old = runtime(&temp);
     let lease = old.publication_lease();
     let new = SourceRuntime::new(
@@ -172,9 +172,9 @@ fn superseded_failure_cannot_overwrite_newer_ready_even_after_new_runtime_drops(
 
 #[test]
 fn preview_refresh_preserves_import_lease_but_source_retirement_revokes_it() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = resource_test_root();
     let runtime = runtime(&temp);
-    let registry = crate::file_service::PreviewRuntimeRegistry::default();
+    let registry = evidence_access::file_service::PreviewRuntimeRegistry::default();
     assert!(registry
         .retire_source_preview_only_and_drain(
             &runtime.identity().case_id,
@@ -198,7 +198,7 @@ fn preview_refresh_preserves_import_lease_but_source_retirement_revokes_it() {
 
 #[test]
 fn scoped_raw_reader_survives_workspace_and_factory_then_returns_its_bytes() {
-    use crate::resource_budget::{ResourcePool, Resources, MIB};
+    use source_kernel::resource_budget::{ResourcePool, Resources, MIB};
     use std::io::Read;
     let temp = resource_test_root();
     let runtime = runtime(&temp);
@@ -237,13 +237,13 @@ fn scoped_raw_reader_survives_workspace_and_factory_then_returns_its_bytes() {
 }
 #[test]
 fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
-    use crate::resource_budget::{ResourcePool, Resources, MIB};
+    use source_kernel::resource_budget::{ResourcePool, Resources, MIB};
     use std::io::{Read, Seek, SeekFrom};
     let path = testing::fixtures::tiny_e01_image();
     let temp = resource_test_root();
     let case = temp.path().to_string_lossy().into_owned();
     let cancel = Arc::new(AtomicBool::new(false));
-    let factory = crate::source_runtime::factory::open_factory_for_case(
+    let factory = evidence_access::source_runtime::factory::open_factory_for_case(
         &path,
         &DataSourceKind::E01,
         &cancel,
@@ -289,7 +289,7 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     );
     assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
     assert_eq!(root.snapshot().0.bytes, resident);
-    let preview_workspace = crate::resource_budget::global_pool()
+    let preview_workspace = source_kernel::resource_budget::global_pool()
         .bounded_scope(
             Resources {
                 bytes: 64 * MIB,
@@ -302,7 +302,8 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
         .unwrap();
     let preview_pool = preview_workspace.pool();
     let routing = preview_pool.enter();
-    let mut preview = crate::open_e01_reader_cached(&path, &case).unwrap();
+    let mut preview =
+        source_kernel::e01_reader_cache::open_e01_reader_cached(&path, &case).unwrap();
     drop(routing);
     assert_eq!(preview_pool.snapshot().0.bytes, resident);
     assert_eq!(preview_pool.snapshot().0.readers, 1);
@@ -319,7 +320,7 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     actual.clear();
     imported.read_to_end(&mut actual).unwrap();
     assert_eq!(actual, expected);
-    crate::clear_e01_reader_cache_for_case(&case);
+    source_kernel::e01_reader_cache::clear_e01_reader_cache_for_case(&case);
     drop(runtime);
     drop(factory);
     assert_eq!(pool.snapshot().0, imported_charge);

@@ -41,10 +41,10 @@ pub(super) fn run(config: &RunConfig, scenario: &str) -> serde_json::Value {
                     assert!(page.items.iter().all(|item| item.name.starts_with("item-")));
                     page.items.len()
                 }
-                "file_tree_expand" => app_services::file_service::get_file_tree_for_case(
+                "file_tree_expand" => evidence_access::file_service::get_file_tree_for_case(
                     connection, &fixture.active.case_root, &fixture.active.meta.id, false,
                 ).unwrap().len(),
-                "file_paginate" => app_services::file_service::list_file_entries_page_for_case(
+                "file_paginate" => evidence_access::file_service::list_file_entries_page_for_case(
                     connection, &fixture.active.case_root, &fixture.active.meta.id,
                     &fixture.sources[0], None, 0, 10,
                 ).unwrap().rows.len(),

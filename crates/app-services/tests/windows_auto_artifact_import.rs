@@ -1,10 +1,11 @@
 use app_services::{
     case_service, import_analysis::ImportAnalysisMode,
-    import_precheck::prepare_import_source_config_from_path, source_db, structure_run_capabilities,
+    import_precheck::prepare_import_source_config_from_path, structure_run_capabilities,
 };
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use source_kernel::source_db;
 use std::fs;
 use std::path::Path;
 use std::sync::{atomic::AtomicBool, Arc};

@@ -23,7 +23,7 @@ fn sample_path() -> PathBuf {
         .expect("set FORENSICS_EMULATION_TEST_E01 or FORENSICS_E01_FIXTURE")
 }
 
-fn import_image(active: &app_services::active_case::ActiveCase, image: &Path) -> DataSourceId {
+fn import_image(active: &source_kernel::active_case::ActiveCase, image: &Path) -> DataSourceId {
     active
         .with_conn(|case_conn| {
             let config = app_services::import_precheck::prepare_import_source_config_from_path(
@@ -68,7 +68,7 @@ fn preflight_reads_the_import_catalog_of_a_real_image() {
 
     let preflight = active
         .with_conn(|case_conn| {
-            app_services::mount_service::emulation_preflight(
+            source_reconstruction::mount_service::emulation_preflight(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -102,7 +102,7 @@ fn preflight_reads_the_import_catalog_of_a_real_image() {
     {
         active
             .with_conn(|case_conn| {
-                let source = app_services::source_db::open_ready_source_read_only_by_id(
+                let source = source_kernel::source_db::open_ready_source_read_only_by_id(
                     case_conn,
                     &active.case_root,
                     &active.meta.id,
@@ -283,7 +283,7 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
     let preflight = active
         .with_conn(|case_conn| {
-            app_services::mount_service::emulation_preflight(
+            source_reconstruction::mount_service::emulation_preflight(
                 case_conn,
                 &case_root,
                 &case_id,
@@ -494,7 +494,7 @@ fn osdata_cleanup_removes_the_entry_through_the_overlay() {
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
     let preflight = active
         .with_conn(|case_conn| {
-            app_services::mount_service::emulation_preflight(
+            source_reconstruction::mount_service::emulation_preflight(
                 case_conn,
                 &case_root,
                 &case_id,

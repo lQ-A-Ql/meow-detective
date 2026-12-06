@@ -1,19 +1,22 @@
 use std::{collections::HashMap, sync::Arc};
 
 use app_services::{
-    active_case::ActiveCase,
     bitlocker_runtime::BitLockerUnlockRegistry,
-    case_service, file_service,
+    case_service,
     mcp_host_service::{
         execute_file_tool, McpHostFileQueryContext, McpHostQueryContext, McpHostServiceError,
     },
     registry_browser_service::RegistryBrowserRegistry,
-    source_db::{self, GlobalFileId},
 };
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use serde_json::Value;
+use source_kernel::{
+    active_case::ActiveCase,
+    source_db::{self, GlobalFileId},
+};
 
 fn write_red_pixel_png(path: &std::path::Path) {
     let file = std::fs::File::create(path).unwrap();

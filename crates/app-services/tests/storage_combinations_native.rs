@@ -1,13 +1,15 @@
-use app_services::{case_service, cluster_service, file_service, source_db};
+use app_services::{case_service, cluster_service};
 use domain::{
     structure::{AcquisitionId, SourceRevisionContent},
     DataSource, DataSourceId, DataSourceKind,
 };
+use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 use sha2::{Digest, Sha256};
+use source_kernel::source_db;
 use std::{fs::File, io::Read, path::PathBuf, sync::atomic::AtomicBool};
 
 #[path = "support/registered_block_verification.rs"]

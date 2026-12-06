@@ -1,6 +1,7 @@
 use super::entry::IndexKey;
-use crate::{resource_budget::ResourceError, search_service::SearchError};
+use crate::search_service::SearchError;
 use search::FileSearchOptions;
+use source_kernel::resource_budget::ResourceError;
 
 pub(super) const WORKSPACE_BYTES: u64 = 512 * 1024 * 1024;
 const INDEX_BASE_BYTES: u64 = 1024 * 1024;

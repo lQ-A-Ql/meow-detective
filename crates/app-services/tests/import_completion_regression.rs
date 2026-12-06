@@ -2,13 +2,11 @@
 mod unified_import;
 
 use app_services::{
-    case_service,
-    import_analysis::ImportAnalysisMode,
-    import_pipeline::{ImportEventSink, ImportProfiler},
-    import_precheck,
+    case_service, import_analysis::ImportAnalysisMode, import_precheck,
     structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{structure::RunState, DataSourcePlatform};
+use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
 use persistence_sqlite::repositories::{
     job_repo::JobRepo,
     notebook_repo::{NotebookRepo, StepFilters},

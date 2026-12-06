@@ -18,7 +18,7 @@ pub(crate) fn activate_verified(
     source: &BitLockerSource,
     case_id: &CaseId,
     partition_index: u32,
-    preview_runtime: &crate::file_service::PreviewRuntimeRegistry,
+    preview_runtime: &evidence_access::file_service::PreviewRuntimeRegistry,
     registry: &std::sync::Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
     verified: VerifiedUnlock,
 ) -> Result<ActivatedUnlock, BitLockerServiceError> {

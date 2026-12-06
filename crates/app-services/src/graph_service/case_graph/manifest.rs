@@ -9,7 +9,7 @@ use persistence_sqlite::repositories::case_graph_repo::CaseGraphSourceState;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::source_db;
+use source_kernel::source_db;
 
 use super::super::GraphServiceError;
 use super::CASE_GRAPH_PROJECTION_VERSION;

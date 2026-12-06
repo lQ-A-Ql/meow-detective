@@ -1,11 +1,11 @@
 use super::{export::timeline_event_to_source_dto, gate, TimelineQuery, TimelineServiceError};
-use crate::source_db;
-use crate::storage_runtime::ReadOnlySourceStorageHandle;
 use chrono::{DateTime, Utc};
 use domain::{CaseId, DataSourceId, TimelineEvent, TimelineEventId};
 use persistence_source::fjall::{ScanDirection, SourceReadSnapshot, TimelineRecord};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use source_kernel::source_db;
+use source_kernel::storage_runtime::ReadOnlySourceStorageHandle;
 use transport::{
     dto::TimelineEventDto,
     paging::{decode_opaque_cursor, encode_opaque_cursor, PageResponse},

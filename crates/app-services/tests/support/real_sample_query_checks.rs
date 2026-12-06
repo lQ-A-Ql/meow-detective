@@ -3,17 +3,17 @@ use app_services::artifact_service::{
     get_artifact_family_counts_for_case as family_counts,
     get_artifact_rows_page_with_cursor_for_case as artifact_page,
 };
-use app_services::file_service::{
-    get_file_rows_for_case as file_rows, get_file_tree_for_case as file_roots,
-    read_file_range_for_source_case as file_range,
-};
+use app_services::search_service;
 use app_services::timeline_service::{
     get_timeline_facets_for_case as query_facets,
     query_timeline_filtered_for_case as timeline_page, TimelineQuery,
 };
-use app_services::{search_service, source_db};
 use chrono::{TimeZone, Utc};
 use domain::{CaseId, DataSourceId, FileEntryId};
+use evidence_access::file_service::{
+    get_file_rows_for_case as file_rows, get_file_tree_for_case as file_roots,
+    read_file_range_for_source_case as file_range,
+};
 use persistence_source::fjall::{
     instrumentation::ProcessMeasurement, CatalogEntryType, ScanDirection,
 };
@@ -21,6 +21,7 @@ use persistence_sqlite::repositories::job_repo::JobRepo;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use source_kernel::source_db;
 use std::{collections::BTreeSet, path::Path, time::Instant};
 use transport::commands::{
     FileSortDirectionDto, GetFileRowsRequest, SearchEntryTypeDto, SearchFilesRequest,

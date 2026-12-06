@@ -1,4 +1,5 @@
-use app_services::{evidence_tasks, import_scheduler::global_import_activity};
+use app_services::evidence_tasks;
+use import_core::import_scheduler::global_import_activity;
 use std::{
     path::PathBuf,
     sync::{
@@ -21,14 +22,14 @@ pub(super) struct TaskContext {
     pub plan: evidence_tasks::EvidenceTaskPlan,
     pub registry: Arc<app_services::registry_browser_service::RegistryBrowserRegistry>,
     pub bitlocker: Arc<app_services::bitlocker_runtime::BitLockerUnlockRegistry>,
-    pub preview: Arc<app_services::file_service::PreviewRuntimeRegistry>,
+    pub preview: Arc<app_services::evidence::PreviewRuntimeRegistry>,
     pub capabilities: Arc<app_services::structure_run_capabilities::StructureRunCapabilityPort>,
 }
 pub(super) fn run(
     ctx: TaskContext,
     cancel: Arc<AtomicBool>,
 ) -> crate::state::task_manager::TaskResult {
-    let conn = app_services::connection::open_existing_case_db(&ctx.db_path)
+    let conn = source_kernel::connection::open_existing_case_db(&ctx.db_path)
         .map_err(|error| error.to_string())?;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         execute(&ctx, &conn, &cancel)
@@ -70,7 +71,7 @@ fn execute(
     }
     if !persistence_sqlite::repositories::mcp_task_binding_repo::McpTaskBindingRepo::new(conn)
         .start_job(&domain::JobId(ctx.plan.task.task_id.clone()))
-        .map_err(app_services::connection::command_error_from_db)?
+        .map_err(source_kernel::connection::command_error_from_db)?
     {
         return Err(CommandError::cancelled(
             "Evidence task cancelled before execution",
@@ -83,7 +84,7 @@ fn execute(
             return;
         }
         *last = Instant::now();
-        if let Ok(conn) = app_services::connection::open_existing_case_db(&ctx.db_path) {
+        if let Ok(conn) = source_kernel::connection::open_existing_case_db(&ctx.db_path) {
             if let Ok(percent) =
                 evidence_tasks::progress(&conn, &ctx.case, &ctx.plan.task.task_id, bytes, total)
             {

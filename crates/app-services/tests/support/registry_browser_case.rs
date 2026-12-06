@@ -1,12 +1,13 @@
 use app_services::{
-    active_case::ActiveCase, bitlocker_runtime::BitLockerUnlockRegistry,
-    file_service::PreviewRuntimeRegistry, registry_browser_service::RegistryBrowserContext,
+    bitlocker_runtime::BitLockerUnlockRegistry, registry_browser_service::RegistryBrowserContext,
 };
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
+use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use source_kernel::active_case::ActiveCase;
 use std::{path::Path, sync::Arc};
 
 pub struct BrowserCase {
@@ -73,7 +74,7 @@ impl BrowserCase {
             )
             .unwrap();
         let source_conn =
-            app_services::source_db::open_source_db(&self.active.case_root, &source.id).unwrap();
+            source_kernel::source_db::open_source_db(&self.active.case_root, &source.id).unwrap();
         DataSourceRepo::new(&source_conn)
             .upsert_source_local_metadata(&CaseId(self.active.meta.id.0.clone()), &source)
             .unwrap();

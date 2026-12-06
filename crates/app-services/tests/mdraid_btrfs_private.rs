@@ -83,14 +83,14 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
     let source = materialize_mdraid_array(&conn, &case_root, &case_id, &array, &inputs)
         .expect("materialize MD RAID Btrfs");
     let elapsed = started.elapsed();
-    let source_path = app_services::source_db::source_db_path(&case_root, &source.id);
+    let source_path = source_kernel::source_db::source_db_path(&case_root, &source.id);
     let source_conn =
         persistence_sqlite::connection::open_existing(&source_path).expect("open source database");
     let count = FileRepo::new(&source_conn)
         .count_by_data_source(&source.id)
         .expect("count catalog records");
     let native =
-        app_services::source_db::open_registered_fjall_source_read_only(&case_root, &source.id)
+        source_kernel::source_db::open_registered_fjall_source_read_only(&case_root, &source.id)
             .expect("open published Fjall source");
     let snapshot = native.snapshot();
     let partitions = native
@@ -116,7 +116,7 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
         .expect("read source-local location")
         .is_some());
     let tree =
-        app_services::file_service::get_file_tree_for_case(&conn, &case_root, &case_id, false)
+        evidence_access::file_service::get_file_tree_for_case(&conn, &case_root, &case_id, false)
             .expect("browseable case tree");
     assert!(
         tree.iter()
@@ -127,7 +127,7 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
         .find_by_partition_and_path(&source.id, 1, "@rootfs/etc/passwd")
         .expect("look up passwd")
         .expect("passwd entry");
-    let header_cache = app_services::file_service::FileHeaderReadCache::new(case_id.0.clone());
+    let header_cache = evidence_access::file_service::FileHeaderReadCache::new(case_id.0.clone());
     let header = header_cache
         .read_file_header_by_id(&source_conn, &entry.id, 256)
         .expect("read MD RAID preview header");

@@ -1,11 +1,10 @@
 #[path = "support/import_ntfs_fixture.rs"]
 #[allow(dead_code)]
 mod fixture;
-use app_services::import_pipeline::ImportEventSink;
-use app_services::{
-    case_service, import_analysis::ImportAnalysisMode, import_precheck, source_runtime,
-};
+use app_services::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::import_pipeline::ImportEventSink;
 use persistence_sqlite::repositories::job_repo::JobRepo;
+use source_kernel::source_runtime;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,

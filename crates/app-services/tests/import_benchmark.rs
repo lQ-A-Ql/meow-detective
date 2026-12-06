@@ -15,16 +15,19 @@ mod streaming;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
-use app_services::import_pipeline::ImportEventSink;
 use app_services::{
-    case_service, import_analysis::ImportAnalysisMode, import_pipeline::ImportProfiler,
-    import_precheck, source_db, structure_run_capabilities::StructureRunCapabilityPort,
+    case_service, import_analysis::ImportAnalysisMode, import_precheck,
+    structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
+use evidence_access::file_service;
+use import_core::import_pipeline::ImportEventSink;
+use import_core::import_pipeline::ImportProfiler;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use rusqlite::{types::Value, Connection};
 use sha2::{Digest, Sha256};
+use source_kernel::source_db;
 use std::io::Read;
 use std::path::Path;
 use std::sync::{atomic::AtomicBool, Arc};
@@ -739,7 +742,7 @@ fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
         let fixture_root = workspace();
         let source_id = DataSourceId("source".into());
         let conn =
-            app_services::source_db::open_source_db(fixture_root.path(), &source_id).unwrap();
+            source_kernel::source_db::open_source_db(fixture_root.path(), &source_id).unwrap();
         conn.execute(
             "INSERT INTO data_sources
              (id, case_id, name, kind, source_path, imported_at)

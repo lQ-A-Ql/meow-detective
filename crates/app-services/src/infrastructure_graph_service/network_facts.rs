@@ -9,12 +9,10 @@ use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    cluster_service::parse_cni_config,
-    file_service::{read_file_bytes_for_case, SourceReadContext},
-    source_db,
-};
+use crate::cluster_service::parse_cni_config;
+use evidence_access::file_service::{read_file_bytes_for_case, SourceReadContext};
 use persistence_source::repositories::file_repo::FileRepo;
+use source_kernel::source_db;
 
 const MAX_NETWORK_CONFIG_ROWS: usize = 8_192;
 const PARSER_ID: &str = "linux.network.config.v1";

@@ -338,6 +338,6 @@ fn identity_hash(entity_type: &str, canonical: &str) -> String {
 }
 
 fn scope_node(mut node: GraphNode, source_id: &domain::DataSourceId) -> GraphNode {
-    node.id = crate::source_db::encode_source_scoped_id(source_id, &node.id);
+    node.id = source_kernel::source_db::encode_source_scoped_id(source_id, &node.id);
     node
 }

@@ -1,5 +1,4 @@
 use super::{RecoveryDisposition, StorageRecoveryError, StorageRecoveryItem};
-use crate::{source_db, storage_runtime::ReadOnlySourceStorageHandle};
 use persistence_source::fjall::{
     scan_recovery_consistency, BatchReceiptState, DatabaseConfig, RecoveryScan, RecoveryState,
     SourceBuildLayout, SourceStore, SOURCE_GENERATION_MANIFEST_FILE,
@@ -8,6 +7,8 @@ use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationRecord, StorageOperationState,
 };
 use rusqlite::Connection;
+use source_kernel::source_db;
+use source_kernel::storage_runtime::ReadOnlySourceStorageHandle;
 use std::path::Path;
 
 mod readiness;
@@ -433,7 +434,7 @@ fn source_import_receipt_state_from_handle(
         |_, _| {},
     ) {
         Ok(manifest) => manifest,
-        Err(crate::storage_runtime::StorageRuntimeError::Source(error)) => {
+        Err(source_kernel::storage_runtime::StorageRuntimeError::Source(error)) => {
             return Ok((invalid_manifest_receipt_state(&error), None));
         }
         Err(_) => return Ok((BatchReceiptState::Corrupt, None)),

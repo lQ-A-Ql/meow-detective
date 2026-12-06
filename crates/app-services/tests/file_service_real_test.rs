@@ -1,4 +1,5 @@
-use app_services::{case_service, file_service};
+use app_services::case_service;
+use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::fjall::{PersistMode, ScanDirection};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
@@ -42,7 +43,7 @@ fn publish_source(source_conn: &rusqlite::Connection, source_id: &domain::DataSo
 }
 
 fn register_source(
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     source_id: &str,
     source_name: &str,
     evidence_dir: &std::path::Path,
@@ -63,7 +64,7 @@ fn register_source(
             DataSourceRepo::new(conn).insert_with_storage(&active.meta.id, &source, &storage)
         })
         .unwrap();
-    let source_conn = app_services::source_db::open_source_db(&active.case_root, &id).unwrap();
+    let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &id).unwrap();
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .unwrap();
@@ -97,7 +98,7 @@ fn register_source(
     id
 }
 
-fn import_fixture_directory(tmp: &TempDir) -> app_services::active_case::ActiveCase {
+fn import_fixture_directory(tmp: &TempDir) -> source_kernel::active_case::ActiveCase {
     let evidence_dir = tmp.path().join("evidence");
     std::fs::create_dir_all(evidence_dir.join("subdir")).unwrap();
     std::fs::create_dir_all(evidence_dir.join("emptydir")).unwrap();
@@ -115,7 +116,7 @@ fn import_fixture_directory(tmp: &TempDir) -> app_services::active_case::ActiveC
     active
 }
 
-fn import_visibility_fixture_directory(tmp: &TempDir) -> app_services::active_case::ActiveCase {
+fn import_visibility_fixture_directory(tmp: &TempDir) -> source_kernel::active_case::ActiveCase {
     let evidence_dir = tmp.path().join("visibility-evidence");
     std::fs::create_dir_all(evidence_dir.join("visible-dir")).unwrap();
     std::fs::create_dir_all(evidence_dir.join("System Volume Information")).unwrap();
@@ -657,12 +658,12 @@ fn catalog_traversal_is_rejected_before_opening_file_handle() {
                 .unwrap();
 
             let source_id = domain::DataSourceId("ds-logical".to_string());
-            let source_conn = app_services::source_db::open_registered_source_db(
+            let source_conn = source_kernel::source_db::open_registered_source_db(
                 conn,
                 &active.case_root,
                 &source_id,
             )?;
-            let global_file_id = app_services::source_db::GlobalFileId::parse(
+            let global_file_id = source_kernel::source_db::GlobalFileId::parse(
                 &domain::FileEntryId(file_id.clone()),
             )?;
             persistence_source::detail::update_catalog_path(
@@ -698,7 +699,7 @@ fn encrypted_file_export_fails_before_creating_destination() {
     active
         .with_conn(|conn| {
             let source_id = domain::DataSourceId("ds-logical".to_string());
-            let source_conn = app_services::source_db::open_registered_source_db(
+            let source_conn = source_kernel::source_db::open_registered_source_db(
                 conn,
                 &active.case_root,
                 &source_id,
@@ -726,7 +727,7 @@ fn encrypted_file_export_fails_before_creating_destination() {
             catalog
                 .upsert_batch(&[record], PersistMode::SyncAll)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let global_file_id = app_services::source_db::GlobalFileId::new(
+            let global_file_id = source_kernel::source_db::GlobalFileId::new(
                 source_id.clone(),
                 domain::FileEntryId(file_id),
             )

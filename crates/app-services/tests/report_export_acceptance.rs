@@ -28,7 +28,7 @@ fn output_root() -> PathBuf {
 fn import_source(
     root: &Path,
     evidence: &Path,
-) -> (app_services::active_case::ActiveCase, DataSourceId) {
+) -> (source_kernel::active_case::ActiveCase, DataSourceId) {
     let active = case_service::create_case(&root.join("cases"), "structured-report", None).unwrap();
     let connection = active.connection().unwrap();
     let job = JobRepo::new(&connection)
@@ -76,7 +76,7 @@ fn import_source(
 
 fn verify_reports(
     root: &Path,
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     source: &DataSourceId,
 ) -> serde_json::Value {
     let connection = active.connection().unwrap();

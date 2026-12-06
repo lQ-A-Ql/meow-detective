@@ -10,6 +10,18 @@ pub(super) fn open(
     source: &DataSource,
     reference: &SourceRevisionRef,
 ) -> Result<Box<dyn EvidenceReader>, MountServiceError> {
+    let scope = super::emulation_media::media_source_scope(conn, root, reference)?;
+    open_for_scope(conn, root, case, source, &scope)
+}
+
+pub(super) fn open_for_scope(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    case: &CaseId,
+    source: &DataSource,
+    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+) -> Result<Box<dyn EvidenceReader>, MountServiceError> {
+    scope.validate()?;
     let reader = match source.kind {
         DataSourceKind::CephRbd => {
             ceph_reconstruction::ceph_reconstruction::open_derived_rbd_reader(
@@ -28,11 +40,10 @@ pub(super) fn open(
             &source.kind,
         )?,
     };
-    let scope = super::emulation_media::media_source_scope(conn, root, reference)?;
     Ok(scope.wrap(reader)?)
 }
 
-pub fn prepare_media_parent(
+pub(super) fn prepare_media_parent(
     conn: &rusqlite::Connection,
     root: &Path,
     case: &CaseId,

@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use evidence_core::FileSystemReader;
 use evidence_mount::MountFileHandle;
+use source_kernel::source_runtime::read_scope::SourceReadScope;
 
 pub(crate) type SharedFilesystem = Arc<Mutex<Box<dyn FileSystemReader + Send>>>;
 
@@ -20,10 +21,16 @@ pub(crate) struct FilesystemRangeHandle {
     resolved_path_index: Option<usize>,
     read_window: Option<ReadWindow>,
     last_request_end: Option<u64>,
+    scope: SourceReadScope,
 }
 
 impl FilesystemRangeHandle {
-    pub(crate) fn new(filesystem: SharedFilesystem, paths: Vec<String>, size: u64) -> Self {
+    pub(crate) fn new(
+        filesystem: SharedFilesystem,
+        paths: Vec<String>,
+        size: u64,
+        scope: SourceReadScope,
+    ) -> Self {
         Self {
             filesystem,
             paths,
@@ -31,6 +38,7 @@ impl FilesystemRangeHandle {
             resolved_path_index: None,
             read_window: None,
             last_request_end: None,
+            scope,
         }
     }
 
@@ -90,6 +98,7 @@ impl MountFileHandle for FilesystemRangeHandle {
     }
 
     fn read_at(&mut self, offset: u64, length: usize) -> io::Result<Vec<u8>> {
+        self.scope.validate()?;
         if offset > self.size {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -103,13 +112,21 @@ impl MountFileHandle for FilesystemRangeHandle {
             return Ok(Vec::new());
         }
 
-        if let Some(data) = self.cached_range(offset, bounded_length) {
+        if let Some(mut data) = self.cached_range(offset, bounded_length) {
+            if let Err(error) = self.scope.validate() {
+                data.fill(0);
+                return Err(error);
+            }
             self.last_request_end = Some(offset.saturating_add(data.len() as u64));
             return Ok(data);
         }
 
         let fetch_length = self.fetch_length(offset, bounded_length);
-        let fetched = self.read_from_filesystem(offset, fetch_length)?;
+        let mut fetched = self.read_from_filesystem(offset, fetch_length)?;
+        if let Err(error) = self.scope.validate() {
+            fetched.fill(0);
+            return Err(error);
+        }
         let result_length = bounded_length.min(fetched.len());
         let result = fetched[..result_length].to_vec();
         self.read_window = Some(ReadWindow {

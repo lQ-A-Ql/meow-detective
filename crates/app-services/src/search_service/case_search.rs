@@ -13,7 +13,7 @@ use transport::commands::{
 use transport::dto::{SearchCoverageDto, SearchFileHitDto, SearchFileResultPageDto};
 
 use super::SearchError;
-use crate::source_db::encode_source_scoped_id;
+use source_kernel::source_db::encode_source_scoped_id;
 
 mod buffer;
 mod cursor;

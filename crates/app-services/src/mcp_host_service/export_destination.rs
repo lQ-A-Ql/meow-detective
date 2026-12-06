@@ -17,7 +17,7 @@ pub fn resolve_export_destination(
     if request.destination_path.is_some() {
         return Err(McpHostServiceError::InvalidInput);
     }
-    let global = crate::source_db::GlobalFileId::parse(&FileEntryId(request.file_id))
+    let global = source_kernel::source_db::GlobalFileId::parse(&FileEntryId(request.file_id))
         .map_err(|_| McpHostServiceError::InvalidInput)?;
     if DataSourceRepo::new(case_conn)
         .case_id(&global.data_source_id)
@@ -26,7 +26,7 @@ pub fn resolve_export_destination(
     {
         return Err(McpHostServiceError::NotFound);
     }
-    let source_conn = crate::source_db::open_ready_source_read_only_by_id(
+    let source_conn = source_kernel::source_db::open_ready_source_read_only_by_id(
         case_conn,
         case_root,
         case_id,
@@ -60,7 +60,7 @@ pub fn resolve_export_destination(
         .join("exports")
         .join("mcp")
         .join(&global.data_source_id.0);
-    let destination = crate::file_service::prepare_case_managed_export_destination(
+    let destination = evidence_access::file_service::prepare_case_managed_export_destination(
         case_conn,
         case_root,
         case_id,

@@ -1,9 +1,9 @@
 use app_services::{
     case_service, import_analysis::ImportAnalysisMode, import_precheck, post_import_service,
-    source_db, task_runtime::TaskManager,
 };
 use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use source_kernel::{source_db, task_runtime::TaskManager};
 use std::{
     sync::{atomic::AtomicBool, Arc},
     time::Duration,

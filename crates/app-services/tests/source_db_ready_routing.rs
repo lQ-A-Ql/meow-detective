@@ -1,6 +1,3 @@
-use app_services::source_db::{
-    open_ready_source_by_id, open_ready_source_read_only_by_id, ReadySourceError,
-};
 use domain::{
     CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform,
     DataSourceProvenance,
@@ -8,6 +5,9 @@ use domain::{
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
+};
+use source_kernel::source_db::{
+    open_ready_source_by_id, open_ready_source_read_only_by_id, ReadySourceError,
 };
 
 fn create_case(conn: &rusqlite::Connection, case_id: &str) -> CaseId {
@@ -48,7 +48,7 @@ fn register_source(
         .insert_with_storage(case_id, &source, &storage)
         .expect("register source");
     drop(
-        app_services::source_db::open_source_db(case_root, &source.id)
+        source_kernel::source_db::open_source_db(case_root, &source.id)
             .expect("create source database"),
     );
     source.id

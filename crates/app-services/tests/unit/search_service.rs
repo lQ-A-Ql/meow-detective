@@ -45,14 +45,14 @@ fn setup_case(tmp: &TempDir, source_ids: &[&str]) -> rusqlite::Connection {
         DataSourceRepo::new(&connection)
             .insert_with_storage(&CaseId("case-1".to_string()), &source, &storage)
             .unwrap();
-        crate::source_db::open_source_db(tmp.path(), &id).unwrap();
+        source_kernel::source_db::open_source_db(tmp.path(), &id).unwrap();
     }
     connection
 }
 
 fn insert_entries(tmp: &TempDir, source_id: &str, documents: &[SearchFileDocument]) {
     let id = DataSourceId(source_id.to_string());
-    let connection = crate::source_db::open_source_db(tmp.path(), &id).unwrap();
+    let connection = source_kernel::source_db::open_source_db(tmp.path(), &id).unwrap();
     let entries = documents
         .iter()
         .map(|document| FileEntry {

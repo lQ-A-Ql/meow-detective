@@ -1,10 +1,10 @@
 use app_services::datasource_service::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource,
 };
-use app_services::source_runtime::{
+use domain::{DataSourceId, DataSourceKind};
+use evidence_access::source_runtime::{
     open_factory, PartitionReadPlan, SourceIdentity, SourceRuntime,
 };
-use domain::{DataSourceId, DataSourceKind};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 

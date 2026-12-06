@@ -21,7 +21,7 @@ fn digest_evidence_logical_bytes() {
     } else {
         domain::DataSourceKind::Raw
     };
-    let factory = app_services::source_runtime::open_factory(&path, &kind).unwrap();
+    let factory = evidence_access::source_runtime::open_factory(&path, &kind).unwrap();
     let mut reader = factory.open_reader().unwrap();
     let expected = reader.info().size;
     let mut hash = Sha256::new();
@@ -181,7 +181,7 @@ fn factory_capabilities_match_independent_logical_ranges() {
     } else {
         domain::DataSourceKind::Raw
     };
-    let factory = app_services::source_runtime::open_factory(&path, &kind)
+    let factory = evidence_access::source_runtime::open_factory(&path, &kind)
         .expect("budgeted factory must admit the fixture");
     let size = factory.logical_size();
     let mut reference: Box<dyn EvidenceReader> = if e01 {
@@ -226,6 +226,6 @@ fn factory_capabilities_match_independent_logical_ranges() {
     }
     eprintln!(
         "[reader-capability-oracle] {}",
-        serde_json::json!({"version":1,"view":"logicalDisk","bytes":size,"metadataBytes":app_services::resource_budget::global_pool().snapshot().0.metadata,"rangeSha256":ranges.iter().map(|(offset,bytes)|serde_json::json!({"offset":offset,"sha256":hex::encode(Sha256::digest(bytes))})).collect::<Vec<_>>()})
+        serde_json::json!({"version":1,"view":"logicalDisk","bytes":size,"metadataBytes":source_kernel::resource_budget::global_pool().snapshot().0.metadata,"rangeSha256":ranges.iter().map(|(offset,bytes)|serde_json::json!({"offset":offset,"sha256":hex::encode(Sha256::digest(bytes))})).collect::<Vec<_>>()})
     );
 }

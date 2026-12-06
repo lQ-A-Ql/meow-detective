@@ -1,8 +1,9 @@
 use std::io::Write;
 
-use app_services::{datasource_service, import_pipeline};
+use app_services::datasource_service;
 use domain::DataSourceKind;
 use image_android::{AndroidSparseReader, SPARSE_MAGIC, SPARSE_RAW_CHUNK};
+use import_core::import_pipeline;
 use tempfile::NamedTempFile;
 
 const SPARSE_BLOCK_SIZE: usize = 4096;

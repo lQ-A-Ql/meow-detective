@@ -112,28 +112,30 @@ impl From<timeline::TimelineProjectionPolicyError> for TimelineServiceError {
     }
 }
 
-impl From<crate::source_db::ReadySourceError> for TimelineServiceError {
-    fn from(error: crate::source_db::ReadySourceError) -> Self {
+impl From<source_kernel::source_db::ReadySourceError> for TimelineServiceError {
+    fn from(error: source_kernel::source_db::ReadySourceError) -> Self {
         match error {
-            crate::source_db::ReadySourceError::Db(error) => Self::Db(error),
-            crate::source_db::ReadySourceError::NotFound { .. } => {
+            source_kernel::source_db::ReadySourceError::Db(error) => Self::Db(error),
+            source_kernel::source_db::ReadySourceError::NotFound { .. } => {
                 Self::NotFound(error.to_string())
             }
-            crate::source_db::ReadySourceError::NotReady { .. } => {
+            source_kernel::source_db::ReadySourceError::NotReady { .. } => {
                 Self::InvalidInput(error.to_string())
             }
-            crate::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
+            source_kernel::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
                 Self::Unsupported(error.to_string())
             }
         }
     }
 }
 
-impl From<crate::storage_runtime::StorageRuntimeError> for TimelineServiceError {
-    fn from(error: crate::storage_runtime::StorageRuntimeError) -> Self {
+impl From<source_kernel::storage_runtime::StorageRuntimeError> for TimelineServiceError {
+    fn from(error: source_kernel::storage_runtime::StorageRuntimeError) -> Self {
         match error {
-            crate::storage_runtime::StorageRuntimeError::Source(error) => Self::Storage(error),
-            crate::storage_runtime::StorageRuntimeError::TimelineProjectionNotReady {
+            source_kernel::storage_runtime::StorageRuntimeError::Source(error) => {
+                Self::Storage(error)
+            }
+            source_kernel::storage_runtime::StorageRuntimeError::TimelineProjectionNotReady {
                 source_id,
                 status,
                 reason,

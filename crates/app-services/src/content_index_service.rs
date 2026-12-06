@@ -28,11 +28,13 @@ pub fn build(
     };
     let revision = crate::evidence_tasks::revision(connection, root, case, &request)?;
     let source_id = DataSourceId(source_id.into());
-    let source =
-        crate::source_db::open_ready_source_read_only_by_id(connection, root, case, &source_id)
+    let source = source_kernel::source_db::open_ready_source_read_only_by_id(
+        connection, root, case, &source_id,
+    )
+    .map_err(CommandError::from_service_error)?;
+    let current =
+        source_kernel::source_db::registered_source_index_dir(connection, root, &source_id)
             .map_err(CommandError::from_service_error)?;
-    let current = crate::source_db::registered_source_index_dir(connection, root, &source_id)
-        .map_err(CommandError::from_service_error)?;
     let expected = FileRepo::new(&source.connection)
         .count_by_data_source(&source_id)
         .map_err(CommandError::from_service_error)?;
@@ -136,7 +138,7 @@ impl Publication<'_> {
                 "Content index input changed before publication",
             ));
         }
-        let control = crate::source_db::open_registered_source_db_read_only(
+        let control = source_kernel::source_db::open_registered_source_db_read_only(
             self.connection,
             self.root,
             self.source,
@@ -209,7 +211,7 @@ fn index_source(
     summary: &mut ContentIndexSummaryDto,
     after: &mut String,
 ) -> Result<u64, CommandError> {
-    let mut context = crate::file_service::SourceReadContext::new(
+    let mut context = evidence_access::file_service::SourceReadContext::new(
         source,
         publication.connection,
         publication.root,
@@ -222,7 +224,7 @@ fn index_source(
 }
 
 fn index_remaining(
-    context: &mut crate::file_service::SourceReadContext<'_>,
+    context: &mut evidence_access::file_service::SourceReadContext<'_>,
     writer: &mut search::SearchMetadataWriter,
     run: IndexPageContext<'_>,
     summary: &mut ContentIndexSummaryDto,
@@ -241,7 +243,7 @@ fn index_remaining(
             ensure_active(run.cancel)?;
             let (status, text) = projection::read(context, &entry, run.cancel)?;
             projection::count(summary, status);
-            let global = crate::source_db::encode_source_scoped_id(
+            let global = source_kernel::source_db::encode_source_scoped_id(
                 &DataSourceId(run.source_id.into()),
                 &entry.id.0,
             );

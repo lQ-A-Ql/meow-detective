@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use app_services::mount_service::prepare_mount_session;
 use evidence_mount::MountSession;
+use source_reconstruction::mount_service::MountService;
 use thiserror::Error;
 use transport::dto::{MountModeDto, MountStateDto, MountStatusDto, MountTargetDto};
 
@@ -31,7 +31,7 @@ pub(crate) enum MountRegistryError {
     #[error("mount backend error: {0}")]
     Backend(#[from] MountBackendError),
     #[error("mount session error: {0}")]
-    Session(#[from] app_services::mount_service::MountServiceError),
+    Session(#[from] source_reconstruction::mount_service::MountServiceError),
 }
 
 impl transport::ServiceErrorCategory for MountRegistryError {
@@ -79,15 +79,13 @@ impl MountRegistry {
         partition_index: usize,
         requested_mount_point: Option<&str>,
     ) -> Result<MountStatusDto, MountRegistryError> {
-        let session = prepare_mount_session(
-            case_conn,
-            case_root,
-            case_id,
-            data_source_id,
-            partition_index,
-            evidence_mount::MountReadPolicy::default(),
-        )
-        .map_err(MountRegistryError::Session)?;
+        let session = MountService::new(case_conn, case_root, case_id)
+            .logical(
+                data_source_id,
+                partition_index,
+                evidence_mount::MountReadPolicy::default(),
+            )
+            .map_err(MountRegistryError::Session)?;
         self.mount_session(session, requested_mount_point, &case_id.0)
     }
 

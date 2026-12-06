@@ -6,14 +6,14 @@ use rusqlite::{params, Connection};
 
 pub struct NativeSourceFixture {
     pub conn: Connection,
-    pub storage: app_services::source_db::FjallReadWriteSourceStorageHandle,
+    pub storage: source_kernel::source_db::FjallReadWriteSourceStorageHandle,
     pub source_id: String,
 }
 
 impl NativeSourceFixture {
     pub fn new(case_root: &std::path::Path, source_id: &str) -> Self {
         let id = domain::DataSourceId(source_id.to_string());
-        let conn = app_services::source_db::open_source_db(case_root, &id).unwrap();
+        let conn = source_kernel::source_db::open_source_db(case_root, &id).unwrap();
         conn.execute(
             "INSERT INTO data_sources
              (id, case_id, name, kind, source_path, imported_at)
@@ -22,7 +22,7 @@ impl NativeSourceFixture {
             [source_id],
         )
         .unwrap();
-        let storage = app_services::source_db::open_fjall_source_for_build(&conn, &id).unwrap();
+        let storage = source_kernel::source_db::open_fjall_source_for_build(&conn, &id).unwrap();
         Self {
             conn,
             storage,
@@ -79,7 +79,7 @@ pub fn seed_placeholder(
     partition_index: usize,
     name: &str,
 ) -> String {
-    app_services::file_service::insert_partition_placeholder_root(
+    evidence_access::file_service::insert_partition_placeholder_root(
         main_conn,
         &domain::DataSourceId(ds_id.to_string()),
         partition_index,

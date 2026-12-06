@@ -14,10 +14,11 @@ pub fn get(
     source_id: &str,
 ) -> Result<ContentIndexCoverageDto, CommandError> {
     let source_id = DataSourceId(source_id.into());
-    let source =
-        crate::source_db::open_ready_source_read_only_by_id(connection, root, case, &source_id)
-            .map_err(CommandError::from_service_error)?;
-    let path = crate::source_db::registered_source_index_dir(connection, root, &source_id)
+    let source = source_kernel::source_db::open_ready_source_read_only_by_id(
+        connection, root, case, &source_id,
+    )
+    .map_err(CommandError::from_service_error)?;
+    let path = source_kernel::source_db::registered_source_index_dir(connection, root, &source_id)
         .map_err(CommandError::from_service_error)?;
     let expected = FileRepo::new(&source.connection)
         .count_by_data_source(&source_id)
@@ -44,7 +45,7 @@ pub fn get(
             source_revision: None,
         });
     };
-    crate::source_db::safe_existing_case_path(root, &path)
+    source_kernel::source_db::safe_existing_case_path(root, &path)
         .map_err(CommandError::from_service_error)?;
     let index = search::SearchIndex::open(&path).map_err(super::index_error)?;
     let valid = checkpoint.as_ref().is_some_and(|stored| {

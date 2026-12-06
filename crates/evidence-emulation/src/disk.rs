@@ -86,68 +86,70 @@ impl OverlayDisk {
 
     pub fn read_exact_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), EmulationError> {
         validate_range(offset, buffer.len(), self.len())?;
-        self.validate_read_scope()?;
-        let cluster_size = self.config.cluster_size as usize;
-        let mut cluster = vec![0u8; cluster_size];
-        let mut copied = 0usize;
-        while copied < buffer.len() {
-            let position = offset + copied as u64;
-            let cluster_index = position / self.config.cluster_size as u64;
-            let intra = (position % self.config.cluster_size as u64) as usize;
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| EmulationError::LockPoisoned)?;
-            state.overlay.ensure_readable()?;
-            let cached = state.cache.copy_to(cluster_index, &mut cluster);
-            let overlay_hit = !cached
-                && state
-                    .overlay
-                    .read_overlay_cluster(cluster_index, &mut cluster)?;
-            if !cached && !overlay_hit {
-                // Parent I/O and E01 decompression must not block writers or
-                // unrelated VM reads that only need the overlay state.
-                drop(state);
-                let read_ahead_clusters = read_ahead_clusters(cluster_size);
-                let mut prefetched = vec![0u8; cluster_size * read_ahead_clusters];
-                read_parent_window(
-                    &self.parent,
-                    self.len(),
-                    self.config.cluster_size,
-                    cluster_index,
-                    &mut prefetched,
-                )?;
-                state = self
+        let result = (|| {
+            self.validate_read_scope()?;
+            let cluster_size = self.config.cluster_size as usize;
+            let mut cluster = vec![0u8; cluster_size];
+            let mut copied = 0usize;
+            while copied < buffer.len() {
+                let position = offset + copied as u64;
+                let cluster_index = position / self.config.cluster_size as u64;
+                let intra = (position % self.config.cluster_size as u64) as usize;
+                let mut state = self
                     .state
                     .lock()
                     .map_err(|_| EmulationError::LockPoisoned)?;
                 state.overlay.ensure_readable()?;
-                for (index, data) in prefetched.chunks_exact(cluster_size).enumerate() {
-                    let index = cluster_index.saturating_add(index as u64);
-                    if !state.cache.contains(index) && !state.overlay.contains_cluster(index) {
-                        state.cache.insert(index, data);
-                    }
-                }
-                // A concurrent write may have committed while the parent was
-                // being read. Prefer that newer overlay data over stale cache
-                // contents, then use the authoritative view for this request.
-                if !state.cache.copy_to(cluster_index, &mut cluster) {
-                    state
+                let cached = state.cache.copy_to(cluster_index, &mut cluster);
+                let overlay_hit = !cached
+                    && state
                         .overlay
                         .read_overlay_cluster(cluster_index, &mut cluster)?;
+                if !cached && !overlay_hit {
+                    // Parent I/O and E01 decompression must not block writers or
+                    // unrelated VM reads that only need the overlay state.
+                    drop(state);
+                    let read_ahead_clusters = read_ahead_clusters(cluster_size);
+                    let mut prefetched = vec![0u8; cluster_size * read_ahead_clusters];
+                    read_parent_window(
+                        &self.parent,
+                        self.len(),
+                        self.config.cluster_size,
+                        cluster_index,
+                        &mut prefetched,
+                    )?;
+                    state = self
+                        .state
+                        .lock()
+                        .map_err(|_| EmulationError::LockPoisoned)?;
+                    state.overlay.ensure_readable()?;
+                    for (index, data) in prefetched.chunks_exact(cluster_size).enumerate() {
+                        let index = cluster_index.saturating_add(index as u64);
+                        if !state.cache.contains(index) && !state.overlay.contains_cluster(index) {
+                            state.cache.insert(index, data);
+                        }
+                    }
+                    // A concurrent write may have committed while the parent was
+                    // being read. Prefer that newer overlay data over stale cache
+                    // contents, then use the authoritative view for this request.
+                    if !state.cache.copy_to(cluster_index, &mut cluster) {
+                        state
+                            .overlay
+                            .read_overlay_cluster(cluster_index, &mut cluster)?;
+                    }
+                } else if overlay_hit {
+                    state.cache.insert(cluster_index, &cluster);
                 }
-            } else if overlay_hit {
-                state.cache.insert(cluster_index, &cluster);
+                let count = (cluster_size - intra).min(buffer.len() - copied);
+                buffer[copied..copied + count].copy_from_slice(&cluster[intra..intra + count]);
+                copied += count;
             }
-            let count = (cluster_size - intra).min(buffer.len() - copied);
-            buffer[copied..copied + count].copy_from_slice(&cluster[intra..intra + count]);
-            copied += count;
-        }
-        if let Err(error) = self.validate_read_scope() {
+            self.validate_read_scope()
+        })();
+        if result.is_err() {
             buffer.fill(0);
-            return Err(error);
         }
-        Ok(())
+        result
     }
 
     pub fn write_all_at(&self, offset: u64, buffer: &[u8]) -> Result<(), EmulationError> {

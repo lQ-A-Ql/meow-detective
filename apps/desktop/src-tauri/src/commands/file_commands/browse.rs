@@ -1,4 +1,4 @@
-use app_services::file_service;
+use app_services::evidence::{children, jump, rows, tree, EvidenceContext};
 use tauri::State;
 use transport::{
     commands::{
@@ -48,14 +48,13 @@ pub async fn get_file_children_request(
     };
 
     run_optional_read_case_command(state.inner().clone(), empty, move |connection, active| {
-        file_service::get_file_children_for_case(
-            connection,
-            &active.case_root,
-            &active.meta.id,
-            &request.parent_id,
-            request.offset,
-            request.limit,
-            request.show_hidden,
+        children(
+            &EvidenceContext {
+                connection,
+                case_root: &active.case_root,
+                case_id: &active.meta.id,
+            },
+            &request,
         )
         .map_err(CommandError::from_typed_service_error)
     })
@@ -69,11 +68,13 @@ pub async fn get_file_tree_request(
     request: GetFileTreeRequest,
 ) -> Result<Vec<FileTreeNodeDto>, CommandError> {
     run_optional_read_case_command(state.inner().clone(), vec![], move |connection, active| {
-        file_service::get_file_tree_for_case(
-            connection,
-            &active.case_root,
-            &active.meta.id,
-            request.show_hidden,
+        tree(
+            &EvidenceContext {
+                connection,
+                case_root: &active.case_root,
+                case_id: &active.meta.id,
+            },
+            &request,
         )
         .map_err(CommandError::from_typed_service_error)
     })
@@ -96,10 +97,12 @@ pub async fn get_file_rows_request(
     };
 
     run_optional_read_case_command(state.inner().clone(), empty, move |connection, active| {
-        file_service::get_file_rows_for_case(
-            connection,
-            &active.case_root,
-            &active.meta.id,
+        rows(
+            &EvidenceContext {
+                connection,
+                case_root: &active.case_root,
+                case_id: &active.meta.id,
+            },
             &request,
         )
         .map_err(CommandError::from_typed_service_error)
@@ -116,10 +119,12 @@ pub async fn get_file_jump_context(
     request.validate().map_err(CommandError::invalid_input)?;
 
     run_read_case_command(state.inner().clone(), move |connection, active| {
-        file_service::get_file_jump_context_for_case(
-            connection,
-            &active.case_root,
-            &active.meta.id,
+        jump(
+            &EvidenceContext {
+                connection,
+                case_root: &active.case_root,
+                case_id: &active.meta.id,
+            },
             &request,
         )
         .map_err(|error| {

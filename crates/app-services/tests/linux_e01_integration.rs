@@ -24,13 +24,13 @@ use app_services::{
         detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemCandidate,
         ImageFilesystemKind, ImageFilesystemSource, PartitionRecord,
     },
-    file_service,
-    import_pipeline::{format_partition_record_root_name, format_partition_root_name},
     structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, FileEntryId};
+use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
+use import_core::import_pipeline::{format_partition_record_root_name, format_partition_root_name};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
 use std::cell::RefCell;
@@ -1120,7 +1120,7 @@ fn create_linux_test_data_source(conn: &Connection, case_id: &str, ds_id: &DataS
 struct LinuxFixtureSource {
     _root: tempfile::TempDir,
     connection: Connection,
-    partition_storage: app_services::storage_runtime::ReadWriteSourceStorageHandle,
+    partition_storage: source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
 }
 
 impl std::ops::Deref for LinuxFixtureSource {
@@ -1135,10 +1135,10 @@ fn setup_linux_fixture_case(case_id: &str, ds_id: &DataSourceId) -> LinuxFixture
     let root = tempfile::TempDir::new().unwrap();
     let case_root = root.path().join(case_id);
     std::fs::create_dir_all(&case_root).unwrap();
-    let conn = app_services::source_db::open_source_db(&case_root, ds_id).unwrap();
+    let conn = source_kernel::source_db::open_source_db(&case_root, ds_id).unwrap();
     create_linux_test_data_source(&conn, case_id, ds_id);
     let partition_storage =
-        app_services::source_db::open_fjall_source_read_write(&case_root, &ds_id.0).unwrap();
+        source_kernel::source_db::open_fjall_source_read_write(&case_root, &ds_id.0).unwrap();
     LinuxFixtureSource {
         _root: root,
         connection: conn,
@@ -1197,7 +1197,7 @@ fn find_first_readable_file(
 fn enumerate_root_lv_into_case(
     conn: &LinuxFixtureSource,
     ds_id: &DataSourceId,
-) -> app_services::file_service::EnumerationStats {
+) -> evidence_access::file_service::EnumerationStats {
     let probe = detect_expanded_linux_probe();
     let root_lv = root_lv_candidate(&probe);
     app_services::partition_storage_service::replace_from_probe(
@@ -1250,7 +1250,7 @@ fn fixture_identity(path: &Path) -> FixtureIdentity {
 fn snapshot_root_catalog(
     conn: &Connection,
     fixture_identity: FixtureIdentity,
-    stats: &app_services::file_service::EnumerationStats,
+    stats: &evidence_access::file_service::EnumerationStats,
 ) -> CachedRootCatalog {
     let directory = tempfile::TempDir::new().expect("create Linux catalog cache directory");
     let database_path = directory.path().join("root-catalog.db");
@@ -1329,8 +1329,8 @@ fn restore_cached_root_catalog(
 
 fn enumeration_stats_from_cache(
     stats: &CachedEnumerationStats,
-) -> app_services::file_service::EnumerationStats {
-    app_services::file_service::EnumerationStats {
+) -> evidence_access::file_service::EnumerationStats {
+    evidence_access::file_service::EnumerationStats {
         file_count: stats.file_count,
         dir_count: stats.dir_count,
         total_size: stats.total_size,
@@ -1344,7 +1344,7 @@ fn import_full_linux_image_into_case(
     ds_id: &DataSourceId,
 ) -> (
     LinuxFixtureSource,
-    app_services::file_service::EnumerationStats,
+    evidence_access::file_service::EnumerationStats,
     Vec<String>,
 ) {
     let conn = setup_linux_fixture_case(case_id, ds_id);
@@ -1389,8 +1389,8 @@ fn enumerate_registered_fixture(
         let filesystem =
             file_service::open_filesystem_at_candidate(reader, candidate, offset).unwrap();
         let name = format_partition_root_name(candidate);
-        let partition = app_services::import_pipeline::enumerate_partition_with_fs(
-            app_services::import_pipeline::PartitionEnumerationRequest {
+        let partition = import_core::import_pipeline::enumerate_partition_with_fs(
+            import_core::import_pipeline::PartitionEnumerationRequest {
                 conn,
                 data_source_id: source_id,
                 fs: filesystem.as_ref(),
@@ -1649,7 +1649,7 @@ fn read_with_counted_descriptor_cache(
 fn assert_liuyang_root_lv_tree_is_complete(
     conn: &Connection,
     ds_id: &DataSourceId,
-    stats: &app_services::file_service::EnumerationStats,
+    stats: &evidence_access::file_service::EnumerationStats,
 ) {
     assert!(
         stats.file_count >= MIN_LIUYANG_ROOT_LV_FILE_COUNT
@@ -1682,7 +1682,7 @@ fn assert_liuyang_root_lv_tree_is_complete(
 fn assert_full_image_partition_root_contract(
     conn: &Connection,
     ds_id: &DataSourceId,
-    stats: &app_services::file_service::EnumerationStats,
+    stats: &evidence_access::file_service::EnumerationStats,
     progress_events: &[String],
 ) {
     assert!(
@@ -3827,7 +3827,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
     let ds_id = source.id.clone();
     let (file_count, dir_count, total_size) = active
         .with_conn(|case_conn| {
-            let source_conn = app_services::source_db::open_ready_source_by_id(
+            let source_conn = source_kernel::source_db::open_ready_source_by_id(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -3896,7 +3896,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                     path
                 );
                 let global_id =
-                    app_services::source_db::GlobalFileId::new(ds_id.clone(), entry.file_id)
+                    source_kernel::source_db::GlobalFileId::new(ds_id.clone(), entry.file_id)
                         .encode();
                 let handle = file_service::open_file_handle_for_case(
                     case_conn,

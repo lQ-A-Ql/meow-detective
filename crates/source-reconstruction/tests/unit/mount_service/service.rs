@@ -1,0 +1,65 @@
+#[path = "concurrent_revision.rs"]
+mod concurrent_revision;
+#[path = "registered_case.rs"]
+mod registered_case;
+
+use registered_case::RegisteredCase;
+
+use super::MountService;
+
+#[test]
+fn physical_provider_reads_the_prepared_source_and_rejects_a_new_revision() {
+    let fixture = RegisteredCase::new(&vec![0x35; 1024]);
+    let prepared = MountService::new(&fixture.connection, fixture.root.path(), &fixture.case)
+        .physical(&domain::DataSourceId(fixture.reference.source_id.clone()))
+        .unwrap();
+    let mut bytes = [0; 512];
+    prepared.provider.read_exact_at(0, &mut bytes).unwrap();
+    assert_eq!(bytes, [0x35; 512]);
+    fixture.replace_revision();
+    assert!(prepared.provider.read_exact_at(0, &mut bytes).is_err());
+}
+
+#[test]
+fn physical_device_uses_the_prepared_geometry() {
+    let fixture = RegisteredCase::new(&vec![0x35; 1024]);
+    let device = MountService::new(&fixture.connection, fixture.root.path(), &fixture.case)
+        .physical(&fixture.source.id)
+        .unwrap()
+        .into_device()
+        .unwrap();
+    assert_eq!(device.geometry().block_count(), 2);
+}
+
+#[test]
+fn physical_preparation_rejects_a_source_from_another_case() {
+    let fixture = RegisteredCase::new(&vec![0; 1024]);
+    let foreign = domain::CaseId(uuid::Uuid::new_v4().to_string());
+    assert!(
+        MountService::new(&fixture.connection, fixture.root.path(), &foreign)
+            .physical(&fixture.source.id)
+            .is_err()
+    );
+}
+
+#[test]
+fn physical_preparation_rejects_an_unregistered_backing_replacement() {
+    let fixture = RegisteredCase::new(&vec![0x35; 1024]);
+    std::fs::write(&fixture.source.source_path, vec![0x53; 1024]).unwrap();
+    assert!(
+        MountService::new(&fixture.connection, fixture.root.path(), &fixture.case)
+            .physical(&fixture.source.id)
+            .is_err()
+    );
+}
+
+#[test]
+fn physical_preparation_rejects_a_revision_published_after_source_lookup() {
+    let mut fixture = RegisteredCase::new(&vec![0x35; 1024]);
+    let published = concurrent_revision::replace_before_revision_query(&mut fixture);
+    let prepared = MountService::new(&fixture.connection, fixture.root.path(), &fixture.case)
+        .physical(&fixture.source.id);
+    assert!(published.load(std::sync::atomic::Ordering::Acquire));
+    assert!(prepared.is_err());
+    assert!(fixture.connection.is_autocommit());
+}

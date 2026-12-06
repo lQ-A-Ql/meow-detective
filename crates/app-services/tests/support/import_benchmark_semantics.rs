@@ -97,14 +97,14 @@ pub(super) fn capture(
     source: &str,
     normalizer: &Normalizer,
 ) -> Json {
-    let index_path = app_services::source_db::registered_source_index_dir(
+    let index_path = source_kernel::source_db::registered_source_index_dir(
         case_conn,
         root,
         &domain::DataSourceId(source.into()),
     )
     .unwrap();
     let index = search::SearchIndex::open(&index_path).unwrap();
-    let content_path = app_services::source_db::source_content_index_dir(&index_path);
+    let content_path = source_kernel::source_db::source_content_index_dir(&index_path);
     let content = content_path
         .join("meta.json")
         .is_file()
@@ -251,13 +251,13 @@ fn preview(
         };
         let global = format!("ds:{source}:{id}");
         let case = domain::CaseId(case.into());
-        let preview = app_services::file_service::text_preview_for_source_case(case_conn, root, &case, &global, Some(65536));
+        let preview = evidence_access::file_service::text_preview_for_source_case(case_conn, root, &case, &global, Some(65536));
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("export.bin");
-        match app_services::file_service::extract_file_to_destination_for_case(case_conn, root, &case, &global, &path, false) {
+        match evidence_access::file_service::extract_file_to_destination_for_case(case_conn, root, &case, &global, &path, false) {
             Ok(_) => {
                 let bytes = std::fs::read(&path).unwrap();
-                assert!(app_services::file_service::extract_file_to_destination_for_case(case_conn, root, &case, &global, &path, false).is_err());
+                assert!(evidence_access::file_service::extract_file_to_destination_for_case(case_conn, root, &case, &global, &path, false).is_err());
                 json!({"id": normalizer.normalize(&id), "bytes": bytes.len(), "sha256": hex::encode(Sha256::digest(&bytes)),
                     "textPreview": preview.ok().map(|p| p.content)})
             }

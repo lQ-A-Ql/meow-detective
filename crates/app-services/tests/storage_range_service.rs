@@ -1,8 +1,7 @@
 use std::{fs::File, path::PathBuf, sync::atomic::AtomicBool};
 
 use app_services::{
-    active_case::ActiveCase,
-    case_service, cluster_service, source_db,
+    case_service, cluster_service,
     storage_range_service::{get_storage_range_plan, StorageRangeServiceError},
 };
 use domain::{
@@ -13,6 +12,7 @@ use evidence_access::structure_access::{plan_registered_read_operations, Registe
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
+use source_kernel::{active_case::ActiveCase, source_db};
 use transport::{
     dto::StorageRangePlanRequestDto, CommandError, ErrorCategory, ServiceErrorCategory,
 };

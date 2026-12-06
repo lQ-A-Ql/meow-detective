@@ -1,9 +1,6 @@
-use app_services::{
-    analysis_service::{
-        get_source_android_device_info, get_source_android_package_summary,
-        run_source_android_analysis, AnalysisSourceReadRuntime,
-    },
-    source_db,
+use app_services::analysis_service::{
+    get_source_android_device_info, get_source_android_package_summary,
+    run_source_android_analysis, AnalysisSourceReadRuntime,
 };
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::fjall::{ParserRecord, ParserRecordStore, PersistMode, ScanDirection};
@@ -11,6 +8,7 @@ use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
 };
+use source_kernel::source_db;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -87,8 +85,12 @@ impl Fixture {
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
         let reader = evidence_core::LogicalFsReader::open(&evidence, "Android").unwrap();
-        app_services::file_service::enumerate_filesystem(&source_connection, &source.id, &reader)
-            .unwrap();
+        evidence_access::file_service::enumerate_filesystem(
+            &source_connection,
+            &source.id,
+            &reader,
+        )
+        .unwrap();
         let total_bytes =
             persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
                 .find_by_data_source(&source.id)

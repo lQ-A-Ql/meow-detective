@@ -3,8 +3,8 @@ use super::{
     workspace::{ProvenanceIds, SessionWorkspace},
     EmulationRegistryError,
 };
-use app_services::mount_service::MountServiceError;
 use evidence_emulation::{VmOptions, VmdkDescriptor, VmwareFirmware, VmxConfig};
+use source_reconstruction::mount_service::MountServiceError;
 use transport::dto::EmulationMediaPlanDto;
 
 pub(super) fn write_machine(

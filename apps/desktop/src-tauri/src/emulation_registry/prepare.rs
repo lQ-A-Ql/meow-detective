@@ -8,7 +8,7 @@ struct SingleSessionRequest<'a> {
     data_source_id: &'a DataSourceId,
     recovery_iso: Option<&'a Path>,
     options: VmOptions,
-    preflight: transport::dto::EmulationPreflightDto,
+    resources: source_reconstruction::mount_service::PreparedEmulationResources,
     guest: super::guest::GuestProfile,
 }
 
@@ -23,24 +23,22 @@ impl EmulationRegistry {
         options: VmOptions,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
         self.reject_duplicate(case_root, data_source_id)?;
-        let facts = app_services::mount_service::prepare_emulation_preflight(
-            case_conn,
-            case_root,
-            case_id,
-            data_source_id,
-        )?;
+        let resources = source_reconstruction::mount_service::EmulationService::new(
+            case_conn, case_root, case_id,
+        )
+        .prepare(data_source_id, recovery_iso.is_some())?;
+        let facts = resources.facts();
         if facts.preflight.media_plan.is_some() {
             return self.prepare_composed(
                 case_conn,
                 case_root,
                 case_id,
                 data_source_id,
-                facts,
+                resources,
                 options,
             );
         }
-        let preflight = facts.preflight;
-        let guest = super::guest::guest_profile(facts.guest);
+        let guest = super::guest::guest_profile(facts.guest.clone());
         self.prepare_single_session(SingleSessionRequest {
             case_conn,
             case_root,
@@ -48,7 +46,7 @@ impl EmulationRegistry {
             data_source_id,
             recovery_iso,
             options,
-            preflight,
+            resources,
             guest,
         })
     }
@@ -64,7 +62,7 @@ impl EmulationRegistry {
             data_source_id,
             recovery_iso,
             options,
-            preflight,
+            resources,
             guest,
         } = request;
         if guest.is_linux && recovery_iso.is_some() {
@@ -73,16 +71,13 @@ impl EmulationRegistry {
             ));
         }
         let recovery_media = open_recovery_media(recovery_iso)?;
-        let parent = prepare_parent_with_timing(
-            case_conn,
-            case_id,
-            data_source_id,
-            recovery_media.is_some(),
-        )?;
+        resources.validate()?;
+        let parent = resources.single_parent()?;
+        let preflight = &resources.facts().preflight;
         let session_id = format!("emulation-{}", uuid::Uuid::new_v4());
         let workspace = SessionWorkspace::create(case_root, &session_id)
             .map_err(|error| EmulationRegistryError::Workspace(error.to_string()))?;
-        let (disk, firmware, backend) = match build_session_disk(&workspace, &parent) {
+        let (disk, firmware, backend) = match build_session_disk(&workspace, parent) {
             Ok(parts) => parts,
             Err(error) => {
                 workspace.remove_best_effort();
@@ -104,7 +99,7 @@ impl EmulationRegistry {
             recovery_media.is_some(),
             guest.is_linux,
             parent.source_volume.is_some(),
-            &preflight,
+            preflight,
         )
         .inspect_err(|_| {
             let _ = backend.stop();
@@ -135,6 +130,9 @@ impl EmulationRegistry {
             workspace.remove_best_effort();
             return Err(error);
         }
+        if let Err(error) = resources.validate() {
+            return Err(cleanup_prepare_failure(&workspace, &backend, error.into()));
+        }
         self.publish_descriptor_ready(
             ProvenanceIds {
                 session_id: &session_id,
@@ -145,6 +143,7 @@ impl EmulationRegistry {
             disk,
             backend,
             maintenance.is_some(),
+            resources,
         )
     }
 
@@ -156,6 +155,7 @@ impl EmulationRegistry {
         disk: Arc<CowDisk>,
         backend: EmulationBackendHandle,
         maintenance_media: bool,
+        resources: source_reconstruction::mount_service::PreparedEmulationResources,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
         let status = descriptor_ready_status(
             ids.session_id,
@@ -172,8 +172,12 @@ impl EmulationRegistry {
                 disk: Some(disk),
                 media: Vec::new(),
                 media_plan: None,
-                source_scope: None,
-                dependency_ids: vec![ids.data_source_id.into()],
+                dependency_ids: resources
+                    .dependencies()
+                    .iter()
+                    .map(|reference| reference.source_id.clone())
+                    .collect(),
+                source_resources: Some(resources),
                 backend: Some(backend),
                 vmware: None,
                 boot_started_at: None,
@@ -182,27 +186,6 @@ impl EmulationRegistry {
         )?;
         Ok(status)
     }
-}
-
-fn prepare_parent_with_timing(
-    case_conn: &rusqlite::Connection,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    recovery_media_available: bool,
-) -> Result<app_services::mount_service::PreparedEmulationParent, EmulationRegistryError> {
-    let started_at = std::time::Instant::now();
-    let parent = app_services::mount_service::prepare_emulation_parent(
-        case_conn,
-        case_id,
-        data_source_id,
-        recovery_media_available,
-    )?;
-    tracing::info!(
-        data_source_id = %data_source_id.0,
-        elapsed_ms = started_at.elapsed().as_millis() as u64,
-        "emulation parent preparation completed"
-    );
-    Ok(parent)
 }
 
 fn open_recovery_media(
@@ -215,7 +198,7 @@ fn open_recovery_media(
 
 fn build_session_disk(
     workspace: &SessionWorkspace,
-    parent: &app_services::mount_service::PreparedEmulationParent,
+    parent: &source_reconstruction::mount_service::PreparedEmulationParent,
 ) -> Result<(Arc<CowDisk>, VmwareFirmware, EmulationBackendHandle), EmulationRegistryError> {
     let disk = Arc::new(CowDisk::create(
         workspace.overlay_path(),

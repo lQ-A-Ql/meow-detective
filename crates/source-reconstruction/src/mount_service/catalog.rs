@@ -7,6 +7,7 @@ use evidence_mount::{
 };
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
+use source_kernel::source_runtime::read_scope::SourceReadScope;
 
 use super::cache::{MountMetadataCache, DEFAULT_METADATA_CACHE_ENTRIES};
 use super::directory_cache::{
@@ -22,6 +23,7 @@ pub(crate) struct CatalogMountFileSystem {
     directory_cache: Mutex<DirectorySnapshotCache>,
     data_source_id: DataSourceId,
     partition_index: usize,
+    scope: SourceReadScope,
 }
 
 impl CatalogMountFileSystem {
@@ -30,6 +32,7 @@ impl CatalogMountFileSystem {
         filesystem: Box<dyn FileSystemReader + Send>,
         data_source_id: DataSourceId,
         partition_index: usize,
+        scope: SourceReadScope,
     ) -> Self {
         Self {
             source_conn: Mutex::new(source_conn),
@@ -38,10 +41,14 @@ impl CatalogMountFileSystem {
             directory_cache: Mutex::new(DirectorySnapshotCache::new(DEFAULT_DIRECTORY_CACHE_BYTES)),
             data_source_id,
             partition_index,
+            scope,
         }
     }
 
     fn entry_for_path(&self, path: &MountPath) -> Result<Arc<FileEntry>, MountError> {
+        self.scope
+            .validate()
+            .map_err(|error| MountError::Filesystem(error.to_string()))?;
         if let Some(entry) = self
             .metadata_cache
             .lock()
@@ -171,7 +178,11 @@ impl CatalogMountFileSystem {
 impl MountFileSystem for CatalogMountFileSystem {
     fn lookup(&self, path: &MountPath) -> Result<MountNode, MountError> {
         let entry = self.entry_for_path(path)?;
-        Ok(self.node_for_entry(path, &entry))
+        let result = self.node_for_entry(path, &entry);
+        self.scope
+            .validate()
+            .map_err(|error| MountError::Filesystem(error.to_string()))?;
+        Ok(result)
     }
 
     fn read_directory(
@@ -192,6 +203,9 @@ impl MountFileSystem for CatalogMountFileSystem {
         let nodes = snapshot.page(offset, limit as usize).to_vec();
         let next_offset = offset.saturating_add(nodes.len());
         let next_cursor = (next_offset < snapshot.len()).then(|| next_offset.to_string());
+        self.scope
+            .validate()
+            .map_err(|error| MountError::Filesystem(error.to_string()))?;
         Ok(DirectoryPage {
             entries: nodes,
             next_cursor,
@@ -212,6 +226,7 @@ impl MountFileSystem for CatalogMountFileSystem {
             Arc::clone(&self.filesystem),
             entry_image_path_candidates(&entry),
             entry.size.unwrap_or(0),
+            self.scope.clone(),
         )))
     }
 }

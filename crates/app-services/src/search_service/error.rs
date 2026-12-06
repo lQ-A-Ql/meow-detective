@@ -11,7 +11,7 @@ pub enum SearchError {
     #[error("unsupported: {0}")]
     Unsupported(String),
     #[error(transparent)]
-    Resources(#[from] crate::resource_budget::ResourceError),
+    Resources(#[from] source_kernel::resource_budget::ResourceError),
     #[error("{0}")]
     Other(String),
 }
@@ -29,17 +29,17 @@ impl transport::ServiceErrorCategory for SearchError {
     }
 }
 
-impl From<crate::source_db::ReadySourceError> for SearchError {
-    fn from(error: crate::source_db::ReadySourceError) -> Self {
+impl From<source_kernel::source_db::ReadySourceError> for SearchError {
+    fn from(error: source_kernel::source_db::ReadySourceError) -> Self {
         match error {
-            crate::source_db::ReadySourceError::Db(error) => Self::Db(error),
-            crate::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
+            source_kernel::source_db::ReadySourceError::Db(error) => Self::Db(error),
+            source_kernel::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
                 Self::Unsupported(error.to_string())
             }
-            crate::source_db::ReadySourceError::NotFound { .. } => {
+            source_kernel::source_db::ReadySourceError::NotFound { .. } => {
                 Self::NotFound(error.to_string())
             }
-            crate::source_db::ReadySourceError::NotReady { .. } => {
+            source_kernel::source_db::ReadySourceError::NotReady { .. } => {
                 Self::InvalidInput(error.to_string())
             }
         }

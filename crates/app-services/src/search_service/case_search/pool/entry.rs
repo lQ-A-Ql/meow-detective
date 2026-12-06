@@ -1,5 +1,5 @@
-use crate::resource_budget::ResourcePermit;
 use search::{FileSearchOptions, FileSearchQuerySession, SearchIndex};
+use source_kernel::resource_budget::ResourcePermit;
 use std::{ops::Deref, path::PathBuf, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

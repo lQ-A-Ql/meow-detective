@@ -6,7 +6,7 @@ use std::{
 use transport::{dto::ContentIndexSummaryDto, CommandError};
 const MAX_TEXT: usize = 1024 * 1024;
 pub(super) fn read(
-    context: &mut crate::file_service::SourceReadContext<'_>,
+    context: &mut evidence_access::file_service::SourceReadContext<'_>,
     entry: &FileEntry,
     cancel: &AtomicBool,
 ) -> Result<(&'static str, String), CommandError> {
@@ -19,7 +19,8 @@ pub(super) fn read(
     if entry.encrypted {
         return Ok(("unreadable", String::new()));
     }
-    let Ok(mut reader) = crate::file_service::open_file_content_by_id(context, &entry.id) else {
+    let Ok(mut reader) = evidence_access::file_service::open_file_content_by_id(context, &entry.id)
+    else {
         return Ok(("unreadable", String::new()));
     };
     let mut bytes = Vec::new();

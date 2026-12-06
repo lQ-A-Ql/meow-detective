@@ -7,7 +7,7 @@ pub fn enumerate(
     image: &std::path::Path,
     offset: u64,
     partition: usize,
-) -> DbResult<app_services::file_service::EnumerationStats> {
+) -> DbResult<evidence_access::file_service::EnumerationStats> {
     let staging = rusqlite::Connection::open_in_memory()?;
     let reader = image_e01::E01Reader::open(image)?;
     let stats = enumerate_ntfs_reader_to_staging(
@@ -27,7 +27,7 @@ pub fn enumerate(
         partition,
         &format!("Partition {partition} (NTFS)"),
     )?;
-    Ok(app_services::file_service::EnumerationStats {
+    Ok(evidence_access::file_service::EnumerationStats {
         file_count: stats.file_count,
         dir_count: stats.dir_count,
         total_size: stats.total_size,

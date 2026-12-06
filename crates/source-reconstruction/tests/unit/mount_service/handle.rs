@@ -1,95 +1,77 @@
-use std::io::{self, Read};
-use std::sync::{Arc, Mutex};
+#[path = "registered_case.rs"]
+mod registered_case;
 
-use evidence_core::{FileSystemReader, FsNode};
+use std::{
+    io::Write,
+    sync::{Arc, Mutex},
+};
+
+use evidence_core::filesystem::archive::ArchiveFsReader;
 use evidence_mount::MountFileHandle;
+use registered_case::RegisteredCase;
 
 use super::{FilesystemRangeHandle, SharedFilesystem, READ_AHEAD_BYTES};
 
-type ReadLog = Arc<Mutex<Vec<(String, u64, usize)>>>;
-
-struct TrackingFilesystem {
-    data: Vec<u8>,
-    reads: ReadLog,
-}
-
-impl FileSystemReader for TrackingFilesystem {
-    fn root(&self) -> io::Result<FsNode> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
-    fn list_children(&self, _path: &str) -> io::Result<Vec<FsNode>> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
-    fn open_file(&self, _path: &str) -> io::Result<Box<dyn Read>> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
-    fn read_file_range(&self, path: &str, offset: u64, length: usize) -> io::Result<Vec<u8>> {
-        self.reads
-            .lock()
-            .expect("read log")
-            .push((path.to_string(), offset, length));
-        if path == "bad" {
-            return Err(io::ErrorKind::NotFound.into());
-        }
-        let start = usize::try_from(offset).map_err(|_| io::ErrorKind::InvalidInput)?;
-        let end = start.saturating_add(length).min(self.data.len());
-        Ok(self.data.get(start..end).unwrap_or(&[]).to_vec())
-    }
-
-    fn data_source_name(&self) -> &str {
-        "tracking"
-    }
-}
-
-fn handle(size: usize) -> (FilesystemRangeHandle, ReadLog) {
-    let reads = Arc::new(Mutex::new(Vec::new()));
-    let filesystem: SharedFilesystem = Arc::new(Mutex::new(Box::new(TrackingFilesystem {
-        data: (0..size).map(|value| (value % 251) as u8).collect(),
-        reads: Arc::clone(&reads),
-    })));
-    (
-        FilesystemRangeHandle::new(
-            filesystem,
-            vec!["bad".to_string(), "good".to_string()],
-            size as u64,
-        ),
-        reads,
+fn handle(fixture: &RegisteredCase, size: usize) -> FilesystemRangeHandle {
+    let filesystem: SharedFilesystem = Arc::new(Mutex::new(Box::new(
+        ArchiveFsReader::open(&fixture.source.source_path, "registered-source").unwrap(),
+    )));
+    let scope = crate::mount_service::service::catalog_scope(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.reference,
+    )
+    .unwrap();
+    FilesystemRangeHandle::new(
+        filesystem,
+        vec!["evidence.raw.decompressed".into()],
+        size as u64,
+        scope,
     )
 }
 
-#[test]
-fn caches_repeated_reads_and_prefetches_only_after_sequential_access() {
-    let (mut handle, reads) = handle(READ_AHEAD_BYTES * 2);
-
-    let first = handle.read_at(0, 4).expect("first read");
-    assert_eq!(first, vec![0, 1, 2, 3]);
-    assert_eq!(handle.read_at(0, 4).expect("cached read"), first);
-    assert_eq!(
-        handle.read_at(4, 4).expect("sequential read"),
-        vec![4, 5, 6, 7]
-    );
-    assert_eq!(
-        handle.read_at(8, 4).expect("read-ahead hit"),
-        vec![8, 9, 10, 11]
-    );
-
-    let reads = reads.lock().expect("read log");
-    assert_eq!(reads.len(), 3);
-    assert_eq!(reads[0], ("bad".to_string(), 0, 4));
-    assert_eq!(reads[1], ("good".to_string(), 0, 4));
-    assert_eq!(reads[2], ("good".to_string(), 4, READ_AHEAD_BYTES));
+fn registered_archive(bytes: &[u8]) -> RegisteredCase {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(bytes).unwrap();
+    RegisteredCase::new(&encoder.finish().unwrap())
 }
 
 #[test]
-fn random_reads_do_not_trigger_read_amplification() {
-    let (mut handle, reads) = handle(1024);
+fn cached_and_sequential_reads_use_the_registered_file() {
+    let bytes = (0..READ_AHEAD_BYTES * 2)
+        .map(|value| (value % 251) as u8)
+        .collect::<Vec<_>>();
+    let fixture = registered_archive(&bytes);
+    let mut handle = handle(&fixture, bytes.len());
+    assert_eq!(handle.read_at(0, 4).unwrap(), bytes[..4]);
+    assert_eq!(handle.read_at(0, 4).unwrap(), bytes[..4]);
+    assert_eq!(handle.read_at(4, 4).unwrap(), bytes[4..8]);
+    assert_eq!(
+        handle.read_window.as_ref().unwrap().data.len(),
+        READ_AHEAD_BYTES
+    );
+    assert_eq!(handle.read_at(8, 4).unwrap(), bytes[8..12]);
+}
 
-    handle.read_at(500, 8).expect("first random read");
-    handle.read_at(100, 8).expect("second random read");
+#[test]
+fn cached_reads_reject_a_replaced_revision() {
+    let fixture = registered_archive(&vec![0x13; 1024]);
+    let mut handle = handle(&fixture, 1024);
+    assert_eq!(handle.read_at(0, 4).unwrap(), [0x13; 4]);
+    fixture.replace_revision();
+    assert!(handle.read_at(0, 4).is_err());
+}
 
-    let reads = reads.lock().expect("read log");
-    assert_eq!(reads.last(), Some(&("good".to_string(), 100, 8)));
+#[test]
+fn random_reads_and_range_limits_are_preserved() {
+    let bytes = (0..1024)
+        .map(|value| (value % 251) as u8)
+        .collect::<Vec<_>>();
+    let fixture = registered_archive(&bytes);
+    let mut handle = handle(&fixture, bytes.len());
+    assert_eq!(handle.read_at(500, 8).unwrap(), bytes[500..508]);
+    assert_eq!(handle.read_at(100, 8).unwrap(), bytes[100..108]);
+    assert_eq!(handle.read_window.as_ref().unwrap().data.len(), 8);
+    assert!(handle.read_at(1025, 1).is_err());
+    assert!(handle.read_at(1024, 1).unwrap().is_empty());
 }

@@ -44,7 +44,7 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
     assert!(case.temp.path().exists());
     case.active.with_conn(|conn| {
         let source=case.source(conn,"sample-source",&image,domain::DataSourceKind::E01);
-        let storage = app_services::source_db::open_fjall_source_for_build(
+        let storage = source_kernel::source_db::open_fjall_source_for_build(
             &source,
             &domain::DataSourceId("sample-source".into()),
         )

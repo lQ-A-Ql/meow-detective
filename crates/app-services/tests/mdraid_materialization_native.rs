@@ -3,11 +3,13 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use app_services::{case_service, cluster_service, file_service, source_db};
+use app_services::{case_service, cluster_service};
 use domain::DataSourceKind;
+use evidence_access::file_service;
 use evidence_access::mdraid::MdRaidDiscoveryMember;
 use persistence_source::repositories::file_repo::FileRepo;
 use sha2::{Digest, Sha256};
+use source_kernel::source_db;
 
 #[path = "support/native_source_processing.rs"]
 mod native_source_processing;

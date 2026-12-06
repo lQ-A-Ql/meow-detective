@@ -1,4 +1,4 @@
-use app_services::storage_manifest::{
+use source_kernel::storage_manifest::{
     initialize_case, validate_case, StorageManifestError, STORAGE_FORMAT_VERSION,
     STORAGE_MANIFEST_FILE,
 };

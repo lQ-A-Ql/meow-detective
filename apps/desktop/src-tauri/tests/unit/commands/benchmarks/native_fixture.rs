@@ -1,9 +1,8 @@
-use app_services::{
-    active_case::ActiveCase, case_service, structure_run_capabilities::StructureRunCapabilityPort,
-};
+use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
 use domain::{DataSourceId, FileEntry};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use source_kernel::active_case::ActiveCase;
 use std::{
     collections::BTreeSet,
     path::Path,
@@ -35,7 +34,7 @@ impl NativeFixture {
             }
             let source = import_source(&active, &evidence);
             let connection =
-                app_services::source_db::open_source_db(&active.case_root, &source).unwrap();
+                source_kernel::source_db::open_source_db(&active.case_root, &source).unwrap();
             assert_eq!(
                 FileRepo::new(&connection).count_all().unwrap(),
                 files_per_source as u64 + 1,
@@ -51,7 +50,7 @@ impl NativeFixture {
     }
 
     pub fn source_connection(&self, index: usize) -> rusqlite::Connection {
-        app_services::source_db::open_source_db(&self.active.case_root, &self.sources[index])
+        source_kernel::source_db::open_source_db(&self.active.case_root, &self.sources[index])
             .unwrap()
     }
 

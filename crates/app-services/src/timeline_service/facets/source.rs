@@ -5,7 +5,8 @@ use std::{collections::BTreeMap, path::Path};
 
 use super::epoch_to_datetime;
 use super::histogram::Histogram;
-use crate::{source_db, timeline_service::TimelineServiceError};
+use crate::timeline_service::TimelineServiceError;
+use source_kernel::source_db;
 
 pub(super) struct FacetFilter<'a> {
     pub start: Option<i64>,

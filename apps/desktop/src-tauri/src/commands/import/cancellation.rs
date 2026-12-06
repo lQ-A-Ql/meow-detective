@@ -16,17 +16,16 @@ pub async fn cancel_import(
     tauri::async_runtime::spawn_blocking(move || {
         let active = crate::commands::command_support::require_active_case(&app_state)?;
         let conn =
-            app_services::connection::open_existing_case_db(&active.case_root.join("app.db"))
-                .map_err(app_services::connection::command_error_from_db)?;
+            source_kernel::connection::open_existing_case_db(&active.case_root.join("app.db"))
+                .map_err(source_kernel::connection::command_error_from_db)?;
         if !app_state.task_manager.is_running(&job_id) {
             return Err(CommandError::not_found("Job"));
         }
-        let changed = app_services::job_service::request_cancellation(
+        let changed = app_services::import::ImportService::new().cancel(
             &conn,
+            &active.meta.id,
             &domain::JobId(job_id.clone()),
-            "Cancel requested by user",
-        )
-        .map_err(CommandError::from_typed_service_error)?;
+        )?;
         if !changed {
             return Ok("Job already settled".into());
         }

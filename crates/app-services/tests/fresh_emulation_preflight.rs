@@ -1,9 +1,8 @@
-use app_services::{
-    case_service, import_analysis::ImportAnalysisMode, import_precheck, mount_service,
-};
+use app_services::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
 use domain::DataSourcePlatform;
 use persistence_source::fjall::instrumentation::ProcessMeasurement;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use source_reconstruction::mount_service;
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Arc, Barrier},
@@ -77,13 +76,9 @@ fn fresh_import_reuses_preflight_across_sequential_and_concurrent_consumers() {
     for attempt in 0..2 {
         let work = ProcessMeasurement::start().unwrap();
         let started = Instant::now();
-        let facts = mount_service::prepare_emulation_preflight(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-            &source,
-        )
-        .unwrap();
+        let facts = mount_service::EmulationService::new(&conn, &active.case_root, &active.meta.id)
+            .preflight(&source)
+            .unwrap();
         let result = facts.preflight;
         assert!(!result.installs.is_empty());
         if platform == DataSourcePlatform::Linux {
@@ -120,7 +115,7 @@ fn fresh_import_reuses_preflight_across_sequential_and_concurrent_consumers() {
                 let active = &active;
                 let source = &source;
                 scope.spawn(move || {
-                    let conn = app_services::connection::open_existing_case_read_only(
+                    let conn = source_kernel::connection::open_existing_case_read_only(
                         &active.case_root.join("app.db"),
                     )
                     .unwrap();

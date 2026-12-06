@@ -34,7 +34,7 @@ impl NativeSource {
         let root = directory.path();
         let source_id = DataSourceId("native-source".into());
         let connection =
-            app_services::source_db::open_source_db(root, &source_id).expect("open source");
+            source_kernel::source_db::open_source_db(root, &source_id).expect("open source");
         let input = root.join("notepad.lnk");
         fs::copy(
             Path::new(env!("CARGO_MANIFEST_DIR"))

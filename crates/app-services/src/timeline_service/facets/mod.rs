@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, path::Path};
 use transport::dto::{TimelineFacetCountDto, TimelineFacetsDto};
 
 use super::TimelineServiceError;
-use crate::source_db;
+use source_kernel::source_db;
 
 pub fn get_timeline_facets_for_case(
     case_conn: &Connection,

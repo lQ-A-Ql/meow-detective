@@ -6,9 +6,9 @@ use std::{
 };
 
 use app_services::{
-    case_service, cluster_service, content_index_service, file_service, search_service, source_db,
-    timeline_service,
+    case_service, cluster_service, content_index_service, search_service, timeline_service,
 };
+use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
     catalog_publication_repo::CatalogPublicationRepo,
@@ -21,6 +21,7 @@ use persistence_sqlite::repositories::{
     storage_object_repo::StorageObjectRepo,
     structure_view_attempt_repo::StructureViewAttemptRepo,
 };
+use source_kernel::source_db;
 
 #[path = "support/native_member_catalog.rs"]
 mod native_member_catalog;
@@ -151,12 +152,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     .unwrap();
     let logical = &logical;
     assert_eq!(logical.kind, domain::DataSourceKind::LvmLogicalVolume);
-    let media =
-        app_services::mount_service::plan_emulation_media(&connection, &case.meta.id, &logical.id)
-            .unwrap();
+    let media = source_reconstruction::mount_service::plan_emulation_media(
+        &connection,
+        &case.meta.id,
+        &logical.id,
+    )
+    .unwrap();
     assert_eq!(media.media.len(), 2);
     assert_eq!(media.dependencies.len(), 3);
-    let preflight = app_services::mount_service::emulation_preflight(
+    let preflight = source_reconstruction::mount_service::emulation_preflight(
         &connection,
         &case.case_root,
         &case.meta.id,
@@ -235,11 +239,11 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
                 .unwrap(),
         );
         let probe = prepared.probe().unwrap();
-        let pool = app_services::resource_budget::global_pool();
+        let pool = source_kernel::resource_budget::global_pool();
         let available = pool.limits().bytes - pool.snapshot().0.bytes;
         let _occupied = pool
             .acquire(
-                app_services::resource_budget::Resources {
+                source_kernel::resource_budget::Resources {
                     bytes: available - 64 * 1024 * 1024,
                     ..Default::default()
                 },

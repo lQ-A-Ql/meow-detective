@@ -19,8 +19,8 @@ pub(crate) fn start_existing(
         return Ok(());
     }
     let case_id = case.id.0.clone();
-    let connection = app_services::connection::open_existing_case_db(&root.join("app.db"))
-        .map_err(app_services::connection::command_error_from_db)?;
+    let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))
+        .map_err(source_kernel::connection::command_error_from_db)?;
     let job = domain::JobId(task_id);
     let case = case.clone();
     let root = root.to_owned();
@@ -32,7 +32,7 @@ pub(crate) fn start_existing(
         TaskScope::case(case_id, job.0.clone()),
         token,
         move || {
-            let connection = app_services::connection::open_existing_case_db(&root.join("app.db"))
+            let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))
                 .map_err(|error| error.to_string())?;
             if !McpTaskBindingRepo::new(&connection)
                 .start_job(&worker_id)
@@ -67,7 +67,7 @@ pub(crate) fn start_existing(
         },
     );
     match registration {
-        Ok(()) | Err(app_services::task_runtime::TaskRegistrationError::DuplicateTaskId(_)) => {
+        Ok(()) | Err(source_kernel::task_runtime::TaskRegistrationError::DuplicateTaskId(_)) => {
             Ok(())
         }
         Err(error) => {

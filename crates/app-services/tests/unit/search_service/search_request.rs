@@ -59,8 +59,8 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
             .expect("create case");
     let case_root = active.case_root.clone();
     let case_id = active.meta.id.clone();
-    let case_conn =
-        crate::connection::open_case_db(&case_root.join("app.db")).expect("open case database");
+    let case_conn = source_kernel::connection::open_case_db(&case_root.join("app.db"))
+        .expect("open case database");
 
     let source_id = DataSourceId("ds-1".to_string());
     let source = DataSource {
@@ -78,7 +78,7 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
         .expect("register data source");
 
     let source_conn =
-        crate::source_db::open_source_db(&case_root, &source_id).expect("open source");
+        source_kernel::source_db::open_source_db(&case_root, &source_id).expect("open source");
     let documents = vec![
         document("one", "report.txt", "/Downloads/report.txt", "file"),
         document("two", "report-data", "/Downloads/report-data", "directory"),
@@ -142,7 +142,8 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
 }
 
 fn recorded_search_params(case_root: &std::path::Path) -> Vec<String> {
-    let conn = crate::connection::open_case_db(&case_root.join("app.db")).expect("open case db");
+    let conn =
+        source_kernel::connection::open_case_db(&case_root.join("app.db")).expect("open case db");
     let mut statement = conn
         .prepare("SELECT params_json FROM investigation_steps WHERE step_kind = 'search'")
         .expect("prepare investigation step query");

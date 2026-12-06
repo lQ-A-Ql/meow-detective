@@ -139,7 +139,7 @@ fn register_ready_source(
     let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn).insert_with_storage(case_id, &source, &storage)?;
-    let source_conn = app_services::source_db::open_source_db(case_root, &source.id)?;
+    let source_conn = source_kernel::source_db::open_source_db(case_root, &source.id)?;
     DataSourceRepo::new(&source_conn).upsert_source_local_metadata(case_id, &source)?;
     mark_source_projection_complete(&source_conn, source_id)?;
     Ok(source_conn)
@@ -282,7 +282,7 @@ fn timeline_source_database_query_wraps_event_and_source_object_ids() {
     std::fs::create_dir_all(tmp.path().join("artifacts/objects")).unwrap();
     let case_conn = in_memory_case_db_with_source();
     let source_id = DataSourceId("ds-1".to_string());
-    let source_conn = app_services::source_db::open_source_db(tmp.path(), &source_id).unwrap();
+    let source_conn = source_kernel::source_db::open_source_db(tmp.path(), &source_id).unwrap();
     let event = domain::TimelineEvent {
         id: domain::TimelineEventId("event-1".to_string()),
         source_object_id: "file-1".to_string(),
@@ -556,7 +556,7 @@ fn timeline_cursor_freezes_snapshot_and_tracks_only_consumed_keys() {
                 .next_cursor
                 .expect("cursor for remaining snapshot rows");
 
-            let source_b = app_services::source_db::open_source_db(
+            let source_b = source_kernel::source_db::open_source_db(
                 &active.case_root,
                 &DataSourceId("source-b".to_string()),
             )?;
@@ -722,7 +722,7 @@ fn timeline_cursor_rejects_offset_and_deleted_unconsumed_rows() {
                 TimelineServiceError::InvalidInput(_)
             ));
 
-            let source = app_services::source_db::open_registered_fjall_source_read_write(
+            let source = source_kernel::source_db::open_registered_fjall_source_read_write(
                 &active.case_root,
                 &DataSourceId("source-a".to_string()),
             )
@@ -810,7 +810,7 @@ fn timeline_cursor_rejects_equal_count_replacement() {
             for event in &mut replacements {
                 event.source_object_id = "shared-source".to_string();
             }
-            let source = app_services::source_db::open_registered_fjall_source_read_write(
+            let source = source_kernel::source_db::open_registered_fjall_source_read_write(
                 &active.case_root,
                 &DataSourceId("source-a".to_string()),
             )

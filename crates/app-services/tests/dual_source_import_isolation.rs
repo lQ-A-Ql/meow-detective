@@ -86,7 +86,7 @@ fn run_order_isolation_case(linux_first: bool) {
                 assert_eq!(exists, 0, "app.db must not own {table}");
             }
 
-            let summaries = app_services::file_service::get_data_sources_for_case(
+            let summaries = evidence_access::file_service::get_data_sources_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -106,7 +106,7 @@ fn run_order_isolation_case(linux_first: bool) {
 
 fn import_source(
     case_conn: &rusqlite::Connection,
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     source_path: &Path,
     platform: DataSourcePlatform,
 ) -> persistence_sqlite::DbResult<DataSourceId> {
@@ -164,7 +164,7 @@ fn assert_source_db_is_local(
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) -> persistence_sqlite::DbResult<()> {
-    let source_conn = app_services::source_db::open_source_db(case_root, data_source_id)?;
+    let source_conn = source_kernel::source_db::open_source_db(case_root, data_source_id)?;
     let records = FileRepo::new(&source_conn).find_by_data_source(data_source_id)?;
     assert!(
         !records.is_empty(),

@@ -1,12 +1,12 @@
-use app_services::{
-    case_service, file_service, source_db, storage_runtime::ReadWriteSourceStorageHandle,
-};
+use app_services::case_service;
 use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, FileEntryId};
+use evidence_access::file_service;
 use persistence_source::fjall::{
     CatalogEntryType, FileEntryRecord, PersistMode, WriteBatchReceipt,
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use source_kernel::{source_db, storage_runtime::ReadWriteSourceStorageHandle};
 use transport::commands::GetFileRowsRequest;
 
 #[path = "support/fjall_projection.rs"]

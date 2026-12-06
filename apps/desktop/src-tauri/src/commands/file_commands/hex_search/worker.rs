@@ -34,13 +34,13 @@ pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(
         },
     );
     let connection =
-        match app_services::connection::open_existing_case_db(&job.case_root.join("app.db")) {
+        match source_kernel::connection::open_existing_case_db(&job.case_root.join("app.db")) {
             Ok(connection) => connection,
             Err(_) => return fail(&app_state, &job, "hex_search_failed"),
         };
     let case_id = CaseId(job.case_id.clone());
     let mut last_emit: Option<Instant> = None;
-    let mut on_progress = |progress: app_services::file_service::HexScanProgress| {
+    let mut on_progress = |progress: app_services::evidence::HexScanProgress| {
         if !progress.truncated && last_emit.is_some_and(|at| at.elapsed() < PROGRESS_INTERVAL) {
             return;
         }
@@ -60,15 +60,15 @@ pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(
             },
         );
     };
-    let result = app_services::file_service::scan_preview_session_bytes(
-        app_services::file_service::HexScanSessionRequest {
-            bitlocker_runtime: &app_state.bitlocker_runtime,
-            registry: &app_state.preview_runtime,
-            case_conn: &connection,
-            case_root: &job.case_root,
-            case_id: &case_id,
-            file_id: &job.file_id,
-        },
+    let result = app_services::evidence::EvidenceService::new(
+        app_state.preview_runtime.clone(),
+        app_state.bitlocker_runtime.clone(),
+    )
+    .scan(
+        &connection,
+        &job.case_root,
+        &case_id,
+        &job.file_id,
         &job.pattern,
         job.max_matches,
         &job.cancel_token,
@@ -117,7 +117,7 @@ pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(
 fn finish(
     app_state: &AppState,
     job: &HexSearchJob,
-    outcome: Option<&app_services::file_service::HexScanOutcome>,
+    outcome: Option<&app_services::evidence::HexScanOutcome>,
     phase: HexSearchPhaseDto,
     error: Option<&str>,
 ) {
@@ -143,8 +143,8 @@ fn fail(app_state: &AppState, job: &HexSearchJob, code: &str) -> Result<(), Stri
     Err(code.to_string())
 }
 
-fn error_code(error: &app_services::file_service::FileServiceError) -> &'static str {
-    use app_services::file_service::FileServiceError;
+fn error_code(error: &app_services::evidence::FileServiceError) -> &'static str {
+    use app_services::evidence::FileServiceError;
     match error {
         FileServiceError::NotFound(_) => "source_unavailable",
         FileServiceError::Unsupported(_) => "unsupported_source",

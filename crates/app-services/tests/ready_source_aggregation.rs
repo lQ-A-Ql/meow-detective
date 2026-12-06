@@ -1,5 +1,5 @@
 use app_services::{
-    artifact_service, correlation, graph_service, report::ReportError, search_service, source_db,
+    artifact_service, correlation, graph_service, report::ReportError, search_service,
     timeline_service, v3_governance_service,
 };
 use domain::{
@@ -13,6 +13,7 @@ use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use source_kernel::source_db;
 use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[path = "support/timeline_projection.rs"]
@@ -96,7 +97,7 @@ fn case_aggregators_ignore_sources_until_import_is_ready() {
             assert_eq!(metrics.data_source_count, 4);
             assert_eq!(metrics.indexed_file_count, 0);
 
-            let roots = app_services::file_service::get_file_tree_for_case(
+            let roots = evidence_access::file_service::get_file_tree_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -105,7 +106,7 @@ fn case_aggregators_ignore_sources_until_import_is_ready() {
             .map_err(service_error)?;
             assert!(roots.is_empty());
 
-            let recent = app_services::file_service::get_recent_objects_for_case(
+            let recent = evidence_access::file_service::get_recent_objects_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -237,7 +238,7 @@ fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows(
             )?;
 
             let file_id = "ds:importing:file-1";
-            let file_error = app_services::file_service::open_file_handle_for_case(
+            let file_error = evidence_access::file_service::open_file_handle_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -300,7 +301,7 @@ fn ready_source_errors_keep_public_service_categories() {
             assert!(matches!(graph_error.category(), ErrorCategory::Unsupported));
 
             let ready_error = unsupported_ready_source_error(case_conn, &active, &source_id);
-            let file_error = app_services::file_service::FileServiceError::from(ready_error);
+            let file_error = evidence_access::file_service::FileServiceError::from(ready_error);
             assert!(matches!(file_error.category(), ErrorCategory::Unsupported));
 
             let ready_error = unsupported_ready_source_error(case_conn, &active, &source_id);
@@ -558,7 +559,7 @@ fn catalog_record(id: &str) -> FileEntryRecord {
 
 fn unsupported_ready_source_error(
     case_conn: &rusqlite::Connection,
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     source_id: &DataSourceId,
 ) -> source_db::ReadySourceError {
     match source_db::open_ready_source_by_id(
@@ -574,7 +575,7 @@ fn unsupported_ready_source_error(
 
 fn register_source(
     case_conn: &rusqlite::Connection,
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     id: &str,
     platform: &str,
     import_state: &str,

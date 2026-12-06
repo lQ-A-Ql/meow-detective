@@ -143,7 +143,7 @@ fn discovery_reads_actual_companion_files_and_log_changes_expire_the_checkpoint(
     .unwrap();
     let source_root = tempfile::tempdir().unwrap();
     let source_id = DataSourceId("source-1".into());
-    let conn = app_services::source_db::open_source_db(source_root.path(), &source_id).unwrap();
+    let conn = source_kernel::source_db::open_source_db(source_root.path(), &source_id).unwrap();
     conn.execute(
         "INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at)
          VALUES ('source-1', 'case-1', 'Registry files', 'directory', ?1, '2026-10-25T00:00:00Z')",

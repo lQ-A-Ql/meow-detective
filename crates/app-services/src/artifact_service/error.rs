@@ -1,4 +1,5 @@
-use crate::{analysis_service::AnalysisServiceError, file_service::FileServiceError};
+use crate::analysis_service::AnalysisServiceError;
+use evidence_access::file_service::FileServiceError;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -98,17 +99,17 @@ impl From<AnalysisServiceError> for ArtifactServiceError {
     }
 }
 
-impl From<crate::source_db::ReadySourceError> for ArtifactServiceError {
-    fn from(error: crate::source_db::ReadySourceError) -> Self {
+impl From<source_kernel::source_db::ReadySourceError> for ArtifactServiceError {
+    fn from(error: source_kernel::source_db::ReadySourceError) -> Self {
         match error {
-            crate::source_db::ReadySourceError::Db(error) => Self::Db(error),
-            crate::source_db::ReadySourceError::NotFound { .. } => {
+            source_kernel::source_db::ReadySourceError::Db(error) => Self::Db(error),
+            source_kernel::source_db::ReadySourceError::NotFound { .. } => {
                 Self::NotFound(error.to_string())
             }
-            crate::source_db::ReadySourceError::NotReady { .. } => {
+            source_kernel::source_db::ReadySourceError::NotReady { .. } => {
                 Self::InvalidInput(error.to_string())
             }
-            crate::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
+            source_kernel::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
                 Self::Unsupported(error.to_string())
             }
         }

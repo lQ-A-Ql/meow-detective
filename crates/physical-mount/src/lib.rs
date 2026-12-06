@@ -12,4 +12,4 @@ mod windows_service;
 
 pub use capability::{physical_mount_capability, PhysicalMountCapability};
 pub use error::PhysicalMountError;
-pub use lifecycle::{PhysicalImageKind, PhysicalMount};
+pub use lifecycle::PhysicalMount;

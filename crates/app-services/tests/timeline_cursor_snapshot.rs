@@ -1,9 +1,10 @@
-use app_services::{case_service, source_db, timeline_service};
+use app_services::{case_service, timeline_service};
 use chrono::{TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::repositories::timeline_repo::TimelineRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use rusqlite::Connection;
+use source_kernel::source_db;
 use std::path::Path;
 use timeline_service::{TimelineQuery, TimelineServiceError};
 

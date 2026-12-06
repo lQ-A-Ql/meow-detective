@@ -2,7 +2,6 @@ use super::{
     platform_compatibility::ensure_supported_data_source_platforms_for_case, CaseServiceError,
     Result,
 };
-use crate::active_case::ActiveCase;
 use domain::{CaseId, CaseMeta};
 use persistence_sqlite::{
     open_existing,
@@ -13,6 +12,7 @@ use persistence_sqlite::{
     runner,
 };
 use rusqlite::Connection;
+use source_kernel::active_case::ActiveCase;
 use std::{fs, path::Path};
 
 pub fn open_case(root: &Path) -> Result<ActiveCase> {
@@ -134,7 +134,7 @@ fn queue_retired_generation_cleanup(
 }
 
 fn ensure_storage_manifest(root: &Path, case_id: &CaseId) -> Result<()> {
-    crate::storage_manifest::validate_case(root, &case_id.0)
+    source_kernel::storage_manifest::validate_case(root, &case_id.0)
         .map(|_| ())
         .map_err(|error| CaseServiceError::UnsupportedStorageFormat(error.to_string()))
 }
@@ -177,7 +177,8 @@ fn ensure_current_source_schemas(
             continue;
         }
         if storage.schema_version.as_deref() != Some(expected) {
-            let source_path = crate::source_db::registered_source_db_path(conn, root, &source.id)?;
+            let source_path =
+                source_kernel::source_db::registered_source_db_path(conn, root, &source.id)?;
             let source_conn =
                 persistence_source::control::opening::open_existing_source_database(&source_path)?;
             persistence_sqlite::migrations::runner::migrate_source_if_supported(&source_conn)
@@ -190,7 +191,8 @@ fn ensure_current_source_schemas(
             drop(source_conn);
             repo.update_schema_version(&source.id, expected)?;
         }
-        let source_path = crate::source_db::registered_source_db_path(conn, root, &source.id)?;
+        let source_path =
+            source_kernel::source_db::registered_source_db_path(conn, root, &source.id)?;
         let source_conn =
             persistence_source::control::opening::open_source_database_read_only(&source_path)?;
         if persistence_sqlite::migrations::runner::current_version(&source_conn)?.as_deref()

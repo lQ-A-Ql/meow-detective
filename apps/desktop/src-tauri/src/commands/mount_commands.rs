@@ -1,4 +1,6 @@
-use app_services::mount_service::{record_image_unmount_audit, record_logical_mount_audit};
+use source_reconstruction::mount_service::{
+    record_image_unmount_audit, record_logical_mount_audit,
+};
 use tauri::State;
 use transport::{commands::MountImageRequestDto, dto::MountStatusDto, CommandError};
 

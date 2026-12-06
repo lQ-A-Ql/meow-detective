@@ -16,8 +16,8 @@ pub(super) fn cancel_job(
 ) -> Result<McpHostToolCallResultDto, CommandError> {
     let input: McpHostJobRequestDto = serde_json::from_value(request.arguments.clone())
         .map_err(|_| CommandError::invalid_input("任务标识无效"))?;
-    let connection = app_services::connection::open_existing_case_db(&active.db_path())
-        .map_err(app_services::connection::command_error_from_db)?;
+    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+        .map_err(source_kernel::connection::command_error_from_db)?;
     let job_id = domain::JobId(input.job_id.clone());
     let changed = app_services::job_service::request_cancellation(
         &connection,
@@ -44,8 +44,8 @@ pub(super) fn start_content_index(
     let input: McpHostStartContentIndexRequestDto =
         serde_json::from_value(request.arguments.clone())
             .map_err(|_| CommandError::invalid_input("内容索引数据源无效"))?;
-    let connection = app_services::connection::open_existing_case_db(&active.db_path())
-        .map_err(app_services::connection::command_error_from_db)?;
+    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+        .map_err(source_kernel::connection::command_error_from_db)?;
     let plan = task_submission::content(
         TaskSubmission {
             connection: &connection,
@@ -75,8 +75,8 @@ pub(super) fn start_report_export(
     let input: McpHostStartReportExportRequestDto =
         serde_json::from_value(request.arguments.clone())
             .map_err(|_| CommandError::invalid_input("报告导出参数无效"))?;
-    let connection = app_services::connection::open_existing_case_db(&active.db_path())
-        .map_err(app_services::connection::command_error_from_db)?;
+    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+        .map_err(source_kernel::connection::command_error_from_db)?;
     let admitted = task_submission::report(
         TaskSubmission {
             connection: &connection,

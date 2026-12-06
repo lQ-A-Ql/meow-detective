@@ -9,7 +9,7 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 use std::path::Path;
 pub struct EvidenceCase {
     pub temp: tempfile::TempDir,
-    pub active: app_services::active_case::ActiveCase,
+    pub active: source_kernel::active_case::ActiveCase,
 }
 impl EvidenceCase {
     pub fn new() -> Self {
@@ -59,7 +59,7 @@ impl EvidenceCase {
             )
             .unwrap();
         let local =
-            app_services::source_db::open_source_db(&self.active.case_root, &source.id).unwrap();
+            source_kernel::source_db::open_source_db(&self.active.case_root, &source.id).unwrap();
         DataSourceRepo::new(&local)
             .upsert_source_local_metadata(&self.active.meta.id, &source)
             .unwrap();

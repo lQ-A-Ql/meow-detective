@@ -80,7 +80,7 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
     .inspect_err(|_| logs.flush().unwrap())
     .unwrap();
     let extraction_ms = extraction_started.elapsed().as_millis();
-    let source_connection = app_services::connection::open_existing_case_read_only(
+    let source_connection = source_kernel::connection::open_existing_case_read_only(
         &active
             .case_root
             .join("sources")
@@ -94,7 +94,7 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
     let diagnostic = diagnostics
         .iter()
         .find(|record| record.source_object_id == "mft:1:128009");
-    let preview = app_services::file_service::PreviewRuntimeRegistry::default();
+    let preview = evidence_access::file_service::PreviewRuntimeRegistry::default();
     let bitlocker = Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default());
     let registry = registry_browser_service::RegistryBrowserRegistry::default();
     let context = registry_browser_service::RegistryBrowserContext {

@@ -1,180 +1,57 @@
-use domain::{CaseId, CaseMeta, DataSourceId, DataSourceKind, DataSourcePlatform};
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
-use tempfile::TempDir;
+#[path = "concurrent_revision.rs"]
+mod concurrent_revision;
+#[path = "registered_case.rs"]
+mod registered_case;
+
+use evidence_emulation::{CowDisk, CowDiskConfig};
+use registered_case::RegisteredCase;
 use transport::ServiceErrorCategory;
 
-use super::{
-    prepare_emulation_source, source_identity_sha256, MountServiceError, PreparedPhysicalImageKind,
-};
+use crate::mount_service::{EmulationService, MountServiceError};
 
 #[test]
-fn source_identity_is_stable_and_scoped_to_the_case_and_source() {
-    let case = CaseId("case-emulation-prepare".into());
-    let source = DataSourceId("source-1".into());
-    let identity = source_identity_sha256(&case, &source, PreparedPhysicalImageKind::Raw);
-
-    assert_eq!(
-        identity,
-        source_identity_sha256(&case, &source, PreparedPhysicalImageKind::Raw)
-    );
-    assert_ne!(
-        identity,
-        source_identity_sha256(
-            &CaseId("other-case".into()),
-            &source,
-            PreparedPhysicalImageKind::Raw
-        )
-    );
-    assert_ne!(
-        identity,
-        source_identity_sha256(&case, &source, PreparedPhysicalImageKind::E01)
-    );
-}
-
-#[test]
-fn prepare_emulation_source_accepts_a_ready_import_without_a_persisted_digest() {
-    let (_tmp, connection, source_id) = setup_ready_source(&[0u8; 512]);
-
-    let prepared = prepare_emulation_source(
-        &connection,
-        &CaseId("case-emulation-prepare".into()),
-        &source_id,
-    )
-    .unwrap();
-
-    assert_eq!(
-        prepared.source_identity_sha256,
-        source_identity_sha256(
-            &CaseId("case-emulation-prepare".into()),
-            &source_id,
-            PreparedPhysicalImageKind::Raw,
-        )
-    );
-}
-
-#[test]
-fn public_e01_and_raw_fixtures_prepare_without_persisted_digests() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for (name, kind, relative) in [
-        (
-            "trusted-e01",
-            DataSourceKind::E01,
-            "testdata/fixtures/public-small/e01/tiny.E01",
-        ),
-        (
-            "trusted-raw",
-            DataSourceKind::Raw,
-            "testdata/fixtures/public-small/raw/tiny.raw",
-        ),
-    ] {
-        let connection = persistence_sqlite::connection::open_in_memory().unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
-        let case_id = CaseId(format!("case-{name}"));
-        CaseRepo::new(&connection)
-            .create(&CaseMeta {
-                id: case_id.clone(),
-                name: name.to_string(),
-                number: None,
-                examiner: None,
-                notes: None,
-                created_at: chrono::Utc::now(),
-                updated_at: chrono::Utc::now(),
-            })
-            .unwrap();
-        let source = evidence_access::datasource_service::attach_data_source(
-            &connection,
-            &case_id,
-            name,
-            &root.join(relative),
-            kind,
-            DataSourcePlatform::Windows,
-        )
+fn prepared_emulation_retains_capture_and_scoped_reader() {
+    let fixture = RegisteredCase::new(&vec![0x71; 1024]);
+    let resources = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case)
+        .prepare(&fixture.source.id, false)
         .unwrap();
-        DataSourceRepo::new(&connection)
-            .update_import_state(&source.id, "ready", None)
-            .unwrap();
-
-        prepare_emulation_source(&connection, &case_id, &source.id).unwrap();
-    }
+    assert_eq!(resources.binding().capture().source, fixture.reference);
+    assert_eq!(resources.media().len(), 1);
+    let parent = resources.single_parent().unwrap();
+    let identity = hex::decode(resources.binding().scope_fingerprint()).unwrap();
+    assert_eq!(parent.identity.sha256().as_slice(), identity);
+    let mut bytes = [0; 512];
+    parent.provider.read_exact_at(0, &mut bytes).unwrap();
+    assert_eq!(bytes, [0x71; 512]);
+    fixture.replace_revision();
+    assert!(resources.validate().is_err());
+    assert!(parent.provider.read_exact_at(0, &mut bytes).is_err());
 }
 
 #[test]
-fn direct_ntfs_volume_requires_a_derived_boot_layout_and_correct_case_scope() {
-    let mut bytes = vec![0; 128 * 512];
-    bytes[3..11].copy_from_slice(b"NTFS    ");
-    bytes[11..13].copy_from_slice(&512u16.to_le_bytes());
-    bytes[13] = 8;
-    bytes[40..48].copy_from_slice(&64u64.to_le_bytes());
-    bytes[48..56].copy_from_slice(&2u64.to_le_bytes());
-    bytes[510..512].copy_from_slice(&[0x55, 0xaa]);
-    let (_tmp, connection, source_id) = setup_ready_source(&bytes);
-    let error = crate::mount_service::prepare_emulation_disk_layout(
-        &connection,
-        &CaseId("case-emulation-prepare".into()),
-        &source_id,
-        false,
-    )
-    .unwrap_err();
-    assert!(matches!(
-        error,
-        MountServiceError::DirectVolumeRecoveryRequired
-    ));
-    assert!(matches!(
-        error.category(),
-        transport::ErrorCategory::Unsupported
-    ));
-    let error = crate::mount_service::prepare_emulation_disk_layout(
-        &connection,
-        &CaseId("foreign-case".into()),
-        &source_id,
-        false,
-    )
-    .unwrap_err();
-    assert!(matches!(error, MountServiceError::NotFound(_)));
+fn preflight_cache_checks_the_registered_backing_identity() {
+    let fixture = RegisteredCase::new(&vec![0x71; 1024]);
+    let service = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case);
+    service.preflight(&fixture.source.id).unwrap();
+    service.preflight(&fixture.source.id).unwrap();
+    std::fs::write(&fixture.source.source_path, vec![0x17; 1024]).unwrap();
+    assert!(service.preflight(&fixture.source.id).is_err());
+    assert!(service.prepare(&fixture.source.id, false).is_err());
 }
 
 #[test]
-fn disk_layout_admission_does_not_misclassify_an_ordinary_raw_disk() {
-    let (_tmp, connection, source_id) = setup_ready_source(&[0; 1024]);
-    crate::mount_service::prepare_emulation_disk_layout(
-        &connection,
-        &CaseId("case-emulation-prepare".into()),
-        &source_id,
-        false,
-    )
-    .unwrap();
-}
-
-#[test]
-fn verified_direct_volume_parent_preserves_source_identity_and_records_generated_layout() {
-    let mut bytes = vec![0; 128 * 512];
-    bytes[3..11].copy_from_slice(b"NTFS    ");
-    bytes[11..13].copy_from_slice(&512u16.to_le_bytes());
-    bytes[13] = 8;
+fn direct_ntfs_parent_preserves_the_bound_identity_and_generated_layout() {
+    let mut bytes = direct_ntfs();
     bytes[28..32].copy_from_slice(&649216u32.to_le_bytes());
-    bytes[40..48].copy_from_slice(&64u64.to_le_bytes());
-    bytes[48..56].copy_from_slice(&2u64.to_le_bytes());
-    bytes[510..512].copy_from_slice(&[0x55, 0xaa]);
     let backup = bytes[..512].to_vec();
     bytes[64 * 512..65 * 512].copy_from_slice(&backup);
-    let (_tmp, connection, source_id) = setup_ready_source(&bytes);
-    let parent = crate::mount_service::prepare_emulation_parent(
-        &connection,
-        &CaseId("case-emulation-prepare".into()),
-        &source_id,
-        true,
-    )
-    .unwrap();
-    assert_eq!(
-        parent.identity.sha256(),
-        &source_identity_sha256(
-            &CaseId("case-emulation-prepare".into()),
-            &source_id,
-            PreparedPhysicalImageKind::Raw,
-        )
-    );
+    let fixture = RegisteredCase::new(&bytes);
+    let resources = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case)
+        .prepare(&fixture.source.id, true)
+        .unwrap();
+    let parent = resources.single_parent().unwrap();
     assert_eq!(parent.provider.len(), 1024 * 1024 + 65 * 512);
-    let provenance = parent.derived_ntfs.unwrap();
+    let provenance = parent.derived_ntfs.as_ref().unwrap();
     assert_eq!(provenance.source_media_bytes, bytes.len() as u64);
     assert_eq!(provenance.source_volume_offset, 0);
     assert_eq!(provenance.source_volume_bytes, 65 * 512);
@@ -183,70 +60,119 @@ fn verified_direct_volume_parent_preserves_source_identity_and_records_generated
     let mut mbr = [0; 512];
     parent.provider.read_exact_at(0, &mut mbr).unwrap();
     assert_eq!(mbr[450], 7);
+    fixture.replace_revision();
+    assert!(parent.provider.read_exact_at(0, &mut mbr).is_err());
+    assert!(parent
+        .provider
+        .read_exact_at(1024 * 1024, &mut mbr)
+        .is_err());
 }
 
 #[test]
-fn prepare_emulation_source_trusts_the_imported_source_after_same_length_change() {
-    let original = vec![0x31u8; 512];
-    let (tmp, connection, source_id) = setup_ready_source(&original);
-    let mut tampered = original;
-    tampered[0] ^= 0xff;
-    std::fs::write(tmp.path().join("evidence.raw"), tampered).unwrap();
-
-    let prepared = prepare_emulation_source(
-        &connection,
-        &CaseId("case-emulation-prepare".into()),
-        &source_id,
+fn cow_cache_and_overlay_reads_validate_the_prepared_source() {
+    let fixture = RegisteredCase::new(&vec![0x71; 256 * 1024]);
+    let resources = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case)
+        .prepare(&fixture.source.id, false)
+        .unwrap();
+    let parent = resources.single_parent().unwrap();
+    let cached = CowDisk::create(
+        &fixture.root.path().join("cached.cow"),
+        parent.provider.clone(),
+        parent.identity.clone(),
+        CowDiskConfig::default(),
     )
     .unwrap();
-    assert_eq!(prepared.source_path, tmp.path().join("evidence.raw"));
+    let overlay = CowDisk::create(
+        &fixture.root.path().join("overlay.cow"),
+        parent.provider.clone(),
+        parent.identity.clone(),
+        CowDiskConfig::default(),
+    )
+    .unwrap();
+    let mut bytes = [0; 8];
+    cached.read_exact_at(0, &mut bytes).unwrap();
+    cached.read_exact_at(0, &mut bytes).unwrap();
+    assert_eq!(bytes, [0x71; 8]);
+    overlay.write_all_at(0, &vec![0x4b; 64 * 1024]).unwrap();
+    overlay.read_exact_at(0, &mut bytes).unwrap();
+    assert_eq!(bytes, [0x4b; 8]);
+    fixture.replace_revision();
+    assert!(cached.validate_read_scope().is_err());
+    assert!(cached.read_exact_at(0, &mut bytes).is_err());
+    assert!(overlay.read_exact_at(0, &mut bytes).is_err());
+    assert!(overlay.write_all_at(0, &vec![0x32; 64 * 1024]).is_err());
 }
 
 #[test]
-fn prepare_emulation_source_fails_closed_when_the_source_is_unreadable() {
-    let (tmp, connection, source_id) = setup_ready_source(&[0u8; 512]);
-    std::fs::remove_file(tmp.path().join("evidence.raw")).unwrap();
-
-    let error = prepare_emulation_source(
-        &connection,
-        &CaseId("case-emulation-prepare".into()),
-        &source_id,
+fn cow_cache_checks_live_backing_changes_without_a_database_revision() {
+    let fixture = RegisteredCase::new(&vec![0x71; 256 * 1024]);
+    let resources = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case)
+        .prepare(&fixture.source.id, false)
+        .unwrap();
+    let parent = resources.single_parent().unwrap();
+    let disk = CowDisk::create(
+        &fixture.root.path().join("cached.cow"),
+        parent.provider.clone(),
+        parent.identity.clone(),
+        CowDiskConfig::default(),
     )
-    .unwrap_err();
+    .unwrap();
+    let mut bytes = [0; 8];
+    disk.read_exact_at(0, &mut bytes).unwrap();
+    std::fs::write(&fixture.source.source_path, vec![0x17; 256 * 1024]).unwrap();
+    assert!(disk.read_exact_at(0, &mut bytes).is_err());
+}
 
+#[test]
+fn direct_ntfs_admission_requires_recovery_media() {
+    let mut bytes = direct_ntfs();
+    let backup = bytes[..512].to_vec();
+    bytes[64 * 512..65 * 512].copy_from_slice(&backup);
+    let fixture = RegisteredCase::new(&bytes);
+    let service = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case);
+    let error = match service.prepare(&fixture.source.id, false) {
+        Ok(_) => panic!("direct volume requires recovery media"),
+        Err(error) => error,
+    };
     assert!(matches!(
         error,
-        MountServiceError::SourceMetadata(_) | MountServiceError::Reader(_)
+        MountServiceError::DirectVolumeRecoveryRequired
     ));
-    assert!(matches!(error.category(), transport::ErrorCategory::Io));
+    assert!(matches!(
+        error.category(),
+        transport::ErrorCategory::Unsupported
+    ));
 }
 
-fn setup_ready_source(bytes: &[u8]) -> (TempDir, rusqlite::Connection, DataSourceId) {
-    let connection = persistence_sqlite::connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
-    let case = CaseMeta {
-        id: CaseId("case-emulation-prepare".to_string()),
-        name: "Emulation Prepare".to_string(),
-        number: None,
-        examiner: None,
-        notes: None,
-        created_at: chrono::Utc::now(),
-        updated_at: chrono::Utc::now(),
-    };
-    CaseRepo::new(&connection).create(&case).unwrap();
-    let temporary = TempDir::new().unwrap();
-    let source_path = temporary.path().join("evidence.raw");
-    std::fs::write(&source_path, bytes).unwrap();
-    let source = evidence_access::datasource_service::attach_data_source(
-        &connection,
-        &case.id,
-        "evidence",
-        &source_path,
-        DataSourceKind::Raw,
-        DataSourcePlatform::Windows,
-    )
-    .unwrap();
-    let repo = DataSourceRepo::new(&connection);
-    repo.update_import_state(&source.id, "ready", None).unwrap();
-    (temporary, connection, source.id)
+#[test]
+fn emulation_preparation_checks_case_membership() {
+    let fixture = RegisteredCase::new(&vec![0; 1024]);
+    let foreign = domain::CaseId(uuid::Uuid::new_v4().to_string());
+    assert!(
+        EmulationService::new(&fixture.connection, fixture.root.path(), &foreign)
+            .prepare(&fixture.source.id, false)
+            .is_err()
+    );
+}
+
+#[test]
+fn emulation_preparation_rejects_a_revision_published_after_source_lookup() {
+    let mut fixture = RegisteredCase::new(&vec![0x71; 1024]);
+    let published = concurrent_revision::replace_before_revision_query(&mut fixture);
+    let prepared = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case)
+        .prepare(&fixture.source.id, false);
+    assert!(published.load(std::sync::atomic::Ordering::Acquire));
+    assert!(prepared.is_err());
+    assert!(fixture.connection.is_autocommit());
+}
+
+fn direct_ntfs() -> Vec<u8> {
+    let mut bytes = vec![0; 128 * 512];
+    bytes[3..11].copy_from_slice(b"NTFS    ");
+    bytes[11..13].copy_from_slice(&512u16.to_le_bytes());
+    bytes[13] = 8;
+    bytes[40..48].copy_from_slice(&64u64.to_le_bytes());
+    bytes[48..56].copy_from_slice(&2u64.to_le_bytes());
+    bytes[510..512].copy_from_slice(&[0x55, 0xaa]);
+    bytes
 }

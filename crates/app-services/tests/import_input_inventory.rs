@@ -17,7 +17,7 @@ fn inspect_import_benchmark_input() {
     } else {
         domain::DataSourceKind::Raw
     };
-    let factory = app_services::source_runtime::open_factory(&path, &kind).unwrap();
+    let factory = evidence_access::source_runtime::open_factory(&path, &kind).unwrap();
     let mut reader = factory.open_reader().unwrap();
     let logical_size = reader.info().size;
     let probe = app_services::datasource_service::detect_image_filesystem(&mut reader).unwrap();

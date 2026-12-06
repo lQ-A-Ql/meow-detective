@@ -1,10 +1,11 @@
 use app_services::{
     analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
-    source_db, structure_run_capabilities,
+    structure_run_capabilities,
 };
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_source::fjall::instrumentation;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use source_kernel::source_db;
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
@@ -190,7 +191,7 @@ fn assert_completion_timing(
 
 fn unanalyzed_source() -> (
     tempfile::TempDir,
-    app_services::active_case::ActiveCase,
+    source_kernel::active_case::ActiveCase,
     DataSourceId,
 ) {
     init_test_tracing();
@@ -250,7 +251,7 @@ fn unanalyzed_source() -> (
     (directory, active, source)
 }
 
-fn binding(active: &app_services::active_case::ActiveCase, source: &DataSourceId) -> String {
+fn binding(active: &source_kernel::active_case::ActiveCase, source: &DataSourceId) -> String {
     active
         .with_conn(|connection| {
             let source = source_db::open_registered_source_db_read_only(

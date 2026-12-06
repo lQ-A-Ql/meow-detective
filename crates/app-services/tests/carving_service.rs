@@ -183,7 +183,7 @@ fn writer_failure_rolls_back_artifacts_and_propagates_without_hanging() {
             "writer failure must propagate without hanging; elapsed {:?}",
             started.elapsed()
         );
-        let source = app_services::source_db::open_registered_source_db_read_only(
+        let source = source_kernel::source_db::open_registered_source_db_read_only(
             conn,
             &case.active.case_root,
             &DataSourceId("source".into()),
@@ -342,7 +342,7 @@ fn png_task_persists_idempotent_artifact_graph_and_search_without_file_or_timeli
             )
             .unwrap();
             assert_eq!(replay.artifacts[0].artifact_id, artifact.artifact_id);
-            let source = app_services::source_db::open_registered_source_db_read_only(
+            let source = source_kernel::source_db::open_registered_source_db_read_only(
                 conn,
                 &case.active.case_root,
                 &DataSourceId("source".into()),

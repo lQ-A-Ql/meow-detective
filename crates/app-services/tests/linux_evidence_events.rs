@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 
-use app_services::{case_service, cluster_service, source_db};
+use app_services::{case_service, cluster_service};
 use chrono::{Duration, TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::fjall::{PersistMode, TimelineRecord};
@@ -9,6 +9,7 @@ use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
 };
+use source_kernel::source_db;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
@@ -32,7 +33,7 @@ fn register_set(conn: &rusqlite::Connection, case_id: &CaseId, set: &str) {
 }
 
 fn publish_source(
-    case: &app_services::active_case::ActiveCase,
+    case: &source_kernel::active_case::ActiveCase,
     conn: &rusqlite::Connection,
     set: &str,
     index: u32,

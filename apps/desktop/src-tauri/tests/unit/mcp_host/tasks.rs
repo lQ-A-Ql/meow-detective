@@ -43,7 +43,7 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
     assert_eq!(replay["isError"], false, "{replay}");
     assert_eq!(replay["structuredContent"]["id"], admitted.job_id.0);
     assert_eq!(replay["structuredContent"]["status"], "completed");
-    let connection = app_services::connection::open_existing_case_db(&snapshot.db_path()).unwrap();
+    let connection = source_kernel::connection::open_existing_case_db(&snapshot.db_path()).unwrap();
     assert_eq!(
         persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
             .list_recent(10)

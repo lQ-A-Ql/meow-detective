@@ -111,7 +111,7 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
     .unwrap();
 
     let source_control =
-        app_services::source_db::open_source_db(&case.case_root, &source_id).unwrap();
+        source_kernel::source_db::open_source_db(&case.case_root, &source_id).unwrap();
     persistence_source::control::import_state::record_import_target(
         &source_control,
         persistence_source::control::import_state::ImportedSourceState::Ready,

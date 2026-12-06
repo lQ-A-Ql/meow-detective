@@ -86,7 +86,7 @@ fn test_parent(label: &str) -> std::path::PathBuf {
 #[tokio::test]
 async fn reopening_the_active_root_preserves_the_session_and_running_background_work() {
     use crate::commands::case_commands::open::current_case_summary;
-    use app_services::task_runtime::TaskScope;
+    use source_kernel::task_runtime::TaskScope;
     use std::sync::{atomic::AtomicBool, mpsc, Arc};
 
     let parent = test_parent("same-case");

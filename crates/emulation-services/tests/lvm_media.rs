@@ -13,7 +13,10 @@ use std::{
 
 #[test]
 fn native_cross_pv_view_edits_the_same_member_overlays_seen_by_the_guest() {
-    let workspace = tempfile::tempdir().unwrap();
+    let root =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/emulation-lvm-media");
+    std::fs::create_dir_all(&root).unwrap();
+    let workspace = tempfile::tempdir_in(root).unwrap();
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/lvm-native/shared-ext4");
     let mut sources = Vec::new();
@@ -73,7 +76,17 @@ fn native_cross_pv_view_edits_the_same_member_overlays_seen_by_the_guest() {
     evidence.seek(SeekFrom::Start(position)).unwrap();
     evidence.read_exact(&mut actual).unwrap();
     assert_eq!(actual, original);
-    assert!(view.read_exact_at(view.len() - 1, &mut [0; 2]).is_err());
+    view.write_all_at(view.len() - 1, &[0x39]).unwrap();
+    let mut past_end = [0xa5; 2];
+    let error = view
+        .read_exact_at(view.len() - 1, &mut past_end)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        evidence_emulation::EmulationError::Io(error)
+            if error.kind() == std::io::ErrorKind::UnexpectedEof
+    ));
+    assert_eq!(past_end, [0; 2]);
     assert!(view.write_all_at(view.len() - 1, &[0; 2]).is_err());
     view.invalidate();
     assert!(disks.values().all(|disk| disk.is_poisoned()));

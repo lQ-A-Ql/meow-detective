@@ -74,15 +74,15 @@ pub enum CaseServiceError {
     StorageHandlesInUse(String),
 }
 
-impl From<crate::source_db::ReadySourceError> for CaseServiceError {
-    fn from(error: crate::source_db::ReadySourceError) -> Self {
+impl From<source_kernel::source_db::ReadySourceError> for CaseServiceError {
+    fn from(error: source_kernel::source_db::ReadySourceError) -> Self {
         match error {
-            crate::source_db::ReadySourceError::Db(error) => Self::Db(error),
-            crate::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
+            source_kernel::source_db::ReadySourceError::Db(error) => Self::Db(error),
+            source_kernel::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
                 Self::UnsupportedPlatform(error.to_string())
             }
-            crate::source_db::ReadySourceError::NotFound { .. }
-            | crate::source_db::ReadySourceError::NotReady { .. } => {
+            source_kernel::source_db::ReadySourceError::NotFound { .. }
+            | source_kernel::source_db::ReadySourceError::NotReady { .. } => {
                 Self::InvalidCaseDir(error.to_string())
             }
         }

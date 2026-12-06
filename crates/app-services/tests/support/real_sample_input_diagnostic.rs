@@ -9,7 +9,7 @@ pub(super) fn run() {
     let (active, source, _, output) = super::analysis_diagnostic::open_diagnostic();
     let report = active
         .with_conn(|connection| {
-            let sql = app_services::source_db::open_registered_source_db_read_only(
+            let sql = source_kernel::source_db::open_registered_source_db_read_only(
                 connection,
                 &active.case_root,
                 &source.id,

@@ -17,11 +17,11 @@ pub async fn get_emulation_preflight(
     run_emulation_blocking("preflight", move || {
         let _access = app_state.case_access()?;
         let active = require_active_case(&app_state)?;
-        let connection = app_services::connection::open_existing_case_read_only(
+        let connection = source_kernel::connection::open_existing_case_read_only(
             &active.case_root.join("app.db"),
         )
         .map_err(CommandError::from_service_error)?;
-        let mut preflight = app_services::mount_service::emulation_preflight(
+        let mut preflight = source_reconstruction::mount_service::emulation_preflight(
             &connection,
             &active.case_root,
             &active.meta.id,

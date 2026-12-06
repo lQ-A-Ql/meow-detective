@@ -154,24 +154,27 @@ impl BlockProvider for NtfsBootDisk {
                 size: self.length,
             });
         }
-        self.validate_read_scope()?;
-        buffer.fill(0);
-        if offset < 512 {
-            let count = (512 - offset).min(buffer.len() as u64) as usize;
-            buffer[..count].copy_from_slice(&self.mbr[offset as usize..offset as usize + count]);
-        }
-        let start = offset.max(self.mapping.guest_volume_offset);
-        if end > start {
-            let begin = (start - offset) as usize;
-            self.parent.read_exact_at(
-                start - self.mapping.guest_volume_offset,
-                &mut buffer[begin..],
-            )?;
-        }
-        if let Err(error) = self.validate_read_scope() {
+        let result = (|| {
+            self.validate_read_scope()?;
             buffer.fill(0);
-            return Err(error);
+            if offset < 512 {
+                let count = (512 - offset).min(buffer.len() as u64) as usize;
+                buffer[..count]
+                    .copy_from_slice(&self.mbr[offset as usize..offset as usize + count]);
+            }
+            let start = offset.max(self.mapping.guest_volume_offset);
+            if end > start {
+                let begin = (start - offset) as usize;
+                self.parent.read_exact_at(
+                    start - self.mapping.guest_volume_offset,
+                    &mut buffer[begin..],
+                )?;
+            }
+            self.validate_read_scope()
+        })();
+        if result.is_err() {
+            buffer.fill(0);
         }
-        Ok(())
+        result
     }
 }

@@ -265,8 +265,8 @@ fn dispatch_extract_file(
     request: &McpHostToolCallRequestDto,
     invocation: &Invocation,
 ) -> Result<McpHostToolCallResultDto, CommandError> {
-    let conn = app_services::connection::open_existing_case_db(&active.db_path())
-        .map_err(app_services::connection::command_error_from_db)?;
+    let conn = source_kernel::connection::open_existing_case_db(&active.db_path())
+        .map_err(source_kernel::connection::command_error_from_db)?;
     let destination = if invocation.http {
         Some(
             app_services::mcp_host_service::resolve_export_destination(

@@ -157,7 +157,7 @@ fn retained_kubernetes_case_matches_external_facts_and_auto_artifacts() {
     kubernetes_import_log::init();
     let root =
         PathBuf::from(std::env::var_os("FORENSICS_K8S_RETAINED_CASE_ROOT").expect("retained case"));
-    let conn = app_services::connection::open_existing_case_db(&root.join("app.db")).unwrap();
+    let conn = source_kernel::connection::open_existing_case_db(&root.join("app.db")).unwrap();
     let case = domain::CaseId(
         conn.query_row("SELECT id FROM cases ORDER BY id LIMIT 1", [], |row| {
             row.get(0)

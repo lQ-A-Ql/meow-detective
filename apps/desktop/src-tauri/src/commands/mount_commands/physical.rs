@@ -1,4 +1,4 @@
-use app_services::mount_service::record_physical_mount_audit;
+use source_reconstruction::mount_service::record_physical_mount_audit;
 use tauri::State;
 use transport::{commands::MountPhysicalImageRequestDto, dto::MountStatusDto, CommandError};
 
@@ -19,7 +19,12 @@ pub async fn mount_physical_image(
         let data_source_id = domain::DataSourceId(request.data_source_id.clone());
         let registry = app_state.physical_mount_registry.clone();
         let status = registry
-            .mount(&connection, &active.meta.id, &data_source_id)
+            .mount(
+                &connection,
+                &active.case_root,
+                &active.meta.id,
+                &data_source_id,
+            )
             .map_err(CommandError::from_typed_service_error)?;
         if let Err(error) = record_physical_mount_audit(&connection, &active.meta.id, &status) {
             if let Err(cleanup_error) = registry.unmount(&status.target.mount_id) {

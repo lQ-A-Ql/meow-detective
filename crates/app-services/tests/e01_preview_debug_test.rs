@@ -5,8 +5,9 @@
 //!   $env:FORENSICS_LIUYANG_E01_FIXTURE='<path-to-private-liuyang-sample.E01>'
 //!   cargo test -p app-services --test e01_preview_debug_test -- --ignored --nocapture
 
-use app_services::{case_service, datasource_service, file_service};
+use app_services::{case_service, datasource_service};
 use domain::DataSourceKind;
+use evidence_access::file_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
 use persistence_source::repositories::file_repo::FileRepo;
@@ -33,7 +34,7 @@ fn liuyang_path() -> PathBuf {
 }
 
 /// Full setup: attach → probe → store partitions → MFT enumerate → merge
-fn setup(e01_path: &std::path::Path) -> (TempDir, app_services::active_case::ActiveCase, String) {
+fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::ActiveCase, String) {
     let tmp = TempDir::new().unwrap();
     let active = case_service::create_case(&tmp.path().join("cases"), "debug-test", Some("tester"))
         .expect("create_case failed");
@@ -50,8 +51,9 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, app_services::active_case::Act
                 domain::DataSourcePlatform::Windows,
             )
             .map_err(|e| persistence_sqlite::DbError::System(format!("attach: {e}")))?;
-            let source_conn = app_services::source_db::open_source_db(&active.case_root, &ds.id)
-                .map_err(|e| persistence_sqlite::DbError::System(format!("source db: {e}")))?;
+            let source_conn =
+                source_kernel::source_db::open_source_db(&active.case_root, &ds.id)
+                    .map_err(|e| persistence_sqlite::DbError::System(format!("source db: {e}")))?;
             persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
                 .update_import_state(&ds.id, "ready", None)
                 .map_err(|e| persistence_sqlite::DbError::System(format!("ready: {e}")))?;
@@ -68,7 +70,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, app_services::active_case::Act
                 .map_err(|e| persistence_sqlite::DbError::System(format!("probe: {e}")))?;
 
             let partition_storage =
-                app_services::source_db::open_fjall_source_read_write(&active.case_root, &ds.id.0)
+                source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &ds.id.0)
                     .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             app_services::partition_storage_service::replace_from_probe(
                 &partition_storage,
@@ -127,7 +129,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, app_services::active_case::Act
 
 /// Read first 16 bytes of a file and verify against expected magic bytes.
 fn assert_file_magic(
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     ds_id: &str,
     path_pattern: &str,
     expected_magic: &[u8],
@@ -135,7 +137,7 @@ fn assert_file_magic(
 ) {
     active
         .with_conn(|_conn| {
-            let source_conn = app_services::source_db::open_source_db(
+            let source_conn = source_kernel::source_db::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -275,7 +277,7 @@ fn liuyang_full_scan_read_first_8_bytes() {
 
     active
         .with_conn(|_conn| {
-            let source_conn = app_services::source_db::open_source_db(
+            let source_conn = source_kernel::source_db::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.clone()),
             )

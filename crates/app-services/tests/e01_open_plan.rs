@@ -1,4 +1,4 @@
-use app_services::{clear_e01_reader_cache, open_e01_reader_cached};
+use source_kernel::e01_reader_cache::{clear_e01_reader_cache, open_e01_reader_cached};
 use std::io::{Read, Seek, SeekFrom};
 
 #[test]
@@ -29,7 +29,7 @@ fn factory_readers_match_raw_bytes_during_overlapping_random_reads() {
     let bytes = fixture::image(128);
     fixture::write_e01(&path, &bytes).unwrap();
     let factory =
-        app_services::source_runtime::open_factory(&path, &domain::DataSourceKind::E01).unwrap();
+        evidence_access::source_runtime::open_factory(&path, &domain::DataSourceKind::E01).unwrap();
     std::thread::scope(|scope| {
         for worker in 0..4 {
             let factory = &factory;

@@ -1,5 +1,5 @@
 use crate::state::AppState;
-use app_services::file_service;
+use app_services::evidence::EvidenceService;
 use tauri::State;
 use transport::{
     dto::{DocumentPreviewDto, ImagePreviewDto, TextPreviewDto},
@@ -44,13 +44,11 @@ pub async fn get_image_metadata(
     tauri::async_runtime::spawn_blocking(move || {
         let connection = crate::commands::command_support::get_case_read_connection(&app_state)?;
         let active = crate::commands::command_support::require_active_case(&app_state)?;
-        file_service::image_metadata_for_source_case_with_bitlocker(
-            &app_state.bitlocker_runtime,
-            &connection,
-            &active.case_root,
-            &active.meta.id,
-            &file_id,
+        EvidenceService::new(
+            app_state.preview_runtime.clone(),
+            app_state.bitlocker_runtime.clone(),
         )
+        .image_metadata(&connection, &active.case_root, &active.meta.id, &file_id)
         .map_err(CommandError::from_typed_service_error)
     })
     .await
@@ -66,13 +64,11 @@ pub async fn analyze_image_steg(
     tauri::async_runtime::spawn_blocking(move || {
         let connection = crate::commands::command_support::get_case_read_connection(&app_state)?;
         let active = crate::commands::command_support::require_active_case(&app_state)?;
-        file_service::image_steg_for_source_case_with_bitlocker(
-            &app_state.bitlocker_runtime,
-            &connection,
-            &active.case_root,
-            &active.meta.id,
-            &file_id,
+        EvidenceService::new(
+            app_state.preview_runtime.clone(),
+            app_state.bitlocker_runtime.clone(),
         )
+        .image_steg(&connection, &active.case_root, &active.meta.id, &file_id)
         .map_err(CommandError::from_typed_service_error)
     })
     .await
@@ -88,13 +84,11 @@ pub async fn get_document_preview(
     tauri::async_runtime::spawn_blocking(move || {
         let connection = crate::commands::command_support::get_case_read_connection(&app_state)?;
         let active = crate::commands::command_support::require_active_case(&app_state)?;
-        file_service::document_preview_for_source_case_with_bitlocker(
-            &app_state.bitlocker_runtime,
-            &connection,
-            &active.case_root,
-            &active.meta.id,
-            &file_id,
+        EvidenceService::new(
+            app_state.preview_runtime.clone(),
+            app_state.bitlocker_runtime.clone(),
         )
+        .document(&connection, &active.case_root, &active.meta.id, &file_id)
         .map_err(CommandError::from_typed_service_error)
     })
     .await
@@ -107,13 +101,11 @@ pub(super) fn image_preview_for_file(
     file_id: &str,
 ) -> Result<ImagePreviewDto, CommandError> {
     let active = crate::commands::command_support::require_active_case(state)?;
-    file_service::image_preview_for_source_case_with_bitlocker(
-        &state.bitlocker_runtime,
-        connection,
-        &active.case_root,
-        &active.meta.id,
-        file_id,
+    EvidenceService::new(
+        state.preview_runtime.clone(),
+        state.bitlocker_runtime.clone(),
     )
+    .image(connection, &active.case_root, &active.meta.id, file_id)
     .map_err(CommandError::from_typed_service_error)
 }
 
@@ -124,8 +116,11 @@ pub(super) fn text_preview_for_file(
     max_bytes: Option<usize>,
 ) -> Result<TextPreviewDto, CommandError> {
     let active = crate::commands::command_support::require_active_case(state)?;
-    file_service::text_preview_for_source_case_with_bitlocker(
-        &state.bitlocker_runtime,
+    EvidenceService::new(
+        state.preview_runtime.clone(),
+        state.bitlocker_runtime.clone(),
+    )
+    .text(
         connection,
         &active.case_root,
         &active.meta.id,

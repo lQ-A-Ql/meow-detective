@@ -3,15 +3,15 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use std::{collections::BTreeSet, path::Path};
 use transport::dto::{EmulationMediaDto, EmulationMediaPlanDto, EmulationPreflightDto};
 
-use super::{emulation_media::plan_emulation_media, MountServiceError};
+use super::{emulation_media::EmulationMediaPlan, MountServiceError};
 
 pub(super) fn inspect(
     conn: &rusqlite::Connection,
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
+    plan: &EmulationMediaPlan,
 ) -> Result<super::preflight_cache::Facts, MountServiceError> {
-    let plan = plan_emulation_media(conn, case, source)?;
     let ready =
         source_kernel::source_db::open_ready_source_read_only_by_id(conn, root, case, source)
             .map_err(|error| MountServiceError::SourceNotReady(error.to_string()))?;
@@ -24,8 +24,8 @@ pub(super) fn inspect(
             super::emulation_media_reader::open(conn, root, case, item, reference)
         })?;
         let content = SourceRevisionRepo::new(conn)
-            .current(&case.0, &item.id.0)?
-            .1;
+            .find_revision(reference)?
+            .ok_or_else(|| MountServiceError::SourceNotReady("media revision is missing".into()))?;
         media.push(EmulationMediaDto {
             data_source_id: item.id.0.clone(),
             name: item.name.clone(),

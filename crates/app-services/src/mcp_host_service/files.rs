@@ -12,9 +12,9 @@ use transport::dto::mcp_host::{
 use super::{arguments::validate_arguments, McpHostQueryContext, McpHostServiceError};
 use crate::{
     bitlocker_runtime::BitLockerUnlockRegistry,
-    file_service::PreviewRuntimeRegistry,
     registry_browser_service::{RegistryBrowserContext, RegistryBrowserRegistry},
 };
+use evidence_access::file_service::{self, PreviewRuntimeRegistry};
 
 pub struct McpHostFileQueryContext<'a> {
     pub query: McpHostQueryContext<'a>,
@@ -40,7 +40,7 @@ pub fn execute_file_tool(
         }
         "forensics.get_file_metadata" => {
             let request: McpHostFileRequestDto = serde_json::from_value(arguments.clone())?;
-            let metadata = crate::file_service::get_file_metadata_for_case(
+            let metadata = file_service::get_file_metadata_for_case(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -54,7 +54,7 @@ pub fn execute_file_tool(
         }
         "forensics.analyze_image_steg" => {
             let request: McpHostFileRequestDto = serde_json::from_value(arguments.clone())?;
-            let report = crate::file_service::image_steg_for_source_case_with_bitlocker(
+            let report = file_service::image_steg_for_source_case_with_bitlocker(
                 context.bitlocker_runtime,
                 context.query.connection,
                 context.query.case_root,
@@ -104,7 +104,7 @@ fn execute_registry_tool(
         "forensics.browse_registry_key" => {
             let request: McpHostRegistryBrowseRequestDto =
                 serde_json::from_value(arguments.clone())?;
-            let result = crate::file_service::browse_registry_key_for_case(
+            let result = file_service::browse_registry_key_for_case(
                 context.bitlocker_runtime,
                 context.query.connection,
                 context.query.case_root,
@@ -196,7 +196,7 @@ fn extract_file(
     let (destination, destination_scope) = match context.managed_destination {
         Some(destination) => (
             destination.to_path_buf(),
-            crate::file_service::FileExtractionDestinationScope::CaseManaged,
+            file_service::FileExtractionDestinationScope::CaseManaged,
         ),
         None => {
             let destination = request
@@ -205,14 +205,14 @@ fn extract_file(
                 .ok_or_else(|| McpHostServiceError::Invalid("缺少导出目标路径".into()))?;
             (
                 PathBuf::from(destination),
-                crate::file_service::FileExtractionDestinationScope::External,
+                file_service::FileExtractionDestinationScope::External,
             )
         }
     };
     let mut progress = |_| {};
-    let result = crate::file_service::extract_file_for_case_with_audit(
+    let result = file_service::extract_file_for_case_with_audit(
         context.bitlocker_runtime,
-        crate::file_service::CaseFileExtractionRequest {
+        file_service::CaseFileExtractionRequest {
             case_conn: context.query.connection,
             case_root: context.query.case_root,
             case_id: &context.query.case_meta.id,

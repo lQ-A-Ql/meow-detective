@@ -15,10 +15,11 @@ pub fn get_case_overview_snapshot_for_case(
     case_id: &str,
 ) -> Result<CaseOverviewSnapshotDto, V3GovernanceError> {
     let case_id = CaseId(case_id.to_string());
-    let data_sources = crate::file_service::get_data_sources_for_case(conn, case_root, &case_id)
-        .map_err(|error| {
-            V3GovernanceError::Other(format!("load overview data sources: {error}"))
-        })?;
+    let data_sources =
+        evidence_access::file_service::get_data_sources_for_case(conn, case_root, &case_id)
+            .map_err(|error| {
+                V3GovernanceError::Other(format!("load overview data sources: {error}"))
+            })?;
     let timeline_event_count =
         crate::timeline_service::count_timeline_events_for_case(conn, case_root, &case_id)
             .map_err(|error| {
@@ -60,10 +61,11 @@ pub fn get_case_overview_snapshot_for_case_read_only(
     case_id: &str,
 ) -> Result<CaseOverviewSnapshotDto, V3GovernanceError> {
     let case_id = CaseId(case_id.to_string());
-    let data_sources = crate::file_service::get_data_sources_for_case(conn, case_root, &case_id)
-        .map_err(|error| {
-            V3GovernanceError::Other(format!("load overview data sources: {error}"))
-        })?;
+    let data_sources =
+        evidence_access::file_service::get_data_sources_for_case(conn, case_root, &case_id)
+            .map_err(|error| {
+                V3GovernanceError::Other(format!("load overview data sources: {error}"))
+            })?;
     let timeline_event_count =
         crate::timeline_service::count_timeline_events_for_case(conn, case_root, &case_id)
             .map_err(|error| {

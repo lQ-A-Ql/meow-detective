@@ -8,8 +8,8 @@ use transport::{
 use super::pagination::{query_timeline_filtered_for_case, query_timeline_for_case};
 use super::query::{query_timeline, query_timeline_filtered};
 use super::{TimelineQuery, TimelineServiceError};
-use crate::performance::{measure_rows, metric, report, PerfSample};
-use crate::source_db::encode_source_scoped_id;
+use source_kernel::performance::{measure_rows, metric, report, PerfSample};
+use source_kernel::source_db::encode_source_scoped_id;
 
 #[derive(Debug, Clone)]
 pub struct InstrumentedPage<T> {

@@ -19,7 +19,7 @@ pub(crate) fn run_app(app: tauri::App, logs: infrastructure::logging::LogRuntime
                 state
                     .task_manager
                     .retire_case_and_drain(&case_id, Duration::from_secs(10));
-                if let Ok(connection) = app_services::connection::open_existing_case_db(&db_path) {
+                if let Ok(connection) = source_kernel::connection::open_existing_case_db(&db_path) {
                     if let Err(error) =
                         structure_runtime::structure_run_control_service::recover_case_runs(
                             &connection,

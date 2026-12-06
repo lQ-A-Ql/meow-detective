@@ -9,7 +9,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use app_services::import_analysis::ImportAnalysisMode;
-use app_services::source_db::{self, GlobalFileId};
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{CaseId, CaseMeta, DataSourceId, DataSourcePlatform, FileEntryId};
 use persistence_source::repositories::{
@@ -18,6 +17,7 @@ use persistence_source::repositories::{
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
 };
+use source_kernel::source_db::{self, GlobalFileId};
 use tempfile::TempDir;
 use transport::dto::{ReleaseGateStatusDto, ViewerRangeRequestDto};
 
@@ -261,7 +261,7 @@ fn assert_case_data_sources(
     linux_ds: &DataSourceId,
 ) {
     let summaries =
-        app_services::file_service::get_data_sources_for_case(case_conn, case_root, case_id)
+        evidence_access::file_service::get_data_sources_for_case(case_conn, case_root, case_id)
             .expect("get case data source summaries");
     assert_eq!(summaries.len(), 2);
 
@@ -332,7 +332,7 @@ fn assert_file_tree_aggregates_source_scoped_roots(
     linux_ds: &DataSourceId,
 ) {
     let roots =
-        app_services::file_service::get_file_tree_for_case(case_conn, case_root, case_id, false)
+        evidence_access::file_service::get_file_tree_for_case(case_conn, case_root, case_id, false)
             .expect("get file tree");
     assert!(
         !roots.is_empty(),
@@ -375,7 +375,7 @@ fn assert_preview_smoke(
         let global_file_id = GlobalFileId::new(data_source_id.clone(), local_file_id.clone())
             .encode()
             .0;
-        let handle = match app_services::file_service::open_file_handle_for_case(
+        let handle = match evidence_access::file_service::open_file_handle_for_case(
             case_conn,
             case_root,
             case_id,
@@ -395,7 +395,7 @@ fn assert_preview_smoke(
             length: 16,
         };
         request.validate().expect("viewer range request is valid");
-        match app_services::file_service::read_file_range_for_source_case(
+        match evidence_access::file_service::read_file_range_for_source_case(
             case_conn, case_root, case_id, &request,
         ) {
             Ok(response) if !response.raw_bytes.is_empty() => return,

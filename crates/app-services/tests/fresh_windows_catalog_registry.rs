@@ -1,17 +1,17 @@
 use app_services::{
     analysis_service,
     bitlocker_runtime::BitLockerUnlockRegistry,
-    file_service::{self, PreviewRuntimeRegistry},
     import_analysis::ImportAnalysisMode,
     import_precheck,
     registry_browser_service::{self, RegistryBrowserContext, RegistryBrowserRegistry},
-    source_db,
 };
+use evidence_access::file_service::{self, PreviewRuntimeRegistry};
 use persistence_source::{
     fjall::instrumentation::ProcessMeasurement, repositories::file_repo::FileRepo,
 };
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use serde_json::json;
+use source_kernel::source_db;
 use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
@@ -124,7 +124,7 @@ fn run_fresh(build_timeline: bool) {
     if build_timeline {
         eprintln!("FRESH_WINDOWS_STAGE managed-timeline");
         let runtime = app_services::post_import_service::PostImportRuntime {
-            tasks: Arc::new(app_services::task_runtime::TaskManager::new()),
+            tasks: Arc::new(source_kernel::task_runtime::TaskManager::new()),
             capabilities: Arc::new(
                 app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
             ),

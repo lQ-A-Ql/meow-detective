@@ -1,4 +1,4 @@
-use crate::import_pipeline::{
+use import_core::import_pipeline::{
     cache_statuses_from_profile, format_partition_record_root_name, format_partition_root_name,
     import_phase_progress_from_profile, job_cancellation_dto, partial_results_from_profile,
     ImportEventSink,
@@ -791,7 +791,14 @@ fn cancellation_after_attach_marks_job_cancelling_without_failure() {
 }
 
 #[test]
-fn image_import_without_supported_filesystem_fails_closed() {
+fn image_import_without_supported_filesystem_retains_only_verified_probe() {
+    use domain::structure::{
+        CapabilityKind, RunState, StructureGoal, StructureGoalFailure, TargetFailure, TargetStatus,
+    };
+    use persistence_sqlite::repositories::{
+        catalog_publication_repo::CatalogPublicationRepo, structure_run_repo::StructureRunRepo,
+    };
+
     let tmp = import_workspace();
     let image_path = tmp.path().join("unsupported.img");
     std::fs::write(&image_path, vec![0u8; 1024 * 1024]).unwrap();
@@ -831,7 +838,31 @@ fn image_import_without_supported_filesystem_fails_closed() {
                     &crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
             })
             .unwrap();
-            assert_eq!(state, domain::structure::RunState::Failed);
+            assert_eq!(state, RunState::Partial);
+            let owner = &created.run.registration.owner;
+            let goals = StructureRunRepo::new(conn)
+                .goal_results(&owner.key, &owner.attempt_id)
+                .unwrap();
+            let inventory = goals
+                .iter()
+                .find(|result| result.goal == StructureGoal::Inventory)
+                .unwrap();
+            assert_eq!(inventory.status, TargetStatus::Verified);
+            assert!(!inventory.evidence_ids.is_empty());
+            let analysis = goals
+                .iter()
+                .find(|result| result.goal == StructureGoal::Analyze)
+                .unwrap();
+            assert_eq!(analysis.status, TargetStatus::NeedsEvidence);
+            assert!(analysis.evidence_ids.is_empty());
+            assert_eq!(
+                analysis.error,
+                Some(StructureGoalFailure::Target {
+                    failure: TargetFailure::MissingCapabilities {
+                        capabilities: std::collections::BTreeSet::from([CapabilityKind::Namespace]),
+                    },
+                })
+            );
             publish_import_outcome(
                 conn,
                 &active.case_root,
@@ -839,20 +870,23 @@ fn image_import_without_supported_filesystem_fails_closed() {
                 state,
             )
             .unwrap();
-            assert_eq!(
-                JobRepo::new(conn).find_by_id(&job_id)?.unwrap().status,
-                "failed"
-            );
+            let job = JobRepo::new(conn).find_by_id(&job_id)?.unwrap();
+            assert_eq!(job.status, "completed");
+            assert!(job.partial);
             let data_source_id = single_imported_data_source_id(conn, &active.meta.id)?;
+            assert!(CatalogPublicationRepo::new(conn)
+                .find(&data_source_id)?
+                .is_none());
             let storage =
                 persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
                     .find_storage(&data_source_id)?
-                    .expect("failed source storage");
-            assert_eq!(storage.import_state, "failed");
-            assert!(storage.last_error.is_some());
+                    .expect("captured source storage");
+            assert_eq!(storage.import_state, "frozen");
+            assert!(storage.last_error.is_none());
             Ok(())
         })
         .unwrap();
+    assert_eq!(std::fs::read(image_path).unwrap(), vec![0u8; 1024 * 1024]);
 }
 
 #[test]
@@ -1179,7 +1213,7 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
 
 #[test]
 fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = import_workspace();
     let image_path = tmp.path().join("sample.raw");
     std::fs::write(&image_path, [0u8; 4096]).unwrap();
     let active = case_service::create_case(

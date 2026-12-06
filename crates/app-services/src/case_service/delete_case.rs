@@ -35,7 +35,7 @@ pub fn delete_case_in(root: &Path) -> Result<()> {
     evidence_access::lvm::clear_mapping_cache();
     crate::search_service::clear_case_file_search_cache(&case_id)
         .map_err(|error| CaseServiceError::Io(std::io::Error::other(error)))?;
-    let _source_store_guard = crate::storage_runtime::close_case_source_stores(root)
+    let _source_store_guard = source_kernel::storage_runtime::close_case_source_stores(root)
         .map_err(|error| CaseServiceError::InvalidCaseDir(error.to_string()))?
         .ok_or_else(|| {
             CaseServiceError::StorageHandlesInUse(

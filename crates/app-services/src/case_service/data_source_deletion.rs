@@ -43,14 +43,15 @@ pub fn delete_data_source_in(
     validate_data_source_storage(&storage, data_source_id)?;
     crate::search_service::clear_source_file_search_cache(case_root, data_source_id)
         .map_err(|error| CaseServiceError::Io(std::io::Error::other(error)))?;
-    let _source_store_guard = crate::storage_runtime::close_source_store(case_root, data_source_id)
-        .map_err(|error| match error {
-            crate::storage_runtime::StorageRuntimeError::Control(error) => {
-                CaseServiceError::Db(error)
-            }
-            error => CaseServiceError::InvalidCaseDir(error.to_string()),
-        })?
-        .ok_or_else(|| CaseServiceError::StorageHandlesInUse(data_source_id.to_owned()))?;
+    let _source_store_guard =
+        source_kernel::storage_runtime::close_source_store(case_root, data_source_id)
+            .map_err(|error| match error {
+                source_kernel::storage_runtime::StorageRuntimeError::Control(error) => {
+                    CaseServiceError::Db(error)
+                }
+                error => CaseServiceError::InvalidCaseDir(error.to_string()),
+            })?
+            .ok_or_else(|| CaseServiceError::StorageHandlesInUse(data_source_id.to_owned()))?;
     let existing =
         collect_existing_managed_paths(&ds_repo, case_root, &canonical_root, &storage, &ds_id)?;
     clear_empty_pending_tombstone(
@@ -251,17 +252,22 @@ fn managed_source_dir(
         .source_db_rel_path
         .as_deref()
         .and_then(|path| Path::new(path).parent())
-        .map(|path| crate::source_db::safe_case_relative_path(case_root, &path.to_string_lossy()))
+        .map(|path| {
+            source_kernel::source_db::safe_case_relative_path(case_root, &path.to_string_lossy())
+        })
         .transpose()
         .map_err(CaseServiceError::Db)
-        .map(|path| path.unwrap_or_else(|| crate::source_db::source_dir(case_root, data_source_id)))
+        .map(|path| {
+            path.unwrap_or_else(|| source_kernel::source_db::source_dir(case_root, data_source_id))
+        })
 }
 
 fn managed_staging_dir(case_root: &Path, storage: &DataSourceStorage) -> Result<PathBuf> {
     let relative = storage.staging_rel_path.as_deref().ok_or_else(|| {
         CaseServiceError::InvalidCaseDir("Data source staging path is missing".to_string())
     })?;
-    crate::source_db::safe_case_relative_path(case_root, relative).map_err(CaseServiceError::Db)
+    source_kernel::source_db::safe_case_relative_path(case_root, relative)
+        .map_err(CaseServiceError::Db)
 }
 
 fn validate_existing_managed_dir(

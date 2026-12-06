@@ -20,8 +20,8 @@ pub(crate) fn start(
     let active = require_active_case(&state)?;
     let case = domain::CaseId(active.case_id.clone());
     let db_path = active.case_root.join("app.db");
-    let conn = app_services::connection::open_existing_case_db(&db_path)
-        .map_err(app_services::connection::command_error_from_db)?;
+    let conn = source_kernel::connection::open_existing_case_db(&db_path)
+        .map_err(source_kernel::connection::command_error_from_db)?;
     let plan = evidence_tasks::plan(&conn, &active.case_root, &case, request)?;
     launch(state, app, active, plan)
 }
@@ -34,8 +34,8 @@ pub(crate) fn launch(
 ) -> Result<EvidenceTaskDto, CommandError> {
     let case = domain::CaseId(active.case_id.clone());
     let db_path = active.db_path();
-    let conn = app_services::connection::open_existing_case_db(&db_path)
-        .map_err(app_services::connection::command_error_from_db)?;
+    let conn = source_kernel::connection::open_existing_case_db(&db_path)
+        .map_err(source_kernel::connection::command_error_from_db)?;
     let task = plan.task.clone();
     if !plan.launch || state.task_manager.is_running(&task.task_id) {
         return Ok(task);
@@ -59,7 +59,7 @@ pub(crate) fn launch(
         }
         EvidenceTaskRequestDto::ContentIndex { data_source_id } => Some(data_source_id.clone()),
         EvidenceTaskRequestDto::RegistrySearch { file_id, .. } => {
-            app_services::source_db::parse_source_scoped_id("registry file", file_id)
+            source_kernel::source_db::parse_source_scoped_id("registry file", file_id)
                 .ok()
                 .map(|(id, _)| id.0)
         }
@@ -85,7 +85,7 @@ pub(crate) fn launch(
     }) {
         if matches!(
             error,
-            app_services::task_runtime::TaskRegistrationError::DuplicateTaskId(_)
+            source_kernel::task_runtime::TaskRegistrationError::DuplicateTaskId(_)
         ) {
             return Ok(task);
         }
@@ -103,8 +103,8 @@ pub(crate) fn launch(
 pub(crate) fn cancel(state: &AppState, id: &str) -> Result<EvidenceTaskDto, CommandError> {
     let active = require_active_case(state)?;
     let case = domain::CaseId(active.case_id);
-    let conn = app_services::connection::open_existing_case_db(&active.case_root.join("app.db"))
-        .map_err(app_services::connection::command_error_from_db)?;
+    let conn = source_kernel::connection::open_existing_case_db(&active.case_root.join("app.db"))
+        .map_err(source_kernel::connection::command_error_from_db)?;
     let task = evidence_tasks::get(&conn, &case, id)?;
     if matches!(task.state.as_str(), "queued" | "running" | "cancelling") {
         state.task_manager.cancel(id);

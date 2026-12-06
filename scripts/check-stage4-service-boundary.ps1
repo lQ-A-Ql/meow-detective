@@ -37,17 +37,6 @@ function Get-MaskedRust([string]$Content) {
   return [Stage0.RustGuardLexicalMasker]::Mask($Content)
 }
 
-function Test-ModuleDeclaration(
-  [string]$MaskedContent,
-  [string]$ModuleName
-) {
-  $escaped = [regex]::Escape($ModuleName)
-  return [regex]::IsMatch(
-    $MaskedContent,
-    "(?m)^\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+$escaped\s*;"
-  )
-}
-
 function Test-ForbiddenTauriDependency([string]$Name) {
   return $Name -match '^tauri(?:$|-)|^tauri-runtime(?:$|-)|^tauri-plugin-'
 }
@@ -104,6 +93,34 @@ function Assert-MaskedPattern(
   }
 }
 
+function Test-CapabilityBoundary {
+  param(
+    [string]$AppServicesLib,
+    [string]$ImportLib,
+    [string]$EvidenceLib
+  )
+
+  $AppServicesLib = Get-MaskedRust $AppServicesLib
+  $ImportLib = Get-MaskedRust $ImportLib
+  $EvidenceLib = Get-MaskedRust $EvidenceLib
+  if ($AppServicesLib -match 'pub\s+use\s+source_kernel::e01_reader_cache' -or
+      $AppServicesLib -match 'pub\s+mod\s+(?:file_service|import_pipeline|import_scheduler|source_runtime|mount_service)\s*;') {
+    return $false
+  }
+  if ($ImportLib -notmatch 'pub\s+use\s+service::\{[^}]*ImportService') {
+    return $false
+  }
+  if ($EvidenceLib -notmatch 'pub\s+use\s+service::EvidenceService') {
+    return $false
+  }
+  return $true
+}
+
+function Test-IndirectInternalSource {
+  param([string]$Content)
+  return (Get-MaskedRust $Content) -match 'crate::(?:source_db|file_service)'
+}
+
 function Invoke-SelfTest {
   if ((Get-LineCount "alpha`n") -ne 1 -or
       (Get-LineCount "alpha`nbeta") -ne 2 -or
@@ -122,11 +139,6 @@ let marker = "GlobalFileId::parse(value)";
   $maskedReal = Get-MaskedRust 'let id = GlobalFileId::parse(value);'
   if ($maskedReal -notmatch 'GlobalFileId') {
     throw 'Stage 4 self-test failed: executable Rust tokens were masked'
-  }
-
-  if (-not (Test-ModuleDeclaration 'pub(crate) mod raw_bundle;' 'raw_bundle') -or
-      (Test-ModuleDeclaration '// mod raw_bundle;' 'raw_bundle')) {
-    throw 'Stage 4 self-test failed: module wiring detection is incorrect'
   }
 
   if (-not (Test-ForbiddenTauriDependency 'tauri-plugin-dialog') -or
@@ -148,6 +160,35 @@ let text = "derived_source_service";
     throw 'Stage 4 self-test failed: comments or strings trigger module boundaries'
   }
 
+  $validImport = 'pub use service::{ImportRequest, ImportService, ImportSettings, ImportTask};'
+  $validEvidence = 'pub use service::EvidenceService;'
+  if (-not (Test-CapabilityBoundary 'pub mod import;' $validImport $validEvidence)) {
+    throw 'Stage 4 self-test failed: valid capability API was rejected'
+  }
+  if (Test-CapabilityBoundary 'pub mod file_service;' $validImport $validEvidence) {
+    throw 'Stage 4 self-test failed: whole-module facade was accepted'
+  }
+  if (Test-CapabilityBoundary 'pub mod import;' 'pub use service::ImportPlanner;' $validEvidence) {
+    throw 'Stage 4 self-test failed: missing ImportService was accepted'
+  }
+  if (Test-CapabilityBoundary 'pub mod import;' $validImport 'pub use service::EvidencePlanner;') {
+    throw 'Stage 4 self-test failed: missing EvidenceService was accepted'
+  }
+  if (-not (Test-CapabilityBoundary '// pub mod file_service;' $validImport $validEvidence)) {
+    throw 'Stage 4 self-test failed: commented facade declaration was not masked'
+  }
+  if (Test-CapabilityBoundary 'pub mod import;' '// pub use service::{ImportService};' $validEvidence) {
+    throw 'Stage 4 self-test failed: commented ImportService export was accepted'
+  }
+  if (Test-CapabilityBoundary 'pub mod import;' $validImport '// pub use service::EvidenceService;') {
+    throw 'Stage 4 self-test failed: commented EvidenceService export was accepted'
+  }
+  if (-not (Test-IndirectInternalSource 'use crate::file_service;') -or
+      (Test-IndirectInternalSource 'use source_kernel::source_db;') -or
+      (Test-IndirectInternalSource '// use crate::source_db;')) {
+    throw 'Stage 4 self-test failed: internal source dependency classification is incorrect'
+  }
+
   Write-Host 'Stage 4 service boundary self-test passed'
 }
 
@@ -160,7 +201,8 @@ $facades = @(
   'crates/app-services/src/timeline_service.rs',
   'crates/app-services/src/staging.rs',
   'crates/app-services/src/parallel_enum.rs',
-  'crates/app-services/src/import_pipeline.rs',
+  'crates/app-services/src/import/mod.rs',
+  'crates/app-services/src/evidence/mod.rs',
   'crates/evidence-access/src/file_service/mod.rs',
   'crates/app-services/src/artifact_service.rs',
   'crates/app-services/src/graph_service.rs',
@@ -189,99 +231,18 @@ foreach ($relativePath in $facades) {
   }
 }
 
-$moduleManifest = @(
-  @('crates/structure-runtime/src/lib.rs', 'structure_runtime', 'crates/structure-runtime/src/structure_runtime/mod.rs'),
-  @('crates/structure-runtime/src/lib.rs', 'evidence_lineage', 'crates/structure-runtime/src/evidence_lineage.rs'),
-  @('crates/structure-runtime/src/lib.rs', 'structure_import_service', 'crates/structure-runtime/src/structure_import_service.rs'),
-  @('crates/structure-runtime/src/lib.rs', 'structure_run_service', 'crates/structure-runtime/src/structure_run_service.rs'),
-  @('crates/structure-runtime/src/lib.rs', 'structure_run_control_service', 'crates/structure-runtime/src/structure_run_control_service.rs'),
-  @('crates/structure-runtime/src/lib.rs', 'structure_run_query_service', 'crates/structure-runtime/src/structure_run_query_service.rs'),
-  @('crates/structure-runtime/src/lib.rs', 'structure_run_event_service', 'crates/structure-runtime/src/structure_run_event_service.rs'),
-  @('crates/structure-runtime/src/lib.rs', 'evidence_lineage_service', 'crates/structure-runtime/src/evidence_lineage_service.rs'),
-  @('crates/app-services/src/timeline_service.rs', 'pagination', 'crates/app-services/src/timeline_service/pagination.rs'),
-  @('crates/import-core/src/staging/mod.rs', 'merge', 'crates/import-core/src/staging/merge.rs'),
-  @('crates/import-core/src/staging/mod.rs', 'partition_root', 'crates/import-core/src/staging/partition_root.rs'),
-  @('crates/import-core/src/parallel_enum/mod.rs', 'coordinator', 'crates/import-core/src/parallel_enum/coordinator.rs'),
-  @('crates/import-core/src/parallel_enum/mod.rs', 'batch_sink', 'crates/import-core/src/parallel_enum/batch_sink.rs'),
-  @('crates/import-core/src/parallel_enum/ntfs/mod.rs', 'mft_scan', 'crates/import-core/src/parallel_enum/ntfs/mft_scan.rs'),
-  @('crates/import-core/src/parallel_enum/ntfs/mod.rs', 'path_reconstruction', 'crates/import-core/src/parallel_enum/ntfs/path_reconstruction.rs'),
-  @('crates/import-core/src/import_pipeline/mod.rs', 'context', 'crates/import-core/src/import_pipeline/context.rs'),
-  @('crates/import-core/src/import_pipeline/phases/mod.rs', 'enumerate', 'crates/import-core/src/import_pipeline/phases/enumerate.rs'),
-  @('crates/import-core/src/import_pipeline/phases/mod.rs', 'finalize', 'crates/import-core/src/import_pipeline/phases/finalize.rs'),
-  @('crates/import-core/src/import_pipeline/partition/mod.rs', 'candidates', 'crates/import-core/src/import_pipeline/partition/candidates.rs'),
-  @('crates/evidence-access/src/file_service/metadata/mod.rs', 'source_routing', 'crates/evidence-access/src/file_service/metadata/source_routing/mod.rs'),
-  @('crates/evidence-access/src/file_service/viewer/range/mod.rs', 'api', 'crates/evidence-access/src/file_service/viewer/range/api.rs'),
-  @('crates/app-services/src/artifact_service.rs', 'persistence', 'crates/app-services/src/artifact_service/persistence.rs'),
-  @('crates/app-services/src/graph_service.rs', 'source_aggregation', 'crates/app-services/src/graph_service/source_aggregation.rs'),
-  @('crates/app-services/src/correlation/graph.rs', 'snapshot', 'crates/app-services/src/correlation/graph/snapshot.rs'),
-  @('crates/app-services/src/entity_resolution/cross_case/mod.rs', 'matching', 'crates/app-services/src/entity_resolution/cross_case/matching.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/browser.rs', 'chromium', 'crates/analysis-core/src/analysis_service/extraction/browser/chromium.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/browser.rs', 'firefox', 'crates/analysis-core/src/analysis_service/extraction/browser/firefox.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/browser.rs', 'profile', 'crates/analysis-core/src/analysis_service/extraction/browser/profile.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/browser.rs', 'records', 'crates/analysis-core/src/analysis_service/extraction/browser/records.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/browser.rs', 'sqlite', 'crates/analysis-core/src/analysis_service/extraction/browser/sqlite.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/mod.rs', 'context', 'crates/analysis-core/src/analysis_service/extraction/registry/context.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/mod.rs', 'dispatch', 'crates/analysis-core/src/analysis_service/extraction/registry/dispatch.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/mod.rs', 'extractors', 'crates/analysis-core/src/analysis_service/extraction/registry/extractors/mod.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/mod.rs', 'registry_preload', 'crates/analysis-core/src/analysis_service/extraction/registry_preload.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/mod.rs', 'warnings', 'crates/analysis-core/src/analysis_service/extraction/registry/warnings.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/extractors/mod.rs', 'amcache', 'crates/analysis-core/src/analysis_service/extraction/registry/extractors/amcache.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/extractors/mod.rs', 'ntuser', 'crates/analysis-core/src/analysis_service/extraction/registry/extractors/ntuser.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/extractors/mod.rs', 'sam', 'crates/analysis-core/src/analysis_service/extraction/registry/extractors/sam.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/extractors/mod.rs', 'security', 'crates/analysis-core/src/analysis_service/extraction/registry/extractors/security.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/extractors/mod.rs', 'software', 'crates/analysis-core/src/analysis_service/extraction/registry/extractors/software.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/extractors/mod.rs', 'system', 'crates/analysis-core/src/analysis_service/extraction/registry/extractors/system.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/registry/extractors/mod.rs', 'usrclass', 'crates/analysis-core/src/analysis_service/extraction/registry/extractors/usrclass.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/summary/linux.rs', 'mapping', 'crates/analysis-core/src/analysis_service/extraction/summary/linux/mapping.rs'),
-  @('crates/analysis-core/src/analysis_service/extraction/summary/registry.rs', 'structured', 'crates/analysis-core/src/analysis_service/extraction/summary/registry/structured.rs'),
-  @('crates/evidence-access/src/datasource_service/lvm.rs', 'diagnostics', 'crates/evidence-access/src/datasource_service/lvm/diagnostics.rs'),
-  @('crates/evidence-access/src/datasource_service/lvm.rs', 'discovery', 'crates/evidence-access/src/datasource_service/lvm/discovery.rs'),
-  @('crates/evidence-access/src/datasource_service/lvm.rs', 'expansion', 'crates/evidence-access/src/datasource_service/lvm/expansion.rs'),
-  @('crates/evidence-access/src/datasource_service/lvm.rs', 'model', 'crates/evidence-access/src/datasource_service/lvm/model.rs'),
-  @('crates/evidence-access/src/datasource_service/lvm.rs', 'source_identity', 'crates/evidence-access/src/datasource_service/lvm/source_identity.rs'),
-  @('crates/source-kernel/src/partition_probe/probe.rs', 'gpt', 'crates/source-kernel/src/partition_probe/probe/gpt.rs'),
-  @('crates/app-services/src/governance/scoring.rs', 'benchmark_gate', 'crates/app-services/src/governance/scoring/benchmark_gate.rs'),
-  @('crates/app-services/src/governance/scoring.rs', 'contributions', 'crates/app-services/src/governance/scoring/contributions.rs'),
-  @('crates/app-services/src/governance/scoring.rs', 'correlation_gate', 'crates/app-services/src/governance/scoring/correlation_gate.rs'),
-  @('crates/app-services/src/governance/scoring.rs', 'fixture_gate', 'crates/app-services/src/governance/scoring/fixture_gate.rs'),
-  @('crates/app-services/src/governance/scoring.rs', 'gate_status', 'crates/app-services/src/governance/scoring/gate_status.rs'),
-  @('crates/app-services/src/governance/scoring.rs', 'release_gates', 'crates/app-services/src/governance/scoring/release_gates.rs'),
-  @('crates/app-services/src/governance/scoring.rs', 'scorecard', 'crates/app-services/src/governance/scoring/scorecard.rs'),
-  @('crates/app-services/src/governance/scoring.rs', 'security_gate', 'crates/app-services/src/governance/scoring/security_gate.rs'),
-  @('crates/import-core/src/native_processing_service.rs', 'execution', 'crates/import-core/src/native_processing_service/execution.rs'),
-  @('crates/structure-runtime/src/structure_runtime/mod.rs', 'coordinator_work', 'crates/structure-runtime/src/structure_runtime/coordinator_work.rs'),
-  @('crates/structure-runtime/src/structure_runtime/mod.rs', 'workers', 'crates/structure-runtime/src/structure_runtime/workers.rs'),
-  @('crates/app-services/src/notebook_service/mod.rs', 'citation_operations', 'crates/app-services/src/notebook_service/citation_operations.rs'),
-  @('crates/app-services/src/notebook_service/mod.rs', 'dto_conversion', 'crates/app-services/src/notebook_service/dto_conversion.rs'),
-  @('crates/app-services/src/notebook_service/mod.rs', 'entry_operations', 'crates/app-services/src/notebook_service/entry_operations.rs'),
-  @('crates/app-services/src/notebook_service/mod.rs', 'investigation_step_operations', 'crates/app-services/src/notebook_service/investigation_step_operations.rs'),
-  @('crates/app-services/src/report/mod.rs', 'document', 'crates/app-services/src/report/document.rs'),
-  @('crates/app-services/src/report/mod.rs', 'error', 'crates/app-services/src/report/error.rs'),
-  @('crates/app-services/src/report/mod.rs', 'export', 'crates/app-services/src/report/export.rs'),
-  @('crates/app-services/src/report/mod.rs', 'history', 'crates/app-services/src/report/history.rs'),
-  @('crates/app-services/src/report/mod.rs', 'saving', 'crates/app-services/src/report/saving.rs')
-)
+$appServicesLib = Read-StrictUtf8 (Join-Path $repoRoot 'crates/app-services/src/lib.rs')
+$serviceLib = Read-StrictUtf8 (Join-Path $repoRoot 'crates/app-services/src/import/mod.rs')
+$evidenceLib = Read-StrictUtf8 (Join-Path $repoRoot 'crates/app-services/src/evidence/mod.rs')
+if (-not (Test-CapabilityBoundary $appServicesLib $serviceLib $evidenceLib)) {
+  $errors.Add('application capabilities must expose ImportService and EvidenceService without whole-module facades')
+}
 
-$parentCache = @{}
-foreach ($entry in $moduleManifest) {
-  $parent = $entry[0]
-  $moduleName = $entry[1]
-  $child = $entry[2]
-  $childPath = Join-Path $repoRoot $child
-  if (-not (Test-Path -LiteralPath $childPath -PathType Leaf)) {
-    $errors.Add("missing Stage 4 capability module: $child")
-    continue
-  }
-  if (-not $parentCache.ContainsKey($parent)) {
-    $parentPath = Join-Path $repoRoot $parent
-    if (-not (Test-Path -LiteralPath $parentPath -PathType Leaf)) {
-      $errors.Add("missing Stage 4 module owner: $parent")
-      continue
-    }
-    $parentCache[$parent] = Get-MaskedRust (Read-StrictUtf8 $parentPath)
-  }
-  if (-not (Test-ModuleDeclaration $parentCache[$parent] $moduleName)) {
-    $errors.Add("Stage 4 capability module is not wired by its owner: $parent -> $moduleName")
+foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/app-services/src') -Recurse -File -Filter '*.rs') {
+  $content = Read-StrictUtf8 $file.FullName
+  if (Test-IndirectInternalSource $content) {
+    $relative = $file.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
+    $errors.Add("app-services internal module must depend on the owning crate directly: $relative")
   }
 }
 

@@ -67,7 +67,7 @@ fn setup() -> fixture::EvidenceCase {
                 )
                 .unwrap();
             let index = search::SearchIndex::create(
-                &app_services::source_db::registered_source_index_dir(
+                &source_kernel::source_db::registered_source_index_dir(
                     conn,
                     &case.active.case_root,
                     &domain::DataSourceId("source".into()),
@@ -95,7 +95,7 @@ fn setup() -> fixture::EvidenceCase {
             import_core::search_metadata_projection::publish_generation(
                 &source,
                 &domain::DataSourceId("source".into()),
-                &app_services::source_db::registered_source_index_dir(
+                &source_kernel::source_db::registered_source_index_dir(
                     conn,
                     &case.active.case_root,
                     &domain::DataSourceId("source".into()),
@@ -309,7 +309,7 @@ fn directory_switch_without_completion_never_skips_the_remaining_files() {
                 &|_, _| cancel.store(true, Ordering::Release),
             )
             .unwrap_err();
-            let current = app_services::source_db::registered_source_index_dir(
+            let current = source_kernel::source_db::registered_source_index_dir(
                 conn,
                 &case.active.case_root,
                 &domain::DataSourceId("source".into()),

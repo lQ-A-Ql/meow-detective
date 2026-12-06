@@ -3,21 +3,19 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_services::{
-    file_service::{
-        close_preview_session_for_case, extract_file_to_destination_for_case,
-        open_preview_session_for_case, read_preview_session_bytes_for_case,
-        read_preview_session_media_range_for_case, FileServiceError, PreviewRuntimeRegistry,
-        PreviewRuntimeStats,
-    },
-    import_analysis::{current_rss_mb, peak_rss_mb},
-    source_db::{GlobalFileId, SourceConnectionManager},
-};
+use app_services::import_analysis::{current_rss_mb, peak_rss_mb};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use domain::{CaseId, DataSourceKind, FileEntryId};
+use evidence_access::file_service::{
+    close_preview_session_for_case, extract_file_to_destination_for_case,
+    open_preview_session_for_case, read_preview_session_bytes_for_case,
+    read_preview_session_media_range_for_case, FileServiceError, PreviewRuntimeRegistry,
+    PreviewRuntimeStats,
+};
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use source_kernel::source_db::{GlobalFileId, SourceConnectionManager};
 use transport::dto::MediaRangeRequestDto;
 
 const CASE_ROOT_ENV: &str = "FORENSICS_PVE_RBD_PREVIEW_CASE_ROOT";

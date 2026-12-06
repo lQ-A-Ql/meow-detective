@@ -120,7 +120,7 @@ pub fn export_carved_artifact(
     })?;
     let store = artifact_storage::ArtifactStore::new(root)
         .map_err(|error| CommandError::internal(error.to_string()))?;
-    let object = crate::artifact_storage_service::write_file(
+    let object = source_kernel::artifact_storage_service::write_file(
         conn,
         &store,
         &case.0,
@@ -128,7 +128,7 @@ pub fn export_carved_artifact(
         "application/octet-stream",
     )
     .map_err(|error| CommandError::internal(error.to_string()))?;
-    crate::artifact_storage_service::create_reference(
+    source_kernel::artifact_storage_service::create_reference(
         conn,
         &store,
         &case.0,

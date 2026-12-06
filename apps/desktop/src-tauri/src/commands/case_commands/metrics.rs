@@ -93,12 +93,8 @@ pub async fn get_recent_objects(
             return Ok(vec![]);
         };
         let conn = crate::commands::command_support::get_case_read_connection(&app_state)?;
-        app_services::file_service::get_recent_objects_for_case(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-        )
-        .map_err(CommandError::from_typed_service_error)
+        app_services::evidence::recent(&conn, &active.case_root, &active.meta.id)
+            .map_err(CommandError::from_typed_service_error)
     })
     .await
     .map_err(CommandError::from_join_error)?
@@ -115,12 +111,8 @@ pub async fn get_data_sources(
             return Ok(vec![]);
         };
         let conn = crate::commands::command_support::get_case_read_connection(&app_state)?;
-        app_services::file_service::get_data_sources_for_case(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-        )
-        .map_err(CommandError::from_typed_service_error)
+        app_services::evidence::sources(&conn, &active.case_root, &active.meta.id)
+            .map_err(CommandError::from_typed_service_error)
     })
     .await
     .map_err(CommandError::from_join_error)?
@@ -136,12 +128,8 @@ pub async fn rename_data_source(
     tauri::async_runtime::spawn_blocking(move || {
         let _active = crate::commands::command_support::require_active_case(&app_state)?;
         let conn = crate::commands::command_support::get_case_connection(&app_state)?;
-        app_services::file_service::rename_data_source_real(
-            &conn,
-            &request.data_source_id,
-            &request.name,
-        )
-        .map_err(CommandError::from_typed_service_error)
+        app_services::evidence::rename(&conn, &request.data_source_id, &request.name)
+            .map_err(CommandError::from_typed_service_error)
     })
     .await
     .map_err(CommandError::from_join_error)?

@@ -1,8 +1,8 @@
 use app_services::{
     datasource_service::detect_image_filesystem, partition_query_service::PartitionQueryRepo,
-    source_db,
 };
 use domain::DataSourceId;
+use source_kernel::source_db;
 use std::io::Cursor;
 
 fn image(unique: [u8; 16]) -> Vec<u8> {

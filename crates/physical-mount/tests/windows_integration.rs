@@ -4,7 +4,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
-use physical_mount::{PhysicalImageKind, PhysicalMount};
+use physical_mount::PhysicalMount;
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_INSUFFICIENT_BUFFER};
 use windows_sys::Win32::System::Services::{
     CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceConfigW, QUERY_SERVICE_CONFIGW,
@@ -15,13 +15,20 @@ use windows_sys::Win32::System::Services::{
 #[ignore = "requires an elevated Windows session and the Microsoft iSCSI Initiator service"]
 fn loopback_iscsi_exposes_a_read_only_physical_disk() {
     let original_service_start_type = iscsi_service_start_type();
-    let mut fixture = tempfile::NamedTempFile::new().expect("raw fixture");
+    let directory =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/physical-mount");
+    std::fs::create_dir_all(&directory).expect("fixture directory");
+    let mut fixture = tempfile::NamedTempFile::new_in(directory).expect("raw fixture");
     let original = minimal_mbr_disk();
     fixture.write_all(&original).expect("write raw fixture");
     fixture.flush().expect("flush raw fixture");
 
-    let mut mount = PhysicalMount::start(fixture.path(), PhysicalImageKind::Raw)
-        .expect("loopback physical mount must start");
+    let device = evidence_block::ReadOnlyScsiDevice::open(
+        fixture.path(),
+        evidence_block::EvidenceImageKind::Raw,
+    )
+    .expect("raw block device");
+    let mut mount = PhysicalMount::start(device).expect("loopback physical mount must start");
     let device_path = mount
         .physical_device_path()
         .expect("Windows physical device path")

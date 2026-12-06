@@ -17,7 +17,7 @@ pub(super) fn load(
 ) -> Result<ReportDocumentDto, ReportError> {
     let mut sources = Vec::new();
     for (source, storage) in
-        crate::source_db::ready_data_sources(context.connection, &context.case.id)?
+        source_kernel::source_db::ready_data_sources(context.connection, &context.case.id)?
     {
         if context
             .request
@@ -64,9 +64,11 @@ fn read_source(
         .0;
     let scope = acquire_published_scope(context.case_root, &revision)?;
     let generation = GenerationRef::new(revision.clone(), scope.generation_identity())?;
-    let handle =
-        crate::source_db::open_registered_fjall_source_read_only(context.case_root, &source.id)
-            .map_err(|error| ReportError::Other(error.to_string()))?;
+    let handle = source_kernel::source_db::open_registered_fjall_source_read_only(
+        context.case_root,
+        &source.id,
+    )
+    .map_err(|error| ReportError::Other(error.to_string()))?;
     if let Some((_, lineage)) = &mut lineage {
         lineage.begin_source(
             scope.clone(),

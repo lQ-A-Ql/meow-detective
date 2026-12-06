@@ -1,4 +1,3 @@
-use app_services::active_case::ActiveCase;
 use app_services::storage_recovery_service::{scan_case, RecoveryDisposition};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::control::import_state::{record_import_target, ImportedSourceState};
@@ -11,6 +10,7 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationRecord, StorageOperationState,
 };
+use source_kernel::active_case::ActiveCase;
 
 struct Fixture {
     _root: tempfile::TempDir,
@@ -38,7 +38,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
         DataSourceRepo::new(conn).insert_with_storage(&case.meta.id, &data_source, &storage)
     })
     .unwrap();
-    let control = app_services::source_db::open_source_db(&case.case_root, &source).unwrap();
+    let control = source_kernel::source_db::open_source_db(&case.case_root, &source).unwrap();
     record_import_target(&control, target).unwrap();
     let input_revision =
         persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&control)
@@ -53,7 +53,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
     let store = SourceStore::open(layout.build_path(), Default::default()).unwrap();
     let index_path = case
         .with_conn(|conn| {
-            app_services::source_db::registered_source_index_dir(conn, &case.case_root, &source)
+            source_kernel::source_db::registered_source_index_dir(conn, &case.case_root, &source)
         })
         .unwrap();
     let index = search::SearchIndex::create(&index_path).unwrap();

@@ -412,7 +412,7 @@ fn cluster_assessment_reads_real_source_meta_and_stays_indeterminate_without_sna
             provenance_json: "{}".to_string(),
         })
         .expect("bind source to Ceph scope");
-    drop(app_services::source_db::open_source_db(
+    drop(source_kernel::source_db::open_source_db(
         case_root.path(),
         &source_id,
     ));

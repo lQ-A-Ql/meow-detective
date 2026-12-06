@@ -69,7 +69,7 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
     // /etc/shadow instead of assuming the first ext4 record is the root.
     let ext4_partitions = active
         .with_conn(|case_conn| {
-            let source_conn = app_services::source_db::open_ready_source_read_only_by_id(
+            let source_conn = source_kernel::source_db::open_ready_source_read_only_by_id(
                 case_conn,
                 &case_root,
                 &case_id,

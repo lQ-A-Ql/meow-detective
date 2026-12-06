@@ -2,10 +2,11 @@
 
 use app_services::{
     case_service, import_analysis::ImportAnalysisMode,
-    import_precheck::prepare_import_source_config_from_path, source_db, structure_run_capabilities,
+    import_precheck::prepare_import_source_config_from_path, structure_run_capabilities,
 };
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
+use source_kernel::source_db;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use structure_run_capabilities::StructureRunCapabilityPort;

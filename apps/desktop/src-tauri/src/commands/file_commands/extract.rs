@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use app_services::file_service;
+use app_services::evidence::{EvidenceService, FileExtractionProgressUpdate};
 use tauri::{AppHandle, State};
 use transport::{commands::ExtractFileRequest, dto::FileExtractionResultDto, CommandError};
 
@@ -29,22 +29,22 @@ pub async fn extract_file(
         let result = (|| {
             let connection = crate::commands::command_support::get_case_connection(&app_state)?;
             let active = crate::commands::command_support::require_active_case(&app_state)?;
-            let mut report_progress = |update: file_service::FileExtractionProgressUpdate| {
+            let mut report_progress = |update: FileExtractionProgressUpdate| {
                 last_bytes_written = update.bytes_written;
                 last_total_bytes = update.total_bytes;
                 emit_copy_update(&app, &operation_id, &file_id, update);
             };
-            file_service::extract_file_for_case_with_audit(
-                &app_state.bitlocker_runtime,
-                file_service::CaseFileExtractionRequest {
-                    case_conn: &connection,
-                    case_root: &active.case_root,
-                    case_id: &active.meta.id,
-                    file_id: &file_id,
-                    destination_path: &destination,
-                    overwrite,
-                    destination_scope: file_service::FileExtractionDestinationScope::External,
-                },
+            EvidenceService::new(
+                app_state.preview_runtime.clone(),
+                app_state.bitlocker_runtime.clone(),
+            )
+            .extract(
+                &connection,
+                &active.case_root,
+                &active.meta.id,
+                &file_id,
+                &destination,
+                overwrite,
                 &mut report_progress,
             )
         })();

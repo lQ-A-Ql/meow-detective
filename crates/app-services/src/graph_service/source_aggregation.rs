@@ -6,7 +6,7 @@ use transport::dto::{
     GraphNodeDto, GraphProvenanceEntryDto, GraphQueryDto, GraphQueryResultDto, GraphSnapshotDto,
 };
 
-use crate::source_db::{self, encode_source_scoped_id};
+use source_kernel::source_db::{self, encode_source_scoped_id};
 
 use super::{
     case_graph::{ensure_case_graph, query_case_graph},

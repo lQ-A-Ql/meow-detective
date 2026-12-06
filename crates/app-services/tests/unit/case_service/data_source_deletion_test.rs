@@ -93,11 +93,11 @@ fn deletes_ceph_rbd_managed_storage_without_opening_virtual_source_path() {
         .insert_with_storage(&case.id, &data_source, &storage)
         .unwrap();
 
-    let source_dir = crate::source_db::source_dir(&case_root, &data_source_id);
+    let source_dir = source_kernel::source_db::source_dir(&case_root, &data_source_id);
     std::fs::create_dir_all(source_dir.join("index")).unwrap();
     std::fs::write(source_dir.join("source.db"), b"managed").unwrap();
     std::fs::create_dir_all(
-        crate::source_db::source_staging_dir(&case_root, &data_source_id).unwrap(),
+        source_kernel::source_db::source_staging_dir(&case_root, &data_source_id).unwrap(),
     )
     .unwrap();
 
@@ -136,8 +136,8 @@ fn gc_timeout_retains_source_registration_and_reports_io_error() {
         &DataSourceStorage::source_db(&id.0, Some("linux"), None),
     )
     .unwrap();
-    drop(crate::source_db::open_source_db(&case.case_root, &id).unwrap());
-    let directory = crate::source_db::source_dir(&case.case_root, &id);
+    drop(source_kernel::source_db::open_source_db(&case.case_root, &id).unwrap());
+    let directory = source_kernel::source_db::source_dir(&case.case_root, &id);
     let reclamation = persistence_source::control::connections::try_begin_generation_gc(&directory)
         .unwrap()
         .unwrap();

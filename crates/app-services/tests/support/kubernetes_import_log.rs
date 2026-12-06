@@ -1,4 +1,4 @@
-use app_services::import_pipeline::ImportEventSink;
+use import_core::import_pipeline::ImportEventSink;
 use transport::dto::{
     DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
     PartialResultDto,

@@ -1,4 +1,5 @@
-use app_services::{case_service, file_service, timeline_service};
+use app_services::{case_service, timeline_service};
+use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
@@ -8,10 +9,10 @@ use transport::commands::{ExportReportRequest, ReportScopeDto};
 mod source_generation;
 
 fn open_source_connection(
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     data_source: &domain::DataSource,
 ) -> Result<rusqlite::Connection, persistence_sqlite::DbError> {
-    let connection = app_services::source_db::open_source_db(&active.case_root, &data_source.id)?;
+    let connection = source_kernel::source_db::open_source_db(&active.case_root, &data_source.id)?;
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&active.meta.id, data_source)?;
     Ok(connection)

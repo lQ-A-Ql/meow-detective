@@ -31,9 +31,10 @@ pub fn register_fixed_vhd_range(
 ) -> Result<NestedEvidenceMaterialized, NestedEvidenceError> {
     check_cancel(cancel)?;
     let parent_id = DataSourceId(parent_id.into());
-    let parent =
-        crate::source_db::open_ready_source_read_only_by_id(conn, case_root, case_id, &parent_id)
-            .map_err(std::io::Error::other)?;
+    let parent = source_kernel::source_db::open_ready_source_read_only_by_id(
+        conn, case_root, case_id, &parent_id,
+    )
+    .map_err(std::io::Error::other)?;
     let entry = FileRepo::new(&parent.connection)
         .find_by_id(&FileEntryId(file_id.into()))?
         .filter(|entry| entry.is_file() && entry.data_source_id == parent_id)

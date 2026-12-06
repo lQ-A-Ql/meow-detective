@@ -4,9 +4,10 @@
 
 use app_services::{
     analysis_service::{extract_registry_candidate, EvidenceCandidate},
-    artifact_service, case_service, correlation, datasource_service, file_service, import_analysis,
+    artifact_service, case_service, correlation, datasource_service, import_analysis,
     timeline_service, v2_governance_service,
 };
+use evidence_access::file_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;

@@ -9,7 +9,7 @@ fn deep_search_offsets_require_a_cursor() {
     let active =
         case_service::create_case(&root.path().join("cases"), "search-test", Some("tester"))
             .unwrap();
-    let connection = app_services::connection::open_existing_case_db(&active.db_path()).unwrap();
+    let connection = source_kernel::connection::open_existing_case_db(&active.db_path()).unwrap();
     let request = SearchFilesRequest {
         query: String::new(),
         match_path: false,

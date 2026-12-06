@@ -52,10 +52,8 @@ impl EmulationRegistry {
             {
                 Self::require_usable_disk(disk)?;
             }
-            if let Some(scope) = &entry.source_scope {
-                scope
-                    .validate()
-                    .map_err(app_services::mount_service::MountServiceError::from)?;
+            if let Some(resources) = &entry.source_resources {
+                resources.validate()?;
             }
             refresh_backend(entry);
             if entry.status.state != EmulationState::DescriptorReady {
@@ -252,10 +250,8 @@ impl EmulationRegistry {
             )));
         }
         if expected == EmulationState::DescriptorReady {
-            if let Some(scope) = &entry.source_scope {
-                scope
-                    .validate()
-                    .map_err(app_services::mount_service::MountServiceError::from)?;
+            if let Some(resources) = &entry.source_resources {
+                resources.validate()?;
             }
             for disk in entry
                 .disk
@@ -352,7 +348,7 @@ impl EmulationRegistry {
                 entry.status.error = None;
                 let status = entry.status.clone();
                 entry.disk.take();
-                entry.source_scope.take();
+                entry.source_resources.take();
                 drop(disk);
                 drop(media);
                 drop(backend);

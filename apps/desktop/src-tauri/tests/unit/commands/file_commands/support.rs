@@ -4,7 +4,8 @@ use std::{
     sync::{LazyLock, Mutex},
 };
 
-use app_services::{case_service, file_service};
+use app_services::case_service;
+use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
@@ -33,7 +34,7 @@ pub(super) fn media_range_call_count(case_id: &str) -> usize {
 pub(super) fn test_state_with_case(case_id: &str, case_root: impl Into<PathBuf>) -> AppState {
     let state = AppState::default();
     let connection = persistence_sqlite::open_in_memory().expect("runtime cache test db");
-    let active = app_services::active_case::ActiveCase::new(
+    let active = source_kernel::active_case::ActiveCase::new(
         domain::CaseMeta {
             id: domain::CaseId(case_id.to_string()),
             name: "Test Case".to_string(),
@@ -94,7 +95,7 @@ pub(super) fn with_logical_case_file(
             )?;
 
             let source_connection =
-                app_services::source_db::open_source_db(&case_root, &data_source_id)?;
+                source_kernel::source_db::open_source_db(&case_root, &data_source_id)?;
             DataSourceRepo::new(&source_connection)
                 .upsert_source_local_metadata(&case_id, &data_source)?;
 
@@ -109,7 +110,7 @@ pub(super) fn with_logical_case_file(
                 .find(|entry| entry.name == file_name)
                 .map(|entry| entry.id.0)
                 .expect("file should be enumerated");
-            let file_id = app_services::source_db::GlobalFileId::new(
+            let file_id = source_kernel::source_db::GlobalFileId::new(
                 data_source_id,
                 domain::FileEntryId(local_file_id),
             )
@@ -167,7 +168,7 @@ pub(super) fn with_raw_exfat_case_file(
                 &storage,
             )?;
             let source_connection =
-                app_services::source_db::open_source_db(&case_root, &data_source_id)?;
+                source_kernel::source_db::open_source_db(&case_root, &data_source_id)?;
             DataSourceRepo::new(&source_connection)
                 .upsert_source_local_metadata(&case_id, &data_source)?;
             publish_exfat_partition_metadata(&source_connection, &data_source_id)?;
@@ -198,7 +199,7 @@ pub(super) fn with_raw_exfat_case_file(
             FileRepo::new(&source_connection).set_partition_index_by_id(&file_id, 0)?;
             crate::tests::source_fixture::seal_source(&source_connection, &data_source_id)?;
             let global_file_id =
-                app_services::source_db::GlobalFileId::new(data_source_id, file_id)
+                source_kernel::source_db::GlobalFileId::new(data_source_id, file_id)
                     .encode()
                     .0;
 
@@ -216,7 +217,7 @@ fn publish_exfat_partition_metadata(
     connection: &rusqlite::Connection,
     data_source_id: &domain::DataSourceId,
 ) -> Result<(), persistence_sqlite::DbError> {
-    let storage = app_services::source_db::open_fjall_source_for_build(connection, data_source_id)
+    let storage = source_kernel::source_db::open_fjall_source_for_build(connection, data_source_id)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let record = persistence_source::fjall::PartitionRecord {
         id: "partition:0".to_string(),

@@ -19,9 +19,10 @@ use app_services::bitlocker_service::{
 use app_services::datasource_service::{
     detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemKind,
 };
-use app_services::file_service::PreviewRuntimeRegistry;
-use app_services::{file_service, parallel_enum, staging};
+use app_services::{parallel_enum, staging};
 use domain::{DataSourceId, DataSourcePlatform};
+use evidence_access::file_service;
+use evidence_access::file_service::PreviewRuntimeRegistry;
 use image_e01::E01Reader;
 use persistence_source::repositories::staging_repo::StagingRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
@@ -132,7 +133,7 @@ fn enumerate_staged_catalog(
     env_name: &str,
 ) -> persistence_sqlite::DbResult<(u64, u64, u64)> {
     app_services::partition_storage_service::replace_from_probe(
-        &app_services::source_db::open_fjall_source_read_write(case_root, &data_source_id.0)
+        &source_kernel::source_db::open_fjall_source_read_write(case_root, &data_source_id.0)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?,
         data_source_id,
         &probe.partitions,
@@ -159,7 +160,7 @@ fn enumerate_staged_catalog(
             ImageFilesystemKind::Btrfs => "BTRFS",
             ImageFilesystemKind::BitLocker | ImageFilesystemKind::LvmPool => continue,
         };
-        let partition_work = app_services::import_pipeline::build_partition_work(
+        let partition_work = import_core::import_pipeline::build_partition_work(
             fixture,
             &domain::DataSourceKind::E01,
             partition.index,
@@ -263,7 +264,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                 platform,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let source_conn = app_services::source_db::open_source_db(&active.case_root, &source.id)
+            let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &source.id)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
@@ -302,7 +303,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                 env_name,
             )
             .map(|(files, directories, total_size)| {
-                app_services::file_service::EnumerationStats {
+                evidence_access::file_service::EnumerationStats {
                     file_count: files,
                     dir_count: directories,
                     total_size,
@@ -355,7 +356,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                         status.unlocked,
                         "{env_name}: BitLocker partition {partition_index} did not unlock"
                     );
-                    let tasks = app_services::task_runtime::TaskManager::new();
+                    let tasks = source_kernel::task_runtime::TaskManager::new();
                     let scheduled =
                         app_services::structure_unlocked_import_service::schedule_unlocked_catalog(
                             app_services::structure_unlocked_import_service::UnlockedCatalogImport {
@@ -393,7 +394,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                 }
             }
 
-            let source_conn = app_services::source_db::open_source_db(&active.case_root, &source.id)
+            let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &source.id)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
             let counts = read_catalog_counts(&source_conn, &source.id)?;
@@ -489,7 +490,7 @@ fn assert_source_file_extraction(
     let export_root = TempDir::new()?;
     let mut failures = Vec::new();
     for (local_id, size) in candidates {
-        let global_id = app_services::source_db::GlobalFileId::new(
+        let global_id = source_kernel::source_db::GlobalFileId::new(
             data_source_id.clone(),
             domain::FileEntryId(local_id),
         )

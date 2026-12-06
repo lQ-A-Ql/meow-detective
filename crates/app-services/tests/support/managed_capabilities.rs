@@ -1,4 +1,4 @@
-use app_services::active_case::ActiveCase;
+use source_kernel::active_case::ActiveCase;
 
 pub fn assert_states(active: &ActiveCase, artifacts: transport::dto::CapabilityStateDto) {
     let connection = persistence_sqlite::open_existing(&active.db_path()).unwrap();

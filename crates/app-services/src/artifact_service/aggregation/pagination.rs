@@ -12,7 +12,7 @@ use transport::{
 };
 
 use super::super::{source_routing::artifact_to_source_dto, ArtifactServiceError};
-use crate::source_db;
+use source_kernel::source_db;
 
 mod offset;
 

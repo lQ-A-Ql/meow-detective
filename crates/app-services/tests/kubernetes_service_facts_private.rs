@@ -7,7 +7,7 @@ fn retained_kubernetes_catalog_contains_resolved_kubelet_units() {
     let root = std::path::PathBuf::from(
         std::env::var_os("FORENSICS_K8S_RETAINED_CASE_ROOT").expect("retained case"),
     );
-    let case = app_services::connection::open_existing_case_db(&root.join("app.db")).unwrap();
+    let case = source_kernel::connection::open_existing_case_db(&root.join("app.db")).unwrap();
     let case_id = domain::CaseId(
         case.query_row("SELECT id FROM cases LIMIT 1", [], |row| row.get(0))
             .unwrap(),
@@ -18,7 +18,7 @@ fn retained_kubernetes_catalog_contains_resolved_kubelet_units() {
             continue;
         }
         let control =
-            app_services::source_db::open_registered_source_db_read_only(&case, &root, &source.id)
+            source_kernel::source_db::open_registered_source_db_read_only(&case, &root, &source.id)
                 .unwrap();
         persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
             .visit_by_family(Some("LinuxSystemConfig"), |artifact| {

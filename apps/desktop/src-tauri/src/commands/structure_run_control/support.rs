@@ -1,4 +1,4 @@
-use app_services::active_case::ActiveCase;
+use source_kernel::active_case::ActiveCase;
 use structure_runtime::structure_run_control_service::StructureRunControlService;
 use transport::CommandError;
 

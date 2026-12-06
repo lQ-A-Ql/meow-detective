@@ -1,15 +1,15 @@
 use app_services::{
-    active_case::ActiveCase,
     case_service,
     import_analysis::ImportAnalysisMode,
-    import_pipeline::{ImportEventSink, ImportProfiler},
-    import_precheck, source_db,
+    import_precheck,
     structure_run_capabilities::{NativeProcessingProgress, StructureRunCapabilityPort},
 };
 use domain::{DataSourceId, DataSourcePlatform};
+use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use serde::Serialize;
 use serde_json::{json, Value};
+use source_kernel::{active_case::ActiveCase, source_db};
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
@@ -477,14 +477,14 @@ impl RssSampler {
     fn start() -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
-        let start_mib = app_services::runtime_resources::current_rss_mb();
+        let start_mib = source_kernel::runtime_resources::current_rss_mb();
         let worker = thread::spawn(move || {
             let mut peak = start_mib;
             while !worker_stop.load(Ordering::Acquire) {
-                peak = peak.max(app_services::runtime_resources::current_rss_mb());
+                peak = peak.max(source_kernel::runtime_resources::current_rss_mb());
                 thread::sleep(Duration::from_millis(2));
             }
-            peak.max(app_services::runtime_resources::current_rss_mb())
+            peak.max(source_kernel::runtime_resources::current_rss_mb())
         });
         Self {
             stop,
@@ -494,12 +494,12 @@ impl RssSampler {
     }
 
     fn finish(mut self) -> Value {
-        let end_mib = app_services::runtime_resources::current_rss_mb();
+        let end_mib = source_kernel::runtime_resources::current_rss_mb();
         self.stop.store(true, Ordering::Release);
         let peak = self.worker.take().unwrap().join().unwrap();
         json!({"rssAtStartMiB":self.start_mib,"rssAtEndMiB":end_mib,"sampledPeakRssMiB":peak.max(end_mib),
             "peakDeltaMiB":peak.max(end_mib).saturating_sub(self.start_mib),"sampleIntervalMs":2,
-            "processLifetimePeakRssMiB":app_services::runtime_resources::peak_rss_mb()})
+            "processLifetimePeakRssMiB":source_kernel::runtime_resources::peak_rss_mb()})
     }
 }
 

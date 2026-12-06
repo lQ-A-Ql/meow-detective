@@ -5,11 +5,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_services::{
-    bitlocker_runtime::BitLockerUnlockRegistry,
-    file_service::{self, FileExtractionProgressPhase, FileExtractionProgressUpdate},
-};
+use app_services::bitlocker_runtime::BitLockerUnlockRegistry;
 use domain::DataSourceId;
+use evidence_access::file_service::{
+    self, FileExtractionProgressPhase, FileExtractionProgressUpdate,
+};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -57,7 +57,7 @@ pub(crate) fn run(context: Context<'_>) -> persistence_sqlite::DbResult<()> {
     let mut failures = Vec::new();
 
     for (ordinal, candidate) in candidates.into_iter().enumerate() {
-        let global_id = app_services::source_db::GlobalFileId::new(
+        let global_id = source_kernel::source_db::GlobalFileId::new(
             context.data_source_id.clone(),
             domain::FileEntryId(candidate.local_id.clone()),
         )
@@ -208,6 +208,7 @@ fn measure_candidate(
             file_id: global_id,
             destination_path: destination,
             overwrite: false,
+            destination_scope: file_service::FileExtractionDestinationScope::External,
         },
         &mut progress,
     )

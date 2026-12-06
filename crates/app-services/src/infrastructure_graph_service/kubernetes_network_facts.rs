@@ -4,12 +4,10 @@ use persistence_source::repositories::infrastructure_network_fact_repo::{
 };
 use rusqlite::Connection;
 
-use crate::{
-    cluster_service::{
-        parse_kubernetes_network_resources, parse_static_pod_manifests, KubernetesNetworkResource,
-    },
-    file_service::{read_file_bytes_for_case, SourceReadContext},
+use crate::cluster_service::{
+    parse_kubernetes_network_resources, parse_static_pod_manifests, KubernetesNetworkResource,
 };
+use evidence_access::file_service::{read_file_bytes_for_case, SourceReadContext};
 
 const MAX_RESOURCE_FILES: usize = 256;
 const MAX_RESOURCE_BYTES: u64 = 1024 * 1024;

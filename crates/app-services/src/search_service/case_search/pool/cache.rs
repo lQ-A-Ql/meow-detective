@@ -1,8 +1,8 @@
 use super::budget::WORKSPACE_BYTES;
 use super::entry::{CachedIndex, CachedSession, IndexKey, QueryKey};
-use crate::resource_budget::{ResourceError, ResourcePermit, ResourcePool, Resources};
 use crate::search_service::SearchError;
 use lru::LruCache;
+use source_kernel::resource_budget::{ResourceError, ResourcePermit, ResourcePool, Resources};
 use std::{
     num::NonZeroUsize,
     sync::{Arc, Mutex},

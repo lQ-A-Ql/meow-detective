@@ -17,8 +17,8 @@ use app_services::bitlocker_service::{
     BitLockerKeyStore, BitLockerKeyStoreError, BitLockerRuntimeContext, DictionaryAttackOutcome,
     DictionaryAttackRequest,
 };
-use app_services::file_service::PreviewRuntimeRegistry;
 use domain::{DataSourceKind, DataSourcePlatform};
+use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::{audit_repo::AuditRepo, datasource_repo::DataSourceRepo};
 use sha2::{Digest, Sha256};
 use volume_bitlocker::{MetadataFingerprint, PersistedKeyBlob};
@@ -100,12 +100,12 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
         })
         .expect("attach source");
     let source_conn =
-        app_services::source_db::open_source_db(&active.case_root, &source.id).expect("source db");
+        source_kernel::source_db::open_source_db(&active.case_root, &source.id).expect("source db");
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .expect("source metadata");
     let partition_storage =
-        app_services::source_db::open_fjall_source_read_write(&active.case_root, &source.id.0)
+        source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &source.id.0)
             .expect("partition storage");
     partition_storage
         .partition_replace_by_source(

@@ -5,7 +5,6 @@
 
 use app_services::{
     case_service,
-    source_db::{open_fjall_source_for_build, open_source_db},
     timeline_service::{
         acquire_rebuild_guard, count_timeline_events_for_case, get_timeline_event_by_id_for_case,
         get_timeline_facets_for_case, get_timeline_projection_status, query_timeline_aggregated,
@@ -20,6 +19,7 @@ use persistence_source::fjall::{
     TimelineRecord,
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use source_kernel::source_db::{open_fjall_source_for_build, open_source_db};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 
@@ -46,7 +46,7 @@ fn record(source_id: &str, id: &str, when: chrono::DateTime<Utc>) -> TimelineRec
 /// Register, open, populate, and seal a fixture source. When `marker` is given
 /// the explicit timeline projection state marker is written.
 fn publish_source(
-    case: &app_services::active_case::ActiveCase,
+    case: &source_kernel::active_case::ActiveCase,
     source_id: &str,
     records: &[TimelineRecord],
     marker: Option<(TimelineProjectionState, Option<String>)>,
@@ -103,7 +103,7 @@ fn publish_source(
 }
 
 fn run_with_conn<T>(
-    case: &app_services::active_case::ActiveCase,
+    case: &source_kernel::active_case::ActiveCase,
     f: impl FnOnce(&rusqlite::Connection) -> Result<T, TimelineServiceError>,
 ) -> T {
     case.with_conn(|connection| {

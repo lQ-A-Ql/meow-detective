@@ -1,10 +1,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use app_services::mount_service::{
-    prepare_physical_mount_source, MountServiceError, PreparedPhysicalImageKind,
-};
-use physical_mount::{PhysicalImageKind, PhysicalMount, PhysicalMountError};
+use physical_mount::{PhysicalMount, PhysicalMountError};
+use source_reconstruction::mount_service::{MountService, MountServiceError};
 use thiserror::Error;
 use transport::dto::{MountModeDto, MountStateDto, MountStatusDto, MountTargetDto};
 
@@ -63,28 +61,17 @@ impl PhysicalMountRegistry {
     pub(crate) fn mount(
         &self,
         case_conn: &rusqlite::Connection,
+        case_root: &std::path::Path,
         case_id: &domain::CaseId,
         data_source_id: &domain::DataSourceId,
     ) -> Result<MountStatusDto, PhysicalMountRegistryError> {
         self.reject_duplicate(data_source_id)?;
-        let prepared = prepare_physical_mount_source(case_conn, data_source_id)?;
-        let kind = match prepared.image_kind {
-            PreparedPhysicalImageKind::E01 => PhysicalImageKind::E01,
-            PreparedPhysicalImageKind::Raw => PhysicalImageKind::Raw,
-            PreparedPhysicalImageKind::MdRaid => {
-                return Err(PhysicalMountRegistryError::Source(
-                    MountServiceError::Unsupported(
-                        "MD RAID logical sources cannot be presented as physical disks".to_string(),
-                    ),
-                ));
-            }
-        };
+        let prepared = MountService::new(case_conn, case_root, case_id).physical(data_source_id)?;
         tracing::info!(
             data_source_id = %data_source_id.0,
-            source_binding = %prepared.source_binding,
             "Starting read-only physical-disk mount"
         );
-        let mount = PhysicalMount::start(&prepared.source_path, kind)?;
+        let mount = PhysicalMount::start(prepared.into_device()?)?;
         let mount_id = mount.mount_id().to_string();
         let device_path = mount.physical_device_path().map(str::to_string);
         let status = MountStatusDto {

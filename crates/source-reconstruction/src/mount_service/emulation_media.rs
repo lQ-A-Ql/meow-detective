@@ -18,20 +18,23 @@ pub struct EmulationMediaPlan {
     pub dependencies: Vec<SourceRevisionRef>,
 }
 
-pub fn is_composed_source(
-    conn: &Connection,
-    source: &DataSourceId,
-) -> Result<bool, MountServiceError> {
-    Ok(matches!(
-        DataSourceRepo::new(conn).source_kind(source)?,
-        DataSourceKind::LvmLogicalVolume
-    ))
-}
-
 pub fn plan_emulation_media(
     conn: &Connection,
     case: &CaseId,
     source: &DataSourceId,
+) -> Result<EmulationMediaPlan, MountServiceError> {
+    let selected = DataSourceRepo::new(conn)
+        .find_by_id(case, source)?
+        .ok_or_else(|| MountServiceError::NotFound(source.0.clone()))?;
+    let reference = SourceRevisionRepo::new(conn).current(&case.0, &source.0)?.0;
+    resolve_media(conn, case, selected, reference)
+}
+
+pub(super) fn resolve_media(
+    conn: &Connection,
+    case: &CaseId,
+    selected: DataSource,
+    reference: SourceRevisionRef,
 ) -> Result<EmulationMediaPlan, MountServiceError> {
     let repo = DataSourceRepo::new(conn);
     let sources = repo
@@ -39,12 +42,7 @@ pub fn plan_emulation_media(
         .into_iter()
         .map(|source| (source.id.0.clone(), source))
         .collect::<BTreeMap<_, _>>();
-    let selected = sources
-        .get(&source.0)
-        .cloned()
-        .ok_or_else(|| MountServiceError::NotFound(source.0.clone()))?;
     let revisions = SourceRevisionRepo::new(conn);
-    let reference = revisions.current(&case.0, &source.0)?.0;
     let dependencies = revisions.dependency_revisions(&reference)?;
     let mut pending = vec![reference];
     let mut visited = BTreeSet::new();
@@ -107,6 +105,21 @@ pub fn media_source_scope(
     root: &Path,
     reference: &SourceRevisionRef,
 ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, MountServiceError> {
-    evidence_access::structure_access::acquire_registered_scope(conn, root, reference)
-        .map_err(|error| MountServiceError::Reader(error.to_string()))
+    let scope = evidence_access::structure_access::acquire_registered_scope(conn, root, reference)
+        .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+    for dependency in scope.dependencies() {
+        let id = DataSourceId(dependency.source_id.clone());
+        if matches!(
+            DataSourceRepo::new(conn).source_kind(&id)?,
+            DataSourceKind::Raw | DataSourceKind::E01
+        ) {
+            let (content, _permit) =
+                evidence_access::source_runtime::content::load_registered_content(
+                    conn, root, dependency,
+                )?;
+            content.snapshot.validate()?;
+        }
+    }
+    scope.validate()?;
+    Ok(scope)
 }

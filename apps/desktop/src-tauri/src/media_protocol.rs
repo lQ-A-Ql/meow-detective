@@ -1,5 +1,5 @@
 use crate::state::AppState;
-use app_services::file_service;
+use app_services::evidence::EvidenceService;
 use base64::Engine;
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -259,8 +259,12 @@ fn preview_session_metadata(
             "media handle expired or invalid".to_string(),
         )
     };
-    file_service::preview_session_metadata(&state.preview_runtime, case_id, handle_id)
-        .map_err(unavailable)
+    EvidenceService::new(
+        state.preview_runtime.clone(),
+        state.bitlocker_runtime.clone(),
+    )
+    .session_metadata(case_id, handle_id)
+    .map_err(unavailable)
 }
 
 fn read_media_protocol_bytes(
@@ -272,9 +276,11 @@ fn read_media_protocol_bytes(
     offset: u64,
     length: u32,
 ) -> Result<Vec<u8>, (StatusCode, String)> {
-    let response = file_service::read_preview_session_range_for_case_with_bitlocker(
-        &state.bitlocker_runtime,
-        &state.preview_runtime,
+    let response = EvidenceService::new(
+        state.preview_runtime.clone(),
+        state.bitlocker_runtime.clone(),
+    )
+    .read(
         conn,
         case_root,
         case_id,
@@ -285,7 +291,7 @@ fn read_media_protocol_bytes(
         },
     )
     .map_err(|error| {
-        if matches!(error, file_service::FileServiceError::NotFound(_)) {
+        if matches!(error, app_services::evidence::FileServiceError::NotFound(_)) {
             (
                 StatusCode::GONE,
                 "media handle expired or invalid".to_string(),

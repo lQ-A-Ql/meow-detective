@@ -91,7 +91,7 @@ fn register_ready_source(
     DataSourceRepo::new(case_conn)
         .insert_with_storage(&domain::CaseId("case-1".to_string()), &source, &storage)
         .unwrap();
-    let source_conn = crate::source_db::open_source_db(case_root, &source.id).unwrap();
+    let source_conn = source_kernel::source_db::open_source_db(case_root, &source.id).unwrap();
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&domain::CaseId("case-1".to_string()), &source)
         .unwrap();
@@ -103,7 +103,7 @@ fn open_fixture_source(
     case_root: &std::path::Path,
     source_id: &DataSourceId,
 ) -> rusqlite::Connection {
-    let connection = crate::source_db::open_source_db(case_root, source_id).unwrap();
+    let connection = source_kernel::source_db::open_source_db(case_root, source_id).unwrap();
     seal_source(&connection);
     connection
 }

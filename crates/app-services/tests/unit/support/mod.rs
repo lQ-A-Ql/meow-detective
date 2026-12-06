@@ -17,7 +17,10 @@ macro_rules! native_source_test_support {
 
             impl NativeSourceFixture {
                 pub(crate) fn new(source_id: &str, case_id: &str) -> Self {
-                    let root = tempfile::tempdir().expect("create native source root");
+                    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../.codex-tmp/native-source-tests");
+                    std::fs::create_dir_all(&workspace).expect("create native source workspace");
+                    let root = tempfile::tempdir_in(workspace).expect("create native source root");
                     let case_root = root.path().join("case");
                     std::fs::create_dir_all(case_root.join("artifacts/objects"))
                         .expect("create case artifact storage");

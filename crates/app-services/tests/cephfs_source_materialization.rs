@@ -9,11 +9,6 @@ use app_services::{
         CephFsPoolProvenance, CephFsPoolRole, CephFsPresenceAssessment, CephFsPresenceState,
         CephFsSourceError, CephFsSourceMaterializationRequest, CephFsSparseExtentProof,
     },
-    file_service::{
-        extract_file_to_destination_for_case, get_file_tree_for_case,
-        open_preview_session_for_case, read_preview_bytes_for_source_case,
-        read_preview_session_bytes_for_case, PreviewRuntimeRegistry,
-    },
 };
 use ceph_wire::{
     assemble_cephfs_namespace, CephFsDentryKey, CephFsDentryKind, CephFsDentryProjection,
@@ -25,6 +20,11 @@ use chrono::Utc;
 use domain::{
     structure::{AcquisitionId, SourceRevisionContent},
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
+};
+use evidence_access::file_service::{
+    extract_file_to_destination_for_case, get_file_tree_for_case, open_preview_session_for_case,
+    read_preview_bytes_for_source_case, read_preview_session_bytes_for_case,
+    PreviewRuntimeRegistry,
 };
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
@@ -127,7 +127,7 @@ fn fixture() -> Fixture {
                 provenance_json: "{}".to_string(),
             })
             .expect("bind Ceph member");
-        drop(app_services::source_db::open_source_db(root.path(), &id).expect("create source db"));
+        drop(source_kernel::source_db::open_source_db(root.path(), &id).expect("create source db"));
         let reference = SourceRevisionRepo::new(&case_conn)
             .bind(
                 &case_id.0,
@@ -140,7 +140,7 @@ fn fixture() -> Fixture {
                 true,
             )
             .expect("bind Ceph member revision");
-        let control = app_services::source_db::open_source_db(root.path(), &id).unwrap();
+        let control = source_kernel::source_db::open_source_db(root.path(), &id).unwrap();
         evidence_access::source_runtime::content::persist_registered_content(
             &control, &reference, &content,
         )
@@ -500,7 +500,7 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
     );
 
     let source_path =
-        app_services::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
+        source_kernel::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
     let source_conn = persistence_sqlite::open_existing_source_read_only(&source_path)
         .expect("open published CephFS source database");
     let assembly = persistence_sqlite::repositories::ceph_fs_namespace_assembly_repo::
@@ -524,7 +524,7 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
             BoundedPreview
     );
     assert!(
-        app_services::source_db::source_db_path(fixture.root.path(), &result.data_source.id)
+        source_kernel::source_db::source_db_path(fixture.root.path(), &result.data_source.id)
             .parent()
             .unwrap()
             .join("source.fjall")
@@ -708,7 +708,7 @@ fn sparse_file_round_trips_evidence_proof_and_zero_fills_preview() {
     assert_eq!(bytes, vec![0; 512]);
 
     let source_path =
-        app_services::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
+        source_kernel::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
     let source_conn = persistence_sqlite::open_existing_source_read_only(&source_path)
         .expect("open sparse source database");
     let locator =
@@ -765,7 +765,7 @@ fn ready_materialization_rejects_namespace_assembly_tampering() {
     let fixture = fixture();
     let result = materialize(&fixture, true);
     let source_path =
-        app_services::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
+        source_kernel::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
     let source_conn = persistence_sqlite::open_or_create_source(&source_path)
         .expect("open source database for assembly tampering");
     source_conn
@@ -791,7 +791,7 @@ fn ready_materialization_rejects_capability_downgrade() {
     let fixture = fixture();
     let result = materialize(&fixture, true);
     let source_path =
-        app_services::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
+        source_kernel::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
     let source_conn = persistence_sqlite::open_or_create_source(&source_path)
         .expect("open source database for capability tampering");
     source_conn
@@ -826,7 +826,7 @@ fn ready_materialization_rejects_namespace_row_tampering() {
     let fixture = fixture();
     let result = materialize(&fixture, true);
     let source_path =
-        app_services::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
+        source_kernel::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
     let source_conn = persistence_sqlite::open_or_create_source(&source_path)
         .expect("open published source database for tamper fixture");
     source_conn
@@ -849,7 +849,7 @@ fn ready_materialization_rejects_file_catalog_tampering() {
     let fixture = fixture();
     let result = materialize(&fixture, true);
     let source_path =
-        app_services::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
+        source_kernel::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
     let source_conn = persistence_sqlite::open_or_create_source(&source_path)
         .expect("open published source database for catalog tamper fixture");
     assert!(persistence_source::detail::update_catalog_parent(
@@ -882,7 +882,7 @@ fn incomplete_cephfs_namespace_is_retained_without_file_rows_or_ready_access() {
         .expect("incomplete storage exists");
     assert_eq!(storage.import_state, "failed");
     let source_path =
-        app_services::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
+        source_kernel::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
     assert!(source_path.is_file());
     let source_conn = persistence_sqlite::open_existing_source_read_only(&source_path)
         .expect("open retained incomplete source database");
@@ -935,7 +935,7 @@ fn incomplete_cephfs_namespace_is_retained_without_file_rows_or_ready_access() {
         persistence_sqlite::repositories::ceph_fs_capability_repo::CephFsSourceCapability::
             MetadataOnly
     );
-    assert!(app_services::source_db::open_ready_source_by_id(
+    assert!(source_kernel::source_db::open_ready_source_by_id(
         &fixture.case_conn,
         fixture.root.path(),
         &fixture.case_id,
@@ -986,7 +986,7 @@ fn published_source_is_recovered_after_case_state_commit_failure() {
         "unexpected first publish error: {first_error}"
     );
     let source_id = registered_cephfs_source_id(&fixture);
-    let source_path = app_services::source_db::source_db_path(fixture.root.path(), &source_id);
+    let source_path = source_kernel::source_db::source_db_path(fixture.root.path(), &source_id);
     assert!(
         source_path.is_file(),
         "sealed source DB must survive for recovery"
@@ -1058,12 +1058,13 @@ fn cephfs_prepared_build_recovers_before_source_database_rename() {
         &publication.attempt_id,
     )
     .unwrap();
-    let close = app_services::storage_runtime::close_source_store_at_path(&layout.published_path())
-        .unwrap()
-        .unwrap();
+    let close =
+        source_kernel::storage_runtime::close_source_store_at_path(&layout.published_path())
+            .unwrap()
+            .unwrap();
     std::fs::rename(layout.published_path(), layout.build_path()).unwrap();
     std::fs::rename(
-        app_services::source_db::source_db_path(fixture.root.path(), &source_id),
+        source_kernel::source_db::source_db_path(fixture.root.path(), &source_id),
         persistence_source::publication::source_build_db_path(
             fixture.root.path(),
             &source_id,
@@ -1177,7 +1178,7 @@ fn cephfs_cancelled_publication_cleans_only_the_unpublished_attempt_and_retries(
     .unwrap();
     assert!(!layout.build_path().exists());
     assert!(!layout.published_path().exists());
-    assert!(!app_services::source_db::source_db_path(fixture.root.path(), &source_id).exists());
+    assert!(!source_kernel::source_db::source_db_path(fixture.root.path(), &source_id).exists());
     assert!(
         persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo::new(
             &fixture.case_conn
@@ -1263,7 +1264,7 @@ fn ready_summary_requires_a_finalized_source_database() {
     let fixture = fixture();
     let result = materialize(&fixture, true);
     let source_path =
-        app_services::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
+        source_kernel::source_db::source_db_path(fixture.root.path(), &result.data_source.id);
     let source_conn = persistence_sqlite::open_or_create_source(&source_path)
         .expect("open published source database");
     source_conn
@@ -1289,7 +1290,7 @@ fn deleting_cephfs_source_removes_only_derived_storage_and_lineage() {
     case_service::delete_data_source_in(&fixture.case_conn, fixture.root.path(), &source_id.0)
         .expect("delete CephFS source");
 
-    assert!(!app_services::source_db::source_db_path(fixture.root.path(), &source_id).exists());
+    assert!(!source_kernel::source_db::source_db_path(fixture.root.path(), &source_id).exists());
     assert!(DataSourceRepo::new(&fixture.case_conn)
         .find_storage(&source_id)
         .expect("query deleted storage")

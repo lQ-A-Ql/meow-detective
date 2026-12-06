@@ -3,8 +3,8 @@ use app_services::{
         recover_pending_case_projections, CaseProjectionRuntime, CaseProjectionScheduleError,
     },
     case_service,
-    task_runtime::TaskManager,
 };
+use source_kernel::task_runtime::TaskManager;
 use std::sync::Arc;
 
 #[path = "support/evidence_case.rs"]

@@ -12,11 +12,13 @@ mod process;
 #[path = "../../support/unified_import_fixture.rs"]
 mod unified_import_fixture;
 
-fn imported_case() -> (tempfile::TempDir, crate::active_case::ActiveCase) {
+fn imported_case() -> (tempfile::TempDir, source_kernel::active_case::ActiveCase) {
     imported_case_with_sources(1)
 }
 
-fn imported_case_with_sources(count: usize) -> (tempfile::TempDir, crate::active_case::ActiveCase) {
+fn imported_case_with_sources(
+    count: usize,
+) -> (tempfile::TempDir, source_kernel::active_case::ActiveCase) {
     let root = tempfile::tempdir().unwrap();
     let active =
         case_service::create_case(&root.path().join("cases"), "report-acceptance", None).unwrap();

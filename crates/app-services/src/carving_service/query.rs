@@ -35,7 +35,7 @@ pub fn search_carved_artifacts(
     }
     let source_revision =
         super::access::source_revision(conn, root, case, &request.data_source_id)?;
-    let source = crate::source_db::open_ready_source_read_only_by_id(
+    let source = source_kernel::source_db::open_ready_source_read_only_by_id(
         conn,
         root,
         case,

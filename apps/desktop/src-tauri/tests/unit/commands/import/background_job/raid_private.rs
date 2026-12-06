@@ -6,8 +6,7 @@ use std::{
 };
 
 use app_services::{
-    case_service, cluster_service, source_db,
-    structure_run_capabilities::StructureRunCapabilityPort,
+    case_service, cluster_service, structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{
     structure::{RunOwner, RunState},
@@ -18,6 +17,7 @@ use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo, linux_import_set_repo::LinuxImportSetRepo,
     source_revision_repo::SourceRevisionRepo,
 };
+use source_kernel::source_db;
 use structure_runtime::{
     structure_import_service::{
         publish_import_outcome, submit_structure_import, StructureImportRequest,
@@ -231,11 +231,11 @@ fn assert_native_files(conn: &rusqlite::Connection, case: &CaseId, source: &doma
             .unwrap();
         assert_eq!(entry.size, Some(size));
         let mut reader =
-            app_services::file_service::open_file_content_by_id(conn, &entry.id).unwrap();
+            evidence_access::file_service::open_file_content_by_id(conn, &entry.id).unwrap();
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).unwrap();
         assert_eq!(hex::encode(Sha256::digest(&bytes)), sha256, "{path}");
-        let header = app_services::file_service::FileHeaderReadCache::new(case.0.clone())
+        let header = evidence_access::file_service::FileHeaderReadCache::new(case.0.clone())
             .read_file_header_by_id(conn, &entry.id, 64)
             .unwrap();
         assert_eq!(header, bytes[..bytes.len().min(64)]);

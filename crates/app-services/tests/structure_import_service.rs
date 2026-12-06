@@ -256,7 +256,7 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
         associated.state,
         transport::dto::StructureRunStateDto::Succeeded
     );
-    let sources = app_services::file_service::get_data_sources_for_case(
+    let sources = evidence_access::file_service::get_data_sources_for_case(
         &fixture.connection,
         fixture.root.path(),
         &fixture.case_id,

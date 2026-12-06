@@ -2,9 +2,9 @@ use app_services::{
     bitlocker_runtime::BitLockerUnlockRegistry,
     bitlocker_service::{BitLockerKeyStore, BitLockerKeyStoreError, BitLockerRuntimeContext},
     datasource_service::{detect_image_filesystem, PartitionRecord, PartitionStatus},
-    file_service::PreviewRuntimeRegistry,
 };
 use domain::{DataSourceKind, DataSourcePlatform};
+use evidence_access::file_service::PreviewRuntimeRegistry;
 use evidence_core::{EvidenceReader, PartitionWindowReader};
 use image_e01::E01Reader;
 use memory_windows::{recover_vmks_structurally, TargetedKernelSearchLimits};
@@ -237,12 +237,12 @@ fn private_liuyang_memory_image_completes_the_production_unlock_service() {
             )
             .expect("attach private E01");
             let source_conn =
-                app_services::source_db::open_source_db(&active.case_root, &source.id)
+                source_kernel::source_db::open_source_db(&active.case_root, &source.id)
                     .expect("open isolated source DB");
             DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .expect("persist source-local metadata");
-            let partition_storage = app_services::source_db::open_fjall_source_read_write(
+            let partition_storage = source_kernel::source_db::open_fjall_source_read_write(
                 &active.case_root,
                 &source.id.0,
             )
@@ -419,12 +419,12 @@ fn private_liuyang_memory_unlock_reconstructs_the_expected_recovery_password() {
             )
             .expect("attach private E01");
             let source_conn =
-                app_services::source_db::open_source_db(&active.case_root, &source.id)
+                source_kernel::source_db::open_source_db(&active.case_root, &source.id)
                     .expect("open isolated source DB");
             DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .expect("persist source-local metadata");
-            let partition_storage = app_services::source_db::open_fjall_source_read_write(
+            let partition_storage = source_kernel::source_db::open_fjall_source_read_write(
                 &active.case_root,
                 &source.id.0,
             )

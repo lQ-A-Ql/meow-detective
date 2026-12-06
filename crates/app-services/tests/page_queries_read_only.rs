@@ -1,8 +1,8 @@
 //! Query entry points must preserve source files even when no WAL exists yet.
 use app_services::{
     analysis_service as analysis, case_projection_service, case_service, correlation,
-    graph_service, infrastructure_graph_service, source_db, timeline_service,
-    v2_governance_service, v3_governance_service,
+    graph_service, infrastructure_graph_service, timeline_service, v2_governance_service,
+    v3_governance_service,
 };
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
@@ -14,6 +14,7 @@ use persistence_sqlite::repositories::{
     graph_repo::GraphRepo,
 };
 use rusqlite::Connection;
+use source_kernel::source_db;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
@@ -414,7 +415,7 @@ fn projection_builder_publishes_ready_then_reports_stale_generation() {
         })
         .unwrap();
     let case_path = active.db_path();
-    let write_case = app_services::connection::open_existing_case_db(&case_path).unwrap();
+    let write_case = source_kernel::connection::open_existing_case_db(&case_path).unwrap();
     let report = case_projection_service::rebuild_case_projections(
         &write_case,
         &active.case_root,
@@ -461,7 +462,7 @@ fn projection_builder_honors_pre_cancelled_work() {
     let temp = tempfile::tempdir().unwrap();
     let active = case_service::create_case(temp.path(), "projection-cancel", None).unwrap();
     let case_path = active.db_path();
-    let connection = app_services::connection::open_existing_case_db(&case_path).unwrap();
+    let connection = source_kernel::connection::open_existing_case_db(&case_path).unwrap();
     let error = case_projection_service::rebuild_case_projections(
         &connection,
         &active.case_root,

@@ -7,7 +7,7 @@ pub(super) fn list_files(
     context: &McpHostQueryContext<'_>,
     request: &McpHostListFilesRequestDto,
 ) -> Result<FileRowsPageDto, McpHostServiceError> {
-    crate::file_service::list_file_entries_page_for_case(
+    evidence_access::file_service::list_file_entries_page_for_case(
         context.connection,
         context.case_root,
         &context.case_meta.id,

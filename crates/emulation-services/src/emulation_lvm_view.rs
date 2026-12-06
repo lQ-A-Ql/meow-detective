@@ -117,16 +117,18 @@ impl CowDiskView for LvmSessionView {
     }
 
     fn read_exact_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), EmulationError> {
-        self.validate_read_scope()?;
-        let pool = self.pool.lock().map_err(|_| EmulationError::LockPoisoned)?;
-        let mut reader = pool.open_volume(self.index).map_err(mapping_error)?;
-        reader.seek(SeekFrom::Start(offset))?;
-        reader.read_exact(buffer)?;
-        if let Err(error) = self.validate_read_scope() {
+        let result = (|| {
+            self.validate_read_scope()?;
+            let pool = self.pool.lock().map_err(|_| EmulationError::LockPoisoned)?;
+            let mut reader = pool.open_volume(self.index).map_err(mapping_error)?;
+            reader.seek(SeekFrom::Start(offset))?;
+            reader.read_exact(buffer)?;
+            self.validate_read_scope()
+        })();
+        if result.is_err() {
             buffer.fill(0);
-            return Err(error);
         }
-        Ok(())
+        result
     }
 
     fn write_all_at(&self, offset: u64, buffer: &[u8]) -> Result<(), EmulationError> {

@@ -81,7 +81,7 @@ pub(super) fn factory(
             "Carving requires a RAW/E01 logical disk view",
         ));
     }
-    crate::source_runtime::open_factory(&source.source_path, &source.kind)
+    evidence_access::source_runtime::open_factory(&source.source_path, &source.kind)
         .map_err(|_| CommandError::internal("Cannot open carving evidence view"))
 }
 pub(crate) fn validate_request(
@@ -187,7 +187,7 @@ pub(super) fn dto(
         return Err(CommandError::security("Carving validator version mismatch"));
     }
     Ok(CarvedArtifactDto {
-        artifact_id: crate::source_db::encode_source_scoped_id(source, &artifact.id.0),
+        artifact_id: source_kernel::source_db::encode_source_scoped_id(source, &artifact.id.0),
         data_source_id: source.0.clone(),
         source_revision: value("sourceRevision")?,
         view: value("view")?,
@@ -203,10 +203,11 @@ pub(super) fn load(
     case: &CaseId,
     id: &str,
 ) -> Result<CarvedArtifactDto, CommandError> {
-    let (source, local) = crate::source_db::parse_source_scoped_id("Carved artifact", id)
+    let (source, local) = source_kernel::source_db::parse_source_scoped_id("Carved artifact", id)
         .map_err(CommandError::from_service_error)?;
-    let source_db = crate::source_db::open_ready_source_read_only_by_id(conn, root, case, &source)
-        .map_err(CommandError::from_service_error)?;
+    let source_db =
+        source_kernel::source_db::open_ready_source_read_only_by_id(conn, root, case, &source)
+            .map_err(CommandError::from_service_error)?;
     let artifact = ArtifactRepo::new(&source_db.connection)
         .find_by_id(&local)
         .map_err(CommandError::from_service_error)?

@@ -10,7 +10,7 @@ use transport::dto::{CapabilityKindDto, CapabilityStateDto};
 mod projection_support;
 
 struct Fixture {
-    case: app_services::active_case::ActiveCase,
+    case: source_kernel::active_case::ActiveCase,
     source: DataSourceId,
     _root: tempfile::TempDir,
 }
@@ -37,12 +37,12 @@ fn fixture(import_state: &str, platform: Option<&str>) -> Fixture {
         DataSourceRepo::new(conn).insert_with_storage(&case.meta.id, &data_source, &storage)
     })
     .unwrap();
-    let source_conn = app_services::source_db::open_source_db(&case.case_root, &source).unwrap();
+    let source_conn = source_kernel::source_db::open_source_db(&case.case_root, &source).unwrap();
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &data_source)
         .unwrap();
     let fjall =
-        app_services::source_db::open_fjall_source_for_build(&source_conn, &source).unwrap();
+        source_kernel::source_db::open_fjall_source_for_build(&source_conn, &source).unwrap();
     let receipt = projection_support::mark_source_projection_complete(&fjall, &source.0);
     persistence_source::fjall::seal_source_generation_with_control(
         fjall.source_store(),

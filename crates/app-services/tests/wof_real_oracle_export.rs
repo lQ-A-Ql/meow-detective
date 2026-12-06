@@ -4,9 +4,9 @@ use std::{
     path::PathBuf,
 };
 
-use app_services::source_db::GlobalFileId;
 use domain::{CaseMeta, FileEntryId};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use source_kernel::source_db::GlobalFileId;
 
 #[test]
 #[ignore = "requires a private imported case, WOF file and explicit oracle export directory"]
@@ -37,7 +37,7 @@ fn export_owned_wof_stream_for_independent_oracle() {
     assert_eq!(local[0], "mft");
     let index: usize = local[1].parse().unwrap();
     let inode: u64 = local[2].parse().unwrap();
-    let ready = app_services::source_db::open_ready_source_read_only_by_id(
+    let ready = source_kernel::source_db::open_ready_source_read_only_by_id(
         &conn,
         &root,
         &meta.id,

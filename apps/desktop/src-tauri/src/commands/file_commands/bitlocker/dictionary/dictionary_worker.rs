@@ -50,7 +50,7 @@ pub(super) fn run_dictionary_attack(
         None,
     );
     let connection =
-        match app_services::connection::open_existing_case_db(&case_root.join("app.db")) {
+        match source_kernel::connection::open_existing_case_db(&case_root.join("app.db")) {
             Ok(connection) => connection,
             Err(_) => {
                 let code = "BITLOCKER_DICTIONARY_CASE_DB_FAILED";

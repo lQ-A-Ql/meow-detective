@@ -8,26 +8,23 @@ use persistence_sqlite::repositories::{
 use rusqlite::Connection;
 use transport::dto::MountStatusDto;
 
-use super::source_validation::{
-    mount_source_binding, validate_source_identity, validate_source_kind,
-};
+use super::source_validation::{validate_source_identity, validate_source_kind};
 use super::MountServiceError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PreparedPhysicalImageKind {
+pub(super) enum PreparedPhysicalImageKind {
     E01,
     Raw,
     MdRaid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PreparedPhysicalMountSource {
+pub(super) struct PreparedPhysicalMountSource {
     pub source_path: PathBuf,
     pub image_kind: PreparedPhysicalImageKind,
-    pub source_binding: String,
 }
 
-pub fn prepare_physical_mount_source(
+pub(super) fn prepare_physical_mount_source(
     case_conn: &Connection,
     data_source_id: &DataSourceId,
 ) -> Result<PreparedPhysicalMountSource, MountServiceError> {
@@ -47,10 +44,6 @@ pub fn prepare_physical_mount_source(
     Ok(PreparedPhysicalMountSource {
         source_path,
         image_kind: prepared_kind(&source_kind)?,
-        source_binding: mount_source_binding(
-            data_source_id,
-            repo.source_fingerprint(data_source_id)?,
-        ),
     })
 }
 

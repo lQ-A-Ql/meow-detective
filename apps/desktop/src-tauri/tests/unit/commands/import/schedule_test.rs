@@ -1,7 +1,9 @@
 use domain::DataSourcePlatform;
 use transport::commands::{ImportDataSourceRequest, ImportSourceKindDto, ImportTargetPlatformDto};
 
-use super::preparation::{import_platform_from_dto, validate_import_request};
+use app_services::import::{ImportAnalysisMode, ImportSettings};
+
+use super::preparation::{import_platform_from_dto, import_request};
 
 #[test]
 fn transport_platforms_map_to_domain_platforms() {
@@ -44,8 +46,15 @@ fn retired_transport_platform_fails_before_source_access() {
         platform: ImportTargetPlatformDto::Unsupported,
         profile: None,
     };
-    let error = validate_import_request(&request).expect_err("retired platform must fail closed");
-
+    let error = import_request(
+        request,
+        ImportSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_import_workers: None,
+            max_analysis_workers: None,
+        },
+    )
+    .expect_err("retired platform must fail before source access");
     assert_eq!(error.code, "UNSUPPORTED");
     assert_eq!(error.category, "unsupported");
 }

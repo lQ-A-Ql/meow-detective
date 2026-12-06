@@ -146,10 +146,7 @@ fn indexed_fragmented_scenario_is_reproducible_and_preserves_catalog_and_bytes()
 
 #[test]
 fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
-    use app_services::{
-        file_service,
-        timeline_service::{self, TimelineQuery},
-    };
+    use app_services::timeline_service::{self, TimelineQuery};
     use persistence_sqlite::repositories::source_meta_repo::{
         SourceMetaRepo, TIMELINE_CURSOR_REVISION_KEY,
     };
@@ -238,7 +235,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
                 after_rows.extend(snapshot(conn, queries::EDGES, &normalizer.replacements()));
                 streaming::fingerprint_rows(after_rows, &normalizer)
             });
-            let fjall = app_services::source_db::open_registered_fjall_source_read_write(
+            let fjall = source_kernel::source_db::open_registered_fjall_source_read_write(
                 root,
                 &DataSourceId(source.into()),
             )

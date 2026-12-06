@@ -12,7 +12,7 @@ fn open_media_session(
     case_root: &std::path::Path,
     file_id: &str,
 ) -> persistence_sqlite::DbResult<String> {
-    app_services::file_service::open_preview_session_for_case(
+    evidence_access::file_service::open_preview_session_for_case(
         &state.preview_runtime,
         connection,
         case_root,
@@ -59,6 +59,7 @@ fn media_preview_logical_directory_reads_direct_without_service_fallback() {
                 .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
 
             assert_eq!(media.mode, MediaPreviewModeDto::Inline);
+            assert!(media.handle_id.is_some());
             let (_, encoded) = media
                 .url
                 .as_deref()

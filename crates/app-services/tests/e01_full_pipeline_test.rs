@@ -1,4 +1,5 @@
-use app_services::{case_service, datasource_service, file_service, timeline_service};
+use app_services::{case_service, datasource_service, timeline_service};
+use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use persistence_source::repositories::timeline_repo::TimelineRepo;
@@ -325,7 +326,7 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 },
             )?;
 
-            let source_conn = app_services::source_db::open_source_db(&active.case_root, &ds_id)?;
+            let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &ds_id)?;
             let source = DataSourceRepo::new(conn)
                 .find_by_case(&case_id)?
                 .into_iter()

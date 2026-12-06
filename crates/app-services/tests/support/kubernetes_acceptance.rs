@@ -87,7 +87,7 @@ pub fn process_and_verify(
         );
         facts.push(root_facts);
         artifacts +=
-            app_services::source_db::ready_source_artifact_count(root, &source.id).unwrap();
+            source_kernel::source_db::ready_source_artifact_count(root, &source.id).unwrap();
     }
     for hostname in ["master", "node1", "node2", "localhost.localdomain"] {
         assert!(

@@ -5,7 +5,7 @@ use persistence_source::runtime::StorageRuntimeError;
 use rusqlite::Connection;
 use transport::dto::FamilyCountDto;
 
-use crate::source_db;
+use source_kernel::source_db;
 
 use super::ArtifactServiceError;
 

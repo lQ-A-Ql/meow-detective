@@ -155,7 +155,7 @@ fn xfs_log_repair_and_materialization() {
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
     let xfs_records: Vec<(u32, u64, u64)> = active
         .with_conn(|case_conn| {
-            let source_conn = app_services::source_db::open_ready_source_read_only_by_id(
+            let source_conn = source_kernel::source_db::open_ready_source_read_only_by_id(
                 case_conn,
                 &case_root,
                 &case_id,

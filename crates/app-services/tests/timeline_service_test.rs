@@ -1,22 +1,23 @@
 //! Integration tests for timeline_service.
 
-use app_services::{case_service, file_service, timeline_service};
+use app_services::{case_service, timeline_service};
+use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use tempfile::TempDir;
 #[path = "support/source_generation.rs"]
 mod source_generation;
 
 fn open_source_connection(
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     data_source: &domain::DataSource,
 ) -> Result<rusqlite::Connection, persistence_sqlite::DbError> {
-    let connection = app_services::source_db::open_source_db(&active.case_root, &data_source.id)?;
+    let connection = source_kernel::source_db::open_source_db(&active.case_root, &data_source.id)?;
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&active.meta.id, data_source)?;
     Ok(connection)
 }
 
-fn setup_test_case() -> (TempDir, app_services::active_case::ActiveCase) {
+fn setup_test_case() -> (TempDir, source_kernel::active_case::ActiveCase) {
     let tmp = TempDir::new().unwrap();
     let cases_dir = tmp.path().join("cases");
     let active = case_service::create_case(&cases_dir, "timeline-test", Some("tester")).unwrap();

@@ -1,8 +1,3 @@
-use app_services::source_db;
-use app_services::storage_runtime::{
-    open_source_read_only, open_source_read_write, source_storage_root, ReadOnlyStorageRuntime,
-    ReadWriteStorageRuntime, StorageRuntimeError,
-};
 use chrono::Utc;
 use domain::DataSourceId;
 use persistence_source::fjall::{
@@ -10,6 +5,11 @@ use persistence_source::fjall::{
     ScanDirection, TimelineRecord, VersionedEnvelope,
 };
 use serde_json::json;
+use source_kernel::source_db;
+use source_kernel::storage_runtime::{
+    open_source_read_only, open_source_read_write, source_storage_root, ReadOnlyStorageRuntime,
+    ReadWriteStorageRuntime, StorageRuntimeError,
+};
 use std::collections::BTreeMap;
 use std::path::Path;
 use tempfile::tempdir;

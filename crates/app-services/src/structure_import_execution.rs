@@ -27,8 +27,8 @@ pub fn execute(
     cancel: Arc<AtomicBool>,
     started: impl FnOnce(),
 ) -> Result<RunState, CommandError> {
-    let connection = crate::connection::open_existing_case_db(&job.database)
-        .map_err(crate::connection::command_error_from_db)?;
+    let connection = source_kernel::connection::open_existing_case_db(&job.database)
+        .map_err(source_kernel::connection::command_error_from_db)?;
     execute_and_publish(
         StructureRunExecution {
             connection: &connection,

@@ -335,7 +335,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
         summary.mdraid_arrays[0].array_uuid,
         "07070707070707070707070707070707"
     );
-    assert!(!app_services::source_db::source_db_path(temporary.path(), &source_id).exists());
+    assert!(!source_kernel::source_db::source_db_path(temporary.path(), &source_id).exists());
 
     let sibling = format!("{import_set_id}-other");
     LinuxImportSetRepo::new(&conn)

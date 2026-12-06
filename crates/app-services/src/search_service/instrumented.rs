@@ -3,7 +3,7 @@ use std::path::Path;
 use transport::commands::SearchFilesRequest;
 use transport::dto::{PerformanceReportDto, SearchFileResultPageDto};
 
-use crate::performance::{measure_rows, metric, report, PerfSample};
+use source_kernel::performance::{measure_rows, metric, report, PerfSample};
 
 use super::{search_files_for_case, search_files_for_case_cursor, SearchError};
 

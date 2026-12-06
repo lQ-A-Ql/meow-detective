@@ -35,13 +35,13 @@ pub(crate) fn open_source_read_only(
         .into_iter()
         .find(|candidate| candidate.id == *data_source_id)
         .ok_or_else(|| {
-            BitLockerServiceError::Source(crate::source_db::ReadySourceError::NotFound {
+            BitLockerServiceError::Source(source_kernel::source_db::ReadySourceError::NotFound {
                 case_id: case_id.0.clone(),
                 data_source_id: data_source_id.0.clone(),
             })
         })?;
     validate_source_kind(&source.kind)?;
-    let manager = crate::source_db::SourceConnectionManager::new(case_root);
+    let manager = source_kernel::source_db::SourceConnectionManager::new(case_root);
     let source_conn = manager.open_ready_read_only(case_conn, case_id, data_source_id)?;
     let partition = PartitionRepo::new(&source_conn)
         .find_by_data_source_and_index(&data_source_id.0, partition_index as usize)?
@@ -143,7 +143,7 @@ fn open_source_factory(
             Ok(Arc::new(factory))
         }
         DataSourceKind::E01 | DataSourceKind::Raw | DataSourceKind::LocalDisk => {
-            crate::source_runtime::open_factory(&source.source_path, &source.kind)
+            evidence_access::source_runtime::open_factory(&source.source_path, &source.kind)
                 .map_err(BitLockerServiceError::EvidenceOpen)
         }
         _ => Err(BitLockerServiceError::UnsupportedSourceKind {

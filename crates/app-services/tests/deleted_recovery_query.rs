@@ -104,7 +104,7 @@ fn source_fixture(
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
 
-    let source_conn = app_services::source_db::open_source_db(case_root.path(), &data_source_id)
+    let source_conn = source_kernel::source_db::open_source_db(case_root.path(), &data_source_id)
         .expect("create source database");
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case_id, &source)

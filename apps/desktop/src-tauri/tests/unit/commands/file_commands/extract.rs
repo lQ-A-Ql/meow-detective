@@ -1,4 +1,5 @@
-use app_services::{case_service, file_service};
+use app_services::case_service;
+use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
@@ -41,7 +42,7 @@ fn extract_file_uses_entry_reader_and_writes_destination() {
                 &storage,
             )?;
             let source_connection =
-                app_services::source_db::open_source_db(&active.case_root, &data_source_id)?;
+                source_kernel::source_db::open_source_db(&active.case_root, &data_source_id)?;
             DataSourceRepo::new(&source_connection)
                 .upsert_source_local_metadata(&case_id, &data_source)?;
 
@@ -56,7 +57,7 @@ fn extract_file_uses_entry_reader_and_writes_destination() {
                 .find(|entry| entry.name == "note.txt")
                 .map(|entry| entry.id.0)
                 .expect("note.txt should be enumerated");
-            let file_id = app_services::source_db::GlobalFileId::new(
+            let file_id = source_kernel::source_db::GlobalFileId::new(
                 data_source_id,
                 domain::FileEntryId(local_file_id),
             )

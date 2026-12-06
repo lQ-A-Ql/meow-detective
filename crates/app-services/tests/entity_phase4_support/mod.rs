@@ -44,8 +44,9 @@ impl Deref for SourceFixture {
 pub fn source_db() -> SourceFixture {
     let root = tempfile::TempDir::new().expect("create source fixture root");
     let case_root = root.path().join("case");
-    let conn = app_services::source_db::open_source_db(&case_root, &DataSourceId(SOURCE_ID.into()))
-        .expect("open source database");
+    let conn =
+        source_kernel::source_db::open_source_db(&case_root, &DataSourceId(SOURCE_ID.into()))
+            .expect("open source database");
     conn.execute(
         "INSERT INTO data_sources
          (id, case_id, name, kind, source_path, imported_at)

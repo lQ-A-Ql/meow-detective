@@ -8,7 +8,7 @@ use transport::{
 
 use super::export::{timeline_event_to_dto, timeline_event_to_source_dto};
 use super::TimelineServiceError;
-use crate::source_db;
+use source_kernel::source_db;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TimelineQuery<'a> {

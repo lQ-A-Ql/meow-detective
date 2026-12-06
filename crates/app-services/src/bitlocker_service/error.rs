@@ -6,7 +6,7 @@ pub enum BitLockerServiceError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Source(#[from] crate::source_db::ReadySourceError),
+    Source(#[from] source_kernel::source_db::ReadySourceError),
     #[error("data source '{data_source_id}' does not contain partition {partition_index}")]
     PartitionNotFound {
         data_source_id: String,
@@ -43,7 +43,7 @@ pub enum BitLockerServiceError {
     #[error("the persisted BitLocker key does not match the current volume metadata")]
     PersistedKeyFingerprintMismatch,
     #[error("BitLocker preview runtime failed: {0}")]
-    PreviewRuntime(#[from] crate::file_service::FileServiceError),
+    PreviewRuntime(#[from] evidence_access::file_service::FileServiceError),
     #[error(transparent)]
     MemoryImage(#[from] memory_windows::MemoryWindowsError),
     #[error("the structurally recovered BitLocker VMK did not pass volume-bound validation")]
@@ -79,9 +79,9 @@ impl ServiceErrorCategory for BitLockerServiceError {
             Self::KeyStore(super::BitLockerKeyStoreError::Platform { .. }) => {
                 ErrorCategory::External
             }
-            Self::Source(crate::source_db::ReadySourceError::UnsupportedPlatform { .. }) => {
-                ErrorCategory::Unsupported
-            }
+            Self::Source(source_kernel::source_db::ReadySourceError::UnsupportedPlatform {
+                ..
+            }) => ErrorCategory::Unsupported,
             Self::Source(_)
             | Self::CatalogState(_)
             | Self::CatalogUpdate(_)

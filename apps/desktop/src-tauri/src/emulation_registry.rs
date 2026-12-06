@@ -3,10 +3,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use app_services::mount_service::MountServiceError;
 use domain::{CaseId, DataSourceId};
 use evidence_block::BlockDeviceError;
 use evidence_emulation::{CowDisk, CowDiskConfig, EmulationError, VmOptions, VmwareFirmware};
+use source_reconstruction::mount_service::MountServiceError;
 use thiserror::Error;
 
 use crate::emulation_backend::{self, EmulationBackendHandle};
@@ -128,7 +128,7 @@ struct EmulationEntry {
     disk: Option<Arc<CowDisk>>,
     media: Vec<media::SessionMedia>,
     media_plan: Option<transport::dto::EmulationMediaPlanDto>,
-    source_scope: Option<app_services::mount_service::EmulationSourceScope>,
+    source_resources: Option<source_reconstruction::mount_service::PreparedEmulationResources>,
     dependency_ids: Vec<String>,
     backend: Option<EmulationBackendHandle>,
     vmware: Option<VmwareControl>,

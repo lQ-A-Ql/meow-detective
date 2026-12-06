@@ -3,16 +3,16 @@ use std::{path::PathBuf, sync::Arc};
 
 use app_services::{
     bitlocker_runtime::BitLockerUnlockRegistry,
-    file_service::PreviewRuntimeRegistry,
     mcp_host_service::{execute_file_tool, McpHostFileQueryContext, McpHostQueryContext},
     registry_browser_service::RegistryBrowserRegistry,
-    source_db::GlobalFileId,
 };
 use base64::Engine;
 use domain::{CaseMeta, FileEntryId};
+use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use source_kernel::source_db::GlobalFileId;
 
 #[test]
 #[ignore = "requires an explicitly selected private case, file and expected prefix"]

@@ -13,7 +13,7 @@ use transport::dto::{
 };
 
 use super::TimelineServiceError;
-use crate::source_db;
+use source_kernel::source_db;
 
 pub fn get_timeline_projection_status(
     case_conn: &Connection,

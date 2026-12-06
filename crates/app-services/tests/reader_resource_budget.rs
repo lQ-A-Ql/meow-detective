@@ -1,6 +1,7 @@
-use app_services::{
-    clear_e01_reader_cache_for_case, open_e01_reader_cached, resource_budget::global_pool,
-    source_runtime::open_factory,
+use evidence_access::source_runtime::open_factory;
+use source_kernel::{
+    e01_reader_cache::{clear_e01_reader_cache_for_case, open_e01_reader_cached},
+    resource_budget::global_pool,
 };
 use std::{
     io::{Read, Seek, SeekFrom},
@@ -72,7 +73,7 @@ fn failed_open_releases_the_reader_and_handle_reservation() {
 
 #[test]
 fn reader_open_returns_busy_when_bound_memory_is_occupied() {
-    use app_services::resource_budget::{ResourcePool, Resources};
+    use source_kernel::resource_budget::{ResourcePool, Resources};
     let _lock = SERIAL.lock().unwrap();
     let before = global_pool().snapshot().0;
     let path = testing::fixtures::tiny_e01_image();
@@ -84,7 +85,7 @@ fn reader_open_returns_busy_when_bound_memory_is_occupied() {
         ..Default::default()
     });
     factory.bind_reader_scope(std::sync::Arc::new(
-        app_services::source_runtime::resources::WorkspaceAdmission(pool.clone()),
+        source_kernel::source_runtime::resources::WorkspaceAdmission(pool.clone()),
     ));
     let occupied = pool
         .acquire(

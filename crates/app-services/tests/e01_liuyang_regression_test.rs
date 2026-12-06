@@ -1,7 +1,8 @@
 use app_services::{
     analysis_service, artifact_service, case_service, correlation, datasource_service,
-    file_service, parallel_enum, staging, timeline_service, v2_governance_service,
+    parallel_enum, staging, timeline_service, v2_governance_service,
 };
+use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
@@ -527,7 +528,7 @@ fn liuyang_e01_parallel_mft_backfill_surfaces_users_tree() {
     });
     active
         .with_conn(|_conn| {
-            let source_conn = app_services::source_db::open_source_db(
+            let source_conn = source_kernel::source_db::open_source_db(
                 &active.case_root,
                 &data_source_id,
             )?;
@@ -773,7 +774,7 @@ fn liuyang_e01_parallel_mft_backfill_surfaces_system_volume_information_children
     });
     active
         .with_conn(|_conn| {
-            let source_conn = app_services::source_db::open_source_db(
+            let source_conn = source_kernel::source_db::open_source_db(
                 &active.case_root,
                 &data_source_id,
             )?;

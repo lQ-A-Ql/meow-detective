@@ -5,11 +5,12 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::{case_service, cluster_service, file_service, source_db};
+use app_services::{case_service, cluster_service};
 use domain::structure::{
     ByteRangeSet, ReadDemand, ReadIntent, ReadPriority, ReadVerification, SourceRevisionRef,
     StructureAttemptRef,
 };
+use evidence_access::file_service;
 use evidence_access::structure_access::{
     verify_registered_access, RegisteredAccessRequest, RegisteredFileSession,
     BTRFS_FILE_TARGET_PREFIX,
@@ -20,6 +21,7 @@ use persistence_sqlite::repositories::{
     storage_object_repo::StorageObjectRepo,
 };
 use sha2::{Digest, Sha256};
+use source_kernel::source_db;
 use source_kernel::source_runtime::verification::VerificationBatch;
 
 #[path = "support/native_member_catalog.rs"]

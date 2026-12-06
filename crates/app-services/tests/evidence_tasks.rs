@@ -38,7 +38,7 @@ fn forced_request() -> EvidenceTaskRequestDto {
 
 fn setup() -> (
     tempfile::TempDir,
-    app_services::active_case::ActiveCase,
+    source_kernel::active_case::ActiveCase,
     std::path::PathBuf,
 ) {
     let temp = tempfile::tempdir().unwrap();
@@ -80,7 +80,7 @@ fn setup() -> (
 }
 
 fn persist_digest(
-    active: &app_services::active_case::ActiveCase,
+    active: &source_kernel::active_case::ActiveCase,
     conn: &rusqlite::Connection,
     digest: &transport::dto::EvidenceDigestDto,
     source_revision: &str,

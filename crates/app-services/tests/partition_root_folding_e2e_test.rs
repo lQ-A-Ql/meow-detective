@@ -14,16 +14,18 @@
 //! (and never a raw filesystem root) is the regression guard for the bug recorded
 //! in docs/archive/status/2026-06/pause-status-2026-06-11-file-tree-sorting.md.
 
-use app_services::{file_service, staging};
+use app_services::staging;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
+use evidence_access::file_service;
 use rusqlite::{params, Connection};
 use tempfile::TempDir;
 
 const DS_ID: &str = "ds-e2e-folding";
 
 fn seed_source_connection(case_root: &std::path::Path) -> Connection {
-    let conn = app_services::source_db::open_source_db(case_root, &DataSourceId(DS_ID.to_string()))
-        .unwrap();
+    let conn =
+        source_kernel::source_db::open_source_db(case_root, &DataSourceId(DS_ID.to_string()))
+            .unwrap();
     conn.execute(
         "INSERT INTO data_sources
          (id, case_id, name, kind, source_path, imported_at)
@@ -92,8 +94,10 @@ fn seed_partitions_table(conn: &Connection) {
     storage.partition_projection_publish(DS_ID).unwrap();
 }
 
-fn source_storage(conn: &Connection) -> app_services::source_db::FjallReadWriteSourceStorageHandle {
-    app_services::source_db::open_fjall_source_for_build(conn, &DataSourceId(DS_ID.to_string()))
+fn source_storage(
+    conn: &Connection,
+) -> source_kernel::source_db::FjallReadWriteSourceStorageHandle {
+    source_kernel::source_db::open_fjall_source_for_build(conn, &DataSourceId(DS_ID.to_string()))
         .unwrap()
 }
 
@@ -134,7 +138,7 @@ fn publish_source_projection(conn: &Connection) {
 }
 
 fn catalog_records(
-    storage: &app_services::source_db::FjallReadWriteSourceStorageHandle,
+    storage: &source_kernel::source_db::FjallReadWriteSourceStorageHandle,
 ) -> Vec<persistence_source::fjall::FileEntryRecord> {
     let snapshot = storage.snapshot();
     let mut cursor = None;

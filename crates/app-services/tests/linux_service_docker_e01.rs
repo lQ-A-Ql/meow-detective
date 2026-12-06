@@ -1,12 +1,12 @@
 //! Opt-in service/Docker acceptance and Release timing against real Linux E01 evidence.
 use app_services::{
     analysis_service::{self, AnalysisExtractionProgressContext, AnalysisSourceReadRuntime},
-    file_service,
     import_analysis::ImportAnalysisMode,
-    import_pipeline::ImportProfiler,
     structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{CaseId, DataSourceId};
+use evidence_access::file_service;
+use import_core::import_pipeline::ImportProfiler;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -108,7 +108,7 @@ fn linux_e01_service_docker_acceptance_and_performance() {
         source_id.0
     );
     active.with_conn(|connection| {
-        let source = app_services::source_db::open_registered_source_db(connection, &active.case_root, &source_id)
+        let source = source_kernel::source_db::open_registered_source_db(connection, &active.case_root, &source_id)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         acceptance::write_json(&output.join("catalog.json"), &acceptance::catalog(&source));
         if std::env::var_os("FORENSICS_LINUX_SERVICE_DUMP_CONTAINERD").is_some() {
@@ -139,7 +139,7 @@ fn linux_e01_service_docker_acceptance_and_performance() {
                 "scannedCount":run.scanned_count,"artifactCount":run.artifact_count,
                 "warningCount":run.warnings.len(),"outputSha256":digest,
                 "processReadTransferBytes":read_transfer_bytes,
-                "peakRssMiB":app_services::runtime_resources::peak_rss_mb(),
+                "peakRssMiB":source_kernel::runtime_resources::peak_rss_mb(),
             });
             acceptance::write_json(&output.join(format!("extraction-{trial}.json")), &json!({"measurement":record,"run":run}));
             eprintln!("ACCEPTANCE_EXTRACTION {record}");
@@ -152,14 +152,14 @@ fn linux_e01_service_docker_acceptance_and_performance() {
         let replay_ms = replay_started.elapsed().as_secs_f64()*1000.0;
         assert_eq!(acceptance::artifact_digest(&source), expected_digest.unwrap());
         assert!(replay.checkpoint_hit_count > 0);
-        assert!(app_services::runtime_resources::peak_rss_mb() < 2048);
+        assert!(source_kernel::runtime_resources::peak_rss_mb() < 2048);
         let summary = json!({
             "sample":fixture.file_name().unwrap().to_string_lossy(),"caseRoot":active.case_root,
             "sourceId":source_id.0,"release":!cfg!(debug_assertions),
             "importElapsedMs":import_ms,"trials":trials,"verified":verified,
             "replayElapsedMs":replay_ms,
             "replayCheckpointHits":replay.checkpoint_hit_count,
-            "peakRssMiB":app_services::runtime_resources::peak_rss_mb(),
+            "peakRssMiB":source_kernel::runtime_resources::peak_rss_mb(),
             "scope":"metadata-only production import; LinuxSystemConfig extraction; source-scoped summaries and service text preview",
             "observationLimits":["OS transfer counters include cached IO","import timing is one observation; extraction has one warmup and five measurements","RSS peak covers the test process lifetime including import"],
         });
@@ -180,8 +180,17 @@ fn dump_containerd_input(
     source_id: &DataSourceId,
     output: &Path,
 ) {
-    let entries = persistence_source::repositories::file_repo::FileRepo::new(source)
-        .find_by_path_fragments(source_id, &["io.containerd.metadata.v1.bolt/meta.db"])
+    let mut entries = Vec::new();
+    persistence_source::repositories::file_repo::FileRepo::new(source)
+        .visit_all(Some(&source_id.0), |entry| {
+            if entry
+                .path
+                .contains("io.containerd.metadata.v1.bolt/meta.db")
+            {
+                entries.push(entry);
+            }
+            Ok(())
+        })
         .unwrap();
     for (index, entry) in entries.into_iter().enumerate() {
         assert!(entry.size.unwrap() <= 32 * 1024 * 1024);

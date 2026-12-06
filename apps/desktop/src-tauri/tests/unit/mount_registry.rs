@@ -49,15 +49,10 @@ fn real_e01_mount_reads_through_a_read_only_drive_and_releases_it() {
         mountable_dense_directory(&source_db, &data_source_id, partition_index);
     let relative_path = readable_file_path(&source_db, &data_source_id, partition_index);
     let mount_path = MountPath::parse(&relative_path).expect("catalog path must be mountable");
-    let session = app_services::mount_service::prepare_mount_session(
-        &case_conn,
-        &case_root,
-        &case_id,
-        &data_source_id,
-        partition_index,
-        MountReadPolicy::default(),
-    )
-    .expect("real E01 mount session must open");
+    let session =
+        source_reconstruction::mount_service::MountService::new(&case_conn, &case_root, &case_id)
+            .logical(&data_source_id, partition_index, MountReadPolicy::default())
+            .expect("real E01 mount session must open");
     let (catalog_dense_entries, catalog_dense_elapsed) =
         enumerate_session_directory(&session, &dense_directory);
     eprintln!(
@@ -146,15 +141,10 @@ fn real_e01_mount_streams_a_large_file_with_bounded_latency() {
             .expect("case row must exist"),
     );
     let source_db = source_db_path(&case_conn, &case_root, &data_source_id);
-    let session = app_services::mount_service::prepare_mount_session(
-        &case_conn,
-        &case_root,
-        &case_id,
-        &data_source_id,
-        partition_index,
-        MountReadPolicy::default(),
-    )
-    .expect("real E01 mount session must open");
+    let session =
+        source_reconstruction::mount_service::MountService::new(&case_conn, &case_root, &case_id)
+            .logical(&data_source_id, partition_index, MountReadPolicy::default())
+            .expect("real E01 mount session must open");
     let (relative_path, expected_size) =
         readable_large_file_path(&source_db, &data_source_id, partition_index, &session);
 

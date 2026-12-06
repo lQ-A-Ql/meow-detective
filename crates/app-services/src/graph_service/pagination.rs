@@ -9,7 +9,7 @@ use persistence_sqlite::repositories::graph_repo::{GraphNodePageCursor, GraphRep
 use rusqlite::Connection;
 use transport::dto::{GraphNodeDto, ListGraphNodesRequest};
 
-use crate::source_db;
+use source_kernel::source_db;
 
 use super::{query::node_to_dto, source_aggregation::scope_graph_node, GraphServiceError};
 

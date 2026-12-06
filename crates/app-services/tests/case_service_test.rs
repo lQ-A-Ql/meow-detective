@@ -1,4 +1,4 @@
-use app_services::{case_service, source_db, storage_runtime::open_source_read_write};
+use app_services::case_service;
 use domain::{Artifact, ArtifactId, DataSource, DataSourceId, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
@@ -8,6 +8,7 @@ use persistence_sqlite::repositories::{
     job_repo::JobRepo,
 };
 use serde_json::Value;
+use source_kernel::{source_db, storage_runtime::open_source_read_write};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -363,7 +364,7 @@ fn case_platform_validation_rejects_retired_macos_without_blocking_deletion() {
         case_service::CaseServiceError::UnsupportedPlatform(ref platform)
             if platform == "macos"
     ));
-    let conn = app_services::connection::open_case_db(&case_root.join("app.db"))
+    let conn = source_kernel::connection::open_case_db(&case_root.join("app.db"))
         .expect("open case database for audit assertion");
     assert_eq!(
         AuditRepo::new(&conn)

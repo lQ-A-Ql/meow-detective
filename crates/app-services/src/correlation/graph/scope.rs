@@ -177,5 +177,5 @@ fn scope_jump_target(
 }
 
 fn scoped_id(data_source_id: &domain::DataSourceId, id: &str) -> String {
-    crate::source_db::encode_source_scoped_id(data_source_id, id)
+    source_kernel::source_db::encode_source_scoped_id(data_source_id, id)
 }

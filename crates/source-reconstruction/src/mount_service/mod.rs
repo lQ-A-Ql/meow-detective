@@ -15,6 +15,7 @@ mod emulation_media;
 mod emulation_media_preflight;
 mod emulation_media_reader;
 mod emulation_parent;
+mod emulation_resources;
 mod emulation_root_binding;
 mod error;
 mod filesystem_factory;
@@ -23,22 +24,20 @@ mod open;
 mod physical;
 mod preflight_cache;
 mod preflight_identity;
+mod service;
 mod source_validation;
 
 pub use audit::{record_image_unmount_audit, record_logical_mount_audit};
-pub use emulation::{emulation_preflight, prepare_emulation_source, PreparedEmulationSource};
+pub use emulation::emulation_preflight;
 pub use emulation_layout::prepare_emulation_disk_layout;
 pub use emulation_linux::LinuxGuestProfile;
 pub use emulation_media::{media_source_scope, plan_emulation_media, EmulationMediaPlan};
-pub use emulation_media_reader::prepare_media_parent;
-pub use emulation_parent::{prepare_emulation_parent, PreparedEmulationParent};
+pub use emulation_parent::PreparedEmulationParent;
+pub use emulation_resources::{
+    EmulationService, PreparedEmulationMedium, PreparedEmulationResources,
+};
 pub use error::MountServiceError;
-pub use open::prepare_mount_session;
-pub use physical::{
-    prepare_physical_mount_source, record_physical_mount_audit, PreparedPhysicalImageKind,
-    PreparedPhysicalMountSource,
-};
-pub use preflight_cache::{
-    clear_emulation_preflight_cache, prepare_emulation_preflight, Facts as EmulationPreflightFacts,
-};
-pub use source_kernel::source_runtime::read_scope::SourceReadScope as EmulationSourceScope;
+pub use physical::record_physical_mount_audit;
+use physical::{prepare_physical_mount_source, PreparedPhysicalImageKind};
+pub use preflight_cache::{clear_emulation_preflight_cache, Facts as EmulationPreflightFacts};
+pub use service::{MountService, PreparedPhysicalMount};

@@ -1,9 +1,8 @@
-use app_services::{
-    case_service, import_analysis::ImportAnalysisMode, import_precheck, mount_service,
-};
+use app_services::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
 use domain::DataSourcePlatform;
 use persistence_source::fjall::instrumentation::ProcessMeasurement;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use source_reconstruction::mount_service;
 use std::sync::{atomic::AtomicBool, Arc};
 
 #[path = "support/unified_import_fixture.rs"]
@@ -11,7 +10,10 @@ mod unified_import_fixture;
 
 #[test]
 fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
-    let root = tempfile::tempdir().unwrap();
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/emulation-preflight-cache");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let root = tempfile::tempdir_in(workspace).unwrap();
     let image = root.path().join("image.raw");
     let archive = cpio::newc::Builder::new("kernel/drivers/ata/ata_piix.ko")
         .mode(0o100644)
@@ -79,13 +81,10 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
         .unwrap()
         .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(1))
         .unwrap();
-    let work = ProcessMeasurement::start().unwrap();
-    mount_service::emulation_preflight(&conn, &active.case_root, &active.meta.id, &source).unwrap();
     assert!(
-        work.snapshot().scan_calls > 0,
-        "changed metadata requires a new inspection"
+        mount_service::emulation_preflight(&conn, &active.case_root, &active.meta.id, &source)
+            .is_err()
     );
-    drop(work);
     std::fs::OpenOptions::new()
         .write(true)
         .open(&image)

@@ -1,9 +1,9 @@
 use super::{file_search_options, pool, SearchSource, SearchSourceSet};
 use crate::search_service::SearchError;
-use crate::source_db::{registered_source_index_dir, safe_existing_case_path};
 use domain::{CaseId, DataSource};
 use rusqlite::Connection;
 use search::FileSearchOptions;
+use source_kernel::source_db::{registered_source_index_dir, safe_existing_case_path};
 use std::{collections::HashSet, path::Path};
 use transport::{commands::SearchFilesRequest, dto::SearchCoverageDto};
 
@@ -16,7 +16,7 @@ pub(super) fn current_sources(
     let canonical_root = case_root
         .canonicalize()
         .map_err(|error| SearchError::Other(error.to_string()))?;
-    let ready = crate::source_db::ready_data_sources(case_conn, case_id)?;
+    let ready = source_kernel::source_db::ready_data_sources(case_conn, case_id)?;
     let ready_ids = ready
         .iter()
         .map(|(source, _)| source.id.0.as_str())
@@ -69,8 +69,9 @@ impl SourceQuery<'_> {
         coverage: &mut SearchCoverageDto,
     ) -> Result<Option<SearchSource>, SearchError> {
         coverage.ready_source_count = coverage.ready_source_count.saturating_add(1);
-        let expected = crate::source_db::ready_source_catalog_count(self.case_root, &source.id)
-            .map_err(|error| SearchError::Other(error.to_string()))?;
+        let expected =
+            source_kernel::source_db::ready_source_catalog_count(self.case_root, &source.id)
+                .map_err(|error| SearchError::Other(error.to_string()))?;
         coverage.expected_entry_count = coverage.expected_entry_count.saturating_add(expected);
         let index_dir = registered_source_index_dir(self.case_conn, self.case_root, &source.id)?;
         if !index_dir.exists() {

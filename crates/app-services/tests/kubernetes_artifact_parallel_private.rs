@@ -1,7 +1,8 @@
-use app_services::{analysis_service, cluster_service, source_db};
+use app_services::{analysis_service, cluster_service};
 use domain::DataSourceKind;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use sha2::{Digest, Sha256};
+use source_kernel::source_db;
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Arc},
@@ -17,7 +18,7 @@ fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_che
     kubernetes_import_log::init();
     let root =
         PathBuf::from(std::env::var_os("FORENSICS_K8S_RETAINED_CASE_ROOT").expect("retained case"));
-    let conn = app_services::connection::open_existing_case_db(&root.join("app.db")).unwrap();
+    let conn = source_kernel::connection::open_existing_case_db(&root.join("app.db")).unwrap();
     let case = domain::CaseId(
         conn.query_row("SELECT id FROM cases LIMIT 1", [], |row| row.get(0))
             .unwrap(),

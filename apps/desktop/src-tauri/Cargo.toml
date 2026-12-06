@@ -33,6 +33,9 @@ transport.workspace = true
 containers-bolt = { workspace = true, features = ["worker"] }
 app-services.workspace = true
 structure-runtime.workspace = true
+source-reconstruction.workspace = true
+source-kernel.workspace = true
+import-core.workspace = true
 evidence-block.workspace = true
 evidence-mount.workspace = true
 evidence-emulation.workspace = true
@@ -69,7 +72,6 @@ windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 evidence-access.workspace = true
-import-core.workspace = true
 flate2.workspace = true
 hex.workspace = true
 sha2.workspace = true

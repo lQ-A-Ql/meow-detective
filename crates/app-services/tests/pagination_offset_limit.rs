@@ -1,9 +1,10 @@
-use app_services::{artifact_service, case_service, mcp_host_service, source_db, timeline_service};
+use app_services::{artifact_service, case_service, mcp_host_service, timeline_service};
 use chrono::{Duration, TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::fjall::{ArtifactRecord, PersistMode, TimelineRecord};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use rusqlite::Connection;
+use source_kernel::source_db;
 use std::{collections::BTreeMap, path::Path};
 use transport::{paging::MAX_PAGE_OFFSET, CommandError, ErrorCategory};
 
@@ -15,7 +16,7 @@ mod timeline_projection;
 const SOURCE: &str = "offset-source";
 const RECORDS: u64 = MAX_PAGE_OFFSET + 4;
 
-fn register_source(case: &app_services::active_case::ActiveCase) {
+fn register_source(case: &source_kernel::active_case::ActiveCase) {
     let source = DataSource {
         id: DataSourceId(SOURCE.to_owned()),
         name: SOURCE.to_owned(),

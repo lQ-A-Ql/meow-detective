@@ -4,7 +4,7 @@ use domain::{CaseId, DataSourceId};
 use rusqlite::Connection;
 use transport::dto::ArtifactRowDto;
 
-use crate::source_db::{self, encode_source_scoped_id};
+use source_kernel::source_db::{self, encode_source_scoped_id};
 
 use super::{query::artifact_to_dto, ArtifactServiceError};
 

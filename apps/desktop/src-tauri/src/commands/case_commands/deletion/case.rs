@@ -83,7 +83,7 @@ fn release_active_case_for_deletion(
             "Active case changed while it was being deleted",
         ));
     }
-    app_services::file_service::clear_e01_reader_cache_for_case(&active.case_id);
+    app_services::evidence::clear_e01_reader_cache_for_case(&active.case_id);
     Ok(())
 }
 

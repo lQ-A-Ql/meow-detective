@@ -18,7 +18,7 @@ pub(super) fn record_protocol(
     if active.case_id != case.case_id || active.session_id != case.session_id {
         return;
     }
-    let Ok(connection) = app_services::connection::open_existing_case_db(&active.db_path()) else {
+    let Ok(connection) = source_kernel::connection::open_existing_case_db(&active.db_path()) else {
         return;
     };
     let details = serde_json::json!({
@@ -115,8 +115,8 @@ fn persist_event(
     tool: &str,
     response: &McpHostToolCallResultDto,
 ) -> Result<(), CommandError> {
-    let connection = app_services::connection::open_existing_case_db(&active.db_path())
-        .map_err(app_services::connection::command_error_from_db)?;
+    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+        .map_err(source_kernel::connection::command_error_from_db)?;
     let error = response.error_details.as_ref();
     let details = serde_json::json!({
         "serverId":"embedded", "toolName":tool, "success":response.success,
@@ -132,6 +132,6 @@ fn persist_event(
             Some(tool),
             &details.to_string(),
         )
-        .map_err(app_services::connection::command_error_from_db)?;
+        .map_err(source_kernel::connection::command_error_from_db)?;
     Ok(())
 }

@@ -20,7 +20,6 @@ use app_services::cluster_service::{plan_linux_evidence_set_import, LinuxEvidenc
 use app_services::datasource_service::{self, ImageFilesystemKind, PartitionStatus};
 use app_services::derived_source_service::verify_derived_source_catalog;
 use app_services::import_analysis::ImportAnalysisMode;
-use app_services::source_db::{self, GlobalFileId};
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{
     structure::{RunOwner, RunState},
@@ -42,6 +41,7 @@ use persistence_sqlite::repositories::{
     job_repo::JobRepo,
     source_revision_repo::SourceRevisionRepo,
 };
+use source_kernel::source_db::{self, GlobalFileId};
 use structure_runtime::structure_import_service::{
     publish_import_outcome, submit_structure_import, StructureImportRequest,
 };
@@ -233,7 +233,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         .expect("create cluster import job");
     let total_started = Instant::now();
     let cancel_token = Arc::new(AtomicBool::new(false));
-    let scheduler_before = app_services::import_scheduler::global_import_activity().snapshot();
+    let scheduler_before = import_core::import_scheduler::global_import_activity().snapshot();
     let submission_started = Instant::now();
     let run = submit_structure_import(StructureImportRequest {
         connection: &case_conn,
@@ -263,7 +263,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         capabilities: &StructureRunCapabilityPort::ordinary(),
     });
     let execution_elapsed = execution_started.elapsed();
-    let scheduler_after = app_services::import_scheduler::global_import_activity().snapshot();
+    let scheduler_after = import_core::import_scheduler::global_import_activity().snapshot();
     eprintln!(
         "PVE scheduler: activeBefore={} activeAfter={} peakSources={} rssMb={} peakRssMb={}",
         scheduler_before.active_sources,
@@ -1309,14 +1309,14 @@ fn assert_derived_rbd_sources(
     let entry_id = find_file_by_linux_suffix(&source_conn, &source.id, "/etc/passwd")
         .expect("find stable derived RBD preview file /etc/passwd");
     let global_id = GlobalFileId::new(source.id.clone(), entry_id).encode();
-    let handle = app_services::file_service::open_file_handle_for_case(
+    let handle = evidence_access::file_service::open_file_handle_for_case(
         case_conn,
         case_root,
         case_id,
         &global_id.0,
     )
     .expect("open derived RBD preview handle");
-    let response = app_services::file_service::read_file_range_for_source_case(
+    let response = evidence_access::file_service::read_file_range_for_source_case(
         case_conn,
         case_root,
         case_id,
@@ -1817,11 +1817,11 @@ fn assert_file_preview(
     let entry = find_file_by_linux_suffix(source_conn, data_source_id, expected_path)
         .unwrap_or_else(|| panic!("missing imported PVE host file {expected_path}"));
     let global_id = GlobalFileId::new(data_source_id.clone(), entry).encode().0;
-    let handle = app_services::file_service::open_file_handle_for_case(
+    let handle = evidence_access::file_service::open_file_handle_for_case(
         case_conn, case_root, case_id, &global_id,
     )
     .unwrap_or_else(|error| panic!("open preview handle for {expected_path}: {error}"));
-    let response = app_services::file_service::read_file_range_for_source_case(
+    let response = evidence_access::file_service::read_file_range_for_source_case(
         case_conn,
         case_root,
         case_id,

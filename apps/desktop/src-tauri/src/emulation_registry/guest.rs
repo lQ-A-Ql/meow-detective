@@ -10,7 +10,7 @@ pub(super) struct GuestProfile {
 /// Linux derives both the guestid and storage controller from read-only
 /// evidence probes. Windows keeps the inbox IDE path and windows9-64 profile.
 pub(super) fn guest_profile(
-    linux: Option<app_services::mount_service::LinuxGuestProfile>,
+    linux: Option<source_reconstruction::mount_service::LinuxGuestProfile>,
 ) -> GuestProfile {
     if let Some(profile) = linux {
         GuestProfile {

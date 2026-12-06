@@ -1,4 +1,3 @@
-use app_services::active_case::ActiveCase;
 use app_services::timeline_service::get_timeline_facets_for_case;
 use chrono::{DateTime, TimeZone, Utc};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
@@ -7,6 +6,7 @@ use persistence_source::fjall::{
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use rand::{rngs::StdRng, Rng, SeedableRng};
+use source_kernel::active_case::ActiveCase;
 use std::collections::BTreeMap;
 use transport::dto::{TimelineFacetCountDto, TimelineFacetsDto};
 
@@ -74,7 +74,7 @@ fn register_ready_source(
     let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn).insert_with_storage(case_id, &source, &storage)?;
-    let source_conn = app_services::source_db::open_source_db(case_root, &source.id)?;
+    let source_conn = source_kernel::source_db::open_source_db(case_root, &source.id)?;
     DataSourceRepo::new(&source_conn).upsert_source_local_metadata(case_id, &source)?;
     mark_source_projection_complete(&source_conn, source_id)?;
     Ok(source_conn)
@@ -132,7 +132,7 @@ fn publish_source(
     records: &[TimelineRecord],
     mode: WriteMode,
 ) {
-    let handle = app_services::source_db::open_registered_fjall_source_read_write(
+    let handle = source_kernel::source_db::open_registered_fjall_source_read_write(
         case_root,
         &DataSourceId(source_id.to_string()),
     )
@@ -615,7 +615,7 @@ fn case_facets_reject_a_nonempty_source_with_unprepared_counts() {
             Ok(())
         })
         .unwrap();
-    let handle = app_services::source_db::open_registered_fjall_source_read_write(
+    let handle = source_kernel::source_db::open_registered_fjall_source_read_write(
         &active.case_root,
         &DataSourceId(SOURCE.to_owned()),
     )
@@ -879,7 +879,7 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
         &records,
         WriteMode::Counted,
     );
-    let handle = app_services::source_db::open_registered_fjall_source_read_write(
+    let handle = source_kernel::source_db::open_registered_fjall_source_read_write(
         &active.case_root,
         &DataSourceId(SOURCE.into()),
     )

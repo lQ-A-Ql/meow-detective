@@ -32,7 +32,10 @@ fn sample_path() -> PathBuf {
 fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
     let image = sample_path();
     let image_size = std::fs::metadata(&image).unwrap().len();
-    let temp = tempfile::TempDir::new().unwrap();
+    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/linux-emulation-preflight");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let temp = tempfile::tempdir_in(workspace).unwrap();
     let active = app_services::case_service::create_case(
         &temp.path().join("cases"),
         "linux-preflight",
@@ -70,7 +73,7 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
 
     let preflight = active
         .with_conn(|case_conn| {
-            app_services::mount_service::emulation_preflight(
+            source_reconstruction::mount_service::emulation_preflight(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -108,12 +111,12 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
 
     let profile = active
         .with_conn(|case_conn| {
-            app_services::mount_service::prepare_emulation_preflight(
+            source_reconstruction::mount_service::EmulationService::new(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
-                &data_source_id,
             )
+            .preflight(&data_source_id)
             .map(|facts| facts.guest.expect("Linux guest profile"))
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })

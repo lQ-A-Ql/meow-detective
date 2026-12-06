@@ -37,10 +37,10 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
         .expect("attach source");
-    let db_path = app_services::source_db::source_db_path(&active.case_root, &source.id);
+    let db_path = source_kernel::source_db::source_db_path(&active.case_root, &source.id);
     let _db = persistence_sqlite::open_or_create_source(&db_path).expect("source db");
     app_services::partition_storage_service::replace_from_probe(
-        &app_services::source_db::open_fjall_source_read_write(&active.case_root, &source.id.0)
+        &source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &source.id.0)
             .expect("source Fjall store"),
         &source.id,
         &probe.partitions,
@@ -68,7 +68,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
     );
     let changed = active
         .with_conn(|conn| {
-            let source_conn = app_services::source_db::open_ready_source_read_only_by_id(
+            let source_conn = source_kernel::source_db::open_ready_source_read_only_by_id(
                 conn,
                 &active.case_root,
                 &active.meta.id,

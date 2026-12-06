@@ -1,6 +1,6 @@
 //! Desktop adapter for import pipeline events.
 
-use app_services::import_pipeline::ImportEventSink;
+use app_services::import::ImportEventSink;
 use tauri::AppHandle;
 use transport::dto::{
     DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,

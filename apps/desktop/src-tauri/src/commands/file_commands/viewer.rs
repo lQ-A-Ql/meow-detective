@@ -1,4 +1,4 @@
-use app_services::file_service;
+use app_services::evidence::EvidenceService;
 use tauri::State;
 use transport::{
     commands::OpenFileHandleRequest,
@@ -18,16 +18,11 @@ async fn open_file_handle(
     let app_state = state.inner().clone();
     let preview_runtime = app_state.preview_runtime.clone();
     let bitlocker_runtime = app_state.bitlocker_runtime.clone();
+    let evidence = EvidenceService::new(preview_runtime, bitlocker_runtime);
     run_read_case_command(app_state, move |connection, active| {
-        file_service::open_preview_session_for_case_with_bitlocker(
-            &bitlocker_runtime,
-            &preview_runtime,
-            connection,
-            &active.case_root,
-            &active.meta.id,
-            &file_id,
-        )
-        .map_err(CommandError::from_typed_service_error)
+        evidence
+            .open(connection, &active.case_root, &active.meta.id, &file_id)
+            .map_err(CommandError::from_typed_service_error)
     })
     .await
 }
@@ -52,11 +47,11 @@ pub fn close_file_handle(
         return Err(CommandError::invalid_input("handleId is required"));
     }
     let active = crate::commands::command_support::require_active_case(state.inner())?;
-    file_service::close_preview_session_for_case(
-        &state.preview_runtime,
-        &active.meta.id,
-        &handle_id,
+    EvidenceService::new(
+        state.preview_runtime.clone(),
+        state.bitlocker_runtime.clone(),
     )
+    .close(&active.meta.id, &handle_id)
     .map_err(CommandError::from_typed_service_error)
 }
 
@@ -79,13 +74,10 @@ pub(super) fn read_file_range_for_state(
 ) -> Result<ViewerRangeResponseDto, CommandError> {
     let connection = crate::commands::command_support::get_case_read_connection(state)?;
     let active = crate::commands::command_support::require_active_case(state)?;
-    file_service::read_preview_session_range_for_case_with_bitlocker(
-        &state.bitlocker_runtime,
-        &state.preview_runtime,
-        &connection,
-        &active.case_root,
-        &active.meta.id,
-        request,
+    EvidenceService::new(
+        state.preview_runtime.clone(),
+        state.bitlocker_runtime.clone(),
     )
+    .read(&connection, &active.case_root, &active.meta.id, request)
     .map_err(CommandError::from_typed_service_error)
 }

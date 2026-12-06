@@ -61,17 +61,17 @@ pub(super) fn execute(
     progress: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<CarvingSummaryDto, CommandError> {
     let (factory, scope) = super::access::prepare(conn, root, case, range, format.validator())?;
-    let _permit = crate::resource_budget::global_pool()
+    let _permit = source_kernel::resource_budget::global_pool()
         .acquire(
-            crate::resource_budget::Resources {
-                bytes: 16 * crate::resource_budget::MIB,
+            source_kernel::resource_budget::Resources {
+                bytes: 16 * source_kernel::resource_budget::MIB,
                 workers: 1,
                 ..Default::default()
             },
             Some(cancel),
         )
         .map_err(CommandError::from_typed_service_error)?;
-    let source = crate::source_db::open_ready_source_by_id(
+    let source = source_kernel::source_db::open_ready_source_by_id(
         conn,
         root,
         case,

@@ -1,10 +1,10 @@
-use app_services::artifact_storage_service::{
-    create_reference, read_object, release_reference, write_file, write_object,
-    ArtifactStorageServiceError,
-};
 use artifact_storage::ArtifactStore;
 use persistence_sqlite::repositories::storage_control_repo::StorageControlRepo;
 use rusqlite::Connection;
+use source_kernel::artifact_storage_service::{
+    create_reference, read_object, release_reference, write_file, write_object,
+    ArtifactStorageServiceError,
+};
 use tempfile::tempdir;
 
 fn database() -> Connection {

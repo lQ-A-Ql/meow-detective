@@ -1,9 +1,10 @@
-use crate::{source_db, storage_recovery_service::StorageRecoveryError};
+use crate::storage_recovery_service::StorageRecoveryError;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationState,
 };
 use rusqlite::Connection;
+use source_kernel::source_db;
 use std::path::Path;
 
 pub(super) fn finish_import_recovery(

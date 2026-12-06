@@ -1,11 +1,7 @@
 //! Verify source integrity and build the read-only guest parent view.
-use super::{MountServiceError, PreparedPhysicalImageKind};
-use domain::{CaseId, DataSourceId};
-use evidence_block::{
-    open_block_provider, BlockProvider, EvidenceImageKind, EvidenceReaderBlockProvider,
-};
+use super::MountServiceError;
+use evidence_block::BlockProvider;
 use evidence_emulation::{NtfsBootDisk, ParentIdentity, SourceVolumeMapping};
-use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use transport::dto::case::DerivedNtfsDiskDto;
@@ -17,45 +13,31 @@ pub struct PreparedEmulationParent {
     pub derived_ntfs: Option<DerivedNtfsDiskDto>,
 }
 
-pub fn prepare_emulation_parent(
-    conn: &Connection,
-    case: &CaseId,
-    source: &DataSourceId,
+pub(super) fn prepare_parent_layout(
+    mut parent: PreparedEmulationParent,
+    geometry: Option<&transport::dto::DirectNtfsVolumeDto>,
     recovery_media_available: bool,
 ) -> Result<PreparedEmulationParent, MountServiceError> {
-    let geometry =
-        super::prepare_emulation_disk_layout(conn, case, source, recovery_media_available)?;
-    let prepared = super::prepare_emulation_source(conn, case, source)?;
-    let backing: Arc<dyn BlockProvider> = match prepared.image_kind {
-        PreparedPhysicalImageKind::E01 => {
-            open_block_provider(&prepared.source_path, EvidenceImageKind::E01)?
-        }
-        PreparedPhysicalImageKind::Raw => {
-            open_block_provider(&prepared.source_path, EvidenceImageKind::Raw)?
-        }
-        PreparedPhysicalImageKind::MdRaid => {
-            let reader = crate::cluster_service::open_persisted_mdraid_reader(
-                &prepared.source_path,
-                &std::sync::atomic::AtomicBool::new(false),
-            )
-            .map_err(|error| MountServiceError::Unsupported(error.to_string()))?;
-            Arc::new(EvidenceReaderBlockProvider::new(reader))
-        }
-    };
-    let mut parent = PreparedEmulationParent {
-        identity: ParentIdentity::new(backing.len(), prepared.source_identity_sha256)?,
-        provider: backing,
-        source_volume: None,
-        derived_ntfs: None,
-    };
     if let Some(volume) = geometry {
+        if !recovery_media_available {
+            return Err(MountServiceError::DirectVolumeRecoveryRequired);
+        }
         let length = volume
             .verified_extent_bytes
             .ok_or(MountServiceError::DirectVolumeRecoveryRequired)?;
+        if volume.bytes_per_sector != 512
+            || length == 0
+            || length / 512 > u64::from(u32::MAX) - 2048
+        {
+            return Err(MountServiceError::Unsupported(
+                "derived NTFS boot disks require a verified 512-byte MBR-sized volume".into(),
+            ));
+        }
+        let digest = *parent.identity.sha256();
         let signature = u32::from_le_bytes(
-            prepared.source_identity_sha256[..4]
+            digest[..4]
                 .try_into()
-                .unwrap_or([1; 4]),
+                .expect("parent identity always contains four signature bytes"),
         )
         .max(1);
         let selected = NtfsBootDisk::new(parent.provider.clone(), length, signature)?;
@@ -65,7 +47,7 @@ pub fn prepare_emulation_parent(
             source_media_bytes: mapping.source_media_length,
             source_volume_offset: 0,
             source_volume_bytes: mapping.source_volume_length,
-            source_volume_serial: volume.volume_serial,
+            source_volume_serial: volume.volume_serial.clone(),
             guest_partition_index: 1,
             guest_partition_offset: mapping.guest_volume_offset,
             guest_disk_bytes: mapping.guest_length()?,
@@ -76,7 +58,7 @@ pub fn prepare_emulation_parent(
             boot_repair_required: true,
         });
         parent.source_volume = Some(mapping);
-        parent.identity = ParentIdentity::new(selected.len(), prepared.source_identity_sha256)?;
+        parent.identity = ParentIdentity::new(selected.len(), digest)?;
         parent.provider = Arc::new(selected);
     }
     Ok(parent)

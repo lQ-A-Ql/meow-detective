@@ -30,7 +30,7 @@ fn register_source(
         .expect("register source");
 
     let source_conn =
-        app_services::source_db::open_source_db(case_root, &source.id).expect("create source db");
+        source_kernel::source_db::open_source_db(case_root, &source.id).expect("create source db");
     let store = persistence_source::detail::open_store_for_write(&source_conn)
         .expect("open source store")
         .expect("configured source store");

@@ -6,7 +6,7 @@ use persistence_sqlite::repositories::graph_repo::{Direction, GraphNeighborPage,
 use rusqlite::Connection;
 use transport::dto::{GraphQueryDto, GraphQueryResultDto};
 
-use crate::source_db;
+use source_kernel::source_db;
 
 use super::projection::ensure_case_graph;
 use crate::graph_service::{

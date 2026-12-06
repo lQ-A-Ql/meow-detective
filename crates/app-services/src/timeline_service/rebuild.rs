@@ -17,7 +17,7 @@ use transport::dto::TimelineProjectionStatusDto;
 
 use super::projection_status::get_timeline_projection_status;
 use super::{TimelineProjectionPolicy, TimelineServiceError};
-use crate::source_db;
+use source_kernel::source_db;
 
 type ActiveRebuildSet = Mutex<HashSet<(String, Option<String>)>>;
 

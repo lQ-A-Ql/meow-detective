@@ -1,8 +1,8 @@
-use app_services::{
-    datasource_service::{ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource},
-    import_pipeline::{enumerate_partition_with_fs, PartitionEnumerationRequest},
+use app_services::datasource_service::{
+    ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource,
 };
 use evidence_core::{filesystem::root_node, FileSystemReader, FsNode};
+use import_core::import_pipeline::{enumerate_partition_with_fs, PartitionEnumerationRequest};
 use persistence_source::repositories::file_repo::FileRepo;
 use std::collections::HashMap;
 use std::io::{self, Cursor, Read};
@@ -63,7 +63,7 @@ fn node(name: &str, path: &str, is_dir: bool) -> FsNode {
 fn candidate_without_preseeded_placeholder_materializes_partition_subtree() {
     let root = tempfile::tempdir().unwrap();
     let data_source_id = domain::DataSourceId("ds-candidate".to_string());
-    let conn = app_services::source_db::open_source_db(root.path(), &data_source_id).unwrap();
+    let conn = source_kernel::source_db::open_source_db(root.path(), &data_source_id).unwrap();
     conn.execute(
         "INSERT INTO data_sources
          (id, case_id, name, kind, source_path, imported_at)

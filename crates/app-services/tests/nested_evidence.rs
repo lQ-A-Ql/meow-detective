@@ -9,10 +9,10 @@ use app_services::{
         inspect_bitlocker_volume, BitLockerKeyStore, BitLockerKeyStoreError,
         BitLockerRuntimeContext, BitLockerServiceError,
     },
-    file_service::PreviewRuntimeRegistry,
     import_precheck::ImportSourceConfig,
     nested_evidence_service,
 };
+use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -172,7 +172,7 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                     .import_state,
                 "ready"
             );
-            let summaries = app_services::file_service::get_data_sources_for_case(
+            let summaries = evidence_access::file_service::get_data_sources_for_case(
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
@@ -190,7 +190,7 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 derivation.locator.as_ref().unwrap().nested_file_path,
                 "child.vhd"
             );
-            let ready = app_services::source_db::open_ready_source_read_only_by_id(
+            let ready = source_kernel::source_db::open_ready_source_read_only_by_id(
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
@@ -223,15 +223,15 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
             let file = FileRepo::new(&ready.connection)
                 .find_by_partition_and_path(&source.id, partition_index as usize, "test.txt")?
                 .expect("browsable nested ext4 file");
-            let file_id = app_services::source_db::encode_source_scoped_id(&source.id, &file.id.0);
-            let handle = app_services::file_service::open_file_handle_for_case(
+            let file_id = source_kernel::source_db::encode_source_scoped_id(&source.id, &file.id.0);
+            let handle = evidence_access::file_service::open_file_handle_for_case(
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
                 &file_id,
             )
             .unwrap();
-            let range = app_services::file_service::read_file_range_for_source_case(
+            let range = evidence_access::file_service::read_file_range_for_source_case(
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
@@ -261,17 +261,19 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 vhd_bytes()
             );
             change_parent_revision(&case);
-            assert!(app_services::file_service::read_file_range_for_source_case(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &transport::dto::ViewerRangeRequestDto {
-                    handle_id: handle.handle_id,
-                    offset: 0,
-                    length: 11,
-                },
-            )
-            .is_err());
+            assert!(
+                evidence_access::file_service::read_file_range_for_source_case(
+                    conn,
+                    &case.active.case_root,
+                    &case.active.meta.id,
+                    &transport::dto::ViewerRangeRequestDto {
+                        handle_id: handle.handle_id,
+                        offset: 0,
+                        length: 11,
+                    },
+                )
+                .is_err()
+            );
             Ok(())
         })
         .unwrap();

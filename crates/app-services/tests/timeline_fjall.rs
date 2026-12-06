@@ -1,14 +1,14 @@
 use app_services::{
     case_service,
-    source_db::{
-        open_fjall_source_for_build, open_registered_fjall_source_read_write, open_source_db,
-    },
     timeline_service::{query_timeline_filtered_for_case, TimelineQuery},
 };
 use chrono::{TimeZone, Utc};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::fjall::{PersistMode, TimelineRecord};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use source_kernel::source_db::{
+    open_fjall_source_for_build, open_registered_fjall_source_read_write, open_source_db,
+};
 use std::collections::BTreeMap;
 
 #[path = "support/fjall_projection.rs"]
@@ -41,7 +41,7 @@ fn source_event(source_id: &str, id: &str, timestamp: chrono::DateTime<Utc>) -> 
 }
 
 fn publish_source(
-    case: &app_services::active_case::ActiveCase,
+    case: &source_kernel::active_case::ActiveCase,
     source_id: &str,
     records: &[TimelineRecord],
 ) {
@@ -86,7 +86,7 @@ fn publish_source(
 /// Walks the whole result with `next_cursor` and returns the row ids in page
 /// order together with the reported total.
 fn page_through(
-    case: &app_services::active_case::ActiveCase,
+    case: &source_kernel::active_case::ActiveCase,
     event_type: Option<&str>,
     page_size: u32,
 ) -> (Vec<String>, u64) {

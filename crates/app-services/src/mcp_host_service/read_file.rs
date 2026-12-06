@@ -6,7 +6,7 @@ use transport::dto::{
 };
 
 use super::{McpHostFileQueryContext, McpHostServiceError};
-use crate::file_service::{self, PreviewRuntimeRegistry};
+use evidence_access::file_service::{self, PreviewRuntimeRegistry};
 
 // A tool read owns its temporary preview handle. Drop closes it on every exit,
 // including range validation, decoding failures and reader errors.

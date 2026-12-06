@@ -16,10 +16,10 @@ use std::sync::Arc;
 use app_services::import_analysis::ImportAnalysisMode;
 use app_services::post_import_service::{self, PostImportRuntime};
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
-use app_services::task_runtime::TaskManager;
 use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use persistence_sqlite::DbError;
+use source_kernel::task_runtime::TaskManager;
 use transport::dto::{CapabilityKindDto, CapabilityStateDto};
 
 #[path = "support/unified_import_fixture.rs"]

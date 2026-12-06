@@ -88,7 +88,7 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
         &runtime,
     )
     .expect("rerun Android analysis");
-    let fjall = app_services::source_db::open_registered_fjall_source_read_only(
+    let fjall = source_kernel::source_db::open_registered_fjall_source_read_only(
         case_root.path(),
         &source.id,
     )
@@ -163,7 +163,7 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
     )
     .expect_err("missing publication must fail");
     assert!(error.to_string().contains("manifest"));
-    let source_connection = app_services::source_db::open_registered_source_db_read_only(
+    let source_connection = source_kernel::source_db::open_registered_source_db_read_only(
         &connection,
         case_root.path(),
         &source.id,
@@ -203,7 +203,7 @@ fn source_manifest(
     root: &std::path::Path,
     source_id: &DataSourceId,
 ) -> persistence_source::fjall::SourceGenerationManifest {
-    app_services::source_db::open_registered_fjall_source_read_only(root, source_id)
+    source_kernel::source_db::open_registered_fjall_source_read_only(root, source_id)
         .expect("open published Android source")
         .verify_source_generation_with_control(
             &source_id.0,
@@ -233,7 +233,7 @@ fn register_ready_source(
         .insert_with_storage(case_id, &source, &storage)
         .expect("register source");
 
-    let source_connection = app_services::source_db::open_source_db(case_root, &source.id)
+    let source_connection = source_kernel::source_db::open_source_db(case_root, &source.id)
         .expect("open source database");
     DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(case_id, &source)

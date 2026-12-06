@@ -15,7 +15,7 @@ pub(super) fn run(config: &RunConfig) -> serde_json::Value {
         serde_json::json!({"files": files.len(), "sources": 1, "headerBytes": 64}),
         || {
             let cache =
-                app_services::file_service::FileHeaderReadCache::new(&fixture.active.meta.id.0);
+                evidence_access::file_service::FileHeaderReadCache::new(&fixture.active.meta.id.0);
             for file in &files {
                 let bytes = cache
                     .read_file_header_by_id(&connection, &file.id, 64)

@@ -1,4 +1,4 @@
-use app_services::{case_service, partition_query_service::PartitionQueryRepo, source_db};
+use app_services::{case_service, partition_query_service::PartitionQueryRepo};
 use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::fjall::{
@@ -8,6 +8,7 @@ use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     storage_control_repo::{StorageControlRepo, StorageOperationRecord, StorageOperationState},
 };
+use source_kernel::source_db;
 
 #[test]
 fn published_partition_reads_use_fjall_and_unpublished_sources_fail() {
@@ -169,7 +170,7 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
     )
     .unwrap();
     let runtime =
-        app_services::storage_runtime::ReadWriteStorageRuntime::open(layout.build_path()).unwrap();
+        source_kernel::storage_runtime::ReadWriteStorageRuntime::open(layout.build_path()).unwrap();
     runtime
         .source()
         .partition_replace_by_source(

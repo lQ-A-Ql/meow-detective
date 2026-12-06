@@ -1,8 +1,8 @@
 use super::{CaseServiceError, Result};
-use crate::active_case::ActiveCase;
 use domain::{CaseId, DataSourcePlatform, DataSourcePlatformParseError};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
+use source_kernel::active_case::ActiveCase;
 
 pub fn ensure_supported_data_source_platforms(active: &ActiveCase) -> Result<()> {
     let unsupported = active.with_conn(|conn| unsupported_platform(conn, &active.meta.id))?;

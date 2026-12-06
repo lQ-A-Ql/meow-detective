@@ -1,4 +1,4 @@
-use app_services::file_service::{FileExtractionProgressPhase, FileExtractionProgressUpdate};
+use app_services::evidence::{FileExtractionProgressPhase, FileExtractionProgressUpdate};
 use tauri::AppHandle;
 use transport::{
     dto::{FileExtractionPhaseDto, FileExtractionProgressDto, FileExtractionResultDto},

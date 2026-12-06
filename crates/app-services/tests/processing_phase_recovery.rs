@@ -1,4 +1,3 @@
-use app_services::processing_phase_service::recover_interrupted_processing_phases;
 use domain::DataSourceId;
 use persistence_sqlite::{
     repositories::processing_phase_repo::{
@@ -6,6 +5,7 @@ use persistence_sqlite::{
     },
     runner,
 };
+use source_kernel::processing_phase_service::recover_interrupted_processing_phases;
 
 const FINGERPRINT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 

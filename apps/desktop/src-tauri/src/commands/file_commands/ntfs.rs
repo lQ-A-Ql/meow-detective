@@ -1,4 +1,4 @@
-use app_services::file_service;
+use app_services::evidence::EvidenceService;
 use tauri::State;
 use transport::{dto::NtfsTechnicalFileDto, CommandError};
 
@@ -17,13 +17,11 @@ pub async fn inspect_ntfs_file(
     tauri::async_runtime::spawn_blocking(move || {
         let connection = crate::commands::command_support::get_case_read_connection(&app_state)?;
         let active = crate::commands::command_support::require_active_case(&app_state)?;
-        file_service::inspect_ntfs_file_for_case(
-            &app_state.bitlocker_runtime,
-            &connection,
-            &active.case_root,
-            &active.meta.id,
-            &file_id,
+        EvidenceService::new(
+            app_state.preview_runtime.clone(),
+            app_state.bitlocker_runtime.clone(),
         )
+        .ntfs(&connection, &active.case_root, &active.meta.id, &file_id)
         .map_err(CommandError::from_typed_service_error)
     })
     .await

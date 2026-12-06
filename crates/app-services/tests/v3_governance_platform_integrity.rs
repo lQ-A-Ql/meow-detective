@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 
-use app_services::active_case::ActiveCase;
-use app_services::{case_service, source_db, v3_governance_service};
+use app_services::{case_service, v3_governance_service};
 use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db;
 use transport::dto::{ReleaseGateEntryDto, ReleaseGateStatusDto, V3GovernanceSnapshotDto};
 
 #[test]

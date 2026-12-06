@@ -51,21 +51,21 @@ pub(super) fn settle<T>(
         outcome.failed_count,
         outcome.warning_count > 0 || outcome.failed_count > 0,
     )
-    .map_err(app_services::connection::command_error_from_db)?;
+    .map_err(source_kernel::connection::command_error_from_db)?;
     if outcome.failed_count > 0 {
         let detail = format!(
             "{kind} finished with {} failed candidates",
             outcome.failed_count
         );
         repo.fail_interrupted(job, &detail)
-            .map_err(app_services::connection::command_error_from_db)?;
+            .map_err(source_kernel::connection::command_error_from_db)?;
         if let Some(app) = app {
             crate::events::event_bridge::emit_job_failed(app, &job.0, &detail);
         }
     } else {
         let detail = format!("{kind} completed");
         repo.complete_committed(job, &detail)
-            .map_err(app_services::connection::command_error_from_db)?;
+            .map_err(source_kernel::connection::command_error_from_db)?;
         super::emit_completed(app, &job.0, &detail);
     }
     Ok(())

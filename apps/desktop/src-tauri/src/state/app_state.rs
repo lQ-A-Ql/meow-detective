@@ -1,7 +1,7 @@
-use app_services::active_case::ActiveCase;
 use app_services::bitlocker_runtime::BitLockerUnlockRegistry;
 use app_services::bitlocker_service::BitLockerKeyStore;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use source_kernel::active_case::ActiveCase;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -17,7 +17,7 @@ use super::task_manager::TaskManager;
 use crate::emulation_registry::EmulationRegistry;
 use crate::mount_registry::MountRegistry;
 use crate::physical_mount_registry::PhysicalMountRegistry;
-use app_services::file_service::PreviewRuntimeRegistry;
+use app_services::evidence::PreviewRuntimeRegistry;
 
 const APP_CODE_NAME: &str = "Meow_Detective";
 
@@ -123,7 +123,7 @@ impl AppState {
     }
 
     pub fn retire_preview_case(&self, case_id: &str, timeout: Duration) -> Result<bool, String> {
-        app_services::mount_service::clear_emulation_preflight_cache();
+        source_reconstruction::mount_service::clear_emulation_preflight_cache();
         self.registry_browser
             .invalidate_case(case_id)
             .map_err(|error| error.to_string())?;

@@ -18,7 +18,7 @@ use std::sync::atomic::AtomicBool;
 fn source_connection(root: &std::path::Path) -> rusqlite::Connection {
     let source_id = DataSourceId("source-1".into());
     let connection =
-        app_services::source_db::open_source_db(root, &source_id).expect("open source database");
+        source_kernel::source_db::open_source_db(root, &source_id).expect("open source database");
     connection
         .execute(
             "INSERT INTO data_sources

@@ -1,5 +1,4 @@
 use super::{CaseServiceError, Result};
-use crate::active_case::ActiveCase;
 use chrono::Utc;
 use domain::{CaseId, CaseMeta};
 use persistence_sqlite::{
@@ -10,6 +9,7 @@ use persistence_sqlite::{
     },
     runner,
 };
+use source_kernel::active_case::ActiveCase;
 use std::{fs, path::Path};
 use uuid::Uuid;
 
@@ -85,7 +85,7 @@ pub fn create_case(root: &Path, name: &str, examiner: Option<&str>) -> Result<Ac
         case_root.join("case.json"),
         serde_json::to_string_pretty(&case)?,
     )?;
-    crate::storage_manifest::initialize_case(&case_root, &case.id.0)
+    source_kernel::storage_manifest::initialize_case(&case_root, &case.id.0)
         .map_err(|error| CaseServiceError::InvalidCaseDir(error.to_string()))?;
     Ok(ActiveCase::new(case, case_root, conn))
 }

@@ -1,4 +1,4 @@
-use app_services::{case_service, graph_service, source_db};
+use app_services::{case_service, graph_service};
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EdgeType, GraphEdge, GraphNode,
     NodeType,
@@ -8,6 +8,7 @@ use persistence_sqlite::repositories::{
     graph_repo::GraphRepo,
 };
 use rusqlite::Connection;
+use source_kernel::source_db;
 use transport::dto::GraphQueryDto;
 
 fn node(id: &str, case_id: &str, node_type: NodeType, label: &str, tags: &[&str]) -> GraphNode {

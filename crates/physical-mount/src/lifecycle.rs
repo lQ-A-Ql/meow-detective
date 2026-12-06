@@ -1,24 +1,7 @@
-use std::path::Path;
-
-use evidence_block::{EvidenceImageKind, ReadOnlyScsiDevice};
+use evidence_block::ReadOnlyScsiDevice;
 
 use crate::target::LocalIscsiTarget;
 use crate::PhysicalMountError;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PhysicalImageKind {
-    E01,
-    Raw,
-}
-
-impl From<PhysicalImageKind> for EvidenceImageKind {
-    fn from(value: PhysicalImageKind) -> Self {
-        match value {
-            PhysicalImageKind::E01 => Self::E01,
-            PhysicalImageKind::Raw => Self::Raw,
-        }
-    }
-}
 
 pub struct PhysicalMount {
     mount_id: String,
@@ -31,9 +14,8 @@ pub struct PhysicalMount {
 
 impl PhysicalMount {
     #[cfg(windows)]
-    pub fn start(path: &Path, kind: PhysicalImageKind) -> Result<Self, PhysicalMountError> {
+    pub fn start(device: ReadOnlyScsiDevice) -> Result<Self, PhysicalMountError> {
         let mount_id = format!("physical-{}", uuid::Uuid::new_v4().simple());
-        let device = ReadOnlyScsiDevice::open(path, kind.into())?;
         let mut target = LocalIscsiTarget::start(&mount_id, device)?;
         let service_lease = match crate::windows_service::IscsiServiceLease::acquire() {
             Ok(lease) => lease,
@@ -60,7 +42,7 @@ impl PhysicalMount {
     }
 
     #[cfg(not(windows))]
-    pub fn start(_path: &Path, _kind: PhysicalImageKind) -> Result<Self, PhysicalMountError> {
+    pub fn start(_device: ReadOnlyScsiDevice) -> Result<Self, PhysicalMountError> {
         Err(PhysicalMountError::UnsupportedPlatform)
     }
 
