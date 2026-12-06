@@ -13,6 +13,8 @@ pub struct NativeMappingRef {
     pub adapter_version: String,
     pub mapping_sha256: String,
     pub version_witness_sha256: String,
+    pub object_version: super::ObjectVersionId,
+    pub native_versions: Vec<super::NativeVersion>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

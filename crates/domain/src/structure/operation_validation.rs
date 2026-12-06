@@ -317,6 +317,7 @@ fn validate_mapping(mapping: &NativeMappingRef) -> Result<(), OperationModelErro
     require_text(&mapping.view_id, "view_id")?;
     require_text(&mapping.adapter_id, "adapter_id")?;
     require_text(&mapping.adapter_version, "adapter_version")?;
+    require_text(&mapping.object_version.0, "object_version")?;
     validate_digest(&mapping.mapping_sha256)?;
     validate_digest(&mapping.version_witness_sha256)
 }

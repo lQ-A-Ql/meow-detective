@@ -23,6 +23,8 @@ fn mapping(view_id: &str) -> NativeMappingRef {
         adapter_version: "1".into(),
         mapping_sha256: "a".repeat(64),
         version_witness_sha256: "b".repeat(64),
+        object_version: domain::structure::ObjectVersionId("mapping-version".into()),
+        native_versions: vec![domain::structure::NativeVersion::LvmLabel],
     }
 }
 
