@@ -8,6 +8,8 @@ pub enum StructureIdentityError {
     InvalidDigest,
     #[error("source digest status does not match its value")]
     InconsistentDigestStatus { field: &'static str },
+    #[error("storage object version identity does not match its fixed content")]
+    ObjectVersionIdentity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

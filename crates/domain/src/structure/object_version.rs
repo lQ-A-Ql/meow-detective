@@ -85,8 +85,23 @@ impl StorageObjectVersion {
     }
 
     pub fn validate(&self) -> Result<(), StructureIdentityError> {
-        if self.id.0.is_empty()
-            || self.storage_object_id != self.native_object_id.storage_object_id()
+        if self.id.0
+            != object_version_id(
+                &self.native_object_id,
+                &self.acquisition_ids,
+                &self.owner_source_id,
+                &self.derived_source_id,
+                &self.adapter_version,
+                &self.policy_version,
+                &self.mapping_sha256,
+                &self.parent_source_revisions,
+                &self.native_versions,
+                self.version_kind,
+            )?
+        {
+            return Err(StructureIdentityError::ObjectVersionIdentity);
+        }
+        if self.storage_object_id != self.native_object_id.storage_object_id()
             || self.owner_source_id.is_empty()
             || self.derived_source_id.is_empty()
             || self.adapter_version.is_empty()

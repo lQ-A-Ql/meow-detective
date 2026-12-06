@@ -17,7 +17,7 @@ pub(crate) const BROWSER_EXTRACTOR_VERSION: &str = "2.0.0";
 pub(crate) const WINDOWS_NATIVE_EXTRACTOR_VERSION: &str = "2.0.1";
 pub(crate) const IMAGE_METADATA_EXTRACTOR_VERSION: &str = "2.0.0";
 
-pub(crate) fn producer_version(producer: &str) -> &'static str {
+pub fn producer_version(producer: &str) -> &'static str {
     if producer.starts_with("windows.native.") {
         WINDOWS_NATIVE_EXTRACTOR_VERSION
     } else if producer.starts_with("registry.") {

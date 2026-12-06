@@ -39,6 +39,8 @@ use persistence_sqlite::{
 };
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::json;
+#[path = "support/lineage_availability.rs"]
+mod availability_acceptance;
 use sha2::{Digest, Sha256};
 
 struct Fixture {

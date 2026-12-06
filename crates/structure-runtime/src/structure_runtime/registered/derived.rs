@@ -72,25 +72,13 @@ fn validate_version(
     capture: &SourceCaptureRef,
     kind: &domain::DataSourceKind,
 ) -> Result<(), RuntimeError> {
-    version
-        .validate()
-        .map_err(|_| RuntimeError::corrupt(MetadataFailure::InvalidStructure))?;
-    let rebuilt = StorageObjectVersion::new(
-        version.native_object_id.clone(),
-        version.acquisition_ids.clone(),
-        version.owner_source_id.clone(),
-        version.derived_source_id.clone(),
-        version.adapter_version.clone(),
-        version.policy_version.clone(),
-        version.mapping_sha256.clone(),
-        version.parent_source_revisions.clone(),
-        version.native_versions.clone(),
-        version.consistency,
-        version.version_kind,
-    )
-    .map_err(|_| conflict(ConflictReason::NativeVersion))?;
-    if rebuilt.id != version.id
-        || version.version_kind != StorageObjectVersionKind::DerivedOutput
+    version.validate().map_err(|error| match error {
+        domain::structure::StructureIdentityError::ObjectVersionIdentity => {
+            conflict(ConflictReason::NativeVersion)
+        }
+        _ => RuntimeError::corrupt(MetadataFailure::InvalidStructure),
+    })?;
+    if version.version_kind != StorageObjectVersionKind::DerivedOutput
         || version.owner_source_id != capture.source.source_id
         || version.derived_source_id != capture.source.source_id
         || version.consistency != RevisionConsistency::Coherent

@@ -14,6 +14,17 @@ pub enum UnavailableReason {
     LegacyUnlinked,
     RequiredInputUnavailable,
     NotCaptured,
+    ParserChanged,
+    PolicyChanged,
+    NativeVersionChanged,
+}
+
+pub enum AvailabilityCheck<'a> {
+    Assertion(&'a super::AssertionDefinition),
+    ObjectVersion(
+        &'a crate::structure::StorageObjectVersion,
+        &'a crate::structure::SourceRevisionContent,
+    ),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

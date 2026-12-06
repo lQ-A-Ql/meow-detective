@@ -1,23 +1,34 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use domain::evidence_lineage::{
-    AvailabilityGap, EvidenceAvailability, EvidenceRef, UnavailableReason,
+    AvailabilityCheck, AvailabilityGap, EvidenceAvailability, EvidenceKind, EvidenceRef,
+    UnavailableReason,
 };
 use rusqlite::{params, OptionalExtension};
-
-use crate::repositories::storage_object_repo::StorageObjectRepo;
 
 use super::{EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
 
 impl EvidenceLineageRepo<'_> {
     /// Reads current metadata only; immutable historical references remain unchanged.
     pub fn availability(&self, subject: &EvidenceRef) -> LineageRepoResult<EvidenceAvailability> {
-        super::storage::consistent_read(self.conn, || self.current_availability(subject))
+        self.availability_with(subject, |_| None)
+    }
+
+    /// The application supplies installed evaluator versions; persistence resolves fixed inputs.
+    pub fn availability_with(
+        &self,
+        subject: &EvidenceRef,
+        evaluator: impl Fn(AvailabilityCheck<'_>) -> Option<UnavailableReason>,
+    ) -> LineageRepoResult<EvidenceAvailability> {
+        super::storage::consistent_read(self.conn, || {
+            self.current_availability(subject, &evaluator)
+        })
     }
 
     fn current_availability(
         &self,
         subject: &EvidenceRef,
+        evaluator: &impl Fn(AvailabilityCheck<'_>) -> Option<UnavailableReason>,
     ) -> LineageRepoResult<EvidenceAvailability> {
         super::storage::require_case(self.conn, subject.case_id())?;
         let mut pending = VecDeque::from([subject.clone()]);
@@ -33,48 +44,53 @@ impl EvidenceLineageRepo<'_> {
                 return Err(LineageRepoError::Limit("availability references"));
             }
             let mut gap = match reference.object_version_id() {
-                Some(id) => match StorageObjectRepo::new(self.conn)
-                    .version_by_id(reference.case_id(), &id.0)?
-                {
-                    Some(version) => {
-                        for parent in version.parent_source_revisions {
-                            edges += 1;
-                            if edges > 16384 {
-                                return Err(LineageRepoError::Limit("availability edges"));
-                            }
-                            pending.push_back(EvidenceRef::source_revision(parent)?);
-                        }
-                        None
-                    }
-                    None => Some(UnavailableReason::VersionConflict),
-                },
-                None => self.reference_gap(&reference)?,
-            };
-            if let Some(identity) = reference.assertion_identity() {
-                if let Some(subject) = self.assertion_subject(identity)? {
-                    let subject_id = subject.canonical_id()?;
-                    pending.push_back(subject);
-                    let mut statement = self.conn.prepare(
-                        "SELECT reference.reference_json FROM evidence_support_links AS link
-                         JOIN lineage_evidence_refs AS reference ON reference.case_id=link.case_id
-                            AND reference.ref_id=link.input_ref_id
-                         WHERE link.case_id=?1 AND link.assertion_version_id=?2
-                            AND link.subject_ref_id=?3 AND link.required=1
-                         ORDER BY link.ledger_sequence,link.link_id LIMIT 4097",
-                    )?;
-                    let rows = statement.query_map(
-                        params![identity.case_id(), identity.version_id(), subject_id],
-                        |row| row.get::<_, String>(0),
-                    )?;
-                    for row in rows {
+                Some(_) => {
+                    let (reason, parents) = self.object_availability(&reference, evaluator)?;
+                    for parent in parents {
                         edges += 1;
                         if edges > 16384 {
                             return Err(LineageRepoError::Limit("availability edges"));
                         }
-                        pending.push_back(super::storage::decode(&row?)?);
+                        pending.push_back(EvidenceRef::source_revision(parent)?);
+                    }
+                    reason
+                }
+                None => self.reference_gap(&reference)?,
+            };
+            if let Some(identity) = reference.assertion_identity() {
+                if let Some(record) = self.version(identity.case_id(), identity.version_id())? {
+                    if record.version.identity() != identity {
+                        return Err(LineageRepoError::Conflict("assertion identity"));
+                    }
+                    let subject = record.version.definition().subject.clone();
+                    gap = gap.or_else(|| {
+                        evaluator(AvailabilityCheck::Assertion(record.version.definition()))
+                    });
+                    let inputs = self.required_inputs(&reference, &subject)?;
+                    for input in std::iter::once(subject).chain(inputs) {
+                        edges += 1;
+                        if edges > 16384 {
+                            return Err(LineageRepoError::Limit("availability edges"));
+                        }
+                        pending.push_back(input);
                     }
                 } else {
                     gap = Some(UnavailableReason::LegacyUnlinked);
+                }
+            } else if matches!(
+                reference.kind(),
+                EvidenceKind::File
+                    | EvidenceKind::Artifact
+                    | EvidenceKind::Timeline
+                    | EvidenceKind::Report
+                    | EvidenceKind::Finding
+            ) {
+                for input in self.output_assertions(&reference)? {
+                    edges += 1;
+                    if edges > 16384 {
+                        return Err(LineageRepoError::Limit("availability edges"));
+                    }
+                    pending.push_back(input);
                 }
             }
             if let Some(reason) = gap {
@@ -91,6 +107,52 @@ impl EvidenceLineageRepo<'_> {
                 gaps.into_values().collect(),
             )?)
         }
+    }
+
+    fn required_inputs(
+        &self,
+        assertion: &EvidenceRef,
+        subject: &EvidenceRef,
+    ) -> LineageRepoResult<Vec<EvidenceRef>> {
+        let identity = assertion
+            .assertion_identity()
+            .ok_or(LineageRepoError::Invalid("assertion reference"))?;
+        let mut statement = self.conn.prepare(
+            "SELECT reference.reference_json FROM evidence_support_links AS link
+             JOIN lineage_evidence_refs AS reference ON reference.case_id=link.case_id
+                AND reference.ref_id=link.input_ref_id
+             WHERE link.case_id=?1 AND link.assertion_version_id=?2
+                AND link.subject_ref_id=?3 AND link.required=1
+             ORDER BY link.ledger_sequence,link.link_id LIMIT 4097",
+        )?;
+        let rows = statement.query_map(
+            params![
+                identity.case_id(),
+                identity.version_id(),
+                subject.canonical_id()?
+            ],
+            |row| row.get::<_, String>(0),
+        )?;
+        rows.map(|row| super::storage::decode(&row?)).collect()
+    }
+
+    fn output_assertions(&self, reference: &EvidenceRef) -> LineageRepoResult<Vec<EvidenceRef>> {
+        let mut statement = self.conn.prepare(
+            "SELECT DISTINCT version.version_json FROM evidence_support_links AS link
+             JOIN provenance_assertion_versions AS version
+                ON version.case_id=link.case_id AND version.version_id=link.assertion_version_id
+             WHERE link.case_id=?1 AND link.subject_ref_id=?2 AND link.required=1 LIMIT 4097",
+        )?;
+        let rows = statement.query_map(
+            params![reference.case_id(), reference.canonical_id()?],
+            |row| row.get::<_, String>(0),
+        )?;
+        rows.map(|row| {
+            let version: domain::evidence_lineage::AssertionSemanticVersion =
+                super::storage::decode(&row?)?;
+            Ok(EvidenceRef::assertion(version.identity().clone())?)
+        })
+        .collect()
     }
 
     fn reference_gap(
@@ -135,7 +197,15 @@ impl EvidenceLineageRepo<'_> {
         if let Some(receipt) = reference.receipt_ref() {
             let id = reference.canonical_id()?;
             if self.receipt(receipt.generation().case_id(), &id)?.as_ref() != Some(receipt) {
-                return Ok(Some(UnavailableReason::ReceiptMissing));
+                let known: bool = self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM lineage_generation_receipts WHERE case_id=?1 AND receipt_id=?2)",
+                    params![reference.case_id(), receipt.id()], |row| row.get(0),
+                )?;
+                return Ok(Some(if known {
+                    UnavailableReason::ReceiptMismatch
+                } else {
+                    UnavailableReason::ReceiptMissing
+                }));
             }
             if matches!(
                 receipt.kind(),
@@ -162,6 +232,19 @@ impl EvidenceLineageRepo<'_> {
             if !exists {
                 return Ok(Some(UnavailableReason::NotCaptured));
             }
+        }
+        if matches!(
+            reference.kind(),
+            EvidenceKind::File
+                | EvidenceKind::Artifact
+                | EvidenceKind::Timeline
+                | EvidenceKind::Report
+                | EvidenceKind::Finding
+        ) && self
+            .reference(reference.case_id(), &reference.canonical_id()?)?
+            .is_none()
+        {
+            return Ok(Some(UnavailableReason::LegacyUnlinked));
         }
         Ok(None)
     }

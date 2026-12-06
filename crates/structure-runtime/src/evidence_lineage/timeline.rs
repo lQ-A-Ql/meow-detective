@@ -91,6 +91,8 @@ pub(super) fn prepare(
                     coverage: None,
                     payload: serde_json::json!({
                         "recordSha256":digest, "sourceObjectId":record.source_object_id,
+                        "processingKind":result.details["kind"],
+                        "eventParserId":record.parser_id,"eventParserVersion":record.parser_version,
                         "parentKind":parent.kind(),
                         "sourceEventReason":(parent.kind() == domain::evidence_lineage::EvidenceKind::SourceRevision)
                             .then_some("producer identifies the source revision"),

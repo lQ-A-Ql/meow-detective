@@ -18,7 +18,9 @@ mod verification;
 
 pub use assertion::{AssertionDefinition, AssertionSemanticVersion, Confidence};
 pub use assertion_identity::AssertionIdentity;
-pub use availability::{AvailabilityGap, EvidenceAvailability, UnavailableReason};
+pub use availability::{
+    AvailabilityCheck, AvailabilityGap, EvidenceAvailability, UnavailableReason,
+};
 pub use error::EvidenceLineageError;
 pub use evidence_ref::{EvidenceKind, EvidenceRef};
 pub use execution::ExecutionEvidenceLink;

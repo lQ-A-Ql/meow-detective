@@ -469,6 +469,24 @@ fn native_observations_and_object_versions_keep_their_identity_across_attempts()
 }
 
 #[test]
+fn storage_object_identity_rejects_mapping_and_native_version_substitution() {
+    let original = storage_object_version();
+    original.validate().unwrap();
+    let mut mapping = original.clone();
+    mapping.mapping_sha256 = "e".repeat(64);
+    assert!(mapping.validate().is_err());
+    let mut native = original.clone();
+    native.native_versions = vec![NativeVersion::Md {
+        metadata_version: domain::structure::MdMetadataVersion::V1_2,
+        events: 99,
+    }];
+    assert!(native.validate().is_err());
+    let mut parser = original;
+    parser.adapter_version = "changed-adapter-version".into();
+    assert!(parser.validate().is_err());
+}
+
+#[test]
 fn payload_digest_and_verification_leave_candidate_confidence_unchanged() {
     let mut definition = fact().definition().clone();
     definition.confidence = Confidence::Candidate;

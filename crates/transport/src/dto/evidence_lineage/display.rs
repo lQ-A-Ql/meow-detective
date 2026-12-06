@@ -197,6 +197,9 @@ pub enum EvidenceLineageUnavailableReasonDto {
     LegacyUnlinked,
     RequiredInputUnavailable,
     NotCaptured,
+    ParserChanged,
+    PolicyChanged,
+    NativeVersionChanged,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -24,11 +24,10 @@ mod use_cases;
 pub use candidates::{
     collect_file_entries, discover_evidence_candidates, discover_plugin_candidates,
     evidence_candidates_for_categories, evidence_category_defs,
-    linux_evidence_candidate_page, LinuxCandidatePage,
-    linux_evidence_candidate,
-    get_evidence_classification_summary, EvidenceCandidate, EvidenceCategoryDef,
+    get_evidence_classification_summary, linux_evidence_candidate, linux_evidence_candidate_page,
+    EvidenceCandidate, EvidenceCategoryDef, LinuxCandidatePage,
 };
-pub use capability::analysis_extraction_policy_identity;
+pub use capability::{analysis_extraction_policy_identity, producer_version};
 pub use classification::{classify_files_by_magic, classify_files_by_metadata};
 pub use error::AnalysisServiceError;
 pub use extraction::run_analysis_extraction_execution_with_cancel;

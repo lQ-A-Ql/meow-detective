@@ -1,6 +1,7 @@
 mod adjacency;
 mod audit;
 mod availability;
+mod availability_versions;
 mod execution;
 mod execution_activity;
 mod execution_range;

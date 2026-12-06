@@ -60,7 +60,7 @@ pub(super) fn node(
         .canonical_id()
         .map_err(|_| Error::InvalidStoredRecord)?;
     let linked = repo.reference(reference.case_id(), &id)?.is_some();
-    let availability = repo.availability(reference)?;
+    let availability = repo.availability_with(reference, super::evaluator::unavailable)?;
     Ok(Entry::Node {
         reference_json: json(reference)?,
         depth,

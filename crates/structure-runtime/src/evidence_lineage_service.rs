@@ -1,6 +1,7 @@
 mod cursor;
 mod display;
 mod error;
+mod evaluator;
 mod page;
 mod projection;
 mod query;

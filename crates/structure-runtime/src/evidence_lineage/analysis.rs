@@ -42,6 +42,7 @@ pub(super) fn prepare(
             verification: VerificationKind::MetadataAnalysis,
             coverage: None,
             payload: serde_json::json!({"profile":result.profile_id,
+                "processingKind":result.details["kind"],
                 "sourceRevision":result.source_revision}),
             record: Some(serde_json::json!({"outputSha256":result.receipt.output_sha256})),
         },
@@ -116,7 +117,7 @@ fn artifacts(
                 &record,
                 &catalog,
                 &catalog_snapshot,
-                &result.source_revision,
+                result,
                 version.as_ref(),
             )?;
         }
@@ -134,9 +135,10 @@ fn append_artifact(
     record: &ArtifactRecord,
     catalog: &ReadOnlySourceStorageHandle,
     snapshot: &SourceReadSnapshot,
-    source: &domain::structure::SourceRevisionRef,
+    result: &LayerAnalysisResult,
     version: Option<&domain::structure::StorageObjectVersion>,
 ) -> LineagePublicationResult<()> {
+    let source = &result.source_revision;
     let raw_record = serde_json::to_value(record)?;
     let record_sha256 = infrastructure::hashing::sha256_bytes(&serde_json::to_vec(record)?);
     evidence.begin_membership_page();
@@ -178,7 +180,9 @@ fn append_artifact(
             verification: VerificationKind::MetadataAnalysis,
             coverage: None,
             payload: serde_json::json!({"recordType":record.artifact_type,
+            "processingKind":result.details["kind"],
             "contentSha256":record.content_sha256,"sourceObjectId":record.source_object_id,
+            "extractorId":record.attrs["extractorId"],"extractorVersion":record.attrs["extractorVersion"],
             "recordSha256":record_sha256}),
             record: Some(raw_record),
         },

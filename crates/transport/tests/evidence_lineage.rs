@@ -185,6 +185,32 @@ fn display_reference_requires_text_revision_and_closed_kinds() {
 }
 
 #[test]
+fn evaluator_availability_reasons_round_trip_with_their_public_names() {
+    use transport::dto::evidence_lineage::EvidenceLineageUnavailableReasonDto;
+    for (reason, name) in [
+        (
+            EvidenceLineageUnavailableReasonDto::NativeVersionChanged,
+            "native_version_changed",
+        ),
+        (
+            EvidenceLineageUnavailableReasonDto::ParserChanged,
+            "parser_changed",
+        ),
+        (
+            EvidenceLineageUnavailableReasonDto::PolicyChanged,
+            "policy_changed",
+        ),
+    ] {
+        let encoded = serde_json::to_value(reason).unwrap();
+        assert_eq!(encoded, json!(name));
+        assert_eq!(
+            serde_json::from_value::<EvidenceLineageUnavailableReasonDto>(encoded).unwrap(),
+            reason
+        );
+    }
+}
+
+#[test]
 fn support_semantics_and_scopes_round_trip_without_changing_native_integer_text() {
     use transport::dto::evidence_lineage::{
         EvidenceLineageRangeDto, EvidenceLineageSupportGroupDto, EvidenceLineageSupportMemberDto,
