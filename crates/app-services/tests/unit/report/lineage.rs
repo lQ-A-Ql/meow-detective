@@ -154,3 +154,53 @@ fn source_revision_change_rejects_frozen_report_inputs_and_preserves_history() {
         ReportStatusDto::Completed
     );
 }
+
+#[test]
+fn every_report_root_depends_on_all_selected_source_revisions() {
+    let (_root, active) = imported_case_with_sources(2);
+    let connection = active.connection().unwrap();
+    let selected = request(&active.meta, ReportFormatDto::Json);
+    let exported = export_report_for_case(ReportExportContext {
+        connection: &connection,
+        case: &active.meta,
+        case_root: &active.case_root,
+        request: &selected,
+        cancel: &AtomicBool::new(false),
+    })
+    .unwrap();
+    let facts = report_facts(&connection, &exported.id);
+    let roots = facts
+        .iter()
+        .filter(|fact| fact.definition().predicate == "report-document")
+        .collect::<Vec<_>>();
+    assert_eq!(roots.len(), 2);
+    let repo = EvidenceLineageRepo::new(&connection);
+    for root in &roots {
+        assert_eq!(root.definition().payload["inputSources"], 2);
+        assert!(repo
+            .availability(&EvidenceRef::assertion(root.identity().clone()).unwrap())
+            .unwrap()
+            .is_available());
+    }
+    let original = roots[0].definition().subject.source().unwrap();
+    let changed = roots[1].definition().subject.source().unwrap();
+    assert_ne!(original, changed);
+    let revisions = SourceRevisionRepo::new(&connection);
+    let (_, mut content) = revisions
+        .current(&changed.case_id, &changed.source_id)
+        .unwrap();
+    content.metadata_identity = Some("changed-second-source-metadata".into());
+    revisions
+        .bind(&changed.case_id, &changed.source_id, &content, true)
+        .unwrap();
+    for root in &roots {
+        assert!(!repo
+            .availability(&EvidenceRef::assertion(root.identity().clone()).unwrap())
+            .unwrap()
+            .is_available());
+    }
+    assert!(repo
+        .availability(&EvidenceRef::source_revision(original.clone()).unwrap())
+        .unwrap()
+        .is_available());
+}

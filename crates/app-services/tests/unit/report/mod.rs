@@ -12,23 +12,31 @@ mod lineage;
 mod unified_import_fixture;
 
 fn imported_case() -> (tempfile::TempDir, crate::active_case::ActiveCase) {
+    imported_case_with_sources(1)
+}
+
+fn imported_case_with_sources(count: usize) -> (tempfile::TempDir, crate::active_case::ActiveCase) {
     let root = tempfile::tempdir().unwrap();
-    let evidence = root.path().join("evidence/Windows/System32/config");
-    std::fs::create_dir_all(&evidence).unwrap();
-    std::fs::write(
-        evidence.join("SOFTWARE"),
-        testing::builders::registry::synthetic_software_hive(),
-    )
-    .unwrap();
     let active =
         case_service::create_case(&root.path().join("cases"), "report-acceptance", None).unwrap();
-    {
+    for index in 0..count {
+        let source_path = root.path().join(format!("evidence-{index}"));
+        let evidence = source_path.join("Windows/System32/config");
+        std::fs::create_dir_all(&evidence).unwrap();
+        std::fs::write(
+            evidence.join("SOFTWARE"),
+            testing::builders::registry::synthetic_software_hive(),
+        )
+        .unwrap();
         let connection = active.connection().unwrap();
+        let existing = DataSourceRepo::new(&connection)
+            .find_by_case(&active.meta.id)
+            .unwrap();
         let job = JobRepo::new(&connection)
             .create(&active.meta.id.0, "report fixture import")
             .unwrap();
         let config = import_precheck::prepare_import_source_config_from_path(
-            root.path().join("evidence").to_str().unwrap(),
+            source_path.to_str().unwrap(),
             domain::DataSourcePlatform::Windows,
         )
         .unwrap();
@@ -51,7 +59,9 @@ fn imported_case() -> (tempfile::TempDir, crate::active_case::ActiveCase) {
         let source = DataSourceRepo::new(&connection)
             .find_by_case(&active.meta.id)
             .unwrap()
-            .remove(0)
+            .into_iter()
+            .find(|source| !existing.iter().any(|known| known.id == source.id))
+            .unwrap()
             .id;
         analysis_service::run_source_analysis_extraction_execution_with_cancel(
             &connection,
