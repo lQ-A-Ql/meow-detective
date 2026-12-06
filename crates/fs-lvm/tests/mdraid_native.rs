@@ -109,6 +109,21 @@ fn native_members_reject_conflicting_generations_and_unsupported_states() {
 }
 
 #[test]
+fn native_degraded_arrays_with_an_unfinished_resync_have_no_readable_mapping() {
+    for (profile, count) in [("raid5-v11", 3), ("raid6-v12", 4)] {
+        let (_workspace, mut input) = members(profile, count);
+        input.retain(|member| member.superblock.slot_index() != Some(0));
+        for member in &mut input {
+            member.superblock.resync_offset_sectors = 8;
+        }
+        assert!(matches!(
+            MdRaidReader::open(input),
+            Err(MdRaidError::UnsupportedState(_))
+        ));
+    }
+}
+
+#[test]
 fn native_mirror_rejects_readable_content_conflicts() {
     for (name, count) in [("raid1-v10", 2), ("raid10-v12", 4)] {
         let (workspace, input) = members(name, count);
