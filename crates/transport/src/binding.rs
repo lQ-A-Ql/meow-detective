@@ -3,49 +3,53 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum BindingError {
-    #[error("evidence binding is invalid: {0}")]
-    Invalid(String),
+    #[error("evidence binding capture is missing")]
+    MissingCapture,
+    #[error("evidence binding capture source is missing")]
+    MissingSource,
+    #[error(transparent)]
+    Identity(#[from] domain::structure::ViewModelError),
+    #[error(transparent)]
+    Fingerprint(#[from] hex::FromHexError),
 }
 
-pub fn to_proto(binding: &SourceBinding) -> crate::proto::meow::evidence::v1::EvidenceBinding {
+pub fn to_proto(
+    binding: &SourceBinding,
+) -> Result<crate::proto::meow::evidence::v1::EvidenceBinding, BindingError> {
     use crate::proto::meow::common::v1 as common;
     use crate::proto::meow::evidence::v1 as evidence;
 
-    evidence::EvidenceBinding {
+    Ok(evidence::EvidenceBinding {
         capture: Some(common::SourceCaptureRef {
-            source: Some(revision_to_proto(&binding.capture.source)),
-            acquisition_id: binding.capture.acquisition_id.as_str().to_owned(),
+            source: Some(revision_to_proto(&binding.capture().source)),
+            acquisition_id: binding.capture().acquisition_id.as_str().to_owned(),
         }),
-        scope_fingerprint: hex::decode(&binding.scope_fingerprint)
-            .expect("validated binding fingerprint is hexadecimal"),
-        generation_identity: binding.generation_identity.clone(),
-        dependencies: binding.dependencies.iter().map(revision_to_proto).collect(),
-    }
+        scope_fingerprint: hex::decode(binding.scope_fingerprint())?,
+        generation_identity: binding.generation_identity().to_owned(),
+        dependencies: binding
+            .dependencies()
+            .iter()
+            .map(revision_to_proto)
+            .collect(),
+    })
 }
 
 pub fn from_proto(
     value: &crate::proto::meow::evidence::v1::EvidenceBinding,
 ) -> Result<SourceBinding, BindingError> {
-    let capture = value
-        .capture
-        .as_ref()
-        .ok_or_else(|| BindingError::Invalid("capture is missing".into()))?;
-    let source = capture
-        .source
-        .as_ref()
-        .ok_or_else(|| BindingError::Invalid("capture.source is missing".into()))?;
+    let capture = value.capture.as_ref().ok_or(BindingError::MissingCapture)?;
+    let source = capture.source.as_ref().ok_or(BindingError::MissingSource)?;
     let capture = domain::structure::SourceCaptureRef::new(
         revision_from_proto(source),
         domain::structure::AcquisitionId(capture.acquisition_id.clone()),
-    )
-    .map_err(|error| BindingError::Invalid(error.to_string()))?;
-    SourceBinding::new(
+    )?;
+    SourceBinding::from_canonical(
         capture,
         hex::encode(&value.scope_fingerprint),
         value.generation_identity.clone(),
         value.dependencies.iter().map(revision_from_proto).collect(),
     )
-    .map_err(|error| BindingError::Invalid(error.to_string()))
+    .map_err(BindingError::from)
 }
 
 fn revision_to_proto(
