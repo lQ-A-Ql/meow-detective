@@ -1,0 +1,36 @@
+#[path = "support/native_catalog_runtime_execution.rs"]
+mod catalog_execution;
+#[path = "support/native_catalog_runtime_fixture.rs"]
+mod catalog_fixture;
+#[path = "support/native_discovery_fixture.rs"]
+mod discovery;
+#[path = "support/lineage_process.rs"]
+mod process;
+
+#[test]
+fn exits_before_content_seal_and_before_case_commit_replay_without_visible_facts() {
+    for phase in ["before_seal", "after_seal", "before_case_commit"] {
+        process::accept(phase);
+    }
+}
+
+#[test]
+fn committed_manifest_recovers_its_original_receipt_and_idempotent_fact_versions() {
+    process::accept("after_case_commit");
+}
+
+#[test]
+fn changed_source_defers_its_pending_lineage_without_inventing_current_proof() {
+    process::accept("replaced_source");
+}
+
+#[test]
+fn process_exit_inside_final_projection_transaction_retains_exact_committed_pages() {
+    process::accept("during_projection");
+}
+
+#[test]
+#[ignore = "executed by lineage process acceptance"]
+fn lineage_process_worker() {
+    process::worker();
+}

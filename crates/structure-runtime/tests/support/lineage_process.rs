@@ -1,0 +1,408 @@
+use domain::structure::{canonical_identity, ActivityState, RunOwner, StructureRequest};
+use persistence_sqlite::repositories::{
+    evidence_lineage_repo::{EvidenceLineageRepo, ProjectionState},
+    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
+    structure_run_repo::{RunActivityUpdate, RunCheckpoint, StructureRunRepo},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{atomic::AtomicBool, Arc},
+};
+use structure_runtime::{
+    evidence_lineage::{self, LineageCheckpoint},
+    structure_runtime::{
+        frontier::CapabilityIndex,
+        native_discovery::{native_source_seed, register_native_discovery},
+        run_resources::RunResources,
+        target_control::ActivityConsumers,
+        ActivityDefinition, ActivityProof, BindingContext, BindingDecision, ExecutableRegistry,
+        ExecutionContext, NativeActivityResult,
+    },
+};
+
+#[derive(Serialize, Deserialize)]
+struct Scenario {
+    root: PathBuf,
+    request: StructureRequest,
+    owner: RunOwner,
+    activity: ActivityDefinition,
+}
+
+fn launch(path: &Path, phase: &str) -> std::process::ExitStatus {
+    Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "lineage_process_worker",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("FORENSICS_LINEAGE_SCENARIO", path)
+        .env("FORENSICS_LINEAGE_PHASE", phase)
+        .status()
+        .unwrap()
+}
+
+pub fn accept(phase: &str) {
+    let case = crate::catalog_fixture::Fixture::new();
+    let captures = crate::discovery::images(&case, "lvm-native/shared-ext4", "pv", 1);
+    let mut request = case.request(captures.clone());
+    request.resource_policy.page_rows = 1;
+    let owner = case.running(&request, "lineage-crash");
+    let mut registry = ExecutableRegistry::new(8).unwrap();
+    register_native_discovery(&mut registry).unwrap();
+    let seed = native_source_seed(
+        &case.connection,
+        &captures[0],
+        &structure_runtime::structure_runtime::source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
+    let admitted = BTreeMap::from([(
+        canonical_identity("source-capture-v1", &captures[0]).unwrap(),
+        captures[0].clone(),
+    )]);
+    let capabilities = CapabilityIndex::new(8).unwrap();
+    let BindingDecision::Bound(mut definitions) = registry
+        .get("native-probe-physical", "probe-native-source")
+        .unwrap()
+        .bind(&BindingContext {
+            request: &request,
+            changed: &seed,
+            capabilities: &capabilities,
+            admitted_captures: &admitted,
+            source_queries: None,
+        })
+        .unwrap()
+    else {
+        panic!("actual native probe");
+    };
+    let activity = definitions.remove(0);
+    case.admit(&owner, &activity);
+    let scenario = Scenario {
+        root: case.root.path().into(),
+        request,
+        owner,
+        activity,
+    };
+    let path = case.root.path().join("lineage-process.json");
+    std::fs::write(&path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    assert_eq!(
+        launch(
+            &path,
+            if phase == "replaced_source" {
+                "after_case_commit"
+            } else {
+                phase
+            }
+        )
+        .code(),
+        Some(73)
+    );
+    let runs = StructureRunRepo::new(&case.connection);
+    let work = scenario.activity.key().unwrap();
+    let activity = runs
+        .get_activity(&scenario.owner.key, &scenario.owner.attempt_id, &work)
+        .unwrap()
+        .unwrap();
+    let committed = ["after_case_commit", "during_projection", "replaced_source"].contains(&phase);
+    assert_eq!(
+        activity.registration.activity.state,
+        if committed {
+            ActivityState::Succeeded
+        } else {
+            ActivityState::Running
+        }
+    );
+    if !committed {
+        let count: u64 = case
+            .connection
+            .query_row(
+                "SELECT count(*) FROM provenance_assertion_versions",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+    if committed {
+        let original = case.root.path().join("input-0.raw");
+        std::fs::rename(&original, original.with_extension("unavailable")).unwrap();
+    }
+    if phase == "replaced_source" {
+        let source = &scenario.request.source_scope[0].source;
+        let repo = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &case.connection,
+        );
+        let (_, mut content) = repo.current(&source.case_id, &source.source_id).unwrap();
+        content.metadata_identity = Some("registered-source-metadata-replacement".into());
+        repo.bind(&source.case_id, &source.source_id, &content, true)
+            .unwrap();
+        let before = facts(&case.connection);
+        assert!(launch(&path, "recover").success());
+        assert_eq!(facts(&case.connection), before);
+        let failure: String = case
+            .connection
+            .query_row(
+                "SELECT failure_code FROM lineage_projection_intents WHERE state='failed'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(failure, "source_unavailable");
+        return;
+    }
+    if phase == "during_projection" {
+        wait_for_lease(&case.connection);
+    }
+    assert!(launch(&path, "recover").success());
+    let facts_before = facts(&case.connection);
+    assert!(facts_before.len() > 1);
+    assert!(launch(&path, "recover").success());
+    assert_eq!(facts(&case.connection), facts_before);
+    let saved: LineageCheckpoint = serde_json::from_slice(
+        &std::fs::read(case.root.path().join("lineage-checkpoint.json")).unwrap(),
+    )
+    .unwrap();
+    let intent = EvidenceLineageRepo::new(&case.connection)
+        .projection_intent(&case.case_id.0, &saved.intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(intent.state, ProjectionState::Completed);
+    assert!(intent.progress.cursor.is_none());
+    let stored = runs
+        .get_activity(&scenario.owner.key, &scenario.owner.attempt_id, &work)
+        .unwrap()
+        .unwrap();
+    if committed {
+        assert_eq!(
+            stored.registration.activity.output_receipt,
+            activity.registration.activity.output_receipt
+        );
+    }
+}
+
+fn facts(connection: &rusqlite::Connection) -> Vec<(String, String)> {
+    connection
+        .prepare(
+            "SELECT version_id,version_json FROM provenance_assertion_versions ORDER BY version_id",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn wait_for_lease(connection: &rusqlite::Connection) {
+    let (lease, pages): (u64,u64) = connection.query_row(
+        "SELECT lease_until_ms,completed_items FROM lineage_projection_intents WHERE state='running'",
+        [], |row| Ok((row.get(0)?,row.get(1)?)),
+    ).unwrap();
+    assert!(pages > 0);
+    loop {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        if now >= lease {
+            break;
+        }
+        eprintln!(
+            "stage-f waiting_for_actual_projection_lease remaining_ms={}",
+            lease - now
+        );
+        std::thread::sleep(std::time::Duration::from_millis((lease - now).min(30_000)));
+    }
+}
+
+pub fn worker() {
+    let path = PathBuf::from(std::env::var_os("FORENSICS_LINEAGE_SCENARIO").unwrap());
+    let scenario: Scenario = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let phase = std::env::var("FORENSICS_LINEAGE_PHASE").unwrap();
+    let connection = persistence_sqlite::open_existing(&scenario.root.join("app.db")).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    if phase == "recover" {
+        let checkpoint_path = scenario.root.join("lineage-checkpoint.json");
+        let runs = StructureRunRepo::new(&connection);
+        let saved = runs
+            .get_activity(
+                &scenario.owner.key,
+                &scenario.owner.attempt_id,
+                &scenario.activity.key().unwrap(),
+            )
+            .unwrap()
+            .unwrap();
+        if saved.registration.activity.state == ActivityState::Succeeded {
+            evidence_lineage::recover_pending_for_run(
+                &connection,
+                &scenario.root,
+                &scenario.owner,
+                &scenario.request.resource_policy,
+                &cancel,
+            )
+            .unwrap();
+            return;
+        }
+        assert!(checkpoint_path.exists() || saved.registration.activity.output_receipt.is_none());
+    }
+    execute(&connection, &scenario, &phase, &cancel);
+}
+
+fn execute(
+    connection: &rusqlite::Connection,
+    scenario: &Scenario,
+    phase: &str,
+    cancel: &Arc<AtomicBool>,
+) {
+    let mut registry = ExecutableRegistry::new(8).unwrap();
+    register_native_discovery(&mut registry).unwrap();
+    let resources = RunResources::new(&scenario.request.resource_policy).unwrap();
+    let _scope = resources.enter();
+    let batch = source_kernel::source_runtime::verification::VerificationBatch::new(Some(
+        domain::structure::StructureAttemptRef {
+            attempt_id: scenario.owner.attempt_id.clone(),
+            owner: scenario.owner.owner_id.clone(),
+        },
+    ))
+    .unwrap();
+    let consumers = ActivityConsumers::direct(&scenario.activity).unwrap();
+    let output = registry
+        .get("native-probe-physical", "probe-native-source")
+        .unwrap()
+        .execute(
+            &scenario.activity,
+            &ExecutionContext {
+                connection,
+                case_root: &scenario.root,
+                request: &scenario.request,
+                owner: &scenario.owner,
+                batch: &batch,
+                input_proofs: &BTreeMap::new(),
+                cancel,
+                consumers: &consumers,
+                resources: &resources,
+            },
+        )
+        .unwrap();
+    if phase == "before_seal" {
+        std::process::exit(73);
+    }
+    let ActivityProof::Snapshot(proof) = output.proof.as_ref() else {
+        panic!("native snapshot");
+    };
+    let Some(NativeActivityResult::Observation(observation)) = &output.native else {
+        panic!("native observation");
+    };
+    let reference = persistence_source::analysis_results::write_analysis_result_with_scope(
+        &scenario.root,
+        proof.receipt(),
+        &serde_json::to_value(observation).unwrap(),
+        persistence_source::analysis_results::AnalysisResultScope::VerifiedPhysical,
+    )
+    .unwrap();
+    let prepared = evidence_lineage::prepare(
+        connection,
+        &scenario.root,
+        &scenario.owner,
+        &scenario.activity,
+        &output,
+        &scenario.request.resource_policy,
+        cancel,
+    )
+    .unwrap();
+    let checkpoint = prepared.checkpoint().unwrap();
+    std::fs::write(
+        scenario.root.join("lineage-checkpoint.json"),
+        serde_json::to_vec(&checkpoint).unwrap(),
+    )
+    .unwrap();
+    if phase == "after_seal" {
+        std::process::exit(73);
+    }
+    let _fence = output.proof.fence_connection(connection);
+    let tx = connection.unchecked_transaction().unwrap();
+    StructureReceiptRepo::new(&tx)
+        .insert_in_transaction(
+            &StructureReceiptScope {
+                owner: scenario.owner.clone(),
+                source_revision: proof.receipt().source_revision.clone(),
+            },
+            &StoredStructureReceipt::Snapshot(proof.receipt().clone()),
+        )
+        .unwrap();
+    let runs = StructureRunRepo::new(&tx);
+    let key = scenario.activity.key().unwrap();
+    runs.save_checkpoint_in_transaction(&scenario.owner, &key, &RunCheckpoint {
+        checkpoint_id: proof.receipt().id.clone(),
+        payload: serde_json::json!({"kind":"snapshot","reference":reference,"nativeKind":"observation","analysisProfile":null}),
+    }).unwrap();
+    runs.save_checkpoint_in_transaction(
+        &scenario.owner,
+        &key,
+        &RunCheckpoint {
+            checkpoint_id: format!("lineage:{}", checkpoint.intent_id),
+            payload: serde_json::to_value(&checkpoint).unwrap(),
+        },
+    )
+    .unwrap();
+    runs.transition_activity_in_transaction(
+        &scenario.owner,
+        RunActivityUpdate {
+            work_key: &key,
+            expected: ActivityState::Running,
+            next: ActivityState::Succeeded,
+            receipt: Some(&proof.receipt().id),
+            failure: None,
+        },
+    )
+    .unwrap();
+    evidence_lineage::stage_in_transaction(
+        &tx,
+        &scenario.owner,
+        &scenario.activity,
+        &output,
+        &prepared,
+    )
+    .unwrap();
+    if phase == "before_case_commit" {
+        std::process::exit(73);
+    }
+    tx.commit().unwrap();
+    drop(_fence);
+    if phase == "after_case_commit" {
+        std::process::exit(73);
+    }
+    let mut recovered = prepared.into_projection(&scenario.root).unwrap();
+    if phase == "during_projection" {
+        evidence_lineage::drain(
+            connection,
+            &mut recovered,
+            "first-projector",
+            &scenario.request.resource_policy,
+            cancel,
+            Some(1),
+        )
+        .unwrap();
+        connection
+            .create_scalar_function(
+                "terminate_projection_process",
+                0,
+                rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+                |_| -> rusqlite::Result<i64> { std::process::exit(73) },
+            )
+            .unwrap();
+        connection.execute_batch("CREATE TEMP TRIGGER exit_before_projection_commit BEFORE UPDATE ON lineage_projection_intents
+            WHEN NEW.state='completed' BEGIN SELECT terminate_projection_process(); END;").unwrap();
+    }
+    evidence_lineage::drain(
+        connection,
+        &mut recovered,
+        "first-projector",
+        &scenario.request.resource_policy,
+        cancel,
+        None,
+    )
+    .unwrap();
+}
