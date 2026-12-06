@@ -1,7 +1,7 @@
 use super::context::CaseContext;
 use crate::state::AppState;
 use persistence_sqlite::read_operation::{ReadCancellation, ReadStopReason};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 use transport::CommandError;
 
@@ -13,7 +13,23 @@ pub(super) struct Invocation {
     pub http: bool,
     pub cancel: CancellationToken,
     pub reads: Arc<ReadCancellation>,
+    file_session: Mutex<Option<PendingFileSession>>,
     monitor: tokio::task::JoinHandle<()>,
+}
+
+struct PendingFileSession {
+    evidence: app_services::evidence::EvidenceService,
+    case_id: domain::CaseId,
+    handle_id: String,
+    published: bool,
+}
+
+impl Drop for PendingFileSession {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = self.evidence.close(&self.case_id, &self.handle_id);
+        }
+    }
 }
 
 pub(super) struct SqlInterruption(tokio::task::JoinHandle<()>);
@@ -77,6 +93,7 @@ impl Invocation {
             http,
             cancel,
             reads,
+            file_session: Mutex::new(None),
             monitor,
         })
     }
@@ -93,6 +110,42 @@ impl Invocation {
                 return Err(CommandError::cancelled("MCP 请求已取消"))
             }
             None => {}
+        }
+        Ok(())
+    }
+
+    pub(super) fn track_file_session(
+        &self,
+        evidence: app_services::evidence::EvidenceService,
+        case_id: domain::CaseId,
+        handle_id: String,
+    ) -> Result<(), CommandError> {
+        let pending = PendingFileSession {
+            evidence,
+            case_id,
+            handle_id,
+            published: false,
+        };
+        let mut session = self
+            .file_session
+            .lock()
+            .map_err(|_| CommandError::internal("MCP 会话状态不可用"))?;
+        if session.is_some() {
+            return Err(CommandError::internal("MCP 请求已拥有待读取会话"));
+        }
+        *session = Some(pending);
+        Ok(())
+    }
+
+    pub(super) fn publish_file_session(&self) -> Result<(), CommandError> {
+        self.check()?;
+        let pending = self
+            .file_session
+            .lock()
+            .map_err(|_| CommandError::internal("MCP 会话状态不可用"))?
+            .take();
+        if let Some(mut session) = pending {
+            session.published = true;
         }
         Ok(())
     }

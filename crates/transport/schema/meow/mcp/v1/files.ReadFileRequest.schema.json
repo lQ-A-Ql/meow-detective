@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest",
+  "$defs": {
+    ".meow.common.v1.SourceCaptureRef": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/.meow.common.v1.SourceCaptureRef.source"
+        },
+        "acquisitionId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceCaptureRef.acquisition_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Acquisition identity bound to a source revision."
+    },
+    ".meow.common.v1.SourceCaptureRef.acquisition_id": {
+      "type": "string"
+    },
+    ".meow.common.v1.SourceCaptureRef.source": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
+    ".meow.common.v1.SourceRevisionRef": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.case_id"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.source_id"
+        },
+        "revision": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.revision"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Case-scoped source revision. This is the wire form of domain SourceRevisionRef."
+    },
+    ".meow.common.v1.SourceRevisionRef.case_id": {
+      "type": "string"
+    },
+    ".meow.common.v1.SourceRevisionRef.revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.SourceRevisionRef.source_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.EvidenceBinding": {
+      "properties": {
+        "capture": {
+          "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding.capture"
+        },
+        "scopeFingerprint": {
+          "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding.scope_fingerprint"
+        },
+        "generationIdentity": {
+          "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding.generation_identity"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding.dependencies"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Immutable snapshot of the server-side read scope a client is reading from.\n Clients may echo this value as an expectation; they may never construct an\n authoritative binding of their own."
+    },
+    ".meow.evidence.v1.EvidenceBinding.capture": {
+      "$ref": "#/$defs/.meow.common.v1.SourceCaptureRef"
+    },
+    ".meow.evidence.v1.EvidenceBinding.dependencies": {
+      "items": {
+        "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef",
+        "description": "Server-sorted, de-duplicated revision set; always contains capture.source."
+      },
+      "type": "array",
+      "description": "Server-sorted, de-duplicated revision set; always contains capture.source."
+    },
+    ".meow.evidence.v1.EvidenceBinding.generation_identity": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.EvidenceBinding.scope_fingerprint": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+      "description": "Raw SHA-256 of the scope fingerprint, not its 64-character hex text."
+    },
+    ".meow.mcp.v1.FileEncoding": {
+      "type": "string",
+      "enum": [
+        "FILE_ENCODING_UNSPECIFIED",
+        "FILE_ENCODING_AUTO",
+        "FILE_ENCODING_UTF8",
+        "FILE_ENCODING_BASE64"
+      ]
+    },
+    ".meow.mcp.v1.ReadFileRequest": {
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "fileId"
+              ]
+            },
+            {
+              "required": [
+                "handleId"
+              ]
+            },
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "fileId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "handleId"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "fileId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest.file_id"
+            }
+          ]
+        },
+        "handleId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest.handle_id"
+            }
+          ]
+        },
+        "offset": {
+          "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest.offset"
+        },
+        "length": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest.length"
+            }
+          ]
+        },
+        "encoding": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest.encoding"
+            }
+          ]
+        },
+        "expectedBinding": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest.expected_binding"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.mcp.v1.ReadFileRequest.encoding": {
+      "$ref": "#/$defs/.meow.mcp.v1.FileEncoding"
+    },
+    ".meow.mcp.v1.ReadFileRequest.expected_binding": {
+      "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding"
+    },
+    ".meow.mcp.v1.ReadFileRequest.file_id": {
+      "type": "string"
+    },
+    ".meow.mcp.v1.ReadFileRequest.handle_id": {
+      "type": "string"
+    },
+    ".meow.mcp.v1.ReadFileRequest.length": {
+      "type": "integer"
+    },
+    ".meow.mcp.v1.ReadFileRequest.offset": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    }
+  }
+}

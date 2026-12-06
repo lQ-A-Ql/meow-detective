@@ -27,6 +27,8 @@ pub fn read_bound_preview_session_range_for_case(
     Ok(BoundFileRange {
         range,
         source_revision,
+        file_id: session.global_file_id().to_owned(),
+        size: session.size(),
     })
 }
 

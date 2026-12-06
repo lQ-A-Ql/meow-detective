@@ -13,6 +13,10 @@ on:
       - 'scripts/generate-proto.ps1'
       - 'scripts/check-proto-generated.ps1'
       - 'crates/transport/src/proto/**'
+      - 'crates/transport/schema/**'
+      - 'crates/transport/Cargo.toml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'frontend/src/gen/proto/**'
       - 'frontend/package.json'
       - 'frontend/pnpm-lock.yaml'
@@ -38,6 +42,8 @@ jobs:
           New-Item -ItemType Directory -Path $runtime -Force | Out-Null
           "TEMP=$runtime" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
           "TMP=$runtime" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+          "GOTMPDIR=$runtime" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+          "CARGO_TARGET_DIR=$(Join-Path $env:GITHUB_WORKSPACE '.codex-tmp/proto-tools-target')" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt
@@ -47,6 +53,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.16.0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.26.4
+          cache: false
       - name: Install fixed generators
         shell: pwsh
         run: |
@@ -56,6 +66,9 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/bufbuild/buf/releases/download/v$($versions.buf)/buf-Windows-x86_64.exe" -OutFile (Join-Path $tools 'buf.exe')
           cargo install protoc-gen-prost --version $versions.protocGenProst --locked --root $tools
           if ($LASTEXITCODE -ne 0) { throw 'Installing protoc-gen-prost failed' }
+          $env:GOBIN = Join-Path $tools 'bin'
+          go install "github.com/dfjay/protoc-gen-jsonschema@v$($versions.protocGenJsonschema)"
+          if ($LASTEXITCODE -ne 0) { throw 'Installing protoc-gen-jsonschema failed' }
           $tools | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
           (Join-Path $tools 'bin') | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
           pnpm --dir frontend install --frozen-lockfile

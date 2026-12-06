@@ -1,4 +1,4 @@
-use super::{tool_catalog, McpHostServiceError};
+use super::{catalog::find_tool, McpHostServiceError};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -10,9 +10,7 @@ pub(super) fn parse_arguments<T: DeserializeOwned>(
 }
 
 pub(super) fn validate_arguments(name: &str, arguments: &Value) -> Result<(), McpHostServiceError> {
-    let tool = tool_catalog()
-        .into_iter()
-        .find(|tool| tool.name == name)
+    let tool = find_tool(name)
         .ok_or_else(|| McpHostServiceError::NotFoundDetail(format!("工具 {name}")))?;
     let fields = arguments
         .as_object()

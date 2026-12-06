@@ -11,6 +11,9 @@ pub mod meow {
     pub mod evidence {
         pub mod v1;
     }
+    pub mod mcp {
+        pub mod v1;
+    }
     pub mod viewer {
         pub mod v1;
     }

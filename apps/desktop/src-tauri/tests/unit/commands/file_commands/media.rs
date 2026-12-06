@@ -240,7 +240,12 @@ fn media_range_rejects_invalid_handle() {
             let error = read_session_range(&state, &case_id, "C:/evidence/clip.mp4", 0, 8)
                 .expect_err("host paths must not be valid media handles");
 
-            assert!(error.to_string().contains("Preview handle"));
+            assert!(matches!(
+                error,
+                evidence_access::file_service::FileServiceError::Session(
+                    evidence_access::file_service::EvidenceSessionError::Invalid
+                )
+            ));
 
             Ok(())
         },

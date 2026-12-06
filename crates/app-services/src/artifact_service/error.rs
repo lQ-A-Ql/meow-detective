@@ -6,6 +6,8 @@ use thiserror::Error;
 pub enum ArtifactServiceError {
     #[error(transparent)]
     Binding(#[from] source_kernel::source_runtime::read_scope::BindingError),
+    #[error(transparent)]
+    Session(#[from] evidence_access::file_service::EvidenceSessionError),
     #[error("{0}")]
     Bolt(#[from] crate::bolt_reader_service::BoltReadError),
     #[error("database error: {0}")]
@@ -30,6 +32,7 @@ impl transport::ServiceErrorCategory for ArtifactServiceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
             Self::Binding(error) => error.category(),
+            Self::Session(_) => transport::ErrorCategory::Validation,
             Self::Bolt(error) => error.category(),
             Self::Db(_) | Self::Io(_) => transport::ErrorCategory::Io,
             Self::Extractor(_) => transport::ErrorCategory::Parser,
@@ -43,6 +46,7 @@ impl transport::ServiceErrorCategory for ArtifactServiceError {
     fn code(&self) -> Option<&'static str> {
         match self {
             Self::Binding(error) => error.code(),
+            Self::Session(error) => error.code(),
             _ => None,
         }
     }
@@ -50,6 +54,7 @@ impl transport::ServiceErrorCategory for ArtifactServiceError {
     fn recoverable(&self) -> Option<bool> {
         match self {
             Self::Binding(error) => error.recoverable(),
+            Self::Session(_) => Some(false),
             Self::Bolt(error) => error.recoverable(),
             _ => matches!(self, Self::Cancelled).then_some(true),
         }
@@ -78,6 +83,7 @@ impl From<FileServiceError> for ArtifactServiceError {
     fn from(error: FileServiceError) -> Self {
         match error {
             FileServiceError::Binding(error) => Self::Binding(error),
+            FileServiceError::Session(error) => Self::Session(error),
             FileServiceError::Db(error) => Self::Db(error),
             FileServiceError::Run(error) => Self::Other(error.to_string()),
             FileServiceError::Io(error) => Self::Io(error),

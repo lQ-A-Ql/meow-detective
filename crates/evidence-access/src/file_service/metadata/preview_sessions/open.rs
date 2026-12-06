@@ -64,14 +64,13 @@ fn open_preview_session_internal(
     file_id: &str,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
 ) -> Result<FileHandleInfo, FileServiceError> {
-    let parsed = GlobalFileId::parse(&domain::FileEntryId(file_id.into()))?;
+    let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     let reference =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
-            .current(&case_id.0, &parsed.data_source_id.0)?
+            .current(&case_id.0, &global_id.data_source_id.0)?
             .0;
     let read_scope =
         crate::source_runtime::content::acquire_catalog_scope(case_conn, case_root, &reference)?;
-    let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     let scope = registry.begin_session(case_id, &global_id.data_source_id)?;
     let opened = resolve_opened_preview(
         &source_conn,

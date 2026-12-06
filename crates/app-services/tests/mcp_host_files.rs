@@ -1,8 +1,12 @@
 #[path = "support/mcp_files.rs"]
 mod support;
 
-use app_services::{case_service, mcp_host_service::McpHostServiceError};
-use base64::Engine;
+use app_services::{
+    case_service,
+    mcp_host_service::{
+        McpFileContent, McpFileReadEncoding, McpFileReadTarget, McpHostServiceError,
+    },
+};
 use evidence_access::file_service;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -57,9 +61,11 @@ fn file_listing_pages_roots_and_children_and_preserves_scoped_metadata() {
         )
         .is_err());
     assert!(fixture
-        .call(
-            "forensics.read_file",
-            json!({"fileId":fixture.id("nested")})
+        .read_file(
+            McpFileReadTarget::FileId(fixture.id("nested").into()),
+            0,
+            65_536,
+            McpFileReadEncoding::Auto,
         )
         .is_err());
 }
@@ -69,27 +75,36 @@ fn real_reader_reassembles_binary_chunks_and_returns_exact_text_and_hashes() {
     let fixture = Fixture::new();
     let before = std::fs::read(fixture.temporary.path().join("evidence/binary.bin")).unwrap();
     let mut offset = 0;
+    let mut handle_id = String::new();
     let mut recovered = Vec::new();
     loop {
         let chunk = fixture
-            .call(
-                "forensics.read_file",
-                json!({"fileId":fixture.id("binary.bin"), "offset":offset}),
+            .read_file(
+                if offset == 0 {
+                    McpFileReadTarget::FileId(fixture.id("binary.bin").into())
+                } else {
+                    McpFileReadTarget::HandleId(handle_id.clone())
+                },
+                offset,
+                65_536,
+                McpFileReadEncoding::Auto,
             )
             .unwrap();
-        assert_eq!(chunk["encoding"], "base64");
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(chunk["content"].as_str().unwrap())
-            .unwrap();
+        handle_id = chunk.handle_id.clone();
+        let McpFileContent::Bytes(bytes) = chunk.content else {
+            panic!("binary evidence must be returned as bytes")
+        };
         assert!(bytes.len() <= 65_536);
-        assert_eq!(chunk["bytesRead"], bytes.len());
-        assert_eq!(chunk["chunkSha256"], hex::encode(Sha256::digest(&bytes)));
+        assert_eq!(chunk.bytes_read as usize, bytes.len());
+        let digest: [u8; 32] = Sha256::digest(&bytes).into();
+        assert_eq!(chunk.chunk_sha256, digest);
         recovered.extend(bytes);
-        offset = chunk["nextOffset"].as_u64().unwrap();
-        if chunk["eof"] == true {
+        offset = chunk.next_offset;
+        if chunk.eof {
             break;
         }
     }
+    assert!(fixture.close_file(&handle_id).unwrap());
     assert_eq!(recovered, fixture.binary);
     assert_eq!(offset, fixture.binary.len() as u64);
     assert_eq!(
@@ -97,34 +112,40 @@ fn real_reader_reassembles_binary_chunks_and_returns_exact_text_and_hashes() {
         std::fs::read(fixture.temporary.path().join("evidence/binary.bin")).unwrap()
     );
     let text = fixture
-        .call(
-            "forensics.read_file",
-            json!({"fileId":fixture.id("text.txt")}),
+        .read_file(
+            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            0,
+            65_536,
+            McpFileReadEncoding::Auto,
         )
         .unwrap();
-    assert_eq!(text["encoding"], "utf8");
-    assert_eq!(text["content"], "证据内容\nHello MCP\n");
-    assert_eq!(text["eof"], true);
-    let explicit = fixture
-        .call(
-            "forensics.read_file",
-            json!({"fileId":fixture.id("text.txt"), "offset":13, "length":5, "encoding":"utf8"}),
-        )
-        .unwrap();
-    assert_eq!(explicit["content"], "Hello");
-    let encoded = fixture
-        .call(
-            "forensics.read_file",
-            json!({"fileId":fixture.id("text.txt"), "encoding":"base64"}),
-        )
-        .unwrap();
-    assert_eq!(encoded["encoding"], "base64");
-    assert_eq!(
-        base64::engine::general_purpose::STANDARD
-            .decode(encoded["content"].as_str().unwrap())
-            .unwrap(),
-        "证据内容\nHello MCP\n".as_bytes()
+    assert!(
+        matches!(&text.content, McpFileContent::Text(value) if value == "证据内容\nHello MCP\n")
     );
+    assert!(text.eof);
+    assert!(fixture.close_file(&text.handle_id).unwrap());
+    let explicit = fixture
+        .read_file(
+            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            13,
+            5,
+            McpFileReadEncoding::Utf8,
+        )
+        .unwrap();
+    assert!(matches!(&explicit.content, McpFileContent::Text(value) if value == "Hello"));
+    assert!(fixture.close_file(&explicit.handle_id).unwrap());
+    let encoded = fixture
+        .read_file(
+            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            0,
+            65_536,
+            McpFileReadEncoding::Base64,
+        )
+        .unwrap();
+    assert!(
+        matches!(&encoded.content, McpFileContent::Bytes(value) if value == "证据内容\nHello MCP\n".as_bytes())
+    );
+    assert!(fixture.close_file(&encoded.handle_id).unwrap());
 }
 
 #[test]
@@ -135,56 +156,69 @@ fn eof_empty_files_and_split_utf8_have_lossless_behavior_and_no_leaked_handles()
         ("binary.bin", fixture.binary.len() as u64),
     ] {
         let result = fixture
-            .call(
-                "forensics.read_file",
-                json!({"fileId":fixture.id(name), "offset":offset}),
+            .read_file(
+                McpFileReadTarget::FileId(fixture.id(name).into()),
+                offset,
+                65_536,
+                McpFileReadEncoding::Auto,
             )
             .unwrap();
-        assert_eq!(result["bytesRead"], 0);
-        assert_eq!(result["content"], "");
-        assert_eq!(result["eof"], true);
-        assert_eq!(result["nextOffset"], offset);
+        assert_eq!(result.bytes_read, 0);
+        assert!(matches!(&result.content, McpFileContent::Text(value) if value.is_empty()));
+        assert!(result.eof);
+        assert_eq!(result.next_offset, offset);
+        assert!(fixture.close_file(&result.handle_id).unwrap());
     }
+    let beyond = fixture
+        .read_file(
+            McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+            fixture.binary.len() as u64 + 1,
+            65_536,
+            McpFileReadEncoding::Auto,
+        )
+        .unwrap();
+    assert!(beyond.eof);
+    assert_eq!(beyond.bytes_read, 0);
+    assert_eq!(beyond.next_offset, fixture.binary.len() as u64 + 1);
+    assert!(fixture.close_file(&beyond.handle_id).unwrap());
     assert!(matches!(
-        fixture.call(
-            "forensics.read_file",
-            json!({"fileId":fixture.id("binary.bin"), "offset":fixture.binary.len() + 1})
-        ),
-        Err(McpHostServiceError::Invalid(_))
-    ));
-    assert!(matches!(
-        fixture.call(
-            "forensics.read_file",
-            json!({"fileId":fixture.id("text.txt"), "length":2, "encoding":"utf8"})
+        fixture.read_file(
+            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            0,
+            2,
+            McpFileReadEncoding::Utf8,
         ),
         Err(McpHostServiceError::InvalidUtf8)
     ));
     let split = fixture
-        .call(
-            "forensics.read_file",
-            json!({"fileId":fixture.id("text.txt"), "length":2}),
+        .read_file(
+            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            0,
+            2,
+            McpFileReadEncoding::Auto,
         )
         .unwrap();
-    assert_eq!(split["encoding"], "base64");
-    assert_eq!(
-        base64::engine::general_purpose::STANDARD
-            .decode(split["content"].as_str().unwrap())
-            .unwrap(),
-        &"证据内容".as_bytes()[..2]
+    assert!(
+        matches!(&split.content, McpFileContent::Bytes(value) if value == &"证据内容".as_bytes()[..2])
     );
+    assert!(fixture.close_file(&split.handle_id).unwrap());
     std::fs::write(fixture.temporary.path().join("evidence/text.txt"), b"short").unwrap();
     assert!(matches!(
-        fixture.call(
-            "forensics.read_file",
-            json!({"fileId":fixture.id("text.txt")})
+        fixture.read_file(
+            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            0,
+            65_536,
+            McpFileReadEncoding::Auto,
         ),
         Err(McpHostServiceError::IncompleteRead)
     ));
     std::fs::remove_file(fixture.temporary.path().join("evidence/text.txt")).unwrap();
     assert!(fixture
-        .call(
-            "forensics.read_file",
-            json!({"fileId":fixture.id("text.txt")})
+        .read_file(
+            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            0,
+            65_536,
+            McpFileReadEncoding::Auto,
         )
         .is_err());
 }
@@ -244,25 +278,30 @@ fn extract_file_writes_only_to_an_external_absolute_path_and_audits_the_result()
 #[test]
 fn input_limits_host_paths_and_case_source_ownership_are_enforced() {
     let fixture = Fixture::new();
-    for extra in [
-        json!({"length":0}),
-        json!({"length":65537}),
-        json!({"offset":-1}),
-        json!({"offset":1.5}),
-        json!({"offset":9_007_199_254_740_992u64}),
-        json!({"encoding":"gbk"}),
-        json!({"path":"C:\\private.txt"}),
-        json!({"caseRoot":"arbitrary"}),
-    ] {
-        let mut args = json!({"fileId":fixture.id("text.txt")});
-        args.as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
+    for length in [0, 65_537] {
         assert!(matches!(
-            fixture.call("forensics.read_file", args),
+            fixture.read_file(
+                McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+                0,
+                length,
+                McpFileReadEncoding::Auto,
+            ),
             Err(McpHostServiceError::Invalid(_))
         ));
     }
+    let beyond = fixture
+        .read_file(
+            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            9_007_199_254_740_992,
+            1,
+            McpFileReadEncoding::Auto,
+        )
+        .unwrap();
+    assert!(beyond.eof);
+    assert_eq!(beyond.bytes_read, 0);
+    assert_eq!(beyond.offset, 9_007_199_254_740_992);
+    assert_eq!(beyond.next_offset, beyond.offset);
+    assert!(fixture.close_file(&beyond.handle_id).unwrap());
     for extra in [
         json!({"limit":0}),
         json!({"limit":201}),
@@ -280,7 +319,12 @@ fn input_limits_host_paths_and_case_source_ownership_are_enforced() {
             .call("forensics.get_file_metadata", json!({"fileId":id}))
             .is_err());
         assert!(fixture
-            .call("forensics.read_file", json!({"fileId":id}))
+            .read_file(
+                McpFileReadTarget::FileId(id.into()),
+                0,
+                65_536,
+                McpFileReadEncoding::Auto,
+            )
             .is_err());
     }
     assert!(fixture

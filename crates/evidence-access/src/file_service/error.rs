@@ -2,8 +2,38 @@ use persistence_sqlite::DbError;
 use std::io;
 use thiserror::Error;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum EvidenceSessionError {
+    #[error("evidence session is closed")]
+    Closed,
+    #[error("evidence session has expired")]
+    Expired,
+    #[error("evidence session is invalid")]
+    Invalid,
+}
+
+impl transport::ServiceErrorCategory for EvidenceSessionError {
+    fn category(&self) -> transport::ErrorCategory {
+        transport::ErrorCategory::Validation
+    }
+
+    fn code(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Closed => "EVIDENCE_SESSION_CLOSED",
+            Self::Expired => "EVIDENCE_SESSION_EXPIRED",
+            Self::Invalid => "EVIDENCE_SESSION_INVALID",
+        })
+    }
+
+    fn recoverable(&self) -> Option<bool> {
+        Some(false)
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum FileServiceError {
+    #[error(transparent)]
+    Session(#[from] EvidenceSessionError),
     #[error(transparent)]
     Binding(#[from] source_kernel::source_runtime::read_scope::BindingError),
     #[error("database error: {0}")]
@@ -135,6 +165,7 @@ impl From<persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamesp
 impl transport::ServiceErrorCategory for FileServiceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::Session(error) => error.category(),
             Self::Binding(error) => error.category(),
             Self::Io(error)
                 if error.get_ref().is_some_and(|cause| {
@@ -159,6 +190,7 @@ impl transport::ServiceErrorCategory for FileServiceError {
             return error.code();
         }
         match self {
+            Self::Session(error) => error.code(),
             Self::Binding(error) => error.code(),
             Self::Io(error)
                 if error.get_ref().is_some_and(|cause| {
@@ -166,9 +198,6 @@ impl transport::ServiceErrorCategory for FileServiceError {
                 }) =>
             {
                 Some("EVIDENCE_BINDING_CHANGED")
-            }
-            Self::NotFound(message) if message.contains("Preview handle") => {
-                Some("PREVIEW_HANDLE_EXPIRED")
             }
             Self::NotFound(message) if message.contains("Preview scope") => {
                 Some("PREVIEW_SCOPE_CHANGED")
@@ -182,14 +211,16 @@ impl transport::ServiceErrorCategory for FileServiceError {
     }
 
     fn recoverable(&self) -> Option<bool> {
+        if let Self::Session(error) = self {
+            return error.recoverable();
+        }
         if let Self::Db(error) = self {
             return error.recoverable();
         }
         self.code().map(|code| {
             matches!(
                 code,
-                "PREVIEW_HANDLE_EXPIRED"
-                    | "PREVIEW_SCOPE_CHANGED"
+                "PREVIEW_SCOPE_CHANGED"
                     | "PREVIEW_PREPARED_UNAVAILABLE"
                     | "PREVIEW_READ_FAILED"
                     | "EVIDENCE_BINDING_CHANGED"

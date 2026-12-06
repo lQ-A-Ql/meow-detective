@@ -67,6 +67,8 @@ fn evidence_service_reads_and_closes_one_session() {
             assert_eq!(bytes.range.raw_bytes, b"evidence");
             assert!(bytes.range.eof);
             assert_eq!(bytes.source_revision, handle.binding.capture().source);
+            assert_eq!(bytes.file_id, file_id);
+            assert_eq!(bytes.size, handle.info.size);
             assert!(!service
                 .close(&domain::CaseId("other-case".into()), &handle.info.handle_id)
                 .unwrap());
@@ -92,7 +94,9 @@ fn evidence_service_reads_and_closes_one_session() {
                 .unwrap_err();
             assert!(matches!(
                 error,
-                app_services::evidence::FileServiceError::NotFound(_)
+                app_services::evidence::FileServiceError::Session(
+                    evidence_access::file_service::EvidenceSessionError::Closed
+                )
             ));
             assert!(!service
                 .close(&case.active.meta.id, &handle.info.handle_id)
@@ -630,9 +634,202 @@ fn real_viewer_range_failures_round_trip_without_removing_the_live_session() {
     let Some(wire::read_file_range_response::Result::Error(error)) = decoded.result else {
         panic!("closed handle must return an error");
     };
-    assert_eq!(error.code, "PREVIEW_HANDLE_EXPIRED");
+    assert_eq!(error.code, "EVIDENCE_SESSION_CLOSED");
     assert_eq!(error.category, common::ErrorCategory::Validation as i32);
-    assert!(error.retryable);
+    assert!(!error.retryable);
+    assert_eq!(preview.stats().unwrap().session_count, 0);
+}
+
+#[test]
+fn closing_a_real_session_allows_its_existing_lease_to_finish() {
+    let case = logical_case(b"evidence");
+    let (service, preview) = evidence_service();
+    let connection = case.active.connection().unwrap();
+    let opened = service
+        .open(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            "ds:viewer-source:viewer-file",
+            None,
+        )
+        .unwrap();
+    let lease = preview
+        .get_session(&case.active.meta.id.0, &opened.info.handle_id)
+        .unwrap();
+    assert!(service
+        .close(&case.active.meta.id, &opened.info.handle_id)
+        .unwrap());
+    assert_eq!(preview.stats().unwrap().session_count, 0);
+    assert_eq!(lease.read_range(0, 8).unwrap(), b"evidence");
+    let error = service
+        .read(
+            &case.active.meta.id,
+            &FileRangeRequest {
+                handle_id: opened.info.handle_id.clone(),
+                offset: 0,
+                length: 8,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(
+        transport::ServiceErrorCategory::code(&error),
+        Some("EVIDENCE_SESSION_CLOSED")
+    );
+    assert!(!preview
+        .retire_case_and_drain(&case.active.meta.id.0, std::time::Duration::ZERO)
+        .unwrap());
+    drop(lease);
+    assert!(preview
+        .retire_case_and_drain(&case.active.meta.id.0, std::time::Duration::ZERO)
+        .unwrap());
+    assert!(!service
+        .close(&case.active.meta.id, &opened.info.handle_id)
+        .unwrap());
+}
+
+#[test]
+fn idle_real_session_expires_and_ended_status_has_a_bounded_lifetime() {
+    let case = logical_case(b"evidence");
+    let (service, preview) = evidence_service_with_limits(std::time::Duration::from_millis(250), 2);
+    let connection = case.active.connection().unwrap();
+    let opened = service
+        .open(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            "ds:viewer-source:viewer-file",
+            None,
+        )
+        .unwrap();
+    let request = FileRangeRequest {
+        handle_id: opened.info.handle_id.clone(),
+        offset: 0,
+        length: 8,
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let error = service.read(&case.active.meta.id, &request).unwrap_err();
+    assert_eq!(
+        transport::ServiceErrorCategory::code(&error),
+        Some("EVIDENCE_SESSION_EXPIRED")
+    );
+    let stats = preview.stats().unwrap();
+    assert_eq!(stats.session_count, 0);
+    assert_eq!(stats.ended_session_count, 1);
+    assert!(!service
+        .close(&case.active.meta.id, &opened.info.handle_id)
+        .unwrap());
+    let wrong_case = service
+        .read(&domain::CaseId("another-case".into()), &request)
+        .unwrap_err();
+    assert_eq!(
+        transport::ServiceErrorCategory::code(&wrong_case),
+        Some("EVIDENCE_SESSION_INVALID")
+    );
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let error = service.read(&case.active.meta.id, &request).unwrap_err();
+    assert_eq!(
+        transport::ServiceErrorCategory::code(&error),
+        Some("EVIDENCE_SESSION_INVALID")
+    );
+    assert_eq!(preview.stats().unwrap().ended_session_count, 0);
+}
+
+#[test]
+fn real_session_capacity_reclaims_the_old_handle_and_keeps_its_leased_read_valid() {
+    let case = logical_case(b"evidence");
+    let (service, preview) = evidence_service_with_limits(std::time::Duration::from_secs(60), 1);
+    let connection = case.active.connection().unwrap();
+    let open = || {
+        service
+            .open(
+                &connection,
+                &case.active.case_root,
+                &case.active.meta.id,
+                "ds:viewer-source:viewer-file",
+                None,
+            )
+            .unwrap()
+    };
+    let first = open();
+    let lease = preview
+        .get_session(&case.active.meta.id.0, &first.info.handle_id)
+        .unwrap();
+    let second = open();
+    assert_ne!(first.info.handle_id, second.info.handle_id);
+    let error = service
+        .read(
+            &case.active.meta.id,
+            &FileRangeRequest {
+                handle_id: first.info.handle_id.clone(),
+                offset: 0,
+                length: 8,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(
+        transport::ServiceErrorCategory::code(&error),
+        Some("EVIDENCE_SESSION_EXPIRED")
+    );
+    assert_eq!(lease.read_range(0, 8).unwrap(), b"evidence");
+    let current = service
+        .read(
+            &case.active.meta.id,
+            &FileRangeRequest {
+                handle_id: second.info.handle_id.clone(),
+                offset: 0,
+                length: 8,
+            },
+        )
+        .unwrap();
+    assert_eq!(current.file_id, "ds:viewer-source:viewer-file");
+    assert_eq!(current.size, 8);
+    assert_eq!(current.source_revision, second.binding.capture().source);
+    assert_eq!(current.range.raw_bytes, b"evidence");
+    assert_eq!(preview.stats().unwrap().session_count, 1);
+    assert!(!service
+        .close(&case.active.meta.id, &first.info.handle_id)
+        .unwrap());
+    service
+        .close(&case.active.meta.id, &second.info.handle_id)
+        .unwrap();
+    drop(lease);
+    assert_eq!(preview.stats().unwrap().session_count, 0);
+}
+
+#[test]
+fn real_session_status_does_not_disclose_handles_from_another_case() {
+    let case = logical_case(b"evidence");
+    let (service, preview) = evidence_service();
+    let connection = case.active.connection().unwrap();
+    let opened = service
+        .open(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            "ds:viewer-source:viewer-file",
+            None,
+        )
+        .unwrap();
+    let wrong_case = domain::CaseId("another-case".into());
+    let request = FileRangeRequest {
+        handle_id: opened.info.handle_id.clone(),
+        offset: 0,
+        length: 8,
+    };
+    for closed in [false, true] {
+        if closed {
+            assert!(service
+                .close(&case.active.meta.id, &opened.info.handle_id)
+                .unwrap());
+        }
+        assert!(!service.close(&wrong_case, &opened.info.handle_id).unwrap());
+        let error = service.read(&wrong_case, &request).unwrap_err();
+        assert_eq!(
+            transport::ServiceErrorCategory::code(&error),
+            Some("EVIDENCE_SESSION_INVALID")
+        );
+    }
     assert_eq!(preview.stats().unwrap().session_count, 0);
 }
 
@@ -674,7 +871,21 @@ fn evidence_service() -> (
     EvidenceService,
     std::sync::Arc<app_services::evidence::PreviewRuntimeRegistry>,
 ) {
-    let preview = std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default());
+    evidence_service_with_limits(std::time::Duration::from_secs(30 * 60), 32)
+}
+
+fn evidence_service_with_limits(
+    ttl: std::time::Duration,
+    max_sessions: usize,
+) -> (
+    EvidenceService,
+    std::sync::Arc<app_services::evidence::PreviewRuntimeRegistry>,
+) {
+    let preview = std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::new(
+        ttl,
+        max_sessions,
+        1,
+    ));
     let service = EvidenceService::new(
         preview.clone(),
         std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),

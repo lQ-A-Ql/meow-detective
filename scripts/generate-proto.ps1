@@ -9,6 +9,7 @@ $stageParent = Join-Path $repoRoot '.codex-tmp/proto-gen'
 $stageRoot = Join-Path $stageParent ([guid]::NewGuid().ToString('N'))
 $rustOut = Join-Path $repoRoot 'crates/transport/src/proto'
 $typescriptOut = Join-Path $repoRoot 'frontend/src/gen/proto'
+$schemaOut = Join-Path $repoRoot 'crates/transport/schema'
 $versions = Get-Content -LiteralPath (Join-Path $repoRoot 'proto/toolchain.json') -Raw | ConvertFrom-Json
 
 function Assert-OwnedPath([string]$Path, [string]$Root) {
@@ -89,8 +90,10 @@ try {
   Assert-OwnedPath $stageParent $repoRoot
   Assert-OwnedPath $rustOut $repoRoot
   Assert-OwnedPath $typescriptOut $repoRoot
+  Assert-OwnedPath $schemaOut $repoRoot
   $buf = (Get-Command buf -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
   $prost = (Get-Command protoc-gen-prost -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+  $jsonschema = (Get-Command protoc-gen-jsonschema -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
   $node = (Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
   $rustfmt = (Get-Command rustfmt -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
   $esPlugin = Join-Path $repoRoot 'frontend/node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es'
@@ -98,6 +101,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect buf version' }
   Assert-Version 'protoc-gen-prost' (& $prost --version) $versions.protocGenProst
   if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect protoc-gen-prost version' }
+  Assert-Version 'protoc-gen-jsonschema' (& $jsonschema --version) $versions.protocGenJsonschema
+  if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect protoc-gen-jsonschema version' }
   Assert-Version 'protoc-gen-es' (& $node $esPlugin --version) "protoc-gen-es v$($versions.protocGenEs)"
   if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect protoc-gen-es version' }
 
@@ -105,6 +110,8 @@ try {
   New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
   & $buf generate --template buf.gen.yaml --output $stageRoot
   if ($LASTEXITCODE -ne 0) { throw 'buf generate failed' }
+  & $buf build --as-file-descriptor-set --exclude-source-info -o (Join-Path $stageRoot 'schema/meow-descriptor.bin')
+  if ($LASTEXITCODE -ne 0) { throw 'buf build descriptor set failed' }
   $generatedRust = Join-Path $stageRoot 'rust-modules'
   New-Item -ItemType Directory -Path $generatedRust | Out-Null
   foreach ($file in Get-ChildItem -LiteralPath (Join-Path $stageRoot 'rust') -File -Filter '*.rs') {
@@ -126,6 +133,7 @@ try {
   $differences = @(
     Sync-Output $generatedRust $rustOut 'mod.rs'
     Sync-Output $generatedTypescript $typescriptOut
+    Sync-Output (Join-Path $stageRoot 'schema') $schemaOut
   )
   if ($differences.Count -gt 0) {
     throw "Generated proto output differs from its schema:`n$($differences -join "`n")"

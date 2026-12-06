@@ -76,6 +76,7 @@ async fn http_handshake_discovery_resources_prompts_and_settings() {
     assert_eq!(actual, expected);
     for name in [
         "forensics.read_file",
+        "forensics.close_file",
         "forensics.analyze_image_steg",
         "forensics.open_registry_hive",
     ] {

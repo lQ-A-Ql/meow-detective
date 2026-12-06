@@ -6,6 +6,7 @@ mod content_index;
 mod current_case;
 mod data_sources;
 mod export_destination;
+mod file_read_types;
 mod files;
 mod list_files;
 mod plugin_modules;
@@ -17,10 +18,15 @@ pub mod task_submission;
 mod timeline;
 
 pub use analysis::{execute_analysis_tool, McpHostAnalysisQueryContext};
-pub use catalog::{tool_catalog, validate_settings};
+pub use catalog::{is_known_tool, tool_catalog, validate_settings};
 pub use export_destination::resolve_export_destination;
+pub use file_read_types::{
+    McpFileChunk, McpFileContent, McpFileReadEncoding, McpFileReadRequest, McpFileReadTarget,
+    MCP_FILE_READ_MAX_BYTES,
+};
 pub use files::{execute_file_tool, McpHostFileQueryContext};
 pub use queries::{execute_tool, McpHostQueryContext};
+pub use read_file::{close_file, read_file};
 
 #[derive(Debug, thiserror::Error)]
 pub enum McpHostServiceError {
@@ -80,6 +86,8 @@ pub enum McpHostServiceError {
     Correlation,
     #[error("无法生成工具结果")]
     Json(#[from] serde_json::Error),
+    #[error("无法编码 MCP 文件响应：{0}")]
+    ProtoJson(#[from] transport::proto_json::ProtoJsonError),
     #[error("工具结果超过 1 MiB，请使用分页参数缩小结果")]
     ResultTooLarge,
     #[error("文件提取失败：{0}")]
@@ -114,6 +122,9 @@ impl transport::ServiceErrorCategory for McpHostServiceError {
 
     fn code(&self) -> Option<&'static str> {
         match self {
+            Self::File(error) | Self::DataSource(error) => error.code(),
+            Self::FileRead { source, .. } => source.code(),
+            Self::SourceRead { source, .. } => source.code(),
             Self::Registry(error) => error.code(),
             _ => None,
         }
@@ -128,6 +139,9 @@ impl transport::ServiceErrorCategory for McpHostServiceError {
 
     fn recoverable(&self) -> Option<bool> {
         match self {
+            Self::File(error) | Self::DataSource(error) => error.recoverable(),
+            Self::FileRead { source, .. } => source.recoverable(),
+            Self::SourceRead { source, .. } => source.recoverable(),
             Self::Registry(error) => error.recoverable(),
             _ => None,
         }

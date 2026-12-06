@@ -9,7 +9,7 @@ use crate::{
     state::AppState,
 };
 use app_services::mcp_host_service::{
-    execute_analysis_tool, execute_file_tool, execute_tool, tool_catalog,
+    execute_analysis_tool, execute_file_tool, execute_tool, is_known_tool,
     McpHostAnalysisQueryContext, McpHostFileQueryContext, McpHostQueryContext,
 };
 use std::sync::Arc;
@@ -18,6 +18,7 @@ use transport::{
     dto::mcp_host::{McpHostToolCallRequestDto, McpHostToolCallResultDto},
     CommandError,
 };
+mod files_codec;
 mod tasks;
 
 use tasks::{cancel_job, start_content_index, start_report_export};
@@ -35,7 +36,7 @@ pub(super) async fn call_tool_as(
     case: Option<CaseContext>,
     cancel: CancellationToken,
 ) -> Result<McpHostToolCallResultDto, CommandError> {
-    let known = tool_catalog().iter().any(|tool| tool.name == request.name);
+    let known = is_known_tool(&request.name);
     let safe_name = if known {
         request.name.clone()
     } else {
@@ -198,6 +199,9 @@ fn execute_for_active_case(
         Err(error) => failure(error),
     };
     audit::record_for_active(&active, invocation, &request.name, &response)?;
+    if response.success {
+        invocation.publish_file_session()?;
+    }
     Ok(response)
 }
 
@@ -254,6 +258,7 @@ fn query_active_case(
         },
         request,
         None,
+        invocation,
     );
     invocation.check()?;
     Ok(tool_response(result))
@@ -289,6 +294,7 @@ fn dispatch_extract_file(
         },
         request,
         destination.as_deref(),
+        invocation,
     )))
 }
 
@@ -332,7 +338,25 @@ fn dispatch_tool(
     context: McpHostQueryContext<'_>,
     request: &McpHostToolCallRequestDto,
     managed_destination: Option<&std::path::Path>,
+    invocation: &Invocation,
 ) -> Result<serde_json::Value, app_services::mcp_host_service::McpHostServiceError> {
+    if matches!(
+        request.name.as_str(),
+        "forensics.read_file" | "forensics.close_file"
+    ) {
+        return files_codec::execute(
+            McpHostFileQueryContext {
+                query: context,
+                preview_runtime: &state.preview_runtime,
+                bitlocker_runtime: &state.bitlocker_runtime,
+                registry_browser: &state.registry_browser,
+                managed_destination,
+            },
+            &request.name,
+            &request.arguments,
+            invocation,
+        );
+    }
     if matches!(
         request.name.as_str(),
         "forensics.list_files"
@@ -345,7 +369,6 @@ fn dispatch_tool(
             | "forensics.list_registry_values"
             | "forensics.read_registry_value_range"
             | "forensics.close_registry_hive"
-            | "forensics.read_file"
             | "forensics.extract_file"
     ) {
         return execute_file_tool(

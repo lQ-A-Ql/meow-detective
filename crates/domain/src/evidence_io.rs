@@ -63,4 +63,6 @@ pub struct FileRange {
 pub struct BoundFileRange {
     pub range: FileRange,
     pub source_revision: crate::structure::SourceRevisionRef,
+    pub file_id: String,
+    pub size: u64,
 }

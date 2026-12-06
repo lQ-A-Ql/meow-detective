@@ -274,7 +274,11 @@ fn read_media_protocol_bytes(
         },
     )
     .map_err(|error| {
-        if matches!(error, app_services::evidence::FileServiceError::NotFound(_)) {
+        if matches!(
+            error,
+            app_services::evidence::FileServiceError::NotFound(_)
+                | app_services::evidence::FileServiceError::Session(_)
+        ) {
             (
                 StatusCode::GONE,
                 "media handle expired or invalid".to_string(),

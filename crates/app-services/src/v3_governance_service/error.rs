@@ -2,6 +2,8 @@
 pub enum V3GovernanceError {
     #[error(transparent)]
     Binding(#[from] source_kernel::source_runtime::read_scope::BindingError),
+    #[error(transparent)]
+    Session(#[from] evidence_access::file_service::EvidenceSessionError),
     #[error("{0}")]
     Bolt(#[from] crate::bolt_reader_service::BoltReadError),
     #[error("database error: {0}")]
@@ -22,6 +24,7 @@ impl transport::ServiceErrorCategory for V3GovernanceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
             Self::Binding(error) => error.category(),
+            Self::Session(_) => transport::ErrorCategory::Validation,
             Self::Bolt(error) => error.category(),
             Self::Db(_) | Self::Io(_) => transport::ErrorCategory::Io,
             Self::Parser(_) => transport::ErrorCategory::Parser,
@@ -34,6 +37,7 @@ impl transport::ServiceErrorCategory for V3GovernanceError {
     fn code(&self) -> Option<&'static str> {
         match self {
             Self::Binding(error) => error.code(),
+            Self::Session(error) => error.code(),
             _ => None,
         }
     }
@@ -41,6 +45,7 @@ impl transport::ServiceErrorCategory for V3GovernanceError {
     fn recoverable(&self) -> Option<bool> {
         match self {
             Self::Binding(error) => error.recoverable(),
+            Self::Session(_) => Some(false),
             _ => None,
         }
     }
@@ -85,6 +90,7 @@ impl From<crate::artifact_service::ArtifactServiceError> for V3GovernanceError {
     fn from(error: crate::artifact_service::ArtifactServiceError) -> Self {
         match error {
             crate::artifact_service::ArtifactServiceError::Binding(error) => Self::Binding(error),
+            crate::artifact_service::ArtifactServiceError::Session(error) => Self::Session(error),
             crate::artifact_service::ArtifactServiceError::Bolt(error) => Self::Bolt(error),
             crate::artifact_service::ArtifactServiceError::Db(error) => Self::Io(error.to_string()),
             crate::artifact_service::ArtifactServiceError::Io(error) => Self::Io(error.to_string()),

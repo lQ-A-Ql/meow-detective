@@ -21,6 +21,7 @@ use crate::{
 
 mod filesystem;
 mod lifecycle;
+mod sessions;
 
 const DEFAULT_SESSION_TTL: Duration = Duration::from_secs(30 * 60);
 const DEFAULT_MAX_SESSIONS: usize = 32;
@@ -32,10 +33,12 @@ pub struct PreviewRuntimeStats {
     pub runtime_count: usize,
     pub filesystem_count: usize,
     pub session_count: usize,
+    pub ended_session_count: usize,
     pub provider_constructions: u64,
     pub filesystem_constructions: u64,
     pub runtime_cache_capacity_bytes: usize,
     pub max_sessions: usize,
+    pub max_ended_sessions: usize,
     pub max_runtimes: usize,
     pub max_filesystems: usize,
 }
@@ -110,6 +113,7 @@ pub(super) struct RegistryState {
     building_filesystems: HashSet<FilesystemKey>,
     sessions: HashMap<String, SessionEntry>,
     session_lru: VecDeque<String>,
+    ended_sessions: VecDeque<sessions::EndedSession>,
     generations: HashMap<RuntimeKey, u64>,
     retired_cases: HashSet<String>,
     retired_sources: HashSet<RuntimeKey>,
@@ -210,110 +214,6 @@ impl PreviewRuntimeRegistry {
         built
     }
 
-    pub fn begin_session<'a>(
-        &'a self,
-        case_id: &CaseId,
-        data_source_id: &DataSourceId,
-    ) -> Result<PreviewScopeToken<'a>, FileServiceError> {
-        let key = RuntimeKey {
-            case_id: case_id.0.clone(),
-            data_source_id: data_source_id.0.clone(),
-        };
-        let mut state = self.lock_state()?;
-        if scope_is_retired(&state, &key) {
-            return Err(preview_scope_unavailable());
-        }
-        let generation = *state.generations.entry(key.clone()).or_default();
-        while state.sessions.len() >= self.max_sessions {
-            evict_oldest_session(&mut state);
-        }
-        *state.active_opens.entry(key.clone()).or_default() += 1;
-        Ok(PreviewScopeToken {
-            registry: self,
-            key,
-            generation,
-        })
-    }
-
-    pub fn insert_session(
-        &self,
-        token: &PreviewScopeToken<'_>,
-        session: PreviewSession,
-    ) -> Result<String, FileServiceError> {
-        if session.case_id() != token.key.case_id
-            || session.data_source_id() != token.key.data_source_id
-        {
-            return Err(FileServiceError::security(
-                "Preview session scope does not match its token",
-            ));
-        }
-        let handle_id = format!("preview:{}", uuid::Uuid::new_v4().as_simple());
-        let mut state = self.lock_state()?;
-        self.cleanup_expired_locked(&mut state);
-        ensure_scope_token_locked(&state, token)?;
-        state.sessions.insert(
-            handle_id.clone(),
-            SessionEntry {
-                session: Arc::new(session),
-                last_used: Instant::now(),
-            },
-        );
-        touch_session(&mut state, &handle_id);
-        while state.sessions.len() > self.max_sessions {
-            evict_oldest_session(&mut state);
-        }
-        Ok(handle_id)
-    }
-
-    pub fn get_session(
-        &self,
-        case_id: &str,
-        handle_id: &str,
-    ) -> Result<PreviewSessionLease<'_>, FileServiceError> {
-        let mut state = self.lock_state()?;
-        self.cleanup_expired_locked(&mut state);
-        let session = state
-            .sessions
-            .get(handle_id)
-            .map(|entry| entry.session.clone())
-            .ok_or_else(|| FileServiceError::not_found("Preview handle expired or invalid"))?;
-        if session.case_id() != case_id {
-            return Err(FileServiceError::not_found(
-                "Preview handle expired or invalid",
-            ));
-        }
-        let key = RuntimeKey {
-            case_id: session.case_id().to_string(),
-            data_source_id: session.data_source_id().to_string(),
-        };
-        if scope_is_retired(&state, &key) {
-            return Err(preview_scope_unavailable());
-        }
-        if let Some(entry) = state.sessions.get_mut(handle_id) {
-            entry.last_used = Instant::now();
-        }
-        *state.active_leases.entry(key.clone()).or_default() += 1;
-        touch_session(&mut state, handle_id);
-        Ok(PreviewSessionLease {
-            registry: self,
-            key,
-            session,
-        })
-    }
-
-    pub fn close_session(&self, case_id: &str, handle_id: &str) -> Result<bool, FileServiceError> {
-        let mut state = self.lock_state()?;
-        let matches_case = state
-            .sessions
-            .get(handle_id)
-            .is_some_and(|entry| entry.session.case_id() == case_id);
-        if matches_case {
-            state.sessions.remove(handle_id);
-            state.session_lru.retain(|candidate| candidate != handle_id);
-        }
-        Ok(matches_case)
-    }
-
     pub fn provider_construction_count(&self) -> u64 {
         self.provider_constructions.load(Ordering::Relaxed)
     }
@@ -325,6 +225,7 @@ impl PreviewRuntimeRegistry {
             runtime_count: state.runtimes.len(),
             filesystem_count: state.filesystems.len(),
             session_count: state.sessions.len(),
+            ended_session_count: state.ended_sessions.len(),
             provider_constructions: self.provider_construction_count(),
             filesystem_constructions: self.filesystem_constructions.load(Ordering::Relaxed),
             runtime_cache_capacity_bytes: state
@@ -333,6 +234,7 @@ impl PreviewRuntimeRegistry {
                 .map(|entry| entry.runtime.cache_capacity_bytes())
                 .sum(),
             max_sessions: self.max_sessions,
+            max_ended_sessions: sessions::MAX_ENDED_SESSIONS,
             max_runtimes: self.max_runtimes,
             max_filesystems: self.max_filesystems,
         })
@@ -342,14 +244,6 @@ impl PreviewRuntimeRegistry {
         self.state
             .lock()
             .map_err(|_| FileServiceError::other("Preview runtime lock is poisoned"))
-    }
-
-    fn cleanup_expired_locked(&self, state: &mut RegistryState) {
-        let now = Instant::now();
-        state
-            .sessions
-            .retain(|_, entry| now.saturating_duration_since(entry.last_used) <= self.session_ttl);
-        prune_session_lru(state);
     }
 
     fn release_lease(&self, key: &RuntimeKey) {
@@ -474,17 +368,6 @@ fn touch_runtime(state: &mut RegistryState, key: &RuntimeKey) {
     }
     state.runtime_lru.retain(|candidate| candidate != key);
     state.runtime_lru.push_back(key.clone());
-}
-
-fn touch_session(state: &mut RegistryState, handle_id: &str) {
-    state.session_lru.retain(|candidate| candidate != handle_id);
-    state.session_lru.push_back(handle_id.to_string());
-}
-
-fn evict_oldest_session(state: &mut RegistryState) {
-    if let Some(handle_id) = state.session_lru.pop_front() {
-        state.sessions.remove(&handle_id);
-    }
 }
 
 fn prune_session_lru(state: &mut RegistryState) {

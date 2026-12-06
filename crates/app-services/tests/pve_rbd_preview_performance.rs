@@ -805,8 +805,11 @@ fn assert_invalidated_handle_rejected(context: &PreviewReadContext<'_>, handle: 
         read_preview_session_bytes_for_case(context.registry, context.case_id, handle, 0, 1)
             .expect_err("invalidated preview handle must fail");
     assert!(
-        matches!(error, FileServiceError::NotFound(_)),
-        "invalidated preview handle must return not found"
+        matches!(
+            error,
+            FileServiceError::Session(evidence_access::file_service::EvidenceSessionError::Invalid)
+        ),
+        "invalidated preview handle must return an invalid session"
     );
 }
 

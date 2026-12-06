@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.mcp.v1.CloseFileResponse",
+  "$defs": {
+    ".meow.mcp.v1.CloseFileResponse": {
+      "properties": {
+        "closed": {
+          "$ref": "#/$defs/.meow.mcp.v1.CloseFileResponse.closed"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.mcp.v1.CloseFileResponse.closed": {
+      "type": "boolean"
+    }
+  }
+}

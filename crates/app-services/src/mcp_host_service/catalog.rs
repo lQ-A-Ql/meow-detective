@@ -1,16 +1,18 @@
 use super::McpHostServiceError;
+use std::sync::LazyLock;
 mod schema;
 
 use schema::{
-    file_chunk_schema, identifier, job_snapshot_schema, metrics_schema, non_negative_integer,
-    output_schema, page_limit, page_offset, source_id, timestamp,
+    identifier, job_snapshot_schema, metrics_schema, non_negative_integer, output_schema,
+    page_limit, page_offset, source_id, timestamp,
 };
 use serde_json::{json, Value};
-use transport::dto::mcp_host::{
-    McpHostSettingsDto, McpHostToolDto, MCP_FILE_CHUNK_LIMIT, MCP_FILE_PAGE_LIMIT,
+use transport::dto::mcp_host::{McpHostSettingsDto, McpHostToolDto, MCP_FILE_PAGE_LIMIT};
+use transport::mcp_files::{
+    close_request_schema, close_response_schema, read_request_schema, read_response_schema,
 };
 
-pub fn tool_catalog() -> Vec<McpHostToolDto> {
+static TOOLS: LazyLock<Vec<McpHostToolDto>> = LazyLock::new(|| {
     core_tools()
         .into_iter()
         .chain(file_tools())
@@ -18,6 +20,18 @@ pub fn tool_catalog() -> Vec<McpHostToolDto> {
         .chain(timeline_tools())
         .chain(index_tools())
         .collect()
+});
+
+pub fn tool_catalog() -> Vec<McpHostToolDto> {
+    TOOLS.clone()
+}
+
+pub fn is_known_tool(name: &str) -> bool {
+    find_tool(name).is_some()
+}
+
+pub(super) fn find_tool(name: &str) -> Option<&'static McpHostToolDto> {
+    TOOLS.iter().find(|tool| tool.name == name)
 }
 
 fn core_tools() -> Vec<McpHostToolDto> {
@@ -177,9 +191,15 @@ fn file_tools() -> Vec<McpHostToolDto> {
         ),
         (
             "forensics.read_file",
-            "只读获取文件字节，单次最多 64 KiB；auto 自动返回 UTF-8 或 Base64，nextOffset 用于继续读取。",
-            json!({"fileId":identifier(), "offset":offset, "length":{"type":"integer", "minimum":1, "maximum":MCP_FILE_CHUNK_LIMIT, "default":MCP_FILE_CHUNK_LIMIT}, "encoding":{"type":"string", "enum":["auto","utf8","base64"], "default":"auto"}}),
-            vec!["fileId"],
+            "只读读取文件范围，单次长度为 1 至 65536 字节，缺省读取 65536 字节。首次按文件标识打开并返回句柄，后续传入该句柄续读；64 位位置使用十进制字符串，文本或 Base64 字节由响应内容字段区分。",
+            json!({}),
+            vec![],
+        ),
+        (
+            "forensics.close_file",
+            "关闭文件读取会话并释放资源。",
+            json!({}),
+            vec![],
         ),
         (
             "forensics.extract_file",
@@ -431,12 +451,16 @@ fn tool_with_access(
     McpHostToolDto {
         name: name.into(),
         description: description.into(),
-        input_schema: json!({
-            "type":"object",
-            "properties":properties,
-            "required":required,
-            "additionalProperties":false
-        }),
+        input_schema: match name {
+            "forensics.read_file" => read_request_schema(),
+            "forensics.close_file" => close_request_schema(),
+            _ => json!({
+                "type":"object",
+                "properties":properties,
+                "required":required,
+                "additionalProperties":false
+            }),
+        },
         output_schema: match name {
             "forensics.list_jobs" => json!({
                 "type":"array",
@@ -444,7 +468,8 @@ fn tool_with_access(
             }),
             "forensics.get_job" => job_snapshot_schema(),
             "forensics.get_mcp_metrics" => metrics_schema(),
-            "forensics.read_file" => file_chunk_schema(),
+            "forensics.read_file" => read_response_schema(),
+            "forensics.close_file" => close_response_schema(),
             _ => output_schema(),
         },
         read_only,
@@ -453,11 +478,10 @@ fn tool_with_access(
 }
 
 pub fn validate_settings(settings: &mut McpHostSettingsDto) -> Result<(), McpHostServiceError> {
-    let catalog = tool_catalog();
     if settings
         .disabled_tools
         .iter()
-        .any(|name| !catalog.iter().any(|tool| tool.name == *name))
+        .any(|name| !is_known_tool(name))
     {
         return Err(McpHostServiceError::InvalidInput);
     }

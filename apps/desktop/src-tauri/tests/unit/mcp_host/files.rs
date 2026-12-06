@@ -1,13 +1,17 @@
 use super::{call, request, server};
 use crate::state::AppState;
-use app_services::case_service;
-use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use app_services::{case_service, evidence::EvidenceService};
+use domain::{
+    evidence_io::FileRangeRequest, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
+};
 use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use serde_json::json;
 use source_kernel::source_db::{self, GlobalFileId};
+use tokio_util::sync::CancellationToken;
 use transport::dto::mcp_host::McpHostSettingsDto;
+use transport::ServiceErrorCategory;
 
 fn attach_evidence(state: &AppState, temporary: &tempfile::TempDir) -> String {
     let evidence = temporary.path().join("evidence");
@@ -72,11 +76,72 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     )
     .await;
     assert_eq!(metadata["structuredContent"]["size"], 14);
-    let content = call(&endpoint, "forensics.read_file", json!({"fileId":file_id})).await;
+    let content = call(
+        &endpoint,
+        "forensics.read_file",
+        json!({"fileId":file_id,"length":4,"encoding":"FILE_ENCODING_UTF8"}),
+    )
+    .await;
     assert_eq!(content["isError"], false);
-    assert_eq!(content["structuredContent"]["content"], "MCP byte proof");
-    assert_eq!(content["structuredContent"]["eof"], true);
+    assert_eq!(content["structuredContent"]["text"], "MCP ");
+    assert_eq!(content["structuredContent"]["bytesRead"], 4);
+    let chunk: transport::proto::meow::mcp::v1::FileChunk = transport::proto_json::from_value(
+        "meow.mcp.v1.FileChunk",
+        content["structuredContent"].clone(),
+    )
+    .unwrap();
+    assert!(!chunk.eof);
+    assert_eq!(chunk.offset, 0);
+    assert_eq!(content["structuredContent"]["size"], "14");
+    assert!(content["structuredContent"]["sourceRevision"]["revision"].is_string());
+    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 1);
+    let handle_id = content["structuredContent"]["handleId"].as_str().unwrap();
+    let continuation = call(
+        &endpoint,
+        "forensics.read_file",
+        json!({"handleId":handle_id,"offset":"4","length":10,"encoding":"FILE_ENCODING_UTF8"}),
+    )
+    .await;
+    assert_eq!(continuation["isError"], false);
+    assert_eq!(continuation["structuredContent"]["text"], "byte proof");
+    assert_eq!(continuation["structuredContent"]["handleId"], handle_id);
+    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 1);
+    let multiple_targets = call(
+        &endpoint,
+        "forensics.read_file",
+        json!({"fileId":file_id,"handleId":handle_id}),
+    )
+    .await;
+    assert_eq!(multiple_targets["isError"], true);
+    let missing_target = call(&endpoint, "forensics.read_file", json!({})).await;
+    assert_eq!(missing_target["isError"], true);
+    let unspecified_encoding = call(
+        &endpoint,
+        "forensics.read_file",
+        json!({"handleId":handle_id,"encoding":"FILE_ENCODING_UNSPECIFIED"}),
+    )
+    .await;
+    assert_eq!(unspecified_encoding["isError"], true);
+    let closed = call(
+        &endpoint,
+        "forensics.close_file",
+        json!({"handleId":handle_id}),
+    )
+    .await;
+    assert_eq!(closed["isError"], false);
+    assert_eq!(closed["structuredContent"]["closed"], true);
     assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
+    let closed_read = call(
+        &endpoint,
+        "forensics.read_file",
+        json!({"handleId":handle_id}),
+    )
+    .await;
+    assert_eq!(closed_read["isError"], true);
+    assert_eq!(
+        closed_read["structuredContent"]["error"]["code"],
+        "EVIDENCE_SESSION_CLOSED"
+    );
     let wrong_source = call(
         &endpoint,
         "forensics.read_file",
@@ -137,7 +202,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     let events = persistence_sqlite::repositories::audit_repo::AuditRepo::new(&connection)
         .query(None, Some("mcp.tool.call"), 20, 0)
         .unwrap();
-    assert_eq!(events.len(), 9);
+    assert_eq!(events.len(), 15);
     assert!(events.iter().any(|event| event.user_id == "http"));
     assert!(events.iter().any(|event| event.user_id == "desktop"));
     assert!(events
@@ -158,6 +223,149 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
         b"MCP byte proof"
     );
     state.mcp_host.shutdown();
+}
+
+fn open_evidence_handle(
+    state: &AppState,
+    file_id: &str,
+) -> (EvidenceService, domain::CaseId, String) {
+    let (case_root, case_meta) = {
+        let active = state.active_case.lock().unwrap();
+        let active = active.as_ref().unwrap();
+        (active.case_root.clone(), active.meta.clone())
+    };
+    let connection = rusqlite::Connection::open_with_flags(
+        case_root.join("app.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let evidence = EvidenceService::new(
+        state.preview_runtime.clone(),
+        state.bitlocker_runtime.clone(),
+    );
+    let opened = evidence
+        .open(&connection, &case_root, &case_meta.id, file_id, None)
+        .unwrap();
+    (evidence, case_meta.id, opened.info.handle_id)
+}
+
+#[tokio::test]
+async fn invocation_drop_closes_unpublished_file_sessions() {
+    let temporary = tempfile::tempdir().unwrap();
+    let state = AppState {
+        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
+        ..Default::default()
+    };
+    let file_id = attach_evidence(&state, &temporary);
+    let (evidence, case_id, handle_id) = open_evidence_handle(&state, &file_id);
+    let invocation =
+        crate::mcp_host::invocation::Invocation::new(&state, None, CancellationToken::new(), true)
+            .unwrap();
+    invocation
+        .track_file_session(
+            EvidenceService::new(
+                state.preview_runtime.clone(),
+                state.bitlocker_runtime.clone(),
+            ),
+            case_id.clone(),
+            handle_id.clone(),
+        )
+        .unwrap();
+    drop(invocation);
+    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
+    let error = evidence
+        .read(
+            &case_id,
+            &FileRangeRequest {
+                handle_id,
+                offset: 0,
+                length: 64,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), Some("EVIDENCE_SESSION_CLOSED"));
+}
+
+#[tokio::test]
+async fn cancelled_invocation_cannot_publish_its_new_file_session() {
+    let temporary = tempfile::tempdir().unwrap();
+    let state = AppState {
+        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
+        ..Default::default()
+    };
+    let file_id = attach_evidence(&state, &temporary);
+    let (evidence, case_id, handle_id) = open_evidence_handle(&state, &file_id);
+    let cancel = CancellationToken::new();
+    let invocation =
+        crate::mcp_host::invocation::Invocation::new(&state, None, cancel.clone(), true).unwrap();
+    invocation
+        .track_file_session(
+            EvidenceService::new(
+                state.preview_runtime.clone(),
+                state.bitlocker_runtime.clone(),
+            ),
+            case_id.clone(),
+            handle_id.clone(),
+        )
+        .unwrap();
+    cancel.cancel();
+    assert_eq!(
+        invocation.publish_file_session().unwrap_err().code,
+        "CANCELLED"
+    );
+    drop(invocation);
+    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
+    let error = evidence
+        .read(
+            &case_id,
+            &FileRangeRequest {
+                handle_id,
+                offset: 0,
+                length: 64,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), Some("EVIDENCE_SESSION_CLOSED"));
+}
+
+#[tokio::test]
+async fn published_file_sessions_survive_invocation_drop_until_closed() {
+    let temporary = tempfile::tempdir().unwrap();
+    let state = AppState {
+        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
+        ..Default::default()
+    };
+    let file_id = attach_evidence(&state, &temporary);
+    let (evidence, case_id, handle_id) = open_evidence_handle(&state, &file_id);
+    let invocation =
+        crate::mcp_host::invocation::Invocation::new(&state, None, CancellationToken::new(), true)
+            .unwrap();
+    invocation
+        .track_file_session(
+            EvidenceService::new(
+                state.preview_runtime.clone(),
+                state.bitlocker_runtime.clone(),
+            ),
+            case_id.clone(),
+            handle_id.clone(),
+        )
+        .unwrap();
+    invocation.publish_file_session().unwrap();
+    drop(invocation);
+    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 1);
+    let range = evidence
+        .read(
+            &case_id,
+            &FileRangeRequest {
+                handle_id: handle_id.clone(),
+                offset: 0,
+                length: 64,
+            },
+        )
+        .unwrap();
+    assert_eq!(range.range.raw_bytes, b"MCP byte proof");
+    assert!(evidence.close(&case_id, &handle_id).unwrap());
+    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
 }
 
 #[tokio::test]

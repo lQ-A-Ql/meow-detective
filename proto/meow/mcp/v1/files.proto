@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package meow.mcp.v1;
+
+import "meow/common/v1/identity.proto";
+import "meow/evidence/v1/binding.proto";
+
+enum FileEncoding {
+  FILE_ENCODING_UNSPECIFIED = 0;
+  FILE_ENCODING_AUTO = 1;
+  FILE_ENCODING_UTF8 = 2;
+  FILE_ENCODING_BASE64 = 3;
+}
+
+message ReadFileRequest {
+  oneof target {
+    string file_id = 1;
+    string handle_id = 2;
+  }
+  uint64 offset = 3;
+  optional uint32 length = 4;
+  optional FileEncoding encoding = 5;
+  optional meow.evidence.v1.EvidenceBinding expected_binding = 6;
+}
+
+message FileChunk {
+  string file_id = 1;
+  string handle_id = 2;
+  meow.common.v1.SourceRevisionRef source_revision = 3;
+  uint64 size = 4;
+  uint64 offset = 5;
+  uint32 bytes_read = 6;
+  uint64 next_offset = 7;
+  bool eof = 8;
+  oneof content {
+    string text = 9;
+    bytes data = 10;
+  }
+  bytes chunk_sha256 = 11;
+  optional meow.evidence.v1.EvidenceBinding binding = 12;
+}
+
+message CloseFileRequest {
+  string handle_id = 1;
+}
+
+message CloseFileResponse {
+  bool closed = 1;
+}

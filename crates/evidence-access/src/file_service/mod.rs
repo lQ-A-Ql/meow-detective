@@ -49,7 +49,7 @@ pub use enumeration::{
     enumerate_filesystem, enumerate_filesystem_with_root_name,
     enumerate_filesystem_with_root_name_and_cancel, EnumerationStats,
 };
-pub use error::FileServiceError;
+pub use error::{EvidenceSessionError, FileServiceError};
 pub use extraction::{
     extract_file_for_case_with_audit, extract_file_to_destination,
     extract_file_to_destination_for_case, extract_file_to_destination_for_case_with_bitlocker,

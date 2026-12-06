@@ -1,141 +1,141 @@
-use base64::Engine;
 use domain::evidence_io::FileRangeRequest;
 use sha2::{Digest, Sha256};
-use transport::dto::mcp_host::{
-    McpHostFileChunkDto, McpHostFileEncodingDto, McpHostReadFileRequestDto,
+
+use super::{
+    McpFileChunk, McpFileContent, McpFileReadEncoding, McpFileReadRequest, McpFileReadTarget,
+    McpHostFileQueryContext, McpHostServiceError, MCP_FILE_READ_MAX_BYTES,
 };
+use crate::evidence::EvidenceService;
 
-use super::{McpHostFileQueryContext, McpHostServiceError};
-use evidence_access::file_service::{self, PreviewRuntimeRegistry};
-
-// A tool read owns its temporary preview handle. Drop closes it on every exit,
-// including range validation, decoding failures and reader errors.
-struct ReadSession<'a> {
-    registry: &'a PreviewRuntimeRegistry,
-    case_id: &'a domain::CaseId,
-    handle_id: String,
-}
-
-impl Drop for ReadSession<'_> {
-    fn drop(&mut self) {
-        let _ = file_service::close_preview_session_for_case(
-            self.registry,
-            self.case_id,
-            &self.handle_id,
-        );
-    }
-}
-
-pub(super) fn read_file(
+pub fn read_file(
     context: &McpHostFileQueryContext<'_>,
-    request: &McpHostReadFileRequestDto,
-) -> Result<McpHostFileChunkDto, McpHostServiceError> {
-    let query = &context.query;
-    let metadata = file_service::get_file_metadata_for_case(
-        query.connection,
-        query.case_root,
-        &query.case_meta.id,
-        &request.file_id,
-    )
-    .map_err(|error| file_read_error(&request.file_id, error))?;
-    if metadata.entry_type != "file" {
-        return Err(McpHostServiceError::Invalid(format!(
-            "文件 {} 不是普通文件",
-            request.file_id
-        )));
+    request: McpFileReadRequest,
+) -> Result<McpFileChunk, McpHostServiceError> {
+    if request.length == 0 || request.length > MCP_FILE_READ_MAX_BYTES {
+        return Err(McpHostServiceError::Invalid(
+            "length must be between 1 and 65536".into(),
+        ));
     }
-    let handle = file_service::open_preview_session_for_case_with_bitlocker(
-        context.bitlocker_runtime,
-        context.preview_runtime,
-        query.connection,
-        query.case_root,
-        &query.case_meta.id,
-        &request.file_id,
-    )
-    .map_err(|error| file_read_error(&request.file_id, error))?;
-    let session = ReadSession {
-        registry: context.preview_runtime,
-        case_id: &query.case_meta.id,
-        handle_id: handle.handle_id,
+    let identifier = match &request.target {
+        McpFileReadTarget::FileId(value) | McpFileReadTarget::HandleId(value) => value,
     };
-    if request.offset > handle.size {
-        return Err(McpHostServiceError::Invalid(format!(
-            "offset {} 超过文件大小 {}",
-            request.offset, handle.size
-        )));
+    if identifier.trim().is_empty() || identifier.len() > 256 {
+        return Err(McpHostServiceError::Invalid(
+            "file target is invalid".into(),
+        ));
     }
-    let expected_length = (handle.size - request.offset).min(u64::from(request.length)) as u32;
-    let bytes = if expected_length == 0 {
-        Vec::new()
-    } else {
-        file_service::read_preview_session_range_for_case(
-            context.preview_runtime,
+    if matches!(&request.target, McpFileReadTarget::HandleId(_))
+        && request.expected_binding.is_some()
+    {
+        return Err(McpHostServiceError::Invalid(
+            "expectedBinding is only valid when opening a file".into(),
+        ));
+    }
+    let query = &context.query;
+    let evidence = EvidenceService::new(
+        context.preview_runtime.clone(),
+        context.bitlocker_runtime.clone(),
+    );
+    let (handle_id, binding) = match request.target {
+        McpFileReadTarget::FileId(file_id) => {
+            let opened = evidence
+                .open(
+                    query.connection,
+                    query.case_root,
+                    &query.case_meta.id,
+                    &file_id,
+                    request.expected_binding.as_ref(),
+                )
+                .map_err(McpHostServiceError::File)?;
+            (opened.info.handle_id, Some(opened.binding))
+        }
+        McpFileReadTarget::HandleId(handle_id) => (handle_id, None),
+    };
+    let newly_opened = binding.is_some();
+    let result = evidence
+        .read(
             &query.case_meta.id,
             &FileRangeRequest {
-                handle_id: session.handle_id.clone(),
+                handle_id: handle_id.clone(),
                 offset: request.offset,
-                length: expected_length,
+                length: request.length,
             },
         )
-        .map_err(|error| file_read_error(&request.file_id, error))?
-        .raw_bytes
-    };
+        .map_err(McpHostServiceError::File)
+        .and_then(|read| {
+            file_chunk(
+                handle_id.clone(),
+                binding,
+                read,
+                request.length,
+                request.encoding,
+            )
+        });
+    if newly_opened && result.is_err() {
+        let _ = evidence.close(&query.case_meta.id, &handle_id);
+    }
+    result
+}
+
+pub fn close_file(
+    context: &McpHostFileQueryContext<'_>,
+    handle_id: &str,
+) -> Result<bool, McpHostServiceError> {
+    if handle_id.trim().is_empty() || handle_id.len() > 256 {
+        return Err(McpHostServiceError::Invalid("handleId is invalid".into()));
+    }
+    EvidenceService::new(
+        context.preview_runtime.clone(),
+        context.bitlocker_runtime.clone(),
+    )
+    .close(&context.query.case_meta.id, handle_id)
+    .map_err(McpHostServiceError::File)
+}
+
+fn file_chunk(
+    handle_id: String,
+    binding: Option<domain::structure::SourceBinding>,
+    read: domain::evidence_io::BoundFileRange,
+    requested_length: u32,
+    encoding: McpFileReadEncoding,
+) -> Result<McpFileChunk, McpHostServiceError> {
+    let bytes = read.range.raw_bytes;
+    let expected_length = read
+        .size
+        .saturating_sub(read.range.offset)
+        .min(u64::from(requested_length));
     if bytes.len() != expected_length as usize {
         return Err(McpHostServiceError::IncompleteRead);
     }
-    let (encoding, content) = encode_bytes(&bytes, request.encoding)?;
-    let next_offset = request.offset + bytes.len() as u64;
-    Ok(McpHostFileChunkDto {
-        file_id: request.file_id.clone(),
-        size: handle.size,
-        offset: request.offset,
+    let chunk_sha256 = Sha256::digest(&bytes).into();
+    let next_offset = read.range.offset + bytes.len() as u64;
+    Ok(McpFileChunk {
+        file_id: read.file_id,
+        handle_id,
+        source_revision: read.source_revision,
+        size: read.size,
+        offset: read.range.offset,
         bytes_read: bytes.len() as u32,
         next_offset,
-        eof: next_offset >= handle.size,
-        encoding,
-        content,
-        chunk_sha256: hex::encode(Sha256::digest(&bytes)),
+        eof: read.range.eof,
+        content: encode_bytes(bytes, encoding)?,
+        chunk_sha256,
+        binding,
     })
 }
 
-fn file_read_error(file_id: &str, error: file_service::FileServiceError) -> McpHostServiceError {
-    let mapped = match &error {
-        file_service::FileServiceError::Unsupported(_) => McpHostServiceError::UnsupportedFile,
-        file_service::FileServiceError::Io(error)
-            if error.kind() == std::io::ErrorKind::Unsupported =>
-        {
-            McpHostServiceError::UnsupportedFile
-        }
-        _ => McpHostServiceError::File(error),
-    };
-    match mapped {
-        McpHostServiceError::File(source) => McpHostServiceError::FileRead {
-            file_id: file_id.to_string(),
-            source,
-        },
-        other => other,
-    }
-}
-
 fn encode_bytes(
-    bytes: &[u8],
-    encoding: McpHostFileEncodingDto,
-) -> Result<(McpHostFileEncodingDto, String), McpHostServiceError> {
-    use McpHostFileEncodingDto::{Auto, Base64, Utf8};
+    bytes: Vec<u8>,
+    encoding: McpFileReadEncoding,
+) -> Result<McpFileContent, McpHostServiceError> {
     match encoding {
-        Utf8 => std::str::from_utf8(bytes)
-            .map(|text| (Utf8, text.into()))
+        McpFileReadEncoding::Utf8 => String::from_utf8(bytes)
+            .map(McpFileContent::Text)
             .map_err(|_| McpHostServiceError::InvalidUtf8),
-        Auto if !bytes.contains(&0) => match std::str::from_utf8(bytes) {
-            Ok(text) => Ok((Utf8, text.into())),
-            Err(_) => Ok((
-                Base64,
-                base64::engine::general_purpose::STANDARD.encode(bytes),
-            )),
+        McpFileReadEncoding::Auto if !bytes.contains(&0) => match String::from_utf8(bytes) {
+            Ok(text) => Ok(McpFileContent::Text(text)),
+            Err(error) => Ok(McpFileContent::Bytes(error.into_bytes())),
         },
-        Auto | Base64 => Ok((
-            Base64,
-            base64::engine::general_purpose::STANDARD.encode(bytes),
-        )),
+        McpFileReadEncoding::Auto | McpFileReadEncoding::Base64 => Ok(McpFileContent::Bytes(bytes)),
     }
 }

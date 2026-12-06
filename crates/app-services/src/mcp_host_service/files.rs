@@ -6,7 +6,7 @@ use std::{
 use serde_json::Value;
 use transport::dto::mcp_host::{
     McpHostExtractFileRequestDto, McpHostFileRequestDto, McpHostListFilesRequestDto,
-    McpHostReadFileRequestDto, McpHostRegistryBrowseRequestDto,
+    McpHostRegistryBrowseRequestDto,
 };
 
 use super::{arguments::validate_arguments, McpHostQueryContext, McpHostServiceError};
@@ -18,7 +18,7 @@ use evidence_access::file_service::{self, PreviewRuntimeRegistry};
 
 pub struct McpHostFileQueryContext<'a> {
     pub query: McpHostQueryContext<'a>,
-    pub preview_runtime: &'a PreviewRuntimeRegistry,
+    pub preview_runtime: &'a Arc<PreviewRuntimeRegistry>,
     pub bitlocker_runtime: &'a Arc<BitLockerUnlockRegistry>,
     pub registry_browser: &'a RegistryBrowserRegistry,
     pub managed_destination: Option<&'a Path>,
@@ -74,12 +74,6 @@ pub fn execute_file_tool(
         | "forensics.list_registry_values"
         | "forensics.read_registry_value_range"
         | "forensics.close_registry_hive" => execute_registry_tool(&context, name, arguments),
-        "forensics.read_file" => {
-            let request: McpHostReadFileRequestDto = serde_json::from_value(arguments.clone())?;
-            Ok(serde_json::to_value(super::read_file::read_file(
-                &context, &request,
-            )?)?)
-        }
         "forensics.extract_file" => {
             let request: McpHostExtractFileRequestDto = serde_json::from_value(arguments.clone())?;
             extract_file(&context, &request)

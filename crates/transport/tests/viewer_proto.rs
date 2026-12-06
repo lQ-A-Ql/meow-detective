@@ -115,6 +115,8 @@ fn viewer_range_round_trip_preserves_all_offset_and_revision_bits() {
                 raw_bytes: bytes.clone(),
             },
             source_revision: source.clone(),
+            file_id: "ds:viewer-source:file-1".into(),
+            size: u64::MAX,
         }));
         let decoded = wire::ReadFileRangeResponse::decode(encoded.as_slice()).unwrap();
         let Some(wire::read_file_range_response::Result::Value(range)) = decoded.result else {

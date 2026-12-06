@@ -1,0 +1,52 @@
+use std::sync::LazyLock;
+
+use serde_json::Value;
+
+static READ_REQUEST: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/mcp/v1/files.ReadFileRequest.schema.json"
+    ))
+});
+static READ_RESPONSE: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/mcp/v1/files.FileChunk.schema.json"
+    ))
+});
+static CLOSE_REQUEST: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/mcp/v1/files.CloseFileRequest.schema.json"
+    ))
+});
+static CLOSE_RESPONSE: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/mcp/v1/files.CloseFileResponse.schema.json"
+    ))
+});
+
+fn schema(json: &str) -> Value {
+    let document: Value = serde_json::from_str(json).expect("generated MCP Schema is valid JSON");
+    let name = document["$ref"]
+        .as_str()
+        .and_then(|reference| reference.strip_prefix("#/$defs/"))
+        .expect("generated MCP Schema has an internal root reference");
+    let mut root = document["$defs"][name].clone();
+    root["$defs"] = document["$defs"].clone();
+    root["$schema"] = document["$schema"].clone();
+    root
+}
+
+pub fn read_request_schema() -> Value {
+    READ_REQUEST.clone()
+}
+
+pub fn read_response_schema() -> Value {
+    READ_RESPONSE.clone()
+}
+
+pub fn close_request_schema() -> Value {
+    CLOSE_REQUEST.clone()
+}
+
+pub fn close_response_schema() -> Value {
+    CLOSE_RESPONSE.clone()
+}

@@ -3,10 +3,12 @@ use std::{path::PathBuf, sync::Arc};
 
 use app_services::{
     bitlocker_runtime::BitLockerUnlockRegistry,
-    mcp_host_service::{execute_file_tool, McpHostFileQueryContext, McpHostQueryContext},
+    mcp_host_service::{
+        close_file, execute_file_tool, read_file, McpFileContent, McpFileReadEncoding,
+        McpFileReadRequest, McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
+    },
     registry_browser_service::RegistryBrowserRegistry,
 };
-use base64::Engine;
 use domain::{CaseMeta, FileEntryId};
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
@@ -46,7 +48,7 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
         .unwrap();
     assert_eq!(source.kind, domain::DataSourceKind::E01);
     let before = std::fs::metadata(&source.source_path).unwrap();
-    let registry = PreviewRuntimeRegistry::default();
+    let registry = Arc::new(PreviewRuntimeRegistry::default());
     let bitlocker = Arc::new(BitLockerUnlockRegistry::default());
     let registry_browser = RegistryBrowserRegistry::default();
     let call = |name, args: Value| {
@@ -75,25 +77,48 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
     );
     let mut content = Vec::new();
     let mut chunks = 0;
+    let mut offset = 0u64;
+    let mut target = McpFileReadTarget::FileId(file_id.clone());
+    let context = McpHostFileQueryContext {
+        query: McpHostQueryContext {
+            connection: &conn,
+            case_root: &root,
+            case_meta: &meta,
+        },
+        preview_runtime: &registry,
+        bitlocker_runtime: &bitlocker,
+        registry_browser: &registry_browser,
+        managed_destination: None,
+    };
     loop {
-        let chunk = call(
-            "forensics.read_file",
-            json!({"fileId":file_id, "offset":content.len(), "encoding":"base64"}),
-        );
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(chunk["content"].as_str().unwrap())
-            .unwrap();
+        let chunk = read_file(
+            &context,
+            McpFileReadRequest {
+                target,
+                offset,
+                length: 65_536,
+                encoding: McpFileReadEncoding::Base64,
+                expected_binding: None,
+            },
+        )
+        .unwrap();
+        let McpFileContent::Bytes(bytes) = chunk.content else {
+            panic!("base64 read must return raw bytes to the service caller")
+        };
         assert!(!bytes.is_empty() && bytes.len() <= 65536);
-        assert_eq!(chunk["bytesRead"], bytes.len());
-        assert_eq!(chunk["chunkSha256"], hex::encode(Sha256::digest(&bytes)));
+        assert_eq!(chunk.bytes_read as usize, bytes.len());
+        let digest: [u8; 32] = Sha256::digest(&bytes).into();
+        assert_eq!(chunk.chunk_sha256, digest);
         content.extend(bytes);
         chunks += 1;
-        assert_eq!(chunk["nextOffset"], content.len());
-        assert_eq!(registry.stats().unwrap().session_count, 0);
-        if chunk["eof"] == true {
+        offset = chunk.next_offset;
+        target = McpFileReadTarget::HandleId(chunk.handle_id.clone());
+        assert_eq!(registry.stats().unwrap().session_count, 1);
+        if chunk.eof {
+            assert!(close_file(&context, &chunk.handle_id).unwrap());
             break;
         }
-        assert!((content.len() as u64) < size);
+        assert!(offset < size);
     }
     assert_eq!(content.len() as u64, size);
     assert!(
@@ -101,12 +126,20 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
         "Evidence prefix must match the independent oracle; actual first 16 bytes={}",
         hex::encode(&content[..content.len().min(16)])
     );
-    let eof = call(
-        "forensics.read_file",
-        json!({"fileId":file_id, "offset":size}),
-    );
-    assert_eq!(eof["bytesRead"], 0);
-    assert_eq!(eof["eof"], true);
+    let eof = read_file(
+        &context,
+        McpFileReadRequest {
+            target: McpFileReadTarget::FileId(file_id.clone()),
+            offset: size,
+            length: 65_536,
+            encoding: McpFileReadEncoding::Base64,
+            expected_binding: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(eof.bytes_read, 0);
+    assert!(eof.eof);
+    assert!(close_file(&context, &eof.handle_id).unwrap());
     let digest = hex::encode(Sha256::digest(&content));
     if let Some(expected) = metadata["hashSha256"].as_str() {
         assert_eq!(digest, expected.to_lowercase());
@@ -134,40 +167,50 @@ fn imported_wof_file_matches_independent_plaintext_oracle() {
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .unwrap();
-    let registry = PreviewRuntimeRegistry::default();
+    let registry = Arc::new(PreviewRuntimeRegistry::default());
     let bitlocker = Arc::new(BitLockerUnlockRegistry::default());
     let registry_browser = RegistryBrowserRegistry::default();
     let mut plaintext = Vec::new();
     let mut blocks = 0;
+    let mut offset = 0u64;
+    let mut target = McpFileReadTarget::FileId(file_id.clone());
+    let context = McpHostFileQueryContext {
+        query: McpHostQueryContext {
+            connection: &conn,
+            case_root: &root,
+            case_meta: &meta,
+        },
+        preview_runtime: &registry,
+        bitlocker_runtime: &bitlocker,
+        registry_browser: &registry_browser,
+        managed_destination: None,
+    };
     loop {
-        let result = execute_file_tool(
-            McpHostFileQueryContext {
-                query: McpHostQueryContext {
-                    connection: &conn,
-                    case_root: &root,
-                    case_meta: &meta,
-                },
-                preview_runtime: &registry,
-                bitlocker_runtime: &bitlocker,
-                registry_browser: &registry_browser,
-                managed_destination: None,
+        let result = read_file(
+            &context,
+            McpFileReadRequest {
+                target,
+                offset,
+                length: 65_536,
+                encoding: McpFileReadEncoding::Base64,
+                expected_binding: None,
             },
-            "forensics.read_file",
-            &json!({"fileId":file_id,"offset":plaintext.len(),"encoding":"base64"}),
         )
         .unwrap();
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(result["content"].as_str().unwrap())
-            .unwrap();
+        let McpFileContent::Bytes(bytes) = result.content else {
+            panic!("base64 read must return raw bytes to the service caller")
+        };
         assert!(!bytes.is_empty() && bytes.len() <= 65536);
         plaintext.extend(bytes);
         blocks += 1;
-        assert_eq!(result["nextOffset"], plaintext.len());
-        assert_eq!(registry.stats().unwrap().session_count, 0);
-        if result["eof"] == true {
+        offset = result.next_offset;
+        target = McpFileReadTarget::HandleId(result.handle_id.clone());
+        assert_eq!(registry.stats().unwrap().session_count, 1);
+        if result.eof {
+            assert!(close_file(&context, &result.handle_id).unwrap());
             break;
         }
-        assert!((plaintext.len() as u64) < result["size"].as_u64().unwrap());
+        assert!(offset < result.size);
     }
     assert_eq!(&plaintext[..2], b"MZ");
     let pe_offset = u32::from_le_bytes(plaintext[60..64].try_into().unwrap()) as usize;

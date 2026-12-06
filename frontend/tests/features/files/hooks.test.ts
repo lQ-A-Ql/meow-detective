@@ -588,7 +588,7 @@ describe('files hooks', () => {
       }
     });
 
-    it.each(['PREVIEW_HANDLE_EXPIRED', 'PREVIEW_SCOPE_CHANGED'])(
+    it.each(['EVIDENCE_SESSION_EXPIRED', 'PREVIEW_SCOPE_CHANGED'])(
       'surfaces %s until an explicit refresh creates a new session',
       async (code) => {
         mocks.openFileHandle
@@ -610,7 +610,7 @@ describe('files hooks', () => {
           )
           .mockRejectedValueOnce({
             code,
-            message: 'Preview handle expired or invalid',
+            message: 'evidence session has expired',
             category: 'validation',
             recoverable: true,
           })
@@ -635,7 +635,7 @@ describe('files hooks', () => {
         });
 
         expect(mocks.openFileHandle).toHaveBeenCalledTimes(1);
-        expect(result.current.data?.error).toBe('Preview handle expired or invalid');
+        expect(result.current.data?.error).toBe('evidence session has expired');
 
         act(() => result.current.refetch());
         await waitFor(() => expect(result.current.data?.handle.handleId).toBe('file:stale-2'));

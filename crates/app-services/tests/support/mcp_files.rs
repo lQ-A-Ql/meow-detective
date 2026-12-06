@@ -4,7 +4,9 @@ use app_services::{
     bitlocker_runtime::BitLockerUnlockRegistry,
     case_service,
     mcp_host_service::{
-        execute_file_tool, McpHostFileQueryContext, McpHostQueryContext, McpHostServiceError,
+        close_file, execute_file_tool, read_file, McpFileChunk, McpFileReadEncoding,
+        McpFileReadRequest, McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
+        McpHostServiceError,
     },
     registry_browser_service::RegistryBrowserRegistry,
 };
@@ -31,7 +33,7 @@ fn write_red_pixel_png(path: &std::path::Path) {
 pub struct Fixture {
     pub temporary: tempfile::TempDir,
     pub case: ActiveCase,
-    pub registry: file_service::PreviewRuntimeRegistry,
+    pub registry: Arc<file_service::PreviewRuntimeRegistry>,
     bitlocker: Arc<BitLockerUnlockRegistry>,
     registry_browser: RegistryBrowserRegistry,
     ids: HashMap<String, String>,
@@ -132,7 +134,7 @@ impl Fixture {
         Self {
             temporary,
             case,
-            registry: Default::default(),
+            registry: Arc::default(),
             bitlocker: Arc::default(),
             registry_browser: RegistryBrowserRegistry::default(),
             ids,
@@ -145,6 +147,7 @@ impl Fixture {
     }
 
     pub fn call(&self, name: &str, args: Value) -> Result<Value, McpHostServiceError> {
+        let sessions = self.registry.stats().unwrap().session_count;
         let conn = self.case.connection().unwrap();
         let result = execute_file_tool(
             McpHostFileQueryContext {
@@ -163,9 +166,57 @@ impl Fixture {
         );
         assert_eq!(
             self.registry.stats().unwrap().session_count,
-            0,
-            "Temporary handles must close after every call"
+            sessions,
+            "Other tools must preserve existing file sessions"
         );
         result
+    }
+
+    pub fn read_file(
+        &self,
+        target: McpFileReadTarget,
+        offset: u64,
+        length: u32,
+        encoding: McpFileReadEncoding,
+    ) -> Result<McpFileChunk, McpHostServiceError> {
+        let conn = self.case.connection().unwrap();
+        read_file(
+            &McpHostFileQueryContext {
+                query: McpHostQueryContext {
+                    connection: &conn,
+                    case_root: &self.case.case_root,
+                    case_meta: &self.case.meta,
+                },
+                preview_runtime: &self.registry,
+                bitlocker_runtime: &self.bitlocker,
+                registry_browser: &self.registry_browser,
+                managed_destination: None,
+            },
+            McpFileReadRequest {
+                target,
+                offset,
+                length,
+                encoding,
+                expected_binding: None,
+            },
+        )
+    }
+
+    pub fn close_file(&self, handle_id: &str) -> Result<bool, McpHostServiceError> {
+        let conn = self.case.connection().unwrap();
+        close_file(
+            &McpHostFileQueryContext {
+                query: McpHostQueryContext {
+                    connection: &conn,
+                    case_root: &self.case.case_root,
+                    case_meta: &self.case.meta,
+                },
+                preview_runtime: &self.registry,
+                bitlocker_runtime: &self.bitlocker,
+                registry_browser: &self.registry_browser,
+                managed_destination: None,
+            },
+            handle_id,
+        )
     }
 }

@@ -1,6 +1,8 @@
 use std::{thread, time::Duration};
 
+use crate::file_service::{EvidenceSessionError, FileServiceError};
 use domain::{CaseId, DataSourceId};
+use transport::ServiceErrorCategory;
 
 use super::{PreviewRuntimeRegistry, PreviewSession};
 
@@ -31,6 +33,18 @@ fn insert_routed_session(
         .unwrap()
 }
 
+fn session_error(
+    registry: &PreviewRuntimeRegistry,
+    case_id: &str,
+    handle_id: &str,
+) -> EvidenceSessionError {
+    match registry.get_session(case_id, handle_id) {
+        Err(FileServiceError::Session(error)) => error,
+        Err(error) => panic!("unexpected session error: {error}"),
+        Ok(_) => panic!("ended session must reject another lease"),
+    }
+}
+
 #[test]
 fn opaque_handle_is_case_scoped_and_not_reversible() {
     let registry = PreviewRuntimeRegistry::default();
@@ -47,19 +61,37 @@ fn opaque_handle_is_case_scoped_and_not_reversible() {
             .global_file_id(),
         "ds:source-a:file-a"
     );
-    assert!(registry.get_session("case-b", &handle).is_err());
+    assert_eq!(
+        session_error(&registry, "case-b", &handle),
+        EvidenceSessionError::Invalid
+    );
+    assert_eq!(
+        session_error(&registry, "case-a", "preview:unknown"),
+        EvidenceSessionError::Invalid
+    );
 }
 
 #[test]
-fn close_and_case_invalidation_expire_handles() {
+fn close_and_case_invalidation_return_distinct_session_errors() {
     let registry = PreviewRuntimeRegistry::default();
     let first = insert_routed_session(&registry, "case-a", "source-a", "file-a");
     let second = insert_routed_session(&registry, "case-a", "source-b", "file-b");
 
     assert!(registry.close_session("case-a", &first).unwrap());
-    assert!(registry.get_session("case-a", &first).is_err());
+    assert!(!registry.close_session("case-a", &first).unwrap());
+    assert_eq!(
+        session_error(&registry, "case-a", &first),
+        EvidenceSessionError::Closed
+    );
+    assert_eq!(
+        session_error(&registry, "case-b", &first),
+        EvidenceSessionError::Invalid
+    );
     registry.invalidate_case("case-a").unwrap();
-    assert!(registry.get_session("case-a", &second).is_err());
+    assert_eq!(
+        session_error(&registry, "case-a", &second),
+        EvidenceSessionError::Invalid
+    );
 }
 
 #[test]
@@ -82,7 +114,10 @@ fn session_budget_evicts_least_recently_used_handle() {
     let third = insert_routed_session(&registry, "case-a", "source-a", "file-c");
 
     assert!(registry.get_session("case-a", &first).is_ok());
-    assert!(registry.get_session("case-a", &second).is_err());
+    assert_eq!(
+        session_error(&registry, "case-a", &second),
+        EvidenceSessionError::Expired
+    );
     assert!(registry.get_session("case-a", &third).is_ok());
 }
 
@@ -92,7 +127,56 @@ fn expired_session_is_not_rebuilt_from_file_id() {
     let handle = insert_routed_session(&registry, "case-a", "source-a", "file-a");
     thread::sleep(Duration::from_millis(5));
 
-    assert!(registry.get_session("case-a", &handle).is_err());
+    assert_eq!(
+        session_error(&registry, "case-a", &handle),
+        EvidenceSessionError::Expired
+    );
+    assert_eq!(registry.stats().unwrap().session_count, 0);
+}
+
+#[test]
+fn ended_session_history_has_a_fixed_capacity_and_releases_old_identity() {
+    let registry = PreviewRuntimeRegistry::default();
+    let first = insert_routed_session(&registry, "case-a", "source-a", "file-a");
+    registry.close_session("case-a", &first).unwrap();
+    let capacity = registry.stats().unwrap().max_ended_sessions;
+    let mut last = first.clone();
+    for index in 0..capacity {
+        last = insert_routed_session(&registry, "case-a", "source-a", &format!("file-{index}"));
+        registry.close_session("case-a", &last).unwrap();
+    }
+    let stats = registry.stats().unwrap();
+    assert_eq!(stats.session_count, 0);
+    assert_eq!(stats.ended_session_count, capacity);
+    assert_eq!(
+        session_error(&registry, "case-a", &first),
+        EvidenceSessionError::Invalid
+    );
+    assert_eq!(
+        session_error(&registry, "case-a", &last),
+        EvidenceSessionError::Closed
+    );
+    assert_eq!(
+        session_error(&registry, "case-b", &last),
+        EvidenceSessionError::Invalid
+    );
+}
+
+#[test]
+fn typed_session_errors_have_distinct_public_codes_and_require_explicit_open() {
+    for (reason, code) in [
+        (EvidenceSessionError::Closed, "EVIDENCE_SESSION_CLOSED"),
+        (EvidenceSessionError::Expired, "EVIDENCE_SESSION_EXPIRED"),
+        (EvidenceSessionError::Invalid, "EVIDENCE_SESSION_INVALID"),
+    ] {
+        assert_eq!(reason.code(), Some(code));
+        assert_eq!(reason.category(), transport::ErrorCategory::Validation);
+        assert_eq!(reason.recoverable(), Some(false));
+        let error = FileServiceError::from(reason);
+        assert_eq!(error.code(), Some(code));
+        assert_eq!(error.category(), transport::ErrorCategory::Validation);
+        assert_eq!(error.recoverable(), Some(false));
+    }
 }
 
 #[test]
@@ -105,6 +189,7 @@ fn registry_stats_report_live_sessions_and_limits() {
     assert_eq!(stats.runtime_count, 0);
     assert_eq!(stats.filesystem_count, 0);
     assert_eq!(stats.session_count, 2);
+    assert_eq!(stats.ended_session_count, 0);
     assert_eq!(stats.provider_constructions, 0);
     assert_eq!(stats.filesystem_constructions, 0);
     assert_eq!(stats.runtime_cache_capacity_bytes, 0);

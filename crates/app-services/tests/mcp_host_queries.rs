@@ -87,7 +87,11 @@ fn current_case_sources_and_details_share_real_service_queries_with_no_host_path
 #[test]
 fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
     let catalog = tool_catalog();
-    assert_eq!(catalog.len(), 51);
+    let names = catalog
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(names.len(), catalog.len());
     for name in [
         "forensics.get_analysis_system_info",
         "forensics.get_file_classification_board",
@@ -102,6 +106,8 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
         "forensics.search_files",
         "forensics.get_content_index_coverage",
         "forensics.extract_file",
+        "forensics.read_file",
+        "forensics.close_file",
         "forensics.analyze_image_steg",
         "forensics.browse_registry_key",
         "forensics.query_graph",
@@ -122,7 +128,12 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
         assert!(catalog.iter().any(|tool| tool.name == name), "{name}");
     }
     for tool in &catalog {
-        assert_eq!(tool.input_schema["additionalProperties"], false);
+        if !matches!(
+            tool.name.as_str(),
+            "forensics.read_file" | "forensics.close_file"
+        ) {
+            assert_eq!(tool.input_schema["additionalProperties"], false);
+        }
     }
     assert!(!catalog
         .iter()
@@ -148,13 +159,29 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
             .output_schema["properties"]["peakRssMb"]["type"],
         "integer"
     );
+    let reader = catalog
+        .iter()
+        .find(|tool| tool.name == "forensics.read_file")
+        .unwrap();
     assert_eq!(
-        catalog
-            .iter()
-            .find(|tool| tool.name == "forensics.read_file")
-            .unwrap()
-            .output_schema["properties"]["chunkSha256"]["minLength"],
-        64
+        reader.input_schema,
+        transport::mcp_files::read_request_schema()
+    );
+    assert_eq!(
+        reader.output_schema,
+        transport::mcp_files::read_response_schema()
+    );
+    let closer = catalog
+        .iter()
+        .find(|tool| tool.name == "forensics.close_file")
+        .unwrap();
+    assert_eq!(
+        closer.input_schema,
+        transport::mcp_files::close_request_schema()
+    );
+    assert_eq!(
+        closer.output_schema,
+        transport::mcp_files::close_response_schema()
     );
     let extractor = catalog
         .iter()
@@ -162,10 +189,6 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
         .unwrap();
     assert!(!extractor.read_only);
     assert!(extractor.destructive);
-    let reader = catalog
-        .iter()
-        .find(|tool| tool.name == "forensics.read_file")
-        .unwrap();
     assert!(reader.read_only);
     assert!(!reader.destructive);
     let mut settings = McpHostSettingsDto {

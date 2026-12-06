@@ -10,3 +10,39 @@ plugins:
     strategy: all
     opt:
       - target=ts
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=ReadFileRequest
+      - output_file_suffix=.ReadFileRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=FileChunk
+      - output_file_suffix=.FileChunk.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=CloseFileRequest
+      - output_file_suffix=.CloseFileRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=CloseFileResponse
+      - output_file_suffix=.CloseFileResponse.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse

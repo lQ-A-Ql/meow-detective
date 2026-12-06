@@ -51,24 +51,6 @@ pub(super) fn metrics_schema() -> Value {
     })
 }
 
-pub(super) fn file_chunk_schema() -> Value {
-    json!({
-        "type":"object",
-        "properties": {
-            "fileId":{"type":"string"},
-            "size":{"type":"integer","minimum":0},
-            "offset":{"type":"integer","minimum":0},
-            "bytesRead":{"type":"integer","minimum":0},
-            "nextOffset":{"type":"integer","minimum":0},
-            "eof":{"type":"boolean"},
-            "encoding":{"type":"string","enum":["auto","utf8","base64"]},
-            "content":{"type":"string"},
-            "chunkSha256":{"type":"string","minLength":64,"maxLength":64}
-        },
-        "required":["fileId","size","offset","bytesRead","nextOffset","eof","encoding","content","chunkSha256"]
-    })
-}
-
 pub(super) fn identifier() -> Value {
     json!({"type":"string", "minLength":1, "maxLength":256})
 }
