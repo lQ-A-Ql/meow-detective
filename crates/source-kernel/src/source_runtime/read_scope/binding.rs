@@ -7,17 +7,30 @@ use super::SourceReadScope;
 pub enum BindingError {
     #[error("evidence binding does not match the current source scope")]
     Changed,
-    #[error("evidence binding is invalid: {0}")]
-    Invalid(String),
+    #[error("evidence source scope validation failed: {0}")]
+    Scope(#[source] std::io::Error),
 }
 
 impl transport::ServiceErrorCategory for BindingError {
     fn category(&self) -> transport::ErrorCategory {
-        transport::ErrorCategory::Validation
+        match self {
+            Self::Changed => transport::ErrorCategory::Validation,
+            Self::Scope(error)
+                if error
+                    .get_ref()
+                    .is_some_and(|source| source.is::<crate::source_runtime::SourceInvalidated>()) =>
+            {
+                transport::ErrorCategory::Validation
+            }
+            Self::Scope(_) => transport::ErrorCategory::Io,
+        }
     }
 
     fn code(&self) -> Option<&'static str> {
-        Some("EVIDENCE_BINDING_CHANGED")
+        match self.category() {
+            transport::ErrorCategory::Validation => Some("EVIDENCE_BINDING_CHANGED"),
+            _ => None,
+        }
     }
 
     fn recoverable(&self) -> Option<bool> {
@@ -30,7 +43,7 @@ pub fn binding_for_scope(scope: &SourceReadScope) -> SourceBinding {
     let source = scope.source().clone();
     let capture = SourceCaptureRef::new(source, scope.0.acquisition_id.clone())
         .expect("a read scope always owns a non-zero source revision");
-    SourceBinding::new(
+    SourceBinding::from_canonical(
         capture,
         scope.fingerprint().to_owned(),
         scope.generation_identity().to_owned(),
@@ -43,14 +56,15 @@ pub fn require_match(
     scope: &SourceReadScope,
     expected: Option<&SourceBinding>,
 ) -> Result<(), BindingError> {
+    scope.validate().map_err(BindingError::Scope)?;
     let Some(expected) = expected else {
         return Ok(());
     };
-    let current = binding_for_scope(scope);
-    if expected.capture != current.capture
-        || expected.scope_fingerprint != current.scope_fingerprint
-        || expected.generation_identity != current.generation_identity
-        || expected.dependencies != current.dependencies
+    if expected.capture().source != *scope.source()
+        || expected.capture().acquisition_id != scope.0.acquisition_id
+        || expected.scope_fingerprint() != scope.fingerprint()
+        || expected.generation_identity() != scope.generation_identity()
+        || expected.dependencies() != scope.dependencies()
     {
         return Err(BindingError::Changed);
     }
