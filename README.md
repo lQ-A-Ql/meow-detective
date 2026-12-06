@@ -6,7 +6,7 @@
 
 Meow~Detective 面向磁盘镜像、逻辑目录、Android 镜像与 Linux/PVE 证据源的本地离线分析。后端 workspace 当前包含 53 Rust crates。存储按控制面与明细分层：案件级数据库负责案件、数据源注册、任务和审计；每个数据源的 `source.db` 保存控制面、处理阶段与发布回执，分区、文件树、制品、时间线和源内索引以 Fjall 原子 generation 持久化于案件工作区；可重建的案件级跨源关系投影保存于 `indexes/case-graph.db`。
 
-当前工程事实快照包含 12 frontend pages、169 Tauri commands、59 source modules、migration scripts (93)、185 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
+当前工程事实快照包含 12 frontend pages、169 Tauri commands、55 source modules、migration scripts (93)、185 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
 
 RAW/E01 导入采用作业级 SourceRuntime、独立 reader 与共享 E01 OpenPlan，默认 CPU 预算使用全部可用逻辑处理器；实际并发由读取器能力、12 个存储工作线程额度、1536 MiB 内存估算和句柄准入共同约束，导入 RSS 验收上限为 2048 MiB。集合成员准备复用元数据快照，LV目录枚举持有已准备的读取计划。来源元数据身份用于续导绑定和失效检查，证据内容摘要由显式字节校验路径生成。
 
@@ -395,7 +395,7 @@ cargo build --release
 | `frontend/` | React 18、TypeScript、Vite、Tailwind 4 调查界面与前端测试。 |
 | `apps/desktop/src-tauri/` | Tauri shell、命令薄适配器、事件桥接和桌面运行时。 |
 | `crates/transport/` | Rust DTO、请求、事件与错误契约的唯一事实源。 |
-| `crates/app-services/` | 应用层用例编排；facade 保持 `crate::<module>` 路径稳定。 |
+| `crates/app-services/` | 应用能力入口与用例编排，管理业务请求及资源生命周期。 |
 | `crates/source-kernel/` | 数据源生命周期、source.db 与存储运行时、reader 缓存、资源预算与存储清单校验。 |
 | `crates/import-core/` | 导入流水线、staging、并行枚举、调度检查点、发布与导入后分析。 |
 | `crates/analysis-core/` | 分析服务、候选与提取、平台摘要与注册表浏览会话。 |
