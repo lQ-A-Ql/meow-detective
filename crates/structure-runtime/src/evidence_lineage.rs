@@ -8,6 +8,7 @@ mod manifest;
 mod namespace;
 mod native;
 mod native_mapping;
+mod native_members;
 mod native_observations;
 mod origin;
 mod page_storage;
@@ -22,6 +23,7 @@ mod range_trace;
 mod recovery;
 mod recovery_manifest;
 mod source_metadata;
+mod timeline;
 mod topology;
 mod topology_projection;
 

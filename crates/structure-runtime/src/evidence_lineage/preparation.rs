@@ -93,7 +93,7 @@ pub fn prepare(
                     &mut prepared,
                 )?;
             } else if let Some(analysis) = &output.analysis {
-                super::analysis::prepare(root, analysis, cancel, &mut prepared)?;
+                super::analysis::prepare(connection, root, analysis, cancel, &mut prepared)?;
             } else {
                 return Err(LineagePublicationError::Binding);
             }

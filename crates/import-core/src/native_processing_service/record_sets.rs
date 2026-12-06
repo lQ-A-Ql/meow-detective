@@ -39,17 +39,22 @@ pub(super) fn collect(
     ) {
         output.push(digest_pages(
             "timeline",
-            "timeline-records-v1",
+            "timeline-records-v2",
             request,
             |cursor| {
-                let page = native.timeline_list_by_time(
+                let page = native.timeline_scan_by_source_bounded(
                     snapshot,
                     &request.source_id.0,
                     cursor,
-                    ScanDirection::Forward,
                     512,
+                    4 * 1024 * 1024,
                 )?;
-                Ok((page.records, page.next_cursor))
+                let records = page
+                    .records
+                    .into_iter()
+                    .map(serde_json::to_value)
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok((records, page.next_cursor))
             },
         )?);
     }

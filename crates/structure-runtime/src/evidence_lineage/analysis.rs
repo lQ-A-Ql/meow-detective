@@ -18,6 +18,7 @@ use super::{
 use crate::structure_runtime::LayerAnalysisResult;
 
 pub(super) fn prepare(
+    connection: &rusqlite::Connection,
     root: &Path,
     result: &LayerAnalysisResult,
     cancel: &AtomicBool,
@@ -49,15 +50,18 @@ pub(super) fn prepare(
         super::topology::prepare(result, prepared)?;
     }
     if evidence.requires_artifacts() {
-        artifacts(root, result, cancel, prepared, &mut evidence)?;
+        artifacts(connection, root, result, cancel, prepared, &mut evidence)?;
     }
-    super::analysis_links::prepare_timeline(root, result, cancel, prepared)?;
+    if evidence.requires_timeline() {
+        super::timeline::prepare(root, result, cancel, prepared, &mut evidence)?;
+    }
     evidence.finish()?;
     prepared.snapshot = Some(evidence);
     Ok(())
 }
 
 fn artifacts(
+    connection: &rusqlite::Connection,
     root: &Path,
     result: &LayerAnalysisResult,
     cancel: &AtomicBool,
@@ -68,6 +72,10 @@ fn artifacts(
     let snapshot = native.snapshot();
     let catalog = native.catalog_handle(&result.source_revision.source_id)?;
     let catalog_snapshot = catalog.snapshot();
+    let version = source_kernel::source_runtime::object_version::for_revision(
+        connection,
+        &result.source_revision,
+    )?;
     let mut cursor = None;
     loop {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
@@ -109,6 +117,7 @@ fn artifacts(
                 &catalog,
                 &catalog_snapshot,
                 &result.source_revision,
+                version.as_ref(),
             )?;
         }
         cursor = page.next_cursor;
@@ -126,6 +135,7 @@ fn append_artifact(
     catalog: &ReadOnlySourceStorageHandle,
     snapshot: &SourceReadSnapshot,
     source: &domain::structure::SourceRevisionRef,
+    version: Option<&domain::structure::StorageObjectVersion>,
 ) -> LineagePublicationResult<()> {
     let raw_record = serde_json::to_value(record)?;
     let record_sha256 = infrastructure::hashing::sha256_bytes(&serde_json::to_vec(record)?);
@@ -145,6 +155,12 @@ fn append_artifact(
             FileEntryId(id.clone()),
         )?);
     }
+    if let Some(version) = version {
+        inputs.push(EvidenceRef::object_version(
+            &source.case_id,
+            version.id.clone(),
+        )?);
+    }
     append(
         prepared,
         Fact {
@@ -154,10 +170,11 @@ fn append_artifact(
             scope: EvidenceScope::subject(),
             inputs,
             support_groups: vec![],
-            native_versions: vec![],
+            native_versions: version
+                .map_or_else(Vec::new, |version| version.native_versions.clone()),
             confidence: Confidence::Candidate,
             rule: "native-artifact-record-set-v1",
-            relation: LineageRelationKind::Observation,
+            relation: LineageRelationKind::ContentDependency,
             verification: VerificationKind::MetadataAnalysis,
             coverage: None,
             payload: serde_json::json!({"recordType":record.artifact_type,

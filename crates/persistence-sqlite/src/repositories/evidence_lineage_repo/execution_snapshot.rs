@@ -83,6 +83,8 @@ impl EvidenceLineageRepo<'_> {
                 }
                 if subject.kind() == EvidenceKind::Artifact {
                     self.require_artifact_claim(link, &subject, evidence)?;
+                } else if subject.kind() == EvidenceKind::Timeline {
+                    self.require_timeline_claim(link, &subject, evidence)?;
                 } else if !matches!(
                     subject.kind(),
                     EvidenceKind::SourceRevision
@@ -212,10 +214,52 @@ impl EvidenceLineageRepo<'_> {
                     input.kind() == EvidenceKind::File
                         && input.local_id() == Some(file_id.as_str())
                         && input.source() == Some(&evidence.receipt.source_revision)
+                        && input.generation() == subject.generation()
                 })
             {
                 return Err(LineageRepoError::Binding("artifact source file"));
             }
+        }
+        Ok(())
+    }
+
+    fn require_timeline_claim(
+        &self,
+        link: &ExecutionEvidenceLink,
+        subject: &EvidenceRef,
+        evidence: &SnapshotExecutionEvidence,
+    ) -> LineageRepoResult<()> {
+        let parent = subject
+            .local_id()
+            .and_then(|id| evidence.timelines.get(id))
+            .and_then(Option::as_deref)
+            .ok_or(LineageRepoError::Binding("timeline output membership"))?;
+        let identity = link
+            .subject()
+            .assertion_identity()
+            .ok_or(LineageRepoError::Binding("timeline assertion"))?;
+        let stored = self
+            .version(identity.case_id(), identity.version_id())?
+            .ok_or(LineageRepoError::NotFound("timeline assertion"))?;
+        let definition = stored.version.definition();
+        let [input] = definition.fixed_inputs.as_slice() else {
+            return Err(LineageRepoError::Binding("timeline unique parent"));
+        };
+        let valid = match input.kind() {
+            EvidenceKind::File | EvidenceKind::Artifact => {
+                input.local_id() == Some(parent) && input.generation() == subject.generation()
+            }
+            EvidenceKind::SourceRevision => {
+                parent == evidence.receipt.source_revision.source_id
+                    && input.source() == Some(&evidence.receipt.source_revision)
+                    && definition.payload["sourceEventReason"]
+                        .as_str()
+                        .is_some_and(|value| !value.is_empty())
+            }
+            _ => false,
+        };
+        if !valid {
+            return Err(LineageRepoError::Binding("timeline parent identity"));
         }
         Ok(())
     }

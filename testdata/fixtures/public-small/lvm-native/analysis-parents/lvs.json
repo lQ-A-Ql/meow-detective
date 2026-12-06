@@ -1,0 +1,13 @@
+  {
+      "report": [
+          {
+              "seg": [
+                  {"lv_uuid":"BdW21q-YiUA-soQs-clCo-9rg7-5NgR-3fL1f3", "lv_name":"member0", "seg_start_pe":"0", "seg_size_pe":"8", "devices":"/dev/loop0(0)"},
+                  {"lv_uuid":"yjUBZQ-BM2N-MDZx-0EY5-Yfuf-Rffj-1TzzKZ", "lv_name":"member1", "seg_start_pe":"0", "seg_size_pe":"8", "devices":"/dev/loop1(0)"}
+              ]
+          }
+      ]
+      ,
+      "log": [
+      ]
+  }

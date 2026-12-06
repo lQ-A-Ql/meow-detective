@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use super::super::{LineageRepoError, LineageRepoResult};
 
 pub(super) struct AnalysisEvidence {
+    collection: String,
     expected_count: u64,
     expected_digest: String,
     count: u64,
@@ -56,6 +57,7 @@ impl AnalysisEvidence {
     pub(super) fn new(
         receipt: &SnapshotAnalysisReceipt,
         payload: &Value,
+        collection: &str,
     ) -> LineageRepoResult<Option<Self>> {
         let output: Output = serde_json::from_value(payload.clone())?;
         if output.source_revision != receipt.source_revision {
@@ -65,17 +67,18 @@ impl AnalysisEvidence {
             .manifest
             .record_sets
             .iter()
-            .filter(|record| record.collection == "artifacts")
+            .filter(|record| record.collection == collection)
             .collect::<Vec<_>>();
         match matching.as_slice() {
             [] => Ok(None),
             [record] => Ok(Some(Self {
+                collection: collection.into(),
                 expected_count: record.record_count,
                 expected_digest: record.records_sha256.clone(),
                 count: 0,
                 digest: Sha256::new(),
             })),
-            _ => Err(LineageRepoError::Binding("duplicate artifact record set")),
+            _ => Err(LineageRepoError::Binding("duplicate analysis record set")),
         }
     }
 
@@ -83,23 +86,39 @@ impl AnalysisEvidence {
         &mut self,
         payload: &Value,
         source: &SourceRevisionRef,
-        artifacts: &mut BTreeMap<String, Option<String>>,
+        records: &mut BTreeMap<String, Option<String>>,
     ) -> LineageRepoResult<()> {
-        let record: ArtifactRecord = serde_json::from_value(payload.clone())?;
-        if record.data_source_id != source.source_id
-            || artifacts
-                .insert(record.id.clone(), record.source_object_id.clone())
-                .is_some()
-        {
-            return Err(LineageRepoError::Binding("artifact record membership"));
+        let (id, source_id, parent, bytes) = if self.collection == "artifacts" {
+            let record: ArtifactRecord = serde_json::from_value(payload.clone())?;
+            let bytes = serde_json::to_vec(&record)?;
+            (
+                record.id,
+                record.data_source_id,
+                record.source_object_id,
+                bytes,
+            )
+        } else {
+            let record: domain::TimelineEvent = serde_json::from_value(payload.clone())?;
+            let source_id = payload["data_source_id"]
+                .as_str()
+                .ok_or(LineageRepoError::Binding("timeline source"))?
+                .to_owned();
+            (
+                record.id.0,
+                source_id,
+                Some(record.source_object_id),
+                serde_json::to_vec(payload)?,
+            )
+        };
+        if source_id != source.source_id || records.insert(id, parent).is_some() {
+            return Err(LineageRepoError::Binding("analysis record membership"));
         }
-        let bytes = serde_json::to_vec(&record)?;
         self.digest.update((bytes.len() as u64).to_le_bytes());
         self.digest.update(bytes);
         self.count = self
             .count
             .checked_add(1)
-            .ok_or(LineageRepoError::Limit("artifact record count"))?;
+            .ok_or(LineageRepoError::Limit("analysis record count"))?;
         Ok(())
     }
 

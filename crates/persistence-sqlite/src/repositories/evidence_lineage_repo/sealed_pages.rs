@@ -64,6 +64,11 @@ impl SnapshotExecutionEvidence {
                 self.artifact_record(record)?;
                 require_record_identity(fact, record, "id", "data_source_id")?;
             }
+            EvidenceKind::Timeline => {
+                let record = require_record(fact)?;
+                self.timeline_record(record)?;
+                require_record_identity(fact, record, "id", "data_source_id")?;
+            }
             EvidenceKind::File if self.native_kind.as_deref() == Some("namespace") => {
                 let record = require_record(fact)?;
                 self.namespace_record(record)?;
@@ -82,6 +87,7 @@ impl SnapshotExecutionEvidence {
         self.finish()?;
         self.files.clear();
         self.artifacts.clear();
+        self.timelines.clear();
         Ok(SnapshotProjectionEvidence {
             evidence: self,
             binding_sha256,
@@ -107,6 +113,7 @@ impl SnapshotProjectionEvidence {
         }
         self.evidence.files.clear();
         self.evidence.artifacts.clear();
+        self.evidence.timelines.clear();
         for fact in &page.facts {
             let subject = &fact.version.definition().subject;
             if subject.kind() == EvidenceKind::File
@@ -124,6 +131,15 @@ impl SnapshotProjectionEvidence {
                     subject
                         .local_id()
                         .ok_or(LineageRepoError::Binding("sealed artifact"))?
+                        .into(),
+                    record["source_object_id"].as_str().map(str::to_owned),
+                );
+            } else if subject.kind() == EvidenceKind::Timeline {
+                let record = require_record(fact)?;
+                self.evidence.timelines.insert(
+                    subject
+                        .local_id()
+                        .ok_or(LineageRepoError::Binding("sealed timeline"))?
                         .into(),
                     record["source_object_id"].as_str().map(str::to_owned),
                 );
@@ -153,8 +169,10 @@ fn require_record_identity(
         serde_json::to_vec(&serde_json::from_value::<domain::FileEntry>(
             record.clone(),
         )?)?
-    } else {
+    } else if definition.subject.kind() == EvidenceKind::Artifact {
         super::snapshot_evidence::artifact_bytes(record)?
+    } else {
+        serde_json::to_vec(record)?
     };
     if record[id_field].as_str() != definition.subject.local_id()
         || record[source_field].as_str()

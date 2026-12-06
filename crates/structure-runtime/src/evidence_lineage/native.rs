@@ -31,16 +31,19 @@ pub(super) fn prepare(
             )?;
             super::native_observations::prepare(value, prepared)?
         }
-        NativeActivityResult::Derived(value) => super::native_mapping::prepare(
-            prepared,
-            &value.capture.source,
-            &value.version,
-            value
-                .parents
-                .iter()
-                .map(|input| input.capture.source.clone())
-                .collect(),
-        )?,
+        NativeActivityResult::Derived(value) => {
+            super::native_mapping::prepare(
+                prepared,
+                &value.capture.source,
+                &value.version,
+                value
+                    .parents
+                    .iter()
+                    .map(|input| input.capture.source.clone())
+                    .collect(),
+            )?;
+            super::native_members::prepare(value, prepared)?;
+        }
         NativeActivityResult::Ceph(
             crate::structure_runtime::native_ceph::NativeCephResult::Rbd(value),
         ) => super::native_mapping::prepare(

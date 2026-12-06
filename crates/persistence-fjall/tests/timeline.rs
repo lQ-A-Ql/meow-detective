@@ -52,6 +52,14 @@ fn bounded_source_scan_preserves_every_record_and_rejects_an_oversized_body() {
     let snapshot = store.read_snapshot();
     let mut cursor = None;
     let mut actual = Vec::new();
+    let complete = store.scan_by_source(&snapshot, "source", None, 9).unwrap();
+    assert_eq!(complete.records, records);
+    assert!(complete.next_cursor.is_none());
+    assert!(store
+        .scan_by_source(&snapshot, "source", None, 0)
+        .unwrap()
+        .records
+        .is_empty());
     loop {
         let page = store
             .scan_by_source_bounded(&snapshot, "source", cursor.as_deref(), 2, 4096)

@@ -25,13 +25,7 @@ impl TimelineRecordStore {
         let records = page
             .entries
             .into_iter()
-            .map(|entry| {
-                let record = decode_record(VersionedEnvelope::decode(&entry.value)?)?;
-                if record.data_source_id != source || entry.key != record_key(source, &record.id)? {
-                    return Err(FjallStorageError::TimelineRecordIdentityMismatch);
-                }
-                Ok(record)
-            })
+            .map(|entry| decode_entry(&entry, source))
             .collect::<Result<Vec<_>>>()?;
         Ok(TimelinePage {
             records,
@@ -65,16 +59,20 @@ impl TimelineRecordStore {
         let mut records = Vec::with_capacity(entries.len().min(limit));
         let mut last = None;
         for entry in entries.into_iter().take(limit) {
-            let record = decode_record(VersionedEnvelope::decode(&entry.value)?)?;
-            if record.data_source_id != source || entry.key != record_key(source, &record.id)? {
-                return Err(FjallStorageError::TimelineRecordIdentityMismatch);
-            }
+            records.push(decode_entry(&entry, source)?);
             last = Some(entry.key);
-            records.push(record);
         }
         Ok(TimelinePage {
             records,
             next_cursor: more.then_some(last).flatten(),
         })
     }
+}
+
+fn decode_entry(entry: &crate::scan::SnapshotEntry, source: &str) -> Result<super::TimelineRecord> {
+    let record = decode_record(VersionedEnvelope::decode(&entry.value)?)?;
+    if record.data_source_id != source || entry.key != record_key(source, &record.id)? {
+        return Err(FjallStorageError::TimelineRecordIdentityMismatch);
+    }
+    Ok(record)
 }

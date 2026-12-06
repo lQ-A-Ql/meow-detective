@@ -12,6 +12,7 @@ pub(in crate::repositories::evidence_lineage_repo) struct NativeConsistencyEvide
     source: SourceRevisionRef,
     observations: Vec<NativeObservation>,
     mapping: Option<StorageObjectVersion>,
+    members: Vec<super::native_members::MemberEvidence>,
 }
 
 #[derive(Deserialize)]
@@ -47,15 +48,16 @@ impl NativeConsistencyEvidence {
                     source: output.capture.source,
                     observations: output.observations,
                     mapping: None,
+                    members: vec![],
                 }
             }
-            "derived" => Self::mapping(payload)?,
+            "derived" => Self::mapping(payload, true)?,
             "ceph" => {
                 let output: CephOutput = serde_json::from_value(payload.clone())?;
                 if output.operation != "rbd" {
                     return Ok(None);
                 }
-                Self::mapping(&output.result)?
+                Self::mapping(&output.result, false)?
             }
             _ => return Ok(None),
         };
@@ -101,7 +103,11 @@ impl NativeConsistencyEvidence {
             }
             EvidenceKind::ObjectVersion => {
                 fact.subject.object_version_id() == Some(&version.id)
-                    && fact.payload == serde_json::to_value(version)?
+                    && if fact.predicate == "native-derived-member" {
+                        self.members.iter().any(|member| member.matches(fact))
+                    } else {
+                        fact.payload == serde_json::to_value(version)?
+                    }
             }
             _ => false,
         };
@@ -121,12 +127,18 @@ impl NativeConsistencyEvidence {
         Ok(())
     }
 
-    fn mapping(payload: &Value) -> LineageRepoResult<Self> {
+    fn mapping(payload: &Value, derived: bool) -> LineageRepoResult<Self> {
         let output: MappingOutput = serde_json::from_value(payload.clone())?;
+        let members = if derived {
+            super::native_members::collect(payload)?
+        } else {
+            vec![]
+        };
         Ok(Self {
             source: output.capture.source,
             observations: vec![],
             mapping: Some(output.version),
+            members,
         })
     }
 }

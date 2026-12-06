@@ -1,0 +1,13 @@
+  {
+      "report": [
+          {
+              "pv": [
+                  {"pv_uuid":"AsJqxQ-62bv-vx3p-co9d-12lY-LZL8-DaRPOh", "pv_name":"/dev/loop0", "pv_mda_count":"1"},
+                  {"pv_uuid":"GPJRN1-f38H-bTrg-oMKW-HZ4W-zHaS-eSI5J6", "pv_name":"/dev/loop1", "pv_mda_count":"0"}
+              ]
+          }
+      ]
+      ,
+      "log": [
+      ]
+  }

@@ -10,6 +10,8 @@ mod catalog_observed;
 mod discovery;
 #[path = "support/native_catalog_runtime_fixture.rs"]
 mod fixture;
+#[path = "support/partial_analysis_lineage.rs"]
+mod partial_lineage;
 #[path = "support/core_runtime_fixture.rs"]
 mod raw_fixture;
 #[path = "support/structure_runtime_run.rs"]
@@ -327,6 +329,17 @@ fn assert_native_import_windows(incomplete: bool) {
         "native-processing",
     );
     assert_eq!(processing.len(), 5);
+    if incomplete {
+        partial_lineage::assert_failed_file_preserves_namespace(
+            &fixture.connection,
+            fixture.root.path(),
+            &capture,
+            processing
+                .iter()
+                .find(|result| result.output["kind"] == "artifacts")
+                .unwrap(),
+        );
+    }
     let metadata = analysis_results::read(
         &fixture.connection,
         fixture.root.path(),

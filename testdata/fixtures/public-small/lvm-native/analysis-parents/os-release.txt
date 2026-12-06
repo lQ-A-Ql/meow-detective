@@ -1,0 +1,3 @@
+NAME="Analysis fixture"
+ID=analysis
+VERSION_ID="1"

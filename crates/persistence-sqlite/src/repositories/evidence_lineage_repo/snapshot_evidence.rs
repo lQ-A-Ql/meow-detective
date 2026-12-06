@@ -1,6 +1,7 @@
 mod analysis;
 mod namespace;
 mod native;
+mod native_members;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,9 +24,11 @@ pub struct SnapshotExecutionEvidence {
     pub(super) namespace_scope: Option<EvidenceScope>,
     pub(super) files: BTreeSet<String>,
     pub(super) artifacts: BTreeMap<String, Option<String>>,
+    pub(super) timelines: BTreeMap<String, Option<String>>,
     pub(super) native_consistency: Option<native::NativeConsistencyEvidence>,
     namespace: Option<namespace::NamespaceEvidence>,
     analysis: Option<analysis::AnalysisEvidence>,
+    timeline: Option<analysis::AnalysisEvidence>,
     complete: bool,
 }
 
@@ -69,8 +72,9 @@ impl SnapshotExecutionEvidence {
         let mut value = Self::new(receipt, payload)?;
         value.analysis_profile = Some(profile.into());
         if profile == "native-processing" {
-            value.analysis = analysis::AnalysisEvidence::new(receipt, payload)?;
-            value.complete = value.analysis.is_none();
+            value.analysis = analysis::AnalysisEvidence::new(receipt, payload, "artifacts")?;
+            value.timeline = analysis::AnalysisEvidence::new(receipt, payload, "timeline")?;
+            value.complete = value.analysis.is_none() && value.timeline.is_none();
         }
         Ok(value)
     }
@@ -86,6 +90,7 @@ impl SnapshotExecutionEvidence {
     pub fn begin_membership_page(&mut self) {
         self.files.clear();
         self.artifacts.clear();
+        self.timelines.clear();
         self.complete = false;
     }
 
@@ -108,12 +113,27 @@ impl SnapshotExecutionEvidence {
         if let Some(analysis) = &self.analysis {
             analysis.finish()?;
         }
+        if let Some(timeline) = &self.timeline {
+            timeline.finish()?;
+        }
         self.complete = true;
         Ok(())
     }
 
     pub fn requires_artifacts(&self) -> bool {
         self.analysis.is_some()
+    }
+
+    pub fn requires_timeline(&self) -> bool {
+        self.timeline.is_some()
+    }
+
+    pub fn timeline_record(&mut self, record: &Value) -> LineageRepoResult<()> {
+        self.complete = false;
+        self.timeline
+            .as_mut()
+            .ok_or(LineageRepoError::Binding("timeline record set"))?
+            .record(record, &self.receipt.source_revision, &mut self.timelines)
     }
 
     fn new(receipt: &SnapshotAnalysisReceipt, payload: &Value) -> LineageRepoResult<Self> {
@@ -132,9 +152,11 @@ impl SnapshotExecutionEvidence {
             namespace_scope: None,
             files: BTreeSet::new(),
             artifacts: BTreeMap::new(),
+            timelines: BTreeMap::new(),
             native_consistency: None,
             namespace: None,
             analysis: None,
+            timeline: None,
             complete: true,
         })
     }

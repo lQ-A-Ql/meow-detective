@@ -1,98 +1,19 @@
-use std::{path::Path, sync::atomic::AtomicBool};
-
-use domain::evidence_lineage::{
-    Confidence, EvidenceKind, EvidenceRef, EvidenceScope, LineageRelationKind, VerificationKind,
-};
-use import_core::native_processing_service::{NativeProcessingKind, NativeProcessingResult};
-use persistence_source::{fjall::ScanDirection, runtime::open_source_read_only};
+use domain::evidence_lineage::EvidenceKind;
 use rusqlite::{params, Transaction};
 
-use super::{
-    definition::{append, Fact},
-    pages::PreparedFact,
-    preparation::LineagePreparation,
-    LineagePublicationError, LineagePublicationResult,
-};
-
-pub(super) fn prepare_timeline(
-    root: &Path,
-    result: &crate::structure_runtime::LayerAnalysisResult,
-    cancel: &AtomicBool,
-    prepared: &mut LineagePreparation,
-) -> LineagePublicationResult<()> {
-    if result.profile_id != crate::structure_runtime::native_processing::NATIVE_PROCESSING_ADAPTER {
-        return Ok(());
-    }
-    let processing: NativeProcessingResult = serde_json::from_value(result.details.clone())?;
-    if processing.kind != NativeProcessingKind::Timeline {
-        return Ok(());
-    }
-    let source = &result.source_revision;
-    let native = open_source_read_only(root, &source.source_id)?;
-    let snapshot = native.snapshot();
-    let mut cursor = None;
-    loop {
-        evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
-        let page = native.timeline_list_by_time(
-            &snapshot,
-            &source.source_id,
-            cursor.as_deref(),
-            ScanDirection::Forward,
-            prepared.page_rows(),
-        )?;
-        for record in page.records {
-            append(
-                prepared,
-                Fact {
-                    subject: EvidenceRef::source_revision(source.clone())?,
-                    predicate: "native-analysis-object-link",
-                    native_identity: Some(record.id.clone()),
-                    scope: EvidenceScope::subject(),
-                    inputs: vec![],
-                    support_groups: vec![],
-                    native_versions: vec![],
-                    confidence: Confidence::Candidate,
-                    rule: "native-timeline-source-projection-v1",
-                    relation: LineageRelationKind::Observation,
-                    verification: VerificationKind::MetadataAnalysis,
-                    coverage: None,
-                    payload: serde_json::json!({
-                        "analysisObjectId":record.id,"analysisKind":"timeline_event",
-                    }),
-                    record: None,
-                },
-            )?;
-        }
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            break;
-        }
-    }
-    Ok(())
-}
+use super::{pages::PreparedFact, LineagePublicationError, LineagePublicationResult};
 
 pub(super) fn project(tx: &Transaction<'_>, fact: &PreparedFact) -> LineagePublicationResult<()> {
     let definition = fact.version.definition();
-    let (id, kind) = if definition.subject.kind() == EvidenceKind::Artifact {
-        (
-            definition
-                .subject
-                .local_id()
-                .ok_or(LineagePublicationError::Binding)?,
-            "artifact",
-        )
-    } else if definition.predicate == "native-analysis-object-link" {
-        (
-            definition.payload["analysisObjectId"]
-                .as_str()
-                .ok_or(LineagePublicationError::Binding)?,
-            definition.payload["analysisKind"]
-                .as_str()
-                .ok_or(LineagePublicationError::Binding)?,
-        )
-    } else {
-        return Ok(());
+    let kind = match definition.subject.kind() {
+        EvidenceKind::Artifact => "artifact",
+        EvidenceKind::Timeline => "timeline_event",
+        _ => return Ok(()),
     };
+    let id = definition
+        .subject
+        .local_id()
+        .ok_or(LineagePublicationError::Binding)?;
     let source = definition
         .subject
         .source()
