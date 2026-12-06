@@ -101,6 +101,9 @@ fn preflight_case_workspace(
         .map_err(|error| {
             CaseServiceError::InvalidCaseDir(format!("structure run recovery failed: {error}"))
         })?;
+    crate::report::recover_reports_for_case(&conn, root, case_id).map_err(|error| {
+        CaseServiceError::InvalidCaseDir(format!("report recovery failed: {error}"))
+    })?;
     queue_retired_generation_cleanup(&conn, root, case_id)?;
     Ok((stored, conn))
 }

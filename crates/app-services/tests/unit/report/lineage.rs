@@ -109,8 +109,11 @@ fn source_revision_change_rejects_frozen_report_inputs_and_preserves_history() {
     };
     let completed = export_report_for_case(ReportExportContext { ..context }).unwrap();
     let historical = report_facts(&connection, &completed.id);
-    let mut pending =
-        super::super::lineage::ReportLineage::new(&active.case_root.join("reports")).unwrap();
+    let mut pending = super::super::lineage::ReportLineage::new(
+        &active.case_root.join("reports"),
+        "changed-source",
+    )
+    .unwrap();
     let document =
         super::super::document::load(&context, Some(("changed-source", &mut pending))).unwrap();
     let source = pending.scopes[0].source().clone();

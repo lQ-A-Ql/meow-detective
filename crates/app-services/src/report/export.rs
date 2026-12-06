@@ -66,7 +66,8 @@ fn generate(context: &ReportExportContext<'_>, record: &ReportRecord) -> Result<
             "report case does not match its context".into(),
         ));
     }
-    let mut lineage = super::lineage::ReportLineage::new(&context.case_root.join("reports"))?;
+    let mut lineage =
+        super::lineage::ReportLineage::new(&context.case_root.join("reports"), &record.id)?;
     let document = super::document::load(context, Some((&record.id, &mut lineage)))?;
     ReportRepo::new(context.connection).update_status(&record.id, "running", Some(50))?;
     let destination = evidence_access::file_service::prepare_case_managed_export_destination(
@@ -78,7 +79,9 @@ fn generate(context: &ReportExportContext<'_>, record: &ReportRecord) -> Result<
     let output_dir = destination
         .parent()
         .ok_or_else(|| ReportError::Other("report destination has no parent".into()))?;
-    let mut temporary = tempfile::NamedTempFile::new_in(output_dir)?;
+    let mut temporary = tempfile::Builder::new()
+        .prefix(&format!(".report-{}-", record.id))
+        .tempfile_in(output_dir)?;
     let mut writer = DigestWriter::new(temporary.as_file_mut());
     reports::SummaryReportExporter::export(&mut writer, &document, context.request.format)
         .map_err(ReportError::Io)?;

@@ -4,6 +4,7 @@ mod error;
 mod export;
 mod history;
 mod lineage;
+mod recovery;
 mod saving;
 
 use std::{
@@ -15,6 +16,7 @@ use transport::commands::ExportReportRequest;
 pub use error::ReportError;
 pub use export::export_report_for_case;
 pub use history::get_report_history;
+pub use recovery::recover_reports_for_case;
 pub use saving::save_report_for_case;
 
 pub struct ReportExportContext<'a> {

@@ -8,6 +8,7 @@ use transport::{
 };
 
 mod lineage;
+mod process;
 #[path = "../../support/unified_import_fixture.rs"]
 mod unified_import_fixture;
 

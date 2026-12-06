@@ -65,6 +65,14 @@ impl<'a> ReportRepo<'a> {
             .map_err(Into::into)
     }
 
+    pub fn running_ids(&self, case_id: &str, after: &str) -> DbResult<Vec<String>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id FROM reports WHERE case_id=?1 AND status='running' AND id>?2 ORDER BY id LIMIT 128",
+        )?;
+        let rows = statement.query_map(params![case_id, after], |row| row.get(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     pub fn list_by_case(&self, case_id: &str) -> DbResult<Vec<ReportRecord>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, case_id, template_id, file_name, created_by, status, progress, created_at, request_json, error_code, error_message, file_size, sha256

@@ -30,9 +30,11 @@ struct SourceInputs {
 }
 
 impl ReportLineage {
-    pub fn new(directory: &std::path::Path) -> Result<Self, ReportError> {
+    pub fn new(directory: &std::path::Path, report_id: &str) -> Result<Self, ReportError> {
         Ok(Self {
-            pages: tempfile::NamedTempFile::new_in(directory)?,
+            pages: tempfile::Builder::new()
+                .prefix(&format!(".report-{report_id}-"))
+                .tempfile_in(directory)?,
             sources: Vec::new(),
             scopes: Vec::new(),
         })
