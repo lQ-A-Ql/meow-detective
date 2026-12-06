@@ -5,7 +5,6 @@ use domain::structure::{
     ReadOperation,
 };
 use fs_lvm::read_plan::{NativeLvPathStep, NativeThinReadWitness};
-use persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo;
 
 use super::{BlockMappingNode, Projection, RegisteredMappingError};
 use crate::structure_access::{LvmMappedSpan, LvmMappedTarget, RegisteredLvmMapping};
@@ -19,7 +18,6 @@ pub(super) struct LvLayers<'a> {
 
 impl<'a> LvLayers<'a> {
     pub(super) fn new(
-        owner: &Projection<'_>,
         node: &'a BlockMappingNode,
         mapping: &'a NativeMappingRef,
         spans: &'a [LvmMappedSpan],
@@ -34,23 +32,13 @@ impl<'a> LvLayers<'a> {
         {
             return Err(RegisteredMappingError::Changed);
         }
-        let version = StorageObjectRepo::new(owner.connection)
-            .version_for_source(&node.source.case_id, &node.source.source_id)?
-            .ok_or(RegisteredMappingError::MissingVersion)?;
-        if version.mapping_sha256 != mapping.mapping_sha256 {
-            return Err(RegisteredMappingError::Changed);
-        }
         Ok(Self {
             mapping,
             published_view: node.mapping.view_id(),
             root_uuid,
             parents_sha256: canonical_identity_digest(
                 "native-lv-layer-parents-v1",
-                &(
-                    &node.source,
-                    &version.parent_source_revisions,
-                    &version.acquisition_ids,
-                ),
+                &(&node.source, &mapping.object_version),
             )?,
         })
     }
@@ -85,14 +73,14 @@ pub(super) fn project(
     node: &BlockMappingNode,
     mapping: &RegisteredLvmMapping,
 ) -> Result<String, RegisteredMappingError> {
-    let witness = Projection::witness(
+    let witness = owner.witness(
+        node,
         &mapping.view_id,
-        "fs-lvm",
-        "native-lv-range/1",
+        ("fs-lvm", "native-lv-range/1"),
         &mapping.mapping_sha256,
         mapping,
     )?;
-    let layers = LvLayers::new(owner, node, &witness, &mapping.spans)?;
+    let layers = LvLayers::new(node, &witness, &mapping.spans)?;
     if !mapping.spans.is_empty() && layers.root_uuid.is_none() {
         return Err(RegisteredMappingError::Changed);
     }

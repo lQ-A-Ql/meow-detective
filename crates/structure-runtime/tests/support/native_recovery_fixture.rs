@@ -1,0 +1,125 @@
+use std::{fs::File, path::PathBuf, sync::atomic::AtomicBool};
+
+use domain::DataSourceKind;
+
+use super::fixture::Fixture;
+
+pub struct NativeFixture {
+    pub case: Fixture,
+    pub source: domain::DataSource,
+    pub parents: Vec<domain::structure::SourceRevisionRef>,
+    pub size: u64,
+}
+
+impl NativeFixture {
+    pub fn capture(&self) -> domain::structure::SourceCaptureRef {
+        let (source, content) =
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                &self.case.connection,
+            )
+            .current(&self.case.case_id.0, &self.source.id.0)
+            .unwrap();
+        domain::structure::SourceCaptureRef::new(source, content.acquisition_id).unwrap()
+    }
+}
+
+pub fn md(profile: &str, count: usize, missing: &[u32]) -> NativeFixture {
+    let case = Fixture::new();
+    let kind = DataSourceKind::Raw;
+    let paths = (0..count)
+        .map(|index| image(&case, &format!("mdraid/{profile}/member-{index}.raw.gz")))
+        .collect::<Vec<_>>();
+    let admitted = paths
+        .iter()
+        .filter(|path| {
+            let mut reader = evidence_core::RawImageReader::open(path).unwrap();
+            let size = evidence_core::EvidenceReader::info(&reader).size;
+            let slot = fs_lvm::mdraid::probe_superblock(&mut reader, size)
+                .unwrap()
+                .superblock
+                .slot_index()
+                .unwrap();
+            !missing.contains(&slot)
+        })
+        .map(
+            |source_path| evidence_access::mdraid::MdRaidDiscoveryMember {
+                source_path,
+                source_kind: &kind,
+            },
+        )
+        .collect::<Vec<_>>();
+    let mut arrays =
+        evidence_access::mdraid::discover_linux_evidence_set_mdraid(&admitted).unwrap();
+    assert_eq!(arrays.len(), 1);
+    let plan = arrays.pop().unwrap();
+    let parents = super::native::register_inputs(&case, &plan.source_content);
+    let source = source_reconstruction::cluster_service::materialize_mdraid_array(
+        &case.connection,
+        case.root.path(),
+        &case.case_id,
+        &plan,
+        &parents,
+    )
+    .unwrap();
+    let reader =
+        evidence_access::mdraid::open_mdraid_reader(&plan, &AtomicBool::new(false)).unwrap();
+    let size = evidence_core::EvidenceReader::info(&reader).size;
+    drop(reader);
+    NativeFixture {
+        case,
+        source,
+        parents,
+        size,
+    }
+}
+
+pub fn thin() -> NativeFixture {
+    let case = Fixture::new();
+    let path = image(&case, "lvm-native/thin/pv.raw.gz");
+    let cancel = AtomicBool::new(false);
+    let content =
+        evidence_access::source_runtime::content::capture(&path, &DataSourceKind::Raw, &cancel)
+            .unwrap();
+    let parents = super::native::register_inputs(&case, &[content.into()]);
+    let plans = evidence_access::lvm::discover_volumes_from_registered_sources(
+        &case.connection,
+        case.root.path(),
+        &[evidence_access::lvm::RegisteredPvInput {
+            source: parents[0].clone(),
+            offset: 0,
+        }],
+        &cancel,
+    )
+    .unwrap();
+    let plan = plans
+        .into_iter()
+        .find(|plan| plan.lv_name == "thin")
+        .unwrap();
+    let source = source_reconstruction::cluster_service::materialize_lvm_volume(
+        &case.connection,
+        case.root.path(),
+        &case.case_id,
+        &plan,
+        &parents,
+    )
+    .unwrap();
+    NativeFixture {
+        case,
+        source,
+        parents,
+        size: plan.logical_size,
+    }
+}
+
+fn image(case: &Fixture, relative: &str) -> PathBuf {
+    let input = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small")
+        .join(relative);
+    let path = case.root.path().join(input.file_stem().unwrap());
+    std::io::copy(
+        &mut flate2::read::GzDecoder::new(File::open(input).unwrap()),
+        &mut File::create(&path).unwrap(),
+    )
+    .unwrap();
+    path
+}

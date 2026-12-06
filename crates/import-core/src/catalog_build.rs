@@ -25,17 +25,23 @@ pub fn enumerate_catalog(
     request: CatalogRequest<'_>,
     factory: impl Fn(&ImageFilesystemCandidate) -> DbResult<FilesystemFactory>,
 ) -> DbResult<()> {
-    let candidates = request
+    if !request
         .probe
         .candidates
         .iter()
-        .filter(|candidate| candidate.kind != ImageFilesystemKind::LvmPool)
-        .collect::<Vec<_>>();
-    if candidates.is_empty() {
+        .any(|candidate| candidate.kind != ImageFilesystemKind::LvmPool)
+    {
         return Err(DbError::System(
             "Prepared source has no readable filesystem".into(),
         ));
     }
+    enumerate_block_catalog(request, factory)
+}
+
+pub fn enumerate_block_catalog(
+    request: CatalogRequest<'_>,
+    factory: impl Fn(&ImageFilesystemCandidate) -> DbResult<FilesystemFactory>,
+) -> DbResult<()> {
     persistence_source::detail::open_store_for_write(request.connection)?;
     let storage = source_kernel::source_db::open_fjall_source_for_build(
         request.connection,
@@ -49,7 +55,12 @@ pub fn enumerate_catalog(
         request.probe.gpt_disk_guid.as_deref(),
     )
     .map_err(|error| DbError::System(error.to_string()))?;
-    for candidate in candidates {
+    for candidate in request
+        .probe
+        .candidates
+        .iter()
+        .filter(|candidate| candidate.kind != ImageFilesystemKind::LvmPool)
+    {
         evidence_core::reader::check_read_control(request.cancel, request.deadline_unix_ms)?;
         let index = candidate
             .partition_index

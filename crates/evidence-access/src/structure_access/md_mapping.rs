@@ -23,6 +23,7 @@ pub struct MdMemberMapping {
     pub spans: Vec<LvmMappedSpan>,
     pub thin_witness: Option<fs_lvm::read_plan::NativeThinReadWitness>,
     pub metadata_spans: Vec<LvmMappedSpan>,
+    pub native_version: Option<domain::structure::NativeVersion>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -93,6 +94,7 @@ pub fn plan_registered_md_mapping(
             spans: member_mapping.spans,
             thin_witness: member_mapping.thin_witness,
             metadata_spans: member_mapping.metadata_spans,
+            native_version: member_mapping.native_version,
         });
     }
     source_kernel::source_runtime::range_view::check_active(cancel, None)?;
@@ -189,6 +191,7 @@ fn member_spans(
                 }],
                 thin_witness: None,
                 metadata_spans: vec![],
+                native_version: None,
             })
         }
         crate::mdraid::MdRaidMemberOrigin::Lvm { identity, .. } => {
@@ -229,6 +232,10 @@ fn member_spans(
                 spans: bind_lvm_spans(&native.native.spans, &native.sources, bound)?,
                 thin_witness,
                 metadata_spans,
+                native_version: Some(domain::structure::NativeVersion::LvmCommitted {
+                    vg_uuid: native.native.vg_uuid.clone(),
+                    seqno: native.native.vg_seqno,
+                }),
             })
         }
     }

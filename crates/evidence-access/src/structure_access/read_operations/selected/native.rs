@@ -29,6 +29,8 @@ pub(super) fn entry(
                 "registered-native-plan-version-v1",
                 &(&input.capture, &input.version),
             )?,
+            object_version: input.version.id.clone(),
+            native_versions: input.version.native_versions.clone(),
         },
         range,
         page_bytes: super::NATIVE_OPERATION_PAGE_BYTES,

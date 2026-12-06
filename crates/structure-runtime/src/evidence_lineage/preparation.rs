@@ -56,39 +56,7 @@ pub fn prepare(
     }
     output.proof.validate()?;
     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-    let (receipt, parser_id, parser_version, policy_version) = match output.proof.as_ref() {
-        ActivityProof::Range(proof) => {
-            let receipt = proof.receipt();
-            (
-                ReceiptRef::from_verification(receipt)?,
-                "native-range-verification".into(),
-                receipt.adapter_version.clone(),
-                receipt.policy_version.clone(),
-            )
-        }
-        ActivityProof::Snapshot(proof) => {
-            let receipt = proof.receipt();
-            (
-                ReceiptRef::from_snapshot(receipt)?,
-                receipt.verifier_id.clone(),
-                activity.work.adapter_version.clone(),
-                receipt.policy_version.clone(),
-            )
-        }
-    };
-    let binding = LineageBinding {
-        owner: owner.clone(),
-        work_key: activity
-            .key()
-            .map_err(|_| LineagePublicationError::Binding)?,
-        definition_sha256: activity
-            .definition_digest()
-            .map_err(|_| LineagePublicationError::Binding)?,
-        receipt,
-        parser_id,
-        parser_version,
-        policy_version,
-    };
+    let binding = binding(owner, activity, output)?;
     let origin = super::origin::from_output(connection, root, output)?;
     let verification = super::origin::verification(output)?;
     let writer = PageWriter::new(root, binding.clone(), origin, verification, policy, cancel)?;
@@ -105,7 +73,14 @@ pub fn prepare(
     match output.proof.as_ref() {
         ActivityProof::Range(proof) => {
             super::range::prepare(activity, proof.receipt(), &mut prepared)?;
-            super::range_trace::prepare(activity, proof.receipt(), root, cancel, &mut prepared)?;
+            super::range_trace::prepare(
+                connection,
+                activity,
+                proof.receipt(),
+                root,
+                cancel,
+                &mut prepared,
+            )?;
         }
         ActivityProof::Snapshot(proof) => {
             if let Some(native) = &output.native {
@@ -130,6 +105,46 @@ pub fn prepare(
     Ok(PreparedLineage {
         pages,
         snapshot: prepared.snapshot,
+    })
+}
+
+fn binding(
+    owner: &RunOwner,
+    activity: &ActivityDefinition,
+    output: &ActivityOutput,
+) -> LineagePublicationResult<LineageBinding> {
+    let (receipt, parser_id, parser_version, policy_version) = match output.proof.as_ref() {
+        ActivityProof::Range(proof) => {
+            let receipt = proof.receipt();
+            (
+                ReceiptRef::from_verification(receipt)?,
+                "native-range-verification".into(),
+                receipt.adapter_version.clone(),
+                receipt.policy_version.clone(),
+            )
+        }
+        ActivityProof::Snapshot(proof) => {
+            let receipt = proof.receipt();
+            (
+                ReceiptRef::from_snapshot(receipt)?,
+                receipt.verifier_id.clone(),
+                activity.work.adapter_version.clone(),
+                receipt.policy_version.clone(),
+            )
+        }
+    };
+    Ok(LineageBinding {
+        owner: owner.clone(),
+        work_key: activity
+            .key()
+            .map_err(|_| LineagePublicationError::Binding)?,
+        definition_sha256: activity
+            .definition_digest()
+            .map_err(|_| LineagePublicationError::Binding)?,
+        receipt,
+        parser_id,
+        parser_version,
+        policy_version,
     })
 }
 

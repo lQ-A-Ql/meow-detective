@@ -2,6 +2,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 mod spool;
 mod support;
+mod versions;
 
 use super::{
     definition::{append, Fact},
@@ -22,6 +23,7 @@ use domain::{
 };
 
 pub(super) fn prepare(
+    connection: &rusqlite::Connection,
     activity: &ActivityDefinition,
     receipt: &VerificationReceipt,
     root: &Path,
@@ -31,6 +33,7 @@ pub(super) fn prepare(
     let Some(mut reader) = NativeTraceReader::open(root, receipt)? else {
         return Ok(());
     };
+    let versions = versions::NativeVersionResolver::new(connection, receipt)?;
     let mut spool = spool::Spool::new(
         root,
         receipt,
@@ -58,12 +61,15 @@ pub(super) fn prepare(
             {
                 return Err(LineagePublicationError::Binding);
             }
+            if let Some(mapping) = node.operation.mapping() {
+                versions.require(mapping)?;
+            }
             append_record(
                 prepared,
                 activity,
                 receipt,
                 record,
-                &node.view_id,
+                node,
                 (&locator, offset),
             )?;
         }
@@ -72,7 +78,7 @@ pub(super) fn prepare(
     support::prepare(
         activity,
         receipt,
-        root,
+        connection,
         cancel,
         prepared,
         &spool,
@@ -86,10 +92,10 @@ fn append_record(
     activity: &ActivityDefinition,
     receipt: &VerificationReceipt,
     record: &NativeTraceRecord,
-    view_id: &str,
+    node: &domain::structure::ReadOperationNode,
     location: (&NativeTraceCursor, usize),
 ) -> LineagePublicationResult<()> {
-    let fact = observation(prepared, activity, receipt, record, view_id, location)?;
+    let fact = observation(prepared, activity, receipt, record, node, location)?;
     append(prepared, fact)
 }
 
@@ -98,15 +104,15 @@ fn observation(
     activity: &ActivityDefinition,
     receipt: &VerificationReceipt,
     record: &NativeTraceRecord,
-    view_id: &str,
+    node: &domain::structure::ReadOperationNode,
     location: (&NativeTraceCursor, usize),
 ) -> LineagePublicationResult<Fact> {
-    let payload = semantic_payload(record, view_id);
+    let payload = semantic_payload(record, &node.view_id);
     let target = activity
         .subject
         .target()
         .ok_or(LineagePublicationError::Binding)?;
-    let inputs = record
+    let mut inputs: Vec<_> = record
         .attempt
         .backing
         .as_ref()
@@ -114,6 +120,12 @@ fn observation(
         .transpose()?
         .into_iter()
         .collect();
+    if let Some(mapping) = node.operation.mapping() {
+        inputs.push(EvidenceRef::object_version(
+            &receipt.source_revision.case_id,
+            mapping.object_version.clone(),
+        )?);
+    }
     let fact = Fact {
         subject: EvidenceRef::target(
             binding.receipt.generation().clone(),
@@ -133,7 +145,10 @@ fn observation(
         scope: EvidenceScope::bytes(receipt.ranges.clone())?,
         inputs,
         support_groups: vec![],
-        native_versions: vec![],
+        native_versions: node
+            .operation
+            .mapping()
+            .map_or_else(Vec::new, |mapping| mapping.native_versions.clone()),
         confidence: if matches!(&record.outcome, NativeTraceOutcome::Succeeded { .. }) {
             Confidence::Corroborated
         } else {

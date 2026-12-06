@@ -71,6 +71,14 @@ impl EvidenceLineageRepo<'_> {
     }
 
     pub(super) fn require_generation(&self, generation: &GenerationRef) -> LineageRepoResult<()> {
+        let receipt = self.generation_receipt(generation)?;
+        super::receipt_validation::resolve(self.conn, &receipt)
+    }
+
+    pub(super) fn generation_receipt(
+        &self,
+        generation: &GenerationRef,
+    ) -> LineageRepoResult<domain::evidence_lineage::ReceiptRef> {
         let source = generation.source_revision();
         let reference:Option<String>=self.conn.query_row(
             "SELECT binding.reference_json FROM lineage_generation_receipts AS binding
@@ -98,9 +106,7 @@ impl EvidenceLineageRepo<'_> {
             |row| row.get(0),
         ).optional()?;
         let reference = reference.ok_or(LineageRepoError::Binding("unadmitted generation"))?;
-        let receipt: domain::evidence_lineage::ReceiptRef = storage::decode(&reference)?;
-        super::receipt_validation::resolve(self.conn, &receipt)?;
-        Ok(())
+        storage::decode(&reference)
     }
 
     fn require_object_version(&self, case_id: &str, version_id: &str) -> LineageRepoResult<()> {

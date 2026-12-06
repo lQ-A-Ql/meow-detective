@@ -120,7 +120,7 @@ impl EvidenceLineageRepo<'_> {
         }
         if reference.receipt_ref().is_none() {
             if let Some(generation) = reference.generation() {
-                match self.require_generation(generation) {
+                match self.generation_availability(generation) {
                     Ok(()) => {}
                     Err(LineageRepoError::Binding(_) | LineageRepoError::NotFound(_)) => {
                         return Ok(Some(UnavailableReason::GenerationUnavailable))
@@ -164,5 +164,19 @@ impl EvidenceLineageRepo<'_> {
             }
         }
         Ok(None)
+    }
+
+    fn generation_availability(
+        &self,
+        generation: &domain::evidence_lineage::GenerationRef,
+    ) -> LineageRepoResult<()> {
+        let receipt = self.generation_receipt(generation)?;
+        match receipt.kind() {
+            domain::evidence_lineage::ReceiptKind::ReadVerification
+            | domain::evidence_lineage::ReceiptKind::SnapshotAnalysis => {
+                self.native_receipt(&receipt).map(|_| ())
+            }
+            _ => super::receipt_validation::resolve(self.conn, &receipt),
+        }
     }
 }

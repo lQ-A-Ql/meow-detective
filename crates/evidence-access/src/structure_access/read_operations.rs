@@ -129,18 +129,29 @@ impl Projection<'_> {
     }
 
     fn witness<T: Serialize + ?Sized>(
+        &self,
+        node: &BlockMappingNode,
         view: &str,
-        adapter: &str,
-        version: &str,
+        adapter: (&str, &str),
         digest: &str,
         value: &T,
     ) -> Result<NativeMappingRef, RegisteredMappingError> {
+        let object = persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(
+            self.connection,
+        )
+        .version_for_source(&node.source.case_id, &node.source.source_id)?
+        .ok_or(RegisteredMappingError::MissingVersion)?;
+        if object.mapping_sha256 != digest {
+            return Err(RegisteredMappingError::Changed);
+        }
         Ok(NativeMappingRef {
             view_id: view.into(),
-            adapter_id: adapter.into(),
-            adapter_version: version.into(),
+            adapter_id: adapter.0.into(),
+            adapter_version: adapter.1.into(),
             mapping_sha256: digest.into(),
             version_witness_sha256: canonical_identity_digest("native-mapping-witness-v1", value)?,
+            object_version: object.id,
+            native_versions: object.native_versions,
         })
     }
 

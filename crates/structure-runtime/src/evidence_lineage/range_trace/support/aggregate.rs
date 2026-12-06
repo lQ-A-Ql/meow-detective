@@ -101,7 +101,7 @@ impl<'a> Aggregate<'a> {
                 SupportSemantics::AllRequired,
                 members,
             )?],
-            native_versions: vec![],
+            native_versions: content.version.definition().native_versions.clone(),
             confidence: Confidence::Corroborated,
             rule: "executed-native-range-support-v1",
             relation: LineageRelationKind::ContentDependency,

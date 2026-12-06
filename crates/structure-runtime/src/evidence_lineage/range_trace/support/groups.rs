@@ -45,6 +45,7 @@ pub(super) fn for_operation(
             }
         }
         ReadOperation::NativeRecovery {
+            mapping,
             direct,
             helpers,
             algorithm,
@@ -60,6 +61,7 @@ pub(super) fn for_operation(
                 helpers,
                 algorithm,
                 selection.branch,
+                mapping.object_version.clone(),
             )?
         }
         ReadOperation::NativeRange { .. } => {
@@ -134,6 +136,7 @@ fn recovery(
     helpers: &[OperationInput],
     algorithm: &NativeAlgorithmRef,
     branch: NativeReadSelectionBranch,
+    version: domain::structure::ObjectVersionId,
 ) -> LineagePublicationResult<SupportSemantics> {
     if branch == NativeReadSelectionBranch::Direct {
         let selected = children
@@ -166,7 +169,7 @@ fn recovery(
     require_inputs(event, children, helpers)?;
     Ok(SupportSemantics::NativeRecovery {
         algorithm: algorithm.clone(),
-        version_conditions: vec![],
+        version_conditions: vec![version],
     })
 }
 

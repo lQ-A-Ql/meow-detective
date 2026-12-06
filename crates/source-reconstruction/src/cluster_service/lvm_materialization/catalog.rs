@@ -17,7 +17,7 @@ pub(super) fn enumerate_lvm_catalog(
         cancel,
     )?);
     let probe = prepared.probe()?;
-    catalog_build::enumerate_catalog(
+    catalog_build::enumerate_block_catalog(
         CatalogRequest {
             connection: source_conn,
             source,

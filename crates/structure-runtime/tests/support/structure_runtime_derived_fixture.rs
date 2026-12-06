@@ -142,7 +142,10 @@ fn images(case: &Fixture, profile: &str, prefix: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-fn register_inputs(case: &Fixture, contents: &[CollectionInput]) -> Vec<SourceRevisionRef> {
+pub(super) fn register_inputs(
+    case: &Fixture,
+    contents: &[CollectionInput],
+) -> Vec<SourceRevisionRef> {
     contents
         .iter()
         .enumerate()

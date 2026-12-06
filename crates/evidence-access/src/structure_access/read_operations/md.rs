@@ -12,10 +12,10 @@ pub(super) fn project(
     node: &BlockMappingNode,
     native: &RegisteredMdMapping,
 ) -> Result<String, RegisteredMappingError> {
-    let mapping = Projection::witness(
+    let mapping = owner.witness(
+        node,
         &native.view_id,
-        "fs-lvm/mdraid",
-        "native-md-range/1",
+        ("fs-lvm/mdraid", "native-md-range/1"),
         &native.mapping_sha256,
         &native.native,
     )?;
@@ -132,14 +132,17 @@ fn leaf(
                 && member.requested.end() >= range.end()
         })
         .ok_or(RegisteredMappingError::MissingInput)?;
-    let lv_witness = Projection::witness(
-        &member.layer_view_id,
-        "fs-lvm/member",
-        "native-member-range/1",
-        &mapping.mapping_sha256,
-        member,
-    )?;
-    let layers = lvm::LvLayers::new(owner, node, &lv_witness, &member.spans)?;
+    let mut lv_witness = NativeMappingRef {
+        view_id: member.layer_view_id.clone(),
+        adapter_id: "fs-lvm/member".into(),
+        adapter_version: "native-member-range/1".into(),
+        version_witness_sha256: canonical_identity_digest("native-mapping-witness-v1", member)?,
+        ..md_witness.clone()
+    };
+    lv_witness
+        .native_versions
+        .extend(member.native_version.clone());
+    let layers = lvm::LvLayers::new(node, &lv_witness, &member.spans)?;
     let mut inputs = Vec::new();
     for span in &member.spans {
         let start = span.logical_range.start().max(range.start());

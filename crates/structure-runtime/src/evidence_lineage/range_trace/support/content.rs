@@ -3,7 +3,7 @@ use domain::{
         Confidence, EvidenceRef, EvidenceScope, LineageRelationKind, SupportGroup, SupportMember,
         SupportSemantics,
     },
-    structure::{ByteRangeSet, NativeReadTraceKind, VerificationReceipt},
+    structure::{ByteRangeSet, NativeReadTraceKind, ReadOperationNode, VerificationReceipt},
 };
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
@@ -37,7 +37,7 @@ pub(super) fn build(
         .iter()
         .find(|node| node.id == record.attempt.operation_id)
         .ok_or(LineagePublicationError::Binding)?;
-    let (groups, dependencies) = if let Some(previous) = result.cached_from {
+    let (mut groups, dependencies) = if let Some(previous) = result.cached_from {
         let Some(cached) = super::cache::resolve(spool, event, previous)? else {
             return Ok(None);
         };
@@ -62,7 +62,14 @@ pub(super) fn build(
             .collect();
         (groups, dependencies)
     };
-    let fact = make_fact(activity, receipt, binding, event, &node.view_id, groups)?;
+    if let Some(metadata) = super::super::versions::hole_support(
+        &receipt.source_revision.case_id,
+        &node.operation,
+        members::buffer_scope(record.attempt.range.length())?,
+    )? {
+        groups.push(metadata);
+    }
+    let fact = make_fact(activity, receipt, binding, event, node, groups)?;
     Ok(Some(Content {
         fact,
         emit: true,
@@ -78,7 +85,7 @@ fn make_fact(
     receipt: &VerificationReceipt,
     binding: &LineageBinding,
     event: &Event,
-    view_id: &str,
+    node: &ReadOperationNode,
     groups: Vec<SupportGroup>,
 ) -> LineagePublicationResult<PreparedFact> {
     let record = &event.record;
@@ -94,13 +101,22 @@ fn make_fact(
             .identity()
             .map_err(|_| LineagePublicationError::Binding)?,
     )?;
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "planSha256":record.attempt.plan_sha256,"operationId":record.attempt.operation_id,
-        "viewId":view_id,"range":record.attempt.range,
+        "viewId":node.view_id,"range":record.attempt.range,
         "outputBytes":record.attempt.range.length(),"outputSha256":result.output_sha256,
         "supportCoordinates":"operation_output_bytes","selection":result.selection,
     });
-    let inputs = inputs(&groups)?;
+    if let domain::structure::ReadOperation::NativeZero {
+        reason,
+        evidence_sha256,
+        ..
+    } = &node.operation
+    {
+        payload["nativeZero"] =
+            serde_json::json!({"reason":reason,"evidenceSha256":evidence_sha256});
+    }
+    let inputs = inputs(&receipt.source_revision.case_id, &groups)?;
     let fact = Fact {
         subject,
         predicate: "native-operation-content",
@@ -112,7 +128,10 @@ fn make_fact(
         scope: EvidenceScope::bytes(receipt.ranges.clone())?,
         inputs,
         support_groups: groups,
-        native_versions: vec![],
+        native_versions: node
+            .operation
+            .mapping()
+            .map_or_else(Vec::new, |mapping| mapping.native_versions.clone()),
         confidence: Confidence::Corroborated,
         rule: "executed-native-content-support-v1",
         relation: LineageRelationKind::ContentDependency,
@@ -163,10 +182,21 @@ fn leaf(
     )?)
 }
 
-fn inputs(groups: &[SupportGroup]) -> LineagePublicationResult<Vec<EvidenceRef>> {
+fn inputs(case_id: &str, groups: &[SupportGroup]) -> LineagePublicationResult<Vec<EvidenceRef>> {
     let mut values = std::collections::BTreeMap::new();
     for member in groups.iter().flat_map(|group| group.members()) {
         values.insert(member.evidence().canonical_id()?, member.evidence().clone());
+    }
+    for group in groups {
+        if let SupportSemantics::NativeRecovery {
+            version_conditions, ..
+        } = group.semantics()
+        {
+            for condition in version_conditions {
+                let reference = EvidenceRef::object_version(case_id, condition.clone())?;
+                values.insert(reference.canonical_id()?, reference);
+            }
+        }
     }
     Ok(values.into_values().collect())
 }

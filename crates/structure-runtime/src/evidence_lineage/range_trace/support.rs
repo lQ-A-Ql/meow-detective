@@ -1,4 +1,4 @@
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::sync::atomic::AtomicBool;
 
 use super::super::{preparation::LineagePreparation, LineagePublicationResult};
 use super::spool::Spool;
@@ -17,14 +17,13 @@ mod members;
 pub(super) fn prepare(
     activity: &ActivityDefinition,
     receipt: &VerificationReceipt,
-    root: &Path,
+    connection: &rusqlite::Connection,
     cancel: &AtomicBool,
     prepared: &mut LineagePreparation,
     spool: &Spool<'_>,
     reader: &mut NativeTraceReader,
 ) -> LineagePublicationResult<()> {
     spool.require_complete()?;
-    let connection = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
     let mut aggregate = aggregate::Aggregate::new(receipt);
     for order in 0..spool.events {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
@@ -35,13 +34,7 @@ pub(super) fn prepare(
         }
         let plan = reader.plan_for(&event.record)?;
         if let Some(mut value) = content::build(
-            activity,
-            receipt,
-            prepared,
-            spool,
-            &event,
-            &plan,
-            &connection,
+            activity, receipt, prepared, spool, &event, &plan, connection,
         )? {
             if event.record.attempt.parent_sequence.is_none() {
                 value.aggregate = aggregate.append(activity, prepared, &event, &value.fact)?;
