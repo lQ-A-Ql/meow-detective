@@ -125,7 +125,7 @@ pub(super) fn fixture() -> (tempfile::TempDir, Source, Source) {
     (root, Source::new(raw, false), Source::new(e01, true))
 }
 
-fn pool() -> ResourcePool {
+pub(super) fn pool() -> ResourcePool {
     ResourcePool::new(Resources {
         bytes: 1024 * 1024,
         readers: 2,
@@ -138,7 +138,7 @@ fn pool() -> ResourcePool {
     })
 }
 
-fn admission(pool: ResourcePool, known_limit: usize) -> LeafAdmission {
+pub(super) fn admission(pool: ResourcePool, known_limit: usize) -> LeafAdmission {
     LeafAdmission::new(
         pool,
         LeafAdmissionLimits {
@@ -165,7 +165,13 @@ fn consumer(name: &str) -> LeafConsumer {
 }
 
 pub(super) fn verify_shared_domain(first: &Source, second: &Source, known_limit: usize) {
-    assert_eq!(first.domain, second.domain);
+    assert!(
+        first.domain == second.domain
+            || !first
+                .domain
+                .device_keys()
+                .is_disjoint(second.domain.device_keys())
+    );
     let pool = pool();
     let admission = admission(pool.clone(), known_limit);
     let cancel = AtomicBool::new(false);
@@ -247,4 +253,89 @@ pub(super) fn verify_shared_domain(first: &Source, second: &Source, known_limit:
     assert_eq!(snapshot.completed_known_service_bytes > 0, known);
     assert_eq!(snapshot.completed_unknown_service_bytes > 0, !known);
     assert_eq!(pool.snapshot().0, Resources::default());
+}
+
+pub(super) fn verify_independent_domains(first: &Source, second: &Source) {
+    assert!(first.domain.as_known().is_some());
+    assert!(second.domain.as_known().is_some());
+    assert!(first
+        .domain
+        .device_keys()
+        .is_disjoint(second.domain.device_keys()));
+    let pool = pool();
+    let admission = admission(pool.clone(), 1);
+    let cancel = AtomicBool::new(false);
+    let resources = Resources {
+        readers: 1,
+        handles: 1,
+        cpu: 1,
+        ..Default::default()
+    };
+    let range = ByteRange::new(0, UNIT).unwrap();
+    let first_permit = admission
+        .acquire(
+            first.key.clone(),
+            range,
+            consumer("independent-first"),
+            first.domain.clone(),
+            &cancel,
+            None,
+            resources,
+            || Ok(()),
+        )
+        .unwrap();
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let (release, wait) = mpsc::sync_channel(1);
+    thread::scope(|threads| {
+        let admission = &admission;
+        let cancel = &cancel;
+        threads.spawn(move || {
+            let permit = admission
+                .acquire(
+                    second.key.clone(),
+                    range,
+                    consumer("independent-second"),
+                    second.domain.clone(),
+                    cancel,
+                    None,
+                    resources,
+                    || Ok(()),
+                )
+                .unwrap();
+            let (bytes, stored) = second.read(range);
+            sender.send(bytes).unwrap();
+            wait.recv_timeout(WAIT).unwrap();
+            permit.finish(stored).unwrap();
+        });
+        assert_eq!(
+            receiver.recv_timeout(WAIT).unwrap(),
+            second.expected[..UNIT as usize]
+        );
+        assert_eq!(admission.snapshot().active, 2);
+        let (bytes, stored) = first.read(range);
+        assert_eq!(bytes, first.expected[..UNIT as usize]);
+        first_permit.finish(stored).unwrap();
+        release.send(()).unwrap();
+    });
+    assert_eq!(admission.snapshot().active, 0);
+    assert_eq!(pool.snapshot().0, Resources::default());
+}
+
+pub(super) fn overlapping_sources(first: &Source, second: &Source) -> (Source, Source) {
+    let mut combined = Source::new(first.path.clone(), false);
+    combined.domain = identify([
+        &File::open(&first.path).unwrap(),
+        &File::open(&second.path).unwrap(),
+    ])
+    .unwrap();
+    let single = Source::new(first.path.clone(), false);
+    assert_eq!(
+        combined.domain.device_keys().len(),
+        first
+            .domain
+            .device_keys()
+            .union(second.domain.device_keys())
+            .count()
+    );
+    (combined, single)
 }

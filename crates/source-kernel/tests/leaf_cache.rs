@@ -415,6 +415,43 @@ fn changed_manifest_policy_and_native_unit_coordinates_never_share_entries() {
 }
 
 #[test]
+fn actual_units_are_isolated_by_case_revision_transform_unit_and_policy() {
+    let fixture = Fixture::new();
+    let original = fixture.key();
+    let (cache, _) = cache(UNIT * 8, 8);
+    let reads = AtomicUsize::new(0);
+    let mutations: &[fn(&mut LeafReadIdentity)] = &[
+        |identity| {
+            identity.case_id.0 = "another-case".into();
+            identity.source_revision.case_id = "another-case".into();
+            identity.backing.capture.source.case_id = "another-case".into();
+        },
+        |identity| {
+            identity.source_revision.revision += 1;
+            identity.backing.capture.source.revision += 1;
+        },
+        |identity| identity.transform_identity = "another-transform".into(),
+        |identity| identity.verification_unit = "another-native-unit".into(),
+        |identity| identity.policy_version = "another-policy".into(),
+    ];
+    let first = fixture.fetch(&cache, &original, range(0), &reads).unwrap();
+    for mutate in mutations {
+        let mut identity = original.identity().clone();
+        mutate(&mut identity);
+        let key = LeafReadKey::new(identity).unwrap();
+        let buffer = fixture.fetch(&cache, &key, range(0), &reads).unwrap();
+        assert!(!Arc::ptr_eq(&first, &buffer));
+        assert_eq!(buffer.witness().key, key);
+        assert_eq!(buffer.bytes(), &fixture.bytes[..UNIT as usize]);
+    }
+    assert_eq!(reads.load(Ordering::Acquire), mutations.len() + 1);
+    assert_eq!(
+        cache.snapshot().unwrap().loader_calls,
+        (mutations.len() + 1) as u64
+    );
+}
+
+#[test]
 fn revoked_real_file_is_rejected_on_a_cache_hit_without_loading_again() {
     let fixture = Fixture::new();
     let key = fixture.key();

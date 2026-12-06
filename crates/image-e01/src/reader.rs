@@ -212,7 +212,7 @@ impl E01Reader {
         let result = read_uncompressed_chunk(file, &context);
         self.metrics.io_nanos += io_started.elapsed().as_nanos() as u64;
         self.metrics.stored_reads += 1;
-        self.metrics.stored_bytes += expected_size;
+        self.metrics.stored_bytes += stored_size;
         result
     }
 
@@ -416,7 +416,23 @@ fn read_uncompressed_chunk(
             ),
         ));
     }
-    read_stored_bytes(file, context, data_length)
+    let mut bytes = read_stored_bytes(file, context, context.stored_size)?;
+    if context.stored_size == checksummed_length {
+        let expected = u32::from_le_bytes(
+            bytes[context.expected_size..]
+                .try_into()
+                .expect("four-byte checksum"),
+        );
+        let actual = crate::checksum::adler32(&bytes[..context.expected_size]);
+        if actual != expected {
+            return Err(context.error(
+                io::ErrorKind::InvalidData,
+                format!("raw chunk checksum mismatch: expected {expected:08x}, got {actual:08x}"),
+            ));
+        }
+        bytes.truncate(context.expected_size);
+    }
+    Ok(bytes)
 }
 
 fn read_stored_bytes(

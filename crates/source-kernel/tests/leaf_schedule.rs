@@ -295,6 +295,64 @@ fn drr_serves_priority_classes_in_eight_four_one_byte_ratio() {
 }
 
 #[test]
+fn drr_priority_and_actual_service_settlement_follow_real_raw_reads() {
+    use std::io::{Read, Seek, SeekFrom};
+    let parent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/leaf-drr-native");
+    std::fs::create_dir_all(&parent).unwrap();
+    let root = tempfile::tempdir_in(parent).unwrap();
+    let path = root.path().join("source.raw");
+    let bytes = (0..2 * Q)
+        .map(|index| (index % 251) as u8)
+        .collect::<Vec<_>>();
+    std::fs::write(&path, &bytes).unwrap();
+    let mut reader = evidence_core::RawImageReader::open(&path).unwrap();
+    let mut schedule = scheduler();
+    for (class, priority) in [I, N, D].into_iter().enumerate() {
+        for index in 0..40 {
+            let id = class as u64 * 40 + index;
+            let mut work = request(
+                id,
+                consumer(&format!("goal-{class}"), &id.to_string(), priority),
+                Q,
+            );
+            work.range = ByteRange::new(id * 512, Q).unwrap();
+            schedule.submit(work).unwrap();
+        }
+    }
+    let mut served = [0u64; 3];
+    let mut output = vec![0; Q as usize];
+    for _ in 0..26 {
+        let selected = ready(&mut schedule);
+        reader
+            .seek(SeekFrom::Start(selected.range.start()))
+            .unwrap();
+        let before = evidence_core::EvidenceReader::read_metrics(&reader).stored_bytes;
+        reader.read_exact(&mut output).unwrap();
+        assert_eq!(
+            output,
+            bytes[selected.range.start() as usize..selected.range.end() as usize]
+        );
+        let actual = evidence_core::EvidenceReader::read_metrics(&reader).stored_bytes - before;
+        served[selected.priority as usize] += actual;
+        schedule.complete(selected.id, actual).unwrap();
+    }
+    assert_eq!(served, [16 * Q, 8 * Q, 2 * Q]);
+    let selected = ready(&mut schedule);
+    reader
+        .seek(SeekFrom::Start(selected.range.start()))
+        .unwrap();
+    let before = evidence_core::EvidenceReader::read_metrics(&reader).stored_bytes;
+    reader.read_exact(&mut output[..137]).unwrap();
+    let actual = evidence_core::EvidenceReader::read_metrics(&reader).stored_bytes - before;
+    let target = selected.consumers[0].target.clone();
+    schedule.cancel_consumer(&target);
+    schedule.complete(selected.id, actual).unwrap();
+    assert_eq!(actual, 137);
+    assert_eq!(schedule.consumer_count(), 93);
+}
+
+#[test]
 fn goals_receive_equal_bytes_with_different_work_sizes() {
     let mut schedule = scheduler();
     for index in 0..16 {

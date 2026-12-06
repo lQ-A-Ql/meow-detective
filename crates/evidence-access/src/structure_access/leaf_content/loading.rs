@@ -46,8 +46,6 @@ impl LeafContentReader {
                         host_domain,
                         control_cancel,
                         deadline,
-                        control_cancel,
-                        deadline,
                         || evidence_core::reader::check_read_control(control_cancel, deadline),
                         service,
                     )
@@ -70,8 +68,6 @@ impl LeafContentReader {
                         host_domain,
                         cancel,
                         None,
-                        cancel,
-                        None,
                         || control.check_io(),
                         service,
                     )
@@ -90,53 +86,12 @@ impl LeafContentReader {
         range: ByteRange,
         demand: &domain::structure::ReadDemand,
         host_domain: &HostIoDomainId,
-        read_cancel: &AtomicBool,
-        read_deadline: Option<u64>,
-        admission_cancel: &AtomicBool,
-        admission_deadline: Option<u64>,
+        cancel: &AtomicBool,
+        deadline: Option<u64>,
         check: impl Fn() -> io::Result<()>,
         service: &mut NativeReadService,
     ) -> io::Result<Vec<u8>> {
         service.kind = NativeReadServiceKind::Loaded;
-        let before = inner.read_metrics().stored_bytes;
-        let result = Self::read_physical(
-            inner,
-            key,
-            range,
-            demand,
-            host_domain,
-            read_cancel,
-            read_deadline,
-            admission_cancel,
-            admission_deadline,
-            check,
-            &mut service.decoded_bytes,
-        );
-        service.stored_bytes = match &result {
-            Ok((_, stored)) => *stored,
-            Err(_) => inner
-                .read_metrics()
-                .stored_bytes
-                .checked_sub(before)
-                .ok_or_else(|| invalid("leaf physical read counters decreased"))?,
-        };
-        result.map(|(bytes, _)| bytes)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn read_physical(
-        inner: &mut dyn EvidenceReader,
-        key: &LeafReadKey,
-        range: ByteRange,
-        demand: &domain::structure::ReadDemand,
-        host_domain: &HostIoDomainId,
-        read_cancel: &AtomicBool,
-        read_deadline: Option<u64>,
-        admission_cancel: &AtomicBool,
-        admission_deadline: Option<u64>,
-        check: impl Fn() -> io::Result<()>,
-        decoded_bytes: &mut u64,
-    ) -> io::Result<(Vec<u8>, u64)> {
         check()?;
         let consumer = LeafConsumer {
             target: ConsumerTarget::new(
@@ -157,8 +112,8 @@ impl LeafContentReader {
                 range,
                 consumer,
                 host_domain.clone(),
-                admission_cancel,
-                admission_deadline,
+                cancel,
+                deadline,
                 Resources {
                     cpu: 1,
                     ..Default::default()
@@ -171,12 +126,19 @@ impl LeafContentReader {
         inner.seek(std::io::SeekFrom::Start(range.start()))?;
         let mut bytes = vec![0; range.length() as usize];
         let mut completed = 0;
-        let stored_before = inner.read_metrics().stored_bytes;
         while completed < bytes.len() {
             check()?;
             permit.check_active().map_err(admission_io)?;
-            let count =
-                inner.read_with_control(&mut bytes[completed..], read_cancel, read_deadline)?;
+            let before = inner.read_metrics().stored_bytes;
+            let result = inner.read_with_control(&mut bytes[completed..], cancel, deadline);
+            let stored = inner
+                .read_metrics()
+                .stored_bytes
+                .checked_sub(before)
+                .ok_or_else(|| invalid("leaf physical read counters decreased"))?;
+            permit.record_service_bytes(stored).map_err(admission_io)?;
+            service.stored_bytes += stored;
+            let count = result?;
             if count == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
@@ -184,19 +146,12 @@ impl LeafContentReader {
                 ));
             }
             completed += count;
-            *decoded_bytes = completed as u64;
+            service.decoded_bytes = completed as u64;
         }
-        let stored = inner
-            .read_metrics()
-            .stored_bytes
-            .checked_sub(stored_before)
-            .ok_or_else(|| invalid("leaf physical read counters decreased"))?;
-        let stored = if stored == 0 { range.length() } else { stored };
-        permit.record_service_bytes(stored).map_err(admission_io)?;
         inner.validate_read_scope()?;
         check()?;
-        permit.finish(stored).map_err(admission_io)?;
-        Ok((bytes, stored))
+        permit.finish(service.stored_bytes).map_err(admission_io)?;
+        Ok(bytes)
     }
 }
 

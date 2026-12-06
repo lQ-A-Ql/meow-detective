@@ -6770,6 +6770,7 @@ dependencies = [
  "chrono",
  "domain",
  "evidence-core",
+ "flate2",
  "fs-erofs",
  "fs-f2fs",
  "fs-lvm",

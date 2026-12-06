@@ -54,7 +54,7 @@ pub(crate) fn inventory(
                 cancelled(cancel)?;
                 budget.section()?;
                 let section = descriptor(file, metadata.len(), index, offset)?;
-                let done = section.kind == "done" || section.next == 0;
+                let done = matches!(section.kind.as_str(), "done" | "next") || section.next == 0;
                 let next = section.next;
                 if !done
                     && (next <= offset
