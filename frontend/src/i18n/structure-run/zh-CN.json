@@ -141,6 +141,9 @@
       "receipt_missing": "缺少证明",
       "receipt_mismatch": "证明不匹配",
       "version_conflict": "版本冲突",
+      "native_version_changed": "原生对象版本已经改变",
+      "parser_changed": "解析器版本已经改变",
+      "policy_changed": "处理策略版本已经改变",
       "legacy_unlinked": "历史结果尚未关联版本",
       "required_input_unavailable": "必要输入不可用",
       "not_captured": "尚未采集"

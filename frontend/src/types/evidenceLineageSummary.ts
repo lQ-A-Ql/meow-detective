@@ -122,7 +122,10 @@ export type EvidenceLineageUnavailableReason =
   | 'version_conflict'
   | 'legacy_unlinked'
   | 'required_input_unavailable'
-  | 'not_captured';
+  | 'not_captured'
+  | 'parser_changed'
+  | 'policy_changed'
+  | 'native_version_changed';
 
 export type EvidenceLineageAvailability =
   | { status: 'available' }

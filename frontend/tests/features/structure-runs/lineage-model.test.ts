@@ -52,6 +52,32 @@ describe('source relation display projection', () => {
     expect(rows[1].badge?.text).toBe('Corroborated');
   });
 
+  it.each([
+    ['native_version_changed', 'Native object version changed', '原生对象版本已经改变'],
+    ['parser_changed', 'Parser version changed', '解析器版本已经改变'],
+    ['policy_changed', 'Processing policy version changed', '处理策略版本已经改变'],
+  ] as const)('renders the current availability reason %s in both languages', (reason, english, chinese) => {
+    const node = lineageEntries[0];
+    if (node.kind !== 'node') throw new Error('node required');
+    const unavailable = {
+      ...node,
+      summary: {
+        reference: sourceReference,
+        availability: {
+          status: 'unavailable' as const,
+          gaps: [{ subject: sourceReference, reason }],
+        },
+      },
+    };
+    for (const [language, expected] of [
+      ['en', english],
+      ['zh-CN', chinese],
+    ] as const) {
+      const rows = lineageRows([unavailable], lineageScope, i18n.getFixedT(language));
+      expect(rows[0].groups[0].lines).toContain(expected);
+    }
+  });
+
   it('retains a joint recovery group and the exact selected replica instead of counting sufficient helpers', () => {
     const support = lineageEntries[2];
     if (support.kind !== 'support' || !support.summary.group) throw new Error('group required');
