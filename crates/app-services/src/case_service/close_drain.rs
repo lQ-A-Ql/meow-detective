@@ -1,8 +1,7 @@
 use super::Result;
-use domain::structure::{RunState, StructureInputRef, StructureSubmission};
+use domain::structure::RunState;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use persistence_sqlite::repositories::{
-    source_capability_repo::SourceCapabilityRepo,
     structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
     structure_run_repo::StructureRunRepo,
 };
@@ -103,7 +102,6 @@ pub fn mark_open_capabilities_cancelled(conn: &Connection, case_id: &str) -> Res
                 )?;
                 JobRepo::new(&transaction)
                     .cancel(&domain::JobId(job.clone()), "Structure run cancelled")?;
-                project_cancelled(&transaction, &current)?;
             }
             transaction
                 .commit()
@@ -111,37 +109,4 @@ pub fn mark_open_capabilities_cancelled(conn: &Connection, case_id: &str) -> Res
             marked += 1;
         }
     }
-}
-
-fn project_cancelled(
-    transaction: &rusqlite::Transaction<'_>,
-    run: &persistence_sqlite::repositories::structure_run_repo::RunRecord,
-) -> Result<()> {
-    let submission: StructureSubmission =
-        serde_json::from_value(run.registration.request.payload.clone())?;
-    let [StructureInputRef::Registered { capture }] = submission.inputs.as_slice() else {
-        return Err(super::CaseServiceError::InvalidCaseDir(
-            "processing source".into(),
-        ));
-    };
-    let capability = match submission.analysis_profiles.first().map(String::as_str) {
-        Some("native-artifacts") => "artifacts",
-        Some("native-timeline") => "timeline",
-        _ => {
-            return Err(super::CaseServiceError::InvalidCaseDir(
-                "processing profile".into(),
-            ))
-        }
-    };
-    let rows = SourceCapabilityRepo::new(transaction);
-    if let Some(mut row) = rows.get(&run.key().case_id, &capture.source.source_id, capability)? {
-        row.state = "cancelled".into();
-        row.revision += 1;
-        row.phase = Some("done".into());
-        row.detail = Some("Source processing cancelled".into());
-        row.error_code = None;
-        row.updated_at = chrono::Utc::now().to_rfc3339();
-        rows.upsert(&row)?;
-    }
-    Ok(())
 }

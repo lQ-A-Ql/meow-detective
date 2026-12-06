@@ -1,0 +1,92 @@
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
+use app_services::{case_service, import_analysis::ImportAnalysisMode};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, job_repo::JobRepo,
+    source_capability_repo::SourceCapabilityRepo, structure_run_repo::StructureRunRepo,
+};
+use std::sync::{atomic::AtomicBool, Arc};
+use structure_runtime::structure_import_service::{
+    submit_structure_processing, NativeProcessingSelection, StructureProcessingRequest,
+};
+
+#[test]
+fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
+    let root = tempfile::tempdir().unwrap();
+    let evidence = root.path().join("evidence");
+    std::fs::create_dir(&evidence).unwrap();
+    std::fs::write(evidence.join("document.txt"), b"investigation text").unwrap();
+    let case = case_service::create_case(root.path(), "Close results", None).unwrap();
+    let connection = case.connection().unwrap();
+    let job = JobRepo::new(&connection)
+        .create(&case.meta.id.0, "Import")
+        .unwrap();
+    let config = app_services::import_precheck::prepare_import_source_config_from_path(
+        evidence.to_str().unwrap(),
+        domain::DataSourcePlatform::Windows,
+    )
+    .unwrap();
+    unified_import::execute_terminal(
+        &connection,
+        &case.meta.id,
+        &case.case_root,
+        config,
+        &job,
+        unified_import::ImportSettings {
+            cancel: &Arc::new(AtomicBool::new(false)),
+            max_import_workers: Some(1),
+            max_analysis_workers: Some(1),
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            capabilities:
+                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+        },
+    )
+    .unwrap();
+    let source = DataSourceRepo::new(&connection)
+        .find_by_case(&case.meta.id)
+        .unwrap()
+        .remove(0);
+    let before = SourceCapabilityRepo::new(&connection)
+        .list_for_case(&case.meta.id.0)
+        .unwrap();
+    let job = JobRepo::new(&connection)
+        .create(&case.meta.id.0, "Source processing")
+        .unwrap();
+    let created = submit_structure_processing(StructureProcessingRequest {
+        connection: &connection,
+        case_root: &case.case_root,
+        case_id: &case.meta.id,
+        source_id: &source.id,
+        job_id: &job,
+        request_key: "close-rebuild",
+        selection: NativeProcessingSelection::Artifacts,
+        max_analysis_workers: Some(1),
+    })
+    .unwrap();
+    assert_eq!(
+        case_service::mark_open_capabilities_cancelled(&connection, &case.meta.id.0).unwrap(),
+        1
+    );
+    assert_eq!(
+        StructureRunRepo::new(&connection)
+            .get(created.run.key())
+            .unwrap()
+            .unwrap()
+            .state,
+        domain::structure::RunState::Cancelled
+    );
+    assert_eq!(
+        JobRepo::new(&connection)
+            .find_by_id(&job)
+            .unwrap()
+            .unwrap()
+            .status,
+        "cancelled"
+    );
+    assert_eq!(
+        SourceCapabilityRepo::new(&connection)
+            .list_for_case(&case.meta.id.0)
+            .unwrap(),
+        before
+    );
+}
