@@ -1,4 +1,3 @@
-use crate::source_db;
 use artifact_storage::{ArtifactStore, ObjectAddress};
 use persistence_source::fjall::RecoveryState;
 use persistence_sqlite::repositories::storage_control_repo::{
@@ -49,11 +48,33 @@ pub fn scan_case(
     case_root: &Path,
     case_id: &str,
 ) -> Result<StorageRecoveryReport, StorageRecoveryError> {
+    scan_case_with_artifacts(connection, case_root, case_id, true)
+}
+
+pub fn scan_case_preflight(
+    connection: &Connection,
+    case_root: &Path,
+    case_id: &str,
+) -> Result<StorageRecoveryReport, StorageRecoveryError> {
+    scan_case_with_artifacts(connection, case_root, case_id, false)
+}
+
+fn scan_case_with_artifacts(
+    connection: &Connection,
+    case_root: &Path,
+    case_id: &str,
+    verify_object_content: bool,
+) -> Result<StorageRecoveryReport, StorageRecoveryError> {
     let operations = StorageControlRepo::new(connection).list_open_operations(case_id)?;
     let mut items = Vec::with_capacity(operations.len() + 1);
     verify_manifests(connection, case_root, case_id, &mut items)?;
-    verify_artifacts(connection, case_root, case_id, &mut items)?;
-    verify_search_projections(connection, case_root, case_id, &mut items)?;
+    verify_artifacts(
+        connection,
+        case_root,
+        case_id,
+        verify_object_content,
+        &mut items,
+    )?;
     items.extend(operations::scan_open_operations(
         connection, case_root, operations,
     )?);
@@ -137,86 +158,6 @@ fn disposition_name(disposition: RecoveryDisposition) -> &'static str {
     }
 }
 
-fn verify_search_projections(
-    connection: &Connection,
-    case_root: &Path,
-    case_id: &str,
-    items: &mut Vec<StorageRecoveryItem>,
-) -> Result<(), StorageRecoveryError> {
-    let sources =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
-            .find_by_case(&domain::CaseId(case_id.to_owned()))?;
-    for source in sources {
-        let Some(storage) =
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
-                .find_storage(&source.id)?
-        else {
-            continue;
-        };
-        if !storage.import_state.eq_ignore_ascii_case("ready") {
-            continue;
-        }
-        let Ok(handle) = source_db::open_fjall_source_read_only(case_root, &source.id.0) else {
-            items.push(StorageRecoveryItem {
-                operation_id: format!("search:{}", source.id.0),
-                source_id: Some(source.id.0),
-                disposition: RecoveryDisposition::RepairRequired,
-                state: None,
-                detail: "search source storage unavailable".to_owned(),
-            });
-            continue;
-        };
-        let marker = handle
-            .search_projection_marker(&handle.snapshot(), &source.id.0)
-            .map_err(|error| StorageRecoveryError::Source(error.to_string()))?;
-        let current_revision =
-            source_db::open_registered_source_db_read_only(connection, case_root, &source.id)
-                .ok()
-                .and_then(|source_connection| {
-                    persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(
-                &source_connection,
-            )
-            .read_revision(
-                persistence_sqlite::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
-            )
-            .ok()
-            .map(|value| value.to_string())
-                });
-        let expected_index_path =
-            source_db::registered_source_index_dir(connection, case_root, &source.id).ok();
-        let valid_marker = marker.as_ref().is_some_and(|marker| {
-            marker.source_id == source.id.0
-                && current_revision.as_deref() == Some(marker.input_revision.as_str())
-                && !marker.generation.is_empty()
-                && marker.schema_version > 0
-                && expected_index_path
-                    .as_deref()
-                    .is_some_and(|path| std::path::Path::new(&marker.index_path) == path)
-                && std::path::Path::new(&marker.index_path).is_dir()
-                && search::SearchIndex::open(std::path::Path::new(&marker.index_path))
-                    .is_ok_and(|index| index.generation() == marker.generation)
-        });
-        if !valid_marker {
-            items.push(StorageRecoveryItem {
-                operation_id: format!("search:{}", source.id.0),
-                source_id: Some(source.id.0),
-                disposition: if marker.is_some() {
-                    RecoveryDisposition::RepairRequired
-                } else {
-                    RecoveryDisposition::RecoveryRequired
-                },
-                state: None,
-                detail: if marker.is_some() {
-                    "search projection marker or index generation is invalid".to_owned()
-                } else {
-                    "search projection marker is missing".to_owned()
-                },
-            });
-        }
-    }
-    Ok(())
-}
-
 fn verify_manifests(
     connection: &Connection,
     case_root: &Path,
@@ -272,14 +213,35 @@ fn verify_artifacts(
     connection: &Connection,
     case_root: &Path,
     case_id: &str,
+    verify_content: bool,
     items: &mut Vec<StorageRecoveryItem>,
 ) -> Result<(), StorageRecoveryError> {
     let store = ArtifactStore::from_objects_root(case_root.join("artifacts").join("objects"))
         .map_err(|error| StorageRecoveryError::Source(error.to_string()))?;
-    for object in StorageControlRepo::new(connection).list_ready_artifacts(case_id)? {
+    let started = std::time::Instant::now();
+    let objects = StorageControlRepo::new(connection).list_ready_artifacts(case_id)?;
+    let mut total_bytes = 0u64;
+    for object in &objects {
         let address = ObjectAddress::parse(&object.sha256)
             .map_err(|error| StorageRecoveryError::Source(error.to_string()))?;
-        if let Err(error) = store.verify(&address) {
+        let checked = std::fs::symlink_metadata(store.object_path(&address))
+            .map_err(|error| error.to_string())
+            .and_then(|metadata| {
+                if !metadata.is_file()
+                    || metadata.file_type().is_symlink()
+                    || u64::try_from(object.stored_length).ok() != Some(metadata.len())
+                {
+                    return Err(
+                        "artifact object metadata does not match its publication".to_owned()
+                    );
+                }
+                total_bytes = total_bytes.saturating_add(metadata.len());
+                if verify_content {
+                    store.verify(&address).map_err(|error| error.to_string())?;
+                }
+                Ok(())
+            });
+        if let Err(error) = checked {
             items.push(StorageRecoveryItem {
                 operation_id: format!("artifact:{}", object.object_id),
                 source_id: None,
@@ -289,5 +251,12 @@ fn verify_artifacts(
             });
         }
     }
+    tracing::info!(
+        objects = objects.len(),
+        total_object_bytes = total_bytes,
+        verify_content,
+        elapsed_ms = started.elapsed().as_millis(),
+        "Artifact integrity scan completed"
+    );
     Ok(())
 }

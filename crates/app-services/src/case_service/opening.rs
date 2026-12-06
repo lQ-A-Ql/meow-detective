@@ -82,8 +82,8 @@ fn preflight_case_workspace(
     .map_err(|error| {
         CaseServiceError::InvalidCaseDir(format!("catalog handoff recovery failed: {error}"))
     })?;
-    let recovery =
-        crate::storage_recovery_service::scan_case(&conn, root, &case_id.0).map_err(|error| {
+    let recovery = crate::storage_recovery_service::scan_case_preflight(&conn, root, &case_id.0)
+        .map_err(|error| {
             CaseServiceError::InvalidCaseDir(format!("storage recovery scan failed: {error}"))
         })?;
     if !matches!(
