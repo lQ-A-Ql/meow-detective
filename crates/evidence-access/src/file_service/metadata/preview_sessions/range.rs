@@ -54,16 +54,20 @@ fn read_preview_session_range_internal(
         return Ok(empty_viewer_range(request.offset));
     }
     let length = (request.length as usize).min(infrastructure::constants::MAX_RANGE_LENGTH);
-    if let Some(bytes) = session.read_prepared_range(request.offset, length)? {
-        return Ok(viewer_range_bytes(&session, request.offset, bytes));
-    }
-    request.handle_id = format!("file:{}", session.global_file_id());
-    match bitlocker_runtime {
-        Some(runtime) => crate::file_service::read_file_range_for_source_case_with_bitlocker(
-            runtime, case_conn, case_root, case_id, &request,
-        ),
-        None => read_file_range_for_source_case(case_conn, case_root, case_id, &request),
-    }
+    let bytes = match session.read_prepared_range(request.offset, length)? {
+        Some(bytes) => bytes,
+        None => {
+            request.handle_id = format!("file:{}", session.global_file_id());
+            let response = match bitlocker_runtime {
+                Some(runtime) => crate::file_service::read_file_range_for_source_case_with_bitlocker(
+                    runtime, case_conn, case_root, case_id, &request,
+                ),
+                None => read_file_range_for_source_case(case_conn, case_root, case_id, &request),
+            }?;
+            response.raw_bytes
+        }
+    };
+    Ok(viewer_range_bytes(&session, request.offset, bytes))
 }
 
 fn empty_viewer_range(offset: u64) -> ViewerRangeResponseDto {
