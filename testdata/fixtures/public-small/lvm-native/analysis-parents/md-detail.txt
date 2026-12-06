@@ -8,7 +8,7 @@
        Persistence : Superblock is persistent
 
        Update Time : Sun Dec  6 16:03:29 2026
-             State : clean 
+             State : clean
     Active Devices : 2
    Working Devices : 2
     Failed Devices : 0

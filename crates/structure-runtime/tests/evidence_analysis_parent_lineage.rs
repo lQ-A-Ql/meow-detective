@@ -204,9 +204,7 @@ fn assert_member_facts(case: &fixture::Fixture, source: &domain::structure::Sour
                         .unwrap()
                         .to_owned(),
                 );
-                member_claims::assert_mutations_rejected(
-                    &case.connection, case.root.path(), &fact,
-                );
+                member_claims::assert_mutations_rejected(&case.connection, case.root.path(), &fact);
             }
         }
         cursor = page.next;
@@ -214,17 +212,31 @@ fn assert_member_facts(case: &fixture::Fixture, source: &domain::structure::Sour
             break;
         }
     }
-    let expected: serde_json::Value = serde_json::from_slice(&std::fs::read(
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../testdata/fixtures/public-small/lvm-native/analysis-parents/lvs.json"),
-    ).unwrap()).unwrap();
-    let expected = expected["report"][0]["seg"].as_array().unwrap().iter()
-        .map(|volume| evidence_access::datasource_service::normalize_lvm_uuid_for_match(
-            volume["lv_uuid"].as_str().unwrap(),
-        )).collect::<BTreeSet<_>>();
-    assert_eq!(members.into_iter().map(|uuid|
-        evidence_access::datasource_service::normalize_lvm_uuid_for_match(&uuid)
-    ).collect::<BTreeSet<_>>(), expected);
+    let expected: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../testdata/fixtures/public-small/lvm-native/analysis-parents/lvs.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let expected = expected["report"][0]["seg"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|volume| {
+            evidence_access::datasource_service::normalize_lvm_uuid_for_match(
+                volume["lv_uuid"].as_str().unwrap(),
+            )
+        })
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        members
+            .into_iter()
+            .map(|uuid| evidence_access::datasource_service::normalize_lvm_uuid_for_match(&uuid))
+            .collect::<BTreeSet<_>>(),
+        expected
+    );
 }
 
 fn assert_frozen_pv_queries(
