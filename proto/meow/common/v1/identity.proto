@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package meow.common.v1;
+
+// Case-scoped source revision. This is the wire form of domain SourceRevisionRef.
+message SourceRevisionRef {
+  string case_id = 1;
+  string source_id = 2;
+  uint64 revision = 3;
+}
+
+// Acquisition identity bound to a source revision.
+message SourceCaptureRef {
+  SourceRevisionRef source = 1;
+  string acquisition_id = 2;
+}

@@ -1,0 +1,85 @@
+// @generated
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RpcError {
+    #[prost(enumeration = "ErrorCategory", tag = "1")]
+    pub category: i32,
+    #[prost(string, tag = "2")]
+    pub code: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub message: ::prost::alloc::string::String,
+    #[prost(bool, tag = "4")]
+    pub retryable: bool,
+}
+/// Mirrors transport::ErrorCategory. Keep values stable; new categories append.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ErrorCategory {
+    Unspecified = 0,
+    Validation = 1,
+    Unsupported = 2,
+    Io = 3,
+    Parser = 4,
+    Security = 5,
+    External = 6,
+    Timeout = 7,
+    Cancelled = 8,
+    Internal = 9,
+}
+impl ErrorCategory {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            ErrorCategory::Unspecified => "ERROR_CATEGORY_UNSPECIFIED",
+            ErrorCategory::Validation => "ERROR_CATEGORY_VALIDATION",
+            ErrorCategory::Unsupported => "ERROR_CATEGORY_UNSUPPORTED",
+            ErrorCategory::Io => "ERROR_CATEGORY_IO",
+            ErrorCategory::Parser => "ERROR_CATEGORY_PARSER",
+            ErrorCategory::Security => "ERROR_CATEGORY_SECURITY",
+            ErrorCategory::External => "ERROR_CATEGORY_EXTERNAL",
+            ErrorCategory::Timeout => "ERROR_CATEGORY_TIMEOUT",
+            ErrorCategory::Cancelled => "ERROR_CATEGORY_CANCELLED",
+            ErrorCategory::Internal => "ERROR_CATEGORY_INTERNAL",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ERROR_CATEGORY_UNSPECIFIED" => Some(Self::Unspecified),
+            "ERROR_CATEGORY_VALIDATION" => Some(Self::Validation),
+            "ERROR_CATEGORY_UNSUPPORTED" => Some(Self::Unsupported),
+            "ERROR_CATEGORY_IO" => Some(Self::Io),
+            "ERROR_CATEGORY_PARSER" => Some(Self::Parser),
+            "ERROR_CATEGORY_SECURITY" => Some(Self::Security),
+            "ERROR_CATEGORY_EXTERNAL" => Some(Self::External),
+            "ERROR_CATEGORY_TIMEOUT" => Some(Self::Timeout),
+            "ERROR_CATEGORY_CANCELLED" => Some(Self::Cancelled),
+            "ERROR_CATEGORY_INTERNAL" => Some(Self::Internal),
+            _ => None,
+        }
+    }
+}
+/// Case-scoped source revision. This is the wire form of domain SourceRevisionRef.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SourceRevisionRef {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub source_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "3")]
+    pub revision: u64,
+}
+/// Acquisition identity bound to a source revision.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SourceCaptureRef {
+    #[prost(message, optional, tag = "1")]
+    pub source: ::core::option::Option<SourceRevisionRef>,
+    #[prost(string, tag = "2")]
+    pub acquisition_id: ::prost::alloc::string::String,
+}
+// @@protoc_insertion_point(module)

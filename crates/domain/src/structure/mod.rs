@@ -1,4 +1,5 @@
 mod activity_subject;
+mod binding;
 mod bootstrap;
 mod bootstrap_activity;
 mod canonical_digest;
@@ -33,6 +34,7 @@ mod verification;
 mod version_selection;
 mod view;
 pub use activity_subject::{ActivitySubject, ActivitySubjectError};
+pub use binding::SourceBinding;
 pub use bootstrap::{
     BootstrapLogicalIdentity, BootstrapPhysicalIdentity, BootstrapPhysicalMember,
     StructureBootstrapDefinition, StructureBootstrapError, StructureBootstrapObservationReceipt,

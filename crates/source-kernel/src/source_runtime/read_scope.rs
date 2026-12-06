@@ -1,3 +1,4 @@
+mod binding;
 mod fork;
 mod physical;
 mod reader;
@@ -9,12 +10,14 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use domain::structure::{canonical_identity_digest, SourceRevisionRef};
+use domain::structure::{canonical_identity_digest, AcquisitionId, SourceRevisionRef};
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
 use super::lease::SourceReadLease;
 
+pub use binding::binding_for_scope;
+pub use binding::{require_match, BindingError};
 pub use reader::ScopedEvidenceReader;
 
 /// Query native metadata without reading contents. Metadata equality is not
@@ -30,6 +33,7 @@ pub struct SourceReadScope(Arc<Scope>);
 struct Scope {
     database: Mutex<Database>,
     source: SourceRevisionRef,
+    acquisition_id: AcquisitionId,
     fingerprint: String,
     dependencies: Vec<SourceRevisionRef>,
     leases: Vec<SourceReadLease>,
@@ -76,6 +80,11 @@ impl SourceReadScope {
         let dependencies = SourceRevisionRepo::new(&transaction)
             .dependency_revisions(source)
             .map_err(io::Error::other)?;
+        let acquisition_id = SourceRevisionRepo::new(&transaction)
+            .current(&source.case_id, &source.source_id)
+            .map_err(io::Error::other)?
+            .1
+            .acquisition_id;
         let reservation = crate::resource_budget::global_pool()
             .acquire(
                 crate::resource_budget::Resources {
@@ -114,6 +123,7 @@ impl SourceReadScope {
                 data_version: None,
             }),
             source: source.clone(),
+            acquisition_id,
             fingerprint,
             dependencies,
             leases,

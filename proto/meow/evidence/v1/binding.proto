@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package meow.evidence.v1;
+
+import "meow/common/v1/identity.proto";
+
+// Immutable snapshot of the server-side read scope a client is reading from.
+// Clients may echo this value as an expectation; they may never construct an
+// authoritative binding of their own.
+message EvidenceBinding {
+  meow.common.v1.SourceCaptureRef capture = 1;
+  // Raw SHA-256 of the scope fingerprint, not its 64-character hex text.
+  bytes scope_fingerprint = 2;
+  string generation_identity = 3;
+  // Server-sorted, de-duplicated revision set; always contains capture.source.
+  repeated meow.common.v1.SourceRevisionRef dependencies = 4;
+}

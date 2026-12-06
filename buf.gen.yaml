@@ -1,0 +1,10 @@
+version: v2
+
+plugins:
+  - local: protoc-gen-prost
+    out: .codex-tmp/proto-gen/rust
+
+  - local: protoc-gen-es
+    out: frontend/src/gen/proto
+    opt:
+      - target=ts

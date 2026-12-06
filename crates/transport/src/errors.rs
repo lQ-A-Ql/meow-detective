@@ -183,6 +183,15 @@ impl CommandError {
         Self::new("CONFLICT", message, ErrorCategory::Validation, true)
     }
 
+    pub fn evidence_binding_changed(message: impl Into<String>) -> Self {
+        Self::new(
+            "EVIDENCE_BINDING_CHANGED",
+            message,
+            ErrorCategory::Validation,
+            true,
+        )
+    }
+
     pub fn unsupported(message: impl Into<String>) -> Self {
         Self::new("UNSUPPORTED", message, ErrorCategory::Unsupported, true)
     }

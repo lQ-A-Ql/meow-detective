@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package meow.common.v1;
+
+// Mirrors transport::ErrorCategory. Keep values stable; new categories append.
+enum ErrorCategory {
+  ERROR_CATEGORY_UNSPECIFIED = 0;
+  ERROR_CATEGORY_VALIDATION = 1;
+  ERROR_CATEGORY_UNSUPPORTED = 2;
+  ERROR_CATEGORY_IO = 3;
+  ERROR_CATEGORY_PARSER = 4;
+  ERROR_CATEGORY_SECURITY = 5;
+  ERROR_CATEGORY_EXTERNAL = 6;
+  ERROR_CATEGORY_TIMEOUT = 7;
+  ERROR_CATEGORY_CANCELLED = 8;
+  ERROR_CATEGORY_INTERNAL = 9;
+}
+
+message RpcError {
+  ErrorCategory category = 1;
+  string code = 2;
+  string message = 3;
+  bool retryable = 4;
+}
