@@ -1,56 +1,144 @@
 # Requires -Version 5.1
-param()
+param([switch]$Check)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$stagingRoot = Join-Path $repoRoot '.codex-tmp/proto-gen/rust'
+$stageParent = Join-Path $repoRoot '.codex-tmp/proto-gen'
+$stageRoot = Join-Path $stageParent ([guid]::NewGuid().ToString('N'))
 $rustOut = Join-Path $repoRoot 'crates/transport/src/proto'
+$typescriptOut = Join-Path $repoRoot 'frontend/src/gen/proto'
+$versions = Get-Content -LiteralPath (Join-Path $repoRoot 'proto/toolchain.json') -Raw | ConvertFrom-Json
 
-if (Test-Path -LiteralPath $stagingRoot) {
-  Remove-Item -LiteralPath $stagingRoot -Recurse -Force
+function Assert-OwnedPath([string]$Path, [string]$Root) {
+  $absoluteRoot = [System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/')
+  $absolutePath = [System.IO.Path]::GetFullPath($Path)
+  $prefix = $absoluteRoot + [System.IO.Path]::DirectorySeparatorChar
+  if (-not $absolutePath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Path leaves its owned directory: $absolutePath"
+  }
+  $current = $absolutePath
+  while ($current.Length -ge $absoluteRoot.Length) {
+    if (Test-Path -LiteralPath $current) {
+      $item = Get-Item -LiteralPath $current -Force
+      if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "Owned path contains a link: $current"
+      }
+    }
+    $current = Split-Path -Parent $current
+  }
 }
-New-Item -ItemType Directory -Force -Path $stagingRoot | Out-Null
+
+function Assert-Version([string]$Name, [string]$Actual, [string]$Expected) {
+  if ($Actual.Trim() -cne $Expected) {
+    throw "$Name version mismatch: expected $Expected; found $Actual"
+  }
+}
+
+function Get-OutputFiles([string]$Root, [string]$ExcludedFile = '') {
+  $files = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+  if (Test-Path -LiteralPath $Root -PathType Container) {
+    foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
+      Assert-OwnedPath $file.FullName $Root
+      $relative = $file.FullName.Substring($Root.Length + 1).Replace('\', '/')
+      if ($relative -cne $ExcludedFile) {
+        $files.Add($relative, (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)
+      }
+    }
+  }
+  return ,$files
+}
+
+function Sync-Output([string]$Generated, [string]$Destination, [string]$ExcludedFile = '') {
+  $expected = Get-OutputFiles $Generated
+  $current = Get-OutputFiles $Destination $ExcludedFile
+  $differences = New-Object 'System.Collections.Generic.List[string]'
+  foreach ($relative in $expected.Keys) {
+    if (-not $current.ContainsKey($relative)) {
+      $differences.Add("missing: $Destination/$relative")
+    } elseif ($current[$relative] -cne $expected[$relative]) {
+      $differences.Add("stale: $Destination/$relative")
+    }
+  }
+  foreach ($relative in $current.Keys) {
+    if (-not $expected.ContainsKey($relative)) {
+      $differences.Add("extra: $Destination/$relative")
+    }
+  }
+  if ($Check) {
+    return $differences.ToArray()
+  }
+  foreach ($relative in $current.Keys) {
+    if (-not $expected.ContainsKey($relative)) {
+      $target = Join-Path $Destination $relative
+      Assert-OwnedPath $target $Destination
+      Remove-Item -LiteralPath $target -Force
+    }
+  }
+  foreach ($relative in $expected.Keys) {
+    $target = Join-Path $Destination $relative
+    Assert-OwnedPath $target $Destination
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Generated $relative) -Destination $target -Force
+  }
+}
 
 Push-Location $repoRoot
 try {
-  & buf generate
-  if ($LASTEXITCODE -ne 0) {
-    throw 'buf generate failed'
+  Assert-OwnedPath $stageParent $repoRoot
+  Assert-OwnedPath $rustOut $repoRoot
+  Assert-OwnedPath $typescriptOut $repoRoot
+  $buf = (Get-Command buf -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+  $prost = (Get-Command protoc-gen-prost -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+  $node = (Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+  $rustfmt = (Get-Command rustfmt -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+  $esPlugin = Join-Path $repoRoot 'frontend/node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es'
+  Assert-Version 'buf' (& $buf --version) $versions.buf
+  if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect buf version' }
+  Assert-Version 'protoc-gen-prost' (& $prost --version) $versions.protocGenProst
+  if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect protoc-gen-prost version' }
+  Assert-Version 'protoc-gen-es' (& $node $esPlugin --version) "protoc-gen-es v$($versions.protocGenEs)"
+  if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect protoc-gen-es version' }
+
+  Assert-OwnedPath $stageRoot $stageParent
+  New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
+  & $buf generate --template buf.gen.yaml --output $stageRoot
+  if ($LASTEXITCODE -ne 0) { throw 'buf generate failed' }
+  $generatedRust = Join-Path $stageRoot 'rust-modules'
+  New-Item -ItemType Directory -Path $generatedRust | Out-Null
+  foreach ($file in Get-ChildItem -LiteralPath (Join-Path $stageRoot 'rust') -File -Filter '*.rs') {
+    $relative = $file.BaseName.Replace('.', [System.IO.Path]::DirectorySeparatorChar) + '.rs'
+    $target = Join-Path $generatedRust $relative
+    Assert-OwnedPath $target $generatedRust
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+    Move-Item -LiteralPath $file.FullName -Destination $target
+    & $rustfmt --edition 2021 $target
+    if ($LASTEXITCODE -ne 0) { throw "rustfmt failed: $relative" }
+  }
+  $generatedTypescript = Join-Path $stageRoot 'ts'
+  foreach ($file in Get-ChildItem -LiteralPath $generatedTypescript -Recurse -File -Filter '*.ts') {
+    & $node (Join-Path $repoRoot 'frontend/node_modules/prettier/bin/prettier.cjs') `
+      --config (Join-Path $repoRoot 'frontend/.prettierrc.json') `
+      --ignore-path (Join-Path $repoRoot 'frontend/.prettierignore') --write $file.FullName
+    if ($LASTEXITCODE -ne 0) { throw "Formatting generated TypeScript module failed: $($file.Name)" }
+  }
+  $differences = @(
+    Sync-Output $generatedRust $rustOut 'mod.rs'
+    Sync-Output $generatedTypescript $typescriptOut
+  )
+  if ($differences.Count -gt 0) {
+    throw "Generated proto output differs from its schema:`n$($differences -join "`n")"
+  }
+  if ($Check) {
+    Write-Host 'Proto generated output matches its schema'
+  } else {
+    Write-Host 'Proto generation completed'
   }
 } finally {
   Pop-Location
-}
-
-function Move-GeneratedRustModule {
-  param([Parameter(Mandatory = $true)][string]$Package)
-
-  $source = Join-Path $stagingRoot "$Package.rs"
-  if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-    throw "Generated Rust module is missing: $Package.rs"
+  if (Test-Path -LiteralPath $stageRoot) {
+    Assert-OwnedPath $stageRoot $stageParent
+    Remove-Item -LiteralPath $stageRoot -Recurse -Force
   }
-  $relative = ($Package -replace '\.', '/') + '.rs'
-  $destination = Join-Path $rustOut $relative
-  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
-  Move-Item -LiteralPath $source -Destination $destination -Force
 }
-
-Move-GeneratedRustModule -Package 'meow.common.v1'
-Move-GeneratedRustModule -Package 'meow.evidence.v1'
-
-Push-Location $repoRoot
-try {
-  & cargo fmt -p transport
-  if ($LASTEXITCODE -ne 0) {
-    throw 'Formatting generated Rust modules failed'
-  }
-  & pnpm --dir frontend exec prettier --write src/gen/proto
-  if ($LASTEXITCODE -ne 0) {
-    throw 'Formatting generated TypeScript modules failed'
-  }
-} finally {
-  Pop-Location
-}
-
-Write-Host 'Proto generation completed'

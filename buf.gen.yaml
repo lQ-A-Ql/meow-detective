@@ -2,9 +2,11 @@ version: v2
 
 plugins:
   - local: protoc-gen-prost
-    out: .codex-tmp/proto-gen/rust
+    out: rust
+    strategy: all
 
-  - local: protoc-gen-es
-    out: frontend/src/gen/proto
+  - local: [node, frontend/node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es]
+    out: ts
+    strategy: all
     opt:
       - target=ts
