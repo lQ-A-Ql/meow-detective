@@ -14,6 +14,12 @@ pub enum ReportError {
     Cancelled,
     #[error(transparent)]
     File(#[from] evidence_access::file_service::FileServiceError),
+    #[error(transparent)]
+    Lineage(#[from] persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError),
+    #[error(transparent)]
+    LineageModel(#[from] domain::evidence_lineage::EvidenceLineageError),
+    #[error(transparent)]
+    Identity(#[from] domain::structure::CanonicalIdentityError),
 }
 
 impl transport::ServiceErrorCategory for ReportError {
@@ -37,6 +43,9 @@ impl transport::ServiceErrorCategory for ReportError {
             Self::Other(_) => transport::ErrorCategory::Internal,
             Self::Cancelled => transport::ErrorCategory::Cancelled,
             Self::File(error) => transport::ServiceErrorCategory::category(error),
+            Self::Lineage(_) | Self::LineageModel(_) | Self::Identity(_) => {
+                transport::ErrorCategory::Internal
+            }
         }
     }
 }

@@ -1,9 +1,20 @@
-use super::{ReportError, ReportExportContext};
-use persistence_source::fjall::KeyspaceName;
-use persistence_sqlite::repositories::datasource_repo::DataSourceStorage;
+use analysis_core::analysis_service::report_summary::ReportSummaryAccumulator;
+use domain::evidence_lineage::GenerationRef;
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceStorage, source_revision_repo::SourceRevisionRepo,
+};
+use source_kernel::source_runtime::{
+    read_scope::SourceReadScope, snapshot_analysis::acquire_published_scope,
+};
 use transport::dto::{ReportDocumentDto, ReportSourceDto, ReportSourceSummaryDto};
 
-pub(super) fn load(context: &ReportExportContext<'_>) -> Result<ReportDocumentDto, ReportError> {
+use super::{lineage::ReportLineage, ReportError, ReportExportContext};
+
+pub(super) fn load(
+    context: &ReportExportContext<'_>,
+    mut lineage: Option<(&str, &mut ReportLineage)>,
+) -> Result<ReportDocumentDto, ReportError> {
     let mut sources = Vec::new();
     for (source, storage) in
         crate::source_db::ready_data_sources(context.connection, &context.case.id)?
@@ -17,7 +28,12 @@ pub(super) fn load(context: &ReportExportContext<'_>) -> Result<ReportDocumentDt
             continue;
         }
         super::ensure_active(context.cancel)?;
-        sources.push(read_source(context, source, storage)?);
+        sources.push(read_source(
+            context,
+            source,
+            storage,
+            lineage.as_mut().map(|(id, value)| (*id, &mut **value)),
+        )?);
     }
     if context.request.data_source_id.is_some() && sources.is_empty() {
         return Err(ReportError::NotFound(
@@ -39,65 +55,115 @@ fn read_source(
     context: &ReportExportContext<'_>,
     source: domain::DataSource,
     storage: DataSourceStorage,
+    mut lineage: Option<(&str, &mut ReportLineage)>,
 ) -> Result<ReportSourceDto, ReportError> {
     domain::DataSourcePlatform::parse_explicit(&storage.platform)
         .map_err(|error| ReportError::Unsupported(error.to_string()))?;
+    let revision = SourceRevisionRepo::new(context.connection)
+        .current(&context.case.id.0, &source.id.0)?
+        .0;
+    let scope = acquire_published_scope(context.case_root, &revision)?;
+    let generation = GenerationRef::new(revision.clone(), scope.generation_identity())?;
     let handle =
         crate::source_db::open_registered_fjall_source_read_only(context.case_root, &source.id)
             .map_err(|error| ReportError::Other(error.to_string()))?;
-    let snapshot = handle.snapshot();
-    handle
-        .require_projection_complete(&snapshot, &source.id.0)
-        .map_err(|error| ReportError::Other(error.to_string()))?;
-    let key = analysis_core::analysis_service::report_summary::summary_key(&source.id.0)
-        .map_err(|error| ReportError::Other(error.to_string()))?;
-    let envelope = handle
-        .read_envelope(&snapshot, KeyspaceName::Meta, &key)
-        .map_err(|error| ReportError::Other(error.to_string()))?;
-    let summary_available = envelope.is_some();
-    let mut summary: ReportSourceSummaryDto = match envelope {
-        Some(envelope) => {
-            if envelope.record_kind != "report_summary"
-                || envelope.source_id != source.id.0
-                || envelope.schema_version != 1
-            {
-                return Err(ReportError::Other("invalid report summary envelope".into()));
-            }
-            envelope
-                .decode_payload()
-                .map_err(|error| ReportError::Other(error.to_string()))?
-        }
-        None => Default::default(),
-    };
-    let scope = &context.request.scope;
-    if !scope.operating_system {
-        summary.operating_system = Default::default();
+    if let Some((_, lineage)) = &mut lineage {
+        lineage.begin_source(
+            scope.clone(),
+            source_kernel::source_runtime::object_version::for_revision(
+                context.connection,
+                &revision,
+            )?,
+        )?;
     }
-    if !scope.hardware {
-        summary.hardware = Default::default();
-    }
-    if !scope.browsers {
-        summary.browsers = Default::default();
-    }
-    if !scope.email {
-        summary.email = Default::default();
-    }
+    let summary = summarize(context, &handle, &scope, lineage)?;
+    scope.validate()?;
     Ok(ReportSourceDto {
         data_source_id: source.id.0,
         name: source.name,
         platform: storage.platform,
-        generation: handle
-            .source_root()
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| ReportError::Other("source generation name is invalid".into()))?
-            .to_owned(),
+        generation: generation.generation().into(),
         hash_status: serde_json::to_value(&source.provenance.hash_status)
             .map_err(|error| ReportError::Other(error.to_string()))?
             .as_str()
             .ok_or_else(|| ReportError::Other("source hash status is invalid".into()))?
             .to_owned(),
-        summary_available,
+        summary_available: true,
         summary,
     })
+}
+
+fn summarize(
+    context: &ReportExportContext<'_>,
+    handle: &ReadOnlySourceStorageHandle,
+    scope: &SourceReadScope,
+    mut lineage: Option<(&str, &mut ReportLineage)>,
+) -> Result<ReportSourceSummaryDto, ReportError> {
+    let snapshot = handle.snapshot();
+    let source = &scope.source().source_id;
+    let catalog = handle
+        .catalog_handle(source)
+        .map_err(std::io::Error::other)?;
+    let catalog_snapshot = catalog.snapshot();
+    handle
+        .require_projection_complete(&snapshot, source)
+        .map_err(std::io::Error::other)?;
+    let _memory = source_kernel::resource_budget::current_pool()
+        .acquire(
+            source_kernel::resource_budget::Resources {
+                bytes: 12 * 1024 * 1024,
+                ..Default::default()
+            },
+            Some(context.cancel),
+        )
+        .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+    let mut accumulator = ReportSummaryAccumulator::default();
+    let mut cursor = None;
+    let selected = &context.request.scope;
+    let sections = [
+        selected.operating_system,
+        selected.hardware,
+        selected.browsers,
+        selected.email,
+    ];
+    loop {
+        super::ensure_active(context.cancel)?;
+        let page = handle
+            .artifact_list_by_source_bounded(
+                &snapshot,
+                source,
+                cursor.as_deref(),
+                128,
+                4 * 1024 * 1024,
+            )
+            .map_err(std::io::Error::other)?;
+        let mut records = Vec::new();
+        for record in page.records {
+            if accumulator
+                .push_selected(&record.artifact_type, &record.attrs, &sections)
+                .map_err(std::io::Error::other)?
+            {
+                if let Some(file) = &record.source_object_id {
+                    if catalog
+                        .catalog_get(&catalog_snapshot, source, file)
+                        .map_err(std::io::Error::other)?
+                        .is_none()
+                    {
+                        return Err(persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::Binding(
+                            "report artifact source file",
+                        ).into());
+                    }
+                }
+                records.push(record);
+            }
+        }
+        if let Some((id, lineage)) = &mut lineage {
+            lineage.page(id, &records)?;
+        }
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    Ok(accumulator.finish())
 }

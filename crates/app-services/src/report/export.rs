@@ -61,7 +61,13 @@ fn failure_details(error: &ReportError) -> (&'static str, &'static str, &'static
 
 fn generate(context: &ReportExportContext<'_>, record: &ReportRecord) -> Result<(), ReportError> {
     super::ensure_active(context.cancel)?;
-    let document = super::read_report_document_for_case(context)?;
+    if context.request.case_id != context.case.id.0 {
+        return Err(ReportError::NotFound(
+            "report case does not match its context".into(),
+        ));
+    }
+    let mut lineage = super::lineage::ReportLineage::new(&context.case_root.join("reports"))?;
+    let document = super::document::load(context, Some((&record.id, &mut lineage)))?;
     ReportRepo::new(context.connection).update_status(&record.id, "running", Some(50))?;
     let destination = evidence_access::file_service::prepare_case_managed_export_destination(
         context.connection,
@@ -85,10 +91,57 @@ fn generate(context: &ReportExportContext<'_>, record: &ReportRecord) -> Result<
     let published = temporary
         .persist_noclobber(&destination)
         .map_err(|error| ReportError::Io(error.error))?;
-    if let Err(error) = ReportRepo::new(context.connection).complete(&record.id, size, &hash) {
+    if let Err(error) = complete(context, record, &document, &mut lineage, size, &hash) {
         drop(published);
         std::fs::remove_file(destination)?;
-        return Err(error.into());
+        return Err(error);
     }
+    Ok(())
+}
+
+fn complete(
+    context: &ReportExportContext<'_>,
+    record: &ReportRecord,
+    document: &transport::dto::ReportDocumentDto,
+    lineage: &mut super::lineage::ReportLineage,
+    size: u64,
+    hash: &str,
+) -> Result<(), ReportError> {
+    use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+    use source_kernel::source_runtime::lease::SourcePublicationFence;
+    let guards = lineage
+        .scopes
+        .iter()
+        .cloned()
+        .map(Into::into)
+        .collect::<Vec<_>>();
+    let _fence = if guards.is_empty() {
+        None
+    } else {
+        Some(SourcePublicationFence::for_guards(
+            context.connection,
+            guards,
+        )?)
+    };
+    let tx = rusqlite::Transaction::new_unchecked(
+        context.connection,
+        rusqlite::TransactionBehavior::Immediate,
+    )
+    .map_err(persistence_sqlite::DbError::from)?;
+    let roots = lineage.publish(&tx, context, &record.id, size, hash, document)?;
+    ReportRepo::new(&tx).complete(&record.id, size, hash)?;
+    AuditRepo::new(&tx).log_with_ledger_in_transaction(
+        &tx,
+        Some(&context.case.id.0),
+        "system",
+        &AuditAction::ReportGenerate,
+        Some(&record.id),
+        &serde_json::json!({"sha256":hash,"fileSize":size,"lineageRoots":roots}).to_string(),
+    )?;
+    super::ensure_active(context.cancel)?;
+    for scope in &lineage.scopes {
+        scope.validate()?;
+    }
+    tx.commit().map_err(persistence_sqlite::DbError::from)?;
     Ok(())
 }

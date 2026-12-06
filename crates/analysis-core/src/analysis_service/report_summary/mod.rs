@@ -9,6 +9,8 @@ use persistence_source::fjall::{
 use std::sync::atomic::AtomicBool;
 use transport::dto::ReportSourceSummaryDto;
 
+pub use aggregation::Summary as ReportSummaryAccumulator;
+
 pub fn summary_key(source_id: &str) -> Result<Vec<u8>, AnalysisServiceError> {
     encode_key("report-summary", &[KeyPart::Text(source_id.to_owned())])
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))

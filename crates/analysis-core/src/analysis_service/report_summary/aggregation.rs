@@ -8,7 +8,7 @@ use transport::dto::{ReportEntityDto, ReportSectionDto, ReportSourceSummaryDto};
 const MAX_ENTITIES: usize = 256;
 
 #[derive(Default)]
-pub(super) struct Summary {
+pub struct Summary {
     sections: [Section; 4],
 }
 
@@ -21,15 +21,23 @@ struct Section {
 }
 
 impl Summary {
-    pub(super) fn push(
+    pub fn push(&mut self, family: &str, payload: &Value) -> Result<(), AnalysisServiceError> {
+        self.push_selected(family, payload, &[true; 4]).map(|_| ())
+    }
+
+    pub fn push_selected(
         &mut self,
         family: &str,
         payload: &Value,
-    ) -> Result<(), AnalysisServiceError> {
+        selected_sections: &[bool; 4],
+    ) -> Result<bool, AnalysisServiceError> {
         let attrs = &payload["attrs"];
         let Some((index, identity, names)) = category(family, attrs) else {
-            return Ok(());
+            return Ok(false);
         };
+        if !selected_sections[index] {
+            return Ok(false);
+        }
         let section = &mut self.sections[index];
         section.records += 1;
         increment(&mut section.counts, family, 1)?;
@@ -43,7 +51,7 @@ impl Summary {
         let identity = hex::encode(Sha256::digest(identity.as_bytes()));
         if section.entities.len() >= MAX_ENTITIES && !section.entities.contains_key(&identity) {
             section.partial = true;
-            return Ok(());
+            return Ok(true);
         }
         let entity = section
             .entities
@@ -70,10 +78,10 @@ impl Summary {
                 extend_time(&mut entity.fields, "lastSeen", &time, false);
             }
         }
-        Ok(())
+        Ok(true)
     }
 
-    pub(super) fn finish(self) -> ReportSourceSummaryDto {
+    pub fn finish(self) -> ReportSourceSummaryDto {
         let [operating_system, hardware, browsers, email] = self.sections.map(Section::finish);
         ReportSourceSummaryDto {
             operating_system,

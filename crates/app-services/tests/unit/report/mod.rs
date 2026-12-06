@@ -7,6 +7,7 @@ use transport::{
     dto::{ReportFormatDto, ReportStatusDto},
 };
 
+mod lineage;
 #[path = "../../support/unified_import_fixture.rs"]
 mod unified_import_fixture;
 
@@ -98,6 +99,26 @@ fn fresh_import_exports_four_formats_and_saves_verified_report() {
         assert_eq!(document.sources[0].summary.operating_system.record_count, 6);
         let exported = export_report_for_case(context).unwrap();
         assert_eq!(exported.status, ReportStatusDto::Completed);
+        let versions: Vec<String> = connection.prepare(
+            "SELECT version_json FROM provenance_assertion_versions WHERE json_extract(version_json,'$.definition.predicate')='report-document'"
+        ).unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(
+            versions.len(),
+            get_report_history(&connection, &active.meta.id.0)
+                .unwrap()
+                .len()
+        );
+        let version: domain::evidence_lineage::AssertionSemanticVersion =
+            serde_json::from_str(versions.last().unwrap()).unwrap();
+        assert!(version.definition().payload["examiner"].is_null());
+        let audit: u64 = connection
+            .query_row(
+                "SELECT count(*) FROM audit_log WHERE action='report.generate' AND resource_id=?1",
+                [&exported.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(audit, 1);
         let content =
             std::fs::read(active.case_root.join("reports").join(&exported.file_name)).unwrap();
         assert_eq!(exported.file_size, Some(content.len() as u64));
@@ -206,4 +227,58 @@ fn output_failure_and_cancellation_are_persisted_as_terminal_states() {
         .iter()
         .any(|item| item.status == ReportStatusDto::Cancelled));
     assert!(history.iter().all(|item| item.progress != Some(100)));
+}
+
+#[test]
+fn failed_report_completion_keeps_facts_audit_and_file_invisible() {
+    let (_root, active) = imported_case();
+    let connection = active.connection().unwrap();
+    let before: u64 = connection
+        .query_row(
+            "SELECT count(*) FROM provenance_assertion_versions",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    connection
+        .execute_batch(
+            "CREATE TRIGGER reject_report_completion BEFORE UPDATE OF status ON reports
+         WHEN NEW.status='completed' BEGIN SELECT RAISE(ABORT,'report publication rejected'); END;",
+        )
+        .unwrap();
+    let request = request(&active.meta, ReportFormatDto::Json);
+    assert!(export_report_for_case(ReportExportContext {
+        connection: &connection,
+        case: &active.meta,
+        case_root: &active.case_root,
+        request: &request,
+        cancel: &AtomicBool::new(false),
+    })
+    .is_err());
+    let after: u64 = connection
+        .query_row(
+            "SELECT count(*) FROM provenance_assertion_versions",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(before, after);
+    assert_eq!(
+        std::fs::read_dir(active.case_root.join("reports"))
+            .unwrap()
+            .count(),
+        0
+    );
+    let audits: u64 = connection
+        .query_row(
+            "SELECT count(*) FROM audit_log WHERE action='report.generate'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(audits, 0);
+    assert_eq!(
+        get_report_history(&connection, &active.meta.id.0).unwrap()[0].status,
+        ReportStatusDto::Failed
+    );
 }

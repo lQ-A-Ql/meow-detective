@@ -3,6 +3,7 @@ mod document;
 mod error;
 mod export;
 mod history;
+mod lineage;
 mod saving;
 
 use std::{
@@ -39,7 +40,7 @@ pub fn read_report_document_for_case(
             "report case does not match its context".into(),
         ));
     }
-    document::load(context)
+    document::load(context, None)
 }
 
 #[cfg(test)]
