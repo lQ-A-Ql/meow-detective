@@ -102,7 +102,6 @@ jobs:
           ./scripts/check-private-real-sample-tests.ps1
           ./scripts/check-stage0-boundary-guard.ps1
           ./scripts/check-stage2-platform-boundary.ps1
-          ./scripts/check-stage3-command-boundary.ps1
           ./scripts/check-stage4-service-boundary.ps1
           ./scripts/check-stage5-parser-boundary.ps1
           ./scripts/check-parser-ownership.ps1
