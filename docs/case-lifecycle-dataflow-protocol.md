@@ -1454,7 +1454,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 - 显式关闭后读取返回 `EVIDENCE_SESSION_CLOSED`。
 - 参数缺失或两者同时存在时返回校验错误，不做隐式回退。
 - 受影响的消息转换、真实会话、HTTP 与取消定向 Nextest 通过。
-- `check-stage5-regression-guard.ps1` 通过，MCP DTO 标记仍存在。
+- `check-stage5-regression-guard.ps1` 通过，验证 MCP HTTP、活动案件、staging 冲突和来源详情存储边界。
 - MCP 工具的结构化输入输出由同一份 Schema 生成，未保留重复手写消息。
 - 结束记录到期或来自其他案件的标识返回 `EVIDENCE_SESSION_INVALID`；记录数量、存活时间和活动会话都有上限。
 - 待发布的新会话无法在取消后转为保留状态。
@@ -1501,6 +1501,9 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 | transport DTO 删除 | 旧 `dto` 模块声明和模块文件已经删除；Bolt、谱系和存储范围的业务调用方已修改；MCP 调用方正在修改。MCP 外部 JSON-RPC、动态 JSON 数据和用户指定的前端摘要 ProtoJSON 持久化功能继续保留 |
 | 首批 Rust 协议验证 | `transport` 的 `graph_protocol`、`carving_digest_protocol`、`storage_range_protocol`、`preview_protocol` 共 10 项 Nextest 通过；后续公共错误和谱系 Schema 修改后，需要按影响范围重新验证 |
 | 首批前端协议验证 | 图谱、雕刻与摘要、完整引用匹配共 12 项定向用例通过；存储范围结构化二进制用例 3 项通过；相关文件 ESLint 通过 |
+| 集成生产检查 | `cargo check -p forensics-desktop --lib` 通过；前端 `typecheck` 与生产 `build` 通过 |
+| Bolt 句柄与协议 | `containers-bolt` 的 `--lib`、`opened_file`、`go_bbolt` 共 9 项 Nextest 通过，1 项原有私有样本跳过；worker 构建通过。Unix 专属路径替换用例尚需 Unix 环境验证 |
+| 公共错误 | `RpcError` 传递现有安全详情与建议；普通整数、64 位整数和字段存在性通过二进制适配验证 |
 | Schema 生成 | 依据各区块最终 Schema 统一生成；当前工作区尚未完成最终一致性验收 |
 | Rust 与前端回归 | 按下列验收顺序执行；既有检查点结果仅证明其执行时的代码 |
 | 阶段六整体 | 待验收 |
