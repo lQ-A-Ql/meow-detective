@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package meow.structure.coverage.context.v1;
+
+import "meow/structure/primitives/v1/primitives.proto";
+
+message CoverageContext {
+  string view_id = 1;
+  string native_namespace = 2;
+  meow.structure.primitives.v1.VersionBoundary version = 3;
+}

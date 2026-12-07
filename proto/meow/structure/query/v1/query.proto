@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package meow.structure.query.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/structure/submission/v1/submission.proto";
+import "meow/structure/v1/run.proto";
+
+message RunPlan {
+  string request_sha256 = 1;
+  meow.structure.submission.v1.StructureSubmission submission = 2;
+}
+
+message RunSummary {
+  meow.structure.v1.RunReference reference = 1;
+  uint32 attempt_number = 2;
+  uint64 event_sequence = 3;
+  string query_version = 4;
+  uint64 target_count = 5;
+  uint64 activity_count = 6;
+  RunPlan plan = 7;
+}
+
+message RunSummaryResponse {
+  oneof result {
+    RunSummary value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message RunPageRequest {
+  string case_id = 1;
+  string run_id = 2;
+  optional string cursor = 3;
+  uint32 limit = 4;
+  uint32 page_bytes = 5;
+}
+
+message PageSnapshot {
+  string case_id = 1;
+  string run_id = 2;
+  string attempt_id = 3;
+  string query_version = 4;
+  uint64 event_sequence = 5;
+  optional string next_cursor = 6;
+}

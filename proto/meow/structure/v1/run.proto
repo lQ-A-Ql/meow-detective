@@ -1,0 +1,85 @@
+syntax = "proto3";
+
+package meow.structure.v1;
+
+import "meow/common/v1/error.proto";
+
+enum RunState {
+  RUN_STATE_UNSPECIFIED = 0;
+  RUN_STATE_QUEUED = 1;
+  RUN_STATE_RUNNING = 2;
+  RUN_STATE_SUCCEEDED = 3;
+  RUN_STATE_PARTIAL = 4;
+  RUN_STATE_FAILED = 5;
+  RUN_STATE_CANCELLED = 6;
+  RUN_STATE_INTERRUPTED = 7;
+}
+
+enum ActivityState {
+  ACTIVITY_STATE_UNSPECIFIED = 0;
+  ACTIVITY_STATE_PENDING = 1;
+  ACTIVITY_STATE_READY = 2;
+  ACTIVITY_STATE_ADMITTED = 3;
+  ACTIVITY_STATE_RUNNING = 4;
+  ACTIVITY_STATE_SUCCEEDED = 5;
+  ACTIVITY_STATE_FAILED = 6;
+  ACTIVITY_STATE_BLOCKED = 7;
+  ACTIVITY_STATE_CANCELLED = 8;
+}
+
+enum TargetStatus {
+  TARGET_STATUS_UNSPECIFIED = 0;
+  TARGET_STATUS_VERIFIED = 1;
+  TARGET_STATUS_PARTIAL = 2;
+  TARGET_STATUS_NEEDS_EVIDENCE = 3;
+  TARGET_STATUS_UNSUPPORTED_FEATURE = 4;
+  TARGET_STATUS_CORRUPT_METADATA = 5;
+  TARGET_STATUS_CONFLICTED = 6;
+  TARGET_STATUS_FAILED = 7;
+  TARGET_STATUS_CANCELLED = 8;
+}
+
+message RunReference {
+  string case_id = 1;
+  string run_id = 2;
+  string attempt_id = 3;
+  RunState state = 4;
+}
+
+message RunRequest {
+  string case_id = 1;
+  string run_id = 2;
+}
+
+message RunScope {
+  oneof scope {
+    EntireRun run = 1;
+    TargetScope targets = 2;
+  }
+}
+
+message EntireRun {}
+
+message TargetScope {
+  repeated string target_ids = 1;
+}
+
+message CancelRunRequest {
+  string case_id = 1;
+  string run_id = 2;
+  RunScope scope = 3;
+}
+
+message RetryRunRequest {
+  string case_id = 1;
+  string run_id = 2;
+  RunScope scope = 3;
+  string client_request_key = 4;
+}
+
+message RunReferenceResponse {
+  oneof result {
+    RunReference value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

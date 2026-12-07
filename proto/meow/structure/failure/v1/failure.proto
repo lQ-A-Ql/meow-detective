@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package meow.structure.failure.v1;
+
+import "meow/structure/primitives/v1/primitives.proto";
+
+message MissingCapabilities {
+  repeated meow.structure.primitives.v1.CapabilityKind capabilities = 1;
+}
+
+message ResourceLimit {
+  string resource = 1;
+  uint64 required = 2;
+  uint64 limit = 3;
+}
+
+message TargetFailure {
+  oneof failure {
+    MissingCapabilities missing_capabilities = 1;
+    string missing_evidence = 2;
+    meow.structure.primitives.v1.CapabilityKind unsupported_feature = 3;
+    string corrupt_metadata = 4;
+    string conflicted = 5;
+    string cancelled = 6;
+    ResourceLimit resource_limit = 7;
+    meow.structure.primitives.v1.Empty io_unavailable = 8;
+    meow.structure.primitives.v1.Empty deadline_exceeded = 9;
+    meow.structure.primitives.v1.Empty required_dependency_failed = 10;
+  }
+}
+
+message GoalFailure {
+  oneof failure {
+    string missing_producer = 1;
+    string unsupported_platform = 2;
+    meow.structure.primitives.v1.Empty unsupported_scope = 3;
+    meow.structure.primitives.v1.Empty unsupported_goal = 4;
+    meow.structure.primitives.v1.Empty incomplete_output = 5;
+    TargetFailure target = 6;
+  }
+}

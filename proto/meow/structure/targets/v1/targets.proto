@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package meow.structure.targets.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
+import "meow/structure/coverage/v1/coverage.proto";
+import "meow/structure/failure/v1/failure.proto";
+import "meow/structure/primitives/v1/primitives.proto";
+import "meow/structure/query/v1/query.proto";
+import "meow/structure/v1/run.proto";
+
+message TargetResult {
+  string target_id = 1;
+  meow.structure.v1.TargetStatus status = 2;
+  repeated meow.structure.primitives.v1.CapabilityKind required_capabilities = 3;
+  meow.structure.coverage.v1.TargetCoverage coverage = 4;
+  repeated string evidence_ids = 5;
+  meow.structure.failure.v1.TargetFailure error = 6;
+}
+
+message StructureTarget {
+  TargetResult result = 1;
+  repeated meow.evidence.v1.EvidenceRef lineage_subjects = 2;
+  repeated meow.evidence.v1.EvidenceRef source_lineage_subjects = 3;
+  bool complete = 4;
+  bool has_proven_portion = 5;
+}
+
+message TargetPage {
+  meow.structure.query.v1.PageSnapshot snapshot = 1;
+  repeated StructureTarget entries = 2;
+}
+
+message TargetPageResponse {
+  oneof result {
+    TargetPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

@@ -24,6 +24,7 @@ mod relation;
 mod request;
 mod revocation;
 mod run;
+mod run_reference;
 mod selection;
 mod snapshot_receipt;
 mod stage;
@@ -82,6 +83,7 @@ pub use run::{
     RunKey, RunOwner, RunRequestEnvelope, RunState, StructureRunError, MAX_RUN_EVENT_SEQUENCE,
     MAX_RUN_REQUEST_BYTES,
 };
+pub use run_reference::RunReference;
 pub use snapshot_receipt::{SnapshotAnalysisReceipt, SnapshotAnalysisReceiptError};
 pub use target::{
     NamespaceFilter, NamespaceOrdering, NamespaceQuery, RuntimeScope, TargetEventClock,

@@ -1,0 +1,29 @@
+use crate::structure::{RunReference, StructureSubmission};
+
+#[derive(Debug, Clone)]
+pub struct RunPlan {
+    pub request_sha256: String,
+    pub submission: StructureSubmission,
+}
+
+#[derive(Debug, Clone)]
+pub struct RunSummary {
+    pub reference: RunReference,
+    pub attempt_number: u32,
+    pub event_sequence: u64,
+    pub query_version: String,
+    pub target_count: u64,
+    pub activity_count: u64,
+    pub plan: Option<RunPlan>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RunPage<T> {
+    pub case_id: String,
+    pub run_id: String,
+    pub attempt_id: String,
+    pub query_version: String,
+    pub event_sequence: u64,
+    pub entries: Vec<T>,
+    pub next_cursor: Option<String>,
+}

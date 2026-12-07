@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package meow.structure.receipts.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/common/v1/identity.proto";
+import "meow/structure/primitives/v1/primitives.proto";
+
+message ReceiptRequest {
+  string case_id = 1;
+  string run_id = 2;
+  string attempt_id = 3;
+  string receipt_id = 4;
+}
+
+message AttemptReference {
+  string attempt_id = 1;
+  string owner = 2;
+}
+
+message NativeReadPlanReference {
+  string sha256 = 1;
+  string root_operation_id = 2;
+}
+
+message NativeReadTraceReference {
+  string storage_identity_sha256 = 1;
+  string trace_id = 2;
+  string manifest_sha256 = 3;
+  uint64 manifest_bytes = 4;
+  NativeReadPlanReference selected_plan = 5;
+  uint64 event_count = 6;
+  uint64 plan_count = 7;
+  uint64 page_count = 8;
+}
+
+message VerificationReceipt {
+  string id = 1;
+  meow.common.v1.SourceRevisionRef source_revision = 2;
+  repeated meow.common.v1.SourceRevisionRef dependency_revisions = 3;
+  string scope_fingerprint = 4;
+  string generation_identity = 5;
+  string target_fingerprint = 6;
+  string adapter_version = 7;
+  string policy_version = 8;
+  repeated meow.structure.primitives.v1.ByteRange ranges = 9;
+  uint64 bytes_verified = 10;
+  string output_sha256 = 11;
+  optional string expected_sha256 = 12;
+  string verification = 13;
+  AttemptReference attempt = 14;
+  NativeReadTraceReference native_trace = 15;
+}
+
+message SnapshotReceipt {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+  repeated meow.common.v1.SourceRevisionRef dependency_revisions = 2;
+  string target_id = 3;
+  repeated string input_capability_ids = 4;
+  string generation_identity = 5;
+  string scope_fingerprint = 6;
+  string output_sha256 = 7;
+  AttemptReference attempt = 8;
+  string verifier_id = 9;
+  string policy_version = 10;
+  string id = 11;
+}
+
+message StructureReceipt {
+  string case_id = 1;
+  string run_id = 2;
+  string attempt_id = 3;
+  oneof receipt {
+    VerificationReceipt range = 4;
+    SnapshotReceipt snapshot = 5;
+  }
+}
+
+message ReceiptResponse {
+  oneof result {
+    StructureReceipt value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

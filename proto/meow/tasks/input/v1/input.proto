@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package meow.tasks.input.v1;
+
+import "meow/evidence/v1/binding.proto";
+import "meow/evidence/v1/reference.proto";
+
+message SourceTaskInput {
+  meow.evidence.v1.EvidenceBinding binding = 1;
+  string input_fingerprint = 2;
+}
+
+message RegistrySessionInput {
+  meow.evidence.v1.EvidenceBinding binding = 1;
+  meow.evidence.v1.EvidenceRef file_ref = 2;
+  string session_id = 3;
+  string source_fingerprint = 4;
+}
+
+message TaskInputIdentity {
+  oneof identity {
+    SourceTaskInput source = 1;
+    RegistrySessionInput registry_session = 2;
+  }
+}

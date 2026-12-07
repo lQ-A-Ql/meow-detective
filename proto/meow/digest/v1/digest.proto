@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package meow.digest.v1;
+
+import "meow/common/v1/identity.proto";
+import "meow/evidence/v1/reference.proto";
+
+enum DigestScope {
+  DIGEST_SCOPE_UNSPECIFIED = 0;
+  DIGEST_SCOPE_CONTAINER_FILE = 1;
+  DIGEST_SCOPE_CONTAINER_SET = 2;
+  DIGEST_SCOPE_LOGICAL_DISK = 3;
+  DIGEST_SCOPE_PARTITION = 4;
+  DIGEST_SCOPE_FILE = 5;
+  DIGEST_SCOPE_DERIVED_EVIDENCE = 6;
+}
+
+enum DigestAlgorithm {
+  DIGEST_ALGORITHM_UNSPECIFIED = 0;
+  DIGEST_ALGORITHM_MD5 = 1;
+  DIGEST_ALGORITHM_SHA1 = 2;
+  DIGEST_ALGORITHM_SHA256 = 3;
+  DIGEST_ALGORITHM_SM3 = 4;
+}
+
+enum DigestStatus {
+  DIGEST_STATUS_UNSPECIFIED = 0;
+  DIGEST_STATUS_RUNNING = 1;
+  DIGEST_STATUS_COMPLETED = 2;
+  DIGEST_STATUS_CANCELLED = 3;
+  DIGEST_STATUS_FAILED = 4;
+}
+
+message PartitionDigestTarget {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+  uint32 partition_index = 2;
+}
+
+message DigestRequest {
+  DigestAlgorithm algorithm = 1;
+  bool force_recompute = 2;
+  oneof target {
+    meow.common.v1.SourceRevisionRef container_file = 3;
+    meow.common.v1.SourceRevisionRef container_set = 4;
+    meow.common.v1.SourceRevisionRef logical_disk = 5;
+    PartitionDigestTarget partition = 6;
+    meow.evidence.v1.EvidenceRef file = 7;
+    meow.common.v1.SourceRevisionRef derived_evidence = 8;
+  }
+}
+
+message EvidenceDigest {
+  DigestScope scope = 1;
+  DigestAlgorithm algorithm = 2;
+  string value = 3;
+  uint64 byte_length = 4;
+  DigestStatus status = 5;
+}

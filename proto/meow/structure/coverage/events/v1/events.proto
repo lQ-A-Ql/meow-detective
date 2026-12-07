@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package meow.structure.coverage.events.v1;
+
+import "meow/structure/coverage/context/v1/context.proto";
+import "meow/structure/primitives/v1/primitives.proto";
+
+message NativeSequenceRange {
+  uint64 first = 1;
+  uint64 last_inclusive = 2;
+}
+
+message EventClock {
+  oneof basis {
+    meow.structure.primitives.v1.Empty utc = 1;
+    sint32 fixed_offset_seconds = 2;
+    meow.structure.primitives.v1.Empty timezone_unknown = 3;
+    string monotonic_clock_id = 4;
+  }
+  optional uint64 uncertainty_nanoseconds = 5;
+}
+
+message EventCoverage {
+  meow.structure.coverage.context.v1.CoverageContext context = 1;
+  string sequence_domain = 2;
+  string native_ordering_id = 3;
+  repeated NativeSequenceRange requested = 4;
+  repeated NativeSequenceRange verified = 5;
+  repeated NativeSequenceRange native_gaps = 6;
+  repeated NativeSequenceRange unknown = 7;
+  repeated NativeSequenceRange unreadable = 8;
+  string ordering = 9;
+  EventClock event_clock = 10;
+  EventClock observation_clock = 11;
+  EventClock receipt_clock = 12;
+}

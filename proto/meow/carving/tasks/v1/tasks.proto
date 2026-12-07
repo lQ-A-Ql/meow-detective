@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package meow.carving.tasks.v1;
+
+import "meow/common/v1/identity.proto";
+
+message CarvingRequest {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+  optional uint64 offset = 2;
+  optional uint64 length = 3;
+}
+
+message CarvedArtifact {
+  string artifact_id = 1;
+  meow.common.v1.SourceRevisionRef source_revision = 2;
+  string input_fingerprint = 3;
+  string view = 4;
+  uint64 offset = 5;
+  uint64 length = 6;
+  bytes sha256 = 7;
+  string validator_version = 8;
+}
+
+message CarvingRejection {
+  uint64 offset = 1;
+  string status = 2;
+  string reason = 3;
+}
+
+message CarvingSummary {
+  uint64 scanned_bytes = 1;
+  uint64 range_offset = 2;
+  uint64 range_length = 3;
+  uint32 candidates = 4;
+  uint32 complete = 5;
+  uint32 partial = 6;
+  uint32 rejected = 7;
+  repeated CarvedArtifact artifacts = 8;
+  bool artifacts_truncated = 9;
+  repeated CarvingRejection rejections = 10;
+}

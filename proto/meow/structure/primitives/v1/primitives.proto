@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package meow.structure.primitives.v1;
+
+enum Goal {
+  GOAL_UNSPECIFIED = 0;
+  GOAL_INVENTORY = 1;
+  GOAL_NAMESPACE_QUERY = 2;
+  GOAL_RANGE_READ = 3;
+  GOAL_EXPORT = 4;
+  GOAL_ANALYZE = 5;
+  GOAL_EVENT_QUERY = 6;
+  GOAL_HISTORICAL_QUERY = 7;
+  GOAL_DEEP_VERIFY = 8;
+  GOAL_RUNTIME_INSPECTION = 9;
+}
+
+enum CapabilityKind {
+  CAPABILITY_KIND_UNSPECIFIED = 0;
+  CAPABILITY_KIND_ACQUIRED_BYTES = 1;
+  CAPABILITY_KIND_CONTAINER_METADATA = 2;
+  CAPABILITY_KIND_MEMBER_METADATA = 3;
+  CAPABILITY_KIND_BLOCK_RANGE = 4;
+  CAPABILITY_KIND_DEVICE_SET = 5;
+  CAPABILITY_KIND_COMMITTED_TREE = 6;
+  CAPABILITY_KIND_NAMESPACE = 7;
+  CAPABILITY_KIND_FILE_RANGE = 8;
+  CAPABILITY_KIND_OBJECT_INVENTORY = 9;
+  CAPABILITY_KIND_OBJECT_RANGE = 10;
+  CAPABILITY_KIND_KV_INVENTORY = 11;
+  CAPABILITY_KIND_KEY_RANGE = 12;
+  CAPABILITY_KIND_LOG_FRAMES = 13;
+  CAPABILITY_KIND_EVENT_RANGE = 14;
+  CAPABILITY_KIND_RESOURCE_RECORDS = 15;
+  CAPABILITY_KIND_RUNTIME_STATE = 16;
+}
+
+enum ReadPriority {
+  READ_PRIORITY_UNSPECIFIED = 0;
+  READ_PRIORITY_INTERACTIVE = 1;
+  READ_PRIORITY_NORMAL = 2;
+  READ_PRIORITY_DEFERRED = 3;
+}
+
+message Empty {}
+
+message ByteRange {
+  uint64 start = 1;
+  uint64 length = 2;
+}
+
+message VersionBoundary {
+  string adapter_id = 1;
+  string native_kind = 2;
+  string native_value = 3;
+  string witness_sha256 = 4;
+}
+
+message VersionSelection {
+  oneof selection {
+    Empty current = 1;
+    string exact_view_id = 2;
+    VersionBoundary historical = 3;
+  }
+}

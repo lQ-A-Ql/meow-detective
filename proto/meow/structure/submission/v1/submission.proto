@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package meow.structure.submission.v1;
+
+import "meow/common/v1/identity.proto";
+import "meow/structure/primitives/v1/primitives.proto";
+import "meow/structure/selectors/v1/selector.proto";
+
+message IntakeReference {
+  string case_id = 1;
+  string ticket_id = 2;
+  string source_id = 3;
+  string acquisition_id = 4;
+}
+
+message InputReference {
+  oneof input {
+    meow.common.v1.SourceCaptureRef registered = 1;
+    IntakeReference intake = 2;
+  }
+}
+
+message ResourcePolicy {
+  uint64 bytes = 1;
+  uint32 readers = 2;
+  uint32 handles = 3;
+  uint32 cpu = 4;
+  uint32 io_domains = 5;
+  meow.structure.primitives.v1.ReadPriority priority = 6;
+  optional uint64 deadline_unix_ms = 7;
+  uint32 active_work_items = 8;
+  uint32 page_rows = 9;
+  uint64 page_bytes = 10;
+}
+
+message ImportSetMember {
+  string id = 1;
+  uint32 index = 2;
+  uint32 count = 3;
+}
+
+message SourceImportOptions {
+  string source_id = 1;
+  string source_kind = 2;
+  string platform = 3;
+  optional string profile = 4;
+  ImportSetMember import_set = 5;
+}
+
+message ImportOptions {
+  repeated SourceImportOptions sources = 1;
+  string analysis_mode = 2;
+  optional uint32 max_import_workers = 3;
+  optional uint32 max_analysis_workers = 4;
+}
+
+message StructureSubmission {
+  string case_id = 1;
+  repeated InputReference inputs = 2;
+  repeated meow.structure.selectors.v1.TargetSelector targets = 3;
+  meow.structure.primitives.v1.VersionSelection version_selection = 4;
+  repeated meow.structure.primitives.v1.Goal goals = 5;
+  repeated string analysis_profiles = 6;
+  ResourcePolicy resource_policy = 7;
+  repeated string adapter_hints = 8;
+  ImportOptions import_options = 9;
+}
+
+message PlanRunRequest {
+  StructureSubmission submission = 1;
+  string client_request_key = 2;
+}

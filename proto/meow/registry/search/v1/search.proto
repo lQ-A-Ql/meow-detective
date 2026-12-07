@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package meow.registry.search.v1;
+
+import "meow/evidence/v1/reference.proto";
+
+enum RegistryOverlaySource {
+  REGISTRY_OVERLAY_SOURCE_UNSPECIFIED = 0;
+  REGISTRY_OVERLAY_SOURCE_BASE = 1;
+  REGISTRY_OVERLAY_SOURCE_RECOVERED = 2;
+  REGISTRY_OVERLAY_SOURCE_MERGED = 3;
+}
+
+message RegistrySearchRequest {
+  meow.evidence.v1.EvidenceRef file_ref = 1;
+  string session_id = 2;
+  string query = 3;
+}
+
+message RegistrySearchHit {
+  string kind = 1;
+  string path = 2;
+  string name = 3;
+  uint32 cell_offset = 4;
+  string matched_field = 5;
+  string preview = 6;
+  uint32 key_cell_offset = 7;
+  optional uint32 value_index = 8;
+  optional uint64 data_offset = 9;
+  RegistryOverlaySource overlay_source = 10;
+  RegistryOverlaySource data_overlay_source = 11;
+}
+
+message RegistrySearchPage {
+  repeated RegistrySearchHit hits = 1;
+  uint32 scanned_keys = 2;
+  uint32 scanned_values = 3;
+  uint32 skipped_count = 4;
+  bool truncated = 5;
+  uint64 total_matches = 6;
+  bool complete = 7;
+}

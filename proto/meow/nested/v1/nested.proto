@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package meow.nested.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/common/v1/identity.proto";
+import "meow/evidence/v1/reference.proto";
+
+message NestedImportRequest {
+  meow.evidence.v1.EvidenceRef file_ref = 1;
+}
+
+message NestedLineage {
+  meow.evidence.v1.EvidenceRef parent_file_ref = 1;
+  string nested_file_path = 2;
+  optional string derived_data_source_id = 3;
+  uint64 offset = 4;
+  uint64 length = 5;
+  string probe_kind = 6;
+}
+
+message NestedMaterialized {
+  NestedLineage lineage = 1;
+  string derived_data_source_id = 2;
+  string import_state = 3;
+  optional string import_job_id = 4;
+}
+
+message GetNestedLineageRequest {
+  string case_id = 1;
+  meow.common.v1.SourceRevisionRef parent_source = 2;
+}
+
+message NestedLineages {
+  repeated NestedLineage items = 1;
+}
+
+message GetNestedLineageResponse {
+  oneof result {
+    NestedLineages value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message MaterializeNestedRequest {
+  string case_id = 1;
+  meow.evidence.v1.EvidenceRef file_ref = 2;
+}

@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package meow.structure.coverage.bytes.v1;
+
+import "meow/structure/primitives/v1/primitives.proto";
+
+message ByteCoverage {
+  uint64 target_size = 1;
+  repeated meow.structure.primitives.v1.ByteRange requested = 2;
+  repeated meow.structure.primitives.v1.ByteRange verified = 3;
+  repeated meow.structure.primitives.v1.ByteRange native_holes = 4;
+  repeated meow.structure.primitives.v1.ByteRange unknown = 5;
+  repeated meow.structure.primitives.v1.ByteRange unreadable = 6;
+}

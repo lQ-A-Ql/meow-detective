@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package meow.structure.events.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/structure/failure/v1/failure.proto";
+import "meow/structure/primitives/v1/primitives.proto";
+import "meow/structure/query/v1/query.proto";
+import "meow/structure/v1/run.proto";
+
+message ActivityStateChanged {
+  string work_key = 1;
+  meow.structure.v1.ActivityState state = 2;
+}
+
+message GoalMetadata {
+  string consumer_id = 1;
+  meow.structure.primitives.v1.Goal goal = 2;
+  optional string profile_id = 3;
+  meow.structure.v1.TargetStatus status = 4;
+  meow.structure.failure.v1.GoalFailure error = 5;
+}
+
+message GoalSupport {
+  string consumer_id = 1;
+  meow.structure.primitives.v1.Goal goal = 2;
+  optional string profile_id = 3;
+  string work_key = 4;
+  optional string evidence_id = 5;
+}
+
+message CheckpointSaved {
+  string work_key = 1;
+  string checkpoint_id = 2;
+}
+
+message RunEvent {
+  string run_id = 1;
+  string attempt_id = 2;
+  uint64 sequence = 3;
+  oneof event {
+    meow.structure.v1.RunState state_changed = 4;
+    string activity_registered = 5;
+    ActivityStateChanged activity_state_changed = 6;
+    string target_recorded = 7;
+    GoalMetadata goal_result_recorded = 8;
+    GoalSupport goal_support_recorded = 9;
+    CheckpointSaved checkpoint_saved = 10;
+  }
+}
+
+message EventPage {
+  meow.structure.query.v1.PageSnapshot snapshot = 1;
+  repeated RunEvent entries = 2;
+}
+
+message EventPageResponse {
+  oneof result {
+    EventPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

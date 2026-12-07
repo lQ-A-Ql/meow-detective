@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package meow.structure.coverage.keys.v1;
+
+import "meow/structure/coverage/context/v1/context.proto";
+import "meow/structure/primitives/v1/primitives.proto";
+
+message NativeKey {
+  bytes native_key = 1;
+  bytes sort_key = 2;
+}
+
+message KeyBoundary {
+  oneof boundary {
+    meow.structure.primitives.v1.Empty unbounded_start = 1;
+    NativeKey before = 2;
+    NativeKey after = 3;
+    meow.structure.primitives.v1.Empty unbounded_end = 4;
+  }
+}
+
+message NativeKeyRange {
+  KeyBoundary lower = 1;
+  KeyBoundary upper = 2;
+}
+
+message KeyOrdering {
+  string comparator_id = 1;
+  string sort_key_encoding_id = 2;
+  string witness_sha256 = 3;
+}
+
+message KeyCoverage {
+  meow.structure.coverage.context.v1.CoverageContext context = 1;
+  KeyOrdering ordering = 2;
+  repeated NativeKeyRange requested = 3;
+  repeated NativeKeyRange verified = 4;
+  repeated NativeKeyRange tombstones = 5;
+  repeated NativeKeyRange unknown = 6;
+  repeated NativeKeyRange unreadable = 7;
+}

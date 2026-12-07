@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package meow.structure.coverage.runtime.v1;
+
+import "meow/structure/coverage/context/v1/context.proto";
+import "meow/structure/primitives/v1/primitives.proto";
+
+message MemoryRegion {
+  string process_id = 1;
+  meow.structure.primitives.v1.ByteRange range = 2;
+}
+
+message NativeState {
+  string native_kind = 1;
+  string native_id = 2;
+}
+
+message RuntimeComponent {
+  oneof component {
+    string process_id = 1;
+    MemoryRegion memory_region = 2;
+    NativeState native_state = 3;
+  }
+}
+
+message RuntimeCoverage {
+  meow.structure.coverage.context.v1.CoverageContext context = 1;
+  string snapshot_id = 2;
+  repeated RuntimeComponent requested = 3;
+  repeated RuntimeComponent captured = 4;
+  repeated RuntimeComponent not_captured = 5;
+  repeated RuntimeComponent unavailable = 6;
+  repeated RuntimeComponent unknown = 7;
+}

@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package meow.tasks.request.v1;
+
+import "meow/carving/tasks/v1/tasks.proto";
+import "meow/content/index/v1/index.proto";
+import "meow/digest/v1/digest.proto";
+import "meow/nested/v1/nested.proto";
+import "meow/registry/search/v1/search.proto";
+
+message EvidenceTaskRequest {
+  oneof task {
+    meow.carving.tasks.v1.CarvingRequest carve_png = 1;
+    meow.carving.tasks.v1.CarvingRequest carve_zip = 2;
+    meow.digest.v1.DigestRequest digest = 3;
+    meow.nested.v1.NestedImportRequest nested_import = 4;
+    meow.content.index.v1.ContentIndexRequest content_index = 5;
+    meow.registry.search.v1.RegistrySearchRequest registry_search = 6;
+  }
+}
+
+message StartEvidenceTaskRequest {
+  string case_id = 1;
+  EvidenceTaskRequest request = 2;
+}
+
+message EvidenceTaskRequestById {
+  string case_id = 1;
+  string task_id = 2;
+}

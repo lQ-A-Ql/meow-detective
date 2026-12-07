@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package meow.structure.bootstrap.v1;
+
+import "meow/common/v1/identity.proto";
+import "meow/structure/failure/v1/failure.proto";
+import "meow/structure/planning/v1/planning.proto";
+import "meow/structure/primitives/v1/primitives.proto";
+
+message LogicalIdentity {
+  uint64 logical_size = 1;
+  string logical_sha256 = 2;
+  repeated meow.structure.primitives.v1.ByteRange verified_ranges = 3;
+}
+
+message PhysicalMember {
+  uint32 member_index = 1;
+  uint64 byte_length = 2;
+  string sha256 = 3;
+}
+
+message PhysicalIdentity {
+  string metadata_identity = 1;
+  string content_manifest_sha256 = 2;
+  repeated PhysicalMember members = 3;
+}
+
+message FrozenReceipt {
+  string id = 1;
+  meow.structure.planning.v1.BootstrapDefinition definition = 2;
+  meow.common.v1.SourceCaptureRef capture = 3;
+  string owner_id = 4;
+  LogicalIdentity logical = 5;
+  PhysicalIdentity physical = 6;
+}
+
+message SourceRevisionContent {
+  string acquisition_id = 1;
+  uint64 logical_size = 2;
+  optional string metadata_identity = 3;
+  string metadata_identity_status = 4;
+  optional string logical_sha256 = 5;
+  string logical_sha256_status = 6;
+  optional string container_sha256 = 7;
+  string container_sha256_status = 8;
+  string consistency = 9;
+}
+
+message ObservationReceipt {
+  string id = 1;
+  meow.structure.planning.v1.BootstrapDefinition definition = 2;
+  meow.common.v1.SourceCaptureRef capture = 3;
+  string owner_id = 4;
+  SourceRevisionContent content = 5;
+}
+
+message BootstrapFailure {
+  meow.structure.planning.v1.BootstrapDefinition definition = 1;
+  meow.structure.failure.v1.TargetFailure failure = 2;
+}
+
+message BootstrapResult {
+  oneof result {
+    FrozenReceipt frozen = 1;
+    ObservationReceipt observed = 2;
+    BootstrapFailure failed = 3;
+  }
+}

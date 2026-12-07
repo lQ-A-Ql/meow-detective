@@ -129,6 +129,11 @@ try {
       --config (Join-Path $repoRoot 'frontend/.prettierrc.json') `
       --ignore-path (Join-Path $repoRoot 'frontend/.prettierignore') --write $file.FullName
     if ($LASTEXITCODE -ne 0) { throw "Formatting generated TypeScript module failed: $($file.Name)" }
+    $text = [System.IO.File]::ReadAllText($file.FullName)
+    $normalized = $text.TrimEnd("`r", "`n") + "`n"
+    if ($normalized -cne $text) {
+      [System.IO.File]::WriteAllText($file.FullName, $normalized, (New-Object System.Text.UTF8Encoding($false)))
+    }
   }
   $differences = @(
     Sync-Output $generatedRust $rustOut 'mod.rs'

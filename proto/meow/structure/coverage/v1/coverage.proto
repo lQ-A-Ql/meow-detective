@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package meow.structure.coverage.v1;
+
+import "meow/structure/coverage/bytes/v1/bytes.proto";
+import "meow/structure/coverage/events/v1/events.proto";
+import "meow/structure/coverage/keys/v1/keys.proto";
+import "meow/structure/coverage/namespace/v1/namespace.proto";
+import "meow/structure/coverage/runtime/v1/runtime.proto";
+import "meow/structure/selectors/v1/selector.proto";
+
+message TargetCoverage {
+  oneof coverage {
+    meow.structure.selectors.v1.TargetSelector unresolved = 1;
+    meow.structure.coverage.bytes.v1.ByteCoverage bytes = 2;
+    meow.structure.coverage.namespace.v1.NamespaceCoverage namespace = 3;
+    meow.structure.coverage.keys.v1.KeyCoverage keys = 4;
+    meow.structure.coverage.events.v1.EventCoverage events = 5;
+    meow.structure.coverage.runtime.v1.RuntimeCoverage runtime = 6;
+  }
+}

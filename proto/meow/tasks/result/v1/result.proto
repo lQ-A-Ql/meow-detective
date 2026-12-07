@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package meow.tasks.result.v1;
+
+import "meow/carving/tasks/v1/tasks.proto";
+import "meow/content/index/v1/index.proto";
+import "meow/digest/v1/digest.proto";
+import "meow/nested/v1/nested.proto";
+import "meow/registry/search/v1/search.proto";
+
+message EvidenceTaskResult {
+  oneof result {
+    meow.carving.tasks.v1.CarvingSummary carve_png = 1;
+    meow.carving.tasks.v1.CarvingSummary carve_zip = 2;
+    meow.digest.v1.EvidenceDigest digest = 3;
+    meow.nested.v1.NestedMaterialized nested_import = 4;
+    meow.content.index.v1.ContentIndexSummary content_index = 5;
+    meow.registry.search.v1.RegistrySearchPage registry_search = 6;
+  }
+}

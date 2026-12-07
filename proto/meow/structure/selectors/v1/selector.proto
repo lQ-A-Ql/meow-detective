@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package meow.structure.selectors.v1;
+
+import "meow/structure/primitives/v1/primitives.proto";
+import "meow/structure/selectors/queries/v1/queries.proto";
+
+message BlockTarget {
+  string view_id = 1;
+  meow.structure.primitives.v1.ByteRange range = 2;
+}
+
+message FileTarget {
+  string view_id = 1;
+  string namespace_snapshot = 2;
+  string file_entry_id = 3;
+  optional string stream = 4;
+  meow.structure.primitives.v1.ByteRange range = 5;
+}
+
+message ObjectTarget {
+  string view_id = 1;
+  string native_namespace = 2;
+  string object_id = 3;
+  string object_version = 4;
+  meow.structure.primitives.v1.ByteRange range = 5;
+}
+
+message KeyTarget {
+  string view_id = 1;
+  string native_namespace = 2;
+  meow.structure.selectors.queries.v1.KeyRange range = 3;
+  meow.structure.primitives.v1.VersionBoundary boundary = 4;
+}
+
+message NamespaceTarget {
+  string view_id = 1;
+  string namespace_snapshot = 2;
+  string root_id = 3;
+  meow.structure.selectors.queries.v1.NamespaceQuery query = 4;
+}
+
+message EventTarget {
+  string view_id = 1;
+  string sequence_domain = 2;
+  meow.structure.primitives.v1.VersionBoundary boundary = 3;
+  meow.structure.selectors.queries.v1.SequenceRange range = 4;
+  meow.structure.selectors.queries.v1.EventTimeRange time = 5;
+  string ordering = 6;
+}
+
+message RuntimeTarget {
+  string view_id = 1;
+  string snapshot_id = 2;
+  string state_kind = 3;
+  meow.structure.selectors.queries.v1.RuntimeScope scope = 4;
+}
+
+message TargetSelector {
+  oneof target {
+    BlockTarget block = 1;
+    FileTarget file = 2;
+    ObjectTarget object = 3;
+    KeyTarget key = 4;
+    NamespaceTarget namespace = 5;
+    EventTarget event = 6;
+    RuntimeTarget runtime = 7;
+  }
+}

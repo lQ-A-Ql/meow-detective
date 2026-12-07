@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package meow.structure.coverage.namespace.v1;
+
+import "meow/structure/coverage/context/v1/context.proto";
+
+message NamespacePage {
+  optional string input_cursor = 1;
+  uint64 first_ordinal = 2;
+  uint64 object_count = 3;
+  string page_sha256 = 4;
+  bool verified = 5;
+  oneof end {
+    string more_cursor = 6;
+    string eof_witness_sha256 = 7;
+  }
+}
+
+message NamespaceManifest {
+  uint64 page_count = 1;
+  uint64 verified_objects = 2;
+  string last_page_sha256 = 3;
+  string last_receipt_id = 4;
+  optional string eof_witness_sha256 = 5;
+  string manifest_sha256 = 6;
+}
+
+message NamespaceCoverage {
+  meow.structure.coverage.context.v1.CoverageContext context = 1;
+  string root_id = 2;
+  string query_sha256 = 3;
+  string ordering_id = 4;
+  repeated NamespacePage pages = 5;
+  NamespaceManifest manifest = 6;
+}

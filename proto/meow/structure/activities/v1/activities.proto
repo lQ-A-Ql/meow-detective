@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package meow.structure.activities.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/structure/bootstrap/v1/bootstrap.proto";
+import "meow/structure/failure/v1/failure.proto";
+import "meow/structure/planning/v1/planning.proto";
+import "meow/structure/query/v1/query.proto";
+import "meow/structure/v1/run.proto";
+
+message StructureActivity {
+  string work_key = 1;
+  string attempt_id = 2;
+  string target_id = 3;
+  meow.structure.v1.ActivityState state = 4;
+  repeated string dependencies = 5;
+  repeated string input_capability_ids = 6;
+  meow.structure.planning.v1.ActivityPlan plan = 7;
+  optional string output_receipt = 8;
+  meow.structure.bootstrap.v1.BootstrapResult result = 9;
+  meow.structure.failure.v1.TargetFailure error = 10;
+}
+
+message ActivityPage {
+  meow.structure.query.v1.PageSnapshot snapshot = 1;
+  repeated StructureActivity entries = 2;
+}
+
+message ActivityPageResponse {
+  oneof result {
+    ActivityPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

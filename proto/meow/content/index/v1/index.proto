@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package meow.content.index.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/common/v1/identity.proto";
+import "meow/evidence/v1/binding.proto";
+
+message ContentIndexRequest {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+}
+
+message ContentIndexSummary {
+  uint64 indexed = 1;
+  uint64 binary = 2;
+  uint64 oversized = 3;
+  uint64 unreadable = 4;
+  uint64 unsupported_encoding = 5;
+  uint64 not_applicable = 6;
+  uint64 expected = 7;
+  bool complete = 8;
+}
+
+message ContentIndexCoverage {
+  meow.evidence.v1.EvidenceBinding binding = 1;
+  ContentIndexSummary summary = 2;
+  bool stale = 3;
+  optional string input_fingerprint = 4;
+}
+
+message ContentIndexCoverageRequest {
+  string case_id = 1;
+  meow.common.v1.SourceRevisionRef source_revision = 2;
+}
+
+message ContentIndexCoverageResponse {
+  oneof result {
+    ContentIndexCoverage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

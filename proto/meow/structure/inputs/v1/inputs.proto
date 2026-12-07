@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package meow.structure.inputs.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/structure/bootstrap/v1/bootstrap.proto";
+import "meow/structure/planning/v1/planning.proto";
+
+message RunInputRequest {
+  string case_id = 1;
+  string run_id = 2;
+  string attempt_id = 3;
+  string ticket_id = 4;
+}
+
+message RunInput {
+  string case_id = 1;
+  string run_id = 2;
+  string attempt_id = 3;
+  string ticket_id = 4;
+  string work_key = 5;
+  string input_subject_id = 6;
+  meow.structure.planning.v1.BootstrapActivityPlan definition = 7;
+  repeated string dependencies = 8;
+  meow.structure.bootstrap.v1.BootstrapResult result = 9;
+}
+
+message RunInputResponse {
+  oneof result {
+    RunInput value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

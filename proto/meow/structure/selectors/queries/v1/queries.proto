@@ -1,0 +1,86 @@
+syntax = "proto3";
+
+package meow.structure.selectors.queries.v1;
+
+import "meow/structure/primitives/v1/primitives.proto";
+
+message KeyBound {
+  bytes key = 1;
+  bool inclusive = 2;
+}
+
+message KeyOrdering {
+  oneof ordering {
+    meow.structure.primitives.v1.Empty bytewise = 1;
+    string native_comparator_id = 2;
+  }
+}
+
+message KeyInterval {
+  KeyBound lower = 1;
+  KeyBound upper = 2;
+  KeyOrdering ordering = 3;
+}
+
+message KeyRange {
+  oneof range {
+    meow.structure.primitives.v1.Empty all = 1;
+    bytes exact = 2;
+    KeyInterval interval = 3;
+  }
+}
+
+message NativePredicate {
+  string predicate_id = 1;
+  string value = 2;
+}
+
+message NamespaceFilter {
+  oneof filter {
+    string name_prefix = 1;
+    string path_prefix = 2;
+    string entry_kind = 3;
+    NativePredicate native_predicate = 4;
+  }
+}
+
+message NamespaceOrdering {
+  oneof ordering {
+    string native_ordering_id = 1;
+    meow.structure.primitives.v1.Empty name_ascending = 2;
+    meow.structure.primitives.v1.Empty name_descending = 3;
+  }
+}
+
+message NamespaceQuery {
+  repeated NamespaceFilter filters = 1;
+  repeated string fields = 2;
+  NamespaceOrdering ordering = 3;
+  uint32 page_size = 4;
+  optional string cursor = 5;
+}
+
+message SequenceRange {
+  optional uint64 first = 1;
+  optional uint64 last_inclusive = 2;
+}
+
+message EventTimeRange {
+  string clock = 1;
+  sint64 start_unix_ms = 2;
+  sint64 end_unix_ms = 3;
+}
+
+message RuntimeRegion {
+  optional uint64 process_id = 1;
+  string region_id = 2;
+  meow.structure.primitives.v1.ByteRange range = 3;
+}
+
+message RuntimeScope {
+  oneof scope {
+    meow.structure.primitives.v1.Empty snapshot = 1;
+    uint64 process_id = 2;
+    RuntimeRegion region = 3;
+  }
+}

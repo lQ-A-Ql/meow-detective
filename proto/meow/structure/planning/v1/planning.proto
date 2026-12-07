@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package meow.structure.planning.v1;
+
+import "meow/common/v1/identity.proto";
+import "meow/structure/coverage/v1/coverage.proto";
+import "meow/structure/primitives/v1/primitives.proto";
+import "meow/structure/selectors/v1/selector.proto";
+import "meow/structure/submission/v1/submission.proto";
+
+message NativeSequenceOrdering {
+  string domain = 1;
+  string boundary_sha256 = 2;
+}
+
+message NamespaceKeyOrdering {
+  string snapshot = 1;
+  bool descending = 2;
+}
+
+message OrderingRequirement {
+  oneof ordering {
+    meow.structure.primitives.v1.Empty unordered = 1;
+    NativeSequenceOrdering native_sequence = 2;
+    NamespaceKeyOrdering namespace_key = 3;
+  }
+}
+
+message WorkIdentity {
+  string operation_id = 1;
+  string adapter_id = 2;
+  string adapter_version = 3;
+  string goal_id = 4;
+  repeated string input_capability_versions = 5;
+  string selector_sha256 = 6;
+  string version_witness_sha256 = 7;
+  string scope_witness_sha256 = 8;
+  OrderingRequirement ordering = 9;
+  string policy_version = 10;
+}
+
+message ActivitySubject {
+  oneof subject {
+    meow.structure.selectors.v1.TargetSelector target = 1;
+    meow.common.v1.SourceCaptureRef source = 2;
+  }
+}
+
+message StandardActivityPlan {
+  WorkIdentity work = 1;
+  string stage = 2;
+  ActivitySubject subject = 3;
+  string scope_id = 4;
+  repeated meow.structure.primitives.v1.CapabilityKind required_capabilities = 5;
+  meow.structure.coverage.v1.TargetCoverage requested_coverage = 6;
+}
+
+message BootstrapDefinition {
+  uint32 schema_version = 1;
+  meow.structure.submission.v1.IntakeReference input = 2;
+  string request_sha256 = 3;
+  string source_kind = 4;
+}
+
+message BootstrapActivityPlan {
+  uint32 schema_version = 1;
+  WorkIdentity work = 2;
+  string stage = 3;
+  BootstrapDefinition bootstrap = 4;
+  string input_subject_id = 5;
+}
+
+message ActivityPlan {
+  oneof plan {
+    StandardActivityPlan standard = 1;
+    BootstrapActivityPlan bootstrap = 2;
+  }
+}

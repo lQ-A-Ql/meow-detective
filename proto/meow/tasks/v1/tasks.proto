@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package meow.tasks.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/tasks/input/v1/input.proto";
+import "meow/tasks/result/v1/result.proto";
+
+enum EvidenceTaskKind {
+  EVIDENCE_TASK_KIND_UNSPECIFIED = 0;
+  EVIDENCE_TASK_KIND_CARVE_PNG = 1;
+  EVIDENCE_TASK_KIND_CARVE_ZIP = 2;
+  EVIDENCE_TASK_KIND_DIGEST = 3;
+  EVIDENCE_TASK_KIND_NESTED_IMPORT = 4;
+  EVIDENCE_TASK_KIND_CONTENT_INDEX = 5;
+  EVIDENCE_TASK_KIND_REGISTRY_SEARCH = 6;
+}
+
+enum EvidenceTaskState {
+  EVIDENCE_TASK_STATE_UNSPECIFIED = 0;
+  EVIDENCE_TASK_STATE_QUEUED = 1;
+  EVIDENCE_TASK_STATE_RUNNING = 2;
+  EVIDENCE_TASK_STATE_CANCELLING = 3;
+  EVIDENCE_TASK_STATE_COMPLETED = 4;
+  EVIDENCE_TASK_STATE_FAILED = 5;
+  EVIDENCE_TASK_STATE_CANCELLED = 6;
+}
+
+message EvidenceTask {
+  string case_id = 1;
+  string task_id = 2;
+  EvidenceTaskKind kind = 3;
+  EvidenceTaskState state = 4;
+  meow.tasks.input.v1.TaskInputIdentity input = 5;
+  uint64 bytes_processed = 6;
+  uint64 total_bytes = 7;
+  optional meow.tasks.result.v1.EvidenceTaskResult result = 8;
+  optional string error_code = 9;
+}
+
+message EvidenceTaskResponse {
+  oneof result {
+    EvidenceTask value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

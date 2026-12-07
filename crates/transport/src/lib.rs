@@ -9,8 +9,10 @@ pub mod commands;
 pub mod dto;
 pub mod errors;
 pub mod evidence_reference;
+pub mod evidence_tasks;
 pub mod infrastructure_graph;
 pub mod imports;
+pub mod jobs;
 pub mod mcp_files;
 pub mod paging;
 pub mod preview;
@@ -23,6 +25,7 @@ pub mod report;
 pub mod rpc;
 pub mod search;
 pub mod sources;
+pub mod structure_runs;
 pub mod timeline;
 pub mod viewer;
 
