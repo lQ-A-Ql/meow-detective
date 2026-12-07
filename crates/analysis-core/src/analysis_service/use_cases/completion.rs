@@ -3,6 +3,9 @@ use crate::analysis_service::{
     extraction::{AnalysisExtractionExecution, ExtractionProgressUpdate},
     AnalysisServiceError,
 };
+use domain::analysis_query::{
+    AnalysisExtractionPhaseDto, AnalysisWorkProgressDto, AnalysisWorkStageDto,
+};
 use domain::{CaseId, DataSourceId};
 use evidence_access::file_service::SourceReadContext;
 use rusqlite::Connection;
@@ -10,7 +13,6 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-use transport::dto::{AnalysisExtractionPhaseDto, AnalysisWorkProgressDto, AnalysisWorkStageDto};
 
 pub(super) struct CompletionContext<'a> {
     pub case_conn: &'a Connection,

@@ -4,7 +4,7 @@ use containers_pst::{
     message::{emlx_payload, parse_message},
     PstError,
 };
-use transport::dto::{EmailAttachmentDto, EmailHeaderDto};
+use domain::analysis_query::{EmailAttachmentDto, EmailHeaderDto};
 
 pub(crate) fn parse_email_message(bytes: &[u8]) -> Result<ParsedEmail, PstError> {
     let first_line = bytes

@@ -1,9 +1,9 @@
 use super::model::{AndroidFact, AndroidPackage};
 use crate::analysis_service::AnalysisServiceError;
+use domain::analysis_query::{AndroidDeviceFactDto, AndroidPackageDto};
 use domain::DataSourceId;
 use persistence_source::fjall::ParserRecord;
 use serde::{Deserialize, Serialize};
-use transport::dto::{AndroidDeviceFactDto, AndroidPackageDto};
 
 pub(super) const FAMILY: &str = "android";
 pub(super) const PARSER: &str = "android.system-packages.v1";

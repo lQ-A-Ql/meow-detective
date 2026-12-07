@@ -5,9 +5,9 @@ use crate::analysis_service::artifact_builders::{
 };
 use crate::analysis_service::candidates::EvidenceCandidate;
 use crate::analysis_service::ExtractionOutcome;
+use domain::analysis_query::{EmailAttachmentDto, EmailHeaderDto};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use transport::dto::{EmailAttachmentDto, EmailHeaderDto};
 
 const EMAIL_EXTRACTOR_ID: &str = "email.eml_emlx";
 

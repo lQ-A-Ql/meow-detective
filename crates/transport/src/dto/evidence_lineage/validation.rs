@@ -1,8 +1,6 @@
-use std::{collections::BTreeSet, fmt};
+use std::fmt;
 
 use serde::de::IgnoredAny;
-
-use super::EvidenceLineageRelationDto;
 
 pub const MAX_LINEAGE_JSON_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_LINEAGE_PAGE_BYTES: u32 = 4 * 1024 * 1024;
@@ -14,7 +12,6 @@ pub enum EvidenceLineageDtoError {
     Digest,
     Budget,
     Cursor,
-    Relations,
 }
 
 impl fmt::Display for EvidenceLineageDtoError {
@@ -25,7 +22,6 @@ impl fmt::Display for EvidenceLineageDtoError {
             Self::Digest => "lineage digest must be lowercase SHA-256",
             Self::Budget => "lineage query or response exceeds its supported budget",
             Self::Cursor => "lineage cursor must be bounded opaque ASCII text",
-            Self::Relations => "lineage relation filters must be unique",
         })
     }
 }
@@ -72,13 +68,6 @@ pub(super) fn cursor(value: Option<&str>) -> Result {
         value.is_empty() || value.len() > 1024 || !value.bytes().all(|byte| byte.is_ascii_graphic())
     }) {
         return Err(EvidenceLineageDtoError::Cursor);
-    }
-    Ok(())
-}
-
-pub(super) fn relations(values: &[EvidenceLineageRelationDto]) -> Result {
-    if values.len() > 8 || values.iter().collect::<BTreeSet<_>>().len() != values.len() {
-        return Err(EvidenceLineageDtoError::Relations);
     }
     Ok(())
 }

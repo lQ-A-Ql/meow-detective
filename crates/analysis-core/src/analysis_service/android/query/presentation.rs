@@ -3,9 +3,9 @@ use std::io::{Cursor, Read};
 
 use artifacts_android::{inspect_apk, parse_package_restrictions, AndroidPackageRestriction};
 use base64::{engine::general_purpose::STANDARD, Engine};
+use domain::analysis_query::{AndroidPackageDto, AndroidPackageSummaryDto};
 use domain::FileEntry;
 use rusqlite::Connection;
-use transport::dto::{AndroidPackageDto, AndroidPackageSummaryDto};
 
 use super::presentation_catalog::PresentationCatalog;
 use crate::analysis_service::AnalysisServiceError;

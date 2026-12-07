@@ -1,15 +1,16 @@
 use std::sync::Arc;
 
 use domain::structure::{canonical_identity, RunOwner, RunState};
+use domain::{
+    structure::RunReference,
+    structure_query::{RetryRunRequest, RunRequest},
+};
 use persistence_sqlite::repositories::{
     structure_lifecycle_repo::StructureLifecycleRepo,
     structure_run_control_repo::{RunControlError, StructureRunControlRepo},
     structure_run_repo::StructureRunRepo,
 };
 use source_kernel::active_case::ActiveCase;
-use transport::dto::{
-    StructureRunRequestDto, StructureRunRetryRequestDto, StructureRunSubmissionResultDto,
-};
 
 use crate::structure_runtime::RuntimeCapabilityPort;
 
@@ -18,12 +19,15 @@ use super::{metadata, Result, StructureRunControlError, StructureRunControlServi
 pub(super) fn retry(
     service: &StructureRunControlService,
     active: &ActiveCase,
-    request: &StructureRunRetryRequestDto,
+    request: &RetryRunRequest,
     capabilities: Arc<dyn RuntimeCapabilityPort>,
-) -> Result<StructureRunSubmissionResultDto> {
+) -> Result<RunReference> {
     request
         .validate()
         .map_err(|_| StructureRunControlError::InvalidRequest)?;
+    if request.case_id != active.meta.id.0 {
+        return Err(StructureRunControlError::Unavailable);
+    }
     let scope = metadata::scope(&request.scope)?;
     {
         let connection = active
@@ -49,6 +53,7 @@ pub(super) fn retry(
             }
             if run.record.registration.owner != intent.next || attempt.state != RunState::Queued {
                 return Ok(metadata::response(
+                    &request.case_id,
                     &request.run_id,
                     &attempt.owner.attempt_id,
                     attempt.state,
@@ -105,7 +110,8 @@ pub(super) fn retry(
     super::start::start_with_capabilities(
         service,
         active,
-        &StructureRunRequestDto {
+        &RunRequest {
+            case_id: request.case_id.clone(),
             run_id: request.run_id.clone(),
         },
         capabilities,

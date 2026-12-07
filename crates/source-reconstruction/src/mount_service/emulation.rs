@@ -1,9 +1,12 @@
+use domain::emulation::{
+    EmulationBootRoute as EmulationBootRouteDto, EmulationInstall as EmulationInstallDto,
+    EmulationPreflight as EmulationPreflightDto,
+};
 use domain::{CaseId, DataSourceId};
 use evidence_core::FileSystemReader;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
-use transport::dto::{EmulationBootRouteDto, EmulationInstallDto, EmulationPreflightDto};
 
 use super::MountServiceError;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
@@ -135,7 +138,7 @@ fn windows_preflight(
         )?;
         installs.push(EmulationInstallDto {
             partition_index: partition_index as u32,
-            platform: transport::dto::EmulationInstallPlatformDto::Windows,
+            platform: domain::emulation::EmulationInstallPlatform::Windows,
             osdata_present: path_present(
                 repo,
                 data_source_id,

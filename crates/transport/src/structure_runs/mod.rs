@@ -1,5 +1,6 @@
 mod bootstrap;
 mod coverage;
+pub use coverage::output as coverage_message;
 mod events;
 mod failures;
 mod planning;
@@ -16,8 +17,8 @@ pub use requests::{
     run_request,
 };
 pub use responses::{
-    activities_response, events_response, input_response, receipt_response,
-    reference_response, summary_response, targets_response,
+    activities_response, activity_sizing, event_sizing, events_response, input_response,
+    receipt_response, reference_response, summary_response, target_sizing, targets_response,
 };
 
 use crate::CommandError;

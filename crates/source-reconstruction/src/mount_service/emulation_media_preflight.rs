@@ -1,7 +1,10 @@
+use domain::emulation::{
+    EmulationMedia as EmulationMediaDto, EmulationMediaPlan as EmulationMediaPlanDto,
+    EmulationPreflight as EmulationPreflightDto,
+};
 use domain::{CaseId, DataSourceId};
 use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
 use std::{collections::BTreeSet, path::Path};
-use transport::dto::{EmulationMediaDto, EmulationMediaPlanDto, EmulationPreflightDto};
 
 use super::{emulation_media::EmulationMediaPlan, MountServiceError};
 

@@ -5,7 +5,8 @@ mod result;
 mod state;
 
 pub use coverage::{
-    coverage_request, coverage_response, lineage_response, lineage_source, materialize_request,
+    coverage_request, coverage_response, coverage_to_proto, lineage_response, lineage_source,
+    materialize_request,
 };
 pub use request::{request_from_proto, request_to_proto, start_request, task_request};
 pub use state::{response, task_to_proto};

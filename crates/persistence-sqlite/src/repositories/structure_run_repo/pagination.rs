@@ -57,6 +57,7 @@ impl RunPageRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunPage<T> {
     pub entries: Vec<T>,
+    pub positions: Vec<RunPageCursor>,
     pub high_water: u64,
     pub next_cursor: Option<RunPageCursor>,
 }
@@ -68,6 +69,7 @@ pub(super) struct PageBuilder<T> {
     max_bytes: usize,
     used_bytes: usize,
     entries: Vec<T>,
+    positions: Vec<RunPageCursor>,
     has_more: bool,
 }
 
@@ -115,6 +117,7 @@ impl StructureRunRepo<'_> {
             max_bytes: request.max_bytes as usize,
             used_bytes: 0,
             entries: Vec::new(),
+            positions: Vec::new(),
             has_more: false,
         })
     }
@@ -153,6 +156,9 @@ impl<T> PageBuilder<T> {
         self.used_bytes += bytes;
         self.entries.push(entry);
         self.last_sequence = sequence;
+        let mut position = self.cursor.clone();
+        position.after_sequence = sequence;
+        self.positions.push(position);
         Ok(true)
     }
 
@@ -160,6 +166,7 @@ impl<T> PageBuilder<T> {
         self.cursor.after_sequence = self.last_sequence;
         RunPage {
             entries: self.entries,
+            positions: self.positions,
             high_water: self.cursor.high_water,
             next_cursor: self.has_more.then_some(self.cursor),
         }

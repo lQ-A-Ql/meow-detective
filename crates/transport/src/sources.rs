@@ -6,14 +6,6 @@ use crate::{
     CommandError,
 };
 
-pub fn run_reference(value: model::RunReference) -> wire::RunReference {
-    wire::RunReference {
-        run_id: value.run_id,
-        attempt_id: value.attempt_id,
-        state: value.state.as_str().into(),
-    }
-}
-
 pub fn source_summary(value: model::DataSourceSummary) -> wire::DataSourceSummary {
     wire::DataSourceSummary {
         id: value.id,
@@ -31,7 +23,9 @@ pub fn source_summary(value: model::DataSourceSummary) -> wire::DataSourceSummar
         import_state: value.import_state,
         schema_version: value.schema_version,
         last_error: value.last_error,
-        structure_run: value.structure_run.map(run_reference),
+        structure_run: value
+            .structure_run
+            .map(crate::structure_runs::run_reference),
         catalog_version: value.catalog_version,
         source_hash: value.source_hash,
         hash_status: value.hash_status,

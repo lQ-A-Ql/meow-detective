@@ -2,15 +2,15 @@ use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::provenance::{
     file_classification_provenance, metadata_classification_provenance,
 };
+use domain::analysis_query::AnalysisProvenanceDto;
+use domain::analysis_query::{
+    AnalysisClassifiedFileDto, AnalysisFileClassificationDto, AnalysisParseStatusDto,
+};
 use domain::{FileEntry, FileEntryId};
 use infrastructure::file_magic::{detect as detect_magic, MagicMatch};
 use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::Path;
-use transport::dto::analysis::AnalysisProvenanceDto;
-use transport::dto::{
-    AnalysisClassifiedFileDto, AnalysisFileClassificationDto, AnalysisParseStatusDto,
-};
 
 pub fn classify_files_by_metadata(
     conn: &Connection,

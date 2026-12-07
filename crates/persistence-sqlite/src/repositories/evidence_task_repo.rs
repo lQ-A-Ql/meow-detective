@@ -12,7 +12,7 @@ pub struct EvidenceTaskRecord {
     pub state: String,
     pub request_json: String,
     pub fingerprint: String,
-    pub source_revision: String,
+    pub input_json: String,
     pub bytes_processed: u64,
     pub total_bytes: u64,
     pub result_json: Option<String>,
@@ -43,18 +43,18 @@ impl<'a> EvidenceTaskRepo<'a> {
         Self { conn }
     }
     pub fn insert(&self, record: &EvidenceTaskRecord) -> DbResult<()> {
-        self.conn.execute("INSERT INTO evidence_tasks(task_id,case_id,kind,state,request_json,fingerprint,source_revision,updated_at) VALUES(?1,?2,?3,'queued',?4,?5,?6,datetime('now'))",params![record.task_id,record.case_id,record.kind,record.request_json,record.fingerprint,record.source_revision])?;
+        self.conn.execute("INSERT INTO evidence_tasks(task_id,case_id,kind,state,request_json,fingerprint,input_json,updated_at) VALUES(?1,?2,?3,'queued',?4,?5,?6,datetime('now'))",params![record.task_id,record.case_id,record.kind,record.request_json,record.fingerprint,record.input_json])?;
         Ok(())
     }
     pub fn find(&self, case_id: &str, task_id: &str) -> DbResult<Option<EvidenceTaskRecord>> {
-        self.conn.query_row("SELECT task_id,case_id,kind,state,request_json,fingerprint,source_revision,bytes_processed,total_bytes,result_json,error_code FROM evidence_tasks WHERE case_id=?1 AND task_id=?2",params![case_id,task_id],read).optional().map_err(Into::into)
+        self.conn.query_row("SELECT task_id,case_id,kind,state,request_json,fingerprint,input_json,bytes_processed,total_bytes,result_json,error_code FROM evidence_tasks WHERE case_id=?1 AND task_id=?2",params![case_id,task_id],read).optional().map_err(Into::into)
     }
     pub fn reusable(
         &self,
         case_id: &str,
         fingerprint: &str,
     ) -> DbResult<Option<EvidenceTaskRecord>> {
-        self.conn.query_row("SELECT task_id,case_id,kind,state,request_json,fingerprint,source_revision,bytes_processed,total_bytes,result_json,error_code FROM evidence_tasks WHERE case_id=?1 AND fingerprint=?2 AND state IN ('queued','running','cancelling','completed') ORDER BY updated_at DESC LIMIT 1",params![case_id,fingerprint],read).optional().map_err(Into::into)
+        self.conn.query_row("SELECT task_id,case_id,kind,state,request_json,fingerprint,input_json,bytes_processed,total_bytes,result_json,error_code FROM evidence_tasks WHERE case_id=?1 AND fingerprint=?2 AND state IN ('queued','running','cancelling','completed') ORDER BY updated_at DESC LIMIT 1",params![case_id,fingerprint],read).optional().map_err(Into::into)
     }
     pub fn progress(&self, case_id: &str, task_id: &str, bytes: u64, total: u64) -> DbResult<()> {
         let bytes =
@@ -91,7 +91,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<EvidenceTaskRecord> {
         state: row.get(3)?,
         request_json: row.get(4)?,
         fingerprint: row.get(5)?,
-        source_revision: row.get(6)?,
+        input_json: row.get(6)?,
         bytes_processed: row.get(7)?,
         total_bytes: row.get(8)?,
         result_json: row.get(9)?,

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.registry.browser.v1.CloseHiveRequest",
+  "$defs": {
+    ".meow.registry.browser.v1.CloseHiveRequest": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.CloseHiveRequest.case_id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.CloseHiveRequest.session_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.registry.browser.v1.CloseHiveRequest.case_id": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.CloseHiveRequest.session_id": {
+      "type": "string"
+    }
+  }
+}

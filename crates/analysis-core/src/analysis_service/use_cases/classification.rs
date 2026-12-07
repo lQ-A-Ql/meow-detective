@@ -1,9 +1,9 @@
 use std::path::Path;
 
+use domain::analysis_query::AnalysisFileClassificationDto;
 use domain::file_classification::FileClassificationBoard;
 use domain::{CaseId, DataSourceId};
 use rusqlite::Connection;
-use transport::dto::AnalysisFileClassificationDto;
 
 use super::source::open_ready_analysis_source_read_only;
 use crate::analysis_service::file_classification::{

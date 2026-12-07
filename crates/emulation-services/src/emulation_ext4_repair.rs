@@ -9,13 +9,15 @@
 
 use std::sync::Arc;
 
+use domain::emulation::{
+    EmulationFsRepairItem as EmulationFsRepairItemDto,
+    EmulationFsRepairResult as EmulationFsRepairResultDto,
+    EmulationFsVolumeState as EmulationFsVolumeStateDto,
+};
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, PartitionWindowReader};
 use evidence_emulation::CowDisk;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use transport::dto::{
-    EmulationFsRepairItemDto, EmulationFsRepairResultDto, EmulationFsVolumeStateDto,
-};
 
 use crate::emulation_bypass::{BypassCaseContext, EmulationBypassError};
 use crate::emulation_cow_reader::CowDiskReader;

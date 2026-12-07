@@ -7,14 +7,14 @@
 
 use crate::analysis_service::error::AnalysisServiceError;
 use analysis_plugins::plugin_loader::PluginModuleMeta;
+use domain::analysis_query::{
+    PluginArtifactEntryDto, PluginFamilyCountDto, PluginFamilyEntriesDto, PluginModuleDto,
+};
 use domain::Artifact;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use rusqlite::Connection;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
-use transport::dto::{
-    PluginArtifactEntryDto, PluginFamilyCountDto, PluginFamilyEntriesDto, PluginModuleDto,
-};
 
 /// List the loaded plugin modules for one source database with per-family
 /// artifact counts. `warnings_by_plugin` carries extraction diagnostics keyed

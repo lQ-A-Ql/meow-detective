@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use transport::dto::{EmailAttachmentDto, EmailHeaderDto};
+use domain::analysis_query::{EmailAttachmentDto, EmailHeaderDto};
 
 pub(crate) struct ParsedEmail {
     pub(crate) sent_at: Option<DateTime<Utc>>,

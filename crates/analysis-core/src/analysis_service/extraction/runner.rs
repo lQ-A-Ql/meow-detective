@@ -24,13 +24,15 @@ use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::platforms::analyzer_for;
 use analysis_plugins::plugin_loader::{PluginExtractor, PluginLoadReport, PluginRejection};
 use artifacts_core::ArtifactExtractor;
+use domain::analysis_query::{
+    AnalysisExtractionRunDto, AnalysisWorkProgressDto, AnalysisWorkStageDto,
+};
 use domain::{DataSourcePlatform, FileEntryId};
 use evidence_access::file_service::FileServiceError;
 use rusqlite::Connection;
 use std::io::Read;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
-use transport::dto::{AnalysisExtractionRunDto, AnalysisWorkProgressDto, AnalysisWorkStageDto};
 
 mod dependency_identity;
 mod dependency_inputs;

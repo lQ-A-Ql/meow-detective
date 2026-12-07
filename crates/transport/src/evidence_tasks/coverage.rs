@@ -49,17 +49,7 @@ pub fn lineage_response(result: Result<Vec<NestedLineage>, CommandError>) -> Vec
 
 pub fn coverage_response(result: Result<ContentIndexCoverage, CommandError>) -> Vec<u8> {
     use index::content_index_coverage_response::Result;
-    let result = result.and_then(|value| {
-        Ok(index::ContentIndexCoverage {
-            binding: Some(
-                crate::binding::to_proto(&value.binding)
-                    .map_err(|error| CommandError::internal(error.to_string()))?,
-            ),
-            summary: Some(super::result::index_summary(value.summary)),
-            stale: value.stale,
-            input_fingerprint: value.input_fingerprint,
-        })
-    });
+    let result = result.and_then(coverage_to_proto);
     index::ContentIndexCoverageResponse {
         result: Some(match result {
             Ok(value) => Result::Value(value),
@@ -67,4 +57,18 @@ pub fn coverage_response(result: Result<ContentIndexCoverage, CommandError>) -> 
         }),
     }
     .encode_to_vec()
+}
+
+pub fn coverage_to_proto(
+    value: ContentIndexCoverage,
+) -> std::result::Result<index::ContentIndexCoverage, CommandError> {
+    Ok(index::ContentIndexCoverage {
+        binding: Some(
+            crate::binding::to_proto(&value.binding)
+                .map_err(|error| CommandError::internal(error.to_string()))?,
+        ),
+        summary: Some(super::result::index_summary(value.summary)),
+        stale: value.stale,
+        input_fingerprint: value.input_fingerprint,
+    })
 }

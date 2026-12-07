@@ -1,6 +1,6 @@
 use crate::analysis_service::extraction::ExtractionProgressUpdate;
+use domain::analysis_query::AnalysisExtractionProgressDto;
 use domain::{CaseId, DataSourceId};
-use transport::dto::AnalysisExtractionProgressDto;
 
 pub(super) fn analysis_progress_dto(
     case_id: &CaseId,

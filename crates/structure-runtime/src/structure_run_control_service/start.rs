@@ -3,6 +3,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+use domain::{structure::RunReference, structure_query::RunRequest};
 use domain::{
     structure::{RunOwner, RunState},
     CaseId, JobId,
@@ -12,7 +13,6 @@ use source_kernel::{
     active_case::ActiveCase,
     task_runtime::{TaskManager, TaskRegistrationError, TaskScope},
 };
-use transport::dto::{StructureRunRequestDto, StructureRunSubmissionResultDto};
 
 use crate::structure_runtime::RuntimeCapabilityPort;
 
@@ -21,20 +21,23 @@ use super::{metadata, worker, Result, StructureRunControlError, StructureRunCont
 pub(super) fn start(
     service: &StructureRunControlService,
     active: &ActiveCase,
-    request: &StructureRunRequestDto,
-) -> Result<StructureRunSubmissionResultDto> {
+    request: &RunRequest,
+) -> Result<RunReference> {
     start_with_capabilities(service, active, request, Arc::clone(&service.capabilities))
 }
 
 pub(super) fn start_with_capabilities(
     service: &StructureRunControlService,
     active: &ActiveCase,
-    request: &StructureRunRequestDto,
+    request: &RunRequest,
     capabilities: Arc<dyn RuntimeCapabilityPort>,
-) -> Result<StructureRunSubmissionResultDto> {
+) -> Result<RunReference> {
     request
         .validate()
         .map_err(|_| StructureRunControlError::InvalidRequest)?;
+    if request.case_id != active.meta.id.0 {
+        return Err(StructureRunControlError::Unavailable);
+    }
     let connection = active
         .connection()
         .map_err(|_| StructureRunControlError::SessionUnavailable)?;
@@ -59,7 +62,7 @@ pub fn schedule_owned_run(
     job: &JobId,
     tasks: &TaskManager,
     capabilities: Arc<dyn RuntimeCapabilityPort>,
-) -> Result<StructureRunSubmissionResultDto> {
+) -> Result<RunReference> {
     let record = metadata::run(connection, case_id, &owner.key.run_id)?;
     if record.record.registration.owner != *owner {
         return Err(StructureRunControlError::Unavailable);
@@ -86,9 +89,14 @@ fn schedule_validated_run(
     job: &JobId,
     tasks: &TaskManager,
     capabilities: Arc<dyn RuntimeCapabilityPort>,
-) -> Result<StructureRunSubmissionResultDto> {
+) -> Result<RunReference> {
     let owner = &run.record.registration.owner;
-    let response = metadata::response(&owner.key.run_id, &owner.attempt_id, run.record.state);
+    let response = metadata::response(
+        &owner.key.case_id,
+        &owner.key.run_id,
+        &owner.attempt_id,
+        run.record.state,
+    );
     if run.record.state != RunState::Queued || tasks.is_running(&job.0) {
         return Ok(response);
     }

@@ -3,10 +3,10 @@ use crate::analysis_service::candidates::LinuxArtifactCatalogSummary;
 use crate::analysis_service::extraction::attr_mapping::{
     optional_bool_attr, optional_string_attr, optional_u32_attr, string_attr,
 };
+use domain::analysis_query::{LinuxAccountDto, LinuxSystemInfoDto};
 use domain::Artifact;
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use transport::dto::{LinuxAccountDto, LinuxSystemInfoDto};
 
 /// Build the unpaged host overview: os-release identity, `/etc/hostname`,
 /// kernel versions, and passwd/shadow account details.

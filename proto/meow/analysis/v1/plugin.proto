@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package meow.analysis.v1;
+
+import "meow/analysis/v1/common.proto";
+import "meow/common/v1/attributes.proto";
+import "meow/common/v1/error.proto";
+
+message PluginFamilyRequest {
+  string case_id = 1; string data_source_id = 2; string plugin_id = 3;
+  string family = 4; uint64 offset = 5; uint32 limit = 6;
+}
+message PluginModule {
+  string plugin_id = 1; string display_name = 2; string plugin_version = 3; string evidence_platform = 4;
+  repeated PluginFamilyCount families = 5; uint64 total_count = 6; repeated string warnings = 7;
+}
+message PluginFamilyCount { string family = 1; uint64 count = 2; }
+message PluginFamilyEntries {
+  string plugin_id = 1; string family = 2; uint64 total_count = 3; bool truncated = 4;
+  repeated PluginArtifactEntry entries = 5;
+}
+message PluginArtifactEntry {
+  string artifact_id = 1; string file_id = 2; string source_path = 3; string title = 4; string summary = 5;
+  optional float confidence = 6; meow.common.v1.AttributeObject attrs = 7; EvidenceTime created_at = 8;
+}
+message PluginModules { repeated PluginModule items = 1; }
+message PluginModulesResponse {
+  oneof result { PluginModules value = 1; meow.common.v1.RpcError error = 2; }
+}
+message PluginFamilyEntriesResponse {
+  oneof result { PluginFamilyEntries value = 1; meow.common.v1.RpcError error = 2; }
+}

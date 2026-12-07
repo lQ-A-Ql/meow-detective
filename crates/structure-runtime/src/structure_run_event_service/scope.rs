@@ -1,9 +1,9 @@
 use crate::structure_runtime::ActivityDefinition;
 use domain::structure::{ActivitySubject, BootstrapActivityDefinition, RunOwner};
+use domain::structure_query::RunSignalScope;
 use persistence_sqlite::repositories::structure_run_repo::{
     RunEvent, RunRepoError, StructureRunRepo,
 };
-use transport::dto::StructureRunSignalScopeDto;
 
 use super::StructureRunEventError;
 
@@ -11,10 +11,10 @@ pub(super) fn project(
     repository: &StructureRunRepo<'_>,
     owner: &RunOwner,
     event: &RunEvent,
-) -> Result<StructureRunSignalScopeDto, StructureRunEventError> {
+) -> Result<RunSignalScope, StructureRunEventError> {
     let work_key = match event {
         RunEvent::TargetRecorded { target_id } => {
-            return Ok(StructureRunSignalScopeDto::Target {
+            return Ok(RunSignalScope::Target {
                 target_id: target_id.clone(),
             });
         }
@@ -23,7 +23,7 @@ pub(super) fn project(
         | RunEvent::CheckpointSaved { work_key, .. }
         | RunEvent::GoalSupportRecorded { work_key, .. } => work_key,
         RunEvent::StateChanged { .. } | RunEvent::GoalResultRecorded { .. } => {
-            return Ok(StructureRunSignalScopeDto::Run);
+            return Ok(RunSignalScope::Run);
         }
     };
     let activity = repository
@@ -44,7 +44,7 @@ pub(super) fn project(
         }
         _ => return Err(StructureRunEventError::InvalidScope),
     };
-    Ok(StructureRunSignalScopeDto::Activity {
+    Ok(RunSignalScope::Activity {
         work_key: work_key.clone(),
         subject_id,
         target_id,

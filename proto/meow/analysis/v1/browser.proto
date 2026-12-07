@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package meow.analysis.v1;
+
+import "meow/analysis/v1/common.proto";
+import "meow/common/v1/error.proto";
+
+message BrowserHistorySummary {
+  ParseStatus status = 1;
+  uint64 visit_total = 2;
+  uint64 download_total = 3;
+  uint64 cookie_total = 4;
+  uint64 session_total = 5;
+  uint64 password_total = 6;
+  uint64 extension_total = 7;
+  repeated BrowserVisit visits = 8;
+  repeated BrowserDownload downloads = 9;
+  repeated BrowserCookie cookies = 10;
+  repeated BrowserSessionTab sessions = 11;
+  repeated BrowserPassword passwords = 12;
+  repeated BrowserExtension extensions = 13;
+  EvidenceTime generated_at = 14;
+  repeated string warnings = 15;
+}
+message BrowserVisit {
+  string artifact_id = 1; string file_id = 2; string source_path = 3;
+  string browser = 4; string profile = 5; string url = 6; string title = 7;
+  EvidenceTime visit_time = 8; uint64 visit_count = 9;
+  optional string record_kind = 10; optional string row_id = 11;
+  optional string visit_id = 12; optional string raw_timestamp = 13; optional string raw_time_basis = 14;
+}
+message BrowserDownload {
+  string artifact_id = 1; string file_id = 2; string source_path = 3;
+  string browser = 4; string profile = 5; string source_profile = 6;
+  string url = 7; string target_path = 8; EvidenceTime start_time = 9; uint64 total_bytes = 10;
+}
+message BrowserCookie {
+  string artifact_id = 1; string file_id = 2; string source_path = 3;
+  string browser = 4; optional string profile = 5; string domain = 6; string name = 7;
+  optional string value_preview = 8; EvidenceTime expiry = 9; bool secure = 10; bool http_only = 11;
+  optional sint64 same_site = 12; optional string decryption_status = 13; optional string decryption_detail = 14;
+}
+message BrowserSessionTab {
+  string artifact_id = 1; string file_id = 2; string source_path = 3;
+  string browser = 4; optional string profile = 5; string url = 6; optional string title = 7;
+  sint32 window_index = 8; sint32 tab_index = 9; EvidenceTime last_active = 10;
+}
+message BrowserPassword {
+  string artifact_id = 1; string file_id = 2; string source_path = 3;
+  string browser = 4; optional string profile = 5; string url = 6; string username = 7;
+  optional string password_preview = 8; EvidenceTime created_at = 9; uint64 times_used = 10;
+  optional string decryption_status = 11; optional string decryption_detail = 12;
+}
+message BrowserExtension {
+  string artifact_id = 1; string file_id = 2; string source_path = 3; string browser = 4;
+  string profile = 5; string source_profile = 6; string id = 7; string name = 8; string version = 9;
+  bool active = 10; bool user_disabled = 11; EvidenceTime install_date = 12; EvidenceTime update_date = 13;
+  optional string signed_state = 14; repeated string permissions = 15;
+}
+message BrowserHistorySummaryResponse {
+  oneof result { BrowserHistorySummary value = 1; meow.common.v1.RpcError error = 2; }
+}

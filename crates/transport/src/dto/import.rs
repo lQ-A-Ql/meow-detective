@@ -107,15 +107,6 @@ pub struct PartialResultDto {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum CancelReasonDto {
-    UserRequested,
-    CaseClosing,
-    MemoryLimit,
-    Superseded,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub enum CancellationStateDto {
     NotRequested,
     Requested,

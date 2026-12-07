@@ -17,8 +17,8 @@ mod volume;
 
 use std::sync::Arc;
 
+use domain::emulation::EmulationLinuxAccount as EmulationLinuxAccountDto;
 use evidence_emulation::CowDisk;
-use transport::dto::EmulationLinuxAccountDto;
 
 use crate::emulation_bypass::{BypassCaseContext, EmulationBypassError};
 use common::{account_sort_key, read_passwd, read_shadow};

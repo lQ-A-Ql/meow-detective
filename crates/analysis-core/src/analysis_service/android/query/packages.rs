@@ -1,7 +1,7 @@
 use crate::analysis_service::{android::records, AnalysisServiceError};
+use domain::analysis_query::{AnalysisParseStatusDto, AndroidPackageSummaryDto};
 use domain::DataSourceId;
 use std::path::Path;
-use transport::dto::{AnalysisParseStatusDto, AndroidPackageSummaryDto};
 
 pub(crate) fn get_android_package_summary(
     case_root: &Path,

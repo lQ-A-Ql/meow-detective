@@ -10,8 +10,11 @@
 
 use std::sync::Arc;
 
+use domain::emulation::{
+    EmulationOsdataCleanup as EmulationOsdataCleanupDto,
+    EmulationOsdataCleanupState as EmulationOsdataCleanupStateDto,
+};
 use evidence_emulation::CowDisk;
-use transport::dto::{EmulationOsdataCleanupDto, EmulationOsdataCleanupStateDto};
 
 use crate::emulation_bypass::{open_partition_filesystem, BypassCaseContext, EmulationBypassError};
 

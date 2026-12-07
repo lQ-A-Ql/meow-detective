@@ -10,7 +10,7 @@ use artifacts_windows::registry::{reader::HiveView, RegistrySnapshot};
 use domain::FileEntry;
 use evidence_access::file_service::SourceReadContext;
 use sha2::{Digest, Sha256};
-use transport::dto::{RegistryLogSlotDto, RegistryRecoveryDto};
+use domain::registry_browser::{RegistryLogSlot, RegistryRecovery};
 
 const REPLAY_WORK_BYTES: usize = 24 * 1024 * 1024;
 pub(super) fn load(
@@ -19,7 +19,7 @@ pub(super) fn load(
     entry: &FileEntry,
     size: usize,
     companions: Vec<FileEntry>,
-) -> Result<(HiveView, RegistryRecoveryDto), RegistryBrowserError> {
+) -> Result<(HiveView, RegistryRecovery), RegistryBrowserError> {
     let mut logs = companion_logs::sources(companions, &entry.name);
     let log_bytes = companion_logs::sizes(context, &mut logs);
     state.reserve(reservation(size, log_bytes))?;
@@ -31,8 +31,8 @@ pub(super) fn load(
         .iter()
         .map(|log| HiveLog {
             slot: match log.metadata.slot {
-                RegistryLogSlotDto::Log1 => LogSlot::Log1,
-                RegistryLogSlotDto::Log2 => LogSlot::Log2,
+                RegistryLogSlot::Log1 => LogSlot::Log1,
+                RegistryLogSlot::Log2 => LogSlot::Log2,
             },
             bytes: log.bytes.as_deref(),
         })

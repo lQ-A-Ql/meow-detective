@@ -1,5 +1,5 @@
 use domain::{
-    evidence_lineage::{EvidenceRef, GenerationRef},
+    evidence_lineage::{AssertionIdentity, EvidenceRef, GenerationRef, ReceiptKind, ReceiptRef},
     structure::SourceRevisionRef,
     ArtifactId, FileEntryId, TimelineEventId,
 };
@@ -20,7 +20,34 @@ fn all_record_references_preserve_kind_source_revision_generation_and_local_id()
     for reference in [
         EvidenceRef::file(generation.clone(), FileEntryId("42".into())).unwrap(),
         EvidenceRef::artifact(generation.clone(), ArtifactId("42".into())).unwrap(),
-        EvidenceRef::timeline(generation, TimelineEventId("42".into())).unwrap(),
+        EvidenceRef::timeline(generation.clone(), TimelineEventId("42".into())).unwrap(),
+        EvidenceRef::target(generation.clone(), "42").unwrap(),
+        EvidenceRef::source_revision(generation.source_revision().clone()).unwrap(),
+        EvidenceRef::finding(generation.clone(), "42").unwrap(),
+        EvidenceRef::report(generation.clone(), "42").unwrap(),
+        EvidenceRef::observation(
+            generation.source_revision().clone(),
+            domain::structure::ObservationId("observation".into()),
+        )
+        .unwrap(),
+        EvidenceRef::object_version(
+            "case",
+            domain::structure::ObjectVersionId("object-version".into()),
+        )
+        .unwrap(),
+        EvidenceRef::assertion(
+            AssertionIdentity::new(
+                "case",
+                "key",
+                format!("evidence-assertion-version-v1-{}", "a".repeat(64)),
+            )
+            .unwrap(),
+        )
+        .unwrap(),
+        EvidenceRef::receipt(
+            ReceiptRef::new(ReceiptKind::SnapshotAnalysis, generation.clone(), "receipt").unwrap(),
+        )
+        .unwrap(),
     ] {
         let value = evidence_reference::to_proto(&reference).unwrap();
         let decoded = wire::EvidenceRef::decode(value.encode_to_vec().as_slice()).unwrap();

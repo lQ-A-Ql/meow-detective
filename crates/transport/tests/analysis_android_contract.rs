@@ -1,7 +1,4 @@
-use transport::{
-    commands::GetAndroidPackagesRequest,
-    dto::{AnalysisParseStatusDto, AndroidDeviceFactDto, AndroidDeviceInfoDto},
-};
+use domain::analysis_query::{AnalysisParseStatusDto, AndroidDeviceFactDto, AndroidDeviceInfoDto};
 
 #[test]
 fn android_device_info_uses_camel_case_contract() {
@@ -34,13 +31,13 @@ fn android_device_info_uses_camel_case_contract() {
 }
 
 #[test]
-fn android_package_request_clamps_the_page_limit() {
-    let mut request = GetAndroidPackagesRequest {
+fn android_package_request_rejects_an_excessive_page_limit() {
+    let request = transport::proto::meow::analysis::v1::SourcePageRequest {
+        case_id: "case".into(),
         data_source_id: "source-1".to_string(),
         offset: 0,
         limit: u32::MAX,
     };
 
-    request.validate().expect("request validates");
-    assert!(request.limit < u32::MAX);
+    assert!(transport::analysis::requests::page(request).is_err());
 }

@@ -5,45 +5,48 @@ use domain::{CaseId, DataSourceKind};
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use transport::dto::{DigestAlgorithmDto, DigestScopeDto, DigestStatusDto, EvidenceDigestDto};
+use domain::evidence_task::{DigestAlgorithm, DigestScope, DigestStatus, EvidenceDigest};
 
 pub(super) fn execute_scope(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
-    scope: DigestScopeDto,
-    algorithm: DigestAlgorithmDto,
+    scope: DigestScope,
+    algorithm: DigestAlgorithm,
     target: &DigestTarget<'_>,
     execution: DigestExecution<'_>,
-) -> Result<EvidenceDigestDto, DigestServiceError> {
+    read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
+) -> Result<EvidenceDigest, DigestServiceError> {
     let algorithm = map_algorithm(algorithm);
     match scope {
-        DigestScopeDto::ContainerFile => digest_container_file(
+        DigestScope::ContainerFile => digest_container_file(
             case_conn,
             case_id,
             target.data_source_id,
             algorithm,
             execution,
         ),
-        DigestScopeDto::ContainerSet => digest_container_set(
+        DigestScope::ContainerSet => digest_container_set(
             case_conn,
             case_id,
             target.data_source_id,
             algorithm,
             execution,
         ),
-        DigestScopeDto::File => {
+        DigestScope::File => {
             let file_id = target.file_id.ok_or(DigestServiceError::InvalidInput)?;
-            digest_file(case_conn, case_root, case_id, file_id, algorithm, execution)
+            digest_file(
+                case_conn, case_root, case_id, file_id, algorithm, execution, read_scope,
+            )
         }
-        DigestScopeDto::LogicalDisk => digest_logical_disk(
+        DigestScope::LogicalDisk => digest_logical_disk(
             case_conn,
             case_id,
             target.data_source_id,
             algorithm,
             execution,
         ),
-        DigestScopeDto::Partition => digest_partition(
+        DigestScope::Partition => digest_partition(
             case_conn,
             case_root,
             case_id,
@@ -51,8 +54,9 @@ pub(super) fn execute_scope(
             target.partition_index,
             algorithm,
             execution,
+            read_scope,
         ),
-        DigestScopeDto::DerivedEvidence => digest_derived(
+        DigestScope::DerivedEvidence => digest_derived(
             case_conn,
             case_id,
             target.data_source_id,
@@ -68,7 +72,7 @@ fn digest_container_file(
     data_source_id: Option<&str>,
     algorithm: infrastructure::hashing::HashAlgorithm,
     execution: DigestExecution<'_>,
-) -> Result<EvidenceDigestDto, DigestServiceError> {
+) -> Result<EvidenceDigest, DigestServiceError> {
     let source = super::load_source(case_conn, case_id, data_source_id)?;
     let mut file = std::fs::File::open(&source.source_path).map_err(|error| {
         DigestServiceError::Hash(EvidenceHashError::Io {
@@ -114,7 +118,7 @@ fn digest_container_file(
         })?
         .len();
     Ok(completed(
-        DigestScopeDto::ContainerFile,
+        DigestScope::ContainerFile,
         algorithm,
         digest,
         byte_length,
@@ -127,7 +131,7 @@ fn digest_container_set(
     data_source_id: Option<&str>,
     algorithm: infrastructure::hashing::HashAlgorithm,
     execution: DigestExecution<'_>,
-) -> Result<EvidenceDigestDto, DigestServiceError> {
+) -> Result<EvidenceDigest, DigestServiceError> {
     let source = super::load_source(case_conn, case_id, data_source_id)?;
     let result = HashService::hash_evidence_with_algorithm(
         Path::new(&source.source_path),
@@ -138,7 +142,7 @@ fn digest_container_set(
     )
     .map_err(DigestServiceError::Hash)?;
     Ok(completed(
-        DigestScopeDto::ContainerSet,
+        DigestScope::ContainerSet,
         algorithm,
         result.digest,
         result.bytes_processed,
@@ -151,7 +155,7 @@ fn digest_logical_disk(
     data_source_id: Option<&str>,
     algorithm: infrastructure::hashing::HashAlgorithm,
     execution: DigestExecution<'_>,
-) -> Result<EvidenceDigestDto, DigestServiceError> {
+) -> Result<EvidenceDigest, DigestServiceError> {
     let source = super::load_source(case_conn, case_id, data_source_id)?;
     let result = HashService::hash_logical_evidence(
         Path::new(&source.source_path),
@@ -162,7 +166,7 @@ fn digest_logical_disk(
     )
     .map_err(DigestServiceError::Hash)?;
     Ok(completed(
-        DigestScopeDto::LogicalDisk,
+        DigestScope::LogicalDisk,
         algorithm,
         result.digest,
         result.bytes_processed,
@@ -177,7 +181,8 @@ fn digest_partition(
     partition_index: Option<u32>,
     algorithm: infrastructure::hashing::HashAlgorithm,
     execution: DigestExecution<'_>,
-) -> Result<EvidenceDigestDto, DigestServiceError> {
+    read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
+) -> Result<EvidenceDigest, DigestServiceError> {
     let source_id = data_source_id.ok_or(DigestServiceError::InvalidInput)?;
     let index = partition_index.ok_or(DigestServiceError::InvalidInput)? as usize;
     let source = super::load_source(case_conn, case_id, Some(source_id))?;
@@ -201,6 +206,12 @@ fn digest_partition(
                 kind: error.kind(),
             })
         })?;
+    let reader = match read_scope {
+        Some(scope) => scope
+            .wrap(reader)
+            .map_err(|_| DigestServiceError::EvidenceChanged)?,
+        None => reader,
+    };
     let mut window =
         evidence_core::PartitionWindowReader::new(reader, partition.offset, Some(partition.length))
             .map_err(|error| {
@@ -230,7 +241,7 @@ fn digest_partition(
         return Err(short_read());
     }
     Ok(completed(
-        DigestScopeDto::Partition,
+        DigestScope::Partition,
         algorithm,
         digest,
         partition.length,
@@ -243,7 +254,7 @@ fn digest_derived(
     data_source_id: Option<&str>,
     algorithm: infrastructure::hashing::HashAlgorithm,
     execution: DigestExecution<'_>,
-) -> Result<EvidenceDigestDto, DigestServiceError> {
+) -> Result<EvidenceDigest, DigestServiceError> {
     let source = super::load_source(case_conn, case_id, data_source_id)?;
     let result = match &source.kind {
         DataSourceKind::Raw | DataSourceKind::AndroidSparse | DataSourceKind::LocalDisk => {
@@ -265,7 +276,7 @@ fn digest_derived(
     }
     .map_err(DigestServiceError::Hash)?;
     Ok(completed(
-        DigestScopeDto::DerivedEvidence,
+        DigestScope::DerivedEvidence,
         algorithm,
         result.digest,
         result.bytes_processed,
@@ -279,7 +290,8 @@ fn digest_file(
     file_id: &str,
     algorithm: infrastructure::hashing::HashAlgorithm,
     execution: DigestExecution<'_>,
-) -> Result<EvidenceDigestDto, DigestServiceError> {
+    read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
+) -> Result<EvidenceDigest, DigestServiceError> {
     let (global_id, source_conn) =
         file_service::open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     let mut context = SourceReadContext::new(
@@ -289,6 +301,9 @@ fn digest_file(
         case_id,
         &global_id.data_source_id,
     );
+    if let Some(scope) = read_scope {
+        context = context.with_read_scope(scope.clone())?;
+    }
     let total = persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
         .find_by_id(&global_id.local_id)?
         .ok_or(DigestServiceError::NotFound)?
@@ -315,7 +330,7 @@ fn digest_file(
         return Err(short_read());
     }
     Ok(completed(
-        DigestScopeDto::File,
+        DigestScope::File,
         algorithm,
         digest,
         processed.load(Ordering::Acquire),
@@ -329,31 +344,31 @@ fn short_read() -> DigestServiceError {
     })
 }
 
-fn map_algorithm(algorithm: DigestAlgorithmDto) -> infrastructure::hashing::HashAlgorithm {
+fn map_algorithm(algorithm: DigestAlgorithm) -> infrastructure::hashing::HashAlgorithm {
     match algorithm {
-        DigestAlgorithmDto::Md5 => infrastructure::hashing::HashAlgorithm::Md5,
-        DigestAlgorithmDto::Sha1 => infrastructure::hashing::HashAlgorithm::Sha1,
-        DigestAlgorithmDto::Sha256 => infrastructure::hashing::HashAlgorithm::Sha256,
-        DigestAlgorithmDto::Sm3 => infrastructure::hashing::HashAlgorithm::Sm3,
+        DigestAlgorithm::Md5 => infrastructure::hashing::HashAlgorithm::Md5,
+        DigestAlgorithm::Sha1 => infrastructure::hashing::HashAlgorithm::Sha1,
+        DigestAlgorithm::Sha256 => infrastructure::hashing::HashAlgorithm::Sha256,
+        DigestAlgorithm::Sm3 => infrastructure::hashing::HashAlgorithm::Sm3,
     }
 }
 
 fn completed(
-    scope: DigestScopeDto,
+    scope: DigestScope,
     algorithm: infrastructure::hashing::HashAlgorithm,
     value: String,
     byte_length: u64,
-) -> EvidenceDigestDto {
-    EvidenceDigestDto {
+) -> EvidenceDigest {
+    EvidenceDigest {
         scope,
         algorithm: match algorithm {
-            infrastructure::hashing::HashAlgorithm::Md5 => DigestAlgorithmDto::Md5,
-            infrastructure::hashing::HashAlgorithm::Sha1 => DigestAlgorithmDto::Sha1,
-            infrastructure::hashing::HashAlgorithm::Sha256 => DigestAlgorithmDto::Sha256,
-            infrastructure::hashing::HashAlgorithm::Sm3 => DigestAlgorithmDto::Sm3,
+            infrastructure::hashing::HashAlgorithm::Md5 => DigestAlgorithm::Md5,
+            infrastructure::hashing::HashAlgorithm::Sha1 => DigestAlgorithm::Sha1,
+            infrastructure::hashing::HashAlgorithm::Sha256 => DigestAlgorithm::Sha256,
+            infrastructure::hashing::HashAlgorithm::Sm3 => DigestAlgorithm::Sm3,
         },
         value,
         byte_length,
-        status: DigestStatusDto::Completed,
+        status: DigestStatus::Completed,
     }
 }

@@ -29,23 +29,25 @@ pub(super) struct DiscoveryCursor {
 pub(super) struct DiscoverySnapshot {
     pub case_id: String,
     pub source_id: String,
-    pub revision: String,
-    pub hives: Vec<transport::dto::RegistryHiveDescriptorDto>,
+    pub scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    pub fingerprint: String,
+    pub hives: Vec<domain::registry_browser::RegistryHiveDescriptor>,
     pub bytes: usize,
     pub created: Instant,
 }
 impl DiscoverySnapshot {
     pub fn new(
-        case_id: String,
-        source_id: String,
-        revision: String,
-        hives: Vec<transport::dto::RegistryHiveDescriptorDto>,
+        scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+        fingerprint: String,
+        hives: Vec<domain::registry_browser::RegistryHiveDescriptor>,
     ) -> Self {
+        let case_id = scope.source().case_id.clone();
+        let source_id = scope.source().source_id.clone();
         let bytes = std::mem::size_of::<Self>()
             + case_id.capacity()
             + source_id.capacity()
-            + revision.capacity()
-            + hives.capacity() * std::mem::size_of::<transport::dto::RegistryHiveDescriptorDto>()
+            + fingerprint.capacity()
+            + hives.capacity() * std::mem::size_of::<domain::registry_browser::RegistryHiveDescriptor>()
             + hives
                 .iter()
                 .map(|hive| {
@@ -54,12 +56,17 @@ impl DiscoverySnapshot {
                         + hive.name.capacity()
                         + hive.evidence_path.capacity()
                         + hive.profile_label.as_ref().map_or(0, String::capacity)
+                        + scope.source().case_id.len()
+                        + scope.source().source_id.len()
+                        + scope.generation_identity().len()
+                        + hive.file_ref.local_id().map_or(0, str::len)
                 })
                 .sum::<usize>();
         Self {
             case_id,
             source_id,
-            revision,
+            scope,
+            fingerprint,
             hives,
             bytes,
             created: Instant::now(),

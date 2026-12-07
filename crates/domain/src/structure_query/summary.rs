@@ -1,12 +1,12 @@
 use crate::structure::{RunReference, StructureSubmission};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunPlan {
     pub request_sha256: String,
     pub submission: StructureSubmission,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunSummary {
     pub reference: RunReference,
     pub attempt_number: u32,
@@ -17,7 +17,7 @@ pub struct RunSummary {
     pub plan: Option<RunPlan>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunPage<T> {
     pub case_id: String,
     pub run_id: String,
@@ -26,4 +26,9 @@ pub struct RunPage<T> {
     pub event_sequence: u64,
     pub entries: Vec<T>,
     pub next_cursor: Option<String>,
+}
+
+pub struct RunPageSizing<T> {
+    pub entry_bytes: fn(&T) -> Result<usize, super::RunQueryInputError>,
+    pub response_bytes: fn(&RunPage<T>, usize) -> usize,
 }

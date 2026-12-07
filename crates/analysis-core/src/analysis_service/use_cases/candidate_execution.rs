@@ -41,8 +41,8 @@ pub(super) fn run(
         let mut forward = |update: ExtractionProgressUpdate| {
             if matches!(
                 update.phase,
-                transport::dto::AnalysisExtractionPhaseDto::Completed
-                    | transport::dto::AnalysisExtractionPhaseDto::Failed
+                domain::analysis_query::AnalysisExtractionPhaseDto::Completed
+                    | domain::analysis_query::AnalysisExtractionPhaseDto::Failed
             ) {
                 terminal.push(update);
             } else {

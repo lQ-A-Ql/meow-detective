@@ -32,10 +32,7 @@ pub fn observe_structure_run<T>(
             return execute();
         }
     };
-    let after = signal
-        .sequence
-        .parse::<u64>()
-        .expect("validated event sequence");
+    let after = signal.sequence;
     observer.run_changed(&signal);
     std::thread::scope(|threads| {
         let (stop, receiver) = mpsc::channel();

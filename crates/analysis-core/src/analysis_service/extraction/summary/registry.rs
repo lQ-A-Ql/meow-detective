@@ -7,10 +7,10 @@ use crate::analysis_service::extraction::artifact_query::{
 };
 use crate::analysis_service::extraction::attr_mapping::string_attr;
 use chrono::Utc;
-use rusqlite::Connection;
-use transport::dto::{
+use domain::analysis_query::{
     RegistryExtractionSummaryDto, RegistryStructuredSummaryDto, RegistryValueDto,
 };
+use rusqlite::Connection;
 
 pub fn get_registry_extraction_summary(
     conn: &Connection,

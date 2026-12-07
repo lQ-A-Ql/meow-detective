@@ -1,16 +1,16 @@
 use super::{identity, load_source, DigestServiceError, DigestTarget};
 use domain::CaseId;
 use std::path::Path;
-use transport::dto::{
-    DigestAlgorithmDto, DigestResultDto, DigestResultsRequestDto, DigestScopeDto, DigestStatusDto,
-    EvidenceDigestDto,
+use domain::{
+    digest::{DigestResult, DigestResultsRequest},
+    evidence_task::{DigestAlgorithm, DigestScope, DigestStatus, EvidenceDigest},
 };
 pub fn list(
     conn: &rusqlite::Connection,
     root: &Path,
     case: &CaseId,
-    request: DigestResultsRequestDto,
-) -> Result<Vec<DigestResultDto>, DigestServiceError> {
+    request: DigestResultsRequest,
+) -> Result<Vec<DigestResult>, DigestServiceError> {
     load_source(conn, case, Some(&request.data_source_id))?;
     let file_id = request
         .file_id
@@ -42,30 +42,30 @@ pub fn list(
             let stale =
                 identity::snapshot(conn, root, case, &target)?.revision != record.source_revision;
             let scope = match record.scope.as_str() {
-                "ContainerFile" => DigestScopeDto::ContainerFile,
-                "ContainerSet" => DigestScopeDto::ContainerSet,
-                "LogicalDisk" => DigestScopeDto::LogicalDisk,
-                "Partition" => DigestScopeDto::Partition,
-                "File" => DigestScopeDto::File,
-                "DerivedEvidence" => DigestScopeDto::DerivedEvidence,
+                "ContainerFile" => DigestScope::ContainerFile,
+                "ContainerSet" => DigestScope::ContainerSet,
+                "LogicalDisk" => DigestScope::LogicalDisk,
+                "Partition" => DigestScope::Partition,
+                "File" => DigestScope::File,
+                "DerivedEvidence" => DigestScope::DerivedEvidence,
                 _ => return Err(DigestServiceError::InvalidInput),
             };
             let algorithm = match record.algorithm.as_str() {
-                "md5" => DigestAlgorithmDto::Md5,
-                "sha1" => DigestAlgorithmDto::Sha1,
-                "sha256" => DigestAlgorithmDto::Sha256,
-                "sm3" => DigestAlgorithmDto::Sm3,
+                "md5" => DigestAlgorithm::Md5,
+                "sha1" => DigestAlgorithm::Sha1,
+                "sha256" => DigestAlgorithm::Sha256,
+                "sm3" => DigestAlgorithm::Sm3,
                 _ => return Err(DigestServiceError::InvalidInput),
             };
-            Ok(DigestResultDto {
-                digest: EvidenceDigestDto {
+            Ok(DigestResult {
+                digest: EvidenceDigest {
                     scope,
                     algorithm,
                     value: record.value,
                     byte_length: record.byte_length,
-                    status: DigestStatusDto::Completed,
+                    status: DigestStatus::Completed,
                 },
-                source_revision: record.source_revision,
+                input_fingerprint: record.source_revision,
                 stale,
             })
         })

@@ -2,12 +2,12 @@ use super::{
     mapping, session::with_session, RegistryBrowserContext, RegistryBrowserError,
     RegistryBrowserRegistry,
 };
-use transport::dto::{RegistrySearchLocateRequestDto, RegistrySearchLocationDto};
+use domain::registry_browser::{RegistrySearchLocateRequest, RegistrySearchLocation};
 pub fn locate_search_hit(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
-    request: RegistrySearchLocateRequestDto,
-) -> Result<RegistrySearchLocationDto, RegistryBrowserError> {
+    request: RegistrySearchLocateRequest,
+) -> Result<RegistrySearchLocation, RegistryBrowserError> {
     with_session(registry, ctx, &request.session_id, |session| {
         let key = session.hive.resolve(&request.key_path)?;
         if key.offset != request.key_cell_offset {
@@ -38,7 +38,7 @@ pub fn locate_search_hit(
             (None, None) => {}
             _ => return Err(RegistryBrowserError::InvalidRequest),
         }
-        Ok(RegistrySearchLocationDto {
+        Ok(RegistrySearchLocation {
             key: mapping::key(&key, id),
             value,
             values_cursor: cursor,

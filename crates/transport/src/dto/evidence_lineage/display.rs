@@ -2,8 +2,6 @@ mod validation;
 
 use serde::{Deserialize, Serialize};
 
-use crate::dto::StructureCoverageSummaryDto;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EvidenceLineageKindDto {
@@ -182,7 +180,7 @@ pub struct EvidenceLineageExecutionSummaryDto {
     pub verification_kind: EvidenceLineageVerificationKindDto,
     pub scope: EvidenceLineageScopeDto,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub coverage: Option<StructureCoverageSummaryDto>,
+    pub coverage: Option<domain::structure::TargetCoverage>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

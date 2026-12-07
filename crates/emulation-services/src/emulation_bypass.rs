@@ -10,14 +10,16 @@
 
 use std::sync::Arc;
 
+use domain::emulation::{
+    EmulationBypassAccount as EmulationBypassAccountDto,
+    EmulationBypassAction as EmulationBypassActionDto,
+    EmulationBypassResult as EmulationBypassResultDto,
+};
 use domain::{CaseId, DataSourceId};
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_emulation::CowDisk;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
-use transport::dto::{
-    EmulationBypassAccountDto, EmulationBypassActionDto, EmulationBypassResultDto,
-};
 
 const SYSTEM_HIVE_PATH: &str = "Windows/System32/config/SYSTEM";
 const SAM_HIVE_PATH: &str = "Windows/System32/config/SAM";

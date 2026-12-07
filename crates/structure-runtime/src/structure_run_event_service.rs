@@ -1,11 +1,11 @@
 mod observation;
 mod scope;
 
+use domain::structure_query::{RunSignal, RunSignalScope};
 use domain::{structure::RunOwner, CaseId};
 use persistence_sqlite::repositories::structure_run_repo::{
     RunPageRequest, RunRepoError, StructureRunRepo,
 };
-use transport::dto::{StructureRunSignalDto, StructureRunSignalScopeDto};
 
 pub use observation::observe_structure_run;
 
@@ -24,7 +24,7 @@ pub enum StructureRunEventError {
 }
 
 pub struct StructureRunEventPage {
-    pub signals: Vec<StructureRunSignalDto>,
+    pub signals: Vec<RunSignal>,
     pub last_sequence: u64,
     pub high_water: u64,
     pub has_more: bool,
@@ -59,12 +59,12 @@ pub fn read_structure_run_event_page(
             continue;
         }
         let scope = scope::project(&repository, owner, &record.event)?;
-        let signal = StructureRunSignalDto {
+        let signal = RunSignal {
             case_id: active_case.0.clone(),
             run_id: owner.key.run_id.clone(),
             attempt_id: record.attempt_id,
             attempt_number: run.attempt_number,
-            sequence: record.sequence.to_string(),
+            sequence: record.sequence,
             scope,
         };
         signal
@@ -87,7 +87,7 @@ pub fn structure_run_snapshot_signal(
     connection: &rusqlite::Connection,
     active_case: &CaseId,
     owner: &RunOwner,
-) -> Result<StructureRunSignalDto, StructureRunEventError> {
+) -> Result<RunSignal, StructureRunEventError> {
     if owner.key.case_id != active_case.0 {
         return Err(StructureRunEventError::Ownership);
     }
@@ -95,13 +95,13 @@ pub fn structure_run_snapshot_signal(
         .get(&owner.key)?
         .filter(|run| run.registration.owner == *owner)
         .ok_or(StructureRunEventError::Ownership)?;
-    let signal = StructureRunSignalDto {
+    let signal = RunSignal {
         case_id: active_case.0.clone(),
         run_id: owner.key.run_id.clone(),
         attempt_id: owner.attempt_id.clone(),
         attempt_number: run.attempt_number,
-        sequence: run.event_sequence.to_string(),
-        scope: StructureRunSignalScopeDto::Run,
+        sequence: run.event_sequence,
+        scope: RunSignalScope::Run,
     };
     signal
         .validate()

@@ -38,10 +38,49 @@ message TimelineEvidenceRef {
   string timeline_event_id = 2;
 }
 
+message StructureTargetRef {
+  GenerationRef generation = 1;
+  string target_id = 2;
+}
+
+message ObservationRef {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+  string observation_id = 2;
+}
+
+message ObjectVersionRef {
+  string case_id = 1;
+  string object_version_id = 2;
+}
+
+message AssertionRef {
+  string case_id = 1;
+  string logical_key = 2;
+  string version_id = 3;
+}
+
+message FindingRef {
+  GenerationRef generation = 1;
+  string finding_id = 2;
+}
+
+message ReportRef {
+  GenerationRef generation = 1;
+  string report_id = 2;
+}
+
 message EvidenceRef {
   oneof target {
     FileEvidenceRef file = 1;
     ArtifactEvidenceRef artifact = 2;
     TimelineEvidenceRef timeline = 3;
+    meow.common.v1.SourceRevisionRef source_revision = 4;
+    StructureTargetRef structure_target = 5;
+    ObservationRef observation = 6;
+    ObjectVersionRef object_version = 7;
+    AssertionRef assertion = 8;
+    ReceiptRef receipt = 9;
+    FindingRef finding = 10;
+    ReportRef report = 11;
   }
 }

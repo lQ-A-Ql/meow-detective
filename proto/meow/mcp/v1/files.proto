@@ -57,3 +57,8 @@ message ExtractEvidenceFileRequest {
   optional string relative_path = 3;
   bool overwrite = 4;
 }
+
+message BrowseRegistryKeyRequest {
+  meow.evidence.v1.EvidenceRef file_ref = 1;
+  string key_path = 2;
+}

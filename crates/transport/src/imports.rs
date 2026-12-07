@@ -49,13 +49,11 @@ pub fn validate_request(value: &wire::ImportDataSourceRequest) -> Result<(), Com
     Ok(())
 }
 
-pub fn import_response(
-    result: Result<domain::source_query::RunReference, CommandError>,
-) -> Vec<u8> {
+pub fn import_response(result: Result<domain::structure::RunReference, CommandError>) -> Vec<u8> {
     use wire::import_data_source_response::Result;
     wire::ImportDataSourceResponse {
         result: Some(match result {
-            Ok(value) => Result::Value(crate::sources::run_reference(value)),
+            Ok(value) => Result::Value(crate::structure_runs::run_reference(value)),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }

@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package meow.digest.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/digest/v1/digest.proto";
+
+message DigestResult {
+  EvidenceDigest digest = 1;
+  string input_fingerprint = 2;
+  bool stale = 3;
+}
+
+message DigestResults {
+  repeated DigestResult results = 1;
+}
+
+message ListDigestResultsRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+  optional string file_id = 3;
+  optional uint32 partition_index = 4;
+}
+
+message ListDigestResultsResponse {
+  oneof result {
+    DigestResults value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

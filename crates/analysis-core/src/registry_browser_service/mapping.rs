@@ -1,9 +1,12 @@
 use super::registry::MAX_HIVE_BYTES;
 use artifacts_windows::registry::browser::{BrowserError, BrowserKey, BrowserValue, HiveSnapshot};
 use domain::FileEntry;
-use transport::dto::*;
+use domain::registry_browser::*;
 
-pub(super) fn descriptor(entry: &FileEntry) -> RegistryHiveDescriptorDto {
+pub(super) fn descriptor(
+    entry: &FileEntry,
+    generation: &domain::evidence_lineage::GenerationRef,
+) -> Result<RegistryHiveDescriptor, super::RegistryBrowserError> {
     let parts: Vec<_> = entry.path.split(['/', '\\']).collect();
     let partition_index = parts
         .first()
@@ -14,7 +17,9 @@ pub(super) fn descriptor(entry: &FileEntry) -> RegistryHiveDescriptorDto {
         .windows(2)
         .find(|p| p[0].eq_ignore_ascii_case("Users"))
         .map(|p| p[1].to_string());
-    RegistryHiveDescriptorDto {
+    Ok(RegistryHiveDescriptor {
+        file_ref: domain::evidence_lineage::EvidenceRef::file(generation.clone(), entry.id.clone())
+            .map_err(|_| super::RegistryBrowserError::InvalidRequest)?,
         file_id: source_kernel::source_db::encode_source_scoped_id(
             &entry.data_source_id,
             &entry.id.0,
@@ -26,42 +31,42 @@ pub(super) fn descriptor(entry: &FileEntry) -> RegistryHiveDescriptorDto {
         partition_index,
         profile_label,
         read_state: if entry.encrypted {
-            RegistryHiveReadStateDto::Locked
+            RegistryHiveReadState::Locked
         } else if entry.size.unwrap_or(0) > MAX_HIVE_BYTES as u64 {
-            RegistryHiveReadStateDto::Unsupported
+            RegistryHiveReadState::Unsupported
         } else {
-            RegistryHiveReadStateDto::Candidate
+            RegistryHiveReadState::Candidate
         },
-    }
+    })
 }
-pub(super) fn key(key: &BrowserKey, id: String) -> RegistryKeyMetadataDto {
-    RegistryKeyMetadataDto {
+pub(super) fn key(key: &BrowserKey, id: String) -> RegistryKeyMetadata {
+    RegistryKeyMetadata {
         key_id: id,
         path: key.path.clone(),
         name: key.name.clone(),
         cell_offset: key.offset,
         subkey_count: key.subkey_count,
         value_count: key.value_count,
-        read_state: RegistryItemReadStateDto::Readable,
+        read_state: RegistryItemReadState::Readable,
         overlay_source: overlay_source(key.overlay_source),
         last_write_filetime: key.filetime.map(|v| v.to_string()),
     }
 }
-pub(super) fn corrupt_key(offset: u32, id: String) -> RegistryKeyMetadataDto {
-    RegistryKeyMetadataDto {
+pub(super) fn corrupt_key(offset: u32, id: String) -> RegistryKeyMetadata {
+    RegistryKeyMetadata {
         key_id: id,
         path: String::new(),
         name: format!("[0x{offset:08X}]"),
         cell_offset: offset,
         subkey_count: 0,
         value_count: 0,
-        read_state: RegistryItemReadStateDto::Corrupt,
-        overlay_source: RegistryOverlaySourceDto::Base,
+        read_state: RegistryItemReadState::Corrupt,
+        overlay_source: RegistryOverlaySource::Base,
         last_write_filetime: None,
     }
 }
-pub(super) fn value(value: BrowserValue, id: String) -> RegistryValueMetadataDto {
-    RegistryValueMetadataDto {
+pub(super) fn value(value: BrowserValue, id: String) -> RegistryValueMetadata {
+    RegistryValueMetadata {
         value_id: id,
         name: value.name,
         type_code: value.type_code,
@@ -70,18 +75,18 @@ pub(super) fn value(value: BrowserValue, id: String) -> RegistryValueMetadataDto
         preview: value.preview,
         cell_offset: value.offset,
         read_state: if value.data_error.is_some() {
-            RegistryItemReadStateDto::Corrupt
+            RegistryItemReadState::Corrupt
         } else if value.byte_length > 256 {
-            RegistryItemReadStateDto::Deferred
+            RegistryItemReadState::Deferred
         } else {
-            RegistryItemReadStateDto::Readable
+            RegistryItemReadState::Readable
         },
         overlay_source: overlay_source(value.overlay_source),
         data_overlay_source: overlay_source(value.data_overlay_source),
     }
 }
-pub(super) fn corrupt_value(offset: u32, id: String) -> RegistryValueMetadataDto {
-    RegistryValueMetadataDto {
+pub(super) fn corrupt_value(offset: u32, id: String) -> RegistryValueMetadata {
+    RegistryValueMetadata {
         value_id: id,
         name: format!("[0x{offset:08X}]"),
         type_code: u32::MAX,
@@ -89,28 +94,28 @@ pub(super) fn corrupt_value(offset: u32, id: String) -> RegistryValueMetadataDto
         byte_length: 0,
         preview: String::new(),
         cell_offset: offset,
-        read_state: RegistryItemReadStateDto::Corrupt,
-        overlay_source: RegistryOverlaySourceDto::Base,
-        data_overlay_source: RegistryOverlaySourceDto::Base,
+        read_state: RegistryItemReadState::Corrupt,
+        overlay_source: RegistryOverlaySource::Base,
+        data_overlay_source: RegistryOverlaySource::Base,
     }
 }
 fn overlay_source(
     source: artifacts_windows::registry::browser::BrowserOverlaySource,
-) -> RegistryOverlaySourceDto {
+) -> RegistryOverlaySource {
     match source {
         artifacts_windows::registry::browser::BrowserOverlaySource::Base => {
-            RegistryOverlaySourceDto::Base
+            RegistryOverlaySource::Base
         }
         artifacts_windows::registry::browser::BrowserOverlaySource::Recovered => {
-            RegistryOverlaySourceDto::Recovered
+            RegistryOverlaySource::Recovered
         }
         artifacts_windows::registry::browser::BrowserOverlaySource::Merged => {
-            RegistryOverlaySourceDto::Merged
+            RegistryOverlaySource::Merged
         }
     }
 }
-pub(super) fn diagnostic(code: &str, id: Option<String>) -> RegistryBrowserDiagnosticDto {
-    RegistryBrowserDiagnosticDto {
+pub(super) fn diagnostic(code: &str, id: Option<String>) -> RegistryBrowserDiagnostic {
+    RegistryBrowserDiagnostic {
         code: code.to_string(),
         recoverable: true,
         item_id: id,
@@ -121,19 +126,19 @@ pub(super) fn coverage(
     returned: usize,
     skipped: u32,
     partial: bool,
-) -> RegistryBrowserCoverageDto {
-    RegistryBrowserCoverageDto {
+) -> RegistryBrowserCoverage {
+    RegistryBrowserCoverage {
         declared_count: declared,
         returned_count: returned as u32,
         skipped_count: skipped,
         status: if partial {
-            RegistryBrowserCoverageStatusDto::Partial
+            RegistryBrowserCoverageStatus::Partial
         } else {
-            RegistryBrowserCoverageStatusDto::Complete
+            RegistryBrowserCoverageStatus::Complete
         },
     }
 }
-pub(super) fn list_diagnostics(error: Option<BrowserError>) -> Vec<RegistryBrowserDiagnosticDto> {
+pub(super) fn list_diagnostics(error: Option<BrowserError>) -> Vec<RegistryBrowserDiagnostic> {
     error
         .map(|_| vec![diagnostic("corruptList", None)])
         .unwrap_or_default()

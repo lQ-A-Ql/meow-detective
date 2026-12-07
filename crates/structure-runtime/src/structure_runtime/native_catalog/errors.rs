@@ -2,7 +2,6 @@ use domain::structure::{
     CancellationScope, CapabilityKind, ConflictReason, MetadataFailure, ResourceKind, TargetFailure,
 };
 use import_core::native_catalog_service::NativeCatalogError;
-use transport::dto::StructureGoalResourceKindDto;
 
 use super::super::RuntimeError;
 
@@ -33,32 +32,15 @@ fn command_error(error: transport::CommandError) -> RuntimeError {
     }
     if error.code == "RESOURCE_LIMIT" {
         return match error.details.and_then(|details| {
-            let transport::dto::StructureGoalTargetDiagnosticDto::ResourceLimit {
+            let ResourceDetails::ResourceLimit {
                 resource,
                 required,
                 limit,
-            } = serde_json::from_value(*details).ok()?
-            else {
-                return None;
-            };
+            } = serde_json::from_value(*details).ok()?;
             let failure = TargetFailure::ResourceLimit {
-                resource: match resource {
-                    StructureGoalResourceKindDto::Bytes => ResourceKind::Bytes,
-                    StructureGoalResourceKindDto::Metadata => ResourceKind::Metadata,
-                    StructureGoalResourceKindDto::Readers => ResourceKind::Readers,
-                    StructureGoalResourceKindDto::Handles => ResourceKind::Handles,
-                    StructureGoalResourceKindDto::Workers => ResourceKind::Workers,
-                    StructureGoalResourceKindDto::Cpu => ResourceKind::Cpu,
-                    StructureGoalResourceKindDto::Catalogs => ResourceKind::Catalogs,
-                    StructureGoalResourceKindDto::IoDomains => ResourceKind::IoDomains,
-                    StructureGoalResourceKindDto::ActiveWork => ResourceKind::ActiveWork,
-                    StructureGoalResourceKindDto::DependencyDepth => ResourceKind::DependencyDepth,
-                    StructureGoalResourceKindDto::MappingNodes => ResourceKind::MappingNodes,
-                    StructureGoalResourceKindDto::ReadOperations => ResourceKind::ReadOperations,
-                    StructureGoalResourceKindDto::DependencyEdges => ResourceKind::DependencyEdges,
-                },
-                required: required.parse().ok()?,
-                limit: limit.parse().ok()?,
+                resource,
+                required: decimal(&required)?,
+                limit: decimal(&limit)?,
             };
             failure.validate().ok()?;
             Some(failure)
@@ -78,6 +60,21 @@ fn command_error(error: transport::CommandError) -> RuntimeError {
         "unsupported" => RuntimeError::unsupported(CapabilityKind::Namespace),
         _ => RuntimeError::Io(std::io::Error::other(error.to_string())),
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum ResourceDetails {
+    ResourceLimit {
+        resource: ResourceKind,
+        required: String,
+        limit: String,
+    },
+}
+
+fn decimal(value: &str) -> Option<u64> {
+    let result = value.parse::<u64>().ok()?;
+    (result.to_string() == value).then_some(result)
 }
 
 pub(in crate::structure_runtime) fn database_error(

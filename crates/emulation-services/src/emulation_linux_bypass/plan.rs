@@ -7,8 +7,11 @@
 
 use std::sync::Arc;
 
+use domain::emulation::{
+    EmulationLinuxBypassBlocker as EmulationLinuxBypassBlockerDto,
+    EmulationLinuxBypassMethod as EmulationLinuxBypassMethodDto,
+};
 use evidence_emulation::CowDisk;
-use transport::dto::{EmulationLinuxBypassBlockerDto, EmulationLinuxBypassMethodDto};
 
 use super::common::{
     current_unix_day, is_interactive_shell, read_login_defs, read_passwd, read_shadow,

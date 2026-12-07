@@ -1,22 +1,22 @@
 use domain::evidence_io::BoundFilePreview;
 use prost::Message;
 
+use domain::registry_browser::{RegistryBrowserKey, RegistryOverlaySource};
 use crate::{
-    dto::{RegistryBrowserKeyDto, RegistryOverlaySourceDto},
     proto::meow::preview::registry::v1 as wire,
     CommandError,
 };
 
-pub fn response(result: Result<BoundFilePreview<RegistryBrowserKeyDto>, CommandError>) -> Vec<u8> {
+pub fn response(result: Result<BoundFilePreview<RegistryBrowserKey>, CommandError>) -> Vec<u8> {
     use wire::registry_preview_response::Result;
     wire::RegistryPreviewResponse {
         result: Some(
             match result.and_then(|value| {
                 Ok(wire::RegistryKey {
                     overlay_source: match value.value.overlay_source {
-                        RegistryOverlaySourceDto::Base => wire::OverlaySource::Base,
-                        RegistryOverlaySourceDto::Recovered => wire::OverlaySource::Recovered,
-                        RegistryOverlaySourceDto::Merged => wire::OverlaySource::Merged,
+                        RegistryOverlaySource::Base => wire::OverlaySource::Base,
+                        RegistryOverlaySource::Recovered => wire::OverlaySource::Recovered,
+                        RegistryOverlaySource::Merged => wire::OverlaySource::Merged,
                     } as i32,
                     overlay_warning: value.value.overlay_warning,
                     path: value.value.path,

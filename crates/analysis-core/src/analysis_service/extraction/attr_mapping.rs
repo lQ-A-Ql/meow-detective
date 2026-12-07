@@ -1,6 +1,6 @@
+use domain::analysis_query::{EmailAttachmentDto, EmailHeaderDto};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use transport::dto::{EmailAttachmentDto, EmailHeaderDto};
 
 pub(super) fn string_attr(attrs: &BTreeMap<String, Value>, key: &str) -> String {
     attrs

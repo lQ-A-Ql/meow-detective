@@ -7,10 +7,12 @@
 
 use std::sync::Arc;
 
-use evidence_emulation::CowDisk;
-use transport::dto::{
-    EmulationLinuxBypassMethodDto, EmulationLinuxBypassResultDto, EmulationLinuxBypassStatusDto,
+use domain::emulation::{
+    EmulationLinuxBypassMethod as EmulationLinuxBypassMethodDto,
+    EmulationLinuxBypassResult as EmulationLinuxBypassResultDto,
+    EmulationLinuxBypassStatus as EmulationLinuxBypassStatusDto,
 };
+use evidence_emulation::CowDisk;
 
 use super::common::{current_unix_day, read_shadow, SHADOW_PATH};
 use super::plan::{plan_linux_bypass, HostInPlacePlan, LinuxBypassPlan};

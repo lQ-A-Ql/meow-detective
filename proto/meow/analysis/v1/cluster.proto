@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package meow.analysis.v1;
+
+import "meow/analysis/v1/common.proto";
+import "meow/common/v1/error.proto";
+
+message LinuxEvidenceSetRequest { string case_id = 1; string import_set_id = 2; }
+message LinuxEvidenceSetListItem {
+  string import_set_id = 1; string name = 2; string state = 3;
+  uint32 member_count = 4; uint32 ready_count = 5; uint32 failed_count = 6;
+}
+message LinuxEvidenceSetSummary {
+  string import_set_id = 1; string name = 2; string state = 3;
+  uint32 member_count = 4; uint32 ready_count = 5; uint32 failed_count = 6;
+  string capability_level = 7; optional string manifest_digest = 8; optional uint32 manifest_schema_version = 9;
+  EvidenceTime collected_at = 10; repeated LinuxEvidenceSetMemberSummary members = 11;
+  repeated LinuxTopologyScopeSummary scopes = 12; repeated LinuxTopologyEdgeSummary edges = 13;
+  repeated LinuxDerivedSourceSummary derived_sources = 14; repeated LinuxMdRaidArray mdraid_arrays = 15;
+  repeated string diagnostics = 16;
+}
+message LinuxMdRaidArray {
+  string array_uuid = 1; string name = 2; sint32 level = 3; uint32 layout = 4;
+  uint32 chunk_sectors = 5; uint32 raid_disks = 6; uint64 min_data_size_sectors = 7;
+  bool capacity_mismatch = 8; string filesystem = 9; repeated LinuxMdRaidMember members = 10;
+}
+message LinuxMdRaidMember {
+  uint32 dev_number = 1; string vg_name = 2; string lv_name = 3;
+  uint64 data_offset_sectors = 4; uint64 data_size_sectors = 5; uint64 super_offset_sectors = 6;
+}
+message LinuxEvidenceSetMemberSummary {
+  uint32 member_index = 1; optional string data_source_id = 2; string source_name = 3;
+  string source_path = 4; string source_kind = 5; string import_state = 6;
+  string hash_status = 7; string provenance_status = 8; optional string hostname = 9;
+  optional string operating_system = 10; optional string os_version = 11; optional string kernel_version = 12;
+  repeated string addresses = 13; repeated string roles = 14; repeated string services = 15;
+  repeated string containers = 16; repeated string diagnostics = 17;
+}
+message LinuxTopologyScopeSummary {
+  string id = 1; string kind = 2; string name = 3; string identity_state = 4; string status = 5;
+  string evidence_completeness = 6; uint32 member_count = 7; repeated string member_source_ids = 8;
+  repeated LinuxTopologyMemberSummary member_roles = 9; repeated string diagnostics = 10;
+}
+message LinuxTopologyMemberSummary {
+  string data_source_id = 1; string role = 2; optional uint32 member_index = 3; string confidence = 4;
+}
+message LinuxTopologyEdgeSummary {
+  string source_scope_id = 1; string target_scope_id = 2; string kind = 3;
+  string confidence = 4; string provenance = 5;
+}
+message LinuxDerivedSourceSummary {
+  string data_source_id = 1; string kind = 2; string import_state = 3;
+  string provenance_status = 4; string source_path = 5;
+}
+message LinuxEvidenceSets { repeated LinuxEvidenceSetListItem items = 1; }
+message LinuxEvidenceSetsResponse {
+  oneof result { LinuxEvidenceSets value = 1; meow.common.v1.RpcError error = 2; }
+}
+message LinuxEvidenceSetSummaryResponse {
+  oneof result { LinuxEvidenceSetSummary value = 1; meow.common.v1.RpcError error = 2; }
+}
+message KubernetesClusterSummary {
+  ParseStatus status = 1; optional string scope_id = 2; optional string scope_name = 3;
+  string selected_data_source_id = 4; uint32 expected_member_count = 5;
+  uint32 ready_member_count = 6; uint32 control_plane_member_count = 7; uint64 artifact_count = 8;
+  repeated KubernetesClusterNode nodes = 9; repeated KubernetesClusterArtifact artifacts = 10;
+  repeated string diagnostics = 11;
+}
+message KubernetesClusterNode {
+  string data_source_id = 1; string source_name = 2; optional string node_name = 3;
+  bool control_plane = 4; uint64 artifact_count = 5; uint64 parsed_artifact_count = 6;
+  uint64 failed_artifact_count = 7; ParseStatus status = 8; repeated string diagnostics = 9;
+}
+message KubernetesClusterArtifact {
+  string data_source_id = 1; string file_id = 2; string path = 3; string kind = 4;
+  uint64 size = 5; bool deleted = 6; bool encrypted = 7; ParseStatus status = 8;
+  optional string detail = 9; repeated string diagnostics = 10;
+}
+message KubernetesClusterSummaryResponse {
+  oneof result { KubernetesClusterSummary value = 1; meow.common.v1.RpcError error = 2; }
+}

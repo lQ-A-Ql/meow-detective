@@ -1,13 +1,10 @@
-use domain::evidence_lineage::{
-    AssertionIdentity, EvidenceRef, LineageDirection, LineageRelationKind,
-};
+use domain::evidence_lineage::{AssertionIdentity, EvidenceRef, LineageRelationKind};
 use persistence_sqlite::repositories::evidence_lineage_repo::{
     AssertionVersionRecord, EvidenceLineageRepo,
 };
 use serde::Serialize;
 use transport::dto::evidence_lineage::{
-    EvidenceLineageDirectionDto as Direction, EvidenceLineageEntryDto as Entry,
-    EvidenceLineageRelationDto as Relation,
+    EvidenceLineageEntryDto as Entry, EvidenceLineageRelationDto as Relation,
 };
 
 use super::{
@@ -16,26 +13,6 @@ use super::{
 
 pub(super) fn json(value: &impl Serialize) -> Result<String> {
     serde_json::to_string(value).map_err(|_| Error::InvalidStoredRecord)
-}
-
-pub(super) fn direction(value: Direction) -> LineageDirection {
-    match value {
-        Direction::Forward => LineageDirection::Forward,
-        Direction::Reverse => LineageDirection::Reverse,
-    }
-}
-
-pub(super) fn relation(value: Relation) -> LineageRelationKind {
-    match value {
-        Relation::ContentDependency => LineageRelationKind::ContentDependency,
-        Relation::RequiredInput => LineageRelationKind::RequiredInput,
-        Relation::SelectedReplica => LineageRelationKind::SelectedReplica,
-        Relation::NativeRecovery => LineageRelationKind::NativeRecovery,
-        Relation::Observation => LineageRelationKind::Observation,
-        Relation::DeploymentControl => LineageRelationKind::DeploymentControl,
-        Relation::Corroboration => LineageRelationKind::Corroboration,
-        Relation::Conflict => LineageRelationKind::Conflict,
-    }
 }
 
 pub(super) fn public_relation(value: LineageRelationKind) -> Relation {

@@ -4,7 +4,10 @@
 //! blockers and a recommended method without opening a session overlay,
 //! writing evidence, or invalidating the disk. The desktop layer fills `session_id`.
 
-use transport::dto::{EmulationLinuxBypassBlockerDto, EmulationLinuxBypassInspectionDto};
+use domain::emulation::{
+    EmulationLinuxBypassBlocker as EmulationLinuxBypassBlockerDto,
+    EmulationLinuxBypassInspection as EmulationLinuxBypassInspectionDto,
+};
 
 use super::common::SHADOW_PATH;
 use super::plan::{ext4_journal_requires_repair, recommended_method};

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use domain::CaseId;
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
-use transport::dto::{RegistryBrowserKeyDto, RegistryBrowserValueDto, RegistryOverlaySourceDto};
+use domain::registry_browser::{RegistryBrowserKey, RegistryBrowserValue, RegistryOverlaySource};
 
 use crate::bitlocker_runtime::BitLockerUnlockRegistry;
 use crate::file_service::{FileServiceError, SourceReadContext};
@@ -18,11 +18,14 @@ pub fn browse_registry_key_for_case(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
-    file_id: &str,
+    file_ref: &domain::evidence_lineage::EvidenceRef,
     key_path: &str,
-) -> Result<RegistryBrowserKeyDto, FileServiceError> {
-    let (global, source_conn) =
-        super::open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
+) -> Result<RegistryBrowserKey, FileServiceError> {
+    let (global, scope) =
+        super::shared::resolve_catalog_file_reference(case_conn, case_root, case_id, file_ref)?;
+    let source_conn = super::shared::open_source_for_data_source(
+        case_conn, case_root, case_id, &global.data_source_id,
+    )?;
     let mut context = SourceReadContext::new(
         &source_conn,
         case_conn,
@@ -30,7 +33,8 @@ pub fn browse_registry_key_for_case(
         case_id,
         &global.data_source_id,
     )
-    .with_bitlocker_runtime(bitlocker_runtime.clone());
+    .with_bitlocker_runtime(bitlocker_runtime.clone())
+    .with_read_scope(scope)?;
     browse_registry_for_context(&mut context, &global.local_id.0, key_path)
 }
 
@@ -38,7 +42,7 @@ pub fn browse_registry_for_context(
     context: &mut SourceReadContext<'_>,
     file_id: &str,
     key_path: &str,
-) -> Result<RegistryBrowserKeyDto, FileServiceError> {
+) -> Result<RegistryBrowserKey, FileServiceError> {
     let file_id = domain::FileEntryId(file_id.into());
     let handle = crate::file_service::viewer::open_file_handle_real(&mut *context, &file_id.0)?;
     if handle.size > MAX_REGISTRY_HIVE_BYTES as u64 {
@@ -50,9 +54,9 @@ pub fn browse_registry_for_context(
     let overlay_warning = registry_overlay_warning(context.source_connection(), &file_id.0);
     let key = artifacts_windows::browse_registry_hive(&bytes, key_path)
         .map_err(FileServiceError::integrity)?;
-    Ok(RegistryBrowserKeyDto {
+    Ok(RegistryBrowserKey {
         path: key.path,
-        overlay_source: RegistryOverlaySourceDto::Base,
+        overlay_source: RegistryOverlaySource::Base,
         overlay_warning: Some(overlay_warning),
         name: key.name,
         cell_offset: key.cell_offset,
@@ -62,7 +66,7 @@ pub fn browse_registry_for_context(
         values: key
             .values
             .into_iter()
-            .map(|value| RegistryBrowserValueDto {
+            .map(|value| RegistryBrowserValue {
                 name: value.name,
                 value_type: value.value_type,
                 decoded: value.decoded,

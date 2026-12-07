@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use domain::{evidence_io::BoundFilePreview, CaseId};
-use transport::dto::RegistryBrowserKeyDto;
+use domain::registry_browser::RegistryBrowserKey;
 
 use crate::{
     bitlocker_runtime::BitLockerUnlockRegistry,
@@ -16,7 +16,7 @@ pub fn registry_for_session(
     case_id: &CaseId,
     handle_id: &str,
     key_path: &str,
-) -> Result<BoundFilePreview<RegistryBrowserKeyDto>, FileServiceError> {
+) -> Result<BoundFilePreview<RegistryBrowserKey>, FileServiceError> {
     super::context::with_session_file(
         registry,
         bitlocker,

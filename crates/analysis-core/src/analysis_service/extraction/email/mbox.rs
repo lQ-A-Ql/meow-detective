@@ -7,9 +7,9 @@ use crate::analysis_service::artifact_builders::{
 };
 use crate::analysis_service::candidates::EvidenceCandidate;
 use containers_pst::MboxMessage;
+use domain::analysis_query::EmailAttachmentDto;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use transport::dto::EmailAttachmentDto;
 
 const MBOX_EXTRACTOR_ID: &str = "email.mbox";
 

@@ -1,7 +1,8 @@
+use domain::evidence_lineage::LineageReadRequest;
 use domain::{evidence_lineage::EvidenceRef, structure::canonical_identity_digest};
 use persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo;
 use source_kernel::active_case::ActiveCase;
-use transport::dto::evidence_lineage::{EvidenceLineagePageDto, EvidenceLineageRequestDto};
+use transport::dto::evidence_lineage::EvidenceLineagePageDto;
 
 use super::{
     cursor::Continuation, page, projection, EvidenceLineageQueryError as Error,
@@ -11,16 +12,16 @@ use super::{
 pub(super) fn get(
     service: &EvidenceLineageService,
     active: &ActiveCase,
-    request: &EvidenceLineageRequestDto,
+    request: &LineageReadRequest,
 ) -> Result<EvidenceLineagePageDto> {
     request.validate().map_err(|_| Error::InvalidRequest)?;
-    let subject: EvidenceRef =
-        serde_json::from_str(&request.subject_json).map_err(|_| Error::InvalidRequest)?;
+    let subject = &request.subject;
     if subject.case_id() != active.meta.id.0 {
         return Err(Error::Unavailable);
     }
     let binding = binding(active, request, &subject)?;
-    let connection = active.connection().map_err(|_| Error::SessionUnavailable)?;
+    let connection =
+        persistence_sqlite::connection::open_existing_case_read_only(&active.db_path())?;
     if !connection.is_autocommit() {
         return Err(Error::SessionUnavailable);
     }
@@ -57,7 +58,7 @@ pub(super) fn get(
 
 fn binding(
     active: &ActiveCase,
-    request: &EvidenceLineageRequestDto,
+    request: &LineageReadRequest,
     subject: &EvidenceRef,
 ) -> Result<String> {
     let mut relations = request.relations.clone();

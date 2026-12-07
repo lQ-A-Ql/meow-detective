@@ -90,7 +90,7 @@ pub(super) struct ConcurrentOutputBatch<'a> {
     artifact_count: u64,
     timeline_event_count: u64,
     digest: OutputDigestAccumulator,
-    diagnostic_counts: transport::dto::AnalysisDiagnosticCountsDto,
+    diagnostic_counts: domain::analysis_query::AnalysisDiagnosticCountsDto,
 }
 
 impl<'a> ConcurrentOutputBatch<'a> {

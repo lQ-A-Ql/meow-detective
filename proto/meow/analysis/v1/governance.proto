@@ -1,0 +1,160 @@
+syntax = "proto3";
+
+package meow.analysis.v1;
+
+import "meow/analysis/v1/common.proto";
+import "meow/common/v1/error.proto";
+import "meow/sources/v1/sources.proto";
+
+enum GuaranteeLevel {
+  GUARANTEE_LEVEL_UNSPECIFIED = 0; GUARANTEE_LEVEL_GUARANTEED = 1; GUARANTEE_LEVEL_BEST_EFFORT = 2;
+  GUARANTEE_LEVEL_EXPERIMENTAL = 3; GUARANTEE_LEVEL_NOT_GUARANTEED = 4;
+}
+enum SupportMaturity {
+  SUPPORT_MATURITY_UNSPECIFIED = 0; SUPPORT_MATURITY_GA = 1; SUPPORT_MATURITY_BETA = 2;
+  SUPPORT_MATURITY_EXPERIMENTAL = 3; SUPPORT_MATURITY_UNSUPPORTED = 4;
+}
+enum LimitationStatus {
+  LIMITATION_STATUS_UNSPECIFIED = 0; LIMITATION_STATUS_PARTIAL = 1;
+  LIMITATION_STATUS_UNSUPPORTED = 2; LIMITATION_STATUS_NOT_GUARANTEED = 3;
+}
+enum VerificationResult {
+  VERIFICATION_RESULT_UNSPECIFIED = 0; VERIFICATION_RESULT_PASSED = 1; VERIFICATION_RESULT_PARTIAL = 2;
+  VERIFICATION_RESULT_PENDING = 3; VERIFICATION_RESULT_FAILED = 4;
+}
+enum BenchmarkRequirementStatus {
+  BENCHMARK_REQUIREMENT_STATUS_UNSPECIFIED = 0; BENCHMARK_REQUIREMENT_STATUS_COVERED = 1;
+  BENCHMARK_REQUIREMENT_STATUS_MISSING = 2; BENCHMARK_REQUIREMENT_STATUS_EXCEEDED = 3;
+}
+enum ReleaseGateStatus {
+  RELEASE_GATE_STATUS_UNSPECIFIED = 0; RELEASE_GATE_STATUS_PASSED = 1;
+  RELEASE_GATE_STATUS_WARNING = 2; RELEASE_GATE_STATUS_BLOCKED = 3;
+}
+enum CorrelationCoverageStatus {
+  CORRELATION_COVERAGE_STATUS_UNSPECIFIED = 0; CORRELATION_COVERAGE_STATUS_COVERED = 1;
+  CORRELATION_COVERAGE_STATUS_REVIEW = 2; CORRELATION_COVERAGE_STATUS_MISSING = 3;
+}
+message VerificationChainStatus {
+  string chain = 1; string display_name = 2; SupportMaturity maturity = 3; GuaranteeLevel guarantee_level = 4;
+  string fixture_tier = 5; string expected_json_version = 6; uint32 verified_sample_count = 7;
+  VerificationResult result = 8; repeated string notes = 9;
+}
+message ParserSupportMatrixSummary {
+  uint32 ga_count = 1; uint32 beta_count = 2; uint32 experimental_count = 3;
+  uint32 unsupported_count = 4; uint32 documented_limit_count = 5;
+}
+message ParserSupportMatrixEntry {
+  string chain = 1; string platform = 2; SupportMaturity maturity = 3;
+  repeated string verified_samples = 4; string baseline = 5; string guarantee_summary = 6; repeated string notes = 7;
+}
+message KnownLimitation {
+  string category = 1; string item = 2; LimitationStatus status = 3;
+  string summary = 4; repeated string affected_chains = 5; string source_doc = 6;
+}
+message BenchmarkSnapshot {
+  string dataset_level = 1; string scenario = 2; uint32 p95_ms = 3;
+  optional uint32 memory_peak_mb = 4; string baseline_version = 5;
+}
+message BenchmarkRequiredCheck {
+  string dataset_level = 1; string scenario = 2; uint32 threshold_p95_ms = 3;
+  optional uint32 measured_p95_ms = 4; BenchmarkRequirementStatus status = 5;
+}
+message BenchmarkSummary {
+  string host_profile = 1; string baseline_version = 2; EvidenceTime last_verified_at = 3;
+  repeated BenchmarkSnapshot scenarios = 4; repeated BenchmarkRequiredCheck required_checks = 5;
+  uint32 covered_required_count = 6; uint32 missing_required_count = 7; uint32 exceeded_required_count = 8;
+}
+message SecurityAuditEntry {
+  string action = 1; string resource_type = 2; optional string resource_id = 3;
+  EvidenceTime created_at = 4; optional string summary = 5; bool sensitive = 6;
+}
+message SecurityAuditSummary {
+  bool export_overwrite_default = 1; bool export_path_guard_enabled = 2;
+  bool stdio_command_whitelist_enforced = 3; bool sse_https_only = 4;
+  bool embedded_credentials_blocked = 5; bool media_handle_scoped = 6;
+  bool error_redaction_enabled = 7; bool audit_log_required = 8; uint32 audit_event_count = 9;
+  uint32 sensitive_audit_event_count = 10; repeated SecurityAuditEntry recent_audit_entries = 11;
+  repeated string notes = 12;
+}
+message ErrorTaxonomyEntry {
+  string category = 1; string severity = 2; bool recoverable = 3;
+  repeated string examples = 4; string redaction_rule = 5; repeated string notes = 6;
+}
+message ReleaseGateEntry {
+  string gate_id = 1; string title = 2; ReleaseGateStatus status = 3; string evidence = 4; string detail = 5;
+}
+message ReleaseScoreBreakdownEntry {
+  string dimension = 1; uint32 max_score = 2; uint32 actual_score = 3; repeated string deductions = 4;
+}
+message ReleaseScorecard {
+  uint32 total_score = 1; string grade = 2; uint32 verification_score = 3; uint32 correlation_score = 4;
+  uint32 performance_score = 5; uint32 security_score = 6; repeated ReleaseScoreBreakdownEntry breakdown = 7;
+  repeated string blockers = 8; repeated string residual_risks = 9;
+}
+message CorrelationFamilyCoverage {
+  string family = 1; string display_name = 2; CorrelationCoverageStatus status = 3;
+  uint32 lead_count = 4; uint32 high_confidence_lead_count = 5; uint32 review_lead_count = 6;
+  uint32 cluster_count = 7; repeated string sample_signals = 8;
+}
+message GovernanceRuntimeSignals {
+  uint32 data_source_count = 1; uint32 hashed_data_source_count = 2; uint32 pending_hash_data_source_count = 3;
+  uint32 warning_data_source_count = 4; uint32 running_job_count = 5; uint32 partial_job_count = 6;
+  uint32 failed_job_count = 7; uint32 report_count = 8; bool correlation_snapshot_available = 9;
+  uint32 correlation_lead_count = 10; uint32 correlation_high_confidence_lead_count = 11;
+  uint32 correlation_review_lead_count = 12; uint32 correlation_cluster_count = 13;
+  uint32 correlation_rule_family_count = 14; uint32 correlation_covered_family_count = 15;
+  uint32 correlation_high_confidence_family_count = 16; repeated CorrelationFamilyCoverage correlation_family_coverage = 17;
+}
+message GovernanceFactSource {
+  string area = 1; string fact_file = 2; string fact_kind = 3; repeated string derived_outputs = 4;
+  EvidenceTime last_verified_at = 5;
+}
+message GovernanceRuntimeSubcheck {
+  string check_id = 1; string title = 2; ReleaseGateStatus status = 3; string evidence = 4; string detail = 5;
+}
+message GovernanceRuntimeCheck {
+  string check_id = 1; string title = 2; ReleaseGateStatus status = 3; string evidence = 4; string detail = 5;
+  EvidenceTime checked_at = 6; repeated GovernanceRuntimeSubcheck sub_checks = 7;
+}
+message GovernanceRuntimeResults { EvidenceTime checked_at = 1; repeated GovernanceRuntimeCheck checks = 2; }
+message GovernanceSnapshot {
+  EvidenceTime generated_at = 1; repeated GovernanceFactSource fact_sources = 2;
+  GovernanceRuntimeResults runtime_results = 3; repeated VerificationChainStatus verification_chains = 4;
+  ParserSupportMatrixSummary support_matrix = 5; repeated ParserSupportMatrixEntry support_matrix_entries = 6;
+  repeated KnownLimitation known_limitations = 7; BenchmarkSummary benchmark = 8;
+  SecurityAuditSummary security = 9; repeated ErrorTaxonomyEntry error_taxonomy_entries = 10;
+  repeated ReleaseGateEntry release_gates = 11; ReleaseScorecard release_scorecard = 12;
+  GovernanceRuntimeSignals runtime_signals = 13; GraphStatistics graph_statistics = 14;
+  PlatformCoverage platform_coverage = 15; BatchStatus batch_status = 16; NotebookStatistics notebook_stats = 17;
+}
+message GraphStatistics {
+  map<string, uint64> node_count_by_type = 1; map<string, uint64> edge_count_by_type = 2;
+  uint64 total_nodes = 3; uint64 total_edges = 4; double density = 5; uint64 largest_component_size = 6;
+}
+message PlatformCoverage {
+  uint32 windows_artifact_families = 1; uint32 linux_artifact_families = 2;
+  uint32 cross_platform_artifact_families = 3; uint32 unknown_artifact_families = 4; uint32 total_families = 5;
+  repeated string windows_families = 6; repeated string linux_families = 7;
+  repeated string cross_platform_families = 8; repeated string unknown_families = 9;
+}
+message BatchStatus {
+  uint32 active_jobs = 1; uint32 completed_jobs = 2; uint32 failed_jobs = 3;
+  uint32 queued_jobs = 4; uint32 total_jobs = 5;
+}
+message NotebookStatistics { uint32 entry_count = 1; uint32 citation_count = 2; }
+message FamilyCount { string family = 1; uint64 count = 2; }
+message CorrelationOverview {
+  uint32 node_count = 1; uint32 edge_count = 2; uint32 cluster_count = 3;
+  uint32 lead_count = 4; repeated CorrelationFamilyCoverage family_coverage = 5;
+}
+message CaseOverview {
+  EvidenceTime generated_at = 1; repeated meow.sources.v1.DataSourceSummary data_sources = 2;
+  uint64 timeline_event_count = 3; repeated FamilyCount artifact_family_counts = 4;
+  CorrelationOverview correlation_statistics = 5; PlatformCoverage platform_coverage = 6; BatchStatus batch_status = 7;
+}
+message GovernanceSnapshotResponse {
+  oneof result { GovernanceSnapshot value = 1; meow.common.v1.RpcError error = 2; }
+}
+message CaseOverviewResponse {
+  oneof result { CaseOverview value = 1; meow.common.v1.RpcError error = 2; }
+}

@@ -1,9 +1,9 @@
+use domain::analysis_query::LinuxEvidenceEventDto;
 use domain::{CaseId, DataSourceId};
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, VecDeque};
-use transport::dto::LinuxEvidenceEventDto;
 
 use source_kernel::source_db;
 

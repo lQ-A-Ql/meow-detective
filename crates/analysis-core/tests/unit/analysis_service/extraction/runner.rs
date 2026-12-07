@@ -1082,14 +1082,14 @@ fn internal_execution_persists_retryable_read_diagnostics() {
     assert_eq!(execution.retryable_failure_count, 1);
     assert_eq!(
         execution.dto.status,
-        transport::dto::AnalysisParseStatusDto::Failed
+        domain::analysis_query::AnalysisParseStatusDto::Failed
     );
-    assert!(updates
-        .iter()
-        .any(|update| { update.phase == transport::dto::AnalysisExtractionPhaseDto::Failed }));
-    assert!(updates
-        .iter()
-        .all(|update| { update.phase != transport::dto::AnalysisExtractionPhaseDto::Completed }));
+    assert!(updates.iter().any(|update| {
+        update.phase == domain::analysis_query::AnalysisExtractionPhaseDto::Failed
+    }));
+    assert!(updates.iter().all(|update| {
+        update.phase != domain::analysis_query::AnalysisExtractionPhaseDto::Completed
+    }));
     assert_eq!(
         connection
             .query_row(
@@ -1570,7 +1570,7 @@ fn empty_candidate_run_skips_streamed_output_generation() {
     assert_eq!(execution.dto.checkpoint_hit_count, 0);
     assert_eq!(
         execution.dto.status,
-        transport::dto::AnalysisParseStatusDto::NotFound
+        domain::analysis_query::AnalysisParseStatusDto::NotFound
     );
     assert_eq!(execution.dto.sections.len(), 1);
     assert_eq!(execution.dto.sections[0].key, "EventLogs");
@@ -1580,16 +1580,16 @@ fn empty_candidate_run_skips_streamed_output_generation() {
     let result_building = execution
         .work_metrics
         .iter()
-        .find(|work| work.stage == transport::dto::AnalysisWorkStageDto::ResultBuilding)
+        .find(|work| work.stage == domain::analysis_query::AnalysisWorkStageDto::ResultBuilding)
         .expect("empty runs measure result construction");
     assert!(result_building.complete);
     assert!(execution.persistence_elapsed_ms >= result_building.elapsed_ms);
+    assert!(updates.iter().any(
+        |update| update.phase == domain::analysis_query::AnalysisExtractionPhaseDto::Completed
+    ));
     assert!(updates
         .iter()
-        .any(|update| update.phase == transport::dto::AnalysisExtractionPhaseDto::Completed));
-    assert!(updates
-        .iter()
-        .all(|update| update.phase != transport::dto::AnalysisExtractionPhaseDto::Failed));
+        .all(|update| update.phase != domain::analysis_query::AnalysisExtractionPhaseDto::Failed));
 
     let source_dir = fixture._root.path().join("case/sources/source-linux");
     let build_prefix = format!(
@@ -1615,7 +1615,7 @@ fn copy_progress_cancellation_stops_the_real_extraction_run() {
     let cancel = AtomicBool::new(false);
     let mut preparation_updates = 0;
     let mut progress = |update: super::ExtractionProgressUpdate| {
-        if update.phase == transport::dto::AnalysisExtractionPhaseDto::Preparing
+        if update.phase == domain::analysis_query::AnalysisExtractionPhaseDto::Preparing
             && update.detail == crate::analysis_service::extraction::progress::PREPARING_DETAIL
         {
             preparation_updates += 1;
@@ -1657,7 +1657,7 @@ fn persisting_progress_cancellation_preserves_the_published_generation() {
     let cancel = AtomicBool::new(false);
     let mut reads = 0;
     let mut progress = |update: super::ExtractionProgressUpdate| {
-        if update.phase == transport::dto::AnalysisExtractionPhaseDto::Persisting {
+        if update.phase == domain::analysis_query::AnalysisExtractionPhaseDto::Persisting {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     };
@@ -2171,7 +2171,7 @@ fn oversized_streamed_image_is_deferred_without_failing_the_run() {
     assert_eq!(execution.dto.diagnostic_counts.capability_limits, 1);
     assert_eq!(
         execution.dto.status,
-        transport::dto::AnalysisParseStatusDto::Partial
+        domain::analysis_query::AnalysisParseStatusDto::Partial
     );
     assert!(execution
         .dto

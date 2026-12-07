@@ -9,6 +9,7 @@ mod native_version;
 mod query;
 mod query_budget;
 mod query_cursor;
+mod read_request;
 mod receipt;
 mod scope;
 mod scope_coverage;
@@ -33,6 +34,7 @@ pub use query_budget::{
     MAX_LINEAGE_PAGE_SIZE,
 };
 pub use query_cursor::{LineageCursor, LineageFrontier};
+pub use read_request::LineageReadRequest;
 pub use receipt::{ReceiptKind, ReceiptRef};
 pub use scope::{EvidenceScope, EvidenceScopeKind};
 pub use support::{SupportGroup, SupportMember, SupportSemantics};

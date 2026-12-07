@@ -1,4 +1,8 @@
 use domain::{
+    structure::RunReference,
+    structure_query::{RunRequest, RunScope, RunSummary},
+};
+use domain::{
     structure::{RunKey, RunState},
     JobId,
 };
@@ -6,10 +10,6 @@ use persistence_sqlite::repositories::{
     job_repo::JobRepo, structure_run_control_repo::RunControlScope, structure_run_repo::RunRecord,
 };
 use source_kernel::active_case::ActiveCase;
-use transport::dto::{
-    StructureRunRequestDto, StructureRunScopeDto, StructureRunStateDto,
-    StructureRunSubmissionResultDto, StructureRunSummaryDto,
-};
 
 use super::{Result, StructureRunControlError};
 use crate::structure_run_service::ValidatedRun;
@@ -40,41 +40,40 @@ pub(super) fn job(connection: &rusqlite::Connection, record: &RunRecord) -> Resu
     Ok(job)
 }
 
-pub(super) fn scope(scope: &StructureRunScopeDto) -> Result<RunControlScope> {
+pub(super) fn scope(scope: &RunScope) -> Result<RunControlScope> {
     scope
         .validate()
         .map_err(|_| StructureRunControlError::InvalidRequest)?;
     Ok(match scope {
-        StructureRunScopeDto::Run {} => RunControlScope::Run,
-        StructureRunScopeDto::Targets { target_ids } => RunControlScope::Targets {
+        RunScope::Run => RunControlScope::Run,
+        RunScope::Targets { target_ids } => RunControlScope::Targets {
             target_ids: target_ids.iter().cloned().collect(),
         },
     })
 }
 
 pub(super) fn response(
+    case_id: &str,
     run_id: &str,
     attempt_id: &str,
     state: RunState,
-) -> StructureRunSubmissionResultDto {
-    StructureRunSubmissionResultDto {
+) -> RunReference {
+    RunReference {
+        case_id: case_id.into(),
         run_id: run_id.into(),
         attempt_id: attempt_id.into(),
-        state: match state {
-            RunState::Queued => StructureRunStateDto::Queued,
-            RunState::Running => StructureRunStateDto::Running,
-            RunState::Succeeded => StructureRunStateDto::Succeeded,
-            RunState::Partial => StructureRunStateDto::Partial,
-            RunState::Failed => StructureRunStateDto::Failed,
-            RunState::Cancelled => StructureRunStateDto::Cancelled,
-            RunState::Interrupted => StructureRunStateDto::Interrupted,
-        },
+        state,
     }
 }
 
-pub(super) fn summary(active: &ActiveCase, run_id: String) -> Result<StructureRunSummaryDto> {
+pub(super) fn summary(active: &ActiveCase, run_id: String) -> Result<RunSummary> {
     Ok(
-        crate::structure_run_query_service::StructureRunQueryService::new()
-            .get_run(active, &StructureRunRequestDto { run_id })?,
+        crate::structure_run_query_service::StructureRunQueryService::new().get_run(
+            active,
+            &RunRequest {
+                case_id: active.meta.id.0.clone(),
+                run_id,
+            },
+        )?,
     )
 }

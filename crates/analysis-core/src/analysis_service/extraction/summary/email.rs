@@ -7,8 +7,8 @@ use crate::analysis_service::extraction::attr_mapping::{
     optional_u64_attr, string_attr, string_vec_attr, u64_attr,
 };
 use chrono::Utc;
+use domain::analysis_query::{EmailAccountDto, EmailExtractionSummaryDto, EmailMessageDto};
 use rusqlite::Connection;
-use transport::dto::{EmailAccountDto, EmailExtractionSummaryDto, EmailMessageDto};
 
 pub fn get_email_extraction_summary(
     conn: &Connection,

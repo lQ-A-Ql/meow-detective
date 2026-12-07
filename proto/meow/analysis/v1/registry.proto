@@ -1,0 +1,152 @@
+syntax = "proto3";
+
+package meow.analysis.v1;
+
+import "meow/analysis/v1/common.proto";
+import "meow/common/v1/error.proto";
+
+message RegistryExtractionSummary {
+  ParseStatus status = 1; uint64 total = 2; repeated RegistryValue values = 3;
+  EvidenceTime generated_at = 4; repeated string warnings = 5;
+}
+message RegistryValue {
+  string artifact_id = 1; string file_id = 2; string source_path = 3; string hive_path = 4;
+  string key_path = 5; string value_name = 6; string value_type = 7; string data = 8;
+  string parser = 9; EvidenceTime created_at = 10;
+}
+message RegistryHardwareDevice {
+  string kind = 1; string device_id = 2; string name = 3; optional string manufacturer = 4;
+  map<string, string> properties = 5; string key_path = 6; optional string value_name = 7;
+  optional uint32 source_offset = 8;
+}
+message SamUserAccount {
+  string username = 1; uint32 rid = 2; string rid_hex = 3; string sid = 4; repeated string groups = 5;
+  uint32 login_count = 6; EvidenceTime last_login = 7; EvidenceTime account_created = 8;
+  string account_status = 9; optional string profile_path = 10; optional string password_hash = 11;
+  optional string password_hash_type = 12; optional string password_hint = 13;
+  string data_source_id = 14; string hive_path = 15; string key_path = 16; string parser = 17;
+}
+message RegistryHiveOverview {
+  string hive_name = 1; ParseStatus status = 2; uint64 key_value_count = 3;
+  EvidenceTime extracted_at = 4; string data_source_id = 5; string source_path = 6;
+  bool txlog_merged = 7; uint32 deleted_keys_found = 8;
+}
+message UserAssistEntry {
+  string program_path = 1; uint32 exec_count = 2; EvidenceTime last_exec_time = 3;
+  optional bool is_suspicious = 4; optional string suspicious_reason = 5;
+}
+message NetworkProfile {
+  string profile_guid = 1; string profile_name = 2; optional string description = 3;
+  EvidenceTime date_created = 4; EvidenceTime date_last_connected = 5; optional uint32 name_type = 6;
+  bool managed = 7; optional string first_network = 8; optional string default_gateway_mac_hex = 9;
+  optional string dns_suffix = 10; string source_key_path = 11;
+}
+message RegistryNetworkAdapter {
+  string guid = 1; string name = 2; optional string description = 3; optional string mac_address = 4;
+  optional string permanent_mac_address = 5; repeated string ip_addresses = 6;
+  repeated string subnet_masks = 7; repeated string gateways = 8; optional bool dhcp_enabled = 9;
+  optional string dhcp_server = 10; repeated string dns_servers = 11;
+  optional string pnp_instance_id = 12; optional string service_name = 13;
+}
+message InstalledSoftware {
+  string display_name = 1; string version = 2; optional string publisher = 3;
+  EvidenceTime install_date = 4; optional string estimated_size = 5; optional bool is_suspicious = 6;
+}
+message UsbDeviceHistory {
+  string device_name = 1; string serial_number = 2; EvidenceTime first_connect = 3;
+  EvidenceTime last_connect = 4; optional string volume_label = 5; optional string drive_letter = 6;
+  optional string file_system = 7; optional string capacity = 8; optional bool is_suspicious = 9;
+  optional string suspicious_reason = 10;
+}
+message MountedDevice {
+  string device_name = 1; optional string drive_letter = 2; optional string volume_guid = 3;
+  optional string disk_signature_hex = 4; optional string target_name = 5;
+}
+message SystemService {
+  string service_name = 1; optional string display_name = 2; optional string image_path = 3;
+  optional string service_dll = 4; string service_type = 5; string start_type = 6;
+  bool delayed_auto_start = 7; optional uint32 error_control = 8; optional string group = 9;
+  optional string object_name = 10; repeated string depend_on_service = 11;
+  repeated string depend_on_group = 12; optional string failure_command = 13;
+  repeated string required_privileges = 14; string key_path = 15; EvidenceTime key_last_write = 16;
+}
+message ShutdownTime { string key_path = 1; EvidenceTime shutdown_time = 2; }
+message ShimCacheEntry { string path = 1; EvidenceTime last_modified = 2; string source_key_path = 3; }
+message WinlogonConfig {
+  optional string shell = 1; optional string userinit = 2; optional string notify = 3;
+  optional string auto_admin_logon = 4; optional string default_domain_name = 5;
+  optional string default_user_name = 6; string key_path = 7;
+}
+message AppCompatLayer {
+  string executable_path = 1; string layer_string = 2; string source_hive_path = 3;
+  string source_key_path = 4; EvidenceTime last_write = 5;
+}
+message LsaPackage {
+  string control_set = 1; repeated string authentication_packages = 2;
+  repeated string notification_packages = 3; repeated string security_packages = 4;
+}
+message SecurityPolicy {
+  optional string domain_name = 1; optional string account_domain_name = 2; optional string machine_sid = 3;
+  optional string audit_policy_hex = 4; string source_key_path = 5; EvidenceTime last_write = 6;
+}
+message LsaSecret {
+  string secret_name = 1; string version = 2; string encrypted_blob_hex = 3;
+  string source_key_path = 4; EvidenceTime last_write = 5;
+}
+message CachedCredential {
+  string entry_name = 1; string encrypted_blob_hex = 2; string source_key_path = 3; EvidenceTime last_write = 4;
+}
+message OpenSaveMruEntry {
+  string extension = 1; string value_name = 2; string file_name = 3; string raw_pidl_hex = 4;
+  string source_key_path = 5; EvidenceTime last_write = 6;
+}
+message LastVisitedMruEntry {
+  string value_name = 1; string path = 2; string raw_pidl_hex = 3;
+  string source_key_path = 4; EvidenceTime last_write = 5;
+}
+message RunMruEntry {
+  string value_name = 1; string command = 2; string source_key_path = 3; EvidenceTime last_write = 4;
+}
+message ShellbagEntry {
+  string path = 1; string raw_pidl_hex = 2; optional uint32 node_slot = 3;
+  string source_key_path = 4; EvidenceTime last_write = 5;
+}
+message MuiCacheEntry {
+  string program_path = 1; string friendly_name = 2; string source_key_path = 3; EvidenceTime last_write = 4;
+}
+message AmcacheApplication {
+  optional string program_id = 1; optional string name = 2; optional string version = 3;
+  optional string publisher = 4; EvidenceTime install_date = 5; optional string source = 6;
+  optional string os_version_at_install_time = 7; string registry_key_path = 8;
+}
+message AmcacheApplicationFile {
+  optional string program_id = 1; optional string lower_case_long_path = 2; optional string long_path_hash = 3;
+  optional uint64 file_size = 4; optional string product_name = 5; optional string company_name = 6;
+  optional string file_version = 7; optional bool is_pe_file = 8; EvidenceTime link_date = 9;
+  string registry_key_path = 10;
+}
+message RegistryRunKey {
+  string key_path = 1; string value_name = 2; string command = 3; EvidenceTime timestamp = 4; string scope = 5;
+}
+message RegistryStructuredSummary {
+  repeated RegistryHiveOverview hive_overviews = 1; repeated RegistryHardwareDevice hardware_devices = 2;
+  repeated SamUserAccount sam_users = 3; repeated UserAssistEntry user_assist_entries = 4;
+  repeated RegistryNetworkAdapter network_adapters = 5; repeated NetworkProfile network_profiles = 6;
+  repeated InstalledSoftware installed_software = 7; repeated UsbDeviceHistory usb_devices = 8;
+  repeated MountedDevice mounted_devices = 9; repeated SystemService system_services = 10;
+  repeated ShutdownTime shutdown_times = 11; repeated ShimCacheEntry shimcache_entries = 12;
+  repeated RegistryRunKey run_keys = 13; repeated OpenSaveMruEntry open_save_mru = 14;
+  repeated LastVisitedMruEntry last_visited_mru = 15; repeated RunMruEntry run_mru = 16;
+  repeated ShellbagEntry shellbag_entries = 17; repeated MuiCacheEntry muicache_entries = 18;
+  repeated AmcacheApplication amcache_applications = 19; repeated AmcacheApplicationFile amcache_application_files = 20;
+  WinlogonConfig winlogon_config = 21; repeated LsaPackage lsa_packages = 22;
+  repeated AppCompatLayer appcompat_layers = 23; repeated SecurityPolicy security_policies = 24;
+  repeated LsaSecret lsa_secrets = 25; repeated CachedCredential cached_credentials = 26;
+  ParseStatus status = 27; EvidenceTime generated_at = 28; repeated string warnings = 29;
+}
+message RegistryExtractionSummaryResponse {
+  oneof result { RegistryExtractionSummary value = 1; meow.common.v1.RpcError error = 2; }
+}
+message RegistryStructuredSummaryResponse {
+  oneof result { RegistryStructuredSummary value = 1; meow.common.v1.RpcError error = 2; }
+}

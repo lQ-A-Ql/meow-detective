@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package meow.analysis.v1;
+
+import "meow/analysis/v1/common.proto";
+import "meow/common/v1/error.proto";
+
+enum EvtxEventView {
+  EVTX_EVENT_VIEW_UNSPECIFIED = 0; EVTX_EVENT_VIEW_BOOT = 1; EVTX_EVENT_VIEW_LOGON = 2;
+  EVTX_EVENT_VIEW_PROCESS = 3; EVTX_EVENT_VIEW_ACCOUNT = 4; EVTX_EVENT_VIEW_APPLICATION = 5;
+}
+message EvtxEventRequest {
+  string case_id = 1; string data_source_id = 2; uint64 offset = 3; uint32 limit = 4;
+  optional EvtxEventView view = 5;
+}
+message EvtxEventSummary {
+  ParseStatus status = 1; uint64 page_total = 2; uint64 boot_shutdown_count = 3;
+  uint64 logon_logoff_count = 4; uint64 privilege_escalation_count = 5;
+  uint64 process_execution_count = 6; uint64 account_management_count = 7;
+  uint64 scheduled_task_count = 8; uint64 application_crash_count = 9;
+  uint64 software_installation_count = 10; uint64 other_count = 11; uint64 total_count = 12;
+  repeated EvtxBootEvent boot_events = 13; repeated EvtxSecurityEvent security_events = 14;
+  repeated EvtxApplicationEvent application_events = 15; EvidenceTime generated_at = 16;
+  repeated string warnings = 17;
+}
+message EvtxBootEvent {
+  EvidenceTime timestamp = 1; uint32 event_id = 2; optional uint64 record_id = 3;
+  optional string provider = 4; string kind = 5; string source_path = 6; string note = 7;
+  map<string, string> details = 8;
+}
+message EvtxSecurityEvent {
+  EvidenceTime timestamp = 1; uint32 event_id = 2; optional uint64 record_id = 3;
+  optional string provider = 4; string kind = 5; string source_path = 6;
+  optional string target_user = 7; optional string subject_user = 8; optional string logon_type = 9;
+  optional string ip_address = 10; optional string workstation = 11; optional string failure_reason = 12;
+  optional string process_name = 13; optional string parent_process_name = 14; optional string task_name = 15;
+  optional string privilege_list = 16; optional string member_name = 17; map<string, string> details = 18;
+}
+message EvtxApplicationEvent {
+  EvidenceTime timestamp = 1; uint32 event_id = 2; optional uint64 record_id = 3;
+  optional string provider = 4; string kind = 5; string source_path = 6;
+  optional string application = 7; optional string fault_module = 8; optional string product_name = 9;
+  optional string manufacturer = 10; map<string, string> details = 11;
+}
+message EvtxEventSummaryResponse {
+  oneof result { EvtxEventSummary value = 1; meow.common.v1.RpcError error = 2; }
+}
+message LinuxEvidenceEventsRequest {
+  string case_id = 1; string import_set_id = 2; uint64 offset = 3; uint32 limit = 4;
+}
+message LinuxEvidenceEvent {
+  string event_id = 1; string data_source_id = 2; string source_object_id = 3; string event_type = 4;
+  EvidenceTime event_time = 5; EvidenceTime observed_time = 6; EvidenceTime ingest_time = 7;
+  optional string timezone = 8; optional sint64 clock_skew_seconds = 9; optional string native_sequence = 10;
+  optional string actor = 11; optional string resource = 12; optional string action = 13;
+  optional string outcome = 14; optional string parser_id = 15; optional string parser_version = 16;
+  optional string raw_digest = 17; optional float confidence = 18;
+  string completeness = 19; string title = 20; string description = 21;
+}
+message LinuxEvidenceEvents { repeated LinuxEvidenceEvent items = 1; }
+message LinuxEvidenceEventsResponse {
+  oneof result { LinuxEvidenceEvents value = 1; meow.common.v1.RpcError error = 2; }
+}

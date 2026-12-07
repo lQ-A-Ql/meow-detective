@@ -1,10 +1,18 @@
 use domain::structure::{canonical_identity_digest, RunKey};
+use domain::structure_query::{RunRequest, RunSummary};
 use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
 use rusqlite::{params, Connection, Transaction};
 use source_kernel::active_case::ActiveCase;
-use transport::dto::{StructureRunRequestDto, StructureRunSummaryDto};
 
-use super::{mapping, Result, StructureRunQueryError};
+use super::{Result, StructureRunQueryError};
+
+pub(super) fn connection(active: &ActiveCase, case_id: &str) -> Result<Connection> {
+    if case_id != active.meta.id.0 {
+        return Err(StructureRunQueryError::Unavailable);
+    }
+    persistence_sqlite::connection::open_existing_case_read_only(&active.db_path())
+        .map_err(Into::into)
+}
 
 pub(super) fn transaction(connection: &Connection) -> Result<Transaction<'_>> {
     if !connection.is_autocommit() {
@@ -50,8 +58,11 @@ pub(super) fn require_run(
 pub(super) fn summary(
     connection: &Connection,
     active: &ActiveCase,
-    request: &StructureRunRequestDto,
-) -> Result<StructureRunSummaryDto> {
+    request: &RunRequest,
+) -> Result<RunSummary> {
+    if request.case_id != active.meta.id.0 {
+        return Err(StructureRunQueryError::Unavailable);
+    }
     let record = require_run(connection, active, &request.run_id)?;
     let owner = &record.registration.owner;
     // Counts are indexed, scoped reads; execution rows remain owned by StructureRunRepo.
@@ -80,23 +91,16 @@ pub(super) fn summary(
         ),
     )
     .map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
-    let result = StructureRunSummaryDto {
-        run_id: owner.key.run_id.clone(),
-        attempt_id: owner.attempt_id.clone(),
-        state: mapping::run_state(record.state),
+    let result = RunSummary {
+        reference: source_kernel::structure_run_status::run_reference(&record),
         attempt_number: record.attempt_number,
-        event_sequence: record.event_sequence.to_string(),
+        event_sequence: record.event_sequence,
         query_version,
-        target_count: target_count.to_string(),
-        activity_count: activity_count.to_string(),
+        target_count,
+        activity_count,
         // The repository stores submission, activity definitions and target results.
         // It has no persisted aggregate coverage, execution plan or run result.
-        coverage_json: None,
-        plan_json: None,
-        result_json: None,
+        plan: None,
     };
-    result
-        .validate()
-        .map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
     Ok(result)
 }

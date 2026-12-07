@@ -31,8 +31,15 @@ pub fn snapshot(value: model::JobSnapshot) -> wire::JobSnapshot {
         completed_partitions: value.completed_partitions,
         total_partitions: value.total_partitions,
         partition_progress: value.partition_progress,
-        structure_run: value.structure_run.map(crate::structure_runs::run_reference),
+        structure_run: value
+            .structure_run
+            .map(crate::structure_runs::run_reference),
     }
+}
+
+pub fn snapshot_json(value: model::JobSnapshot) -> Result<serde_json::Value, CommandError> {
+    crate::proto_json::to_value("meow.jobs.v1.JobSnapshot", &snapshot(value))
+        .map_err(CommandError::from_service_error)
 }
 
 fn activity(value: model::JobActivity) -> wire::JobActivity {
@@ -60,5 +67,6 @@ pub fn snapshot_response(result: Result<Vec<model::JobActivity>, CommandError>) 
             }),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
-    }.encode_to_vec()
+    }
+    .encode_to_vec()
 }

@@ -109,7 +109,7 @@ pub struct ExtractionOutcome {
     pub artifacts: Vec<Artifact>,
     pub timeline_events: Vec<TimelineEvent>,
     pub warnings: Vec<String>,
-    pub diagnostic_counts: transport::dto::AnalysisDiagnosticCountsDto,
+    pub diagnostic_counts: domain::analysis_query::AnalysisDiagnosticCountsDto,
 }
 
 /// One plugin `meow_plugin_extract` failure during an analysis run. Surfaced

@@ -3,9 +3,9 @@ use crate::analysis_service::extraction::linux::{
     linux_candidate_read_limit, linux_candidate_support,
 };
 use crate::analysis_service::extraction::linux_sections::LinuxCandidateSupport;
+use domain::analysis_query::AnalysisParseStatusDto;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use transport::dto::AnalysisParseStatusDto;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct LinuxSummaryObservability {

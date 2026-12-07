@@ -1,18 +1,18 @@
+use domain::deleted_recovery::{
+    DeletedFileRecovery, DeletedRecoveryPage, DeletedRecoveryScan, RecoveryAllocationState,
+    RecoveryCompleteness, RecoveryIssue, RecoveryIssueSeverity, RecoveryProvenanceRange,
+    RecoveryScanState,
+};
 use persistence_sqlite::repositories::deleted_recovery_repo::{
     DeletedRecoveryPageRecord, DeletedRecoveryRecord, RecoveryIssueRecord, RecoveryRangeRecord,
     RecoveryScanRecord,
 };
-use transport::dto::{
-    DeletedFileRecoveryDto, DeletedRecoveryPageDto, DeletedRecoveryScanDto,
-    RecoveryAllocationStateDto, RecoveryCompletenessDto, RecoveryIssueDto,
-    RecoveryIssueSeverityDto, RecoveryProvenanceRangeDto, RecoveryScanStateDto,
-};
 
 use super::DeletedRecoveryError;
 
-pub(super) fn page_to_dto(
+pub(super) fn page(
     page: DeletedRecoveryPageRecord,
-) -> Result<DeletedRecoveryPageDto, DeletedRecoveryError> {
+) -> Result<DeletedRecoveryPage, DeletedRecoveryError> {
     let data_source_id = page.scan.data_source_id.clone();
     let partition_index = page.scan.partition_index;
     let filesystem_type = page.scan.filesystem_type.clone();
@@ -21,7 +21,7 @@ pub(super) fn page_to_dto(
         .recoveries
         .into_iter()
         .map(|record| {
-            recovery_to_dto(
+            recovery(
                 record,
                 &data_source_id,
                 partition_index,
@@ -30,8 +30,8 @@ pub(super) fn page_to_dto(
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(DeletedRecoveryPageDto {
-        scan: scan_to_dto(page.scan, page.issues)?,
+    Ok(DeletedRecoveryPage {
+        scan: scan(page.scan, page.issues)?,
         recoveries,
         offset: page.offset,
         limit: page.limit,
@@ -39,11 +39,11 @@ pub(super) fn page_to_dto(
     })
 }
 
-pub(super) fn scan_to_dto(
+pub(super) fn scan(
     scan: RecoveryScanRecord,
     issues: Vec<RecoveryIssueRecord>,
-) -> Result<DeletedRecoveryScanDto, DeletedRecoveryError> {
-    Ok(DeletedRecoveryScanDto {
+) -> Result<DeletedRecoveryScan, DeletedRecoveryError> {
+    Ok(DeletedRecoveryScan {
         id: scan.id,
         data_source_id: scan.data_source_id,
         partition_index: scan.partition_index,
@@ -60,19 +60,19 @@ pub(super) fn scan_to_dto(
         completed_at: scan.completed_at,
         issues: issues
             .into_iter()
-            .map(issue_to_dto)
+            .map(issue)
             .collect::<Result<Vec<_>, _>>()?,
     })
 }
 
-pub(super) fn recovery_to_dto(
+pub(super) fn recovery(
     recovery: DeletedRecoveryRecord,
     data_source_id: &str,
     partition_index: u32,
     filesystem_type: &str,
     filesystem_uuid: Option<&str>,
-) -> Result<DeletedFileRecoveryDto, DeletedRecoveryError> {
-    Ok(DeletedFileRecoveryDto {
+) -> Result<DeletedFileRecovery, DeletedRecoveryError> {
+    Ok(DeletedFileRecovery {
         id: recovery.id,
         data_source_id: data_source_id.to_string(),
         partition_index,
@@ -99,16 +99,14 @@ pub(super) fn recovery_to_dto(
         provenance_ranges: recovery
             .ranges
             .into_iter()
-            .map(range_to_dto)
+            .map(range)
             .collect::<Result<Vec<_>, _>>()?,
         warnings: recovery.warnings,
     })
 }
 
-fn range_to_dto(
-    range: RecoveryRangeRecord,
-) -> Result<RecoveryProvenanceRangeDto, DeletedRecoveryError> {
-    Ok(RecoveryProvenanceRangeDto {
+fn range(range: RecoveryRangeRecord) -> Result<RecoveryProvenanceRange, DeletedRecoveryError> {
+    Ok(RecoveryProvenanceRange {
         ordinal: range.ordinal,
         range_role: range.range_role,
         source_kind: range.source_kind,
@@ -121,13 +119,13 @@ fn range_to_dto(
     })
 }
 
-fn issue_to_dto(issue: RecoveryIssueRecord) -> Result<RecoveryIssueDto, DeletedRecoveryError> {
-    Ok(RecoveryIssueDto {
+fn issue(issue: RecoveryIssueRecord) -> Result<RecoveryIssue, DeletedRecoveryError> {
+    Ok(RecoveryIssue {
         ordinal: issue.ordinal,
         severity: match issue.severity.as_str() {
-            "info" => RecoveryIssueSeverityDto::Info,
-            "warning" => RecoveryIssueSeverityDto::Warning,
-            "error" => RecoveryIssueSeverityDto::Error,
+            "info" => RecoveryIssueSeverity::Info,
+            "warning" => RecoveryIssueSeverity::Warning,
+            "error" => RecoveryIssueSeverity::Error,
             value => return invalid_state("issue severity", value),
         },
         code: issue.code,
@@ -137,30 +135,30 @@ fn issue_to_dto(issue: RecoveryIssueRecord) -> Result<RecoveryIssueDto, DeletedR
     })
 }
 
-fn scan_state(value: &str) -> Result<RecoveryScanStateDto, DeletedRecoveryError> {
+fn scan_state(value: &str) -> Result<RecoveryScanState, DeletedRecoveryError> {
     match value {
-        "complete" => Ok(RecoveryScanStateDto::Complete),
-        "partial" => Ok(RecoveryScanStateDto::Partial),
-        "failed" => Ok(RecoveryScanStateDto::Failed),
+        "complete" => Ok(RecoveryScanState::Complete),
+        "partial" => Ok(RecoveryScanState::Partial),
+        "failed" => Ok(RecoveryScanState::Failed),
         value => invalid_state("scan state", value),
     }
 }
 
-fn completeness(value: &str) -> Result<RecoveryCompletenessDto, DeletedRecoveryError> {
+fn completeness(value: &str) -> Result<RecoveryCompleteness, DeletedRecoveryError> {
     match value {
-        "metadata_only" => Ok(RecoveryCompletenessDto::MetadataOnly),
-        "partial" => Ok(RecoveryCompletenessDto::Partial),
-        "complete" => Ok(RecoveryCompletenessDto::Complete),
+        "metadata_only" => Ok(RecoveryCompleteness::MetadataOnly),
+        "partial" => Ok(RecoveryCompleteness::Partial),
+        "complete" => Ok(RecoveryCompleteness::Complete),
         value => invalid_state("completeness", value),
     }
 }
 
-fn allocation_state(value: &str) -> Result<RecoveryAllocationStateDto, DeletedRecoveryError> {
+fn allocation_state(value: &str) -> Result<RecoveryAllocationState, DeletedRecoveryError> {
     match value {
-        "unverified" => Ok(RecoveryAllocationStateDto::Unverified),
-        "free" => Ok(RecoveryAllocationStateDto::Free),
-        "allocated" => Ok(RecoveryAllocationStateDto::Allocated),
-        "partially_overwritten" => Ok(RecoveryAllocationStateDto::PartiallyOverwritten),
+        "unverified" => Ok(RecoveryAllocationState::Unverified),
+        "free" => Ok(RecoveryAllocationState::Free),
+        "allocated" => Ok(RecoveryAllocationState::Allocated),
+        "partially_overwritten" => Ok(RecoveryAllocationState::PartiallyOverwritten),
         value => invalid_state("allocation state", value),
     }
 }

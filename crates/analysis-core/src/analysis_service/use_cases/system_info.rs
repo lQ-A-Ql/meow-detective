@@ -1,8 +1,8 @@
 use std::path::Path;
 
+use domain::analysis_query::AnalysisSystemInfoDto;
 use domain::{CaseId, DataSourceId};
 use rusqlite::Connection;
-use transport::dto::AnalysisSystemInfoDto;
 
 use super::source::open_ready_analysis_source_read_only;
 use crate::analysis_service::{

@@ -1,21 +1,16 @@
+use domain::structure_query::{RunInput, RunInputRequest};
 use persistence_sqlite::repositories::{
     structure_run_input_repo::StructureRunInputRepo, structure_run_repo::StructureRunRepo,
 };
 use source_kernel::active_case::ActiveCase;
-use transport::dto::{StructureRunInputDto, StructureRunInputRequestDto};
 
-use super::{mapping, snapshot, Result, StructureRunQueryError};
+use super::{snapshot, Result, StructureRunQueryError};
 
-pub(super) fn get(
-    active: &ActiveCase,
-    request: &StructureRunInputRequestDto,
-) -> Result<StructureRunInputDto> {
+pub(super) fn get(active: &ActiveCase, request: &RunInputRequest) -> Result<RunInput> {
     request
         .validate()
         .map_err(|_| StructureRunQueryError::InvalidRequest)?;
-    let connection = active
-        .connection()
-        .map_err(|_| StructureRunQueryError::SessionUnavailable)?;
+    let connection = snapshot::connection(active, &request.case_id)?;
     let transaction = snapshot::transaction(&connection)?;
     let run = snapshot::require_run(&transaction, active, &request.run_id)?;
     let attempt = StructureRunRepo::new(&transaction)
@@ -24,18 +19,16 @@ pub(super) fn get(
     let input = StructureRunInputRepo::new(&transaction)
         .find(&attempt.owner, &request.ticket_id)?
         .ok_or(StructureRunQueryError::Unavailable)?;
-    let result = StructureRunInputDto {
+    let result = RunInput {
+        case_id: request.case_id.clone(),
         run_id: attempt.owner.key.run_id,
         attempt_id: attempt.owner.attempt_id,
         ticket_id: input.ticket_id,
         work_key: input.work_key,
         input_subject_id: input.definition.input_subject_id.clone(),
-        definition_json: mapping::json(&input.definition)?,
-        result_json: mapping::json(&input.result)?,
+        definition: input.definition,
+        result: input.result,
     };
-    result
-        .validate()
-        .map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
     transaction.commit()?;
     Ok(result)
 }

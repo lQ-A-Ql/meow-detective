@@ -1,13 +1,13 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use domain::{CaseId, DataSourceId};
+use domain::{
+    deleted_recovery::{DeletedRecoveryContentRange, DeletedRecoveryExport, DeletedRecoveryRun},
+    CaseId, DataSourceId,
+};
 use rusqlite::Connection;
 
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
-use transport::dto::{
-    DeletedRecoveryContentRangeDto, DeletedRecoveryExportDto, DeletedRecoveryRunDto,
-};
 
 use super::DeletedRecoveryError;
 
@@ -49,7 +49,7 @@ impl<'a> DeletedRecoveryContext<'a> {
     pub fn run(
         &self,
         partition_index: Option<u32>,
-    ) -> Result<DeletedRecoveryRunDto, DeletedRecoveryError> {
+    ) -> Result<DeletedRecoveryRun, DeletedRecoveryError> {
         super::scan::run_deleted_recovery_in_context(self, partition_index)
     }
 
@@ -58,7 +58,7 @@ impl<'a> DeletedRecoveryContext<'a> {
         recovery_id: &str,
         offset: u64,
         length: u32,
-    ) -> Result<DeletedRecoveryContentRangeDto, DeletedRecoveryError> {
+    ) -> Result<DeletedRecoveryContentRange, DeletedRecoveryError> {
         super::content::read_deleted_recovery_range_in_context(self, recovery_id, offset, length)
     }
 
@@ -67,7 +67,7 @@ impl<'a> DeletedRecoveryContext<'a> {
         recovery_id: &str,
         destination_path: &Path,
         overwrite: bool,
-    ) -> Result<DeletedRecoveryExportDto, DeletedRecoveryError> {
+    ) -> Result<DeletedRecoveryExport, DeletedRecoveryError> {
         super::export::export_deleted_recovery_in_context(
             self,
             recovery_id,

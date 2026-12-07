@@ -1,0 +1,159 @@
+syntax = "proto3";
+
+package meow.graph.v1;
+
+import "meow/common/v1/error.proto";
+
+enum GraphNodeType {
+  GRAPH_NODE_TYPE_UNSPECIFIED = 0;
+  GRAPH_NODE_TYPE_FILE = 1;
+  GRAPH_NODE_TYPE_ARTIFACT = 2;
+  GRAPH_NODE_TYPE_TIMELINE_EVENT = 3;
+  GRAPH_NODE_TYPE_ENTITY = 4;
+  GRAPH_NODE_TYPE_LEAD = 5;
+  GRAPH_NODE_TYPE_NOTEBOOK_ENTRY = 6;
+}
+
+enum GraphEdgeType {
+  GRAPH_EDGE_TYPE_UNSPECIFIED = 0;
+  GRAPH_EDGE_TYPE_CONTAINS = 1;
+  GRAPH_EDGE_TYPE_REFERENCES = 2;
+  GRAPH_EDGE_TYPE_CORRELATES_WITH = 3;
+  GRAPH_EDGE_TYPE_DERIVES_FROM = 4;
+  GRAPH_EDGE_TYPE_PRECEDES = 5;
+  GRAPH_EDGE_TYPE_CITES = 6;
+  GRAPH_EDGE_TYPE_ANNOTATES = 7;
+}
+
+message GraphNode {
+  string id = 1;
+  string case_id = 2;
+  GraphNodeType node_type = 3;
+  string label = 4;
+  string summary = 5;
+  repeated string tags = 6;
+  string created_at = 7;
+}
+
+message GraphEdge {
+  string id = 1;
+  string case_id = 2;
+  string source_id = 3;
+  string target_id = 4;
+  GraphEdgeType edge_type = 5;
+  optional double confidence = 6;
+  optional string provenance = 7;
+  string created_at = 8;
+}
+
+message GraphQuery {
+  repeated string start_ids = 1;
+  repeated string edge_types = 2;
+  uint32 max_depth = 3;
+  optional double confidence_floor = 4;
+  uint32 limit = 5;
+  uint32 edge_limit = 6;
+}
+
+message GraphQueryResult {
+  repeated GraphNode nodes = 1;
+  repeated GraphEdge edges = 2;
+  uint32 node_count = 3;
+  uint32 edge_count = 4;
+  bool truncated = 5;
+  uint32 max_depth_reached = 6;
+  repeated string data_source_ids = 7;
+  string projection_status = 8;
+}
+
+message GraphSnapshot {
+  map<string, uint64> node_count_by_type = 1;
+  map<string, uint64> edge_count_by_type = 2;
+  uint64 total_nodes = 3;
+  uint64 total_edges = 4;
+  double density = 5;
+  uint64 largest_component_size = 6;
+  uint32 data_source_count = 7;
+  uint64 cross_source_entity_count = 8;
+  uint64 cross_source_edge_count = 9;
+  repeated string seed_ids = 10;
+  optional string projection_built_at = 11;
+  string projection_status = 12;
+}
+
+message GraphProvenanceEntry {
+  string edge_id = 1;
+  optional string source_rule_id = 2;
+  optional string source_parser = 3;
+  optional string extraction_timestamp = 4;
+  optional string parser_version = 5;
+}
+
+message GetGraphSnapshotRequest {
+  string case_id = 1;
+}
+
+message QueryGraphRequest {
+  string case_id = 1;
+  GraphQuery query = 2;
+}
+
+message ListGraphNodesRequest {
+  string case_id = 1;
+  uint32 limit = 2;
+  uint32 offset = 3;
+}
+
+message GetNodeNeighborhoodRequest {
+  string case_id = 1;
+  string node_id = 2;
+  uint32 depth = 3;
+}
+
+message GetProvenanceChainRequest {
+  string case_id = 1;
+  string edge_id = 2;
+}
+
+message GetGraphSnapshotResponse {
+  oneof result {
+    GraphSnapshot value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message QueryGraphResponse {
+  oneof result {
+    GraphQueryResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ListGraphNodesResponse {
+  oneof result {
+    GraphNodes value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GraphNodes {
+  repeated GraphNode nodes = 1;
+}
+
+message GetNodeNeighborhoodResponse {
+  oneof result {
+    GraphQueryResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetProvenanceChainResponse {
+  oneof result {
+    GraphProvenanceEntries value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GraphProvenanceEntries {
+  repeated GraphProvenanceEntry entries = 1;
+}

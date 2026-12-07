@@ -161,4 +161,49 @@ impl DigestStatus {
         }
     }
 }
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DigestResult {
+    #[prost(message, optional, tag = "1")]
+    pub digest: ::core::option::Option<EvidenceDigest>,
+    #[prost(string, tag = "2")]
+    pub input_fingerprint: ::prost::alloc::string::String,
+    #[prost(bool, tag = "3")]
+    pub stale: bool,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DigestResults {
+    #[prost(message, repeated, tag = "1")]
+    pub results: ::prost::alloc::vec::Vec<DigestResult>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListDigestResultsRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub data_source_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "3")]
+    pub file_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint32, optional, tag = "4")]
+    pub partition_index: ::core::option::Option<u32>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListDigestResultsResponse {
+    #[prost(oneof = "list_digest_results_response::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<list_digest_results_response::Result>,
+}
+/// Nested message and enum types in `ListDigestResultsResponse`.
+pub mod list_digest_results_response {
+    #[allow(clippy::derive_partial_eq_without_eq)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(message, tag = "1")]
+        Value(super::DigestResults),
+        #[prost(message, tag = "2")]
+        Error(super::super::super::common::v1::RpcError),
+    }
+}
 // @@protoc_insertion_point(module)

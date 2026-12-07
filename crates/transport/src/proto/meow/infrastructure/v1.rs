@@ -113,4 +113,43 @@ pub mod get_infrastructure_graph_response {
         Error(super::super::super::common::v1::RpcError),
     }
 }
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetStorageRangePlanRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub source_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "3")]
+    pub start: u64,
+    #[prost(uint64, tag = "4")]
+    pub length: u64,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StorageRangePlan {
+    #[prost(string, tag = "1")]
+    pub source_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub source_revision: u64,
+    #[prost(string, tag = "3")]
+    pub plan_json: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetStorageRangePlanResponse {
+    #[prost(oneof = "get_storage_range_plan_response::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<get_storage_range_plan_response::Result>,
+}
+/// Nested message and enum types in `GetStorageRangePlanResponse`.
+pub mod get_storage_range_plan_response {
+    #[allow(clippy::derive_partial_eq_without_eq)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(message, tag = "1")]
+        Value(super::StorageRangePlan),
+        #[prost(message, tag = "2")]
+        Error(super::super::super::common::v1::RpcError),
+    }
+}
 // @@protoc_insertion_point(module)

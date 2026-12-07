@@ -1,8 +1,8 @@
 //! Audit records for logical image mount lifecycle transitions.
 
+use domain::mount::MountStatus as MountStatusDto;
 use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
 use rusqlite::Connection;
-use transport::dto::MountStatusDto;
 
 use super::MountServiceError;
 

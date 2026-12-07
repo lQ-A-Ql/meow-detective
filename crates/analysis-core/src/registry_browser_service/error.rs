@@ -19,7 +19,7 @@ pub enum RegistryBrowserError {
     #[error("registry runtime is unavailable")]
     Internal,
     #[error("registry log recovery could not be completed")]
-    Recovery(Box<transport::dto::RegistryRecoveryDto>),
+    Recovery(Box<domain::registry_browser::RegistryRecovery>),
     #[error(transparent)]
     Parser(#[from] BrowserError),
 }

@@ -1,0 +1,136 @@
+syntax = "proto3";
+
+package meow.analysis.v1;
+
+import "meow/analysis/v1/common.proto";
+import "meow/common/v1/error.proto";
+
+message SystemInfo {
+  optional string computer_name = 1;
+  optional string os_version = 2;
+  optional string build_number = 3;
+  EvidenceTime install_date = 4;
+  optional string registered_owner = 5;
+  optional string organization = 6;
+  optional string product_id = 7;
+  repeated NetworkAdapter network_adapters = 8;
+  repeated BootRecord boot_history = 9;
+  optional string timezone = 10;
+  EvidenceTime shutdown_time = 11;
+  optional string language = 12;
+  ParseStatus status = 13;
+  repeated string warnings = 14;
+  repeated Provenance provenance = 15;
+  repeated FieldProvenance field_provenance = 16;
+}
+message NetworkAdapter {
+  string name = 1;
+  optional string mac_address = 2;
+  repeated string ip_addresses = 3;
+  optional bool dhcp_enabled = 4;
+  optional string dhcp_server = 5;
+}
+message BootRecord {
+  EvidenceTime timestamp = 1;
+  string boot_type = 2;
+  string source = 3;
+  optional uint32 event_id = 4;
+  optional uint64 record_id = 5;
+  optional string note = 6;
+  map<string, string> details = 7;
+  Provenance provenance = 8;
+}
+message SystemInfoResponse {
+  oneof result { SystemInfo value = 1; meow.common.v1.RpcError error = 2; }
+}
+message AndroidDeviceInfo {
+  ParseStatus status = 1;
+  optional string model = 2;
+  optional string manufacturer = 3;
+  optional string android_version = 4;
+  optional string sdk_int = 5;
+  optional string build_id = 6;
+  optional string build_fingerprint = 7;
+  optional string serial_number = 8;
+  optional string android_id = 9;
+  optional string imei = 10;
+  repeated AndroidDeviceFact facts = 11;
+  repeated string warnings = 12;
+}
+message AndroidDeviceFact {
+  string field = 1;
+  string value = 2;
+  string confidence = 3;
+  string source_file_id = 4;
+  string source_path = 5;
+  string parser = 6;
+  optional string warning = 7;
+}
+message AndroidPackage {
+  string package_name = 1;
+  optional string app_name = 2;
+  optional string version_code = 3;
+  EvidenceTime install_time = 4;
+  EvidenceTime update_time = 5;
+  optional string installer = 6;
+  optional uint32 uid = 7;
+  optional uint32 user_id = 8;
+  optional string user_state = 9;
+  optional string code_path = 10;
+  string source_file_id = 11;
+  string source_path = 12;
+  string parser = 13;
+  optional string icon_data_url = 14;
+  optional string warning = 15;
+}
+message AndroidPackageSummary {
+  ParseStatus status = 1;
+  uint64 total_count = 2;
+  uint64 page_total = 3;
+  repeated AndroidPackage packages = 4;
+  repeated string warnings = 5;
+}
+message AndroidDeviceInfoResponse {
+  oneof result { AndroidDeviceInfo value = 1; meow.common.v1.RpcError error = 2; }
+}
+message AndroidPackageSummaryResponse {
+  oneof result { AndroidPackageSummary value = 1; meow.common.v1.RpcError error = 2; }
+}
+message EvidenceSource {
+  string file_id = 1;
+  string path = 2;
+  uint64 size = 3;
+  string evidence_kind = 4;
+  string parser = 5;
+  ParseStatus status = 6;
+  uint64 artifact_count = 7;
+  repeated string warnings = 8;
+}
+message EvidenceCategory {
+  string category = 1;
+  string display_name = 2;
+  ParseStatus status = 3;
+  uint64 file_count = 4;
+  uint64 total_size = 5;
+  uint64 artifact_count = 6;
+  float confidence = 7;
+  repeated EvidenceSource sources = 8;
+  repeated string warnings = 9;
+  repeated Provenance provenance = 10;
+}
+message EvidenceClassificationTotals {
+  uint64 category_count = 1;
+  uint64 candidate_file_count = 2;
+  uint64 total_size = 3;
+  uint64 artifact_count = 4;
+}
+message EvidenceClassificationSummary {
+  ParseStatus status = 1;
+  repeated EvidenceCategory categories = 2;
+  EvidenceClassificationTotals totals = 3;
+  EvidenceTime generated_at = 4;
+  repeated string warnings = 5;
+}
+message EvidenceClassificationSummaryResponse {
+  oneof result { EvidenceClassificationSummary value = 1; meow.common.v1.RpcError error = 2; }
+}

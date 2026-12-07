@@ -7,11 +7,14 @@
 //! feeds the VMware guestOS mapping and the boot-risk annotations shown in
 //! the UI. Filesystem read failures propagate to the caller.
 
+use domain::emulation::{
+    EmulationInstall as EmulationInstallDto,
+    EmulationInstallPlatform as EmulationInstallPlatformDto,
+};
 use domain::DataSourceId;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use persistence_source::repositories::file_repo::FileRepo;
-use transport::dto::{EmulationInstallDto, EmulationInstallPlatformDto};
 
 use super::emulation::EvidenceContext;
 use super::emulation_linux_controller::LinuxControllerEvidence;

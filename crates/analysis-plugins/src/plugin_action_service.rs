@@ -2,8 +2,8 @@
 
 use crate::plugin_loader::{self, PluginExtractor};
 use artifacts_core::ArtifactExtractor;
+use domain::analysis_query::PluginActionDescriptorDto;
 use serde_json::Value;
-use transport::dto::PluginActionDescriptorDto;
 use transport::{ErrorCategory, ServiceErrorCategory};
 
 /// Errors of the plugin action channel and its consumers.

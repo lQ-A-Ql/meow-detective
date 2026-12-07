@@ -132,14 +132,6 @@ fn default_file_page_limit() -> u32 {
     100
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct McpHostRegistryBrowseRequestDto {
-    pub file_id: String,
-    #[serde(default)]
-    pub key_path: String,
-}
-
 #[cfg(test)]
 #[path = "../../tests/unit/dto/mcp_host.rs"]
 mod tests;

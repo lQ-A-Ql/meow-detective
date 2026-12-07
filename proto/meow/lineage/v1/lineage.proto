@@ -1,0 +1,192 @@
+syntax = "proto3";
+package meow.lineage.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
+import "meow/structure/coverage/v1/coverage.proto";
+
+enum Direction {
+  DIRECTION_UNSPECIFIED = 0;
+  DIRECTION_FORWARD = 1;
+  DIRECTION_REVERSE = 2;
+}
+
+message ReadLineageRequest {
+  string case_id = 1;
+  meow.evidence.v1.EvidenceRef subject = 2;
+  Direction direction = 3;
+  repeated string relations = 4;
+  uint32 max_depth = 5;
+  uint32 max_nodes = 6;
+  uint32 max_edges = 7;
+  uint32 page_size = 8;
+  uint32 page_bytes = 9;
+  bool include_execution = 10;
+  optional string cursor = 11;
+}
+
+message ReferenceSummary {
+  string reference_json = 1;
+  string kind = 2;
+  string case_id = 3;
+  optional string source_id = 4;
+  optional uint64 revision = 5;
+  optional string generation = 6;
+  optional string local_id = 7;
+  optional string observation_id = 8;
+  optional string object_version_id = 9;
+  optional string assertion_version_id = 10;
+  optional string receipt_id = 11;
+}
+
+message Range {
+  uint64 start = 1;
+  uint64 length = 2;
+}
+
+message Scope {
+  string space = 1;
+  optional uint64 target_size = 2;
+  repeated Range ranges = 3;
+  optional string name = 4;
+  optional string selector_sha256 = 5;
+}
+
+message Gap {
+  ReferenceSummary subject = 1;
+  string reason = 2;
+}
+
+message Availability {
+  bool available = 1;
+  repeated Gap gaps = 2;
+}
+
+message NodeSummary {
+  ReferenceSummary reference = 1;
+  Availability availability = 2;
+}
+
+message FactSummary {
+  ReferenceSummary subject = 1;
+  string predicate = 2;
+  string confidence = 3;
+  Scope scope = 4;
+  repeated string native_versions = 5;
+  string assessment_rule = 6;
+  string parser_id = 7;
+  string parser_version = 8;
+  string policy_version = 9;
+}
+
+message SelectedReplica {
+  ReferenceSummary selected = 1;
+  string selection_witness_sha256 = 2;
+}
+
+message NativeRecovery {
+  string algorithm_id = 1;
+  string algorithm_version = 2;
+  string parameters_sha256 = 3;
+  string version_witness_sha256 = 4;
+  repeated string version_conditions = 5;
+}
+
+message SupportSemantics {
+  oneof semantics {
+    bool all_required = 1;
+    SelectedReplica selected_replica = 2;
+    NativeRecovery native_recovery = 3;
+  }
+}
+
+message SupportGroup {
+  string group_id = 1;
+  Scope scope = 2;
+  SupportSemantics semantics = 3;
+  uint64 member_count = 4;
+}
+
+message SupportMember {
+  string role = 1;
+  Scope scope = 2;
+  optional uint32 slot = 3;
+}
+
+message SupportSummary {
+  string link_id = 1;
+  string assertion_version_id = 2;
+  string relation = 3;
+  ReferenceSummary subject = 4;
+  ReferenceSummary input = 5;
+  bool required = 6;
+  SupportGroup group = 7;
+  SupportMember member = 8;
+}
+
+message ExecutionSummary {
+  string link_id = 1;
+  ReferenceSummary subject = 2;
+  string run_id = 3;
+  string work_key = 4;
+  string attempt_id = 5;
+  string receipt_id = 6;
+  string verification_kind = 7;
+  Scope scope = 8;
+  meow.structure.coverage.v1.TargetCoverage coverage = 9;
+  optional bool coverage_complete = 10;
+}
+
+message NodeEntry {
+  string reference_json = 1;
+  uint32 depth = 2;
+  string availability_json = 3;
+  bool linked = 4;
+  NodeSummary summary = 5;
+}
+
+message FactEntry {
+  string identity_json = 1;
+  string content_sha256 = 2;
+  string definition_json = 3;
+  string relation = 4;
+  uint64 ledger_sequence = 5;
+  FactSummary summary = 6;
+}
+
+message SupportEntry {
+  string link_json = 1;
+  SupportSummary summary = 2;
+}
+
+message ExecutionEntry {
+  string link_json = 1;
+  ExecutionSummary summary = 2;
+}
+
+message Entry {
+  oneof entry {
+    NodeEntry node = 1;
+    FactEntry fact = 2;
+    SupportEntry support = 3;
+    ExecutionEntry execution = 4;
+  }
+}
+
+message LineagePage {
+  meow.evidence.v1.EvidenceRef subject = 1;
+  string manifest_sha256 = 2;
+  uint64 high_water = 3;
+  repeated Entry entries = 4;
+  uint64 nodes_visited = 5;
+  uint64 edges_visited = 6;
+  repeated string stop_reasons = 7;
+  optional string next_cursor = 8;
+}
+
+message ReadLineageResponse {
+  oneof result {
+    LineagePage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

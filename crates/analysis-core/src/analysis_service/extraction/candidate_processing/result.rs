@@ -18,7 +18,7 @@ pub(super) enum CandidateCompletionKind {
     Deferred(String),
     InputDiagnostic {
         warning: String,
-        diagnostic_counts: transport::dto::AnalysisDiagnosticCountsDto,
+        diagnostic_counts: domain::analysis_query::AnalysisDiagnosticCountsDto,
     },
     Blocked(String),
     Warning(String),
@@ -35,7 +35,7 @@ impl CandidateCompletionKind {
     pub(super) fn corrupt_input(warning: String) -> Self {
         Self::InputDiagnostic {
             warning,
-            diagnostic_counts: transport::dto::AnalysisDiagnosticCountsDto {
+            diagnostic_counts: domain::analysis_query::AnalysisDiagnosticCountsDto {
                 corrupt_inputs: 1,
                 ..Default::default()
             },
@@ -45,7 +45,7 @@ impl CandidateCompletionKind {
     pub(super) fn capability_limit(warning: String) -> Self {
         Self::InputDiagnostic {
             warning,
-            diagnostic_counts: transport::dto::AnalysisDiagnosticCountsDto {
+            diagnostic_counts: domain::analysis_query::AnalysisDiagnosticCountsDto {
                 capability_limits: 1,
                 ..Default::default()
             },

@@ -945,7 +945,7 @@ fn string_vec_attr(
 fn attachment_details_attr(
     attrs: &std::collections::BTreeMap<String, serde_json::Value>,
     key: &str,
-) -> Vec<transport::dto::EmailAttachmentDto> {
+) -> Vec<domain::analysis_query::EmailAttachmentDto> {
     attrs
         .get(key)
         .and_then(serde_json::Value::as_array)
@@ -953,7 +953,7 @@ fn attachment_details_attr(
             values
                 .iter()
                 .filter_map(|v| {
-                    Some(transport::dto::EmailAttachmentDto {
+                    Some(domain::analysis_query::EmailAttachmentDto {
                         file_name: v.get("fileName")?.as_str()?.to_string(),
                         size: v.get("size")?.as_u64(),
                         mime_type: v.get("mimeType")?.as_str().map(str::to_string),

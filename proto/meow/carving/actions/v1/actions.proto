@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package meow.carving.actions.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/carving/tasks/v1/tasks.proto";
+
+message CarvedArtifactPage {
+  repeated meow.carving.tasks.v1.CarvedArtifact items = 1;
+  optional string next_cursor = 2;
+}
+
+message ReadCarvedArtifactRangeRequest {
+  string case_id = 1;
+  string artifact_id = 2;
+  uint64 offset = 3;
+  uint32 length = 4;
+}
+
+message CarvedRange {
+  string artifact_id = 1;
+  uint64 offset = 2;
+  bytes bytes = 3;
+  bool eof = 4;
+}
+
+message ExportCarvedArtifactRequest {
+  string case_id = 1;
+  string artifact_id = 2;
+  string destination_path = 3;
+}
+
+message CarvedExport {
+  string artifact_id = 1;
+  uint64 bytes_written = 2;
+  string sha256 = 3;
+}
+
+message SearchCarvedArtifactsRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+  string query = 3;
+  optional string cursor = 4;
+}
+
+message ReadCarvedArtifactRangeResponse {
+  oneof result {
+    CarvedRange value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ExportCarvedArtifactResponse {
+  oneof result {
+    CarvedExport value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message SearchCarvedArtifactsResponse {
+  oneof result {
+    CarvedArtifactPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

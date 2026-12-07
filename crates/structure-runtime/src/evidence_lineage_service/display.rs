@@ -124,11 +124,7 @@ pub(super) fn execution(
         receipt_id: verification.receipt().id().into(),
         verification_kind: enum_value(verification.kind())?,
         scope: scope(verification.scope())?,
-        coverage: verification
-            .coverage()
-            .map(crate::structure_run_query_service::coverage_summary::project)
-            .transpose()
-            .map_err(|_| Error::InvalidStoredRecord)?,
+        coverage: verification.coverage().cloned(),
     };
     result.validate().map_err(|_| Error::InvalidStoredRecord)?;
     Ok(result)

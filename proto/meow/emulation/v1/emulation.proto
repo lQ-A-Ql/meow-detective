@@ -1,0 +1,311 @@
+syntax = "proto3";
+
+package meow.emulation.v1;
+
+import "meow/common/v1/error.proto";
+
+enum NetworkMode {
+  NETWORK_MODE_UNSPECIFIED = 0;
+  NETWORK_MODE_OFF = 1;
+  NETWORK_MODE_HOST_ONLY = 2;
+  NETWORK_MODE_NAT = 3;
+  NETWORK_MODE_BRIDGED = 4;
+}
+
+enum SessionState {
+  SESSION_STATE_UNSPECIFIED = 0;
+  SESSION_STATE_DESCRIPTOR_READY = 1;
+  SESSION_STATE_RUNNING = 2;
+  SESSION_STATE_QUIESCING = 3;
+  SESSION_STATE_RELEASED = 4;
+  SESSION_STATE_FAILED_CLEANUP_PENDING = 5;
+}
+
+enum GuestPhase {
+  GUEST_PHASE_UNSPECIFIED = 0;
+  GUEST_PHASE_UNKNOWN = 1;
+  GUEST_PHASE_BOOTING = 2;
+  GUEST_PHASE_FILESYSTEM_MOUNTED = 3;
+}
+
+enum BootRoute {
+  BOOT_ROUTE_UNSPECIFIED = 0;
+  BOOT_ROUTE_RECOVERY_MEDIA = 1;
+  BOOT_ROUTE_DIRECT_SYSTEM = 2;
+}
+
+enum InstallPlatform {
+  INSTALL_PLATFORM_UNSPECIFIED = 0;
+  INSTALL_PLATFORM_WINDOWS = 1;
+  INSTALL_PLATFORM_LINUX = 2;
+}
+
+enum BypassAction {
+  BYPASS_ACTION_UNSPECIFIED = 0;
+  BYPASS_ACTION_CLEAR_PASSWORD = 1;
+  BYPASS_ACTION_ENABLE_AND_CLEAR_PASSWORD = 2;
+}
+
+enum OsdataCleanupState {
+  OSDATA_CLEANUP_STATE_UNSPECIFIED = 0;
+  OSDATA_CLEANUP_STATE_REMOVED = 1;
+  OSDATA_CLEANUP_STATE_ABSENT = 2;
+  OSDATA_CLEANUP_STATE_REFUSED_NON_EMPTY = 3;
+}
+
+enum LinuxBypassStatus {
+  LINUX_BYPASS_STATUS_UNSPECIFIED = 0;
+  LINUX_BYPASS_STATUS_APPLIED = 1;
+  LINUX_BYPASS_STATUS_UNAVAILABLE = 2;
+}
+
+enum LinuxBypassMethod {
+  LINUX_BYPASS_METHOD_UNSPECIFIED = 0;
+  LINUX_BYPASS_METHOD_HOST_IN_PLACE = 1;
+  LINUX_BYPASS_METHOD_NONE = 2;
+}
+
+enum LinuxBypassBlocker {
+  LINUX_BYPASS_BLOCKER_UNSPECIFIED = 0;
+  LINUX_BYPASS_BLOCKER_SHARED_EXTENTS = 1;
+  LINUX_BYPASS_BLOCKER_DIRTY_LOG = 2;
+  LINUX_BYPASS_BLOCKER_ENCRYPTED_VOLUME = 3;
+  LINUX_BYPASS_BLOCKER_UNSUPPORTED_LAYOUT = 4;
+  LINUX_BYPASS_BLOCKER_ACCOUNT_NOT_FOUND = 5;
+  LINUX_BYPASS_BLOCKER_HASH_SCHEME_UNKNOWN = 6;
+}
+
+enum EfiFallbackStrategy {
+  EFI_FALLBACK_STRATEGY_UNSPECIFIED = 0;
+  EFI_FALLBACK_STRATEGY_SHIM = 1;
+  EFI_FALLBACK_STRATEGY_GRUB = 2;
+  EFI_FALLBACK_STRATEGY_SYSTEMD_BOOT = 3;
+}
+
+enum FsVolumeState {
+  FS_VOLUME_STATE_UNSPECIFIED = 0;
+  FS_VOLUME_STATE_CLEAN = 1;
+  FS_VOLUME_STATE_DIRTY = 2;
+  FS_VOLUME_STATE_UNSUPPORTED = 3;
+}
+
+message Options {
+  NetworkMode network_mode = 1;
+  bool clipboard = 2;
+  bool time_sync = 3;
+  uint32 processor_count = 4;
+  uint32 memory_mib = 5;
+}
+
+message PrepareRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+  optional string recovery_iso_path = 3;
+  bool allow_direct_boot = 4;
+  Options options = 5;
+}
+
+message SourceRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+}
+
+message SourcePartitionRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+  uint32 partition_index = 3;
+}
+
+message SessionRequest {
+  string case_id = 1;
+  string session_id = 2;
+}
+
+message ListSessionsRequest {
+  string case_id = 1;
+}
+
+message SessionPartitionRequest {
+  string case_id = 1;
+  string session_id = 2;
+  uint32 partition_index = 3;
+}
+
+message BypassRequest {
+  string case_id = 1;
+  string session_id = 2;
+  uint32 partition_index = 3;
+  uint32 rid = 4;
+  BypassAction action = 5;
+}
+
+message LinuxBypassRequest {
+  string case_id = 1;
+  string session_id = 2;
+  uint32 partition_index = 3;
+  string username = 4;
+}
+
+message Install {
+  uint32 partition_index = 1;
+  InstallPlatform platform = 2;
+  bool osdata_present = 3;
+  bool sam_present = 4;
+  bool utilman_bypass_available = 5;
+  optional bool osdata_empty = 6;
+  optional string os_release_pretty_name = 7;
+  optional bool kernel_present = 8;
+  optional bool fstab_present = 9;
+  repeated string boot_risk_notes = 10;
+}
+
+message DirectNtfsVolume {
+  uint32 bytes_per_sector = 1;
+  uint64 logical_media_bytes = 2;
+  uint64 declared_volume_bytes = 3;
+  optional uint64 verified_extent_bytes = 4;
+  string volume_serial = 5;
+}
+
+message Medium {
+  string data_source_id = 1;
+  string name = 2;
+  string kind = 3;
+  uint64 source_revision = 4;
+  uint64 logical_bytes = 5;
+}
+
+message MediaPlan {
+  repeated Medium media = 1;
+  optional string boot_data_source_id = 2;
+  string firmware = 3;
+  repeated string blockers = 4;
+}
+
+message Preflight {
+  string data_source_id = 1;
+  MediaPlan media_plan = 2;
+  DirectNtfsVolume direct_volume = 3;
+  repeated Install installs = 4;
+  BootRoute recommended_boot_route = 5;
+  bool maintenance_tool_available = 6;
+}
+
+message SessionStatus {
+  string session_id = 1;
+  string data_source_id = 2;
+  SessionState state = 3;
+  uint64 logical_length = 4;
+  GuestPhase guest_phase = 5;
+  bool maintenance_media = 6;
+  optional string error = 7;
+}
+
+message Sessions { repeated SessionStatus items = 1; }
+message BypassAccount {
+  uint32 rid = 1;
+  string username = 2;
+  bool disabled = 3;
+  bool locked_out = 4;
+  bool has_password = 5;
+}
+message BypassAccounts { repeated BypassAccount items = 1; }
+message LinuxAccount {
+  string username = 1;
+  bool has_password = 2;
+  bool locked = 3;
+}
+message LinuxAccounts { repeated LinuxAccount items = 1; }
+message BypassResult {
+  string session_id = 1;
+  string data_source_id = 2;
+  uint32 partition_index = 3;
+  uint32 rid = 4;
+  string username = 5;
+  bool password_cleared = 6;
+  bool account_enabled = 7;
+  bool already_passwordless = 8;
+}
+message OsdataCleanupResult {
+  string session_id = 1;
+  string data_source_id = 2;
+  uint32 partition_index = 3;
+  OsdataCleanupState state = 4;
+  uint32 edits_applied = 5;
+}
+message LinuxBypassResult {
+  string session_id = 1;
+  string data_source_id = 2;
+  uint32 partition_index = 3;
+  string username = 4;
+  bool password_set = 5;
+  bool already_configured = 6;
+  LinuxBypassStatus status = 7;
+  LinuxBypassMethod method = 8;
+  optional LinuxBypassBlocker reason = 9;
+}
+message LinuxBypassInspection {
+  string session_id = 1;
+  string data_source_id = 2;
+  uint32 partition_index = 3;
+  string filesystem = 4;
+  bool volume_reflink_enabled = 5;
+  optional bool target_inode_reflink = 6;
+  bool log_clean = 7;
+  LinuxBypassMethod recommended_method = 8;
+  repeated LinuxBypassBlocker blockers = 9;
+}
+message EfiFallbackResult {
+  string session_id = 1;
+  string data_source_id = 2;
+  uint32 esp_partition_index = 3;
+  optional EfiFallbackStrategy strategy = 4;
+  repeated string files_written = 5;
+  bool already_present = 6;
+}
+message FsRepairItem {
+  uint32 partition_index = 1;
+  FsVolumeState initial_state = 2;
+  FsVolumeState state = 3;
+  bool repaired = 4;
+  uint64 log_bytes = 5;
+}
+message FsRepairResult {
+  string session_id = 1;
+  string data_source_id = 2;
+  repeated FsRepairItem items = 3;
+}
+
+message SessionResponse {
+  oneof result { SessionStatus value = 1; meow.common.v1.RpcError error = 2; }
+}
+message ListSessionsResponse {
+  oneof result { Sessions value = 1; meow.common.v1.RpcError error = 2; }
+}
+message PreflightResponse {
+  oneof result { Preflight value = 1; meow.common.v1.RpcError error = 2; }
+}
+message BypassAccountsResponse {
+  oneof result { BypassAccounts value = 1; meow.common.v1.RpcError error = 2; }
+}
+message LinuxAccountsResponse {
+  oneof result { LinuxAccounts value = 1; meow.common.v1.RpcError error = 2; }
+}
+message BypassResponse {
+  oneof result { BypassResult value = 1; meow.common.v1.RpcError error = 2; }
+}
+message OsdataCleanupResponse {
+  oneof result { OsdataCleanupResult value = 1; meow.common.v1.RpcError error = 2; }
+}
+message LinuxBypassResponse {
+  oneof result { LinuxBypassResult value = 1; meow.common.v1.RpcError error = 2; }
+}
+message LinuxBypassInspectionResponse {
+  oneof result { LinuxBypassInspection value = 1; meow.common.v1.RpcError error = 2; }
+}
+message EfiFallbackResponse {
+  oneof result { EfiFallbackResult value = 1; meow.common.v1.RpcError error = 2; }
+}
+message FsRepairResponse {
+  oneof result { FsRepairResult value = 1; meow.common.v1.RpcError error = 2; }
+}

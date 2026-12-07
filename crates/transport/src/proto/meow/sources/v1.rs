@@ -1,16 +1,6 @@
 // @generated
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct RunReference {
-    #[prost(string, tag = "1")]
-    pub run_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub attempt_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub state: ::prost::alloc::string::String,
-}
-#[allow(clippy::derive_partial_eq_without_eq)]
-#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DataSourceSummary {
     #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
@@ -43,7 +33,7 @@ pub struct DataSourceSummary {
     #[prost(string, optional, tag = "15")]
     pub last_error: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(message, optional, tag = "16")]
-    pub structure_run: ::core::option::Option<RunReference>,
+    pub structure_run: ::core::option::Option<super::super::structure::v1::RunReference>,
     #[prost(string, optional, tag = "17")]
     pub catalog_version: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "18")]

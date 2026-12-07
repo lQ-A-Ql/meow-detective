@@ -1,8 +1,9 @@
 use domain::evidence_lineage::EvidenceRef;
+use domain::evidence_lineage::LineageReadRequest as Request;
 use persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo;
 use transport::dto::evidence_lineage::{
     EvidenceLineageEntryDto as Entry, EvidenceLineagePageDto as Page,
-    EvidenceLineageRequestDto as Request, EvidenceLineageStopReasonDto as Reason,
+    EvidenceLineageStopReasonDto as Reason,
 };
 
 use super::{

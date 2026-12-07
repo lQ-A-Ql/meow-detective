@@ -2,9 +2,8 @@ use serde_json::{json, Value};
 use transport::dto::evidence_lineage::{
     EvidenceLineageConfidenceDto, EvidenceLineageEntryDto, EvidenceLineageExecutionSummaryDto,
     EvidenceLineageFactSummaryDto, EvidenceLineageKindDto, EvidenceLineagePageDto,
-    EvidenceLineageReferenceDto, EvidenceLineageRequestDto, EvidenceLineageScopeDto,
-    EvidenceLineageScopeKindDto, EvidenceLineageSupportSummaryDto,
-    EvidenceLineageVerificationKindDto,
+    EvidenceLineageReferenceDto, EvidenceLineageScopeDto, EvidenceLineageScopeKindDto,
+    EvidenceLineageSupportSummaryDto, EvidenceLineageVerificationKindDto,
 };
 
 fn request() -> Value {
@@ -44,30 +43,6 @@ fn scope() -> EvidenceLineageScopeDto {
         ranges: vec![],
         name: None,
         selector_sha256: None,
-    }
-}
-
-#[test]
-fn request_round_trips_complete_reference_text_and_rejects_unknown_fields_and_budgets() {
-    let wire = request();
-    let request: EvidenceLineageRequestDto = serde_json::from_value(wire.clone()).unwrap();
-    request.validate().unwrap();
-    assert_eq!(serde_json::to_value(request).unwrap(), wire);
-    for (field, value) in [
-        ("sourcePath", json!("unauthorized")),
-        ("maxDepth", json!(0)),
-        ("maxNodes", json!(4097)),
-        ("maxEdges", json!(16385)),
-        ("pageSize", json!(257)),
-        ("pageBytes", json!(4194305)),
-        ("direction", json!("unknown")),
-        ("subjectJson", json!("[]")),
-        ("cursor", json!("")),
-        ("relations", json!(["required_input", "required_input"])),
-    ] {
-        let mut invalid = wire.clone();
-        invalid[field] = value;
-        assert!(serde_json::from_value::<EvidenceLineageRequestDto>(invalid).is_err());
     }
 }
 

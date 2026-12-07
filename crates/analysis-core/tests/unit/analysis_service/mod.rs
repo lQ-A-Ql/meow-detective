@@ -3,6 +3,7 @@ use super::provenance::{
 };
 use super::*;
 use chrono::{DateTime, Utc};
+use domain::analysis_query::{AnalysisParseStatusDto, EvtxEventViewDto};
 use domain::DataSourcePlatform::{Linux as L, Windows as W};
 use domain::{
     Artifact, ArtifactId, CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, EntryType,
@@ -24,7 +25,6 @@ use std::{
 };
 use tempfile::TempDir;
 use testing::{builders::registry, fixtures};
-use transport::dto::{AnalysisParseStatusDto, EvtxEventViewDto};
 
 mod cancellation;
 

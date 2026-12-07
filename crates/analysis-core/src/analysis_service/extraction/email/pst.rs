@@ -8,9 +8,9 @@ use crate::analysis_service::artifact_builders::{
 use crate::analysis_service::candidates::EvidenceCandidate;
 use crate::analysis_service::MAX_ANALYSIS_SOURCE_BYTES;
 use containers_pst::PstMessage;
+use domain::analysis_query::EmailAttachmentDto;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use transport::dto::EmailAttachmentDto;
 
 const PST_EXTRACTOR_ID: &str = "email.pst";
 const OST_EXTRACTOR_ID: &str = "email.ost";

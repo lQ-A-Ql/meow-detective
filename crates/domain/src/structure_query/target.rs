@@ -1,6 +1,6 @@
 use crate::{evidence_lineage::EvidenceRef, structure::TargetResult};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureTarget {
     pub result: TargetResult,
     pub lineage_subjects: Vec<EvidenceRef>,

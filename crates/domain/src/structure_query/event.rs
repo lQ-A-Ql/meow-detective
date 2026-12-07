@@ -2,7 +2,7 @@ use crate::structure::{
     ActivityState, RunState, StructureGoal, StructureGoalFailure, TargetStatus,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GoalMetadata {
     pub consumer_id: String,
     pub goal: StructureGoal,
@@ -11,7 +11,7 @@ pub struct GoalMetadata {
     pub error: Option<StructureGoalFailure>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GoalSupport {
     pub consumer_id: String,
     pub goal: StructureGoal,
@@ -20,7 +20,7 @@ pub struct GoalSupport {
     pub evidence_id: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunEventPayload {
     StateChanged {
         state: RunState,
@@ -47,7 +47,7 @@ pub enum RunEventPayload {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunEvent {
     pub run_id: String,
     pub attempt_id: String,

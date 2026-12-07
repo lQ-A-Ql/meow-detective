@@ -1,8 +1,8 @@
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::extraction::artifact_query::query_artifact_rows;
 use crate::analysis_service::extraction::attr_mapping::{optional_string_attr, string_attr};
+use domain::analysis_query::{CachedCredentialDto, LsaSecretDto, SecurityPolicyDto};
 use rusqlite::Connection;
-use transport::dto::{CachedCredentialDto, LsaSecretDto, SecurityPolicyDto};
 
 pub(super) struct SecurityRegistryData {
     pub(super) security_policies: Vec<SecurityPolicyDto>,

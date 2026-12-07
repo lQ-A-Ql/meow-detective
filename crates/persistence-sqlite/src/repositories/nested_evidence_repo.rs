@@ -26,6 +26,38 @@ pub struct NestedEvidenceDerivedRow {
 }
 
 impl<'a> NestedEvidenceRepo<'a> {
+    pub fn bind_parent_reference(
+        &self,
+        id: &DataSourceId,
+        reference: &domain::evidence_lineage::EvidenceRef,
+    ) -> DbResult<()> {
+        reference
+            .validate()
+            .map_err(|error| crate::DbError::System(error.to_string()))?;
+        let encoded = serde_json::to_string(reference)
+            .map_err(|error| crate::DbError::System(error.to_string()))?;
+        let updated = self.conn.execute(
+            "UPDATE nested_range_sources SET parent_file_ref_json=?2 WHERE source_id=?1 AND (parent_file_ref_json IS NULL OR parent_file_ref_json=?2)",
+            params![id.0, encoded],
+        )?;
+        if updated != 1 {
+            return Err(crate::DbError::SourceRevisionChanged);
+        }
+        Ok(())
+    }
+
+    pub fn parent_reference(
+        &self,
+        id: &DataSourceId,
+    ) -> DbResult<domain::evidence_lineage::EvidenceRef> {
+        let encoded: String = self.conn.query_row(
+            "SELECT parent_file_ref_json FROM nested_range_sources WHERE source_id=?1",
+            [&id.0],
+            |row| row.get(0),
+        )?;
+        serde_json::from_str(&encoded).map_err(|error| crate::DbError::System(error.to_string()))
+    }
+
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
     }

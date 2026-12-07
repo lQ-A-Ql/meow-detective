@@ -1,14 +1,14 @@
 use std::path::Path;
 
-use domain::{CaseId, DataSourceId, DataSourcePlatform};
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
-use rusqlite::Connection;
-use std::collections::BTreeMap;
-use transport::dto::{
+use domain::analysis_query::{
     BrowserHistorySummaryDto, EmailExtractionSummaryDto, EvtxEventSummaryDto, EvtxEventViewDto,
     LinuxArtifactSummaryDto, PluginFamilyEntriesDto, PluginModuleDto, RegistryExtractionSummaryDto,
     RegistryStructuredSummaryDto,
 };
+use domain::{CaseId, DataSourceId, DataSourcePlatform};
+use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use rusqlite::Connection;
+use std::collections::BTreeMap;
 
 use super::source::open_ready_analysis_source_read_only;
 use crate::analysis_service::capability::PLUGIN_CAPABILITY_KEY;
@@ -166,7 +166,7 @@ pub fn get_source_linux_system_config_page(
     config_kind: &str,
     offset: u64,
     limit: u32,
-) -> Result<transport::dto::LinuxSystemConfigPageDto, AnalysisServiceError> {
+) -> Result<domain::analysis_query::LinuxSystemConfigPageDto, AnalysisServiceError> {
     let source = open_for_capability(
         case_conn,
         case_root,

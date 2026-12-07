@@ -1,7 +1,8 @@
-use transport::dto::{AnalysisExtractionProgressDto, TaskProgressWorkDto};
+use domain::analysis_query::AnalysisExtractionProgressDto;
+use transport::dto::TaskProgressWorkDto;
 
 pub trait NativeProcessingProgress: Send + Sync {
-    fn run_changed(&self, signal: &transport::dto::StructureRunSignalDto);
+    fn run_changed(&self, signal: &domain::structure_query::RunSignal);
 
     fn analysis(&self, progress: AnalysisExtractionProgressDto);
 

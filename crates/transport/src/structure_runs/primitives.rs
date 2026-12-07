@@ -1,7 +1,8 @@
 use domain::structure as model;
 
 use crate::proto::meow::{
-    common::v1 as common, structure::{primitives::v1 as primitives, v1 as wire},
+    common::v1 as common,
+    structure::{primitives::v1 as primitives, v1 as wire},
 };
 use crate::CommandError;
 
@@ -67,18 +68,20 @@ pub(super) fn goal(value: model::StructureGoal) -> primitives::Goal {
 }
 
 pub(super) fn goal_input(value: i32) -> Result<model::StructureGoal, CommandError> {
-    Ok(match primitives::Goal::try_from(value).map_err(|_| super::invalid())? {
-        primitives::Goal::Inventory => model::StructureGoal::Inventory,
-        primitives::Goal::NamespaceQuery => model::StructureGoal::NamespaceQuery,
-        primitives::Goal::RangeRead => model::StructureGoal::RangeRead,
-        primitives::Goal::Export => model::StructureGoal::Export,
-        primitives::Goal::Analyze => model::StructureGoal::Analyze,
-        primitives::Goal::EventQuery => model::StructureGoal::EventQuery,
-        primitives::Goal::HistoricalQuery => model::StructureGoal::HistoricalQuery,
-        primitives::Goal::DeepVerify => model::StructureGoal::DeepVerify,
-        primitives::Goal::RuntimeInspection => model::StructureGoal::RuntimeInspection,
-        primitives::Goal::Unspecified => return Err(super::invalid()),
-    })
+    Ok(
+        match primitives::Goal::try_from(value).map_err(|_| super::invalid())? {
+            primitives::Goal::Inventory => model::StructureGoal::Inventory,
+            primitives::Goal::NamespaceQuery => model::StructureGoal::NamespaceQuery,
+            primitives::Goal::RangeRead => model::StructureGoal::RangeRead,
+            primitives::Goal::Export => model::StructureGoal::Export,
+            primitives::Goal::Analyze => model::StructureGoal::Analyze,
+            primitives::Goal::EventQuery => model::StructureGoal::EventQuery,
+            primitives::Goal::HistoricalQuery => model::StructureGoal::HistoricalQuery,
+            primitives::Goal::DeepVerify => model::StructureGoal::DeepVerify,
+            primitives::Goal::RuntimeInspection => model::StructureGoal::RuntimeInspection,
+            primitives::Goal::Unspecified => return Err(super::invalid()),
+        },
+    )
 }
 
 pub(super) fn capability(value: model::CapabilityKind) -> primitives::CapabilityKind {
@@ -126,8 +129,12 @@ pub(super) fn boundary_input(
     value: primitives::VersionBoundary,
 ) -> Result<model::VersionBoundary, CommandError> {
     model::VersionBoundary::new(
-        value.adapter_id, value.native_kind, value.native_value, value.witness_sha256,
-    ).map_err(|_| super::invalid())
+        value.adapter_id,
+        value.native_kind,
+        value.native_value,
+        value.witness_sha256,
+    )
+    .map_err(|_| super::invalid())
 }
 
 pub(super) fn capture(value: &model::SourceCaptureRef) -> common::SourceCaptureRef {
@@ -137,7 +144,9 @@ pub(super) fn capture(value: &model::SourceCaptureRef) -> common::SourceCaptureR
     }
 }
 
-pub(super) fn capture_input(value: common::SourceCaptureRef) -> Result<model::SourceCaptureRef, CommandError> {
+pub(super) fn capture_input(
+    value: common::SourceCaptureRef,
+) -> Result<model::SourceCaptureRef, CommandError> {
     let source = super::required(value.source, "source")?;
     let result = model::SourceCaptureRef {
         source: model::SourceRevisionRef {
@@ -145,7 +154,8 @@ pub(super) fn capture_input(value: common::SourceCaptureRef) -> Result<model::So
             source_id: source.source_id,
             revision: source.revision,
         },
-        acquisition_id: model::AcquisitionId::new(value.acquisition_id).map_err(|_| super::invalid())?,
+        acquisition_id: model::AcquisitionId::new(value.acquisition_id)
+            .map_err(|_| super::invalid())?,
     };
     result.validate().map_err(|_| super::invalid())?;
     Ok(result)

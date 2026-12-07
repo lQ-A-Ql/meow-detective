@@ -61,6 +61,31 @@ pub enum TargetAccessError {
     UnsupportedTarget,
 }
 
+impl transport::ServiceErrorCategory for TargetAccessError {
+    fn category(&self) -> transport::ErrorCategory {
+        use transport::ErrorCategory;
+        match self {
+            Self::Range(_) | Self::Demand(_) => ErrorCategory::Validation,
+            Self::Collection(error) => error.category(),
+            Self::MdRaid(error) => error.category(),
+            Self::Io(error) => match error.kind() {
+                std::io::ErrorKind::Interrupted => ErrorCategory::Cancelled,
+                std::io::ErrorKind::TimedOut => ErrorCategory::Timeout,
+                std::io::ErrorKind::PermissionDenied => ErrorCategory::Security,
+                _ => ErrorCategory::Io,
+            },
+            Self::Database(error) => match error.category() {
+                persistence_sqlite::DbErrorCategory::Io => ErrorCategory::Io,
+                persistence_sqlite::DbErrorCategory::Timeout => ErrorCategory::Timeout,
+                persistence_sqlite::DbErrorCategory::Cancelled => ErrorCategory::Cancelled,
+                persistence_sqlite::DbErrorCategory::Internal => ErrorCategory::Internal,
+            },
+            Self::Cancelled => ErrorCategory::Cancelled,
+            Self::UnsupportedTarget => ErrorCategory::Unsupported,
+        }
+    }
+}
+
 impl From<TargetAccessError> for MdRaidPlanError {
     fn from(error: TargetAccessError) -> Self {
         match error {

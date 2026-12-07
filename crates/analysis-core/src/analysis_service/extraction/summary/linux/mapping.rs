@@ -9,18 +9,18 @@ use crate::analysis_service::extraction::attr_mapping::{
     bool_attr, i32_attr, optional_bool_attr, optional_string_attr, optional_u32_attr, string_attr,
     u64_attr,
 };
+use domain::analysis_query::{
+    LinuxAptEventDto, LinuxBashCommandDto, LinuxCronJobDto, LinuxJournalEntryDto,
+    LinuxLoginRecordDto, LinuxMysqlConfigDto, LinuxMysqlFindingDto, LinuxMysqlLogEntryDto,
+    LinuxSudoEventDto, LinuxSystemConfigDto, LinuxWebAccessLogDto, LinuxWebErrorLogDto,
+    LinuxWebFindingDto, LinuxWebSiteDto,
+};
 use domain::{Artifact, DataSourceId};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use source_kernel::source_db::encode_source_scoped_id;
 use std::collections::BTreeMap;
-use transport::dto::{
-    LinuxAptEventDto, LinuxBashCommandDto, LinuxCronJobDto, LinuxJournalEntryDto,
-    LinuxLoginRecordDto, LinuxMysqlConfigDto, LinuxMysqlFindingDto, LinuxMysqlLogEntryDto,
-    LinuxSudoEventDto, LinuxSystemConfigDto, LinuxWebAccessLogDto, LinuxWebErrorLogDto,
-    LinuxWebFindingDto, LinuxWebSiteDto,
-};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub(super) struct LinuxCounts {

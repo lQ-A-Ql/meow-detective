@@ -1,10 +1,10 @@
 use crate::analysis_service::{android::records, AnalysisServiceError};
+use domain::analysis_query::{AnalysisParseStatusDto, AndroidDeviceInfoDto};
 use domain::DataSourceId;
 use std::{
     collections::{BTreeMap, HashSet},
     path::Path,
 };
-use transport::dto::{AnalysisParseStatusDto, AndroidDeviceInfoDto};
 
 pub(crate) fn get_android_device_info(
     case_root: &Path,

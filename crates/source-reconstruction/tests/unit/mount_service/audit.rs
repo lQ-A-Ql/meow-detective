@@ -1,8 +1,11 @@
 use super::*;
 
+use domain::mount::{
+    MountMode as MountModeDto, MountState as MountStateDto, MountStatus as MountStatusDto,
+    MountTarget as MountTargetDto,
+};
 use domain::CaseId;
 use persistence_sqlite::repositories::audit_repo::AuditRepo;
-use transport::dto::{MountModeDto, MountStateDto, MountStatusDto, MountTargetDto};
 
 fn logical_mount_status() -> MountStatusDto {
     MountStatusDto {

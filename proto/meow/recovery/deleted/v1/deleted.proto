@@ -1,0 +1,222 @@
+syntax = "proto3";
+
+package meow.recovery.deleted.v1;
+
+import "meow/common/v1/error.proto";
+
+enum RecoveryScanState {
+  RECOVERY_SCAN_STATE_UNSPECIFIED = 0;
+  RECOVERY_SCAN_STATE_COMPLETE = 1;
+  RECOVERY_SCAN_STATE_PARTIAL = 2;
+  RECOVERY_SCAN_STATE_FAILED = 3;
+}
+
+enum RecoveryCompleteness {
+  RECOVERY_COMPLETENESS_UNSPECIFIED = 0;
+  RECOVERY_COMPLETENESS_METADATA_ONLY = 1;
+  RECOVERY_COMPLETENESS_PARTIAL = 2;
+  RECOVERY_COMPLETENESS_COMPLETE = 3;
+}
+
+enum RecoveryAllocationState {
+  RECOVERY_ALLOCATION_STATE_UNSPECIFIED = 0;
+  RECOVERY_ALLOCATION_STATE_UNVERIFIED = 1;
+  RECOVERY_ALLOCATION_STATE_FREE = 2;
+  RECOVERY_ALLOCATION_STATE_ALLOCATED = 3;
+  RECOVERY_ALLOCATION_STATE_PARTIALLY_OVERWRITTEN = 4;
+}
+
+enum RecoveryIssueSeverity {
+  RECOVERY_ISSUE_SEVERITY_UNSPECIFIED = 0;
+  RECOVERY_ISSUE_SEVERITY_INFO = 1;
+  RECOVERY_ISSUE_SEVERITY_WARNING = 2;
+  RECOVERY_ISSUE_SEVERITY_ERROR = 3;
+}
+
+enum RecoveryHashAlgorithm {
+  RECOVERY_HASH_ALGORITHM_UNSPECIFIED = 0;
+  RECOVERY_HASH_ALGORITHM_MD5 = 1;
+  RECOVERY_HASH_ALGORITHM_SHA1 = 2;
+  RECOVERY_HASH_ALGORITHM_SHA256 = 3;
+}
+
+message RunDeletedRecoveryRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+  optional uint32 partition_index = 3;
+}
+
+message ListDeletedRecoveriesRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+  uint32 partition_index = 3;
+  uint64 offset = 4;
+  uint32 limit = 5;
+}
+
+message SearchDeletedRecoveriesByHashRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+  string hash = 3;
+}
+
+message ReadDeletedRecoveryRangeRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+  string recovery_id = 3;
+  uint64 offset = 4;
+  uint32 length = 5;
+}
+
+message ExportDeletedRecoveryRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+  string recovery_id = 3;
+  string destination_path = 4;
+  bool overwrite = 5;
+}
+
+message RecoveryProvenanceRange {
+  uint32 ordinal = 1;
+  string range_role = 2;
+  string source_kind = 3;
+  uint64 logical_offset = 4;
+  uint64 source_offset = 5;
+  optional uint64 physical_offset = 6;
+  uint64 length = 7;
+  RecoveryAllocationState allocation_state = 8;
+  optional string sha256 = 9;
+}
+
+message RecoveryIssue {
+  uint32 ordinal = 1;
+  RecoveryIssueSeverity severity = 2;
+  string code = 3;
+  string message = 4;
+  optional uint64 log_offset = 5;
+  optional uint64 sequence = 6;
+}
+
+message DeletedFileRecovery {
+  string id = 1;
+  string data_source_id = 2;
+  uint32 partition_index = 3;
+  string filesystem_type = 4;
+  optional string filesystem_uuid = 5;
+  string inode = 6;
+  optional string original_path = 7;
+  optional string entry_type = 8;
+  optional uint32 mode = 9;
+  optional uint32 mft_sequence = 10;
+  optional uint64 deleted_at_unix = 11;
+  uint64 declared_size = 12;
+  uint64 recoverable_bytes = 13;
+  RecoveryCompleteness completeness = 14;
+  RecoveryAllocationState allocation_state = 15;
+  string recovery_method = 16;
+  double confidence = 17;
+  optional string transaction_id = 18;
+  optional uint64 log_sequence = 19;
+  optional uint64 log_cycle = 20;
+  optional string content_md5 = 21;
+  optional string content_sha1 = 22;
+  optional string content_sha256 = 23;
+  repeated RecoveryProvenanceRange provenance_ranges = 24;
+  repeated string warnings = 25;
+}
+
+message DeletedRecoveryScan {
+  string id = 1;
+  string data_source_id = 2;
+  uint32 partition_index = 3;
+  string filesystem_type = 4;
+  optional string filesystem_uuid = 5;
+  string parser_version = 6;
+  string log_kind = 7;
+  string snapshot_identity_sha256 = 8;
+  RecoveryScanState state = 9;
+  uint64 transaction_count = 10;
+  uint64 candidate_count = 11;
+  repeated string warnings = 12;
+  string started_at = 13;
+  string completed_at = 14;
+  repeated RecoveryIssue issues = 15;
+}
+
+message DeletedRecoveryPage {
+  DeletedRecoveryScan scan = 1;
+  repeated DeletedFileRecovery recoveries = 2;
+  uint64 offset = 3;
+  uint32 limit = 4;
+  uint64 total = 5;
+}
+
+message DeletedRecoveryHashSearch {
+  RecoveryHashAlgorithm algorithm = 1;
+  string normalized_hash = 2;
+  repeated DeletedFileRecovery matches = 3;
+}
+
+message DeletedRecoveryFailure {
+  uint32 partition_index = 1;
+  string filesystem_type = 2;
+  string code = 3;
+  string message = 4;
+}
+
+message DeletedRecoveryRun {
+  string data_source_id = 1;
+  repeated DeletedRecoveryScan scans = 2;
+  repeated DeletedRecoveryFailure failures = 3;
+}
+
+message DeletedRecoveryContentRange {
+  string recovery_id = 1;
+  uint64 offset = 2;
+  bytes data = 3;
+  uint32 bytes_read = 4;
+  uint64 declared_size = 5;
+  bool eof = 6;
+  repeated uint32 verified_range_ordinals = 7;
+}
+
+message DeletedRecoveryExport {
+  string recovery_id = 1;
+  uint64 bytes_written = 2;
+  string sha256 = 3;
+}
+
+message ListDeletedRecoveriesResponse {
+  oneof result {
+    DeletedRecoveryPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message SearchDeletedRecoveriesByHashResponse {
+  oneof result {
+    DeletedRecoveryHashSearch value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message RunDeletedRecoveryResponse {
+  oneof result {
+    DeletedRecoveryRun value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ReadDeletedRecoveryRangeResponse {
+  oneof result {
+    DeletedRecoveryContentRange value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ExportDeletedRecoveryResponse {
+  oneof result {
+    DeletedRecoveryExport value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

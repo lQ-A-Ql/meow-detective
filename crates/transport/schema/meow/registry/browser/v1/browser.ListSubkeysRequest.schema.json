@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.registry.browser.v1.ListSubkeysRequest",
+  "$defs": {
+    ".meow.registry.browser.v1.ListSubkeysRequest": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ListSubkeysRequest.case_id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ListSubkeysRequest.session_id"
+        },
+        "keyId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ListSubkeysRequest.key_id"
+        },
+        "limit": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ListSubkeysRequest.limit"
+        },
+        "cursor": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.registry.browser.v1.ListSubkeysRequest.cursor"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.registry.browser.v1.ListSubkeysRequest.case_id": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ListSubkeysRequest.cursor": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ListSubkeysRequest.key_id": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ListSubkeysRequest.limit": {
+      "type": "integer"
+    },
+    ".meow.registry.browser.v1.ListSubkeysRequest.session_id": {
+      "type": "string"
+    }
+  }
+}

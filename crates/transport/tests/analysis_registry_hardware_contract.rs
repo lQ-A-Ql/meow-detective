@@ -1,5 +1,5 @@
+use domain::analysis_query::RegistryHardwareDeviceDto;
 use std::collections::BTreeMap;
-use transport::dto::RegistryHardwareDeviceDto;
 
 #[test]
 fn published_hardware_device_preserves_exact_numeric_properties() {

@@ -9,8 +9,8 @@ use self::security::SecurityRegistryData;
 use self::system::SystemRegistryData;
 use crate::analysis_service::error::AnalysisServiceError;
 use chrono::Utc;
+use domain::analysis_query::{AnalysisParseStatusDto, RegistryStructuredSummaryDto};
 use rusqlite::Connection;
-use transport::dto::{AnalysisParseStatusDto, RegistryStructuredSummaryDto};
 
 pub(super) fn load_registry_structured_summary(
     conn: &Connection,

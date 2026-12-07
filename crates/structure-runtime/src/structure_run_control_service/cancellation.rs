@@ -4,11 +4,11 @@ use std::{
 };
 
 use domain::structure::RunState;
+use domain::structure_query::{CancelRunRequest, RunSummary};
 use persistence_sqlite::repositories::structure_run_control_repo::{
     RunControlScope, StructureRunControlRepo,
 };
 use source_kernel::active_case::ActiveCase;
-use transport::dto::{StructureRunCancelRequestDto, StructureRunSummaryDto};
 
 use crate::structure_run_service::StructureRunExecution;
 
@@ -17,11 +17,14 @@ use super::{metadata, Result, StructureRunControlError, StructureRunControlServi
 pub(super) fn cancel(
     service: &StructureRunControlService,
     active: &ActiveCase,
-    request: &StructureRunCancelRequestDto,
-) -> Result<StructureRunSummaryDto> {
+    request: &CancelRunRequest,
+) -> Result<RunSummary> {
     request
         .validate()
         .map_err(|_| StructureRunControlError::InvalidRequest)?;
+    if request.case_id != active.meta.id.0 {
+        return Err(StructureRunControlError::Unavailable);
+    }
     let scope = metadata::scope(&request.scope)?;
     let waiting = {
         let connection = active

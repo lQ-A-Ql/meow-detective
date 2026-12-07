@@ -7,8 +7,9 @@ mod projection;
 mod query;
 mod traversal;
 
+use domain::evidence_lineage::LineageReadRequest;
 use source_kernel::active_case::ActiveCase;
-use transport::dto::evidence_lineage::{EvidenceLineagePageDto, EvidenceLineageRequestDto};
+use transport::dto::evidence_lineage::EvidenceLineagePageDto;
 
 pub use error::EvidenceLineageQueryError;
 type Result<T> = std::result::Result<T, EvidenceLineageQueryError>;
@@ -27,7 +28,7 @@ impl EvidenceLineageService {
     pub fn get(
         &self,
         active: &ActiveCase,
-        request: &EvidenceLineageRequestDto,
+        request: &LineageReadRequest,
     ) -> Result<EvidenceLineagePageDto> {
         query::get(self, active, request)
     }

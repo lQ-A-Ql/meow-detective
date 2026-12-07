@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use domain::{
     evidence_lineage::{EvidenceRef, GenerationRef},
@@ -14,8 +14,8 @@ use crate::structure_runtime::ActivityDefinition;
 use super::{Result, StructureRunQueryError as Error};
 
 pub(super) struct LineageSubjects {
-    pub targets: Vec<String>,
-    pub sources: Vec<String>,
+    pub targets: Vec<EvidenceRef>,
+    pub sources: Vec<EvidenceRef>,
 }
 
 pub(super) fn subjects(
@@ -25,8 +25,8 @@ pub(super) fn subjects(
     result: &TargetResult,
 ) -> Result<LineageSubjects> {
     let receipts = StructureReceiptRepo::new(connection);
-    let mut targets = BTreeSet::new();
-    let mut sources = BTreeSet::new();
+    let mut targets = BTreeMap::new();
+    let mut sources = BTreeMap::new();
     for id in &result.evidence_ids {
         let Some(receipt) = receipts.get_for_run(owner, id)? else {
             continue;
@@ -49,7 +49,10 @@ pub(super) fn subjects(
         let source_reference =
             EvidenceRef::source_revision(source.clone()).map_err(|_| Error::InvalidStoredRecord)?;
         sources.insert(
-            serde_json::to_string(&source_reference).map_err(|_| Error::InvalidStoredRecord)?,
+            source_reference
+                .canonical_id()
+                .map_err(|_| Error::InvalidStoredRecord)?,
+            source_reference,
         );
         match subject {
             ActivitySubject::Target { .. } => {
@@ -58,7 +61,10 @@ pub(super) fn subjects(
                 let reference = EvidenceRef::target(generation, &result.target_id)
                     .map_err(|_| Error::InvalidStoredRecord)?;
                 targets.insert(
-                    serde_json::to_string(&reference).map_err(|_| Error::InvalidStoredRecord)?,
+                    reference
+                        .canonical_id()
+                        .map_err(|_| Error::InvalidStoredRecord)?,
+                    reference,
                 );
             }
             ActivitySubject::Source { capture } => {
@@ -69,8 +75,8 @@ pub(super) fn subjects(
         }
     }
     Ok(LineageSubjects {
-        targets: targets.into_iter().collect(),
-        sources: sources.into_iter().collect(),
+        targets: targets.into_values().collect(),
+        sources: sources.into_values().collect(),
     })
 }
 

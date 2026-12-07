@@ -7,11 +7,11 @@ use crate::analysis_service::extraction::attr_mapping::{
     u64_attr,
 };
 use chrono::Utc;
-use rusqlite::Connection;
-use transport::dto::{
+use domain::analysis_query::{
     BrowserCookieDto, BrowserDownloadDto, BrowserExtensionDto, BrowserHistorySummaryDto,
     BrowserPasswordDto, BrowserSessionTabDto, BrowserVisitDto,
 };
+use rusqlite::Connection;
 
 pub fn get_browser_history_summary(
     conn: &Connection,

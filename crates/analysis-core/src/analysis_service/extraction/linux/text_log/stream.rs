@@ -47,7 +47,7 @@ pub(in crate::analysis_service::extraction) fn persist_reader(
     }
     if !summary.warnings.is_empty() {
         batch.push(ExtractionOutcome {
-            diagnostic_counts: transport::dto::AnalysisDiagnosticCountsDto {
+            diagnostic_counts: domain::analysis_query::AnalysisDiagnosticCountsDto {
                 capability_limits: 1,
                 ..Default::default()
             },

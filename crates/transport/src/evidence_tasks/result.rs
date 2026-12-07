@@ -102,25 +102,7 @@ fn carving(value: model::CarvingSummary) -> Result<carving::CarvingSummary, Comm
     let artifacts = value
         .artifacts
         .into_iter()
-        .map(|value| {
-            let sha256 = hex::decode(&value.sha256)
-                .map_err(|error| CommandError::internal(error.to_string()))?;
-            if sha256.len() != 32 {
-                return Err(CommandError::internal(
-                    "carved artifact digest is incomplete",
-                ));
-            }
-            Ok(carving::CarvedArtifact {
-                artifact_id: value.artifact_id,
-                source_revision: Some(crate::binding::revision_to_proto(&value.source_revision)),
-                input_fingerprint: value.input_fingerprint,
-                view: value.view,
-                offset: value.offset,
-                length: value.length,
-                sha256,
-                validator_version: value.validator_version,
-            })
-        })
+        .map(crate::carving_actions::artifact)
         .collect::<Result<Vec<_>, CommandError>>()?;
     Ok(carving::CarvingSummary {
         scanned_bytes: value.scanned_bytes,

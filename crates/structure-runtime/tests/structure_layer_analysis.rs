@@ -562,9 +562,7 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
 
 fn assert_current_layer_facts_available(fixture: &Fixture) {
     use domain::evidence_lineage::{AssertionSemanticVersion, EvidenceAvailability, EvidenceRef};
-    use transport::dto::evidence_lineage::{
-        EvidenceLineageDirectionDto, EvidenceLineageEntryDto, EvidenceLineageRequestDto,
-    };
+    use transport::dto::evidence_lineage::EvidenceLineageEntryDto;
     let active = source_kernel::active_case::ActiveCase::new(
         persistence_sqlite::repositories::case_repo::CaseRepo::new(&fixture.connection)
             .find_by_id(&fixture.case_id)
@@ -595,9 +593,9 @@ fn assert_current_layer_facts_available(fixture: &Fixture) {
         let page = service
             .get(
                 &active,
-                &EvidenceLineageRequestDto {
-                    subject_json: subject_json.clone(),
-                    direction: EvidenceLineageDirectionDto::Reverse,
+                &domain::evidence_lineage::LineageReadRequest {
+                    subject: subject.clone(),
+                    direction: domain::evidence_lineage::LineageDirection::Reverse,
                     relations: vec![],
                     max_depth: 1,
                     max_nodes: 32,

@@ -1,5 +1,6 @@
+use domain::analysis_query::AnalysisExtractionProgressDto;
 use domain::capability::{CapabilityKind, CapabilityState};
-use transport::dto::{AnalysisExtractionProgressDto, StructureRunSignalDto};
+use domain::structure_query::RunSignal;
 
 #[derive(Debug, Clone)]
 pub enum JobChange {
@@ -39,7 +40,7 @@ pub enum ApplicationEvent {
         phase: String,
     },
     AnalysisExtractionProgress(AnalysisExtractionProgressDto),
-    StructureRunChanged(StructureRunSignalDto),
+    StructureRunChanged(RunSignal),
 }
 
 pub trait ApplicationEventSink: Send + Sync {

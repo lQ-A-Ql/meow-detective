@@ -1,0 +1,376 @@
+syntax = "proto3";
+
+package meow.registry.browser.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/common/v1/identity.proto";
+import "meow/evidence/v1/reference.proto";
+
+enum HiveView {
+  HIVE_VIEW_UNSPECIFIED = 0;
+  HIVE_VIEW_BASE = 1;
+  HIVE_VIEW_RECOVERED = 2;
+}
+
+enum HiveReadState {
+  HIVE_READ_STATE_UNSPECIFIED = 0;
+  HIVE_READ_STATE_CANDIDATE = 1;
+  HIVE_READ_STATE_READABLE = 2;
+  HIVE_READ_STATE_LOCKED = 3;
+  HIVE_READ_STATE_UNSUPPORTED = 4;
+  HIVE_READ_STATE_CORRUPT = 5;
+}
+
+enum ItemReadState {
+  ITEM_READ_STATE_UNSPECIFIED = 0;
+  ITEM_READ_STATE_READABLE = 1;
+  ITEM_READ_STATE_DEFERRED = 2;
+  ITEM_READ_STATE_UNSUPPORTED = 3;
+  ITEM_READ_STATE_CORRUPT = 4;
+}
+
+enum OverlaySource {
+  OVERLAY_SOURCE_UNSPECIFIED = 0;
+  OVERLAY_SOURCE_BASE = 1;
+  OVERLAY_SOURCE_RECOVERED = 2;
+  OVERLAY_SOURCE_MERGED = 3;
+}
+
+enum CoverageStatus {
+  COVERAGE_STATUS_UNSPECIFIED = 0;
+  COVERAGE_STATUS_COMPLETE = 1;
+  COVERAGE_STATUS_PARTIAL = 2;
+}
+
+enum ValueDecodeStatus {
+  VALUE_DECODE_STATUS_UNSPECIFIED = 0;
+  VALUE_DECODE_STATUS_DECODED = 1;
+  VALUE_DECODE_STATUS_RAW_ONLY = 2;
+  VALUE_DECODE_STATUS_PARTIAL = 3;
+}
+
+enum RecoveryStatus {
+  RECOVERY_STATUS_UNSPECIFIED = 0;
+  RECOVERY_STATUS_NOT_NEEDED = 1;
+  RECOVERY_STATUS_RECOVERED = 2;
+  RECOVERY_STATUS_PARTIAL = 3;
+  RECOVERY_STATUS_FAILED = 4;
+}
+
+enum LogSlot {
+  LOG_SLOT_UNSPECIFIED = 0;
+  LOG_SLOT_LOG1 = 1;
+  LOG_SLOT_LOG2 = 2;
+}
+
+enum LogFormat {
+  LOG_FORMAT_UNSPECIFIED = 0;
+  LOG_FORMAT_HVLE = 1;
+  LOG_FORMAT_DIRT = 2;
+}
+
+enum LogStatus {
+  LOG_STATUS_UNSPECIFIED = 0;
+  LOG_STATUS_APPLIED = 1;
+  LOG_STATUS_NOT_NEEDED = 2;
+  LOG_STATUS_STALE = 3;
+  LOG_STATUS_INVALID = 4;
+  LOG_STATUS_UNAVAILABLE = 5;
+  LOG_STATUS_DUPLICATE = 6;
+  LOG_STATUS_NOT_SELECTED = 7;
+  LOG_STATUS_MISSING = 8;
+  LOG_STATUS_AMBIGUOUS = 9;
+  LOG_STATUS_LOCKED = 10;
+  LOG_STATUS_TOO_LARGE = 11;
+}
+
+message BrowserSource {
+  string case_id = 1;
+  string data_source_id = 2;
+  string file_id = 3;
+  meow.common.v1.SourceRevisionRef source_revision = 4;
+  HiveView view = 5;
+  string input_fingerprint = 6;
+}
+
+message Coverage {
+  uint64 declared_count = 1;
+  uint32 returned_count = 2;
+  uint32 skipped_count = 3;
+  CoverageStatus status = 4;
+}
+
+message Diagnostic {
+  string code = 1;
+  bool recoverable = 2;
+  optional string item_id = 3;
+}
+
+message HiveDescriptor {
+  string file_id = 1;
+  string data_source_id = 2;
+  string name = 3;
+  string evidence_path = 4;
+  uint64 byte_length = 5;
+  HiveReadState read_state = 6;
+  optional uint32 partition_index = 7;
+  optional string profile_label = 8;
+  meow.evidence.v1.EvidenceRef file_ref = 9;
+}
+
+message KeyMetadata {
+  string key_id = 1;
+  string path = 2;
+  string name = 3;
+  uint32 cell_offset = 4;
+  uint32 subkey_count = 5;
+  uint32 value_count = 6;
+  ItemReadState read_state = 7;
+  OverlaySource overlay_source = 8;
+  optional string last_write_filetime = 9;
+}
+
+message ValueMetadata {
+  string value_id = 1;
+  string name = 2;
+  uint32 type_code = 3;
+  string type_name = 4;
+  uint64 byte_length = 5;
+  string preview = 6;
+  uint32 cell_offset = 7;
+  ItemReadState read_state = 8;
+  OverlaySource overlay_source = 9;
+  OverlaySource data_overlay_source = 10;
+}
+
+message LogProvenance {
+  LogSlot slot = 1;
+  LogStatus status = 2;
+  uint32 applied_entries = 3;
+  uint32 applied_pages = 4;
+  optional string file_id = 5;
+  optional string evidence_path = 6;
+  optional uint64 byte_length = 7;
+  optional string sha256 = 8;
+  optional LogFormat format = 9;
+  optional uint32 first_sequence = 10;
+  optional uint32 last_sequence = 11;
+  optional string diagnostic_code = 12;
+}
+
+message Recovery {
+  RecoveryStatus status = 1;
+  optional string base_sha256 = 2;
+  uint32 base_primary_sequence = 3;
+  uint32 base_secondary_sequence = 4;
+  bool base_checksum_valid = 5;
+  uint32 applied_entries = 6;
+  uint32 applied_pages = 7;
+  repeated LogProvenance logs = 8;
+  repeated string diagnostic_codes = 9;
+  optional string result_sha256 = 10;
+  optional uint32 result_sequence = 11;
+}
+
+message HivePage {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+  repeated HiveDescriptor hives = 2;
+  Coverage coverage = 3;
+  repeated Diagnostic diagnostics = 4;
+  optional string next_cursor = 5;
+  string input_fingerprint = 6;
+}
+
+message HiveSession {
+  optional meow.evidence.v1.EvidenceRef file_ref = 1;
+  string session_id = 2;
+  BrowserSource source = 3;
+  HiveDescriptor hive = 4;
+  KeyMetadata root_key = 5;
+  string expires_at = 6;
+  repeated Diagnostic diagnostics = 7;
+  optional Recovery recovery = 8;
+}
+
+message KeyPage {
+  repeated KeyMetadata keys = 1;
+  Coverage coverage = 2;
+  repeated Diagnostic diagnostics = 3;
+  optional string next_cursor = 4;
+}
+
+message ValuePage {
+  repeated ValueMetadata values = 1;
+  Coverage coverage = 2;
+  repeated Diagnostic diagnostics = 3;
+  optional string next_cursor = 4;
+}
+
+message ValueRange {
+  string value_id = 1;
+  uint64 offset = 2;
+  uint64 total_length = 3;
+  bytes bytes = 4;
+  bool eof = 5;
+  ValueDecodeStatus decode_status = 6;
+  OverlaySource overlay_source = 7;
+  repeated Diagnostic diagnostics = 8;
+  optional string decoded_text = 9;
+}
+
+message SearchHit {
+  string kind = 1;
+  string path = 2;
+  string name = 3;
+  uint32 cell_offset = 4;
+  string matched_field = 5;
+  string preview = 6;
+  uint32 key_cell_offset = 7;
+  optional uint32 value_index = 8;
+  optional uint64 data_offset = 9;
+  OverlaySource overlay_source = 10;
+  OverlaySource data_overlay_source = 11;
+}
+
+message SearchPage {
+  repeated SearchHit hits = 1;
+  uint32 scanned_keys = 2;
+  uint32 scanned_values = 3;
+  uint32 skipped_count = 4;
+  bool truncated = 5;
+  uint64 total_matches = 6;
+  bool complete = 7;
+}
+
+message SearchLocation {
+  KeyMetadata key = 1;
+  optional ValueMetadata value = 2;
+  optional string values_cursor = 3;
+}
+
+message ListHivesRequest {
+  string case_id = 1;
+  meow.common.v1.SourceRevisionRef source = 2;
+  uint32 limit = 3;
+  optional string cursor = 4;
+}
+
+message OpenHiveRequest {
+  string case_id = 1;
+  meow.evidence.v1.EvidenceRef file_ref = 2;
+  HiveView view = 3;
+}
+
+message ResolveKeyRequest {
+  string case_id = 1;
+  string session_id = 2;
+  string key_path = 3;
+}
+
+message ListSubkeysRequest {
+  string case_id = 1;
+  string session_id = 2;
+  string key_id = 3;
+  uint32 limit = 4;
+  optional string cursor = 5;
+}
+
+message ListValuesRequest {
+  string case_id = 1;
+  string session_id = 2;
+  string key_id = 3;
+  uint32 limit = 4;
+  optional string cursor = 5;
+}
+
+message ReadValueRangeRequest {
+  string case_id = 1;
+  string session_id = 2;
+  string key_id = 3;
+  string value_id = 4;
+  uint64 offset = 5;
+  uint32 length = 6;
+}
+
+message CloseHiveRequest {
+  string case_id = 1;
+  string session_id = 2;
+}
+
+message SearchHiveRequest {
+  string case_id = 1;
+  string session_id = 2;
+  string query = 3;
+}
+
+message LocateSearchHitRequest {
+  string case_id = 1;
+  string session_id = 2;
+  string key_path = 3;
+  uint32 key_cell_offset = 4;
+  optional uint32 value_cell_offset = 5;
+  optional uint32 value_index = 6;
+}
+
+message ListHivesResponse {
+  oneof result {
+    HivePage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message OpenHiveResponse {
+  oneof result {
+    HiveSession value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ResolveKeyResponse {
+  oneof result {
+    KeyMetadata value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ListSubkeysResponse {
+  oneof result {
+    KeyPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ListValuesResponse {
+  oneof result {
+    ValuePage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ReadValueRangeResponse {
+  oneof result {
+    ValueRange value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message CloseHiveResponse {
+  oneof result {
+    bool value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message SearchHiveResponse {
+  oneof result {
+    SearchPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message LocateSearchHitResponse {
+  oneof result {
+    SearchLocation value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

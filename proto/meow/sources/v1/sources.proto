@@ -5,12 +5,7 @@ package meow.sources.v1;
 import "meow/common/v1/error.proto";
 import "meow/common/v1/identity.proto";
 import "meow/evidence/v1/reference.proto";
-
-message RunReference {
-  string run_id = 1;
-  string attempt_id = 2;
-  string state = 3;
-}
+import "meow/structure/v1/run.proto";
 
 message DataSourceSummary {
   string id = 1;
@@ -28,7 +23,7 @@ message DataSourceSummary {
   optional string import_state = 13;
   optional string schema_version = 14;
   optional string last_error = 15;
-  RunReference structure_run = 16;
+  meow.structure.v1.RunReference structure_run = 16;
   optional string catalog_version = 17;
   optional string source_hash = 18;
   optional string hash_status = 19;

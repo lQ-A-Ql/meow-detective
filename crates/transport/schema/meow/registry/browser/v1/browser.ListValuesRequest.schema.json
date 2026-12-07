@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.registry.browser.v1.ListValuesRequest",
+  "$defs": {
+    ".meow.registry.browser.v1.ListValuesRequest": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ListValuesRequest.case_id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ListValuesRequest.session_id"
+        },
+        "keyId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ListValuesRequest.key_id"
+        },
+        "limit": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ListValuesRequest.limit"
+        },
+        "cursor": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.registry.browser.v1.ListValuesRequest.cursor"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.registry.browser.v1.ListValuesRequest.case_id": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ListValuesRequest.cursor": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ListValuesRequest.key_id": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ListValuesRequest.limit": {
+      "type": "integer"
+    },
+    ".meow.registry.browser.v1.ListValuesRequest.session_id": {
+      "type": "string"
+    }
+  }
+}

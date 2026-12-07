@@ -1,10 +1,10 @@
 //! Verify source integrity and build the read-only guest parent view.
 use super::MountServiceError;
+use domain::emulation::DerivedNtfsDisk as DerivedNtfsDiskDto;
 use evidence_block::BlockProvider;
 use evidence_emulation::{NtfsBootDisk, ParentIdentity, SourceVolumeMapping};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
-use transport::dto::case::DerivedNtfsDiskDto;
 
 pub struct PreparedEmulationParent {
     pub provider: Arc<dyn BlockProvider>,
@@ -15,7 +15,7 @@ pub struct PreparedEmulationParent {
 
 pub(super) fn prepare_parent_layout(
     mut parent: PreparedEmulationParent,
-    geometry: Option<&transport::dto::DirectNtfsVolumeDto>,
+    geometry: Option<&domain::emulation::DirectNtfsVolume>,
     recovery_media_available: bool,
 ) -> Result<PreparedEmulationParent, MountServiceError> {
     if let Some(volume) = geometry {

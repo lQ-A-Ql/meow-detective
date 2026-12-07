@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 
+use domain::analysis_query::{
+    AnalysisParseStatusDto, KubernetesClusterArtifactDto, KubernetesClusterNodeDto,
+    KubernetesClusterSummaryDto,
+};
 use domain::{CaseId, DataSourceId, KubernetesScopeId};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, linux_topology_scope_repo::LinuxTopologyScopeRepo,
 };
 use rusqlite::Connection;
-use transport::dto::{
-    AnalysisParseStatusDto, KubernetesClusterArtifactDto, KubernetesClusterNodeDto,
-    KubernetesClusterSummaryDto,
-};
 
 use super::kubernetes_inventory::discover_kubernetes_cluster_artifacts;
 use super::{Result, TopologyScopeKind};

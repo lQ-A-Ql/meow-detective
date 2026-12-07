@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package meow.plugins.actions.v1;
+
+import "meow/common/v1/error.proto";
+
+message PluginActionDescriptor {
+  string id = 1;
+  string label = 2;
+  optional string description = 3;
+  string input_kind = 4;
+}
+
+message PluginActions {
+  repeated PluginActionDescriptor actions = 1;
+}
+
+message ListPluginActionsRequest {
+  string plugin_id = 1;
+}
+
+message ListPluginActionsResponse {
+  oneof result {
+    PluginActions value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

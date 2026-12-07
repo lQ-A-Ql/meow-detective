@@ -5,7 +5,7 @@ use crate::structure::{
     StructureBootstrapResult, StructureStage, TargetCoverage, TargetFailure, WorkIdentity,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StandardActivityPlan {
     pub work: WorkIdentity,
     pub stage: StructureStage,
@@ -15,13 +15,13 @@ pub struct StandardActivityPlan {
     pub requested_coverage: Option<TargetCoverage>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActivityPlan {
     Standard(StandardActivityPlan),
     Bootstrap(BootstrapActivityDefinition),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureActivity {
     pub work_key: String,
     pub attempt_id: String,

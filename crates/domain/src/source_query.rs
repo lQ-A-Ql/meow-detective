@@ -1,6 +1,6 @@
 use crate::{
     evidence_lineage::EvidenceRef,
-    structure::{RunState, SourceCaptureRef},
+    structure::{RunReference, SourceCaptureRef},
 };
 use serde::{Deserialize, Serialize};
 
@@ -10,14 +10,6 @@ pub struct CaseMetrics {
     pub indexed_file_count: u64,
     pub timeline_event_count: u64,
     pub artifact_count: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RunReference {
-    pub run_id: String,
-    pub attempt_id: String,
-    pub state: RunState,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

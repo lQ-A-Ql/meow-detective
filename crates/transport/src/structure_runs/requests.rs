@@ -29,7 +29,9 @@ pub fn page_request(value: query::RunPageRequest) -> Result<model::RunPageReques
     Ok(request)
 }
 
-pub fn plan_request(value: submission::PlanRunRequest) -> Result<model::PlanRunRequest, CommandError> {
+pub fn plan_request(
+    value: submission::PlanRunRequest,
+) -> Result<model::PlanRunRequest, CommandError> {
     let request = model::PlanRunRequest {
         submission: super::submission::input(super::required(value.submission, "submission")?)?,
         client_request_key: value.client_request_key,
@@ -38,7 +40,9 @@ pub fn plan_request(value: submission::PlanRunRequest) -> Result<model::PlanRunR
     Ok(request)
 }
 
-pub fn cancel_request(value: wire::CancelRunRequest) -> Result<model::CancelRunRequest, CommandError> {
+pub fn cancel_request(
+    value: wire::CancelRunRequest,
+) -> Result<model::CancelRunRequest, CommandError> {
     let request = model::CancelRunRequest {
         case_id: value.case_id,
         run_id: value.run_id,
@@ -68,7 +72,9 @@ fn scope(value: wire::RunScope) -> Result<model::RunScope, CommandError> {
     })
 }
 
-pub fn receipt_request(value: receipts::ReceiptRequest) -> Result<model::ReceiptRequest, CommandError> {
+pub fn receipt_request(
+    value: receipts::ReceiptRequest,
+) -> Result<model::ReceiptRequest, CommandError> {
     let request = model::ReceiptRequest {
         case_id: value.case_id,
         run_id: value.run_id,
@@ -79,7 +85,9 @@ pub fn receipt_request(value: receipts::ReceiptRequest) -> Result<model::Receipt
     Ok(request)
 }
 
-pub fn input_request(value: inputs::RunInputRequest) -> Result<model::RunInputRequest, CommandError> {
+pub fn input_request(
+    value: inputs::RunInputRequest,
+) -> Result<model::RunInputRequest, CommandError> {
     let request = model::RunInputRequest {
         case_id: value.case_id,
         run_id: value.run_id,

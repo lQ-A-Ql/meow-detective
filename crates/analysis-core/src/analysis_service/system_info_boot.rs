@@ -3,9 +3,10 @@
 
 use super::provenance::{entry_provenance, EVTX_BOOT_SHUTDOWN_PARSER};
 use super::system_info::{push_unavailable_provenance, AnalysisProvenanceContext};
+use domain::analysis_query::{
+    AnalysisBootRecordDto, AnalysisParseStatusDto, AnalysisProvenanceDto,
+};
 use domain::{FileEntry, FileEntryId};
-use transport::dto::analysis::{AnalysisBootRecordDto, AnalysisProvenanceDto};
-use transport::dto::AnalysisParseStatusDto;
 
 pub(super) fn inspect_evtx_boot_source<E: std::fmt::Display>(
     entry: Option<&FileEntry>,

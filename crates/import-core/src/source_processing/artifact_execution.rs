@@ -1,8 +1,8 @@
 use analysis_core::analysis_service::{
     self, AnalysisExtractionExecution, AnalysisServiceError, ImportSourceExtractionRequest,
 };
+use domain::analysis_query::AnalysisExtractionProgressDto;
 use domain::DataSourcePlatform;
-use transport::dto::AnalysisExtractionProgressDto;
 
 pub(crate) fn execute(
     request: ImportSourceExtractionRequest<'_>,

@@ -1,11 +1,11 @@
 use std::{num::NonZeroUsize, sync::Mutex};
 
 use domain::structure::{canonical_identity_digest, RunKey};
+use domain::structure_query::RunPageRequest;
 use lru::LruCache;
 use persistence_sqlite::repositories::structure_run_repo::{RunPageCursor, RunRecord};
 use rand::{rngs::OsRng, RngCore};
 use source_kernel::active_case::ActiveCase;
-use transport::dto::StructureRunPageRequestDto;
 
 use super::{Result, StructureRunQueryError};
 
@@ -46,7 +46,7 @@ impl Binding {
         active: &ActiveCase,
         run: &RunRecord,
         kind: QueryKind,
-        request: &StructureRunPageRequestDto,
+        request: &RunPageRequest,
     ) -> Self {
         Self {
             key: run.key().clone(),

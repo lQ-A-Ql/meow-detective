@@ -1,13 +1,12 @@
 use std::sync::Mutex;
 
+use domain::analysis_query::{AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto};
 use domain::DataSourcePlatform;
 use import_core::native_processing_service::{
     execute_native_processing, NativeProcessingKind, NativeProcessingProgress,
 };
 use persistence_source::repositories::timeline_repo::TimelineRepo;
-use transport::dto::{
-    AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto, TaskProgressWorkDto,
-};
+use transport::dto::TaskProgressWorkDto;
 
 use super::fixture::Fixture;
 
@@ -26,7 +25,7 @@ struct TimelineUpdate {
 }
 
 impl NativeProcessingProgress for RecordedProgress {
-    fn run_changed(&self, _: &transport::dto::StructureRunSignalDto) {}
+    fn run_changed(&self, _: &domain::structure_query::RunSignal) {}
 
     fn analysis(&self, progress: AnalysisExtractionProgressDto) {
         self.analysis.lock().unwrap().push(progress);

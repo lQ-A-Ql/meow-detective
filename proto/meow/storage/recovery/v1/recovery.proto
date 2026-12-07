@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package meow.storage.recovery.v1;
+
+import "meow/common/v1/error.proto";
+
+enum StorageRecoveryDisposition {
+  STORAGE_RECOVERY_DISPOSITION_UNSPECIFIED = 0;
+  STORAGE_RECOVERY_DISPOSITION_READY = 1;
+  STORAGE_RECOVERY_DISPOSITION_RECOVERY_REQUIRED = 2;
+  STORAGE_RECOVERY_DISPOSITION_REPAIR_REQUIRED = 3;
+}
+
+message GetStorageRecoveryReportRequest {
+  string case_id = 1;
+}
+
+message RepairStorageOperationRequest {
+  string case_id = 1;
+  string operation_id = 2;
+  string reason = 3;
+}
+
+message StorageRecoveryItem {
+  string operation_id = 1;
+  optional string source_id = 2;
+  StorageRecoveryDisposition disposition = 3;
+  optional string state = 4;
+  string detail = 5;
+}
+
+message StorageRecoveryReport {
+  StorageRecoveryDisposition disposition = 1;
+  repeated StorageRecoveryItem items = 2;
+}
+
+message GetStorageRecoveryReportResponse {
+  oneof result {
+    StorageRecoveryReport value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message RepairedStorageOperation {}
+
+message RepairStorageOperationResponse {
+  oneof result {
+    RepairedStorageOperation value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

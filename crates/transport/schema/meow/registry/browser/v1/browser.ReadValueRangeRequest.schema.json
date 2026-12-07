@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.registry.browser.v1.ReadValueRangeRequest",
+  "$defs": {
+    ".meow.registry.browser.v1.ReadValueRangeRequest": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ReadValueRangeRequest.case_id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ReadValueRangeRequest.session_id"
+        },
+        "keyId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ReadValueRangeRequest.key_id"
+        },
+        "valueId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ReadValueRangeRequest.value_id"
+        },
+        "offset": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ReadValueRangeRequest.offset"
+        },
+        "length": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ReadValueRangeRequest.length"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.registry.browser.v1.ReadValueRangeRequest.case_id": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ReadValueRangeRequest.key_id": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ReadValueRangeRequest.length": {
+      "type": "integer"
+    },
+    ".meow.registry.browser.v1.ReadValueRangeRequest.offset": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.registry.browser.v1.ReadValueRangeRequest.session_id": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ReadValueRangeRequest.value_id": {
+      "type": "string"
+    }
+  }
+}

@@ -2,10 +2,12 @@ use super::linux::linux_candidate_support;
 use super::linux_sections::LinuxCandidateSupport;
 use crate::analysis_service::candidates::{normalize_evidence_path, EvidenceCandidate};
 use crate::analysis_service::capability::AnalysisCapability;
+use domain::analysis_query::{
+    AnalysisExtractionPhaseDto, AnalysisWorkProgressDto, AnalysisWorkStageDto,
+};
 use domain::DataSourcePlatform;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
-use transport::dto::{AnalysisExtractionPhaseDto, AnalysisWorkProgressDto, AnalysisWorkStageDto};
 
 const EVENT_INTERVAL: Duration = Duration::from_millis(100);
 const LOG_INTERVAL: Duration = Duration::from_secs(1);

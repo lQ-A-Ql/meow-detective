@@ -1,44 +1,44 @@
 use artifacts_windows::registry::log_replay::{
     LogDisposition, LogFormat, LogReplayReport, LogSlot, RecoveryState,
 };
-use transport::dto::*;
+use domain::registry_browser::*;
 
 pub(super) fn summary(
     report: &LogReplayReport,
     base_sha256: Option<String>,
     result_sha256: Option<String>,
-    mut logs: Vec<RegistryLogProvenanceDto>,
-) -> RegistryRecoveryDto {
+    mut logs: Vec<RegistryLogProvenance>,
+) -> RegistryRecovery {
     for item in &report.logs {
         let slot = match item.slot {
-            LogSlot::Log1 => RegistryLogSlotDto::Log1,
-            LogSlot::Log2 => RegistryLogSlotDto::Log2,
+            LogSlot::Log1 => RegistryLogSlot::Log1,
+            LogSlot::Log2 => RegistryLogSlot::Log2,
         };
         let Some(log) = logs.iter_mut().find(|l| l.slot == slot) else {
             continue;
         };
         if matches!(
             log.status,
-            RegistryLogStatusDto::Missing
-                | RegistryLogStatusDto::Ambiguous
-                | RegistryLogStatusDto::Locked
-                | RegistryLogStatusDto::TooLarge
-                | RegistryLogStatusDto::Unavailable
+            RegistryLogStatus::Missing
+                | RegistryLogStatus::Ambiguous
+                | RegistryLogStatus::Locked
+                | RegistryLogStatus::TooLarge
+                | RegistryLogStatus::Unavailable
         ) {
             continue;
         }
         log.status = match item.disposition {
-            LogDisposition::Applied => RegistryLogStatusDto::Applied,
-            LogDisposition::NotNeeded => RegistryLogStatusDto::NotNeeded,
-            LogDisposition::Stale => RegistryLogStatusDto::Stale,
-            LogDisposition::Invalid => RegistryLogStatusDto::Invalid,
-            LogDisposition::Unavailable => RegistryLogStatusDto::Unavailable,
-            LogDisposition::Duplicate => RegistryLogStatusDto::Duplicate,
-            LogDisposition::NotSelected => RegistryLogStatusDto::NotSelected,
+            LogDisposition::Applied => RegistryLogStatus::Applied,
+            LogDisposition::NotNeeded => RegistryLogStatus::NotNeeded,
+            LogDisposition::Stale => RegistryLogStatus::Stale,
+            LogDisposition::Invalid => RegistryLogStatus::Invalid,
+            LogDisposition::Unavailable => RegistryLogStatus::Unavailable,
+            LogDisposition::Duplicate => RegistryLogStatus::Duplicate,
+            LogDisposition::NotSelected => RegistryLogStatus::NotSelected,
         };
         log.format = item.format.map(|f| match f {
-            LogFormat::Hvle => RegistryLogFormatDto::Hvle,
-            LogFormat::Dirt => RegistryLogFormatDto::Dirt,
+            LogFormat::Hvle => RegistryLogFormat::Hvle,
+            LogFormat::Dirt => RegistryLogFormat::Dirt,
         });
         log.first_sequence = item.first_sequence;
         log.last_sequence = item.last_sequence;
@@ -49,19 +49,19 @@ pub(super) fn summary(
     let limited = logs.iter().any(|l| {
         matches!(
             l.status,
-            RegistryLogStatusDto::Ambiguous
-                | RegistryLogStatusDto::Locked
-                | RegistryLogStatusDto::TooLarge
-                | RegistryLogStatusDto::Unavailable
+            RegistryLogStatus::Ambiguous
+                | RegistryLogStatus::Locked
+                | RegistryLogStatus::TooLarge
+                | RegistryLogStatus::Unavailable
         )
     });
-    RegistryRecoveryDto {
+    RegistryRecovery {
         status: match report.state {
-            RecoveryState::NotNeeded => RegistryRecoveryStatusDto::NotNeeded,
-            RecoveryState::Recovered if limited => RegistryRecoveryStatusDto::Partial,
-            RecoveryState::Recovered => RegistryRecoveryStatusDto::Recovered,
-            RecoveryState::Partial => RegistryRecoveryStatusDto::Partial,
-            RecoveryState::Failed => RegistryRecoveryStatusDto::Failed,
+            RecoveryState::NotNeeded => RegistryRecoveryStatus::NotNeeded,
+            RecoveryState::Recovered if limited => RegistryRecoveryStatus::Partial,
+            RecoveryState::Recovered => RegistryRecoveryStatus::Recovered,
+            RecoveryState::Partial => RegistryRecoveryStatus::Partial,
+            RecoveryState::Failed => RegistryRecoveryStatus::Failed,
         },
         base_sha256,
         result_sha256,

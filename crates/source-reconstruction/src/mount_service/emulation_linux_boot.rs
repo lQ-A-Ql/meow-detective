@@ -2,9 +2,9 @@
 //! fallback analysis and the XFS dirty-log detection. Both annotate the
 //! preflight install list with `boot_risk_notes` consumed by the UI.
 
+use domain::emulation::EmulationInstall as EmulationInstallDto;
 use domain::DataSourceId;
 use evidence_core::FileSystemReader;
-use transport::dto::EmulationInstallDto;
 
 use super::emulation::EvidenceContext;
 use super::emulation_linux::open_linux_volume_reader;

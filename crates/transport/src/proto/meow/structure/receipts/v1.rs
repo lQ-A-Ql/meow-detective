@@ -81,6 +81,8 @@ pub struct VerificationReceipt {
     pub attempt: ::core::option::Option<AttemptReference>,
     #[prost(message, optional, tag = "15")]
     pub native_trace: ::core::option::Option<NativeReadTraceReference>,
+    #[prost(uint64, tag = "16")]
+    pub target_size: u64,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

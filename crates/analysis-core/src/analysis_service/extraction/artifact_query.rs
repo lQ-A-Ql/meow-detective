@@ -1,8 +1,8 @@
 use crate::analysis_service::error::AnalysisServiceError;
+use domain::analysis_query::AnalysisParseStatusDto;
 use rusqlite::Connection;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use transport::dto::AnalysisParseStatusDto;
 mod selection;
 
 use selection::{host_config, select, select_counted, Order};

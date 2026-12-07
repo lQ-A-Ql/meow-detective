@@ -50,6 +50,7 @@ message VerificationReceipt {
   string verification = 13;
   AttemptReference attempt = 14;
   NativeReadTraceReference native_trace = 15;
+  uint64 target_size = 16;
 }
 
 message SnapshotReceipt {

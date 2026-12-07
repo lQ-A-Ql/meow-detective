@@ -1,18 +1,18 @@
 use domain::structure::{BootstrapActivityDefinition, RunOwner, StructureBootstrapResult};
+use domain::structure_query::{ActivityPlan, StructureActivity};
 use persistence_sqlite::repositories::{
     structure_run_input_repo::StructureRunInputRepo, structure_run_repo::RunActivity,
 };
 use rusqlite::Connection;
-use transport::dto::StructureActivityDto;
 
-use super::{mapping, Result, StructureRunQueryError};
+use super::{Result, StructureRunQueryError};
 
 pub(super) fn project(
     connection: &Connection,
     owner: &RunOwner,
     high_water: u64,
     value: RunActivity,
-) -> Result<StructureActivityDto> {
+) -> Result<StructureActivity> {
     let record = &value.registration.activity;
     let definition: BootstrapActivityDefinition =
         serde_json::from_value(value.registration.definition)
@@ -25,7 +25,7 @@ pub(super) fn project(
     {
         return Err(StructureRunQueryError::InvalidStoredRecord);
     }
-    let result_json = if record.state.is_terminal() {
+    let result = if record.state.is_terminal() {
         let input = StructureRunInputRepo::new(connection)
             .find_by_work(owner, &record.work_key)?
             .ok_or(StructureRunQueryError::InvalidStoredRecord)?;
@@ -43,25 +43,23 @@ pub(super) fn project(
                 if record.failure.as_ref() == Some(failure) && record.output_receipt.is_none() => {}
             _ => return Err(StructureRunQueryError::InvalidStoredRecord),
         }
-        Some(mapping::json(&input.result)?)
+        Some(input.result)
     } else {
         None
     };
-    let dto = StructureActivityDto {
+    let projection = StructureActivity {
         work_key: record.work_key.clone(),
         attempt_id: record.attempt_id.clone(),
         target_id: record.target_id.clone(),
-        state: mapping::activity_state(record.state),
+        state: record.state,
         dependencies: value.registration.dependencies.into_iter().collect(),
         input_capability_ids: record.input_capability_ids.iter().cloned().collect(),
-        plan_json: Some(mapping::json(&definition)?),
+        plan: ActivityPlan::Bootstrap(definition),
         output_receipt: record.output_receipt.clone(),
-        result_json,
-        error_json: record.failure.as_ref().map(mapping::json).transpose()?,
+        result,
+        error: record.failure.clone(),
     };
-    dto.validate()
-        .map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
-    Ok(dto)
+    Ok(projection)
 }
 
 fn invalid(_: domain::structure::BootstrapActivityError) -> StructureRunQueryError {

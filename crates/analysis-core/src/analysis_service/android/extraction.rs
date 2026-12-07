@@ -1,6 +1,6 @@
+use domain::analysis_query::{AnalysisParseStatusDto, AndroidAnalysisRunDto};
 use domain::DataSourceId;
 use rusqlite::Connection;
-use transport::dto::{AnalysisParseStatusDto, AndroidAnalysisRunDto};
 
 use super::device_facts::collect_device_facts;
 use super::model::AndroidFact;

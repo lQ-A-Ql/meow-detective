@@ -12,12 +12,12 @@ use crate::analysis_service::extraction::{
 };
 use crate::analysis_service::AnalysisServiceError;
 use analysis_plugins::plugin_loader::PluginRejection;
-use evidence_access::file_service::SourceReadContext;
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
-use transport::dto::{
+use domain::analysis_query::{
     AnalysisExtractionProgressDto, AnalysisExtractionRunDto, AnalysisWorkProgressDto,
     AnalysisWorkStageDto,
 };
+use evidence_access::file_service::SourceReadContext;
+use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
 
 use super::extraction_progress::analysis_progress_dto;
 use super::runtime::AnalysisSourceReadRuntime;

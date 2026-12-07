@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.registry.browser.v1.ResolveKeyRequest",
+  "$defs": {
+    ".meow.registry.browser.v1.ResolveKeyRequest": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ResolveKeyRequest.case_id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ResolveKeyRequest.session_id"
+        },
+        "keyPath": {
+          "$ref": "#/$defs/.meow.registry.browser.v1.ResolveKeyRequest.key_path"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.registry.browser.v1.ResolveKeyRequest.case_id": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ResolveKeyRequest.key_path": {
+      "type": "string"
+    },
+    ".meow.registry.browser.v1.ResolveKeyRequest.session_id": {
+      "type": "string"
+    }
+  }
+}

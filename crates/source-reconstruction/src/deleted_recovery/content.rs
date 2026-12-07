@@ -1,14 +1,12 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use base64::Engine;
-use domain::{CaseId, DataSourceId};
+use domain::{deleted_recovery::DeletedRecoveryContentRange, CaseId, DataSourceId};
 use persistence_sqlite::repositories::deleted_recovery_repo::{
     DeletedRecoveryRecord, RecoveryRangeRecord,
 };
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
-use transport::dto::DeletedRecoveryContentRangeDto;
 
 use super::access::open_recovery_content_source;
 use super::{DeletedRecoveryContext, DeletedRecoveryError};
@@ -25,7 +23,7 @@ pub fn read_deleted_recovery_range(
     recovery_id: &str,
     offset: u64,
     length: u32,
-) -> Result<DeletedRecoveryContentRangeDto, DeletedRecoveryError> {
+) -> Result<DeletedRecoveryContentRange, DeletedRecoveryError> {
     read_deleted_recovery_range_in_context(
         &DeletedRecoveryContext::new(case_conn, case_root, case_id, data_source_id),
         recovery_id,
@@ -39,7 +37,7 @@ pub(super) fn read_deleted_recovery_range_in_context(
     recovery_id: &str,
     offset: u64,
     length: u32,
-) -> Result<DeletedRecoveryContentRangeDto, DeletedRecoveryError> {
+) -> Result<DeletedRecoveryContentRange, DeletedRecoveryError> {
     if length == 0 || length > MAX_RECOVERY_READ_LENGTH {
         return Err(DeletedRecoveryError::InvalidRange(format!(
             "length must be between 1 and {MAX_RECOVERY_READ_LENGTH} bytes"
@@ -47,13 +45,14 @@ pub(super) fn read_deleted_recovery_range_in_context(
     }
     let mut source = open_recovery_content_source(context, recovery_id)?;
     let read = read_verified_content(&mut source.reader, &source.recovery, offset, length)?;
-    Ok(DeletedRecoveryContentRangeDto {
+    let bytes_read = u32::try_from(read.bytes.len()).map_err(|_| {
+        DeletedRecoveryError::InvalidState("recovery read length exceeds u32".to_string())
+    })?;
+    Ok(DeletedRecoveryContentRange {
         recovery_id: recovery_id.to_string(),
         offset,
-        bytes_base64: base64::engine::general_purpose::STANDARD.encode(&read.bytes),
-        bytes_read: u32::try_from(read.bytes.len()).map_err(|_| {
-            DeletedRecoveryError::InvalidState("recovery read length exceeds u32".to_string())
-        })?,
+        data: read.bytes,
+        bytes_read,
         declared_size: source.recovery.declared_size,
         eof: read.end == source.recovery.declared_size,
         verified_range_ordinals: read.verified_range_ordinals,

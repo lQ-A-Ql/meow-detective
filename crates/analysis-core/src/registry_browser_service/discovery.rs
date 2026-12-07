@@ -3,21 +3,19 @@ use super::{mapping, RegistryBrowserContext, RegistryBrowserError, RegistryBrows
 use domain::DataSourceId;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
 use std::sync::Arc;
-use transport::dto::{RegistryHiveListRequestDto, RegistryHivePageDto};
+use domain::registry_browser::{RegistryHiveListRequest, RegistryHivePage};
 
 pub fn list_hives(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
-    request: RegistryHiveListRequestDto,
-) -> Result<RegistryHivePageDto, RegistryBrowserError> {
+    request: RegistryHiveListRequest,
+) -> Result<RegistryHivePage, RegistryBrowserError> {
     let limit = mapping::page_limit(request.limit)?;
-    if request.data_source_id.len() > 256 {
-        return Err(RegistryBrowserError::InvalidRequest);
-    }
-    let source = DataSourceId(request.data_source_id);
+    ctx.validate_revision(&request.source)?;
+    let source = DataSourceId(request.source.source_id.clone());
     let (snapshot, start) = if let Some(id) = request.cursor {
         ctx.validate_source(&source)?;
-        let revision = ctx.revision(&source)?;
+        let fingerprint = ctx.fingerprint(&source)?;
         let state = registry.lock()?;
         let cursor = state
             .discovery_cursors
@@ -25,30 +23,42 @@ pub fn list_hives(
             .ok_or(RegistryBrowserError::InvalidRequest)?;
         if cursor.snapshot.case_id != ctx.case_id.0
             || cursor.snapshot.source_id != source.0
-            || cursor.snapshot.revision != revision
+            || cursor.snapshot.scope.source() != &request.source
+            || cursor.snapshot.fingerprint != fingerprint
         {
             return Err(RegistryBrowserError::InvalidRequest);
         }
+        cursor.snapshot.scope.validate_cached().map_err(|_| RegistryBrowserError::ExpiredSession)?;
         (cursor.snapshot.clone(), cursor.start)
     } else {
         let conn = ctx.source(&source)?;
-        let revision = ctx.revision(&source)?;
+        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+            ctx.case_conn,
+            ctx.case_root,
+            &request.source,
+        )
+        .map_err(|_| RegistryBrowserError::ExpiredSession)?;
+        let generation = scope.generation_ref().map_err(|_| RegistryBrowserError::ExpiredSession)?;
+        let fingerprint = ctx.fingerprint(&source)?;
         let entries = hive_entries(&conn, &FileRepo::new(&conn), &source)?;
-        let hives = entries.iter().map(mapping::descriptor).collect();
-        if ctx.revision(&source)? != revision {
+        let hives = entries.iter()
+            .map(|entry| mapping::descriptor(entry, &generation))
+            .collect::<Result<Vec<_>, _>>()?;
+        scope.validate_full().map_err(|_| RegistryBrowserError::ExpiredSession)?;
+        if ctx.fingerprint(&source)? != fingerprint {
             return Err(RegistryBrowserError::ExpiredSession);
         }
         (
             Arc::new(DiscoverySnapshot::new(
-                ctx.case_id.0.clone(),
-                source.0.clone(),
-                revision,
+                scope,
+                fingerprint,
                 hives,
             )),
             0,
         )
     };
-    let revision = snapshot.revision.clone();
+    let revision = snapshot.scope.source().clone();
+    let fingerprint = snapshot.fingerprint.clone();
     let total_count = snapshot.hives.len();
     let end = (start + limit).min(total_count);
     let hives = snapshot.hives[start..end].to_vec();
@@ -71,8 +81,9 @@ pub fn list_hives(
     } else {
         None
     };
-    Ok(RegistryHivePageDto {
+    Ok(RegistryHivePage {
         source_revision: revision,
+        input_fingerprint: fingerprint,
         coverage: mapping::coverage(total_count as u64, hives.len(), 0, false),
         hives,
         diagnostics: Vec::new(),

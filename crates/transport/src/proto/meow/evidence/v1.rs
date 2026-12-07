@@ -43,8 +43,61 @@ pub struct TimelineEvidenceRef {
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StructureTargetRef {
+    #[prost(message, optional, tag = "1")]
+    pub generation: ::core::option::Option<GenerationRef>,
+    #[prost(string, tag = "2")]
+    pub target_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ObservationRef {
+    #[prost(message, optional, tag = "1")]
+    pub source_revision: ::core::option::Option<super::super::common::v1::SourceRevisionRef>,
+    #[prost(string, tag = "2")]
+    pub observation_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ObjectVersionRef {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub object_version_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AssertionRef {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub logical_key: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub version_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FindingRef {
+    #[prost(message, optional, tag = "1")]
+    pub generation: ::core::option::Option<GenerationRef>,
+    #[prost(string, tag = "2")]
+    pub finding_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReportRef {
+    #[prost(message, optional, tag = "1")]
+    pub generation: ::core::option::Option<GenerationRef>,
+    #[prost(string, tag = "2")]
+    pub report_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EvidenceRef {
-    #[prost(oneof = "evidence_ref::Target", tags = "1, 2, 3")]
+    #[prost(
+        oneof = "evidence_ref::Target",
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11"
+    )]
     pub target: ::core::option::Option<evidence_ref::Target>,
 }
 /// Nested message and enum types in `EvidenceRef`.
@@ -58,6 +111,22 @@ pub mod evidence_ref {
         Artifact(super::ArtifactEvidenceRef),
         #[prost(message, tag = "3")]
         Timeline(super::TimelineEvidenceRef),
+        #[prost(message, tag = "4")]
+        SourceRevision(super::super::super::common::v1::SourceRevisionRef),
+        #[prost(message, tag = "5")]
+        StructureTarget(super::StructureTargetRef),
+        #[prost(message, tag = "6")]
+        Observation(super::ObservationRef),
+        #[prost(message, tag = "7")]
+        ObjectVersion(super::ObjectVersionRef),
+        #[prost(message, tag = "8")]
+        Assertion(super::AssertionRef),
+        #[prost(message, tag = "9")]
+        Receipt(super::ReceiptRef),
+        #[prost(message, tag = "10")]
+        Finding(super::FindingRef),
+        #[prost(message, tag = "11")]
+        Report(super::ReportRef),
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package meow.mcp.v1;
+
+import "meow/common/v1/attributes.proto";
+import "meow/common/v1/error.proto";
+
+message GetHostStatusRequest {}
+
+message ListHostToolsRequest {}
+
+message HostSettings {
+  bool enabled = 1;
+  repeated string disabled_tools = 2;
+  optional uint32 policy_version = 3;
+}
+
+message SetHostSettingsRequest {
+  HostSettings settings = 1;
+}
+
+message HostStatus {
+  HostSettings settings = 1;
+  bool running = 2;
+  string endpoint = 3;
+  optional string last_error = 4;
+}
+
+message HostStatusResponse {
+  oneof result {
+    HostStatus value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message HostTool {
+  string name = 1;
+  string description = 2;
+  meow.common.v1.AttributeValue input_schema = 3;
+  meow.common.v1.AttributeValue output_schema = 4;
+  bool read_only = 5;
+  bool destructive = 6;
+}
+
+message HostTools {
+  repeated HostTool items = 1;
+}
+
+message ListHostToolsResponse {
+  oneof result {
+    HostTools value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message CallHostToolRequest {
+  string name = 1;
+  meow.common.v1.AttributeValue arguments = 2;
+}
+
+message HostMetrics {
+  bool running = 1;
+  uint32 active_requests = 2;
+  uint32 queued_requests = 3;
+  uint64 total_calls = 4;
+  uint64 successful_calls = 5;
+  uint64 failed_calls = 6;
+  uint64 cancelled_calls = 7;
+  uint64 total_duration_ms = 8;
+  uint64 average_duration_ms = 9;
+  uint64 current_rss_mb = 10;
+  uint64 peak_rss_mb = 11;
+}
+
+message HostToolCallResult {
+  oneof outcome {
+    meow.common.v1.AttributeValue value = 1;
+    HostMetrics metrics = 2;
+    meow.common.v1.RpcError error = 3;
+  }
+}
+
+message CallHostToolResponse {
+  oneof result {
+    HostToolCallResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

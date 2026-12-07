@@ -11,11 +11,14 @@ use super::rewrite::{
 use super::volume::{LinuxFilesystem, LinuxPartition, WriteMapping};
 
 use crate::emulation_bypass::EmulationBypassError;
+use domain::emulation::{
+    EmulationLinuxBypassBlocker as EmulationLinuxBypassBlockerDto,
+    EmulationLinuxBypassMethod as EmulationLinuxBypassMethodDto,
+};
 use evidence_core::{EvidenceReader, ReaderInfo};
 use evidence_emulation::{CowDisk, CowDiskConfig, ParentIdentity};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
-use transport::dto::{EmulationLinuxBypassBlockerDto, EmulationLinuxBypassMethodDto};
 
 fn open_overlay_fs(disk: &Arc<CowDisk>) -> fs_ext4::Ext4Reader {
     let reader = crate::emulation_cow_reader::CowDiskReader::new(Arc::clone(disk));

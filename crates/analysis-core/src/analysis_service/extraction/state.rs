@@ -5,6 +5,9 @@ use crate::analysis_service::capability::{
     checkpoint_versions, find_capability, AnalysisCapability,
 };
 use crate::analysis_service::error::AnalysisServiceError;
+use domain::analysis_query::{
+    AnalysisExtractionRunDto, AnalysisExtractionSectionRunDto, AnalysisParseStatusDto,
+};
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
 use persistence_sqlite::repositories::analysis_scan_repo::{
     AnalysisScanRepo, CleanAnalysisCandidateScan, CompleteAnalysisCandidateScan,
@@ -12,9 +15,6 @@ use persistence_sqlite::repositories::analysis_scan_repo::{
 };
 use rusqlite::Connection;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use transport::dto::{
-    AnalysisExtractionRunDto, AnalysisExtractionSectionRunDto, AnalysisParseStatusDto,
-};
 
 pub(super) type AnalysisCheckpointKey = (String, String, u64, String);
 pub(super) type CleanScanKeys = HashSet<AnalysisCheckpointKey>;
@@ -26,7 +26,7 @@ pub(super) struct PersistedExtractionOutcome {
     pub(super) timeline_event_count: u64,
     pub(super) warnings: Vec<String>,
     pub(super) output_digest: String,
-    pub(super) diagnostic_counts: transport::dto::AnalysisDiagnosticCountsDto,
+    pub(super) diagnostic_counts: domain::analysis_query::AnalysisDiagnosticCountsDto,
 }
 
 #[derive(Debug, Clone)]
@@ -116,7 +116,7 @@ pub(super) struct ExtractionState {
     pub(super) checkpoint_hit_count: u64,
     pub(super) retryable_failure_count: u64,
     plugin_failures: Vec<PluginExtractFailure>,
-    diagnostic_counts: transport::dto::AnalysisDiagnosticCountsDto,
+    diagnostic_counts: domain::analysis_query::AnalysisDiagnosticCountsDto,
 }
 
 impl ExtractionState {

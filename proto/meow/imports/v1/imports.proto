@@ -3,7 +3,7 @@ syntax = "proto3";
 package meow.imports.v1;
 
 import "meow/common/v1/error.proto";
-import "meow/sources/v1/sources.proto";
+import "meow/structure/v1/run.proto";
 
 enum SourceKind {
   SOURCE_KIND_UNSPECIFIED = 0;
@@ -30,7 +30,7 @@ message ImportDataSourceRequest {
 
 message ImportDataSourceResponse {
   oneof result {
-    meow.sources.v1.RunReference value = 1;
+    meow.structure.v1.RunReference value = 1;
     meow.common.v1.RpcError error = 2;
   }
 }

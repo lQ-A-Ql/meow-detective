@@ -24,10 +24,52 @@ pub fn from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, EvidenceRefe
         .target
         .as_ref()
         .ok_or(EvidenceReferenceError::Incomplete)?;
+    match target {
+        Target::SourceRevision(source) => {
+            return Ok(EvidenceRef::source_revision(revision(source))?)
+        }
+        Target::Observation(value) => {
+            return Ok(EvidenceRef::observation(
+                revision(
+                    value
+                        .source_revision
+                        .as_ref()
+                        .ok_or(EvidenceReferenceError::Incomplete)?,
+                ),
+                domain::structure::ObservationId(value.observation_id.clone()),
+            )?)
+        }
+        Target::ObjectVersion(value) => {
+            return Ok(EvidenceRef::object_version(
+                value.case_id.clone(),
+                domain::structure::ObjectVersionId(value.object_version_id.clone()),
+            )?)
+        }
+        Target::Assertion(value) => {
+            return Ok(EvidenceRef::assertion(
+                domain::evidence_lineage::AssertionIdentity::new(
+                    &value.case_id,
+                    &value.logical_key,
+                    &value.version_id,
+                )?,
+            )?)
+        }
+        Target::Receipt(value) => {
+            return Ok(EvidenceRef::receipt(
+                crate::receipt_reference::from_proto(value.clone())
+                    .map_err(|_| EvidenceReferenceError::Incomplete)?,
+            )?)
+        }
+        _ => {}
+    }
     let (generation, local_id) = match target {
         Target::File(value) => (&value.generation, &value.file_entry_id),
         Target::Artifact(value) => (&value.generation, &value.artifact_id),
         Target::Timeline(value) => (&value.generation, &value.timeline_event_id),
+        Target::StructureTarget(value) => (&value.generation, &value.target_id),
+        Target::Finding(value) => (&value.generation, &value.finding_id),
+        Target::Report(value) => (&value.generation, &value.report_id),
+        _ => unreachable!(),
     };
     let generation = generation
         .as_ref()
@@ -50,6 +92,10 @@ pub fn from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, EvidenceRefe
         Target::Timeline(_) => {
             EvidenceRef::timeline(generation, TimelineEventId(local_id.clone()))?
         }
+        Target::StructureTarget(_) => EvidenceRef::target(generation, local_id)?,
+        Target::Finding(_) => EvidenceRef::finding(generation, local_id)?,
+        Target::Report(_) => EvidenceRef::report(generation, local_id)?,
+        _ => unreachable!(),
     })
 }
 
@@ -66,6 +112,54 @@ pub fn file_from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, Evidenc
 pub fn to_proto(value: &EvidenceRef) -> Result<wire::EvidenceRef, EvidenceReferenceError> {
     use wire::evidence_ref::Target;
     value.validate()?;
+    if value.kind() == EvidenceKind::SourceRevision {
+        return Ok(wire::EvidenceRef {
+            target: Some(Target::SourceRevision(crate::binding::revision_to_proto(
+                value.source().ok_or(EvidenceReferenceError::Incomplete)?,
+            ))),
+        });
+    }
+    let special = match value.kind() {
+        EvidenceKind::Observation => Some(Target::Observation(wire::ObservationRef {
+            source_revision: Some(crate::binding::revision_to_proto(
+                value.source().ok_or(EvidenceReferenceError::Incomplete)?,
+            )),
+            observation_id: value
+                .observation_id()
+                .ok_or(EvidenceReferenceError::Incomplete)?
+                .0
+                .clone(),
+        })),
+        EvidenceKind::ObjectVersion => Some(Target::ObjectVersion(wire::ObjectVersionRef {
+            case_id: value.case_id().into(),
+            object_version_id: value
+                .object_version_id()
+                .ok_or(EvidenceReferenceError::Incomplete)?
+                .0
+                .clone(),
+        })),
+        EvidenceKind::Assertion => {
+            let identity = value
+                .assertion_identity()
+                .ok_or(EvidenceReferenceError::Incomplete)?;
+            Some(Target::Assertion(wire::AssertionRef {
+                case_id: identity.case_id().into(),
+                logical_key: identity.logical_key().into(),
+                version_id: identity.version_id().into(),
+            }))
+        }
+        EvidenceKind::Receipt => Some(Target::Receipt(crate::receipt_reference::to_proto(
+            value
+                .receipt_ref()
+                .ok_or(EvidenceReferenceError::Incomplete)?,
+        ))),
+        _ => None,
+    };
+    if let Some(target) = special {
+        return Ok(wire::EvidenceRef {
+            target: Some(target),
+        });
+    }
     let generation = value
         .generation()
         .ok_or(EvidenceReferenceError::Incomplete)?;
@@ -92,9 +186,31 @@ pub fn to_proto(value: &EvidenceRef) -> Result<wire::EvidenceRef, EvidenceRefere
             generation,
             timeline_event_id: local_id,
         }),
+        EvidenceKind::Target => Target::StructureTarget(wire::StructureTargetRef {
+            generation,
+            target_id: local_id,
+        }),
+        EvidenceKind::Finding => Target::Finding(wire::FindingRef {
+            generation,
+            finding_id: local_id,
+        }),
+        EvidenceKind::Report => Target::Report(wire::ReportRef {
+            generation,
+            report_id: local_id,
+        }),
         _ => return Err(EvidenceReferenceError::UnsupportedKind),
     };
     Ok(wire::EvidenceRef {
         target: Some(target),
     })
+}
+
+fn revision(
+    value: &crate::proto::meow::common::v1::SourceRevisionRef,
+) -> domain::structure::SourceRevisionRef {
+    domain::structure::SourceRevisionRef {
+        case_id: value.case_id.clone(),
+        source_id: value.source_id.clone(),
+        revision: value.revision,
+    }
 }

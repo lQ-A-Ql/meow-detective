@@ -14,10 +14,12 @@ use crate::analysis_service::extraction::observability::{
     linux_summary_observability, linux_summary_status, LinuxSummaryObservability,
 };
 use chrono::Utc;
+use domain::analysis_query::{
+    LinuxArtifactSummaryDto, LinuxSystemConfigPageDto, LinuxSystemInfoDto,
+};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
-use transport::dto::{LinuxArtifactSummaryDto, LinuxSystemConfigPageDto, LinuxSystemInfoDto};
 
 const SUMMARY_CACHE_SCHEMA_VERSION: u32 = 1;
 

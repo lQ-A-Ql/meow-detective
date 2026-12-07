@@ -1,12 +1,12 @@
 use std::io;
 use std::sync::Arc;
 
+use domain::emulation::EmulationLinuxBypassBlocker as EmulationLinuxBypassBlockerDto;
 use domain::DataSource;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, FileSystemReader, PartitionWindowReader};
 use evidence_emulation::CowDisk;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use transport::dto::EmulationLinuxBypassBlockerDto;
 
 use crate::emulation_bypass::{BypassCaseContext, EmulationBypassError};
 use crate::lvm_mapping::LvmCowMapping;

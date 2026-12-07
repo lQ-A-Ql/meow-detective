@@ -1,5 +1,5 @@
 use super::*;
-use crate::dto::analysis::CorrelationCoverageStatusDto;
+use domain::analysis_query::CorrelationCoverageStatusDto;
 
 #[test]
 fn correlation_snapshot_serializes_camel_case_contract() {

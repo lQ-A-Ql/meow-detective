@@ -260,10 +260,6 @@ fn import_enums_accept_stable_lower_camel_case_design_values() {
         ResultFreshnessDto::Invalidated
     );
     assert_eq!(
-        serde_json::from_str::<CancelReasonDto>("\"caseClosing\"").unwrap(),
-        CancelReasonDto::CaseClosing
-    );
-    assert_eq!(
         serde_json::from_str::<CancellationStateDto>("\"notRequested\"").unwrap(),
         CancellationStateDto::NotRequested
     );

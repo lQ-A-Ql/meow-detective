@@ -1,3 +1,4 @@
+use domain::evidence_lineage::LineageReadRequest as Request;
 use domain::evidence_lineage::{
     EvidenceKind, LineageDirection, MAX_LINEAGE_EDGES, MAX_LINEAGE_NODES,
 };
@@ -5,8 +6,7 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
     AdjacencyQuery, EvidenceLineageRepo, LineagePageRequest, MAX_LINEAGE_PAGE_BYTES,
 };
 use transport::dto::evidence_lineage::{
-    EvidenceLineageEntryDto as Entry, EvidenceLineageRequestDto as Request,
-    EvidenceLineageStopReasonDto as Reason,
+    EvidenceLineageEntryDto as Entry, EvidenceLineageStopReasonDto as Reason,
 };
 
 use super::{
@@ -79,7 +79,7 @@ fn adjacent(
     request: &Request,
     mut visit: Visit,
 ) -> Result<()> {
-    let direction = projection::direction(request.direction);
+    let direction = request.direction;
     let mut subject = visit.reference.clone();
     let mut assertion = None;
     if direction == LineageDirection::Reverse {
@@ -94,12 +94,7 @@ fn adjacent(
             assertion = Some(identity);
         }
     }
-    let relations = request
-        .relations
-        .iter()
-        .copied()
-        .map(projection::relation)
-        .collect::<Vec<_>>();
+    let relations = request.relations.iter().copied().collect::<Vec<_>>();
     let page = repo.adjacent(&AdjacencyQuery {
         subject: &subject,
         direction,

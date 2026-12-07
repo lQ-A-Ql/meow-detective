@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package meow.infrastructure.v1;
+
+import "meow/common/v1/error.proto";
+
+message GetStorageRangePlanRequest {
+  string case_id = 1;
+  string source_id = 2;
+  uint64 start = 3;
+  uint64 length = 4;
+}
+
+message StorageRangePlan {
+  string source_id = 1;
+  uint64 source_revision = 2;
+  string plan_json = 3;
+}
+
+message GetStorageRangePlanResponse {
+  oneof result {
+    StorageRangePlan value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

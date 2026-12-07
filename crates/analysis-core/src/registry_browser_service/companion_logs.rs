@@ -2,18 +2,18 @@ use super::{io::read_snapshot, RegistryBrowserError};
 use domain::FileEntry;
 use evidence_access::file_service::SourceReadContext;
 use sha2::{Digest, Sha256};
-use transport::dto::*;
+use domain::registry_browser::*;
 
 pub(super) const MAX_LOG_BYTES: usize = 64 * 1024 * 1024;
 pub(super) struct LogSource {
-    pub metadata: RegistryLogProvenanceDto,
+    pub metadata: RegistryLogProvenance,
     pub entry: Option<FileEntry>,
     pub bytes: Option<Vec<u8>>,
 }
 pub(super) fn sources(entries: Vec<FileEntry>, name: &str) -> Vec<LogSource> {
     [
-        (RegistryLogSlotDto::Log1, "LOG1"),
-        (RegistryLogSlotDto::Log2, "LOG2"),
+        (RegistryLogSlot::Log1, "LOG1"),
+        (RegistryLogSlot::Log2, "LOG2"),
     ]
     .into_iter()
     .map(|(slot, suffix)| {
@@ -27,20 +27,20 @@ pub(super) fn sources(entries: Vec<FileEntry>, name: &str) -> Vec<LogSource> {
             None
         };
         let status = if matches.len() > 1 {
-            RegistryLogStatusDto::Ambiguous
+            RegistryLogStatus::Ambiguous
         } else if entry.as_ref().is_some_and(|e| e.encrypted) {
-            RegistryLogStatusDto::Locked
+            RegistryLogStatus::Locked
         } else if entry
             .as_ref()
             .is_some_and(|e| e.size.unwrap_or(0) > MAX_LOG_BYTES as u64)
         {
-            RegistryLogStatusDto::TooLarge
+            RegistryLogStatus::TooLarge
         } else if entry.is_none() {
-            RegistryLogStatusDto::Missing
+            RegistryLogStatus::Missing
         } else {
-            RegistryLogStatusDto::NotSelected
+            RegistryLogStatus::NotSelected
         };
-        let metadata = RegistryLogProvenanceDto {
+        let metadata = RegistryLogProvenance {
             slot,
             status,
             file_id: entry.as_ref().map(|e| {
@@ -67,7 +67,7 @@ pub(super) fn sources(entries: Vec<FileEntry>, name: &str) -> Vec<LogSource> {
 pub(super) fn sizes(context: &mut SourceReadContext<'_>, sources: &mut [LogSource]) -> usize {
     let mut total = 0;
     for log in sources {
-        if log.metadata.status != RegistryLogStatusDto::NotSelected {
+        if log.metadata.status != RegistryLogStatus::NotSelected {
             continue;
         }
         let entry = log.entry.as_ref().expect("selected log entry");
@@ -79,8 +79,8 @@ pub(super) fn sizes(context: &mut SourceReadContext<'_>, sources: &mut [LogSourc
                 log.metadata.byte_length = Some(handle.size);
                 total += handle.size as usize;
             }
-            Ok(_) => log.metadata.status = RegistryLogStatusDto::TooLarge,
-            Err(_) => log.metadata.status = RegistryLogStatusDto::Unavailable,
+            Ok(_) => log.metadata.status = RegistryLogStatus::TooLarge,
+            Err(_) => log.metadata.status = RegistryLogStatus::Unavailable,
         }
     }
     total
@@ -91,7 +91,7 @@ pub(super) fn load(
 ) -> Result<u64, RegistryBrowserError> {
     let mut count = 0;
     for log in sources {
-        if log.metadata.status != RegistryLogStatusDto::NotSelected {
+        if log.metadata.status != RegistryLogStatus::NotSelected {
             continue;
         }
         let entry = log.entry.as_ref().expect("selected log entry");
@@ -102,7 +102,7 @@ pub(super) fn load(
                 log.bytes = Some(bytes);
                 count += 1;
             }
-            Err(_) => log.metadata.status = RegistryLogStatusDto::Unavailable,
+            Err(_) => log.metadata.status = RegistryLogStatus::Unavailable,
         }
     }
     Ok(count)

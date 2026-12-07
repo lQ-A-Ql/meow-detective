@@ -1,6 +1,7 @@
+use domain::analysis_query::{
+    AnalysisFieldProvenanceDto, AnalysisParseStatusDto, AnalysisProvenanceDto,
+};
 use domain::FileEntry;
-use transport::dto::analysis::{AnalysisFieldProvenanceDto, AnalysisProvenanceDto};
-use transport::dto::AnalysisParseStatusDto;
 
 pub(crate) const REGISTRY_SYSTEM_PARSER: &str = "registry.system";
 pub(crate) const REGISTRY_SOFTWARE_PARSER: &str = "registry.software";

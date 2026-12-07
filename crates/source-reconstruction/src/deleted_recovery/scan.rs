@@ -1,13 +1,14 @@
 use std::path::Path;
 
-use domain::{CaseId, DataSourceId, DataSourcePlatform};
-use persistence_sqlite::repositories::deleted_recovery_repo::DeletedRecoveryRepo;
-use rusqlite::Connection;
-use transport::dto::{DeletedRecoveryFailureDto, DeletedRecoveryRunDto, DeletedRecoveryScanDto};
-
-use super::mapping::scan_to_dto;
+use super::mapping;
 use super::source::{load_source, load_targets, open_target_reader, RecoveryTarget};
 use super::{DeletedRecoveryContext, DeletedRecoveryError};
+use domain::{
+    deleted_recovery::{DeletedRecoveryFailure, DeletedRecoveryRun, DeletedRecoveryScan},
+    CaseId, DataSourceId, DataSourcePlatform,
+};
+use persistence_sqlite::repositories::deleted_recovery_repo::DeletedRecoveryRepo;
+use rusqlite::Connection;
 
 pub fn run_deleted_recovery(
     case_conn: &Connection,
@@ -15,7 +16,7 @@ pub fn run_deleted_recovery(
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     partition_index: Option<u32>,
-) -> Result<DeletedRecoveryRunDto, DeletedRecoveryError> {
+) -> Result<DeletedRecoveryRun, DeletedRecoveryError> {
     run_deleted_recovery_in_context(
         &DeletedRecoveryContext::new(case_conn, case_root, case_id, data_source_id),
         partition_index,
@@ -25,7 +26,7 @@ pub fn run_deleted_recovery(
 pub(super) fn run_deleted_recovery_in_context(
     context: &DeletedRecoveryContext<'_>,
     partition_index: Option<u32>,
-) -> Result<DeletedRecoveryRunDto, DeletedRecoveryError> {
+) -> Result<DeletedRecoveryRun, DeletedRecoveryError> {
     let ready = source_kernel::source_db::open_ready_source_by_id(
         context.case_conn,
         context.case_root,
@@ -47,8 +48,8 @@ pub(super) fn run_deleted_recovery_in_context(
         ready.platform,
         partition_index,
     )?;
-    let mut scans = Vec::<DeletedRecoveryScanDto>::new();
-    let mut failures = Vec::<DeletedRecoveryFailureDto>::new();
+    let mut scans = Vec::<DeletedRecoveryScan>::new();
+    let mut failures = Vec::<DeletedRecoveryFailure>::new();
 
     // Evidence access remains serial: E01 and LVM readers are I/O-bound and
     // parallel journal snapshots would amplify seeks and peak memory.
@@ -66,7 +67,7 @@ pub(super) fn run_deleted_recovery_in_context(
         match result {
             Ok(aggregate) => {
                 DeletedRecoveryRepo::new(&ready.connection).replace_scan(&aggregate)?;
-                scans.push(scan_to_dto(
+                scans.push(mapping::scan(
                     aggregate.scan.clone(),
                     aggregate.issues.clone(),
                 )?);
@@ -83,7 +84,7 @@ pub(super) fn run_deleted_recovery_in_context(
             }
         }
     }
-    Ok(DeletedRecoveryRunDto {
+    Ok(DeletedRecoveryRun {
         data_source_id: context.data_source_id.0.clone(),
         scans,
         failures,
@@ -128,7 +129,7 @@ fn scan_target(
     }
 }
 
-fn failure(target: &RecoveryTarget, error: &DeletedRecoveryError) -> DeletedRecoveryFailureDto {
+fn failure(target: &RecoveryTarget, error: &DeletedRecoveryError) -> DeletedRecoveryFailure {
     let (code, message) = match error {
         DeletedRecoveryError::Unsupported(_) => (
             "RECOVERY_UNSUPPORTED",
@@ -175,7 +176,7 @@ fn failure(target: &RecoveryTarget, error: &DeletedRecoveryError) -> DeletedReco
             "Recovered content no longer matches its persisted integrity metadata",
         ),
     };
-    DeletedRecoveryFailureDto {
+    DeletedRecoveryFailure {
         partition_index: target.partition.partition_index,
         filesystem_type: target.filesystem_type.to_string(),
         code: code.to_string(),

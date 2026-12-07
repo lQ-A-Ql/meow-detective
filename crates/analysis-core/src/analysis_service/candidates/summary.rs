@@ -5,14 +5,14 @@ use crate::analysis_service::classification::metadata_category_stats;
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::platforms::evidence_summary_category_allowed;
 use crate::analysis_service::provenance::unknown_provenance;
-use domain::DataSourcePlatform;
-use rusqlite::Connection;
-use std::collections::HashMap;
-use transport::dto::analysis::AnalysisProvenanceDto;
-use transport::dto::{
+use domain::analysis_query::AnalysisProvenanceDto;
+use domain::analysis_query::{
     AnalysisParseStatusDto, EvidenceCategoryDto, EvidenceClassificationSummaryDto,
     EvidenceClassificationTotalsDto, EvidenceSourceDto,
 };
+use domain::DataSourcePlatform;
+use rusqlite::Connection;
+use std::collections::HashMap;
 
 const MAX_EVIDENCE_SOURCES_PER_CATEGORY: usize = 8;
 

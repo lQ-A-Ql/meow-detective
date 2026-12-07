@@ -1,4 +1,5 @@
 use super::*;
+use domain::analysis_query::AnalysisParseStatusDto;
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntryId,
 };
@@ -6,7 +7,6 @@ use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
 };
-use transport::dto::AnalysisParseStatusDto;
 
 struct Fixture {
     root: tempfile::TempDir,

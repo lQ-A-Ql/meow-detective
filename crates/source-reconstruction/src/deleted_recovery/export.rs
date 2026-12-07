@@ -1,11 +1,10 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use domain::{CaseId, DataSourceId};
+use domain::{deleted_recovery::DeletedRecoveryExport, CaseId, DataSourceId};
 use persistence_sqlite::repositories::deleted_recovery_repo::DeletedRecoveryRecord;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
-use transport::dto::DeletedRecoveryExportDto;
 
 use super::access::open_recovery_content_source;
 use super::content::{require_verified_content_range, VerifiedContentRange};
@@ -21,7 +20,7 @@ pub fn export_deleted_recovery(
     recovery_id: &str,
     destination_path: &Path,
     overwrite: bool,
-) -> Result<DeletedRecoveryExportDto, DeletedRecoveryError> {
+) -> Result<DeletedRecoveryExport, DeletedRecoveryError> {
     export_deleted_recovery_in_context(
         &DeletedRecoveryContext::new(case_conn, case_root, case_id, data_source_id),
         recovery_id,
@@ -35,7 +34,7 @@ pub(super) fn export_deleted_recovery_in_context(
     recovery_id: &str,
     destination_path: &Path,
     overwrite: bool,
-) -> Result<DeletedRecoveryExportDto, DeletedRecoveryError> {
+) -> Result<DeletedRecoveryExport, DeletedRecoveryError> {
     let mut source = open_recovery_content_source(context, recovery_id)?;
     let outcome = export_complete_content(
         &mut source.reader,
@@ -43,7 +42,7 @@ pub(super) fn export_deleted_recovery_in_context(
         destination_path,
         overwrite,
     )?;
-    Ok(DeletedRecoveryExportDto {
+    Ok(DeletedRecoveryExport {
         recovery_id: recovery_id.to_string(),
         bytes_written: outcome.bytes_written,
         sha256: outcome.sha256,

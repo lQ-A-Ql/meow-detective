@@ -6,8 +6,8 @@ use crate::analysis_service::extraction::state::{
     AnalysisOutputProducer, AnalysisOutputReplacement,
 };
 use crate::analysis_service::extraction::PluginExtractFailure;
+use domain::analysis_query::AnalysisWorkStageDto;
 use std::time::Instant;
-use transport::dto::AnalysisWorkStageDto;
 
 pub(super) fn replacements(
     context: &CandidateProcessingContext<'_>,
@@ -48,7 +48,7 @@ pub(super) fn record_input_diagnostic<F>(
     candidate: &EvidenceCandidate,
     capability: AnalysisCapability,
     warning: String,
-    diagnostic_counts: transport::dto::AnalysisDiagnosticCountsDto,
+    diagnostic_counts: domain::analysis_query::AnalysisDiagnosticCountsDto,
 ) -> Result<CandidateProgressResult, AnalysisServiceError> {
     preserve_failed_candidate(coordinator.context, candidate, capability)?;
     tracing::warn!(

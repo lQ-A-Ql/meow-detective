@@ -1,5 +1,5 @@
 use analysis_core::analysis_service::{self, AnalysisSourceReadRuntime};
-use transport::dto::AnalysisParseStatusDto;
+use domain::analysis_query::AnalysisParseStatusDto;
 
 use super::{
     admission::ProcessingInput, result::WorkOutput, NativeProcessingError, NativeProcessingRequest,

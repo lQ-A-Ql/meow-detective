@@ -1,9 +1,11 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+use domain::analysis_query::{
+    AndroidAnalysisRunDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto,
+};
 use domain::{CaseId, DataSourceId};
 use rusqlite::Connection;
-use transport::dto::{AndroidAnalysisRunDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto};
 
 use super::runtime::AnalysisSourceReadRuntime;
 use super::source::{open_ready_analysis_source, open_ready_analysis_source_read_only};

@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::CaseId;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::{params, Connection, OptionalExtension};
-use transport::dto::{
+use domain::analysis_query::{
     LinuxDerivedSourceSummaryDto, LinuxEvidenceSetListItemDto, LinuxEvidenceSetMemberSummaryDto,
     LinuxEvidenceSetSummaryDto, LinuxTopologyEdgeSummaryDto, LinuxTopologyMemberSummaryDto,
     LinuxTopologyScopeSummaryDto,
 };
+use domain::CaseId;
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::collect_linux_evidence_facts;
 use super::{ClusterServiceError, Result};

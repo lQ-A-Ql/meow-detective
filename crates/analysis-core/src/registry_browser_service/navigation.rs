@@ -2,13 +2,13 @@ use super::{
     mapping, session::with_session, RegistryBrowserContext, RegistryBrowserError,
     RegistryBrowserRegistry,
 };
-use transport::dto::*;
+use domain::registry_browser::*;
 
 pub fn resolve_key(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
-    request: RegistryKeyResolveRequestDto,
-) -> Result<RegistryKeyMetadataDto, RegistryBrowserError> {
+    request: RegistryKeyResolveRequest,
+) -> Result<RegistryKeyMetadata, RegistryBrowserError> {
     with_session(registry, ctx, &request.session_id, |s| {
         let key = s.hive.resolve(&request.key_path)?;
         let id = s.issue_key(key.clone())?;
@@ -18,8 +18,8 @@ pub fn resolve_key(
 pub fn list_subkeys(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
-    request: RegistrySubkeysRequestDto,
-) -> Result<RegistrySubkeyPageDto, RegistryBrowserError> {
+    request: RegistrySubkeysRequest,
+) -> Result<RegistrySubkeyPage, RegistryBrowserError> {
     let limit = mapping::page_limit(request.limit)?;
     with_session(registry, ctx, &request.session_id, |s| {
         let key = s.key(&request.key_id)?;
@@ -42,7 +42,7 @@ pub fn list_subkeys(
                 }
             }
         }
-        Ok(RegistrySubkeyPageDto {
+        Ok(RegistrySubkeyPage {
             coverage: mapping::coverage(
                 page.declared as u64,
                 keys.len(),
@@ -58,8 +58,8 @@ pub fn list_subkeys(
 pub fn list_values(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
-    request: RegistryValuesRequestDto,
-) -> Result<RegistryValuePageDto, RegistryBrowserError> {
+    request: RegistryValuesRequest,
+) -> Result<RegistryValuePage, RegistryBrowserError> {
     let limit = mapping::page_limit(request.limit)?;
     with_session(registry, ctx, &request.session_id, |s| {
         let key = s.key(&request.key_id)?;
@@ -85,7 +85,7 @@ pub fn list_values(
                 }
             }
         }
-        Ok(RegistryValuePageDto {
+        Ok(RegistryValuePage {
             coverage: mapping::coverage(
                 page.declared as u64,
                 values.len(),
@@ -101,8 +101,8 @@ pub fn list_values(
 pub fn read_value_range(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
-    request: RegistryValueRangeRequestDto,
-) -> Result<RegistryValueRangeDto, RegistryBrowserError> {
+    request: RegistryValueRangeRequest,
+) -> Result<RegistryValueRange, RegistryBrowserError> {
     with_session(registry, ctx, &request.session_id, |s| {
         let key = s.key(&request.key_id)?;
         let (parent, offset) = s
@@ -119,13 +119,13 @@ pub fn read_value_range(
             .value_range(&value, request.offset, request.length as usize)?;
         let eof = request.offset + range.bytes.len() as u64 >= range.total_length as u64;
         let decode_status = if range.partial {
-            RegistryValueDecodeStatusDto::Partial
+            RegistryValueDecodeStatus::Partial
         } else if range.decoded.is_some() {
-            RegistryValueDecodeStatusDto::Decoded
+            RegistryValueDecodeStatus::Decoded
         } else {
-            RegistryValueDecodeStatusDto::RawOnly
+            RegistryValueDecodeStatus::RawOnly
         };
-        Ok(RegistryValueRangeDto {
+        Ok(RegistryValueRange {
             value_id: request.value_id,
             offset: request.offset,
             total_length: range.total_length as u64,
@@ -136,13 +136,13 @@ pub fn read_value_range(
             decoded_text: range.decoded,
             overlay_source: match range.overlay_source {
                 artifacts_windows::registry::browser::BrowserOverlaySource::Base => {
-                    RegistryOverlaySourceDto::Base
+                    RegistryOverlaySource::Base
                 }
                 artifacts_windows::registry::browser::BrowserOverlaySource::Recovered => {
-                    RegistryOverlaySourceDto::Recovered
+                    RegistryOverlaySource::Recovered
                 }
                 artifacts_windows::registry::browser::BrowserOverlaySource::Merged => {
-                    RegistryOverlaySourceDto::Merged
+                    RegistryOverlaySource::Merged
                 }
             },
         })
@@ -152,8 +152,8 @@ pub fn read_value_range(
 pub fn search_hive(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
-    request: RegistrySearchRequestDto,
-) -> Result<RegistrySearchPageDto, RegistryBrowserError> {
+    request: RegistrySearchRequest,
+) -> Result<RegistrySearchPage, RegistryBrowserError> {
     search_hive_with_cancel(
         registry,
         ctx,
@@ -165,20 +165,20 @@ pub fn search_hive(
 pub fn search_hive_with_cancel(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
-    request: RegistrySearchRequestDto,
+    request: RegistrySearchRequest,
     cancel: &std::sync::atomic::AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<RegistrySearchPageDto, RegistryBrowserError> {
+) -> Result<RegistrySearchPage, RegistryBrowserError> {
     let snapshot = with_session(registry, ctx, &request.session_id, |session| {
         Ok(session.hive.clone())
     })?;
     // Immutable bytes let navigation and case retirement proceed during search.
     let page = snapshot.search_with_cancel(&request.query, cancel, progress)?;
-    Ok(RegistrySearchPageDto {
+    Ok(RegistrySearchPage {
         hits: page
             .hits
             .into_iter()
-            .map(|hit| RegistrySearchHitDto {
+            .map(|hit| RegistrySearchHit {
                 kind: hit.kind.into(),
                 path: hit.path,
                 name: hit.name,
@@ -203,16 +203,16 @@ pub fn search_hive_with_cancel(
 
 fn search_overlay(
     source: artifacts_windows::registry::browser::BrowserOverlaySource,
-) -> RegistryOverlaySourceDto {
+) -> RegistryOverlaySource {
     match source {
         artifacts_windows::registry::browser::BrowserOverlaySource::Base => {
-            RegistryOverlaySourceDto::Base
+            RegistryOverlaySource::Base
         }
         artifacts_windows::registry::browser::BrowserOverlaySource::Recovered => {
-            RegistryOverlaySourceDto::Recovered
+            RegistryOverlaySource::Recovered
         }
         artifacts_windows::registry::browser::BrowserOverlaySource::Merged => {
-            RegistryOverlaySourceDto::Merged
+            RegistryOverlaySource::Merged
         }
     }
 }

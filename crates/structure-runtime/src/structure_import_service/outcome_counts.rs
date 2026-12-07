@@ -334,7 +334,7 @@ impl OutcomeReport {
         let mut skipped = processing.counts.skipped_inputs;
         match processing.kind {
             NativeProcessingKind::Artifacts | NativeProcessingKind::Email => {
-                let details: transport::dto::AnalysisExtractionRunDto =
+                let details: domain::analysis_query::AnalysisExtractionRunDto =
                     serde_json::from_value(processing.details)
                         .map_err(StructureRunServiceError::from)?;
                 skipped = sum(skipped, details.diagnostic_counts.capability_limits)?;

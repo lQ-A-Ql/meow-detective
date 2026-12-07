@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package meow.analysis.v1;
+
+import "meow/common/v1/error.proto";
+
+message CaseRequest { string case_id = 1; }
+message SourceRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+}
+message SourcePageRequest {
+  string case_id = 1;
+  string data_source_id = 2;
+  uint64 offset = 3;
+  uint32 limit = 4;
+}
+message EvidenceTime {
+  string text = 1;
+  optional sint64 unix_millis = 2;
+}
+enum ParseStatus {
+  PARSE_STATUS_UNSPECIFIED = 0;
+  PARSE_STATUS_PARSED = 1;
+  PARSE_STATUS_PARTIAL = 2;
+  PARSE_STATUS_NOT_PARSED = 3;
+  PARSE_STATUS_UNAVAILABLE = 4;
+  PARSE_STATUS_CANDIDATE_FOUND = 5;
+  PARSE_STATUS_NOT_FOUND = 6;
+  PARSE_STATUS_FAILED = 7;
+}
+message Provenance {
+  string data_source_id = 1;
+  string artifact_path = 2;
+  string parser = 3;
+  EvidenceTime parsed_at = 4;
+  ParseStatus status = 5;
+  repeated string warnings = 6;
+}
+message FieldProvenance {
+  string field = 1;
+  string value_name = 2;
+  string key_path = 3;
+  string hive_path = 4;
+  string parser = 5;
+}
+message DiagnosticCounts {
+  uint64 capability_limits = 1;
+  uint64 corrupt_inputs = 2;
+  uint64 read_failures = 3;
+  uint64 recovered_inputs = 4;
+  uint64 empty_inputs = 5;
+}
+message ExtractionSectionRun {
+  string key = 1;
+  string label = 2;
+  ParseStatus status = 3;
+  uint64 scanned_count = 4;
+  uint64 artifact_count = 5;
+  uint64 timeline_event_count = 6;
+  repeated string warnings = 7;
+}
+message ExtractionRun {
+  ParseStatus status = 1;
+  uint64 scanned_count = 2;
+  uint64 checkpoint_hit_count = 3;
+  uint64 artifact_count = 4;
+  uint64 timeline_event_count = 5;
+  repeated ExtractionSectionRun sections = 6;
+  EvidenceTime generated_at = 7;
+  repeated string warnings = 8;
+  DiagnosticCounts diagnostic_counts = 9;
+}
+message ExtractionRunResponse {
+  oneof result {
+    ExtractionRun value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

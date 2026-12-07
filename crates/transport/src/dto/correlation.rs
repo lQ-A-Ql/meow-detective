@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::analysis::{CorrelationFamilyCoverageDto, VerificationGuaranteeLevelDto};
+use domain::analysis_query::{CorrelationFamilyCoverageDto, VerificationGuaranteeLevelDto};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]

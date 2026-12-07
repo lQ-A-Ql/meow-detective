@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use domain::analysis_query::{
+    LinuxDerivedSourceSummaryDto, LinuxMdRaidArrayDto, LinuxMdRaidMemberDto,
+};
 use domain::{DataSource, DataSourceKind};
-use transport::dto::{LinuxDerivedSourceSummaryDto, LinuxMdRaidArrayDto, LinuxMdRaidMemberDto};
 
 use super::Result;
 

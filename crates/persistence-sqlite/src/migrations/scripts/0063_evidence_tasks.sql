@@ -1,7 +1,7 @@
 CREATE TABLE evidence_tasks (
     task_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
     case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL CHECK(kind IN ('digest','nestedImport','contentIndex','registrySearch')),
+    kind TEXT NOT NULL CHECK(kind IN ('carvePng','carveZip','digest','nestedImport','contentIndex','registrySearch')),
     state TEXT NOT NULL CHECK(state IN ('queued','running','cancelling','completed','failed','cancelled')),
     request_json TEXT NOT NULL,
     fingerprint TEXT NOT NULL,

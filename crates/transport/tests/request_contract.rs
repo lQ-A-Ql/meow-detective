@@ -1,10 +1,5 @@
+use domain::analysis_query::EvtxEventViewDto;
 use serde_json::json;
-use transport::commands::{
-    ClassifyFilesRequest, ExportDeletedRecoveryRequest, GetEvtxEventSummaryRequest,
-    ListDeletedRecoveriesRequest, ReadDeletedRecoveryRangeRequest, RunDeletedRecoveryRequest,
-    SearchDeletedRecoveriesByHashRequest,
-};
-use transport::dto::EvtxEventViewDto;
 use transport::proto::meow::evidence::v1 as wire;
 use transport::proto::meow::{
     artifacts::v1::{GetArtifactByIdRequest, GetArtifactRowsRequest},
@@ -15,6 +10,9 @@ use transport::proto::meow::{
     },
 };
 use transport::proto_json::from_value;
+use transport::{
+    deleted_recovery as recovery, proto::meow::recovery::deleted::v1 as recovery_wire,
+};
 
 fn file_reference() -> wire::EvidenceRef {
     transport::evidence_reference::to_proto(
@@ -37,25 +35,31 @@ fn file_reference() -> wire::EvidenceRef {
 
 #[test]
 fn classify_files_request_deserializes_sample_size() {
-    let request: ClassifyFilesRequest =
-        serde_json::from_str(r#"{"dataSourceId":"ds-1","sampleSize":1000}"#)
-            .expect("classification request must deserialize");
+    let request: transport::proto::meow::analysis::classification::v1::GetFileClassificationBoardRequest =
+        from_value(
+            "meow.analysis.classification.v1.GetFileClassificationBoardRequest",
+            json!({"dataSourceId":"ds-1","sampleSize":1000}),
+        ).expect("classification request must deserialize");
 
     assert_eq!(request.data_source_id, "ds-1");
     assert_eq!(request.sample_size, Some(1000));
 }
 
 #[test]
-fn evtx_summary_request_deserializes_view_and_bounds_page_size() {
-    let mut request: GetEvtxEventSummaryRequest = serde_json::from_str(
-        r#"{"dataSourceId":"ds-1","view":"process","offset":500,"limit":999999}"#,
+fn evtx_summary_request_preserves_view_and_page_size() {
+    let request = transport::analysis::requests::evtx(
+        transport::proto::meow::analysis::v1::EvtxEventRequest {
+            case_id: "case".into(),
+            data_source_id: "ds-1".into(),
+            offset: 500,
+            limit: 500,
+            view: Some(transport::proto::meow::analysis::v1::EvtxEventView::Process as i32),
+        },
     )
     .unwrap();
-
-    request.validate().unwrap();
     assert_eq!(request.view, Some(EvtxEventViewDto::Process));
-    assert_eq!(request.offset, 500);
-    assert_eq!(request.limit, 500);
+    assert_eq!(request.page.offset, 500);
+    assert_eq!(request.page.limit, 500);
 }
 
 #[test]
@@ -211,76 +215,85 @@ fn file_jump_context_request_preserves_file_reference_sort_and_limit() {
 
 #[test]
 fn deleted_recovery_requests_validate_source_and_bound_page_size() {
-    let run: RunDeletedRecoveryRequest =
-        serde_json::from_str(r#"{"dataSourceId":"source-1","partitionIndex":2}"#).unwrap();
-    assert!(run.validate().is_ok());
-
-    let mut list: ListDeletedRecoveriesRequest = serde_json::from_str(
-        r#"{"dataSourceId":"source-1","partitionIndex":2,"offset":100,"limit":999999}"#,
-    )
-    .unwrap();
-    list.validate().unwrap();
-    assert_eq!(list.limit, 500);
-
-    let invalid = RunDeletedRecoveryRequest {
+    let run = recovery_wire::RunDeletedRecoveryRequest {
+        case_id: "case".into(),
+        data_source_id: "source-1".into(),
+        partition_index: Some(2),
+    };
+    assert!(recovery::run_request(run).is_ok());
+    let list = recovery_wire::ListDeletedRecoveriesRequest {
+        case_id: "case".into(),
+        data_source_id: "source-1".into(),
+        partition_index: 2,
+        offset: 100,
+        limit: 999_999,
+    };
+    assert!(recovery::list_request(list).is_err());
+    let invalid = recovery_wire::RunDeletedRecoveryRequest {
+        case_id: "case".into(),
         data_source_id: "../source".to_string(),
         partition_index: None,
     };
-    assert!(invalid.validate().is_err());
+    assert!(recovery::run_request(invalid).is_err());
 }
 
 #[test]
 fn deleted_recovery_hash_search_normalizes_case_and_infers_algorithm() {
-    let mut request: SearchDeletedRecoveriesByHashRequest = serde_json::from_str(
-        r#"{"dataSourceId":"source-1","hash":"  D41D8CD98F00B204E9800998ECF8427E "}"#,
-    )
-    .unwrap();
-    request.validate().unwrap();
+    let (mut request, algorithm) =
+        recovery::hash_request(recovery_wire::SearchDeletedRecoveriesByHashRequest {
+            case_id: "case".into(),
+            data_source_id: "source-1".into(),
+            hash: "  D41D8CD98F00B204E9800998ECF8427E ".into(),
+        })
+        .unwrap();
     assert_eq!(request.hash, "d41d8cd98f00b204e9800998ecf8427e");
     assert_eq!(
-        request.algorithm().unwrap(),
-        transport::dto::RecoveryHashAlgorithmDto::Md5
+        algorithm,
+        domain::deleted_recovery::RecoveryHashAlgorithm::Md5
     );
 
     request.hash = "A".repeat(40);
-    request.validate().unwrap();
+    let (mut request, algorithm) = recovery::hash_request(request).unwrap();
     assert_eq!(
-        request.algorithm().unwrap(),
-        transport::dto::RecoveryHashAlgorithmDto::Sha1
+        algorithm,
+        domain::deleted_recovery::RecoveryHashAlgorithm::Sha1
     );
     request.hash = "B".repeat(64);
-    request.validate().unwrap();
+    let (mut request, algorithm) = recovery::hash_request(request).unwrap();
     assert_eq!(
-        request.algorithm().unwrap(),
-        transport::dto::RecoveryHashAlgorithmDto::Sha256
+        algorithm,
+        domain::deleted_recovery::RecoveryHashAlgorithm::Sha256
     );
 
     request.hash = "z".repeat(32);
-    assert!(request.validate().is_err());
+    assert!(recovery::hash_request(request).is_err());
 }
 
 #[test]
 fn deleted_recovery_content_requests_validate_identity_range_and_destination() {
     let recovery_id = format!("recovery:{}", "a".repeat(64));
-    let mut read = ReadDeletedRecoveryRangeRequest {
+    let mut read = recovery_wire::ReadDeletedRecoveryRangeRequest {
+        case_id: "case".into(),
         data_source_id: "source-1".to_string(),
         recovery_id: recovery_id.clone(),
         offset: 0,
         length: u32::MAX,
     };
-    read.validate().unwrap();
-    assert_eq!(read.length, 1024 * 1024);
+    assert!(recovery::range_request(read.clone()).is_err());
+    read.length = 1024 * 1024;
+    recovery::range_request(read.clone()).unwrap();
 
-    let export = ExportDeletedRecoveryRequest {
+    let export = recovery_wire::ExportDeletedRecoveryRequest {
+        case_id: "case".into(),
         data_source_id: "source-1".to_string(),
         recovery_id,
         destination_path: "D:/exports/recovered.bin".to_string(),
         overwrite: false,
     };
-    export.validate().unwrap();
+    recovery::export_request(export).unwrap();
 
     read.recovery_id = "candidate-1".to_string();
-    assert!(read.validate().is_err());
+    assert!(recovery::range_request(read).is_err());
 }
 
 #[test]

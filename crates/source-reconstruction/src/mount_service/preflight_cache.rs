@@ -1,5 +1,6 @@
 use super::emulation_resources::ResolvedInput;
 use super::{emulation::inspect_preflight, MountServiceError};
+use domain::emulation::EmulationPreflight as EmulationPreflightDto;
 use domain::{CaseId, DataSourceId};
 use moka::sync::Cache;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
@@ -11,7 +12,6 @@ use std::{
         LazyLock,
     },
 };
-use transport::dto::EmulationPreflightDto;
 
 #[derive(Clone, Hash, PartialEq, Eq)]
 struct Identity {

@@ -9,7 +9,7 @@ use persistence_sqlite::repositories::evidence_digest_repo::{
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use transport::dto::{DigestAlgorithmDto, DigestScopeDto, EvidenceDigestDto};
+use domain::evidence_task::{DigestAlgorithm, DigestScope, EvidenceDigest};
 use transport::{ErrorCategory, ServiceErrorCategory};
 mod executor;
 pub mod identity;
@@ -95,10 +95,10 @@ pub fn calculate_evidence_digest(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
-    scope: DigestScopeDto,
-    algorithm: DigestAlgorithmDto,
+    scope: DigestScope,
+    algorithm: DigestAlgorithm,
     target: DigestTarget<'_>,
-) -> Result<EvidenceDigestDto, DigestServiceError> {
+) -> Result<EvidenceDigest, DigestServiceError> {
     let cancelled = AtomicBool::new(false);
     calculate_evidence_digest_with_cancel(
         case_conn,
@@ -120,17 +120,62 @@ pub fn calculate_evidence_digest_with_cancel(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
-    scope: DigestScopeDto,
-    algorithm: DigestAlgorithmDto,
+    scope: DigestScope,
+    algorithm: DigestAlgorithm,
     target: DigestTarget<'_>,
     execution: DigestExecution<'_>,
-) -> Result<EvidenceDigestDto, DigestServiceError> {
+) -> Result<EvidenceDigest, DigestServiceError> {
+    calculate_with_scope(
+        case_conn, case_root, case_id, scope, algorithm, target, execution, None,
+    )
+}
+
+pub fn calculate_evidence_digest_with_scope(
+    case_conn: &Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    scope: DigestScope,
+    algorithm: DigestAlgorithm,
+    target: DigestTarget<'_>,
+    execution: DigestExecution<'_>,
+    read_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+) -> Result<EvidenceDigest, DigestServiceError> {
+    calculate_with_scope(
+        case_conn,
+        case_root,
+        case_id,
+        scope,
+        algorithm,
+        target,
+        execution,
+        Some(read_scope),
+    )
+}
+
+fn calculate_with_scope(
+    case_conn: &Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    scope: DigestScope,
+    algorithm: DigestAlgorithm,
+    target: DigestTarget<'_>,
+    execution: DigestExecution<'_>,
+    read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
+) -> Result<EvidenceDigest, DigestServiceError> {
+    if let Some(scope) = read_scope {
+        scope
+            .validate_full()
+            .map_err(|_| DigestServiceError::EvidenceChanged)?;
+    }
     let identity = identity::snapshot(case_conn, case_root, case_id, &target)?;
     if !identity.capture_matches_input {
         return Err(DigestServiceError::EvidenceChanged);
     }
+    if read_scope.is_some_and(|scope| scope.source() != &identity.capture.source) {
+        return Err(DigestServiceError::EvidenceChanged);
+    }
     let result = executor::execute_scope(
-        case_conn, case_root, case_id, scope, algorithm, &target, execution,
+        case_conn, case_root, case_id, scope, algorithm, &target, execution, read_scope,
     );
     if execution.cancelled.load(Ordering::Acquire) {
         return Err(DigestServiceError::Hash(EvidenceHashError::Cancelled));
@@ -145,6 +190,12 @@ pub fn calculate_evidence_digest_with_cancel(
     }
     if let Ok(digest) = &result {
         after?;
+        if let Some(scope) = read_scope {
+            scope
+                .validate_full()
+                .map_err(|_| DigestServiceError::EvidenceChanged)?;
+        }
+        let _fence = read_scope.map(|scope| scope.fence_connection(case_conn));
         let record = EvidenceDigestRecord {
             case_id: case_id.0.clone(),
             scope: format!("{:?}", digest.scope),

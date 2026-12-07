@@ -5,6 +5,7 @@ use evidence_access::{
 };
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use source_kernel::source_db;
@@ -39,7 +40,23 @@ impl RegistryBrowserContext<'_> {
         }
         Ok(source.connection)
     }
-    pub(super) fn revision(&self, id: &DataSourceId) -> Result<String, RegistryBrowserError> {
+    pub(super) fn validate_revision(
+        &self,
+        source: &domain::structure::SourceRevisionRef,
+    ) -> Result<(), RegistryBrowserError> {
+        if source.case_id != self.case_id.0 {
+            return Err(RegistryBrowserError::InvalidRequest);
+        }
+        let current = SourceRevisionRepo::new(self.case_conn)
+            .current(&source.case_id, &source.source_id)
+            .map_err(|_| RegistryBrowserError::SourceUnavailable)?
+            .0;
+        if current != *source {
+            return Err(RegistryBrowserError::ExpiredSession);
+        }
+        Ok(())
+    }
+    pub(super) fn fingerprint(&self, id: &DataSourceId) -> Result<String, RegistryBrowserError> {
         let generation = self
             .preview
             .source_generation(&self.case_id.0, &id.0)

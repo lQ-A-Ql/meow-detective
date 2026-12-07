@@ -1,6 +1,6 @@
 //! Read-only NTFS direct-volume bounds; historical hidden sectors are not offsets.
+use domain::emulation::DirectNtfsVolume as DirectNtfsVolumeDto;
 use std::io::{self, Read, Seek, SeekFrom};
-use transport::dto::DirectNtfsVolumeDto;
 
 pub fn probe<R: Read + Seek + ?Sized>(reader: &mut R) -> io::Result<Option<DirectNtfsVolumeDto>> {
     let saved = reader.stream_position()?;

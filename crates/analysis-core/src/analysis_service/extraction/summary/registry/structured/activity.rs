@@ -3,11 +3,11 @@ use crate::analysis_service::extraction::artifact_query::query_artifact_rows;
 use crate::analysis_service::extraction::attr_mapping::{
     optional_bool_attr, optional_string_attr, optional_u32_attr, optional_u64_attr, string_attr,
 };
-use rusqlite::Connection;
-use transport::dto::{
+use domain::analysis_query::{
     AmcacheApplicationDto, AmcacheApplicationFileDto, AppCompatLayerDto, LastVisitedMruEntryDto,
     MuiCacheEntryDto, OpenSaveMruEntryDto, RunMruEntryDto, ShellbagEntryDto,
 };
+use rusqlite::Connection;
 
 pub(super) struct ActivityRegistryData {
     pub(super) open_save_mru: Vec<OpenSaveMruEntryDto>,

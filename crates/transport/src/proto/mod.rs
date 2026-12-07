@@ -4,6 +4,12 @@
 //! `proto/`. Do not edit them by hand.
 
 pub mod meow {
+    pub mod mount {
+        pub mod v1;
+    }
+    pub mod emulation {
+        pub mod v1;
+    }
     pub mod imports {
         pub mod v1;
     }
@@ -26,6 +32,7 @@ pub mod meow {
         pub mod v1;
     }
     pub mod analysis {
+        pub mod v1;
         pub mod classification {
             pub mod v1;
         }
@@ -102,7 +109,15 @@ pub mod meow {
         pub mod v1;
     }
     pub mod carving {
+        pub mod actions {
+            pub mod v1;
+        }
         pub mod tasks {
+            pub mod v1;
+        }
+    }
+    pub mod plugins {
+        pub mod actions {
             pub mod v1;
         }
     }
@@ -112,7 +127,20 @@ pub mod meow {
         }
     }
     pub mod registry {
+        pub mod browser {
+            pub mod v1;
+        }
         pub mod search {
+            pub mod v1;
+        }
+    }
+    pub mod recovery {
+        pub mod deleted {
+            pub mod v1;
+        }
+    }
+    pub mod storage {
+        pub mod recovery {
             pub mod v1;
         }
     }
@@ -180,6 +208,12 @@ pub mod meow {
         }
     }
     pub mod jobs {
+        pub mod v1;
+    }
+    pub mod lineage {
+        pub mod v1;
+    }
+    pub mod graph {
         pub mod v1;
     }
 

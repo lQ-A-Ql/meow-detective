@@ -1,4 +1,4 @@
-use transport::dto::BrowserVisitDto;
+use domain::analysis_query::BrowserVisitDto;
 
 #[test]
 fn browser_history_preserves_integer_precision_and_optional_legacy_fields() {

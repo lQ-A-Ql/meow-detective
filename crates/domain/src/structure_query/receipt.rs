@@ -3,13 +3,13 @@ use crate::structure::{
     VerificationReceipt,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StructureReceiptBody {
     Range(VerificationReceipt),
     Snapshot(SnapshotAnalysisReceipt),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureReceipt {
     pub case_id: String,
     pub run_id: String,
@@ -17,7 +17,7 @@ pub struct StructureReceipt {
     pub body: StructureReceiptBody,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunInput {
     pub case_id: String,
     pub run_id: String,

@@ -3,12 +3,12 @@ use crate::analysis_service::extraction::artifact_query::query_artifact_rows;
 use crate::analysis_service::extraction::attr_mapping::{
     bool_attr, optional_string_attr, optional_u32_attr, string_attr, string_vec_attr, u64_attr,
 };
-use rusqlite::Connection;
-use std::collections::{HashMap, HashSet};
-use transport::dto::{
+use domain::analysis_query::{
     AnalysisParseStatusDto, InstalledSoftwareDto, NetworkProfileDto, RegistryHiveOverviewDto,
     SamUserAccountDto, UserAssistEntryDto,
 };
+use rusqlite::Connection;
+use std::collections::{HashMap, HashSet};
 
 pub(super) struct CoreRegistryData {
     pub(super) sam_users: Vec<SamUserAccountDto>,

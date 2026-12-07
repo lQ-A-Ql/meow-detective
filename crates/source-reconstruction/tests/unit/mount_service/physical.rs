@@ -1,6 +1,9 @@
+use domain::mount::{
+    MountMode as MountModeDto, MountState as MountStateDto, MountStatus as MountStatusDto,
+    MountTarget as MountTargetDto,
+};
 use domain::DataSourceKind;
 use persistence_sqlite::repositories::audit_repo::AuditRepo;
-use transport::dto::{MountModeDto, MountStateDto, MountStatusDto, MountTargetDto};
 
 use super::{
     prepared_kind, record_physical_mount_audit, MountServiceError, PreparedPhysicalImageKind,

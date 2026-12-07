@@ -3,10 +3,12 @@ use super::{
 };
 use artifacts_windows::registry::browser::{BrowserKey, HiveSnapshot};
 use std::{collections::HashMap, time::Instant};
-use transport::dto::{RegistryBrowserSourceDto, RegistryHiveCloseRequestDto};
+use domain::registry_browser::{RegistryBrowserSource, RegistryHiveCloseRequest};
 
 pub(super) struct Session {
-    pub source: RegistryBrowserSourceDto,
+    pub file_ref: domain::evidence_lineage::EvidenceRef,
+    pub read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    pub source: RegistryBrowserSource,
     pub hive: HiveSnapshot,
     pub last_used: Instant,
     pub keys: HashMap<String, BrowserKey>,
@@ -111,16 +113,25 @@ pub(super) fn with_session<T>(
     if session.source.case_id != ctx.case_id.0 {
         return Err(RegistryBrowserError::ExpiredSession);
     }
+    session
+        .read_scope
+        .validate_cached()
+        .map_err(|_| RegistryBrowserError::ExpiredSession)?;
     let source = domain::DataSourceId(session.source.data_source_id.clone());
     ctx.validate_source(&source)?;
-    if ctx.revision(&source)? != session.source.source_revision {
+    ctx.validate_revision(&session.source.source_revision)?;
+    if ctx.fingerprint(&source)? != session.source.input_fingerprint {
         state.sessions.remove(id);
         return Err(RegistryBrowserError::ExpiredSession);
     }
     touch(session);
-    let revision = session.source.source_revision.clone();
+    let fingerprint = session.source.input_fingerprint.clone();
     let result = operation(session)?;
-    if ctx.revision(&source)? != revision {
+    session
+        .read_scope
+        .validate_cached()
+        .map_err(|_| RegistryBrowserError::ExpiredSession)?;
+    if ctx.fingerprint(&source)? != fingerprint {
         state.sessions.remove(id);
         return Err(RegistryBrowserError::ExpiredSession);
     }
@@ -129,7 +140,7 @@ pub(super) fn with_session<T>(
 pub fn close_hive(
     registry: &RegistryBrowserRegistry,
     case_id: &str,
-    request: RegistryHiveCloseRequestDto,
+    request: RegistryHiveCloseRequest,
 ) -> Result<(), RegistryBrowserError> {
     let mut state = registry.lock()?;
     if state
@@ -147,8 +158,31 @@ pub fn source_for_session(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
     id: &str,
-) -> Result<RegistryBrowserSourceDto, RegistryBrowserError> {
+) -> Result<RegistryBrowserSource, RegistryBrowserError> {
     with_session(registry, ctx, id, |session| Ok(session.source.clone()))
+}
+
+pub fn task_input_for_session(
+    registry: &RegistryBrowserRegistry,
+    ctx: &RegistryBrowserContext<'_>,
+    id: &str,
+) -> Result<
+    (
+        domain::evidence_task::RegistrySessionInput,
+        source_kernel::source_runtime::read_scope::SourceReadScope,
+    ),
+    RegistryBrowserError,
+> {
+    with_session(registry, ctx, id, |session| {
+        Ok((
+            domain::evidence_task::RegistrySessionInput {
+                file_ref: session.file_ref.clone(),
+                session_id: id.into(),
+                source_fingerprint: session.source.input_fingerprint.clone(),
+            },
+            session.read_scope.clone(),
+        ))
+    })
 }
 
 #[cfg(test)]

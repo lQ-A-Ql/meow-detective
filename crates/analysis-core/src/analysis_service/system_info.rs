@@ -4,14 +4,14 @@ use crate::analysis_service::provenance::{
 use crate::analysis_service::system_info_boot::inspect_evtx_boot_source;
 use crate::analysis_service::system_info_candidates::find_system_info_candidates;
 use crate::analysis_service::MAX_REGISTRY_ANALYSIS_BYTES;
-use domain::{FileEntry, FileEntryId};
-use rusqlite::Connection;
-use std::time::Instant;
-use transport::dto::analysis::{
+use domain::analysis_query::{
     AnalysisBootRecordDto, AnalysisFieldProvenanceDto, AnalysisNetworkAdapterDto,
     AnalysisProvenanceDto,
 };
-use transport::dto::{AnalysisParseStatusDto, AnalysisSystemInfoDto};
+use domain::analysis_query::{AnalysisParseStatusDto, AnalysisSystemInfoDto};
+use domain::{FileEntry, FileEntryId};
+use rusqlite::Connection;
+use std::time::Instant;
 
 mod recovery;
 

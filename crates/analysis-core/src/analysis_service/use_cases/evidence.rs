@@ -1,8 +1,8 @@
 use std::path::Path;
 
+use domain::analysis_query::EvidenceClassificationSummaryDto;
 use domain::{CaseId, DataSourceId};
 use rusqlite::Connection;
-use transport::dto::EvidenceClassificationSummaryDto;
 
 use super::source::open_ready_analysis_source_read_only;
 use crate::analysis_service::{get_evidence_classification_summary, AnalysisServiceError};

@@ -27,7 +27,7 @@ pub mod import_data_source_response {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Result {
         #[prost(message, tag = "1")]
-        Value(super::super::super::sources::v1::RunReference),
+        Value(super::super::super::structure::v1::RunReference),
         #[prost(message, tag = "2")]
         Error(super::super::super::common::v1::RpcError),
     }

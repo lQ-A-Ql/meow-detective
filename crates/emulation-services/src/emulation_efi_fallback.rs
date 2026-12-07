@@ -18,10 +18,13 @@
 
 use std::sync::Arc;
 
+use domain::emulation::{
+    EmulationEfiFallbackResult as EmulationEfiFallbackResultDto,
+    EmulationEfiFallbackStrategy as EmulationEfiFallbackStrategyDto,
+};
 use evidence_core::volume::gpt::{classify_partition_type, read_gpt_partitions, GptPartitionType};
 use evidence_core::{EvidenceReader, FileSystemReader, PartitionWindowReader};
 use evidence_emulation::CowDisk;
-use transport::dto::{EmulationEfiFallbackResultDto, EmulationEfiFallbackStrategyDto};
 
 use crate::emulation_bypass::EmulationBypassError;
 use crate::emulation_cow_reader::CowDiskReader;

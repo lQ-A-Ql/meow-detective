@@ -1,15 +1,13 @@
+use domain::structure_query::{ReceiptRequest, StructureReceipt, StructureReceiptBody};
+use persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt;
 use persistence_sqlite::repositories::{
     structure_receipt_repo::StructureReceiptRepo, structure_run_repo::StructureRunRepo,
 };
 use source_kernel::active_case::ActiveCase;
-use transport::dto::{StructureReceiptDto, StructureReceiptRequestDto};
 
 use super::{snapshot, Result, StructureRunQueryError};
 
-pub(super) fn get(
-    active: &ActiveCase,
-    request: &StructureReceiptRequestDto,
-) -> Result<StructureReceiptDto> {
+pub(super) fn get(active: &ActiveCase, request: &ReceiptRequest) -> Result<StructureReceipt> {
     request
         .validate()
         .map_err(|_| StructureRunQueryError::InvalidRequest)?;
@@ -18,9 +16,7 @@ pub(super) fn get(
         request.attempt_id.as_str(),
         request.receipt_id.as_str(),
     );
-    let connection = active
-        .connection()
-        .map_err(|_| StructureRunQueryError::SessionUnavailable)?;
+    let connection = snapshot::connection(active, &request.case_id)?;
     let transaction = snapshot::transaction(&connection)?;
     let run = snapshot::require_run(&transaction, active, run_id)?;
     let attempt = StructureRunRepo::new(&transaction)
@@ -29,17 +25,15 @@ pub(super) fn get(
     let receipt = StructureReceiptRepo::new(&transaction)
         .get_for_run(&attempt.owner, receipt_id)?
         .ok_or(StructureRunQueryError::Unavailable)?;
-    let receipt_json =
-        serde_json::to_string(&receipt).map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
-    let result = StructureReceiptDto {
+    let result = StructureReceipt {
+        case_id: request.case_id.clone(),
         run_id: run_id.into(),
         attempt_id: attempt_id.into(),
-        receipt_id: receipt.id().into(),
-        receipt_json,
+        body: match receipt {
+            StoredStructureReceipt::Range(value) => StructureReceiptBody::Range(value),
+            StoredStructureReceipt::Snapshot(value) => StructureReceiptBody::Snapshot(value),
+        },
     };
-    result
-        .validate()
-        .map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
     transaction.commit()?;
     Ok(result)
 }

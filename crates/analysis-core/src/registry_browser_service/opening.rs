@@ -8,29 +8,30 @@ use super::{
 use artifacts_windows::registry::browser::HiveSnapshot;
 use persistence_source::repositories::file_repo::FileRepo;
 use std::{collections::HashMap, sync::Arc, time::Instant};
-use transport::dto::*;
+use domain::registry_browser::*;
 
 pub fn open_hive(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
-    request: RegistryHiveOpenRequestDto,
-) -> Result<RegistryHiveSessionDto, RegistryBrowserError> {
-    if request.file_id.len() > 1024 {
-        return Err(RegistryBrowserError::InvalidRequest);
-    }
-    let (global, conn) = evidence_access::file_service::open_source_for_file_id(
+    request: RegistryHiveOpenRequest,
+) -> Result<RegistryHiveSession, RegistryBrowserError> {
+    let (global, scope) = evidence_access::file_service::resolve_catalog_file_reference(
         ctx.case_conn,
         ctx.case_root,
         ctx.case_id,
-        &request.file_id,
+        &request.file_ref,
     )
     .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
     ctx.validate_source(&global.data_source_id)?;
-    let revision = ctx.revision(&global.data_source_id)?;
+    let conn = ctx.source(&global.data_source_id)?;
+    let read_scope = super::opening_input::bind(ctx, &conn, &global, scope)?;
+    let fingerprint = ctx.fingerprint(&global.data_source_id)?;
     let entry = ctx.file(&conn, &global.local_id)?;
-    let mut descriptor = mapping::descriptor(&entry);
-    if descriptor.file_id != request.file_id
-        || entry.data_source_id != global.data_source_id
+    let mut descriptor = mapping::descriptor(
+        &entry,
+        request.file_ref.generation().ok_or(RegistryBrowserError::InvalidRequest)?,
+    )?;
+    if entry.data_source_id != global.data_source_id
         || entry.entry_type != domain::EntryType::File
     {
         return Err(RegistryBrowserError::InvalidRequest);
@@ -49,7 +50,9 @@ pub fn open_hive(
         ctx.case_id,
         &global.data_source_id,
     )
-    .with_bitlocker_runtime(ctx.bitlocker.clone());
+    .with_bitlocker_runtime(ctx.bitlocker.clone())
+    .with_read_scope(read_scope.clone())
+    .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
     let handle =
         evidence_access::file_service::open_file_handle_real(&mut context, &global.local_id.0)
             .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
@@ -74,21 +77,34 @@ pub fn open_hive(
         &request.view,
         companions,
     )?;
-    if ctx.revision(&global.data_source_id)? != revision {
+    if ctx.fingerprint(&global.data_source_id)? != fingerprint {
         return Err(RegistryBrowserError::ExpiredSession);
     }
     let diagnostics = hive_diagnostics(&hive, has_logs);
+    read_scope
+        .validate_full()
+        .map_err(|_| RegistryBrowserError::ExpiredSession)?;
     let root = hive.root_key()?;
-    descriptor.read_state = RegistryHiveReadStateDto::Readable;
+    descriptor.read_state = RegistryHiveReadState::Readable;
     descriptor.byte_length = handle.size;
-    let source = RegistryBrowserSourceDto {
+    let source = RegistryBrowserSource {
         case_id: ctx.case_id.0.clone(),
-        data_source_id: global.data_source_id.0,
-        file_id: request.file_id,
-        source_revision: revision,
+        data_source_id: global.data_source_id.0.clone(),
+        file_id: global.encode().0,
+        source_revision: read_scope.source().clone(),
+        input_fingerprint: fingerprint,
         view: request.view,
     };
-    let mut result = register_session(&mut state, hive, source, descriptor, root, diagnostics)?;
+    let mut result = register_session(
+        &mut state,
+        hive,
+        source,
+        descriptor,
+        root,
+        diagnostics,
+        request.file_ref,
+        read_scope,
+    )?;
     result.recovery = recovery;
     if result.recovery.is_some() {
         result.diagnostics.retain(|d| {
@@ -99,30 +115,30 @@ pub fn open_hive(
     }
     Ok(result)
 }
-type HiveViewLoad = (HiveSnapshot, Option<RegistryRecoveryDto>);
+type HiveViewLoad = (HiveSnapshot, Option<RegistryRecovery>);
 
 fn load_view(
     state: &mut super::registry::RegistryState,
     context: &mut evidence_access::file_service::SourceReadContext<'_>,
     entry: &domain::FileEntry,
     size: usize,
-    view: &RegistryHiveViewDto,
+    view: &RegistryHiveView,
     companions: Vec<domain::FileEntry>,
 ) -> Result<HiveViewLoad, RegistryBrowserError> {
     match view {
-        RegistryHiveViewDto::Base => {
+        RegistryHiveView::Base => {
             let bytes = read_snapshot(context, &entry.id, size, size)?;
             state.reads += 1;
             Ok((HiveSnapshot::open(Arc::new(bytes))?, None))
         }
-        RegistryHiveViewDto::Recovered => {
+        RegistryHiveView::Recovered => {
             let (hive, recovery) =
                 super::recovered_view::load(state, context, entry, size, companions)?;
             Ok((hive, Some(recovery)))
         }
     }
 }
-fn hive_diagnostics(hive: &HiveSnapshot, logs: bool) -> Vec<RegistryBrowserDiagnosticDto> {
+fn hive_diagnostics(hive: &HiveSnapshot, logs: bool) -> Vec<RegistryBrowserDiagnostic> {
     let mut diagnostics = vec![mapping::diagnostic("baseHiveOnly", None)];
     if hive.is_dirty() {
         diagnostics.push(mapping::diagnostic("dirtyHive", None));
@@ -138,12 +154,16 @@ fn hive_diagnostics(hive: &HiveSnapshot, logs: bool) -> Vec<RegistryBrowserDiagn
 fn register_session(
     state: &mut super::registry::RegistryState,
     hive: HiveSnapshot,
-    source: RegistryBrowserSourceDto,
-    descriptor: RegistryHiveDescriptorDto,
+    source: RegistryBrowserSource,
+    descriptor: RegistryHiveDescriptor,
     root: artifacts_windows::registry::browser::BrowserKey,
-    diagnostics: Vec<RegistryBrowserDiagnosticDto>,
-) -> Result<RegistryHiveSessionDto, RegistryBrowserError> {
+    diagnostics: Vec<RegistryBrowserDiagnostic>,
+    file_ref: domain::evidence_lineage::EvidenceRef,
+    read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+) -> Result<RegistryHiveSession, RegistryBrowserError> {
     let mut session = Session {
+        file_ref: file_ref.clone(),
+        read_scope,
         source: source.clone(),
         hive,
         last_used: Instant::now(),
@@ -155,7 +175,8 @@ fn register_session(
     let root_id = session.issue_key(root.clone())?;
     let id = uuid::Uuid::new_v4().to_string();
     state.sessions.insert(id.clone(), session);
-    Ok(RegistryHiveSessionDto {
+    Ok(RegistryHiveSession {
+        file_ref,
         session_id: id,
         source,
         hive: descriptor,

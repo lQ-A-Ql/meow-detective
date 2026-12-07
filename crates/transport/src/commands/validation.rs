@@ -1,12 +1,3 @@
-pub(super) const MAX_PAGE_LIMIT: u32 = 500;
-
-pub(super) fn validate_required_data_source_id(data_source_id: &str) -> Result<(), String> {
-    if data_source_id.trim().is_empty() {
-        return Err("dataSourceId is required".to_string());
-    }
-    Ok(())
-}
-
 pub(crate) fn validate_import_source_path(path: &str) -> Result<(), String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {

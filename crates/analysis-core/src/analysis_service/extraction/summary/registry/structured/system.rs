@@ -4,12 +4,12 @@ use crate::analysis_service::extraction::attr_mapping::{
     bool_attr, details_attr, optional_bool_attr, optional_string_attr, optional_u32_attr,
     string_attr, string_vec_attr,
 };
-use rusqlite::Connection;
-use transport::dto::{
+use domain::analysis_query::{
     LsaPackageDto, MountedDeviceDto, RegistryHardwareDeviceDto, RegistryNetworkAdapterDto,
     RegistryRunKeyDto, ShimCacheEntryDto, ShutdownTimeDto, SystemServiceDto, UsbDeviceHistoryDto,
     WinlogonConfigDto,
 };
+use rusqlite::Connection;
 
 pub(super) struct SystemRegistryData {
     pub(super) hardware_devices: Vec<RegistryHardwareDeviceDto>,
