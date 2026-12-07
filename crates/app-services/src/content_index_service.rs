@@ -2,6 +2,9 @@ pub mod coverage;
 mod manifest;
 mod projection;
 mod workspace;
+use domain::evidence_task::{
+    ContentIndexRequest, ContentIndexSummary, EvidenceTaskRequest, TaskInputIdentity,
+};
 use domain::{CaseId, DataSourceId};
 use persistence_source::repositories::{content_index_repo::ContentIndexRepo, file_repo::FileRepo};
 use search::SearchIndex;
@@ -9,37 +12,37 @@ use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
-use transport::{
-    dto::{ContentIndexSummaryDto, EvidenceTaskRequestDto},
-    CommandError,
-};
+use transport::CommandError;
 
 pub fn build(
     connection: &rusqlite::Connection,
     root: &Path,
     case: &CaseId,
-    source_id: &str,
+    input: &crate::evidence_tasks::PreparedTaskInput,
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<ContentIndexSummaryDto, CommandError> {
+) -> Result<ContentIndexSummary, CommandError> {
     ensure_active(cancel)?;
-    let request = EvidenceTaskRequestDto::ContentIndex {
-        data_source_id: source_id.into(),
+    let reference = input.scope.source();
+    let request = EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
+        source_revision: reference.clone(),
+    });
+    input.validate(connection, root, case, &request)?;
+    let TaskInputIdentity::Source {
+        input_fingerprint: revision,
+        ..
+    } = &input.identity
+    else {
+        return Err(CommandError::invalid_input(
+            "Content index requires a source input",
+        ));
     };
-    let revision = crate::evidence_tasks::revision(connection, root, case, &request)?;
-    let source_id = DataSourceId(source_id.into());
+    let source_id = DataSourceId(reference.source_id.clone());
     let source = source_kernel::source_db::open_ready_source_read_only_by_id(
         connection, root, case, &source_id,
     )
     .map_err(CommandError::from_service_error)?;
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
-            .current(&case.0, &source_id.0)
-            .map_err(CommandError::from_service_error)?
-            .0;
-    let scope =
-        source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(root, &reference)
-            .map_err(CommandError::from_service_error)?;
+    let scope = &input.scope;
     let current =
         source_kernel::source_db::registered_source_index_dir(connection, root, &source_id)
             .map_err(CommandError::from_service_error)?;
@@ -54,7 +57,7 @@ pub fn build(
         root,
         case,
         source: &source_id,
-        scope: &scope,
+        scope,
         revision: &revision,
         search_revision: import_core::search_metadata_projection::input_revision(
             &source.connection,
@@ -88,7 +91,7 @@ fn build_prepared(
     next: &Path,
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<ContentIndexSummaryDto, CommandError> {
+) -> Result<ContentIndexSummary, CommandError> {
     if let workspace::Prepared::Published { index, summary } = prepared {
         publication.finish(&index)?;
         return Ok(summary);
@@ -173,10 +176,10 @@ impl Publication<'_> {
     }
 
     fn finish(&self, index: &SearchIndex) -> Result<(), CommandError> {
-        let request = EvidenceTaskRequestDto::ContentIndex {
-            data_source_id: self.source.0.clone(),
-        };
-        if crate::evidence_tasks::revision(self.connection, self.root, self.case, &request)?
+        let request = EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
+            source_revision: self.scope.source().clone(),
+        });
+        if crate::evidence_tasks::fingerprint(self.connection, self.root, self.case, &request)?
             != self.revision
         {
             return Err(CommandError::security(
@@ -210,7 +213,7 @@ fn seal_build(
     next: &Path,
     index: &SearchIndex,
     mut marker: manifest::Manifest,
-) -> Result<ContentIndexSummaryDto, CommandError> {
+) -> Result<ContentIndexSummary, CommandError> {
     if projection::processed(&marker.summary) != marker.summary.expected
         || index.document_count().map_err(index_error)? != marker.summary.expected
     {
@@ -232,7 +235,7 @@ fn ensure_active(cancel: &AtomicBool) -> Result<(), CommandError> {
     }
     Ok(())
 }
-fn encode(summary: &ContentIndexSummaryDto) -> Result<String, CommandError> {
+fn encode(summary: &ContentIndexSummary) -> Result<String, CommandError> {
     serde_json::to_string(summary).map_err(CommandError::from_service_error)
 }
 fn index_error(error: search::indexer::tantivy_writer::IndexError) -> CommandError {
@@ -254,7 +257,7 @@ fn index_source(
     publication: &Publication<'_>,
     index: &SearchIndex,
     run: IndexPageContext<'_>,
-    summary: &mut ContentIndexSummaryDto,
+    summary: &mut ContentIndexSummary,
     after: &mut String,
 ) -> Result<u64, CommandError> {
     let mut context = evidence_access::file_service::SourceReadContext::new(
@@ -275,7 +278,7 @@ fn index_remaining(
     context: &mut evidence_access::file_service::SourceReadContext<'_>,
     writer: &mut search::SearchMetadataWriter,
     run: IndexPageContext<'_>,
-    summary: &mut ContentIndexSummaryDto,
+    summary: &mut ContentIndexSummary,
     after: &mut String,
 ) -> Result<(), CommandError> {
     loop {

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { EmulationBypassAction } from '@/types/models';
 import { Badge } from '@/app/components/ui/badge';
 import { Checkbox } from '@/app/components/ui/checkbox';
 import { Field, FieldLabel } from '@/app/components/ui/field';
@@ -71,8 +72,8 @@ function WindowsBypassFieldset({ model }: WindowsLaunchPanelProps) {
           <Field>
             <FieldLabel htmlFor="emulation-windows-action">{t('emulationPage.bypass.action')}</FieldLabel>
             <Select
-              value={model.bypassAction}
-              onValueChange={(value) => model.selectBypassAction(value as typeof model.bypassAction)}
+              value={model.bypassAction.toString()}
+              onValueChange={(value) => model.selectBypassAction(Number(value) as EmulationBypassAction)}
             >
               <SelectTrigger
                 id="emulation-windows-action"
@@ -82,8 +83,12 @@ function WindowsBypassFieldset({ model }: WindowsLaunchPanelProps) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="clearPassword">{t('emulationPage.bypass.clearPassword')}</SelectItem>
-                <SelectItem value="enableAndClearPassword">{t('emulationPage.bypass.enableAndClear')}</SelectItem>
+                <SelectItem value={EmulationBypassAction.CLEAR_PASSWORD.toString()}>
+                  {t('emulationPage.bypass.clearPassword')}
+                </SelectItem>
+                <SelectItem value={EmulationBypassAction.ENABLE_AND_CLEAR_PASSWORD.toString()}>
+                  {t('emulationPage.bypass.enableAndClear')}
+                </SelectItem>
               </SelectContent>
             </Select>
           </Field>

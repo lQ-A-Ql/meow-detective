@@ -88,8 +88,8 @@ function recovery(overrides: Partial<DeletedFileRecovery> = {}): DeletedFileReco
     inode: '42',
     originalPath: '/tmp/deleted.bin',
     entryType: 'file',
-    declaredSize: 4,
-    recoverableBytes: 4,
+    declaredSize: 4n,
+    recoverableBytes: 4n,
     completeness: 'partial',
     allocationState: 'free',
     recoveryMethod: 'ext4_jbd2_deleted_inode',
@@ -99,9 +99,9 @@ function recovery(overrides: Partial<DeletedFileRecovery> = {}): DeletedFileReco
         ordinal: 1,
         rangeRole: 'content',
         sourceKind: 'filesystem',
-        logicalOffset: 0,
-        sourceOffset: 4096,
-        length: 4,
+        logicalOffset: 0n,
+        sourceOffset: 4096n,
+        length: 4n,
         allocationState: 'free',
         sha256: 'b'.repeat(64),
       },
@@ -122,17 +122,17 @@ function recoveryPage(recoveries: DeletedFileRecovery[]): DeletedRecoveryPage {
       logKind: 'internal_log',
       snapshotIdentitySha256: 'c'.repeat(64),
       state: 'complete',
-      transactionCount: 10,
-      candidateCount: recoveries.length,
+      transactionCount: 10n,
+      candidateCount: BigInt(recoveries.length),
       warnings: [],
       startedAt: '2026-07-21T00:00:00Z',
       completedAt: '2026-07-21T00:00:01Z',
       issues: [],
     },
     recoveries,
-    offset: 0,
+    offset: 0n,
     limit: 100,
-    total: recoveries.length,
+    total: BigInt(recoveries.length),
   };
 }
 
@@ -180,7 +180,7 @@ describe('useDeletedRecoveryModel', () => {
     });
 
     await waitFor(() => expect(result.current.state).toBe('ready'));
-    expect(mocks.listDeletedRecoveries).toHaveBeenCalledWith(source.id, 2, 0, 100);
+    expect(mocks.listDeletedRecoveries).toHaveBeenCalledWith('case-1', source.id, 2, 0n, 100);
   });
 
   it('selects NTFS and excludes Linux filesystems for a Windows source', async () => {
@@ -192,7 +192,7 @@ describe('useDeletedRecoveryModel', () => {
 
     await waitFor(() => expect(result.current.state).toBe('ready'));
     expect(result.current.partitions.map((partition) => partition.index)).toEqual([1]);
-    expect(mocks.listDeletedRecoveries).toHaveBeenCalledWith(windowsSource.id, 1, 0, 100);
+    expect(mocks.listDeletedRecoveries).toHaveBeenCalledWith('case-1', windowsSource.id, 1, 0n, 100);
   });
 
   it('reads bytes through the verified recovery range API', async () => {
@@ -200,10 +200,10 @@ describe('useDeletedRecoveryModel', () => {
     mocks.listDeletedRecoveries.mockResolvedValue(recoveryPage([item]));
     mocks.readDeletedRecoveryRange.mockResolvedValue({
       recoveryId,
-      offset: 0,
-      bytesBase64: btoa('\0ABC'),
+      offset: 0n,
+      data: new Uint8Array([0, 65, 66, 67]),
       bytesRead: 4,
-      declaredSize: 4,
+      declaredSize: 4n,
       eof: true,
       verifiedRangeOrdinals: [1],
     });
@@ -217,7 +217,7 @@ describe('useDeletedRecoveryModel', () => {
     act(() => result.current.readSelectedRange());
 
     await waitFor(() => expect(result.current.preview?.bytes).toEqual(new Uint8Array([0, 65, 66, 67])));
-    expect(mocks.readDeletedRecoveryRange).toHaveBeenCalledWith(source.id, recoveryId, 0, 4);
+    expect(mocks.readDeletedRecoveryRange).toHaveBeenCalledWith('case-1', source.id, recoveryId, 0n, 4);
   });
 
   it('exports only complete candidates through the platform save adapter', async () => {
@@ -225,7 +225,7 @@ describe('useDeletedRecoveryModel', () => {
     mocks.listDeletedRecoveries.mockResolvedValue(recoveryPage([item]));
     mocks.exportDeletedRecovery.mockResolvedValue({
       recoveryId,
-      bytesWritten: 4,
+      bytesWritten: 4n,
       sha256: 'd'.repeat(64),
     });
     const { result } = renderHook(() => useDeletedRecoveryModel(source, true), {
@@ -238,7 +238,13 @@ describe('useDeletedRecoveryModel', () => {
 
     await waitFor(() => expect(mocks.exportDeletedRecovery).toHaveBeenCalledTimes(1));
     expect(mocks.saveDialog).toHaveBeenCalledWith({ defaultPath: 'deleted.bin' });
-    expect(mocks.exportDeletedRecovery).toHaveBeenCalledWith(source.id, recoveryId, 'D:/exports/deleted.bin', false);
+    expect(mocks.exportDeletedRecovery).toHaveBeenCalledWith(
+      'case-1',
+      source.id,
+      recoveryId,
+      'D:/exports/deleted.bin',
+      false,
+    );
   });
 
   it('runs a scan against the selected source partition', async () => {
@@ -260,7 +266,7 @@ describe('useDeletedRecoveryModel', () => {
 
     act(() => result.current.runScan());
 
-    await waitFor(() => expect(mocks.runDeletedRecovery).toHaveBeenCalledWith(source.id, 2));
+    await waitFor(() => expect(mocks.runDeletedRecovery).toHaveBeenCalledWith('case-1', source.id, 2));
     await waitFor(() => expect(result.current.state).toBe('ready'));
   });
 });

@@ -27,8 +27,8 @@ fn report_catalog_ready(
 ) -> Result<(), CommandError> {
     emit_timed_phase_profile(
         ctx,
-        transport::dto::ImportPhaseDto::BuildIndexes,
-        transport::dto::ImportPhaseStateDto::Completed,
+        domain::import::ImportPhase::BuildIndexes,
+        domain::import::ImportPhaseState::Completed,
         70,
         elapsed,
         format!(

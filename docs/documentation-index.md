@@ -2,7 +2,7 @@
 
 ## 1. 收录边界
 
-Git 仅收录可长期维护的支持矩阵、IPC/数据契约、安全边界、验证基线和依赖治理文档。
+Git 仅收录可长期维护的支持矩阵、IPC/数据协议、安全边界、验证基线和依赖治理文档。
 架构、模块设计、开发计划、算法研究、开发日志、阶段汇报、审计过程稿、真实样本运行记录、
 benchmark 输出、release drill、roadmap、runbook、walkthrough 和编辑器状态由工作站本地保存，
 不进入版本库。仍在执行的 SQLite + Fjall 修复登记作为长期维护记录单独收录。
@@ -10,16 +10,17 @@ benchmark 输出、release drill、roadmap、runbook、walkthrough 和编辑器�
 文档保留白名单由根目录 `.gitignore` 维护；`scripts/check-doc-archive.ps1` 验证没有被忽略的
 过程文档残留在 Git 索引中，并对所有保留文档执行严格 UTF-8 校验。
 
-## 2. 契约与支持边界
+## 2. 协议与支持边界
 
 | 主题 | 文档 |
 |---|---|
 | IPC 事件 | `docs/ipc-event-contract.md` |
+| 案件生命周期统一数据流协议与验收 | `docs/case-lifecycle-dataflow-protocol.md` |
 | Parser 支持矩阵 | `docs/parser-support-matrix.md` |
 | 已知不支持格式 | `docs/known-unsupported-formats.md` |
-| PST/OST/mbox 支持契约 | `docs/pst-ost-mbox-support.md` |
+| PST/OST/mbox 支持规范 | `docs/pst-ost-mbox-support.md` |
 | Expected JSON | `docs/expected-json-contract.md` |
-| 插件开发契约 | `docs/plugin-development-contract.md` |
+| 插件开发规范 | `docs/plugin-development-contract.md` |
 | LV 映射与 MD RAID 开发 | `docs/lv-mapping-and-mdraid-development.md` |
 | 检材3 LV/RAID 分析结论 | `docs/lv-raid-evidence-analysis.md` |
 
@@ -53,17 +54,17 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | 事实 | 当前值 |
 |---|---:|
 | Rust workspace crate | 53 |
-| Tauri commands | 171 |
+| Tauri commands | 168 |
 | app-services source modules | 56 |
 | SQLite repositories | 78 logical repositories |
-| SQLite migration scripts | 95 |
-| frontend test files | 191 |
+| SQLite migration scripts | 97 |
+| frontend test files | 192 |
 
 | 路径 | 数量 |
 |---|---:|
 | `frontend/src/app/pages/*.tsx` | 12 |
-| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 191 |
-| `apps/desktop/src-tauri/src/commands/**/*.rs` | 171 |
+| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 192 |
+| `apps/desktop/src-tauri/src/commands/**/*.rs` | 168 |
 
 能力边界由模块可见性、依赖方向和资源所有权约束。源码体积由模块与函数守卫检查；资源预算由运行时准入管理。
 

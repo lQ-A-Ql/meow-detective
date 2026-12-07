@@ -1,5 +1,6 @@
+use domain::import::benchmark::ImportBenchmarkPhase as Phase;
 use evidence_access::file_service::EnumerationStats;
-use transport::{dto::import_benchmark::ImportBenchmarkPhaseDto as Phase, CommandError};
+use transport::CommandError;
 
 use crate::import_pipeline::{context::ImportJobContext, fjall_projection, phases, profile};
 

@@ -1,0 +1,1171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage",
+  "$defs": {
+    ".meow.analysis.v1.CorrelationCoverageStatus": {
+      "type": "string",
+      "enum": [
+        "CORRELATION_COVERAGE_STATUS_UNSPECIFIED",
+        "CORRELATION_COVERAGE_STATUS_COVERED",
+        "CORRELATION_COVERAGE_STATUS_REVIEW",
+        "CORRELATION_COVERAGE_STATUS_MISSING"
+      ]
+    },
+    ".meow.analysis.v1.CorrelationFamilyCoverage": {
+      "properties": {
+        "family": {
+          "$ref": "#/$defs/.meow.analysis.v1.CorrelationFamilyCoverage.family"
+        },
+        "displayName": {
+          "$ref": "#/$defs/.meow.analysis.v1.CorrelationFamilyCoverage.display_name"
+        },
+        "status": {
+          "$ref": "#/$defs/.meow.analysis.v1.CorrelationFamilyCoverage.status"
+        },
+        "leadCount": {
+          "$ref": "#/$defs/.meow.analysis.v1.CorrelationFamilyCoverage.lead_count"
+        },
+        "highConfidenceLeadCount": {
+          "$ref": "#/$defs/.meow.analysis.v1.CorrelationFamilyCoverage.high_confidence_lead_count"
+        },
+        "reviewLeadCount": {
+          "$ref": "#/$defs/.meow.analysis.v1.CorrelationFamilyCoverage.review_lead_count"
+        },
+        "clusterCount": {
+          "$ref": "#/$defs/.meow.analysis.v1.CorrelationFamilyCoverage.cluster_count"
+        },
+        "sampleSignals": {
+          "$ref": "#/$defs/.meow.analysis.v1.CorrelationFamilyCoverage.sample_signals"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.analysis.v1.CorrelationFamilyCoverage.cluster_count": {
+      "type": "integer"
+    },
+    ".meow.analysis.v1.CorrelationFamilyCoverage.display_name": {
+      "type": "string"
+    },
+    ".meow.analysis.v1.CorrelationFamilyCoverage.family": {
+      "type": "string"
+    },
+    ".meow.analysis.v1.CorrelationFamilyCoverage.high_confidence_lead_count": {
+      "type": "integer"
+    },
+    ".meow.analysis.v1.CorrelationFamilyCoverage.lead_count": {
+      "type": "integer"
+    },
+    ".meow.analysis.v1.CorrelationFamilyCoverage.review_lead_count": {
+      "type": "integer"
+    },
+    ".meow.analysis.v1.CorrelationFamilyCoverage.sample_signals": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.analysis.v1.CorrelationFamilyCoverage.status": {
+      "$ref": "#/$defs/.meow.analysis.v1.CorrelationCoverageStatus"
+    },
+    ".meow.analysis.v1.GuaranteeLevel": {
+      "type": "string",
+      "enum": [
+        "GUARANTEE_LEVEL_UNSPECIFIED",
+        "GUARANTEE_LEVEL_GUARANTEED",
+        "GUARANTEE_LEVEL_BEST_EFFORT",
+        "GUARANTEE_LEVEL_EXPERIMENTAL",
+        "GUARANTEE_LEVEL_NOT_GUARANTEED"
+      ]
+    },
+    ".meow.common.v1.SourceRevisionRef": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.case_id"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.source_id"
+        },
+        "revision": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.revision"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Case-scoped source revision. This is the wire form of domain SourceRevisionRef."
+    },
+    ".meow.common.v1.SourceRevisionRef.case_id": {
+      "type": "string"
+    },
+    ".meow.common.v1.SourceRevisionRef.revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.SourceRevisionRef.source_id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Cluster": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.id"
+        },
+        "title": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.title"
+        },
+        "summary": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.summary"
+        },
+        "confidence": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.confidence"
+        },
+        "families": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.families"
+        },
+        "primaryFileId": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.primary_file_id"
+        },
+        "artifactCount": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.artifact_count"
+        },
+        "timelineCount": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.timeline_count"
+        },
+        "nodeIds": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.node_ids"
+        },
+        "edgeIds": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.edge_ids"
+        },
+        "provenance": {
+          "$ref": "#/$defs/.meow.correlation.v1.Cluster.provenance"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.correlation.v1.Cluster.artifact_count": {
+      "type": "integer"
+    },
+    ".meow.correlation.v1.Cluster.confidence": {
+      "$ref": "#/$defs/.meow.correlation.v1.Confidence"
+    },
+    ".meow.correlation.v1.Cluster.edge_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Cluster.families": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Cluster.id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Cluster.node_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Cluster.primary_file_id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Cluster.provenance": {
+      "items": {
+        "$ref": "#/$defs/.meow.correlation.v1.Provenance"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Cluster.summary": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Cluster.timeline_count": {
+      "type": "integer"
+    },
+    ".meow.correlation.v1.Cluster.title": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Confidence": {
+      "type": "string",
+      "enum": [
+        "CONFIDENCE_UNSPECIFIED",
+        "CONFIDENCE_DIRECT",
+        "CONFIDENCE_STRONG",
+        "CONFIDENCE_WEAK",
+        "CONFIDENCE_HEURISTIC"
+      ]
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage": {
+      "properties": {
+        "generatedAt": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.generated_at"
+        },
+        "nodeCount": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.node_count"
+        },
+        "edgeCount": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.edge_count"
+        },
+        "clusterCount": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.cluster_count"
+        },
+        "leadCount": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.lead_count"
+        },
+        "familyCoverage": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.family_coverage"
+        },
+        "offset": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.offset"
+        },
+        "limit": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.limit"
+        },
+        "hasMore": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.has_more"
+        },
+        "nextOffset": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.next_offset"
+            }
+          ]
+        },
+        "nodes": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.nodes"
+        },
+        "edges": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.edges"
+        },
+        "clusters": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.clusters"
+        },
+        "leads": {
+          "$ref": "#/$defs/.meow.correlation.v1.CorrelationSnapshotPage.leads"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.cluster_count": {
+      "type": "integer"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.clusters": {
+      "items": {
+        "$ref": "#/$defs/.meow.correlation.v1.Cluster"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.edge_count": {
+      "type": "integer"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.edges": {
+      "items": {
+        "$ref": "#/$defs/.meow.correlation.v1.Edge"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.family_coverage": {
+      "items": {
+        "$ref": "#/$defs/.meow.analysis.v1.CorrelationFamilyCoverage"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.generated_at": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.has_more": {
+      "type": "boolean"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.lead_count": {
+      "type": "integer"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.leads": {
+      "items": {
+        "$ref": "#/$defs/.meow.correlation.v1.Lead"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.limit": {
+      "type": "integer"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.next_offset": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.node_count": {
+      "type": "integer"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.nodes": {
+      "items": {
+        "$ref": "#/$defs/.meow.correlation.v1.Node"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.CorrelationSnapshotPage.offset": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.correlation.v1.Edge": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/.meow.correlation.v1.Edge.id"
+        },
+        "kind": {
+          "$ref": "#/$defs/.meow.correlation.v1.Edge.kind"
+        },
+        "fromNodeId": {
+          "$ref": "#/$defs/.meow.correlation.v1.Edge.from_node_id"
+        },
+        "toNodeId": {
+          "$ref": "#/$defs/.meow.correlation.v1.Edge.to_node_id"
+        },
+        "summary": {
+          "$ref": "#/$defs/.meow.correlation.v1.Edge.summary"
+        },
+        "confidence": {
+          "$ref": "#/$defs/.meow.correlation.v1.Edge.confidence"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.correlation.v1.Edge.confidence": {
+      "$ref": "#/$defs/.meow.correlation.v1.Confidence"
+    },
+    ".meow.correlation.v1.Edge.from_node_id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Edge.id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Edge.kind": {
+      "$ref": "#/$defs/.meow.correlation.v1.EdgeKind"
+    },
+    ".meow.correlation.v1.Edge.summary": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Edge.to_node_id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.EdgeKind": {
+      "type": "string",
+      "enum": [
+        "EDGE_KIND_UNSPECIFIED",
+        "EDGE_KIND_SOURCE_REFERENCE",
+        "EDGE_KIND_SHARED_SOURCE_OBJECT",
+        "EDGE_KIND_TEMPORAL_CONTEXT",
+        "EDGE_KIND_PATH_MATCH",
+        "EDGE_KIND_NAME_MATCH",
+        "EDGE_KIND_RECOVERED_ORIGINAL_PATH"
+      ]
+    },
+    ".meow.correlation.v1.JumpTarget": {
+      "properties": {
+        "route": {
+          "$ref": "#/$defs/.meow.correlation.v1.JumpTarget.route"
+        },
+        "targetId": {
+          "$ref": "#/$defs/.meow.correlation.v1.JumpTarget.target_id"
+        },
+        "label": {
+          "$ref": "#/$defs/.meow.correlation.v1.JumpTarget.label"
+        },
+        "evidenceRef": {
+          "$ref": "#/$defs/.meow.correlation.v1.JumpTarget.evidence_ref"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.correlation.v1.JumpTarget.evidence_ref": {
+      "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef"
+    },
+    ".meow.correlation.v1.JumpTarget.label": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.JumpTarget.route": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.JumpTarget.target_id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Lead": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.id"
+        },
+        "title": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.title"
+        },
+        "summary": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.summary"
+        },
+        "confidence": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.confidence"
+        },
+        "families": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.families"
+        },
+        "primaryFileId": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.primary_file_id"
+        },
+        "supportingNodeIds": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.supporting_node_ids"
+        },
+        "matchSignals": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.match_signals"
+        },
+        "jumps": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.jumps"
+        },
+        "provenance": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.provenance"
+        },
+        "caveats": {
+          "$ref": "#/$defs/.meow.correlation.v1.Lead.caveats"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.correlation.v1.Lead.caveats": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Lead.confidence": {
+      "$ref": "#/$defs/.meow.correlation.v1.Confidence"
+    },
+    ".meow.correlation.v1.Lead.families": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Lead.id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Lead.jumps": {
+      "items": {
+        "$ref": "#/$defs/.meow.correlation.v1.JumpTarget"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Lead.match_signals": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Lead.primary_file_id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Lead.provenance": {
+      "items": {
+        "$ref": "#/$defs/.meow.correlation.v1.Provenance"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Lead.summary": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Lead.supporting_node_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Lead.title": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Node": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/.meow.correlation.v1.Node.id"
+        },
+        "kind": {
+          "$ref": "#/$defs/.meow.correlation.v1.Node.kind"
+        },
+        "title": {
+          "$ref": "#/$defs/.meow.correlation.v1.Node.title"
+        },
+        "subtitle": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.correlation.v1.Node.subtitle"
+            }
+          ]
+        },
+        "sourceObjectId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.correlation.v1.Node.source_object_id"
+            }
+          ]
+        },
+        "relatedCount": {
+          "$ref": "#/$defs/.meow.correlation.v1.Node.related_count"
+        },
+        "badges": {
+          "$ref": "#/$defs/.meow.correlation.v1.Node.badges"
+        },
+        "jumps": {
+          "$ref": "#/$defs/.meow.correlation.v1.Node.jumps"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.correlation.v1.Node.badges": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Node.id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Node.jumps": {
+      "items": {
+        "$ref": "#/$defs/.meow.correlation.v1.JumpTarget"
+      },
+      "type": "array"
+    },
+    ".meow.correlation.v1.Node.kind": {
+      "$ref": "#/$defs/.meow.correlation.v1.NodeKind"
+    },
+    ".meow.correlation.v1.Node.related_count": {
+      "type": "integer"
+    },
+    ".meow.correlation.v1.Node.source_object_id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Node.subtitle": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Node.title": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.NodeKind": {
+      "type": "string",
+      "enum": [
+        "NODE_KIND_UNSPECIFIED",
+        "NODE_KIND_FILE",
+        "NODE_KIND_ARTIFACT",
+        "NODE_KIND_TIMELINE_EVENT"
+      ]
+    },
+    ".meow.correlation.v1.Provenance": {
+      "properties": {
+        "sourceKind": {
+          "$ref": "#/$defs/.meow.correlation.v1.Provenance.source_kind"
+        },
+        "sourceRecordId": {
+          "$ref": "#/$defs/.meow.correlation.v1.Provenance.source_record_id"
+        },
+        "sourceLabel": {
+          "$ref": "#/$defs/.meow.correlation.v1.Provenance.source_label"
+        },
+        "producer": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.correlation.v1.Provenance.producer"
+            }
+          ]
+        },
+        "producerVersion": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.correlation.v1.Provenance.producer_version"
+            }
+          ]
+        },
+        "guaranteeLevel": {
+          "$ref": "#/$defs/.meow.correlation.v1.Provenance.guarantee_level"
+        },
+        "warningSummary": {
+          "$ref": "#/$defs/.meow.correlation.v1.Provenance.warning_summary"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.correlation.v1.Provenance.guarantee_level": {
+      "$ref": "#/$defs/.meow.analysis.v1.GuaranteeLevel"
+    },
+    ".meow.correlation.v1.Provenance.producer": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Provenance.producer_version": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Provenance.source_kind": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Provenance.source_label": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Provenance.source_record_id": {
+      "type": "string"
+    },
+    ".meow.correlation.v1.Provenance.warning_summary": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.evidence.v1.ArtifactEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.ArtifactEvidenceRef.generation"
+        },
+        "artifactId": {
+          "$ref": "#/$defs/.meow.evidence.v1.ArtifactEvidenceRef.artifact_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.ArtifactEvidenceRef.artifact_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.ArtifactEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.AssertionRef": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.evidence.v1.AssertionRef.case_id"
+        },
+        "logicalKey": {
+          "$ref": "#/$defs/.meow.evidence.v1.AssertionRef.logical_key"
+        },
+        "versionId": {
+          "$ref": "#/$defs/.meow.evidence.v1.AssertionRef.version_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.AssertionRef.case_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.AssertionRef.logical_key": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.AssertionRef.version_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.EvidenceRef": {
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "file"
+              ]
+            },
+            {
+              "required": [
+                "artifact"
+              ]
+            },
+            {
+              "required": [
+                "timeline"
+              ]
+            },
+            {
+              "required": [
+                "sourceRevision"
+              ]
+            },
+            {
+              "required": [
+                "structureTarget"
+              ]
+            },
+            {
+              "required": [
+                "observation"
+              ]
+            },
+            {
+              "required": [
+                "objectVersion"
+              ]
+            },
+            {
+              "required": [
+                "assertion"
+              ]
+            },
+            {
+              "required": [
+                "receipt"
+              ]
+            },
+            {
+              "required": [
+                "finding"
+              ]
+            },
+            {
+              "required": [
+                "report"
+              ]
+            },
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "file"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "artifact"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "timeline"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sourceRevision"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "structureTarget"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "observation"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "objectVersion"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "assertion"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "receipt"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "finding"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "report"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "file": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.file"
+            }
+          ]
+        },
+        "artifact": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.artifact"
+            }
+          ]
+        },
+        "timeline": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.timeline"
+            }
+          ]
+        },
+        "sourceRevision": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.source_revision"
+            }
+          ]
+        },
+        "structureTarget": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.structure_target"
+            }
+          ]
+        },
+        "observation": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.observation"
+            }
+          ]
+        },
+        "objectVersion": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.object_version"
+            }
+          ]
+        },
+        "assertion": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.assertion"
+            }
+          ]
+        },
+        "receipt": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.receipt"
+            }
+          ]
+        },
+        "finding": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.finding"
+            }
+          ]
+        },
+        "report": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.report"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.EvidenceRef.artifact": {
+      "$ref": "#/$defs/.meow.evidence.v1.ArtifactEvidenceRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.assertion": {
+      "$ref": "#/$defs/.meow.evidence.v1.AssertionRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.file": {
+      "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.finding": {
+      "$ref": "#/$defs/.meow.evidence.v1.FindingRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.object_version": {
+      "$ref": "#/$defs/.meow.evidence.v1.ObjectVersionRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.observation": {
+      "$ref": "#/$defs/.meow.evidence.v1.ObservationRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.receipt": {
+      "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.report": {
+      "$ref": "#/$defs/.meow.evidence.v1.ReportRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.source_revision": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.structure_target": {
+      "$ref": "#/$defs/.meow.evidence.v1.StructureTargetRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.timeline": {
+      "$ref": "#/$defs/.meow.evidence.v1.TimelineEvidenceRef"
+    },
+    ".meow.evidence.v1.FileEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef.generation"
+        },
+        "fileEntryId": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef.file_entry_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.FileEvidenceRef.file_entry_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.FindingRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.FindingRef.generation"
+        },
+        "findingId": {
+          "$ref": "#/$defs/.meow.evidence.v1.FindingRef.finding_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.FindingRef.finding_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FindingRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.GenerationRef": {
+      "properties": {
+        "sourceRevision": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.source_revision"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.generation"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.GenerationRef.generation": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.GenerationRef.source_revision": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
+    ".meow.evidence.v1.ObjectVersionRef": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.evidence.v1.ObjectVersionRef.case_id"
+        },
+        "objectVersionId": {
+          "$ref": "#/$defs/.meow.evidence.v1.ObjectVersionRef.object_version_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.ObjectVersionRef.case_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.ObjectVersionRef.object_version_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.ObservationRef": {
+      "properties": {
+        "sourceRevision": {
+          "$ref": "#/$defs/.meow.evidence.v1.ObservationRef.source_revision"
+        },
+        "observationId": {
+          "$ref": "#/$defs/.meow.evidence.v1.ObservationRef.observation_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.ObservationRef.observation_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.ObservationRef.source_revision": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
+    ".meow.evidence.v1.ReceiptKind": {
+      "type": "string",
+      "enum": [
+        "RECEIPT_KIND_UNSPECIFIED",
+        "RECEIPT_KIND_READ_VERIFICATION",
+        "RECEIPT_KIND_SNAPSHOT_ANALYSIS",
+        "RECEIPT_KIND_SOURCE_PUBLICATION",
+        "RECEIPT_KIND_OBSERVATION_PUBLICATION"
+      ]
+    },
+    ".meow.evidence.v1.ReceiptRef": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef.kind"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef.generation"
+        },
+        "id": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef.id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.ReceiptRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.ReceiptRef.id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.ReceiptRef.kind": {
+      "$ref": "#/$defs/.meow.evidence.v1.ReceiptKind"
+    },
+    ".meow.evidence.v1.ReportRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReportRef.generation"
+        },
+        "reportId": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReportRef.report_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.ReportRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.ReportRef.report_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.StructureTargetRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.StructureTargetRef.generation"
+        },
+        "targetId": {
+          "$ref": "#/$defs/.meow.evidence.v1.StructureTargetRef.target_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.StructureTargetRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.StructureTargetRef.target_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.TimelineEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.TimelineEvidenceRef.generation"
+        },
+        "timelineEventId": {
+          "$ref": "#/$defs/.meow.evidence.v1.TimelineEvidenceRef.timeline_event_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.TimelineEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.TimelineEvidenceRef.timeline_event_id": {
+      "type": "string"
+    }
+  }
+}

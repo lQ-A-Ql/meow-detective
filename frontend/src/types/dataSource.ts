@@ -27,22 +27,15 @@ export type DataSourceDerivation = Omit<ProtoDerivation, '$typeName' | 'parents'
 export type LinuxRootMount = Omit<ProtoRoot, '$typeName'>;
 export type DataSourcePartition = Omit<ProtoPartition, '$typeName'>;
 
-export interface NestedEvidenceLineage {
-  parentFileId?: string;
-  parentDataSourceId: string;
-  nestedFilePath: string;
-  derivedDataSourceId?: string;
-  offset: number;
-  length: number;
-  probeKind: string;
-}
-
-export interface NestedEvidenceMaterialized {
-  lineage: NestedEvidenceLineage;
-  derivedDataSourceId: string;
-  importState: string;
-  importJobId?: string;
-}
+export type NestedEvidenceLineage = import('@/gen/proto/meow/nested/v1/nested_pb').NestedLineage;
+export type NestedEvidenceMaterialized = Omit<
+  import('@/gen/proto/meow/nested/v1/nested_pb').NestedMaterialized,
+  'lineage'
+> & {
+  lineage: NestedEvidenceLineage & {
+    parentFileRef: import('@/gen/proto/meow/evidence/v1/reference_pb').EvidenceRef;
+  };
+};
 
 export interface BitLockerProtector {
   code: number;

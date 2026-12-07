@@ -60,12 +60,12 @@ describe('AnalysisPanels sub-components', () => {
     it('renders visit data when summary is provided', () => {
       const summary = {
         status: 'parsed' as const,
-        visitTotal: 1,
-        downloadTotal: 0,
-        cookieTotal: 0,
-        sessionTotal: 0,
-        passwordTotal: 0,
-        extensionTotal: 0,
+        visitTotal: 1n,
+        downloadTotal: 0n,
+        cookieTotal: 0n,
+        sessionTotal: 0n,
+        passwordTotal: 0n,
+        extensionTotal: 0n,
         generatedAt: '2026-06-01T10:00:00Z',
         warnings: [],
         visits: [
@@ -78,7 +78,7 @@ describe('AnalysisPanels sub-components', () => {
             url: 'https://example.com',
             title: 'Example',
             visitTime: '2026-06-01T10:00:00Z',
-            visitCount: 1,
+            visitCount: 1n,
           },
         ],
         downloads: [],

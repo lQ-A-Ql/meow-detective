@@ -1,12 +1,13 @@
 use app_services::structure_run_capabilities::NativeProcessingProgress;
-use transport::dto::{AnalysisExtractionProgressDto, TaskProgressWorkDto};
+use domain::analysis_query::AnalysisExtractionProgressDto;
+use domain::import::TimelineWork;
 use transport::proto::meow::events::{lifecycle::v1 as life, v1::event_frame::Payload};
 
 use super::TauriImportEventSink;
 use crate::events::event_bridge;
 
 impl NativeProcessingProgress for TauriImportEventSink {
-    fn run_changed(&self, signal: &transport::dto::StructureRunSignalDto) {
+    fn run_changed(&self, signal: &domain::structure_query::RunSignal) {
         *self.attempt.lock().expect("import attempt lock") = Some(signal.attempt_id.clone());
         if let Err(error) = event_bridge::emit_event(
             &self.app,
@@ -24,16 +25,16 @@ impl NativeProcessingProgress for TauriImportEventSink {
         &self,
         case_id: &str,
         source_id: &str,
-        work: TaskProgressWorkDto,
+        work: TimelineWork,
         done: u64,
         total: Option<u64>,
     ) {
         let phase = match work {
-            TaskProgressWorkDto::TimelineIdentity => "identity",
-            TaskProgressWorkDto::TimelineWorkspace => "workspace",
-            TaskProgressWorkDto::TimelineEvents => "events",
-            TaskProgressWorkDto::TimelineGraphPrepare => "graphPrepare",
-            TaskProgressWorkDto::TimelineGraph => "graph",
+            TimelineWork::TimelineIdentity => "identity",
+            TimelineWork::TimelineWorkspace => "workspace",
+            TimelineWork::TimelineEvents => "events",
+            TimelineWork::TimelineGraphPrepare => "graphPrepare",
+            TimelineWork::TimelineGraph => "graph",
         };
         let attempt_id = self
             .attempt

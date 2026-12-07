@@ -1,9 +1,6 @@
 use prost::Message;
 
-use crate::{
-    proto::meow::plugins::actions::v1 as wire,
-    CommandError,
-};
+use crate::{proto::meow::plugins::actions::v1 as wire, CommandError};
 
 pub fn request(value: wire::ListPluginActionsRequest) -> Result<String, CommandError> {
     if value.plugin_id.trim().is_empty() || value.plugin_id.len() > 256 {

@@ -6,12 +6,12 @@ import type { BrowserHistorySummary } from '@/types/models';
 
 const emptySummary: BrowserHistorySummary = {
   status: 'parsed',
-  visitTotal: 0,
-  downloadTotal: 0,
-  cookieTotal: 0,
-  sessionTotal: 0,
-  passwordTotal: 0,
-  extensionTotal: 0,
+  visitTotal: 0n,
+  downloadTotal: 0n,
+  cookieTotal: 0n,
+  sessionTotal: 0n,
+  passwordTotal: 0n,
+  extensionTotal: 0n,
   visits: [],
   downloads: [],
   cookies: [],
@@ -41,7 +41,7 @@ describe('BrowserHistoryPanel', () => {
   it('renders visit data when summary is provided', () => {
     const summary: BrowserHistorySummary = {
       ...emptySummary,
-      visitTotal: 1,
+      visitTotal: 1n,
       visits: [
         {
           artifactId: 'v1',
@@ -52,7 +52,7 @@ describe('BrowserHistoryPanel', () => {
           url: 'https://example.com',
           title: 'Example Site',
           visitTime: '2026-06-01T10:00:00Z',
-          visitCount: 3,
+          visitCount: 3n,
         },
       ],
     };

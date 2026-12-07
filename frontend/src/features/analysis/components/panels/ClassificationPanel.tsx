@@ -4,6 +4,7 @@ import { Tooltip } from '@/app/components/ui/tooltip';
 import { Button } from '@/app/components/ui/button';
 import { useTranslation } from 'react-i18next';
 import type { EvidenceClassificationSummary } from '@/types/models';
+import { displayCount } from '@/lib/api/attributes-codec';
 import {
   CATEGORY_COLORS,
   CATEGORY_ICONS,
@@ -25,10 +26,10 @@ export function EvidenceClassificationPanel({ summary }: { summary?: EvidenceCla
     generatedAt: '',
     warnings: [t('analysisPanels.classification.unavailable')],
     totals: {
-      categoryCount: 0,
-      candidateFileCount: 0,
-      totalSize: 0,
-      artifactCount: 0,
+      categoryCount: 0n,
+      candidateFileCount: 0n,
+      totalSize: 0n,
+      artifactCount: 0n,
     },
   };
 
@@ -77,12 +78,16 @@ export function EvidenceClassificationPanel({ summary }: { summary?: EvidenceCla
                 <div className="mb-3 grid grid-cols-2 gap-2 text-[11px]">
                   <Metric
                     label={t('infrastructure.states.candidate')}
-                    value={t('analysisPanels.classification.metricCandidateCount', { count: category.fileCount })}
+                    value={t('analysisPanels.classification.metricCandidateCount', {
+                      count: displayCount(category.fileCount),
+                    })}
                   />
                   <Metric label={t('common.sort.size')} value={formatSize(category.totalSize)} />
                   <Metric
                     label="Artifact"
-                    value={t('analysisPanels.classification.metricArtifactCount', { count: category.artifactCount })}
+                    value={t('analysisPanels.classification.metricArtifactCount', {
+                      count: displayCount(category.artifactCount),
+                    })}
                   />
                   <Metric label={t('graph.details.confidence')} value={`${Math.round(category.confidence * 100)}%`} />
                 </div>
@@ -105,7 +110,7 @@ export function EvidenceClassificationPanel({ summary }: { summary?: EvidenceCla
                           <span>{source.evidenceKind}</span>
                           <span>{source.parser}</span>
                           <span>{formatSize(source.size)}</span>
-                          <span>artifacts={source.artifactCount}</span>
+                          <span>artifacts={source.artifactCount.toString()}</span>
                         </div>
                       </div>
                     ))}

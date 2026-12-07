@@ -1,18 +1,20 @@
 use crate::state::AppState;
 use app_services::registry_browser_service;
-use tauri::State;
-use transport::{
-    dto::{RegistrySubkeyPageDto, RegistrySubkeysRequestDto},
-    CommandError,
+use tauri::{
+    ipc::{Request, Response},
+    State,
 };
 
-#[tauri::command]
-pub async fn list_registry_subkeys(
+#[tauri::command(async)]
+pub fn list_registry_subkeys(
     state: State<'_, AppState>,
-    request: RegistrySubkeysRequestDto,
-) -> Result<RegistrySubkeyPageDto, CommandError> {
-    super::support::run(state.inner().clone(), move |registry, ctx| {
-        registry_browser_service::list_subkeys(registry, ctx, request)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    super::support::run_proto(
+        state.inner().clone(),
+        request,
+        transport::registry_browser::subkeys,
+        registry_browser_service::list_subkeys,
+        transport::registry_browser::subkeys_response,
+    )
 }

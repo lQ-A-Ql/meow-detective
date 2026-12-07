@@ -11,8 +11,8 @@ export interface AnalysisSourceSidebarProps {
   selectedDataSourceId?: string;
   disabled?: boolean;
   progress: Record<ExtractionCategory, AnalysisExtractionProgressInfo>;
-  windowsNodeCounts?: Partial<Record<AnalysisTabKey, number>>;
-  linuxNodeCounts?: Partial<Record<LinuxAnalysisTabKey, number>>;
+  windowsNodeCounts?: Partial<Record<AnalysisTabKey, bigint>>;
+  linuxNodeCounts?: Partial<Record<LinuxAnalysisTabKey, bigint>>;
   activeWindowsTab: AnalysisTabKey;
   activeLinuxTab: LinuxAnalysisTabKey;
   activeAndroidTab: AndroidAnalysisTabKey;

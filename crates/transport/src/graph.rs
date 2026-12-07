@@ -1,9 +1,7 @@
-use crate::{
-    proto::meow::graph::v1 as wire,
-    CommandError,
-};
+use crate::{proto::meow::graph::v1 as wire, CommandError};
 use domain::{graph as graph_model, graph_query as model};
 use prost::Message;
+pub mod mcp;
 
 fn node_type(value: graph_model::NodeType) -> wire::GraphNodeType {
     match value {
@@ -104,9 +102,7 @@ fn provenance(value: model::GraphProvenanceEntry) -> wire::GraphProvenanceEntry 
     }
 }
 
-pub fn snapshot_response(
-    result: Result<model::GraphSnapshot, CommandError>,
-) -> Vec<u8> {
+pub fn snapshot_response(result: Result<model::GraphSnapshot, CommandError>) -> Vec<u8> {
     use wire::get_graph_snapshot_response::Result;
     wire::GetGraphSnapshotResponse {
         result: Some(match result {
@@ -117,9 +113,7 @@ pub fn snapshot_response(
     .encode_to_vec()
 }
 
-pub fn query_response(
-    result: Result<model::GraphQueryResult, CommandError>,
-) -> Vec<u8> {
+pub fn query_response(result: Result<model::GraphQueryResult, CommandError>) -> Vec<u8> {
     use wire::query_graph_response::Result;
     wire::QueryGraphResponse {
         result: Some(match result {
@@ -130,9 +124,7 @@ pub fn query_response(
     .encode_to_vec()
 }
 
-pub fn nodes_response(
-    result: Result<Vec<graph_model::GraphNode>, CommandError>,
-) -> Vec<u8> {
+pub fn nodes_response(result: Result<Vec<graph_model::GraphNode>, CommandError>) -> Vec<u8> {
     use wire::list_graph_nodes_response::Result;
     wire::ListGraphNodesResponse {
         result: Some(match result {
@@ -145,9 +137,7 @@ pub fn nodes_response(
     .encode_to_vec()
 }
 
-pub fn neighborhood_response(
-    result: Result<model::GraphQueryResult, CommandError>,
-) -> Vec<u8> {
+pub fn neighborhood_response(result: Result<model::GraphQueryResult, CommandError>) -> Vec<u8> {
     use wire::get_node_neighborhood_response::Result;
     wire::GetNodeNeighborhoodResponse {
         result: Some(match result {

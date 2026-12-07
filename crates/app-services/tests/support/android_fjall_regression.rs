@@ -2,6 +2,9 @@ use app_services::analysis_service::{
     get_source_android_device_info, get_source_android_package_summary,
     run_source_android_analysis, AnalysisSourceReadRuntime,
 };
+use domain::analysis_query::{
+    AnalysisParseStatusDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto,
+};
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::fjall::{ParserRecord, ParserRecordStore, PersistMode, ScanDirection};
 use persistence_sqlite::repositories::{
@@ -13,7 +16,6 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use transport::dto::{AnalysisParseStatusDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto};
 
 struct Fixture {
     connection: rusqlite::Connection,

@@ -1,6 +1,6 @@
+use domain::analysis_query::PluginModuleDto;
 use domain::source_query::DataSourceSummary;
 use serde_json::{json, Value};
-use transport::dto::PluginModuleDto;
 
 pub(super) fn source_summary(
     source: DataSourceSummary,

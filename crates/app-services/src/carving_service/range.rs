@@ -1,5 +1,8 @@
-use base64::Engine;
 use domain::CaseId;
+use domain::{
+    carving::{CarvedExport, CarvedExportRequest, CarvedRange, CarvedRangeRequest},
+    evidence_task::CarvedArtifact,
+};
 use evidence_core::EvidenceReader;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
@@ -7,22 +10,23 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::{Component, Path, Prefix},
 };
-use transport::{
-    dto::{
-        CarvedArtifactDto, CarvedExportDto, CarvedExportRequestDto, CarvedRangeDto,
-        CarvedRangeRequestDto,
-    },
-    CommandError,
-};
+use transport::CommandError;
 
 fn reader(
     conn: &Connection,
+    root: &Path,
     case: &CaseId,
-    artifact: &CarvedArtifactDto,
+    artifact: &CarvedArtifact,
 ) -> Result<Box<dyn EvidenceReader>, CommandError> {
-    let factory = super::access::factory(conn, case, &artifact.data_source_id)?;
-    let start = super::access::decimal(&artifact.offset)?;
-    let length = super::access::decimal(&artifact.length)?;
+    let scope = evidence_access::structure_access::acquire_registered_scope(
+        conn,
+        root,
+        &artifact.source_revision,
+    )
+    .map_err(CommandError::from_typed_service_error)?;
+    let factory = super::access::factory(conn, case, &artifact.source_revision.source_id)?;
+    let start = artifact.offset;
+    let length = artifact.length;
     if length > 128 * 1024 * 1024
         || start
             .checked_add(length)
@@ -32,44 +36,52 @@ fn reader(
             "Carving range no longer belongs to its source",
         ));
     }
-    factory
+    let reader = factory
         .open_reader()
-        .map_err(|_| CommandError::internal("Cannot open carved bytes"))
+        .map_err(|_| CommandError::internal("Cannot open carved bytes"))?;
+    scope.wrap(reader).map_err(CommandError::from_service_error)
 }
 pub fn read_carved_artifact_range(
     conn: &Connection,
     root: &Path,
     case: &CaseId,
-    request: &CarvedRangeRequestDto,
-) -> Result<CarvedRangeDto, CommandError> {
+    request: &CarvedRangeRequest,
+) -> Result<CarvedRange, CommandError> {
     if !(1..=1024 * 1024).contains(&request.length) {
         return Err(CommandError::invalid_input("Invalid carved range length"));
     }
     let artifact = super::access::load(conn, root, case, &request.artifact_id)?;
-    let offset = super::access::decimal(&request.offset)?;
-    let length = super::access::decimal(&artifact.length)?;
+    let offset = request.offset;
+    let length = artifact.length;
     if offset > length {
         return Err(CommandError::invalid_input(
             "Carved range offset outside artifact",
         ));
     }
     let amount = u64::from(request.length).min(length - offset) as usize;
-    let absolute = super::access::decimal(&artifact.offset)?
+    let absolute = artifact
+        .offset
         .checked_add(offset)
         .ok_or_else(|| CommandError::invalid_input("Carved range overflow"))?;
-    let mut source = reader(conn, case, &artifact)?;
+    let mut source = reader(conn, root, case, &artifact)?;
     source.seek(SeekFrom::Start(absolute)).map_err(io_error)?;
     let mut bytes = vec![0; amount];
     source.read_exact(&mut bytes).map_err(io_error)?;
-    if artifact.source_revision
-        != super::access::source_revision(conn, root, case, &artifact.data_source_id)?
+    if artifact.input_fingerprint
+        != super::access::source_revision_for(
+            conn,
+            root,
+            case,
+            &artifact.source_revision.source_id,
+            &artifact.validator_version,
+        )?
     {
         return Err(CommandError::security("Carving evidence changed"));
     }
-    Ok(CarvedRangeDto {
+    Ok(CarvedRange {
         artifact_id: artifact.artifact_id,
-        offset: offset.to_string(),
-        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+        offset,
+        bytes,
         eof: offset + amount as u64 == length,
     })
 }
@@ -77,16 +89,16 @@ pub fn export_carved_artifact(
     conn: &Connection,
     root: &Path,
     case: &CaseId,
-    request: &CarvedExportRequestDto,
-) -> Result<CarvedExportDto, CommandError> {
+    request: &CarvedExportRequest,
+) -> Result<CarvedExport, CommandError> {
     let destination = Path::new(&request.destination_path);
     validate_destination(destination)?;
     let artifact = super::access::load(conn, root, case, &request.artifact_id)?;
-    let mut source = reader(conn, case, &artifact)?;
+    let mut source = reader(conn, root, case, &artifact)?;
     source
-        .seek(SeekFrom::Start(super::access::decimal(&artifact.offset)?))
+        .seek(SeekFrom::Start(artifact.offset))
         .map_err(io_error)?;
-    let length = super::access::decimal(&artifact.length)?;
+    let length = artifact.length;
     let parent = destination
         .parent()
         .ok_or_else(|| CommandError::invalid_input("Export parent missing"))?;
@@ -103,8 +115,14 @@ pub fn export_carved_artifact(
     }
     let digest = hex::encode(hash.finalize());
     if digest != artifact.sha256
-        || artifact.source_revision
-            != super::access::source_revision(conn, root, case, &artifact.data_source_id)?
+        || artifact.input_fingerprint
+            != super::access::source_revision_for(
+                conn,
+                root,
+                case,
+                &artifact.source_revision.source_id,
+                &artifact.validator_version,
+            )?
     {
         return Err(CommandError::security(
             "Exported carving bytes failed integrity verification",
@@ -133,15 +151,15 @@ pub fn export_carved_artifact(
         &store,
         &case.0,
         &object.object_id,
-        Some(&artifact.data_source_id),
+        Some(&artifact.source_revision.source_id),
         "carving",
         &artifact.artifact_id,
         "export",
     )
     .map_err(|error| CommandError::internal(error.to_string()))?;
-    Ok(CarvedExportDto {
+    Ok(CarvedExport {
         artifact_id: artifact.artifact_id,
-        bytes_written: length.to_string(),
+        bytes_written: length,
         sha256: digest,
     })
 }

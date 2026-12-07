@@ -12,7 +12,13 @@ mod analysis_linux_events;
 mod analysis_plugin;
 mod analysis_registry;
 mod analysis_system;
+mod correlation;
 mod governance;
+pub use correlation::{
+    CorrelationCluster, CorrelationConfidence, CorrelationEdge, CorrelationEdgeKind,
+    CorrelationJumpTarget, CorrelationLead, CorrelationNode, CorrelationNodeKind,
+    CorrelationProvenance, CorrelationSnapshot,
+};
 mod registry;
 pub mod requests;
 mod v3_governance;

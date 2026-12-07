@@ -1,267 +1,52 @@
-import type { FamilyCount } from './artifacts';
+import type * as Wire from '@/gen/proto/meow/analysis/v1/governance_pb';
+import type { Projected } from '@/lib/api/analysis-projection';
 import type { DataSourceSummary } from './dataSource';
-import type { GraphStats } from './graph';
-import type { NotebookStats } from './notebook';
-
-export type VerificationGuaranteeLevel = 'guaranteed' | 'bestEffort' | 'experimental' | 'notGuaranteed';
-
-export type SupportMaturity = 'ga' | 'beta' | 'experimental' | 'unsupported';
-
-export type VerificationResult = 'passed' | 'partial' | 'pending' | 'failed';
-
-export interface VerificationChainStatus {
-  chain: string;
-  displayName: string;
-  maturity: SupportMaturity;
-  guaranteeLevel: VerificationGuaranteeLevel;
-  fixtureTier: string;
-  expectedJsonVersion: string;
-  verifiedSampleCount: number;
-  result: VerificationResult;
-  notes: string[];
-}
-
-export interface ParserSupportMatrixSummary {
-  gaCount: number;
-  betaCount: number;
-  experimentalCount: number;
-  unsupportedCount: number;
-  documentedLimitCount: number;
-}
-
-export interface ParserSupportMatrixEntry {
-  chain: string;
-  platform: string;
-  maturity: SupportMaturity;
-  verifiedSamples: string[];
-  baseline: string;
-  guaranteeSummary: string;
-  notes: string[];
-}
-
-export type KnownLimitationStatus = 'partial' | 'unsupported' | 'notGuaranteed';
-
-export interface KnownLimitation {
-  category: string;
-  item: string;
-  status: KnownLimitationStatus;
-  summary: string;
-  affectedChains: string[];
-  sourceDoc: string;
-}
-
-export interface BenchmarkSnapshot {
-  datasetLevel: string;
-  scenario: string;
-  p95Ms: number;
-  memoryPeakMb?: number;
-  baselineVersion: string;
-}
-
-export type BenchmarkRequirementStatus = 'covered' | 'missing' | 'exceeded';
-
-export interface BenchmarkRequiredCheck {
-  datasetLevel: string;
-  scenario: string;
-  thresholdP95Ms: number;
-  measuredP95Ms?: number;
-  status: BenchmarkRequirementStatus;
-}
-
-export interface BenchmarkSummary {
-  hostProfile: string;
-  baselineVersion: string;
-  lastVerifiedAt: string;
-  scenarios: BenchmarkSnapshot[];
-  requiredChecks: BenchmarkRequiredCheck[];
-  coveredRequiredCount: number;
-  missingRequiredCount: number;
-  exceededRequiredCount: number;
-}
-
-export interface SecurityAuditSummary {
-  exportOverwriteDefault: boolean;
-  exportPathGuardEnabled: boolean;
-  stdioCommandWhitelistEnforced: boolean;
-  sseHttpsOnly: boolean;
-  embeddedCredentialsBlocked: boolean;
-  mediaHandleScoped: boolean;
-  errorRedactionEnabled: boolean;
-  auditLogRequired: boolean;
-  auditEventCount: number;
-  sensitiveAuditEventCount: number;
-  recentAuditEntries: SecurityAuditEntry[];
-  notes: string[];
-}
-
-export interface SecurityAuditEntry {
-  action: string;
-  resourceType: string;
-  resourceId?: string;
-  createdAt: string;
-  summary?: string;
-  sensitive: boolean;
-}
-
-export interface ErrorTaxonomyEntry {
-  category: string;
-  severity: string;
-  recoverable: boolean;
-  examples: string[];
-  redactionRule: string;
-  notes: string[];
-}
-
-export type ReleaseGateStatus = 'passed' | 'warning' | 'blocked';
-
-export interface ReleaseGateEntry {
-  gateId: string;
-  title: string;
-  status: ReleaseGateStatus;
-  evidence: string;
-  detail: string;
-}
-
-export interface ReleaseScoreBreakdownEntry {
-  dimension: string;
-  maxScore: number;
-  actualScore: number;
-  deductions: string[];
-}
-
-export interface ReleaseScorecard {
-  totalScore: number;
-  grade: string;
-  verificationScore: number;
-  correlationScore: number;
-  performanceScore: number;
-  securityScore: number;
-  breakdown: ReleaseScoreBreakdownEntry[];
-  blockers: string[];
-  residualRisks: string[];
-}
-
-export type CorrelationCoverageStatus = 'covered' | 'review' | 'missing';
-
-export interface CorrelationFamilyCoverage {
-  family: string;
-  displayName: string;
-  status: CorrelationCoverageStatus;
-  leadCount: number;
-  highConfidenceLeadCount: number;
-  reviewLeadCount: number;
-  clusterCount: number;
-  sampleSignals: string[];
-}
-
-export interface GovernanceRuntimeSignals {
-  dataSourceCount: number;
-  hashedDataSourceCount: number;
-  pendingHashDataSourceCount: number;
-  warningDataSourceCount: number;
-  runningJobCount: number;
-  partialJobCount: number;
-  failedJobCount: number;
-  reportCount: number;
-  correlationSnapshotAvailable: boolean;
-  correlationLeadCount: number;
-  correlationHighConfidenceLeadCount: number;
-  correlationReviewLeadCount: number;
-  correlationClusterCount: number;
-  correlationRuleFamilyCount: number;
-  correlationCoveredFamilyCount: number;
-  correlationHighConfidenceFamilyCount: number;
-  correlationFamilyCoverage: CorrelationFamilyCoverage[];
-}
-
-export interface GovernanceFactSource {
-  area: string;
-  factFile: string;
-  factKind: string;
-  derivedOutputs: string[];
-  lastVerifiedAt: string;
-}
-
-export interface GovernanceRuntimeCheck {
-  checkId: string;
-  title: string;
-  status: ReleaseGateStatus;
-  evidence: string;
-  detail: string;
-  checkedAt: string;
-  subChecks: GovernanceRuntimeSubcheck[];
-}
-
-export interface GovernanceRuntimeResults {
-  checkedAt: string;
-  checks: GovernanceRuntimeCheck[];
-}
-
-export interface GovernanceRuntimeSubcheck {
-  checkId: string;
-  title: string;
-  status: ReleaseGateStatus;
-  evidence: string;
-  detail: string;
-}
-
-export interface V2GovernanceSnapshot {
-  generatedAt: string;
-  factSources: GovernanceFactSource[];
-  runtimeResults: GovernanceRuntimeResults;
-  verificationChains: VerificationChainStatus[];
-  supportMatrix: ParserSupportMatrixSummary;
-  supportMatrixEntries: ParserSupportMatrixEntry[];
-  knownLimitations: KnownLimitation[];
-  benchmark: BenchmarkSummary;
-  security: SecurityAuditSummary;
-  errorTaxonomyEntries: ErrorTaxonomyEntry[];
-  releaseGates: ReleaseGateEntry[];
-  releaseScorecard: ReleaseScorecard;
-  runtimeSignals: GovernanceRuntimeSignals;
-}
-
-export interface PlatformCoverage {
-  windowsArtifactFamilies: number;
-  linuxArtifactFamilies: number;
-  crossPlatformArtifactFamilies: number;
-  unknownArtifactFamilies: number;
-  totalFamilies: number;
-  windowsFamilies: string[];
-  linuxFamilies: string[];
-  crossPlatformFamilies: string[];
-  unknownFamilies: string[];
-}
-
-export interface BatchStatus {
-  activeJobs: number;
-  completedJobs: number;
-  failedJobs: number;
-  queuedJobs: number;
-  totalJobs: number;
-}
-
-export interface V3GovernanceSnapshot extends V2GovernanceSnapshot {
-  graphStatistics: GraphStats;
-  platformCoverage: PlatformCoverage;
-  batchStatus: BatchStatus;
-  notebookStats: NotebookStats;
-}
-
-export interface CorrelationOverview {
-  nodeCount: number;
-  edgeCount: number;
-  clusterCount: number;
-  leadCount: number;
-  familyCoverage: CorrelationFamilyCoverage[];
-}
-
-export interface CaseOverviewSnapshot {
-  generatedAt: string;
+export type VerificationChainStatus = Projected<Wire.VerificationChainStatus>;
+export type VerificationGuaranteeLevel = VerificationChainStatus['guaranteeLevel'];
+export type SupportMaturity = VerificationChainStatus['maturity'];
+export type VerificationResult = VerificationChainStatus['result'];
+export type ParserSupportMatrixSummary = Projected<Wire.ParserSupportMatrixSummary>;
+export type ParserSupportMatrixEntry = Projected<Wire.ParserSupportMatrixEntry>;
+export type KnownLimitation = Projected<Wire.KnownLimitation>;
+export type KnownLimitationStatus = KnownLimitation['status'];
+export type BenchmarkSnapshot = Projected<Wire.BenchmarkSnapshot>;
+export type BenchmarkRequiredCheck = Projected<Wire.BenchmarkRequiredCheck>;
+export type BenchmarkRequirementStatus = BenchmarkRequiredCheck['status'];
+export type BenchmarkSummary = Projected<Wire.BenchmarkSummary>;
+export type SecurityAuditSummary = Projected<Wire.SecurityAuditSummary>;
+export type SecurityAuditEntry = Projected<Wire.SecurityAuditEntry>;
+export type ErrorTaxonomyEntry = Projected<Wire.ErrorTaxonomyEntry>;
+export type ReleaseGateEntry = Projected<Wire.ReleaseGateEntry>;
+export type ReleaseGateStatus = ReleaseGateEntry['status'];
+export type ReleaseScoreBreakdownEntry = Projected<Wire.ReleaseScoreBreakdownEntry>;
+export type ReleaseScorecard = Projected<Wire.ReleaseScorecard>;
+export type CorrelationFamilyCoverage = Projected<Wire.CorrelationFamilyCoverage>;
+export type CorrelationCoverageStatus = CorrelationFamilyCoverage['status'];
+export type GovernanceRuntimeSignals = Projected<Wire.GovernanceRuntimeSignals>;
+export type GovernanceFactSource = Projected<Wire.GovernanceFactSource>;
+export type GovernanceRuntimeCheck = Projected<Wire.GovernanceRuntimeCheck>;
+export type GovernanceRuntimeResults = Projected<Wire.GovernanceRuntimeResults>;
+export type GovernanceRuntimeSubcheck = Projected<Wire.GovernanceRuntimeSubcheck>;
+export type V3GovernanceSnapshot = Projected<Wire.GovernanceSnapshot>;
+export type V2GovernanceSnapshot = Pick<
+  V3GovernanceSnapshot,
+  | 'generatedAt'
+  | 'factSources'
+  | 'runtimeResults'
+  | 'verificationChains'
+  | 'supportMatrix'
+  | 'supportMatrixEntries'
+  | 'knownLimitations'
+  | 'benchmark'
+  | 'security'
+  | 'errorTaxonomyEntries'
+  | 'releaseGates'
+  | 'releaseScorecard'
+  | 'runtimeSignals'
+>;
+export type PlatformCoverage = Projected<Wire.PlatformCoverage>;
+export type BatchStatus = Projected<Wire.BatchStatus>;
+export type CorrelationOverview = Projected<Wire.CorrelationOverview>;
+export type CaseOverviewSnapshot = Omit<Projected<Wire.CaseOverview>, 'dataSources'> & {
   dataSources: DataSourceSummary[];
-  timelineEventCount: number;
-  artifactFamilyCounts: FamilyCount[];
-  correlationStatistics: CorrelationOverview;
-  platformCoverage: PlatformCoverage;
-  batchStatus: BatchStatus;
-}
+};

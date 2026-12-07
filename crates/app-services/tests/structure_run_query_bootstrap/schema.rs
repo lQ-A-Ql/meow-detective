@@ -38,7 +38,11 @@ fn persisted_bootstrap_record_accepts_only_its_explicit_kind_through_query_api()
         .find(|entry| entry.registration.definition["kind"] == "source_bootstrap")
         .unwrap();
     StructureRunQueryService::new()
-        .list_activities(&active(&fixture), &activity_request(&owner))
+        .list_activities(
+            &active(&fixture),
+            &activity_request(&owner),
+            transport::structure_runs::activity_sizing(),
+        )
         .unwrap();
     let mut invalid = Vec::new();
     for kind in [json!("unknown"), Value::Null, json!(1)] {
@@ -71,7 +75,11 @@ fn persisted_standard_activity_uses_its_strict_schema_through_query_api() {
         })
         .unwrap();
     StructureRunQueryService::new()
-        .list_activities(&active(&fixture), &activity_request(&owner))
+        .list_activities(
+            &active(&fixture),
+            &activity_request(&owner),
+            transport::structure_runs::activity_sizing(),
+        )
         .unwrap();
     let mut tagged = original.registration.definition.clone();
     tagged["kind"] = "source_bootstrap".into();
@@ -122,8 +130,11 @@ fn reject(
         .unwrap();
     insert_malformed_definition(fixture, &owner, original, &definition);
     assert!(matches!(
-        StructureRunQueryService::new()
-            .list_activities(&active(fixture), &activity_request(&owner)),
+        StructureRunQueryService::new().list_activities(
+            &active(fixture),
+            &activity_request(&owner),
+            transport::structure_runs::activity_sizing()
+        ),
         Err(StructureRunQueryError::InvalidStoredRecord)
     ));
     assert_eq!(

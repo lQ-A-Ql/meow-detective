@@ -19,6 +19,8 @@ memchr.workspace = true
 moka.workspace = true
 
 domain.workspace = true
+containers-bolt.workspace = true
+prost.workspace = true
 transport.workspace = true
 infrastructure.workspace = true
 persistence-sqlite.workspace = true

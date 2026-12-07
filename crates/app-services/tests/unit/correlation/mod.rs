@@ -5,6 +5,8 @@ mod lookup;
 mod query_identity;
 crate::native_source_test_support!();
 use chrono::Utc;
+use domain::analysis_query::CorrelationCoverageStatusDto;
+use domain::analysis_query::CorrelationNodeKind;
 use domain::artifact_query::ArtifactRow;
 use domain::{
     Artifact, ArtifactId, CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
@@ -21,7 +23,6 @@ use rusqlite::Connection;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use test_support::NativeSourceFixture;
-use transport::dto::{CorrelationCoverageStatusDto, CorrelationNodeKindDto};
 
 fn setup_case_db() -> NativeSourceFixture {
     NativeSourceFixture::new("ds-1", "case-1")
@@ -185,10 +186,16 @@ fn insert_source_correlation_fixture(case_root: &std::path::Path, source_id: &st
             "case-1",
         )
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&source_conn).unwrap().unwrap();
+    let store = persistence_source::detail::open_store_for_write(&source_conn)
+        .unwrap()
+        .unwrap();
     persistence_source::fjall::replace_source_generation(
-        &store, source_id, "correlation-fixture", &"a".repeat(64),
-    ).unwrap();
+        &store,
+        source_id,
+        "correlation-fixture",
+        &"a".repeat(64),
+    )
+    .unwrap();
     test_support::mark_source_projection_complete(&source_conn, source_id);
 }
 
@@ -263,15 +270,11 @@ fn correlation_snapshot_groups_artifact_and_timeline_by_source_object() {
     assert_eq!(snapshot.lead_count, 1);
     assert!(snapshot.node_count >= 3);
     assert!(snapshot.edge_count >= 3);
-    assert_eq!(
-        snapshot.leads[0].confidence,
-        CorrelationConfidenceDto::Direct
-    );
+    assert_eq!(snapshot.leads[0].confidence, CorrelationConfidence::Direct);
     assert_eq!(snapshot.leads[0].primary_file_id, "file-1");
     assert!(snapshot.leads[0].summary.contains("痕迹记录"));
     assert!(snapshot.nodes.iter().any(|node| {
-        node.kind == CorrelationNodeKindDto::File
-            && node.badges.iter().any(|badge| badge == "deleted")
+        node.kind == CorrelationNodeKind::File && node.badges.iter().any(|badge| badge == "deleted")
     }));
     assert!(
         snapshot.clusters[0]
@@ -303,10 +306,10 @@ fn correlation_snapshot_matches_lnk_target_path_to_file() {
         .unwrap();
 
     assert_eq!(lead.primary_file_id, "file-cmd");
-    assert_eq!(lead.confidence, CorrelationConfidenceDto::Direct);
+    assert_eq!(lead.confidence, CorrelationConfidence::Direct);
     assert!(lead.summary.contains("路径"));
     assert!(snapshot.edges.iter().any(|edge| {
-        edge.kind == CorrelationEdgeKindDto::PathMatch
+        edge.kind == CorrelationEdgeKind::PathMatch
             && edge.from_node_id == "artifact:artifact-lnk"
             && edge.to_node_id == "file:file-cmd"
     }));
@@ -356,7 +359,7 @@ fn correlation_snapshot_matches_registry_value_path_to_file() {
     let snapshot = get_correlation_snapshot(&conn).unwrap();
 
     assert!(snapshot.edges.iter().any(|edge| {
-        edge.kind == CorrelationEdgeKindDto::PathMatch
+        edge.kind == CorrelationEdgeKind::PathMatch
             && edge.from_node_id == "artifact:artifact-reg"
             && edge.to_node_id == "file:file-reg"
     }));
@@ -382,7 +385,7 @@ fn correlation_snapshot_matches_recycle_bin_original_path_to_deleted_file() {
     let snapshot = get_correlation_snapshot(&conn).unwrap();
 
     assert!(snapshot.edges.iter().any(|edge| {
-        edge.kind == CorrelationEdgeKindDto::RecoveredOriginalPath
+        edge.kind == CorrelationEdgeKind::RecoveredOriginalPath
             && edge.from_node_id == "artifact:artifact-rb"
             && edge.to_node_id == "file:file-deleted"
     }));
@@ -406,12 +409,12 @@ fn correlation_snapshot_matches_prefetch_executable_name_to_file_name() {
         .iter()
         .find(|edge| {
             edge.from_node_id == "artifact:artifact-pf"
-                && edge.kind == CorrelationEdgeKindDto::NameMatch
+                && edge.kind == CorrelationEdgeKind::NameMatch
         })
         .unwrap();
 
-    assert_eq!(edge.kind, CorrelationEdgeKindDto::NameMatch);
-    assert_eq!(edge.confidence, CorrelationConfidenceDto::Strong);
+    assert_eq!(edge.kind, CorrelationEdgeKind::NameMatch);
+    assert_eq!(edge.confidence, CorrelationConfidence::Strong);
 }
 
 #[test]
@@ -466,7 +469,7 @@ fn correlation_snapshot_rule_group_uses_related_timeline_as_context() {
     assert!(snapshot.edges.iter().any(|edge| {
         edge.id.contains("rule-timeline")
             && edge.to_node_id == "file:file-payload"
-            && edge.kind == CorrelationEdgeKindDto::TemporalContext
+            && edge.kind == CorrelationEdgeKind::TemporalContext
     }));
 }
 
@@ -496,7 +499,7 @@ fn correlation_snapshot_matches_jumplist_target_path_to_file() {
     let snapshot = get_correlation_snapshot(&conn).unwrap();
 
     assert!(snapshot.edges.iter().any(|edge| {
-        edge.kind == CorrelationEdgeKindDto::PathMatch
+        edge.kind == CorrelationEdgeKind::PathMatch
             && edge.from_node_id == "artifact:artifact-jumplist"
             && edge.to_node_id == "file:file-report"
     }));
@@ -695,7 +698,7 @@ fn correlation_snapshot_adds_proximity_timeline_signal_for_browser_history() {
         .find(|item| item.id == "lead:rules:file-report")
         .unwrap();
 
-    assert_eq!(lead.confidence, CorrelationConfidenceDto::Strong);
+    assert_eq!(lead.confidence, CorrelationConfidence::Strong);
     assert!(lead
         .match_signals
         .iter()
@@ -865,14 +868,14 @@ fn cache_refresh_includes_new_artifacts_and_preserves_existing_relations() {
 
     // The new LNK artifact should have generated a PathMatch edge to powershell.exe
     assert!(updated.edges.iter().any(|edge| {
-        edge.kind == CorrelationEdgeKindDto::PathMatch
+        edge.kind == CorrelationEdgeKind::PathMatch
             && edge.from_node_id == "artifact:artifact-lnk-2"
             && edge.to_node_id == "file:file-powershell"
     }));
 
     // Original data is preserved
     assert!(updated.edges.iter().any(|edge| {
-        edge.kind == CorrelationEdgeKindDto::PathMatch
+        edge.kind == CorrelationEdgeKind::PathMatch
             && edge.from_node_id == "artifact:artifact-lnk"
             && edge.to_node_id == "file:file-cmd"
     }));
@@ -1098,7 +1101,7 @@ fn correlation_snapshot_matches_linux_journal_executable_to_file() {
     let snapshot = get_correlation_snapshot(&conn).unwrap();
 
     assert!(snapshot.edges.iter().any(|edge| {
-        edge.kind == CorrelationEdgeKindDto::PathMatch
+        edge.kind == CorrelationEdgeKind::PathMatch
             && edge.from_node_id == "artifact:artifact-journal"
             && edge.to_node_id == "file:file-sshd"
     }));
@@ -1107,7 +1110,7 @@ fn correlation_snapshot_matches_linux_journal_executable_to_file() {
         .iter()
         .find(|item| item.id == "lead:rules:file-sshd")
         .unwrap();
-    assert_eq!(lead.confidence, CorrelationConfidenceDto::Direct);
+    assert_eq!(lead.confidence, CorrelationConfidence::Direct);
     assert!(lead.families.iter().any(|family| family == "LinuxJournal"));
     let coverage = snapshot
         .family_coverage
@@ -1154,8 +1157,8 @@ fn correlation_snapshot_matches_linux_cron_absolute_command_to_file() {
         })
         .unwrap();
 
-    assert_eq!(edge.kind, CorrelationEdgeKindDto::PathMatch);
-    assert_eq!(edge.confidence, CorrelationConfidenceDto::Strong);
+    assert_eq!(edge.kind, CorrelationEdgeKind::PathMatch);
+    assert_eq!(edge.confidence, CorrelationConfidence::Strong);
     let lead = snapshot
         .leads
         .iter()
@@ -1194,12 +1197,12 @@ fn correlation_snapshot_matches_linux_sudo_bare_command_to_file_name() {
         .iter()
         .find(|edge| {
             edge.from_node_id == "artifact:artifact-sudo"
-                && edge.kind == CorrelationEdgeKindDto::NameMatch
+                && edge.kind == CorrelationEdgeKind::NameMatch
         })
         .unwrap();
 
     assert_eq!(edge.to_node_id, "file:file-vim");
-    assert_eq!(edge.confidence, CorrelationConfidenceDto::Weak);
+    assert_eq!(edge.confidence, CorrelationConfidence::Weak);
     let lead = snapshot
         .leads
         .iter()
@@ -1249,7 +1252,7 @@ fn correlation_snapshot_splits_text_log_fallback_into_text_log_family() {
 
     // The sourceObjectId bridge links artifact and timeline on the same file.
     assert!(snapshot.edges.iter().any(|edge| {
-        edge.kind == CorrelationEdgeKindDto::SharedSourceObject
+        edge.kind == CorrelationEdgeKind::SharedSourceObject
             && edge.from_node_id == "artifact:artifact-textlog"
             && edge.to_node_id == "timeline:timeline-textlog"
     }));

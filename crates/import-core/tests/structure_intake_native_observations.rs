@@ -387,11 +387,11 @@ fn assert_sparse_digest_capture_is_invalidated(
     logical: &[u8],
     capture: &SourceCaptureRef,
 ) {
+    use domain::evidence_task::{DigestAlgorithm, DigestScope};
     use evidence_access::digest_service::{
         calculate_evidence_digest, DigestServiceError, DigestTarget,
     };
     use persistence_sqlite::repositories::evidence_digest_repo::EvidenceDigestRepo;
-    use transport::dto::{DigestAlgorithmDto, DigestScopeDto};
 
     let calculate = |scope| {
         calculate_evidence_digest(
@@ -399,7 +399,7 @@ fn assert_sparse_digest_capture_is_invalidated(
             fixture.root.path(),
             &fixture.case,
             scope,
-            DigestAlgorithmDto::Sha256,
+            DigestAlgorithm::Sha256,
             DigestTarget {
                 data_source_id: Some(&capture.source.source_id),
                 file_id: None,
@@ -408,9 +408,9 @@ fn assert_sparse_digest_capture_is_invalidated(
         )
     };
     let scopes = [
-        DigestScopeDto::ContainerFile,
-        DigestScopeDto::ContainerSet,
-        DigestScopeDto::LogicalDisk,
+        DigestScope::ContainerFile,
+        DigestScope::ContainerSet,
+        DigestScope::LogicalDisk,
     ];
     for scope in scopes {
         calculate(scope).unwrap();

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.mcp.v1.HostMetrics",
+  "$defs": {
+    ".meow.mcp.v1.HostMetrics": {
+      "properties": {
+        "running": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.running"
+        },
+        "activeRequests": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.active_requests"
+        },
+        "queuedRequests": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.queued_requests"
+        },
+        "totalCalls": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.total_calls"
+        },
+        "successfulCalls": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.successful_calls"
+        },
+        "failedCalls": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.failed_calls"
+        },
+        "cancelledCalls": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.cancelled_calls"
+        },
+        "totalDurationMs": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.total_duration_ms"
+        },
+        "averageDurationMs": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.average_duration_ms"
+        },
+        "currentRssMb": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.current_rss_mb"
+        },
+        "peakRssMb": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostMetrics.peak_rss_mb"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.mcp.v1.HostMetrics.active_requests": {
+      "type": "integer"
+    },
+    ".meow.mcp.v1.HostMetrics.average_duration_ms": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.mcp.v1.HostMetrics.cancelled_calls": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.mcp.v1.HostMetrics.current_rss_mb": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.mcp.v1.HostMetrics.failed_calls": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.mcp.v1.HostMetrics.peak_rss_mb": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.mcp.v1.HostMetrics.queued_requests": {
+      "type": "integer"
+    },
+    ".meow.mcp.v1.HostMetrics.running": {
+      "type": "boolean"
+    },
+    ".meow.mcp.v1.HostMetrics.successful_calls": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.mcp.v1.HostMetrics.total_calls": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.mcp.v1.HostMetrics.total_duration_ms": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    }
+  }
+}

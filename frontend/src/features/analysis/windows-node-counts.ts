@@ -11,8 +11,8 @@ export function windowsNodeCounts(
   browser?: BrowserHistorySummary,
   email?: EmailExtractionSummary,
   events?: EvtxEventSummary,
-): Partial<Record<AnalysisTabKey, number>> {
-  const counts: Partial<Record<AnalysisTabKey, number>> = {};
+): Partial<Record<AnalysisTabKey, bigint>> {
+  const counts: Partial<Record<AnalysisTabKey, bigint>> = {};
   if (registry) counts.registry = registry.total;
   if (browser) {
     counts.browser =

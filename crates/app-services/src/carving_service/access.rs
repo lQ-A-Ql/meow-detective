@@ -1,23 +1,12 @@
+use domain::{evidence_task::CarvedArtifact, structure::SourceRevisionRef};
 use domain::{CaseId, DataSourceId, DataSourceKind};
 use evidence_core::SharedReaderFactory;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
 use std::path::Path;
-use transport::{dto::CarvedArtifactDto, CommandError};
+use transport::CommandError;
 
-pub(super) fn decimal(value: &str) -> Result<u64, CommandError> {
-    if value.is_empty()
-        || value.len() > 20
-        || !value.bytes().all(|b| b.is_ascii_digit())
-        || (value.len() > 1 && value.starts_with('0'))
-    {
-        return Err(CommandError::invalid_input("Invalid decimal byte address"));
-    }
-    value
-        .parse()
-        .map_err(|_| CommandError::invalid_input("Byte address overflow"))
-}
 pub(crate) fn source_revision(
     conn: &Connection,
     root: &Path,
@@ -84,49 +73,10 @@ pub(super) fn factory(
     evidence_access::source_runtime::open_factory(&source.source_path, &source.kind)
         .map_err(|_| CommandError::internal("Cannot open carving evidence view"))
 }
-pub(crate) fn validate_request(
-    request: &transport::dto::PngCarvingRequestDto,
-) -> Result<(), CommandError> {
-    validate_range(
-        &request.data_source_id,
-        request.offset.as_deref(),
-        request.length.as_deref(),
-    )
-}
-pub(crate) fn validate_zip_request(
-    request: &transport::dto::ZipCarvingRequestDto,
-) -> Result<(), CommandError> {
-    validate_range(
-        request.data_source_id.as_str(),
-        request.offset.as_deref(),
-        request.length.as_deref(),
-    )
-}
-fn validate_range(
-    source: &str,
-    offset: Option<&str>,
-    length: Option<&str>,
-) -> Result<(), CommandError> {
-    if source.is_empty() || source.len() > 256 {
-        return Err(CommandError::invalid_input("Invalid carving source"));
-    }
-    if let Some(offset) = offset {
-        decimal(offset)?;
-    }
-    if let Some(length) = length {
-        if !(1..=1024 * 1024 * 1024).contains(&decimal(length)?) {
-            return Err(CommandError::invalid_input(
-                "Carving range exceeds its per-task budget",
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub(super) struct CarvingRange<'a> {
+pub(crate) struct CarvingRange<'a> {
     pub source_id: &'a str,
-    pub offset: Option<&'a str>,
-    pub length: Option<&'a str>,
+    pub offset: Option<u64>,
+    pub length: Option<u64>,
 }
 
 pub(super) fn prepare(
@@ -136,19 +86,22 @@ pub(super) fn prepare(
     request: CarvingRange<'_>,
     validator: &str,
 ) -> Result<(SharedReaderFactory, evidence_core::carving::CarveScope), CommandError> {
-    validate_range(request.source_id, request.offset, request.length)?;
+    if request
+        .length
+        .is_some_and(|length| !(1..=1024 * 1024 * 1024).contains(&length))
+    {
+        return Err(CommandError::invalid_input(
+            "Carving range exceeds task budget",
+        ));
+    }
     let revision = source_revision_for(conn, root, case, request.source_id, validator)?;
     let factory = factory(conn, case, request.source_id)?;
-    let offset = request.offset.map(decimal).transpose()?.unwrap_or(0);
+    let offset = request.offset.unwrap_or(0);
     let remaining = factory
         .logical_size()
         .checked_sub(offset)
         .ok_or_else(|| CommandError::invalid_input("Carving offset outside source"))?;
-    let length = request
-        .length
-        .map(decimal)
-        .transpose()?
-        .unwrap_or(remaining.min(64 * 1024 * 1024));
+    let length = request.length.unwrap_or(remaining.min(64 * 1024 * 1024));
     let scope = evidence_core::carving::CarveScope {
         source_id: request.source_id.to_owned(),
         revision,
@@ -160,10 +113,11 @@ pub(super) fn prepare(
     scope.end().map_err(super::run::core_error)?;
     Ok((factory, scope))
 }
-pub(super) fn dto(
+pub(super) fn from_artifact(
     artifact: &domain::Artifact,
     source: &DataSourceId,
-) -> Result<CarvedArtifactDto, CommandError> {
+    reference: &SourceRevisionRef,
+) -> Result<CarvedArtifact, CommandError> {
     let value = |key: &str| {
         artifact
             .attrs
@@ -186,13 +140,32 @@ pub(super) fn dto(
     if value("validatorVersion")? != expected_validator {
         return Err(CommandError::security("Carving validator version mismatch"));
     }
-    Ok(CarvedArtifactDto {
+    let stored_revision: SourceRevisionRef = serde_json::from_value(
+        artifact
+            .attrs
+            .get("sourceRevision")
+            .cloned()
+            .ok_or_else(|| CommandError::security("Carving source revision is missing"))?,
+    )
+    .map_err(|_| CommandError::security("Carving source revision is invalid"))?;
+    if stored_revision != *reference {
+        return Err(CommandError::security("Carving source revision changed"));
+    }
+    Ok(CarvedArtifact {
         artifact_id: source_kernel::source_db::encode_source_scoped_id(source, &artifact.id.0),
-        data_source_id: source.0.clone(),
-        source_revision: value("sourceRevision")?,
+        source_revision: stored_revision,
+        input_fingerprint: value("inputFingerprint")?,
         view: value("view")?,
-        offset: value("offset")?,
-        length: value("length")?,
+        offset: artifact
+            .attrs
+            .get("offset")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| CommandError::security("Carving byte address is invalid"))?,
+        length: artifact
+            .attrs
+            .get("length")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| CommandError::security("Carving byte length is invalid"))?,
         sha256: value("sha256")?,
         validator_version: value("validatorVersion")?,
     })
@@ -202,7 +175,7 @@ pub(super) fn load(
     root: &Path,
     case: &CaseId,
     id: &str,
-) -> Result<CarvedArtifactDto, CommandError> {
+) -> Result<CarvedArtifact, CommandError> {
     let (source, local) = source_kernel::source_db::parse_source_scoped_id("Carved artifact", id)
         .map_err(CommandError::from_service_error)?;
     let source_db =
@@ -212,9 +185,14 @@ pub(super) fn load(
         .find_by_id(&local)
         .map_err(CommandError::from_service_error)?
         .ok_or_else(|| CommandError::not_found("Carved artifact"))?;
-    let result = dto(&artifact, &source)?;
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+            .current(&case.0, &source.0)
+            .map_err(CommandError::from_service_error)?
+            .0;
+    let result = from_artifact(&artifact, &source, &reference)?;
     if result.view != "logicalDisk"
-        || result.source_revision
+        || result.input_fingerprint
             != source_revision_for(conn, root, case, &source.0, &result.validator_version)?
     {
         return Err(CommandError::security("Carving source revision changed"));

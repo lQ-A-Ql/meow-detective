@@ -6,9 +6,9 @@ use super::{
     RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry,
 };
 use artifacts_windows::registry::browser::HiveSnapshot;
+use domain::registry_browser::*;
 use persistence_source::repositories::file_repo::FileRepo;
 use std::{collections::HashMap, sync::Arc, time::Instant};
-use domain::registry_browser::*;
 
 pub fn open_hive(
     registry: &RegistryBrowserRegistry,
@@ -21,27 +21,23 @@ pub fn open_hive(
         ctx.case_id,
         &request.file_ref,
     )
-    .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
+    .map_err(opening_error)?;
     ctx.validate_source(&global.data_source_id)?;
     let conn = ctx.source(&global.data_source_id)?;
-    let read_scope = super::opening_input::bind(ctx, &conn, &global, scope)?;
-    let fingerprint = ctx.fingerprint(&global.data_source_id)?;
     let entry = ctx.file(&conn, &global.local_id)?;
-    let mut descriptor = mapping::descriptor(
-        &entry,
-        request.file_ref.generation().ok_or(RegistryBrowserError::InvalidRequest)?,
-    )?;
-    if entry.data_source_id != global.data_source_id
-        || entry.entry_type != domain::EntryType::File
-    {
-        return Err(RegistryBrowserError::InvalidRequest);
-    }
-    if entry.deleted {
-        return Err(RegistryBrowserError::DeletedHive);
-    }
-    if entry.encrypted {
-        return Err(RegistryBrowserError::LockedHive);
-    }
+    let mut descriptor = descriptor(&entry, &global.data_source_id, &request.file_ref)?;
+    let companions = FileRepo::new(&conn)
+        .registry_log_companions(&global.data_source_id, &entry.path)
+        .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
+    let has_logs = !companions.is_empty();
+    let mut logs = super::companion_logs::sources(companions, &entry.name);
+    let read_scope = match request.view {
+        RegistryHiveView::Base => super::opening_input::bind(ctx, &conn, &global, scope, &mut []),
+        RegistryHiveView::Recovered => {
+            super::opening_input::bind(ctx, &conn, &global, scope, &mut logs)
+        }
+    }?;
+    let fingerprint = ctx.fingerprint(&read_scope)?;
     let mut state = registry.lock()?;
     let mut context = evidence_access::file_service::SourceReadContext::new(
         &conn,
@@ -65,19 +61,15 @@ pub fn open_hive(
             + (handle.size as usize).div_ceil(64)
             + super::registry::METADATA_BUDGET,
     )?;
-    let companions = FileRepo::new(&conn)
-        .registry_log_companions(&global.data_source_id, &entry.path)
-        .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
-    let has_logs = !companions.is_empty();
     let (hive, recovery) = load_view(
         &mut state,
         &mut context,
         &entry,
         handle.size as usize,
         &request.view,
-        companions,
+        logs,
     )?;
-    if ctx.fingerprint(&global.data_source_id)? != fingerprint {
+    if ctx.fingerprint(&read_scope)? != fingerprint {
         return Err(RegistryBrowserError::ExpiredSession);
     }
     let diagnostics = hive_diagnostics(&hive, has_logs);
@@ -115,6 +107,40 @@ pub fn open_hive(
     }
     Ok(result)
 }
+
+fn opening_error(error: evidence_access::file_service::FileServiceError) -> RegistryBrowserError {
+    use evidence_access::file_service::FileServiceError;
+    match error {
+        FileServiceError::Binding(_) => RegistryBrowserError::ExpiredSession,
+        FileServiceError::InvalidInput(_) | FileServiceError::Security(_) => {
+            RegistryBrowserError::InvalidRequest
+        }
+        _ => RegistryBrowserError::SourceUnavailable,
+    }
+}
+
+fn descriptor(
+    entry: &domain::FileEntry,
+    source: &domain::DataSourceId,
+    reference: &domain::evidence_lineage::EvidenceRef,
+) -> Result<RegistryHiveDescriptor, RegistryBrowserError> {
+    if entry.data_source_id != *source || entry.entry_type != domain::EntryType::File {
+        return Err(RegistryBrowserError::InvalidRequest);
+    }
+    if entry.deleted {
+        return Err(RegistryBrowserError::DeletedHive);
+    }
+    if entry.encrypted {
+        return Err(RegistryBrowserError::LockedHive);
+    }
+    mapping::descriptor(
+        entry,
+        reference
+            .generation()
+            .ok_or(RegistryBrowserError::InvalidRequest)?,
+    )
+}
+
 type HiveViewLoad = (HiveSnapshot, Option<RegistryRecovery>);
 
 fn load_view(
@@ -123,7 +149,7 @@ fn load_view(
     entry: &domain::FileEntry,
     size: usize,
     view: &RegistryHiveView,
-    companions: Vec<domain::FileEntry>,
+    logs: Vec<super::companion_logs::LogSource>,
 ) -> Result<HiveViewLoad, RegistryBrowserError> {
     match view {
         RegistryHiveView::Base => {
@@ -132,8 +158,7 @@ fn load_view(
             Ok((HiveSnapshot::open(Arc::new(bytes))?, None))
         }
         RegistryHiveView::Recovered => {
-            let (hive, recovery) =
-                super::recovered_view::load(state, context, entry, size, companions)?;
+            let (hive, recovery) = super::recovered_view::load(state, context, entry, size, logs)?;
             Ok((hive, Some(recovery)))
         }
     }

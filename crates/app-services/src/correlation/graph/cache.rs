@@ -1,9 +1,9 @@
 use super::super::CorrelationError;
+use domain::analysis_query::CorrelationSnapshot;
 use persistence_source::fjall::{ArtifactRecordStore, CatalogRecordStore, TimelineRecordStore};
 use persistence_source::repositories::correlation_repo;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
-use transport::dto::CorrelationSnapshotDto;
 
 pub(super) struct CachedSnapshot {
     pub snapshot_json: String,
@@ -25,7 +25,7 @@ pub(super) fn get_cached_snapshot(
 pub(super) fn store_cached_snapshot(
     conn: &Connection,
     case_id: &str,
-    snapshot: &CorrelationSnapshotDto,
+    snapshot: &CorrelationSnapshot,
     artifact_hash: &str,
 ) -> Result<(), CorrelationError> {
     let json = serde_json::to_string(snapshot).map_err(|error| {

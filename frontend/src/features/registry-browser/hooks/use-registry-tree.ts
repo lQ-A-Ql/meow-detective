@@ -5,6 +5,7 @@ import type { RegistryHiveSession, RegistryKeyMetadata } from '@/types/registryB
 import { REGISTRY_BROWSER_LAYOUT } from '@/design/registry-browser';
 import { registryBrowserErrorCode } from '../errors';
 import type { RegistryTreePage } from '../types';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 
 export function useRegistryTree(client: RegistryBrowserClient, session?: RegistryHiveSession) {
   const queryClient = useQueryClient();
@@ -26,9 +27,22 @@ export function useRegistryTree(client: RegistryBrowserClient, session?: Registr
       });
       try {
         const page = await queryClient.fetchQuery({
-          queryKey: ['registry-browser', 'subkeys', session.source, sessionId, key.keyId, cursor ?? null],
+          queryKey: [
+            'registry-browser',
+            'subkeys',
+            fileReferenceKey(session.fileRef),
+            sessionId,
+            key.keyId,
+            cursor ?? null,
+          ],
           queryFn: () =>
-            client.listSubkeys({ sessionId, keyId: key.keyId, cursor, limit: REGISTRY_BROWSER_LAYOUT.pageSize }),
+            client.listSubkeys({
+              caseId: session.source.caseId,
+              sessionId,
+              keyId: key.keyId,
+              cursor,
+              limit: REGISTRY_BROWSER_LAYOUT.pageSize,
+            }),
           staleTime: Infinity,
         });
         if (activeSession.current !== sessionId) return;

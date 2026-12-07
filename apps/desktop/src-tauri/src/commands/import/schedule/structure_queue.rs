@@ -2,7 +2,7 @@ use super::super::events::TauriImportEventSink;
 use crate::state::TaskManager;
 use app_services::import::ImportTask;
 use app_services::import_job_coordinator::ImportSubmissionEvents;
-use domain::source_query::RunReference;
+use domain::structure::RunReference;
 use source_kernel::{
     active_case::ActiveCase,
     task_runtime::{TaskRegistrationError, TaskScope},
@@ -25,6 +25,7 @@ pub(super) fn schedule(request: StructureImportSchedule<'_>) -> Result<RunRefere
     let owner = request.task.owner;
     let job_id = request.task.job_id;
     let response = RunReference {
+        case_id: owner.key.case_id.clone(),
         run_id: owner.key.run_id.clone(),
         attempt_id: owner.attempt_id.clone(),
         state,

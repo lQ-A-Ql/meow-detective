@@ -180,7 +180,7 @@ pub(crate) fn bind_resume_view(
 pub(super) fn finish_indexes(ctx: &ImportJobContext<'_>) -> Result<(), CommandError> {
     super::profile::measure_optional(
         ctx.profiler.as_ref(),
-        transport::dto::import_benchmark::ImportBenchmarkPhaseDto::SourceIndexBuild,
+        domain::import::benchmark::ImportBenchmarkPhase::SourceIndexBuild,
         || {
             let source = persistence_source::detail::open_store(ctx.source_connection()?)
                 .map_err(command_error_from_db)?

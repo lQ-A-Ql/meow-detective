@@ -20,7 +20,7 @@ type ImportStatusPanelProps = Pick<BottomDrawerModel, 'importSignals' | 'evidenc
 export function ImportStatusPanel({ importSignals, evidenceHashStatus }: ImportStatusPanelProps) {
   const { t } = useTranslation();
   const phase = importSignals.latestPhase;
-  const phaseVisible = phase && !importSignals.tasksByJob[phase.jobId];
+  const phaseVisible = Boolean(phase);
   const progress = phase ? importPhaseProgress(phase) : null;
   const visible = Boolean(
     phaseVisible ||

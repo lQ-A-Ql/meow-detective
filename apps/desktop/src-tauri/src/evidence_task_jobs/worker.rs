@@ -1,4 +1,5 @@
 use app_services::evidence_tasks;
+use domain::evidence_task::{EvidenceTaskRequest, EvidenceTaskResult, TaskInputIdentity};
 use import_core::import_scheduler::global_import_activity;
 use std::{
     path::PathBuf,
@@ -9,12 +10,10 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::AppHandle;
-use transport::{
-    dto::{EvidenceTaskRequestDto, EvidenceTaskResultDto},
-    CommandError,
-};
+use transport::CommandError;
 
 pub(super) struct TaskContext {
+    pub _access: crate::state::case_database::CaseAccess,
     pub root: PathBuf,
     pub db_path: PathBuf,
     pub case: domain::CaseId,
@@ -72,18 +71,14 @@ fn execute(
     ctx: &TaskContext,
     conn: &rusqlite::Connection,
     cancel: &Arc<AtomicBool>,
-) -> Result<EvidenceTaskResultDto, CommandError> {
+) -> Result<EvidenceTaskResult, CommandError> {
     let _activity = global_import_activity().begin();
     if cancel.load(Ordering::Acquire) {
         return Err(CommandError::cancelled("Evidence task cancelled"));
     }
-    if evidence_tasks::revision(conn, &ctx.root, &ctx.case, &ctx.plan.request)?
-        != ctx.plan.task.source_revision
-    {
-        return Err(CommandError::security(
-            "Evidence changed while task was queued",
-        ));
-    }
+    ctx.plan
+        .input
+        .validate(conn, &ctx.root, &ctx.case, &ctx.plan.request)?;
     if !persistence_sqlite::repositories::mcp_task_binding_repo::McpTaskBindingRepo::new(conn)
         .start_job(&domain::JobId(ctx.plan.task.task_id.clone()))
         .map_err(source_kernel::connection::command_error_from_db)?
@@ -113,7 +108,14 @@ fn execute(
             }
         }
     };
-    dispatch(ctx, conn, cancel, &progress)
+    let _fence = ctx.plan.input.scope.fence_connection(conn);
+    let result = dispatch(ctx, conn, cancel, &progress)?;
+    ctx.plan
+        .input
+        .scope
+        .validate_full()
+        .map_err(CommandError::from_service_error)?;
+    Ok(result)
 }
 
 fn dispatch(
@@ -121,57 +123,51 @@ fn dispatch(
     conn: &rusqlite::Connection,
     cancel: &Arc<AtomicBool>,
     progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<EvidenceTaskResultDto, CommandError> {
+) -> Result<EvidenceTaskResult, CommandError> {
     match &ctx.plan.request {
-        EvidenceTaskRequestDto::CarvePng(request) => {
-            app_services::carving_service::run_png_carving(
-                conn, &ctx.root, &ctx.case, request, cancel, progress,
-            )
-            .map(EvidenceTaskResultDto::CarvePng)
-        }
-        EvidenceTaskRequestDto::CarveZip(request) => {
-            app_services::carving_service::run_zip_carving(
-                conn, &ctx.root, &ctx.case, request, cancel, progress,
-            )
-            .map(EvidenceTaskResultDto::CarveZip)
-        }
-        EvidenceTaskRequestDto::Digest(request) => {
-            app_services::digest_service::calculate_evidence_digest_with_cancel(
-                conn,
-                &ctx.root,
-                &ctx.case,
-                request.scope,
-                request.algorithm,
-                app_services::digest_service::DigestTarget {
-                    data_source_id: request.data_source_id.as_deref(),
-                    file_id: request.file_id.as_deref(),
-                    partition_index: request.partition_index,
-                },
-                app_services::digest_service::DigestExecution {
-                    cancelled: cancel,
-                    progress: &progress,
-                },
-            )
-            .map(EvidenceTaskResultDto::Digest)
-            .map_err(CommandError::from_typed_service_error)
-        }
-        EvidenceTaskRequestDto::NestedImport(request) => execute_nested(ctx, conn, cancel, request),
-        EvidenceTaskRequestDto::ContentIndex { data_source_id } => {
-            app_services::content_index_service::build(
-                conn,
-                &ctx.root,
-                &ctx.case,
-                data_source_id,
-                cancel,
-                &progress,
-            )
-            .map(EvidenceTaskResultDto::ContentIndex)
-        }
-        EvidenceTaskRequestDto::RegistrySearch {
-            file_id,
-            session_id,
-            query,
-        } => {
+        EvidenceTaskRequest::CarvePng(request) => app_services::evidence_tasks::execute_carving(
+            conn,
+            &ctx.root,
+            &ctx.case,
+            request,
+            &ctx.plan.input,
+            false,
+            cancel,
+            progress,
+        )
+        .map(EvidenceTaskResult::CarvePng),
+        EvidenceTaskRequest::CarveZip(request) => app_services::evidence_tasks::execute_carving(
+            conn,
+            &ctx.root,
+            &ctx.case,
+            request,
+            &ctx.plan.input,
+            true,
+            cancel,
+            progress,
+        )
+        .map(EvidenceTaskResult::CarveZip),
+        EvidenceTaskRequest::Digest(request) => app_services::evidence_tasks::execute_digest(
+            conn,
+            &ctx.root,
+            &ctx.case,
+            request,
+            &ctx.plan.input,
+            cancel,
+            progress,
+        )
+        .map(EvidenceTaskResult::Digest),
+        EvidenceTaskRequest::NestedImport(request) => execute_nested(ctx, conn, cancel, request),
+        EvidenceTaskRequest::ContentIndex(_) => app_services::content_index_service::build(
+            conn,
+            &ctx.root,
+            &ctx.case,
+            &ctx.plan.input,
+            cancel,
+            &progress,
+        )
+        .map(EvidenceTaskResult::ContentIndex),
+        EvidenceTaskRequest::RegistrySearch(request) => {
             let context = app_services::registry_browser_service::RegistryBrowserContext {
                 case_conn: conn,
                 case_root: &ctx.root,
@@ -179,13 +175,18 @@ fn dispatch(
                 bitlocker: &ctx.bitlocker,
                 preview: &ctx.preview,
             };
-            let source = app_services::registry_browser_service::source_for_session(
+            let TaskInputIdentity::RegistrySession { session, .. } = &ctx.plan.task.input else {
+                return Err(CommandError::internal(
+                    "Registry task input is not session bound",
+                ));
+            };
+            let (actual, _) = app_services::registry_browser_service::task_input_for_session(
                 &ctx.registry,
                 &context,
-                session_id,
+                &request.session_id,
             )
             .map_err(CommandError::from_typed_service_error)?;
-            if source.file_id != *file_id {
+            if actual != *session || actual.file_ref != request.file_ref {
                 return Err(CommandError::security(
                     "Registry search source differs from its session",
                 ));
@@ -193,14 +194,15 @@ fn dispatch(
             app_services::registry_browser_service::search_hive_with_cancel(
                 &ctx.registry,
                 &context,
-                transport::dto::RegistrySearchRequestDto {
-                    session_id: session_id.clone(),
-                    query: query.clone(),
+                domain::registry_browser::RegistrySearchRequest {
+                    session_id: request.session_id.clone(),
+                    query: request.query.clone(),
                 },
                 cancel,
                 &progress,
             )
-            .map(EvidenceTaskResultDto::RegistrySearch)
+            .map(super::operations::registry_page)
+            .map(EvidenceTaskResult::RegistrySearch)
             .map_err(CommandError::from_typed_service_error)
         }
     }
@@ -210,34 +212,30 @@ fn execute_nested(
     ctx: &TaskContext,
     conn: &rusqlite::Connection,
     cancel: &Arc<AtomicBool>,
-    request: &transport::commands::MaterializeNestedEvidenceRequest,
-) -> Result<EvidenceTaskResultDto, CommandError> {
+    request: &domain::evidence_task::NestedImportRequest,
+) -> Result<EvidenceTaskResult, CommandError> {
+    let TaskInputIdentity::Source {
+        input_fingerprint, ..
+    } = &ctx.plan.task.input
+    else {
+        return Err(CommandError::internal("Nested input is not source bound"));
+    };
     let prepared = app_services::nested_evidence_service::register_fixed_vhd_range(
         conn,
         &ctx.root,
         &ctx.case,
-        &request.parent_data_source_id,
-        &request.file_entry_id,
-        &ctx.plan.task.source_revision,
+        &request.file_ref,
+        input_fingerprint,
         cancel,
     )
     .map_err(CommandError::from_typed_service_error)?;
     let mut result = prepared.result;
     let prepared_probe = prepared.probe;
-    let source = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-        .find_by_case(&ctx.case)
-        .map_err(CommandError::from_service_error)?
-        .into_iter()
-        .find(|source| source.id.0 == result.derived_data_source_id)
-        .ok_or_else(|| CommandError::not_found("Derived source"))?;
-    let storage = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-        .find_storage(&source.id)
-        .map_err(CommandError::from_service_error)?
-        .ok_or_else(|| CommandError::not_found("Derived source storage"))?;
+    let (source, storage) = nested_source(ctx, conn, &result.derived_data_source_id)?;
     if storage.import_state == "ready" {
         result.import_state = "ready".into();
         result.import_job_id = Some(ctx.plan.task.task_id.clone());
-        return Ok(EvidenceTaskResultDto::NestedImport(result));
+        return Ok(EvidenceTaskResult::NestedImport(result));
     }
     let platform = storage
         .platform
@@ -296,5 +294,31 @@ fn execute_nested(
     }
     .into();
     result.import_job_id = Some(ctx.plan.task.task_id.clone());
-    Ok(EvidenceTaskResultDto::NestedImport(result))
+    Ok(EvidenceTaskResult::NestedImport(result))
+}
+
+fn nested_source(
+    context: &TaskContext,
+    connection: &rusqlite::Connection,
+    source_id: &str,
+) -> Result<
+    (
+        domain::DataSource,
+        persistence_sqlite::repositories::datasource_repo::DataSourceStorage,
+    ),
+    CommandError,
+> {
+    let repository =
+        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection);
+    let source = repository
+        .find_by_case(&context.case)
+        .map_err(CommandError::from_service_error)?
+        .into_iter()
+        .find(|source| source.id.0 == source_id)
+        .ok_or_else(|| CommandError::not_found("Derived source"))?;
+    let storage = repository
+        .find_storage(&source.id)
+        .map_err(CommandError::from_service_error)?
+        .ok_or_else(|| CommandError::not_found("Derived source storage"))?;
+    Ok((source, storage))
 }

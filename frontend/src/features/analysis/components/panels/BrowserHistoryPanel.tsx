@@ -279,12 +279,12 @@ export function BrowserHistoryPanel({ summary }: { summary?: BrowserHistorySumma
     browserColumns(t);
   const info = summary ?? {
     status: 'unavailable' as const,
-    visitTotal: 0,
-    downloadTotal: 0,
-    cookieTotal: 0,
-    sessionTotal: 0,
-    passwordTotal: 0,
-    extensionTotal: 0,
+    visitTotal: 0n,
+    downloadTotal: 0n,
+    cookieTotal: 0n,
+    sessionTotal: 0n,
+    passwordTotal: 0n,
+    extensionTotal: 0n,
     visits: [],
     downloads: [],
     cookies: [],

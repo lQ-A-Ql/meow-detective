@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use domain::CaseId;
-use rusqlite::Connection;
-use transport::dto::{
+use domain::analysis_query::{
     PlatformCoverageDto, ReleaseGateEntryDto, ReleaseGateStatusDto, V2GovernanceSnapshotDto,
 };
+use domain::CaseId;
+use rusqlite::Connection;
 
 use super::artifact_family_platform::{classify_artifact_family, ArtifactFamilyPlatform};
 use super::V3GovernanceError;

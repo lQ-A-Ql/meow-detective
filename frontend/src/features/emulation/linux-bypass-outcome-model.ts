@@ -1,26 +1,14 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { EmulationWorkspaceModel } from './use-emulation-workspace-model';
-import type {
-  EmulationLinuxBypassBlocker,
-  EmulationLinuxBypassInspection,
-  EmulationLinuxBypassMethod,
-  EmulationLinuxBypassResult,
-} from '@/types/models';
+import type { EmulationLinuxBypassInspection, EmulationLinuxBypassResult } from '@/types/models';
+import { LINUX_BYPASS_BLOCKER_KEYS as BLOCKER_KEYS, LINUX_BYPASS_METHOD_KEYS as METHOD_KEYS } from '@/design/emulation';
 
-const BLOCKER_KEYS: Record<EmulationLinuxBypassBlocker, string> = {
-  sharedExtents: 'emulationPage.bypassUnavailable.blockers.sharedExtents',
-  dirtyLog: 'emulationPage.bypassUnavailable.blockers.dirtyLog',
-  encryptedVolume: 'emulationPage.bypassUnavailable.blockers.encryptedVolume',
-  unsupportedLayout: 'emulationPage.bypassUnavailable.blockers.unsupportedLayout',
-  accountNotFound: 'emulationPage.bypassUnavailable.blockers.accountNotFound',
-  hashSchemeUnknown: 'emulationPage.bypassUnavailable.blockers.hashSchemeUnknown',
-};
-
-const METHOD_KEYS: Record<EmulationLinuxBypassMethod, string> = {
-  hostInPlace: 'emulationPage.bypassUnavailable.methods.hostInPlace',
-  none: 'emulationPage.bypassUnavailable.methods.none',
-};
+function enumKey(keys: Partial<Record<number, string>>, value: number): string {
+  const key = keys[value];
+  if (!key) throw new Error('Emulation result enum is invalid');
+  return key;
+}
 
 export interface LinuxBypassOutcomePresentation {
   title: string;
@@ -47,7 +35,7 @@ export function presentLinuxBypassOutcome(
   const values: [string, string][] = inspection
     ? [
         ['filesystem', inspection.filesystem],
-        ['recommendedMethod', t(METHOD_KEYS[inspection.recommendedMethod])],
+        ['recommendedMethod', t(enumKey(METHOD_KEYS, inspection.recommendedMethod))],
         ['volumeReflink', booleanLabel(inspection.volumeReflinkEnabled, t)],
         ['targetInodeReflink', booleanLabel(inspection.targetInodeReflink, t)],
         ['logClean', t(`emulationPage.bypassUnavailable.inspection.${inspection.logClean ? 'clean' : 'dirty'}`)],
@@ -57,7 +45,7 @@ export function presentLinuxBypassOutcome(
     title: t('emulationPage.bypassUnavailable.title'),
     description: t('emulationPage.bypassUnavailable.description'),
     reasonLabel: t('emulationPage.bypassUnavailable.reasonLabel'),
-    reason: result.reason ? t(BLOCKER_KEYS[result.reason]) : undefined,
+    reason: result.reason !== undefined ? t(enumKey(BLOCKER_KEYS, result.reason)) : undefined,
     details: values.map(([key, value]) => ({
       key,
       label: t(`emulationPage.bypassUnavailable.inspection.${key}`),

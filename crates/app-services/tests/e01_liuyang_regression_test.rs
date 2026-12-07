@@ -1205,7 +1205,7 @@ fn liuyang_e01_correlation_snapshot_and_governance() {
             );
 
             let gates_passing = governance.release_gates.iter()
-                .filter(|g| g.status == transport::dto::ReleaseGateStatusDto::Passed)
+                .filter(|g| g.status == domain::analysis_query::ReleaseGateStatusDto::Passed)
                 .count();
             eprintln!(
                 "governance: score={}/{} grade={} gates={}/{}",
@@ -1386,7 +1386,7 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
                 "governance: score={}/100 grade={} gates={}/{} correlation_leads={} correlation_families={}/{}",
                 governance.release_scorecard.total_score,
                 governance.release_scorecard.grade,
-                governance.release_gates.iter().filter(|g| g.status == transport::dto::ReleaseGateStatusDto::Passed).count(),
+                governance.release_gates.iter().filter(|g| g.status == domain::analysis_query::ReleaseGateStatusDto::Passed).count(),
                 governance.release_gates.len(),
                 governance.runtime_signals.correlation_lead_count,
                 governance.runtime_signals.correlation_covered_family_count,

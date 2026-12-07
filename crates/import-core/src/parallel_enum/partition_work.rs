@@ -4,12 +4,10 @@ use super::ntfs_plan::PartitionEnumStrategy;
 use super::partition_enumeration::enumerate_partition;
 use crate::import_pipeline::{profile::PhaseRecorder, ImportProfiler};
 use crate::staging;
+use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use evidence_core::SharedReaderFactory;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use transport::dto::import_benchmark::{
-    ImportBenchmarkPhaseDto as Phase, ImportBenchmarkStateDto as State,
-};
 
 /// Work required to enumerate one partition.
 pub struct PartitionWork {

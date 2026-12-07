@@ -1,20 +1,37 @@
-use tauri::State;
-use transport::{
-    dto::{StructureRunRequestDto, StructureRunSubmissionResultDto},
-    CommandError,
+use crate::{
+    commands::{command_support::require_case, protobuf},
+    state::AppState,
 };
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::{proto::meow::structure::v1 as wire, structure_runs as codec, CommandError};
 
-use crate::state::AppState;
-
-#[tauri::command]
-pub async fn start_structure_run(
+#[tauri::command(async)]
+pub fn start_structure_run(
     state: State<'_, AppState>,
-    request: StructureRunRequestDto,
-) -> Result<StructureRunSubmissionResultDto, CommandError> {
-    super::support::execute(state.inner().clone(), move |service, active| {
-        service
-            .start(active, &request)
-            .map_err(CommandError::from_typed_service_error)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = protobuf::decode::<wire::RunRequest>(&request)
+        .and_then(codec::run_request)
+        .and_then(|input| {
+            let expected = require_case(&state, &input.case_id)?;
+            Ok((input, expected))
+        });
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok((input, expected)) => {
+                super::support::execute(state, expected, move |service, active| {
+                    service
+                        .start(active, &input)
+                        .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(codec::reference_response(result))
+    }
 }

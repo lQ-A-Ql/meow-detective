@@ -5,6 +5,8 @@ import { isApiErrorDto } from '@/lib/errors';
 import { coverageSummaryModel, type StructureCoverageModel } from './coverage-summary';
 import { lineageField as field, lineageWord, referenceFields, scopeFields, type LineageField } from './lineage-fields';
 import { exactLineageInteger, LineagePageError, type LineageScope } from './lineage-page';
+import { toJsonString } from '@bufbuild/protobuf';
+import { NativeVersionSchema } from '@/gen/proto/meow/structure/operations/v1/operations_pb';
 
 export interface LineageRow {
   key: string;
@@ -71,7 +73,7 @@ export function lineageRows(entries: EvidenceLineageEntry[], scope: LineageScope
         const availability = summary.availability;
         if (!['available', 'unavailable'].includes(availability.status)) throw new LineagePageError('invalid_page');
         return {
-          key: `node:${entry.referenceJson}`,
+          key: `node:${summary.reference.key}`,
           title: t('structureRun.lineage.reference'),
           fields: [
             ...referenceFields(summary.reference, scope.caseId, t),
@@ -95,7 +97,7 @@ export function lineageRows(entries: EvidenceLineageEntry[], scope: LineageScope
       case 'fact': {
         const summary = entry.summary;
         return {
-          key: `fact:${entry.identityJson}`,
+          key: JSON.stringify(['fact', entry.identity.caseId, entry.identity.logicalKey, entry.identity.versionId]),
           title: t('structureRun.lineage.assessment'),
           badge: {
             text: lineageWord('confidence', summary.confidence, t),
@@ -115,7 +117,7 @@ export function lineageRows(entries: EvidenceLineageEntry[], scope: LineageScope
             ? [
                 {
                   title: t('structureRun.lineage.nativeVersions'),
-                  lines: summary.nativeVersions,
+                  lines: summary.nativeVersions.map((value) => toJsonString(NativeVersionSchema, value)),
                 },
               ]
             : [],
@@ -138,7 +140,9 @@ export function lineageRows(entries: EvidenceLineageEntry[], scope: LineageScope
             ...scopeFields(summary.scope, t),
           ],
           groups: [],
-          coverage: summary.coverage ? coverageSummaryModel(summary.coverage, t) : undefined,
+          coverage: summary.coverage
+            ? coverageSummaryModel(summary.coverage, summary.coverageComplete === true, t)
+            : undefined,
         };
       }
     }

@@ -1,8 +1,6 @@
 use std::time::Duration;
 
-use transport::dto::import_benchmark::{
-    ImportBenchmarkProcessScopeDto, ImportBenchmarkProcessUsageDto,
-};
+use domain::import::benchmark::{ImportBenchmarkProcessScope, ImportBenchmarkProcessUsage};
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -35,7 +33,7 @@ impl ProcessCounterSnapshot {
         }
     }
 
-    pub fn usage_until(self, end: Self, wall: Duration) -> ImportBenchmarkProcessUsageDto {
+    pub fn usage_until(self, end: Self, wall: Duration) -> ImportBenchmarkProcessUsage {
         let user_cpu_ns = delta(self.user_cpu_ns, end.user_cpu_ns);
         let kernel_cpu_ns = delta(self.kernel_cpu_ns, end.kernel_cpu_ns);
         let cpu_core_equivalents = user_cpu_ns
@@ -43,8 +41,8 @@ impl ProcessCounterSnapshot {
             .and_then(|(user, kernel)| user.checked_add(kernel))
             .filter(|_| !wall.is_zero())
             .map(|cpu| cpu as f64 / wall.as_nanos() as f64);
-        ImportBenchmarkProcessUsageDto {
-            scope: ImportBenchmarkProcessScopeDto::WorkflowProcessWindow,
+        ImportBenchmarkProcessUsage {
+            scope: ImportBenchmarkProcessScope::WorkflowProcessWindow,
             wall_time_ns: wall.as_nanos().min(u64::MAX as u128) as u64,
             user_cpu_ns,
             kernel_cpu_ns,

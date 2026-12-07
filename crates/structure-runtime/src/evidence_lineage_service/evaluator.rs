@@ -71,7 +71,7 @@ fn assertion(fact: &AssertionDefinition) -> Option<UnavailableReason> {
             })
             .any(|kind| kind.producer_policy() == fact.policy_version)
     } else if fact.parser_id == "registered-source" {
-        fact.policy_version == "structure-runtime-v1"
+        fact.policy_version == evidence_access::structure_access::REGISTERED_READ_POLICY
     } else if fact.parser_id == "structured-summary" {
         fact.policy_version == "report-scope-v1"
     } else {

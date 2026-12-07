@@ -4,11 +4,13 @@ import type {
   RegistrySubkeyPage,
   RegistryValueMetadata,
 } from '@/types/registryBrowser';
+import type { SourceRevisionRef } from '@/gen/proto/meow/common/v1/identity_pb';
 
 export interface RegistryBrowserContext {
   caseId: string;
   dataSourceId: string;
-  sourceRevision: string;
+  sourceRevision: SourceRevisionRef;
+  catalogGeneration: string;
 }
 export type RegistryDetailTab = 'decoded' | 'hex' | 'provenance';
 export interface RegistryTreePage {

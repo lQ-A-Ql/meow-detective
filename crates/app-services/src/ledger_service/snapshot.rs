@@ -8,9 +8,12 @@ use persistence_sqlite::repositories::ledger_repo::{
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use transport::paging::{decode_opaque_cursor, encode_opaque_cursor, PageRequest};
+use transport::paging::{decode_opaque_cursor, encode_opaque_cursor};
 
 use super::{LedgerPageRequest, LedgerServiceError, LedgerSnapshot};
+
+const DEFAULT_PAGE_LIMIT: u32 = 100;
+const MAX_PAGE_LIMIT: u32 = 500;
 
 #[derive(Default)]
 pub struct LedgerService {
@@ -56,8 +59,8 @@ impl LedgerService {
         session_id: &str,
         request: LedgerPageRequest,
     ) -> Result<LedgerSnapshot, LedgerServiceError> {
-        let limit = request.limit.unwrap_or(PageRequest::DEFAULT_LIMIT);
-        if limit == 0 || limit > PageRequest::MAX_LIMIT {
+        let limit = request.limit.unwrap_or(DEFAULT_PAGE_LIMIT);
+        if limit == 0 || limit > MAX_PAGE_LIMIT {
             return Err(LedgerServiceError::Invalid(
                 "ledger page size must be between 1 and 500".into(),
             ));

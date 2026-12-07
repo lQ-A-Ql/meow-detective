@@ -4,6 +4,10 @@ use app_services::{
 };
 use domain::file_catalog::FileRowsRequest;
 use domain::DataSourcePlatform;
+use domain::{
+    digest::DigestResultsRequest,
+    evidence_task::{DigestAlgorithm, DigestScope},
+};
 use evidence_access::file_service;
 use persistence_source::{detail, repositories::file_repo::FileRepo};
 use persistence_sqlite::repositories::{
@@ -11,7 +15,6 @@ use persistence_sqlite::repositories::{
 };
 use source_kernel::source_db;
 use std::sync::{atomic::AtomicBool, Arc};
-use transport::dto::{DigestAlgorithmDto, DigestResultsRequestDto, DigestScopeDto};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
@@ -82,8 +85,8 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 connection,
                 &active.case_root,
                 &active.meta.id,
-                DigestScopeDto::File,
-                DigestAlgorithmDto::Sha256,
+                DigestScope::File,
+                DigestAlgorithm::Sha256,
                 digest_service::DigestTarget {
                     data_source_id: Some(&source_id.0),
                     file_id: Some(&global),
@@ -149,8 +152,8 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 connection,
                 &active.case_root,
                 &active.meta.id,
-                DigestScopeDto::File,
-                DigestAlgorithmDto::Md5,
+                DigestScope::File,
+                DigestAlgorithm::Md5,
                 digest_service::DigestTarget {
                     data_source_id: Some(&source_id.0),
                     file_id: Some(&global),
@@ -178,7 +181,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 connection,
                 &active.case_root,
                 &active.meta.id,
-                DigestResultsRequestDto {
+                DigestResultsRequest {
                     data_source_id: source_id.0.clone(),
                     file_id: Some(global.clone()),
                     partition_index: None,

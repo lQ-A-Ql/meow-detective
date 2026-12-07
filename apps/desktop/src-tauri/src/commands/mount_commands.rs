@@ -1,144 +1,187 @@
+use domain::mount::MountStatus;
 use source_reconstruction::mount_service::{
     record_image_unmount_audit, record_logical_mount_audit,
 };
-use tauri::State;
-use transport::{commands::MountImageRequestDto, dto::MountStatusDto, CommandError};
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::{proto::meow::mount::v1 as wire, CommandError};
 
-use crate::{mount_registry::MountRegistryError, state::AppState};
+use crate::{
+    commands::command_support::{require_active_case, ActiveCaseSnapshot},
+    state::AppState,
+};
 
 mod physical;
-
 pub use physical::mount_physical_image;
 
-#[tauri::command]
-pub async fn mount_image(
+fn case(state: &AppState, case_id: &str) -> Result<ActiveCaseSnapshot, CommandError> {
+    let active = require_active_case(state)?;
+    if active.case_id != case_id || case_id.trim().is_empty() {
+        return Err(CommandError::conflict("案件已经切换"));
+    }
+    Ok(active)
+}
+
+async fn run<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
+    encode: fn(Result<T, CommandError>) -> Vec<u8>,
+) -> Response {
+    let result = tauri::async_runtime::spawn_blocking(operation)
+        .await
+        .map_err(CommandError::from_join_error)
+        .and_then(|result| result);
+    Response::new(encode(result))
+}
+
+#[tauri::command(async)]
+pub fn mount_image(
     state: State<'_, AppState>,
-    request: MountImageRequestDto,
-) -> Result<MountStatusDto, CommandError> {
-    request.validate().map_err(CommandError::invalid_input)?;
-    let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let connection = app_state
-            .get_connection()
-            .map_err(CommandError::from_service_error)?;
-        let active = crate::commands::command_support::require_active_case(&app_state)?;
-        let registry = app_state.mount_registry.clone();
-        let data_source_id = domain::DataSourceId(request.data_source_id.clone());
-        let status = registry
-            .mount(
-                &connection,
-                &active.case_root,
-                &active.meta.id,
-                &data_source_id,
-                request.partition_index as usize,
-                request.mount_point.as_deref(),
-            )
-            .map_err(CommandError::from_typed_service_error)?;
-        if let Err(error) = record_logical_mount_audit(&connection, &active.meta.id, &status) {
-            if let Err(cleanup_error) = registry.unmount(&status.target.mount_id) {
-                tracing::error!(
-                    error = %cleanup_error,
-                    mount_id = %status.target.mount_id,
-                    "Failed to roll back an unaudited image mount"
-                );
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = super::protobuf::decode::<wire::MountImageRequest>(&request)
+        .and_then(|input| Ok((case(&state, &input.case_id)?, input)));
+    let state = state.inner().clone();
+    run(
+        move || {
+            let (active, input) = decoded?;
+            if input.data_source_id.trim().is_empty()
+                || input
+                    .mount_point
+                    .as_ref()
+                    .is_some_and(|value| value.trim().is_empty())
+            {
+                return Err(CommandError::invalid_input(
+                    "mount source or point is invalid",
+                ));
             }
-            return Err(CommandError::from_typed_service_error(error));
-        }
-        Ok(status)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+            let connection = state
+                .get_connection()
+                .map_err(CommandError::from_service_error)?;
+            let registry = &state.mount_registry;
+            let status = registry
+                .mount(
+                    &connection,
+                    &active.case_root,
+                    &active.meta.id,
+                    &domain::DataSourceId(input.data_source_id),
+                    input.partition_index as usize,
+                    input.mount_point.as_deref(),
+                )
+                .map_err(CommandError::from_typed_service_error)?;
+            if let Err(error) = record_logical_mount_audit(&connection, &active.meta.id, &status) {
+                if let Err(cleanup_error) = registry.unmount(&status.target.mount_id) {
+                    tracing::error!(%cleanup_error, mount_id = %status.target.mount_id, "Unaudited mount cleanup failed");
+                }
+                return Err(CommandError::from_typed_service_error(error));
+            }
+            Ok(status)
+        },
+        transport::mount::response,
+    )
 }
 
-#[tauri::command]
-pub async fn unmount_image(
-    state: State<'_, AppState>,
-    mount_id: String,
-) -> Result<(), CommandError> {
+fn status(state: &AppState, case_id: &str, mount_id: &str) -> Result<MountStatus, CommandError> {
     if mount_id.trim().is_empty() {
         return Err(CommandError::invalid_input("mount id is required"));
     }
-    let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let connection = app_state
-            .get_connection()
-            .map_err(CommandError::from_service_error)?;
-        let active = crate::commands::command_support::require_active_case(&app_state)?;
-        let physical = is_physical_mount_id(&mount_id);
-        let status = if physical {
-            app_state
-                .physical_mount_registry
-                .status(&mount_id)
-                .map_err(CommandError::from_typed_service_error)?
-        } else {
-            app_state
-                .mount_registry
-                .status(&mount_id)
-                .map_err(CommandError::from_typed_service_error)?
-        };
-        record_image_unmount_audit(&connection, &active.meta.id, &status)
-            .map_err(CommandError::from_typed_service_error)?;
-        if physical {
-            app_state
-                .physical_mount_registry
-                .unmount(&mount_id)
-                .map_err(CommandError::from_typed_service_error)
-        } else {
-            app_state
-                .mount_registry
-                .unmount(&mount_id)
-                .map_err(CommandError::from_typed_service_error)
-        }
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
-}
-
-#[tauri::command]
-pub async fn get_mount_status(
-    state: State<'_, AppState>,
-    mount_id: String,
-) -> Result<MountStatusDto, CommandError> {
-    if mount_id.trim().is_empty() {
-        return Err(CommandError::invalid_input("mount id is required"));
+    if mount_id.starts_with("physical-") {
+        state
+            .physical_mount_registry
+            .require_case(case_id, mount_id)
+            .and_then(|_| state.physical_mount_registry.status(mount_id))
+            .map_err(CommandError::from_typed_service_error)
+    } else {
+        state
+            .mount_registry
+            .require_case(case_id, mount_id)
+            .and_then(|_| state.mount_registry.status(mount_id))
+            .map_err(CommandError::from_typed_service_error)
     }
-    let logical_registry = state.inner().mount_registry.clone();
-    let physical_registry = state.inner().physical_mount_registry.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if is_physical_mount_id(&mount_id) {
-            physical_registry
-                .status(&mount_id)
-                .map_err(CommandError::from_typed_service_error)
-        } else {
-            logical_registry
-                .status(&mount_id)
-                .map_err(CommandError::from_typed_service_error)
-        }
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
 }
 
-#[tauri::command]
-pub async fn list_mounts(state: State<'_, AppState>) -> Result<Vec<MountStatusDto>, CommandError> {
-    let logical_registry = state.inner().mount_registry.clone();
-    let physical_registry = state.inner().physical_mount_registry.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut mounts = logical_registry
-            .list()
-            .map_err(|error: MountRegistryError| CommandError::from_typed_service_error(error))?;
-        mounts.extend(
-            physical_registry
-                .list()
-                .map_err(CommandError::from_typed_service_error)?,
-        );
-        mounts.sort_by(|left, right| left.target.mount_id.cmp(&right.target.mount_id));
-        Ok(mounts)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+#[tauri::command(async)]
+pub fn get_mount_status(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = super::protobuf::decode::<wire::MountRequest>(&request)
+        .and_then(|input| Ok((case(&state, &input.case_id)?, input.mount_id)));
+    let state = state.inner().clone();
+    run(
+        move || {
+            let (active, id) = decoded?;
+            status(&state, &active.case_id, &id)
+        },
+        transport::mount::response,
+    )
 }
 
-fn is_physical_mount_id(mount_id: &str) -> bool {
-    mount_id.starts_with("physical-")
+#[tauri::command(async)]
+pub fn unmount_image(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = super::protobuf::decode::<wire::MountRequest>(&request)
+        .and_then(|input| Ok((case(&state, &input.case_id)?, input.mount_id)));
+    let state = state.inner().clone();
+    run(
+        move || {
+            let (active, id) = decoded?;
+            let mounted = if id.starts_with("physical-") {
+                state
+                    .physical_mount_registry
+                    .status_for_release(&active.case_id, &id)
+                    .map_err(CommandError::from_typed_service_error)?
+            } else {
+                status(&state, &active.case_id, &id)?
+            };
+            let connection = state
+                .get_connection()
+                .map_err(CommandError::from_service_error)?;
+            record_image_unmount_audit(&connection, &active.meta.id, &mounted)
+                .map_err(CommandError::from_typed_service_error)?;
+            if id.starts_with("physical-") {
+                state
+                    .physical_mount_registry
+                    .unmount(&id)
+                    .map_err(CommandError::from_typed_service_error)
+            } else {
+                state
+                    .mount_registry
+                    .unmount(&id)
+                    .map_err(CommandError::from_typed_service_error)
+            }
+        },
+        transport::mount::unmount_response,
+    )
+}
+
+#[tauri::command(async)]
+pub fn list_mounts(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = super::protobuf::decode::<wire::ListMountsRequest>(&request)
+        .and_then(|input| case(&state, &input.case_id));
+    let state = state.inner().clone();
+    run(
+        move || {
+            let active = decoded?;
+            let mut mounts = state
+                .mount_registry
+                .list_for_case(&active.case_id)
+                .map_err(CommandError::from_typed_service_error)?;
+            mounts.extend(
+                state
+                    .physical_mount_registry
+                    .list_for_case(&active.case_id)
+                    .map_err(CommandError::from_typed_service_error)?,
+            );
+            mounts.sort_by(|left, right| left.target.mount_id.cmp(&right.target.mount_id));
+            Ok(mounts)
+        },
+        transport::mount::list_response,
+    )
 }

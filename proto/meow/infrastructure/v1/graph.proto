@@ -61,7 +61,9 @@ message InfrastructureGraph {
   repeated string network_diagnostics = 4;
 }
 
-message GetInfrastructureGraphRequest {}
+message GetInfrastructureGraphRequest {
+  string case_id = 1;
+}
 
 message GetInfrastructureGraphResponse {
   oneof result {

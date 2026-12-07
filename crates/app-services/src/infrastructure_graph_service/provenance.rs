@@ -65,6 +65,14 @@ pub(super) fn enrich(
 
 fn evidence(case_id: &str, value: &Value) -> DbResult<Vec<InfrastructureEvidence>> {
     let object = value.get("evidence").unwrap_or(value);
+    let revision = object
+        .get("sourceRevision")
+        .filter(|revision| !revision.is_null())
+        .map(|revision| {
+            serde_json::from_value::<domain::structure::SourceRevisionRef>(revision.clone())
+                .map_err(|error| DbError::System(error.to_string()))
+        })
+        .transpose()?;
     let reference = object
         .get("evidenceRef")
         .filter(|reference| !reference.is_null())
@@ -77,9 +85,9 @@ fn evidence(case_id: &str, value: &Value) -> DbResult<Vec<InfrastructureEvidence
         .get("dataSourceId")
         .and_then(Value::as_str)
         .or_else(|| {
-            object
-                .pointer("/sourceRevision/sourceId")
-                .and_then(Value::as_str)
+            revision
+                .as_ref()
+                .map(|revision| revision.source_id.as_str())
         });
     let source = source.or_else(|| {
         reference
@@ -87,14 +95,17 @@ fn evidence(case_id: &str, value: &Value) -> DbResult<Vec<InfrastructureEvidence
             .and_then(|reference| reference.source())
             .map(|source| source.source_id.as_str())
     });
-    if reference.as_ref().is_some_and(|reference| {
+    if revision.as_ref().is_some_and(|revision| {
+        revision.case_id != case_id || Some(revision.source_id.as_str()) != source
+    }) || reference.as_ref().is_some_and(|reference| {
         reference.case_id() != case_id
-            || reference
-                .source()
-                .is_some_and(|revision| Some(revision.source_id.as_str()) != source)
+            || reference.source().is_some_and(|actual| {
+                Some(actual.source_id.as_str()) != source
+                    || revision.as_ref().is_some_and(|expected| expected != actual)
+            })
     }) {
         return Err(DbError::System(
-            "infrastructure evidence belongs to another case or source".into(),
+            "infrastructure evidence reference does not match its declared source revision".into(),
         ));
     }
     Ok(source

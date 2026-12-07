@@ -60,10 +60,10 @@ function emailColumns(t: Translate): DenseColumn<EmailMessage>[] {
       title: t('analysisPanels.email.attachments'),
       className: 'w-[100px]',
       render: (row) =>
-        row.attachmentCount > 0 ? (
+        row.attachmentCount > 0n ? (
           <span className="inline-flex items-center gap-1">
             <Paperclip className="size-3" />
-            {row.attachmentCount}
+            {row.attachmentCount.toString()}
           </span>
         ) : (
           '-'

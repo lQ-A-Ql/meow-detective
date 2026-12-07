@@ -18,14 +18,14 @@ export function EvidenceTaskStatus({ model }: { model: ReturnType<typeof useEvid
               : task.kind === 'contentIndex'
                 ? 'evidenceTask.entries'
                 : 'evidenceTask.progress',
-            { processed: task.bytesProcessed, total: task.totalBytes },
+            { processed: task.bytesProcessed.toString(), total: task.totalBytes.toString() },
           )}
         </div>
       ) : null}
       {model.loading ? (
         <Progress
           aria-label={t('evidenceTask.progressLabel')}
-          value={task?.totalBytes ? (task.bytesProcessed / task.totalBytes) * 100 : 0}
+          value={task?.totalBytes ? Number((task.bytesProcessed * 10000n) / task.totalBytes) / 100 : 0}
           indeterminate={!task?.totalBytes}
         />
       ) : null}

@@ -14,11 +14,13 @@ use std::{
 };
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::structure::ActivityState;
+use domain::structure_query::{ActivityPlan, RunInput, RunInputRequest, RunPageRequest};
 use domain::{
     structure::{
-        AcquisitionId, BootstrapActivityDefinition, ConflictReason, RunOwner, RunState,
-        StructureBootstrapResult, StructureBootstrapSourceKind, StructureInputRef,
-        StructureIntakeRef, StructureSubmission, TargetFailure,
+        AcquisitionId, ConflictReason, RunOwner, RunState, StructureBootstrapResult,
+        StructureBootstrapSourceKind, StructureInputRef, StructureIntakeRef, StructureSubmission,
+        TargetFailure,
     },
     DataSourceId,
 };
@@ -36,10 +38,6 @@ use structure_runtime::structure_intake_service::{
 use structure_runtime::{
     structure_run_query_service::{StructureRunQueryError, StructureRunQueryService},
     structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
-};
-use transport::dto::{
-    StructureActivityStateDto, StructureRunInputDto, StructureRunInputRequestDto,
-    StructureRunPageRequestDto,
 };
 
 use runtime_fixture::Fixture;
@@ -133,16 +131,18 @@ fn active(fixture: &Fixture) -> ActiveCase {
     )
 }
 
-fn input_request(owner: &RunOwner, ticket: &str) -> StructureRunInputRequestDto {
-    StructureRunInputRequestDto {
+fn input_request(owner: &RunOwner, ticket: &str) -> RunInputRequest {
+    RunInputRequest {
+        case_id: owner.key.case_id.clone(),
         run_id: owner.key.run_id.clone(),
         attempt_id: owner.attempt_id.clone(),
         ticket_id: ticket.into(),
     }
 }
 
-fn activity_request(owner: &RunOwner) -> StructureRunPageRequestDto {
-    StructureRunPageRequestDto {
+fn activity_request(owner: &RunOwner) -> RunPageRequest {
+    RunPageRequest {
+        case_id: owner.key.case_id.clone(),
         run_id: owner.key.run_id.clone(),
         cursor: None,
         limit: 64,
@@ -150,8 +150,8 @@ fn activity_request(owner: &RunOwner) -> StructureRunPageRequestDto {
     }
 }
 
-fn persisted_result(dto: &StructureRunInputDto) -> StructureBootstrapResult {
-    serde_json::from_str(&dto.result_json).unwrap()
+fn persisted_result(value: &RunInput) -> StructureBootstrapResult {
+    value.result.clone()
 }
 
 #[test]
@@ -169,21 +169,13 @@ fn actual_bootstrap_and_registered_activities_share_query_with_native_input_resu
     let input = service
         .get_input(&active, &input_request(&owner, "ticket-new"))
         .unwrap();
-    input.validate().unwrap();
     let stored = StructureRunInputRepo::new(&fixture.connection)
         .find(&owner, "ticket-new")
         .unwrap()
         .unwrap();
-    assert_eq!(
-        input.result_json,
-        serde_json::to_string(&stored.result).unwrap()
-    );
-    assert_eq!(
-        input.definition_json,
-        serde_json::to_string(&stored.definition).unwrap()
-    );
-    let definition: BootstrapActivityDefinition =
-        serde_json::from_str(&input.definition_json).unwrap();
+    assert_eq!(input.result, stored.result);
+    assert_eq!(input.definition, stored.definition);
+    let definition = &input.definition;
     assert_eq!(definition.key().unwrap(), input.work_key);
     assert_eq!(definition.input_subject_id, input.input_subject_id);
     let StructureBootstrapResult::Frozen { receipt } = persisted_result(&input) else {
@@ -195,44 +187,40 @@ fn actual_bootstrap_and_registered_activities_share_query_with_native_input_resu
         infrastructure::hashing::sha256_bytes(RAW_BYTES)
     );
     let page = service
-        .list_activities(&active, &activity_request(&owner))
+        .list_activities(
+            &active,
+            &activity_request(&owner),
+            transport::structure_runs::activity_sizing(),
+        )
         .unwrap();
-    page.validate().unwrap();
     assert_eq!(page.entries.len(), 5);
     let bootstrap = page
         .entries
         .iter()
         .find(|entry| entry.work_key == input.work_key)
         .unwrap();
-    assert_eq!(bootstrap.state, StructureActivityStateDto::Succeeded);
+    assert_eq!(bootstrap.state, ActivityState::Succeeded);
     assert_eq!(bootstrap.target_id, input.input_subject_id);
     assert_eq!(
-        bootstrap.plan_json.as_deref(),
-        Some(input.definition_json.as_str())
+        bootstrap.plan,
+        ActivityPlan::Bootstrap(input.definition.clone())
     );
-    assert_eq!(
-        bootstrap.result_json.as_deref(),
-        Some(input.result_json.as_str())
-    );
+    assert_eq!(bootstrap.result, Some(input.result.clone()));
     assert_eq!(
         bootstrap.output_receipt.as_deref(),
         Some(receipt.id.as_str())
     );
-    assert!(bootstrap.error_json.is_none());
+    assert!(bootstrap.error.is_none());
     let native_count = page
         .entries
         .iter()
-        .filter(|entry| {
-            let plan: serde_json::Value =
-                serde_json::from_str(entry.plan_json.as_ref().unwrap()).unwrap();
-            plan.get("kind").is_none()
-        })
+        .filter(|entry| matches!(entry.plan, ActivityPlan::Standard(_)))
         .count();
     assert_eq!(native_count, 4);
     for text in [
-        input.definition_json,
-        input.result_json,
-        serde_json::to_string(&page).unwrap(),
+        format!("{:?}", input.definition),
+        format!("{:?}", input.result),
+        format!("{page:?}"),
     ] {
         assert!(!text.contains("sourcePath"));
         assert!(!text.contains("locator"));
@@ -258,22 +246,20 @@ fn unavailable_raw_input_exposes_the_actual_failed_result_and_activity_reason() 
     };
     assert_eq!(failure, TargetFailure::IoUnavailable);
     let page = service
-        .list_activities(&active, &activity_request(&owner))
+        .list_activities(
+            &active,
+            &activity_request(&owner),
+            transport::structure_runs::activity_sizing(),
+        )
         .unwrap();
     let activity = page
         .entries
         .iter()
         .find(|entry| entry.work_key == failed.work_key)
         .unwrap();
-    assert_eq!(activity.state, StructureActivityStateDto::Failed);
-    assert_eq!(
-        activity.error_json,
-        Some(serde_json::to_string(&failure).unwrap())
-    );
-    assert_eq!(
-        activity.result_json.as_deref(),
-        Some(failed.result_json.as_str())
-    );
+    assert_eq!(activity.state, ActivityState::Failed);
+    assert_eq!(activity.error, Some(failure));
+    assert_eq!(activity.result, Some(failed.result.clone()));
     assert!(activity.output_receipt.is_none());
     let readable = service
         .get_input(&active, &input_request(&owner, "ticket-readable"))
@@ -309,13 +295,14 @@ fn changed_authorized_raw_input_reports_native_input_changed_failure() {
     };
     assert_eq!(failure, expected);
     let activities = service
-        .list_activities(&active, &activity_request(&owner))
+        .list_activities(
+            &active,
+            &activity_request(&owner),
+            transport::structure_runs::activity_sizing(),
+        )
         .unwrap();
     assert_eq!(activities.entries.len(), 1);
-    assert_eq!(
-        activities.entries[0].error_json,
-        Some(serde_json::to_string(&expected).unwrap())
-    );
+    assert_eq!(activities.entries[0].error, Some(expected));
 }
 
 #[test]
@@ -374,7 +361,7 @@ fn input_query_is_readonly_and_rejects_foreign_run_attempt_ticket_and_case() {
     for request in [
         input_request(&first_owner, "ticket-second"),
         input_request(&second_owner, "ticket-first"),
-        StructureRunInputRequestDto {
+        RunInputRequest {
             attempt_id: second_owner.attempt_id,
             ..input_request(&first_owner, "ticket-first")
         },

@@ -1,4 +1,4 @@
-use transport::dto::{ReleaseGateStatusDto, SecurityAuditSummaryDto};
+use domain::analysis_query::{ReleaseGateStatusDto, SecurityAuditSummaryDto};
 
 use super::gate_status::GateResult;
 

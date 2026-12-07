@@ -19,6 +19,8 @@ use app_services::{
     case_service, import_analysis::ImportAnalysisMode, import_precheck,
     structure_run_capabilities::StructureRunCapabilityPort,
 };
+use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkReport};
+use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
 use evidence_access::file_service;
@@ -32,12 +34,6 @@ use source_kernel::source_db;
 use std::io::Read;
 use std::path::Path;
 use std::sync::{atomic::AtomicBool, Arc};
-use transport::dto::import_benchmark::{
-    ImportBenchmarkPhaseDto as Phase, ImportBenchmarkReportDto,
-};
-use transport::dto::{
-    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
-};
 
 // Correctness comparisons must not compete with another test's import for the
 // process-wide resource pool while collecting preview/extraction oracles.
@@ -79,19 +75,19 @@ impl ImportEventSink for BenchmarkPhaseSink {
         _job_id: &str,
     ) {
     }
-    fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {
+    fn import_phase_progress(&self, progress: &ImportPhaseProgress) {
         eprintln!("[import-phase] {}", progress.detail);
     }
-    fn import_partial_result(&self, _result: &PartialResultDto) {}
-    fn cache_index_status(&self, _status: &IndexCacheStatusDto) {}
-    fn job_cancellation(&self, _cancellation: &JobCancellationDto) {}
+    fn import_partial_result(&self, _result: &PartialResult) {}
+    fn cache_index_status(&self, _status: &IndexCacheStatus) {}
+    fn job_cancellation(&self, _cancellation: &JobCancellation) {}
 }
 
 struct ImportResult {
     catalog: Vec<Vec<Value>>,
     graph: Vec<Vec<Value>>,
     timeline: Vec<Vec<Value>>,
-    report: ImportBenchmarkReportDto,
+    report: ImportBenchmarkReport,
 }
 
 struct CatalogFixture {
@@ -132,7 +128,7 @@ fn with_import<T>(
     path: &Path,
     profiling: bool,
     workers: usize,
-    capture: impl FnOnce(&Connection, &str, &str, ImportBenchmarkReportDto) -> T,
+    capture: impl FnOnce(&Connection, &str, &str, ImportBenchmarkReport) -> T,
 ) -> T {
     with_import_context(
         path,
@@ -148,7 +144,7 @@ fn with_import_context<T>(
     profiling: bool,
     workers: usize,
     mode: ImportAnalysisMode,
-    capture: impl FnOnce(&Connection, &Connection, &Path, &str, &str, ImportBenchmarkReportDto) -> T,
+    capture: impl FnOnce(&Connection, &Connection, &Path, &str, &str, ImportBenchmarkReport) -> T,
 ) -> T {
     static LOGGING: std::sync::Once = std::sync::Once::new();
     LOGGING.call_once(|| {
@@ -489,7 +485,7 @@ fn snapshot_rows(mut rows: Vec<Vec<Value>>, replacements: &[(String, String)]) -
     rows
 }
 
-fn verify_report(report: &ImportBenchmarkReportDto, record_count: u64) {
+fn verify_report(report: &ImportBenchmarkReport, record_count: u64) {
     let workflow = report
         .samples
         .iter()

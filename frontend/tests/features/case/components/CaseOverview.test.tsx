@@ -37,6 +37,7 @@ const dataSource: DataSourceSummary = {
   platform: 'linux',
   importState: 'ready',
   structureRun: {
+    caseId: 'case-run-status',
     runId: structureRunStatus.runId,
     attemptId: structureRunStatus.attemptId,
     state: structureRunStatus.state,

@@ -22,7 +22,6 @@ export * from './timeline';
 export * from './search';
 export * from './artifacts';
 export * from './jobs';
-export * from './taskProgress';
 export * from './reports';
 export * from './import';
 export * from './mcpHost';
@@ -34,15 +33,4 @@ export * from './emulation';
 export * from './ledger';
 export * from './infrastructure';
 export * from './evidenceLineage';
-
-export interface StorageRangePlanRequest {
-  sourceId: string;
-  start: string;
-  length: string;
-}
-
-export interface StorageRangePlan {
-  sourceId: string;
-  sourceRevision: string;
-  planJson: string;
-}
+export * from './storageRange';

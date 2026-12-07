@@ -12,7 +12,7 @@ pub async fn import_data_source(
     app: AppHandle,
     request: wire::ImportDataSourceRequest,
     expected: crate::commands::command_support::ActiveCaseSnapshot,
-) -> Result<domain::source_query::RunReference, CommandError> {
+) -> Result<domain::structure::RunReference, CommandError> {
     let app_clone = app.clone();
 
     tauri::async_runtime::spawn_blocking(move || {

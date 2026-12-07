@@ -1,3 +1,4 @@
+use domain::carving::{CarvedArtifactPage, CarvedSearchRequest};
 use domain::{CaseId, DataSourceId};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::source_meta_repo::{
@@ -6,11 +7,8 @@ use persistence_sqlite::repositories::source_meta_repo::{
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use transport::{
-    dto::{CarvedArtifactPageDto, CarvedSearchRequestDto},
-    paging::{decode_opaque_cursor, encode_opaque_cursor},
-    CommandError,
-};
+use transport::paging::{decode_opaque_cursor, encode_opaque_cursor};
+use transport::CommandError;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,13 +26,18 @@ pub fn search_carved_artifacts(
     conn: &Connection,
     root: &Path,
     case: &CaseId,
-    request: &CarvedSearchRequestDto,
-) -> Result<CarvedArtifactPageDto, CommandError> {
+    request: &CarvedSearchRequest,
+) -> Result<CarvedArtifactPage, CommandError> {
     if request.query.len() > 128 || request.cursor.as_ref().is_some_and(|c| c.len() > 4096) {
         return Err(CommandError::invalid_input("Invalid carving search"));
     }
     let source_revision =
         super::access::source_revision(conn, root, case, &request.data_source_id)?;
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+            .current(&case.0, &request.data_source_id)
+            .map_err(CommandError::from_service_error)?
+            .0;
     let source = source_kernel::source_db::open_ready_source_read_only_by_id(
         conn,
         root,
@@ -93,7 +96,9 @@ pub fn search_carved_artifacts(
     };
     let items = artifacts
         .iter()
-        .map(|artifact| super::access::dto(artifact, &DataSourceId(cursor.source.clone())))
+        .map(|artifact| {
+            super::access::from_artifact(artifact, &DataSourceId(cursor.source.clone()), &reference)
+        })
         .collect::<Result<_, _>>()?;
-    Ok(CarvedArtifactPageDto { items, next_cursor })
+    Ok(CarvedArtifactPage { items, next_cursor })
 }

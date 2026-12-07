@@ -60,7 +60,10 @@ export function MdRaidEvidencePanel({
           </div>
           <div className="mt-4 grid gap-2 text-xs sm:grid-cols-4">
             <Metric label={t('infrastructure.workspace.mdraid.level')} value={`RAID${array.level}`} />
-            <Metric label={t('infrastructure.workspace.mdraid.chunk')} value={formatBytes(array.chunkSectors * 512)} />
+            <Metric
+              label={t('infrastructure.workspace.mdraid.chunk')}
+              value={formatBytes(BigInt(array.chunkSectors) * 512n)}
+            />
             <Metric
               label={t('infrastructure.workspace.mdraid.members')}
               value={`${array.members.length}/${array.raidDisks}`}
@@ -85,10 +88,10 @@ export function MdRaidEvidencePanel({
                   {member.vgName}/{member.lvName}
                 </span>
                 <span className="text-forensics-muted">
-                  {t('infrastructure.workspace.mdraid.dataSize')}: {formatBytes(member.dataSizeSectors * 512)}
+                  {t('infrastructure.workspace.mdraid.dataSize')}: {formatBytes(member.dataSizeSectors * 512n)}
                 </span>
                 <span className="font-mono text-[10px] text-forensics-muted">
-                  {t('infrastructure.workspace.mdraid.dataOffset')}: {member.dataOffsetSectors}
+                  {t('infrastructure.workspace.mdraid.dataOffset')}: {member.dataOffsetSectors.toString()}
                 </span>
               </div>
             ))}

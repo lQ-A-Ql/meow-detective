@@ -5,7 +5,8 @@ use app_services::{
     storage_range_service::{get_storage_range_plan, StorageRangeServiceError},
 };
 use domain::{
-    structure::{AcquisitionId, ByteRange, ReadOperationPlan, SourceRevisionContent},
+    storage_range::StorageRangeRequest,
+    structure::{AcquisitionId, ByteRange, SourceRevisionContent},
     CaseId, DataSource, DataSourceId, DataSourceKind,
 };
 use evidence_access::structure_access::{plan_registered_read_operations, RegisteredMappingError};
@@ -13,15 +14,12 @@ use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 use source_kernel::{active_case::ActiveCase, source_db};
-use transport::{
-    dto::StorageRangePlanRequestDto, CommandError, ErrorCategory, ServiceErrorCategory,
-};
+use transport::{CommandError, ErrorCategory, ServiceErrorCategory};
 
-fn request(source: &str, start: &str, length: &str) -> StorageRangePlanRequestDto {
-    StorageRangePlanRequestDto {
-        source_id: source.into(),
-        start: start.into(),
-        length: length.into(),
+fn request(source: &str, start: u64, length: u64) -> StorageRangeRequest {
+    StorageRangeRequest {
+        source_id: DataSourceId(source.into()),
+        range: ByteRange::new(start, length).unwrap(),
     }
 }
 
@@ -53,41 +51,19 @@ fn pending_case() -> (ActiveCase, tempfile::TempDir) {
 }
 
 #[test]
-fn rejects_invalid_decimal_text_before_database_access() {
+fn rejects_empty_source_before_database_access() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     let cancel = AtomicBool::new(false);
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let case = CaseId("active-case".into());
-    for value in [
-        "",
-        "+1",
-        "-1",
-        " 1",
-        "1 ",
-        "1.0",
-        "1e3",
-        "0x10",
-        "１",
-        "18446744073709551616",
-    ] {
-        for field in ["start", "length"] {
-            let request = if field == "start" {
-                request("source", value, "1")
-            } else {
-                request("source", "0", value)
-            };
-            let error =
-                get_storage_range_plan(&connection, &root, &case, &request, &cancel).unwrap_err();
-            assert!(
-                matches!(error, StorageRangeServiceError::InvalidDecimal { field: name } if name == field)
-            );
-            assert!(matches!(error.category(), ErrorCategory::Validation));
-        }
-    }
+    let error =
+        get_storage_range_plan(&connection, &root, &case, &request("", 0, 1), &cancel).unwrap_err();
+    assert!(matches!(error, StorageRangeServiceError::EmptySourceId));
+    assert!(matches!(error.category(), ErrorCategory::Validation));
 }
 
 #[test]
-fn rejects_empty_and_overflowing_ranges_without_rounding_u64() {
+fn rejects_empty_range_at_u64_limit_before_database_access() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let case = CaseId("active-case".into());
@@ -96,19 +72,7 @@ fn rejects_empty_and_overflowing_ranges_without_rounding_u64() {
         &connection,
         &root,
         &case,
-        &request("source", &u64::MAX.to_string(), "1"),
-        &cancel,
-    )
-    .unwrap_err();
-    assert!(matches!(
-        error,
-        StorageRangeServiceError::Range(domain::structure::ByteRangeError::Overflow)
-    ));
-    let error = get_storage_range_plan(
-        &connection,
-        &root,
-        &case,
-        &request("source", &u64::MAX.to_string(), "0"),
+        &request("source", u64::MAX, 0),
         &cancel,
     )
     .unwrap_err();
@@ -128,7 +92,7 @@ fn enforces_active_case_membership_and_ready_publication() {
             &connection,
             &case.case_root,
             &active_case,
-            &request(source, "0", "1"),
+            &request(source, 0, 1),
             &cancel,
         )
         .unwrap_err();
@@ -139,7 +103,7 @@ fn enforces_active_case_membership_and_ready_publication() {
         &connection,
         &case.case_root,
         &case.meta.id,
-        &request("range-source", "0", "1"),
+        &request("range-source", 0, 1),
         &cancel,
     )
     .unwrap_err();
@@ -153,7 +117,7 @@ fn cancellation_precedes_any_source_lookup() {
         &connection,
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")),
         &CaseId("active-case".into()),
-        &request("source", "0", "1"),
+        &request("source", 0, 1),
         &AtomicBool::new(true),
     )
     .unwrap_err();
@@ -247,7 +211,7 @@ fn native_published_range_returns_complete_plan_on_a_read_only_connection() {
         .current(&case.meta.id.0, &source.0)
         .unwrap();
     let cancel = AtomicBool::new(false);
-    let request = request(&source.0, "7", "4093");
+    let request = request(&source.0, 7, 4093);
     let before = connection.total_changes();
     let response = get_storage_range_plan(
         &connection,
@@ -265,13 +229,8 @@ fn native_published_range_returns_complete_plan_on_a_read_only_connection() {
         &cancel,
     )
     .unwrap();
-    assert_eq!(response.source_id, source.0);
-    assert_eq!(response.source_revision, reference.revision.to_string());
-    assert_eq!(
-        response.plan_json,
-        serde_json::to_string(&expected).unwrap()
-    );
-    let plan: ReadOperationPlan = serde_json::from_str(&response.plan_json).unwrap();
+    assert_eq!(response.source, reference);
+    let plan = response.plan;
     assert_eq!(plan, expected);
     assert!(!plan.operations.is_empty());
     let root = plan
@@ -281,15 +240,16 @@ fn native_published_range_returns_complete_plan_on_a_read_only_connection() {
         .unwrap();
     assert_eq!(root.output_range, ByteRange::new(7, 4093).unwrap());
     let host_path = serde_json::to_string(&workspace.path().to_string_lossy()).unwrap();
-    assert!(!response.plan_json.contains(host_path.trim_matches('"')));
+    assert!(!serde_json::to_string(&plan)
+        .unwrap()
+        .contains(host_path.trim_matches('"')));
     assert_eq!(connection.total_changes(), before);
     let error = get_storage_range_plan(
         &connection,
         &case.case_root,
         &case.meta.id,
-        &StorageRangePlanRequestDto {
-            start: content.logical_size.to_string(),
-            length: "1".into(),
+        &StorageRangeRequest {
+            range: ByteRange::new(content.logical_size, 1).unwrap(),
             ..request
         },
         &cancel,

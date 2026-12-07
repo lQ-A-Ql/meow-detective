@@ -1,6 +1,4 @@
-use transport::dto::{
-    IndexCacheStatusDto, PartialResultDto, PartialResultKindDto, ResultFreshnessDto,
-};
+use domain::import::{IndexCacheStatus, PartialResult, PartialResultKind, ResultFreshness};
 
 use super::parsing::{profile_u64, profile_value, rows_from_profile};
 
@@ -14,16 +12,16 @@ pub(crate) struct PostImportResultCounts {
 pub fn partial_results_from_profile(
     data_source_id: Option<&domain::DataSourceId>,
     detail: &str,
-) -> Vec<PartialResultDto> {
+) -> Vec<PartialResult> {
     let Some(scope_id) = data_source_id.map(|id| id.0.as_str()) else {
         return Vec::new();
     };
     let lower = detail.to_ascii_lowercase();
     if lower.contains("layout changed") && lower.contains("reinitializing") {
-        return analysis_slice_results(scope_id, 0, None, ResultFreshnessDto::Invalidated);
+        return analysis_slice_results(scope_id, 0, None, ResultFreshness::Invalidated);
     }
     if lower.contains("already merged") {
-        return analysis_slice_results(scope_id, 0, None, ResultFreshnessDto::Stale);
+        return analysis_slice_results(scope_id, 0, None, ResultFreshness::Stale);
     }
 
     match profile_value(detail, "phase").as_deref() {
@@ -37,16 +35,16 @@ pub fn partial_results_from_profile(
     }
 }
 
-fn file_results(scope_id: &str, detail: &str, lower: &str) -> Vec<PartialResultDto> {
+fn file_results(scope_id: &str, detail: &str, lower: &str) -> Vec<PartialResult> {
     let rows = profile_u64(detail, "rows").unwrap_or(0);
     let freshness = if lower.contains("complete") || lower.contains("ready") {
-        ResultFreshnessDto::Ready
+        ResultFreshness::Ready
     } else {
-        ResultFreshnessDto::Partial
+        ResultFreshness::Partial
     };
     vec![
         partial_result(
-            PartialResultKindDto::FileRows,
+            PartialResultKind::FileRows,
             scope_id,
             rows,
             Some(rows),
@@ -54,7 +52,7 @@ fn file_results(scope_id: &str, detail: &str, lower: &str) -> Vec<PartialResultD
             freshness.clone(),
         ),
         partial_result(
-            PartialResultKindDto::FileTree,
+            PartialResultKind::FileTree,
             scope_id,
             rows,
             Some(rows),
@@ -64,50 +62,50 @@ fn file_results(scope_id: &str, detail: &str, lower: &str) -> Vec<PartialResultD
     ]
 }
 
-fn analysis_partial_result(scope_id: &str, detail: &str) -> Vec<PartialResultDto> {
+fn analysis_partial_result(scope_id: &str, detail: &str) -> Vec<PartialResult> {
     let indexed = profile_u64(detail, "indexed").unwrap_or(0);
     let total = profile_u64(detail, "files")
         .or_else(|| rows_from_profile(detail).1)
         .or_else(|| profile_u64(detail, "queuedTasks"));
     vec![partial_result(
-        PartialResultKindDto::SearchIndex,
+        PartialResultKind::SearchIndex,
         scope_id,
         indexed,
         total,
         "search:index",
-        ResultFreshnessDto::Partial,
+        ResultFreshness::Partial,
     )]
 }
 
-fn deferred_analysis_results(scope_id: &str) -> Vec<PartialResultDto> {
-    analysis_slice_results(scope_id, 0, None, ResultFreshnessDto::Deferred)
+fn deferred_analysis_results(scope_id: &str) -> Vec<PartialResult> {
+    analysis_slice_results(scope_id, 0, None, ResultFreshness::Deferred)
 }
 
-fn analysis_ready_results(scope_id: &str, counts: PostImportResultCounts) -> Vec<PartialResultDto> {
+fn analysis_ready_results(scope_id: &str, counts: PostImportResultCounts) -> Vec<PartialResult> {
     vec![
         partial_result(
-            PartialResultKindDto::TimelineEvents,
+            PartialResultKind::TimelineEvents,
             scope_id,
             counts.timeline_events,
             Some(counts.timeline_events),
             "timeline:events",
-            ResultFreshnessDto::Ready,
+            ResultFreshness::Ready,
         ),
         partial_result(
-            PartialResultKindDto::ArtifactFamily,
+            PartialResultKind::ArtifactFamily,
             scope_id,
             counts.artifact_count,
             Some(counts.artifact_count),
             "artifacts:family",
-            ResultFreshnessDto::Ready,
+            ResultFreshness::Ready,
         ),
         partial_result(
-            PartialResultKindDto::SearchIndex,
+            PartialResultKind::SearchIndex,
             scope_id,
             counts.indexed_count,
             Some(counts.indexed_count),
             "search:index",
-            ResultFreshnessDto::Ready,
+            ResultFreshness::Ready,
         ),
     ]
 }
@@ -115,7 +113,7 @@ fn analysis_ready_results(scope_id: &str, counts: PostImportResultCounts) -> Vec
 pub fn cache_statuses_from_profile(
     data_source_id: Option<&domain::DataSourceId>,
     detail: &str,
-) -> Vec<IndexCacheStatusDto> {
+) -> Vec<IndexCacheStatus> {
     let Some(scope_id) = data_source_id.map(|id| id.0.as_str()) else {
         return Vec::new();
     };
@@ -150,7 +148,7 @@ pub fn cache_statuses_from_profile(
     cache_statuses_for_phase(scope_id, detail)
 }
 
-fn cache_statuses_for_phase(scope_id: &str, detail: &str) -> Vec<IndexCacheStatusDto> {
+fn cache_statuses_for_phase(scope_id: &str, detail: &str) -> Vec<IndexCacheStatus> {
     match profile_value(detail, "phase").as_deref() {
         Some("analysis-start") => analysis_cache_statuses(
             scope_id,
@@ -174,7 +172,7 @@ fn cache_statuses_for_phase(scope_id: &str, detail: &str) -> Vec<IndexCacheStatu
     }
 }
 
-fn warming_analysis_cache_statuses(scope_id: &str, detail: &str) -> Vec<IndexCacheStatusDto> {
+fn warming_analysis_cache_statuses(scope_id: &str, detail: &str) -> Vec<IndexCacheStatus> {
     let indexed = profile_u64(detail, "indexed").unwrap_or(0);
     let total = profile_u64(detail, "files")
         .or_else(|| rows_from_profile(detail).1)
@@ -191,7 +189,7 @@ fn warming_analysis_cache_statuses(scope_id: &str, detail: &str) -> Vec<IndexCac
 fn analysis_cache_ready_statuses(
     scope_id: &str,
     counts: PostImportResultCounts,
-) -> Vec<IndexCacheStatusDto> {
+) -> Vec<IndexCacheStatus> {
     vec![
         cache_status(
             "timeline:events",
@@ -226,7 +224,7 @@ fn analysis_cache_statuses(
     indexed_count: u64,
     total_count: Option<u64>,
     message: Option<&str>,
-) -> Vec<IndexCacheStatusDto> {
+) -> Vec<IndexCacheStatus> {
     ["timeline:events", "artifacts:family", "search:index"]
         .into_iter()
         .map(|key| cache_status(key, scope_id, state, indexed_count, total_count, message))
@@ -240,8 +238,8 @@ fn cache_status(
     indexed_count: u64,
     total_count: Option<u64>,
     message: Option<&str>,
-) -> IndexCacheStatusDto {
-    IndexCacheStatusDto {
+) -> IndexCacheStatus {
+    IndexCacheStatus {
         cache_key: format!("{key_prefix}:{scope_id}"),
         state: state.to_string(),
         indexed_count,
@@ -255,12 +253,12 @@ fn analysis_slice_results(
     scope_id: &str,
     ready_count: u64,
     total_estimate: Option<u64>,
-    freshness: ResultFreshnessDto,
-) -> Vec<PartialResultDto> {
+    freshness: ResultFreshness,
+) -> Vec<PartialResult> {
     [
-        (PartialResultKindDto::TimelineEvents, "timeline:events"),
-        (PartialResultKindDto::ArtifactFamily, "artifacts:family"),
-        (PartialResultKindDto::SearchIndex, "search:index"),
+        (PartialResultKind::TimelineEvents, "timeline:events"),
+        (PartialResultKind::ArtifactFamily, "artifacts:family"),
+        (PartialResultKind::SearchIndex, "search:index"),
     ]
     .into_iter()
     .map(|(kind, key)| {
@@ -277,14 +275,14 @@ fn analysis_slice_results(
 }
 
 fn partial_result(
-    kind: PartialResultKindDto,
+    kind: PartialResultKind,
     scope_id: &str,
     ready_count: u64,
     total_estimate: Option<u64>,
     key_prefix: &str,
-    freshness: ResultFreshnessDto,
-) -> PartialResultDto {
-    PartialResultDto {
+    freshness: ResultFreshness,
+) -> PartialResult {
+    PartialResult {
         kind,
         scope_id: scope_id.to_string(),
         ready_count,

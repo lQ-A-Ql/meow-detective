@@ -5,6 +5,7 @@
 //! It never writes files or database rows.
 
 mod analyze;
+mod container_report;
 mod decode;
 mod limits;
 mod scan;
@@ -28,6 +29,11 @@ pub use skia_jpeg_scanner as jpeg_segments;
 pub use tinybmp as bmp;
 
 pub use analyze::analyze;
+pub use container_report::{
+    ExifBlockReport, ExifFields, ImageAnalysisReport, ImageAnalysisStatus, ImageFinding,
+    ImageFormat, ImageIssueSeverity, ImageSegmentReport, ImageStructureHashes,
+    ImageStructureReport, ImageWarning,
+};
 pub use limits::StegLimits;
 pub use types::{
     PlaneKind, StegAssessment, StegBand, StegBlockReport, StegFormat, StegMethod, StegMethodReport,

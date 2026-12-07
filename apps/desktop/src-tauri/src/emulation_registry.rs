@@ -127,7 +127,7 @@ struct EmulationEntry {
     workspace: SessionWorkspace,
     disk: Option<Arc<CowDisk>>,
     media: Vec<media::SessionMedia>,
-    media_plan: Option<transport::dto::EmulationMediaPlanDto>,
+    media_plan: Option<domain::emulation::EmulationMediaPlan>,
     source_resources: Option<source_reconstruction::mount_service::PreparedEmulationResources>,
     dependencies: Vec<domain::structure::SourceRevisionRef>,
     backend: Option<EmulationBackendHandle>,

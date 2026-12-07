@@ -18,7 +18,9 @@ mod platform_coverage;
 use rusqlite::Connection;
 use std::path::Path;
 
-use transport::dto::{BatchStatusDto, GraphStatsDto, NotebookStatsDto, V3GovernanceSnapshotDto};
+use domain::analysis_query::{
+    BatchStatusDto, GraphStatsDto, NotebookStatsDto, V3GovernanceSnapshotDto,
+};
 
 pub use error::V3GovernanceError;
 pub use overview::get_case_overview_snapshot_for_case;

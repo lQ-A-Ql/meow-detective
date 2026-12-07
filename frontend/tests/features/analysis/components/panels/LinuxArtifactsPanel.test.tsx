@@ -8,22 +8,22 @@ import { fileReferenceMessage } from '../../../../support/file-reference-message
 function baseSummary(overrides: Partial<LinuxArtifactSummary> = {}): LinuxArtifactSummary {
   return {
     status: 'parsed',
-    journalCount: 0,
-    textLogCount: 0,
-    loginCount: 0,
-    bashCommandCount: 0,
-    aptEventCount: 0,
-    cronJobCount: 0,
-    sudoEventCount: 0,
-    systemConfigCount: 0,
-    webSiteCount: 0,
-    webAccessLogCount: 0,
-    webErrorLogCount: 0,
-    webFindingCount: 0,
-    mysqlConfigCount: 0,
-    mysqlLogCount: 0,
-    mysqlFindingCount: 0,
-    totalCount: 0,
+    journalCount: 0n,
+    textLogCount: 0n,
+    loginCount: 0n,
+    bashCommandCount: 0n,
+    aptEventCount: 0n,
+    cronJobCount: 0n,
+    sudoEventCount: 0n,
+    systemConfigCount: 0n,
+    webSiteCount: 0n,
+    webAccessLogCount: 0n,
+    webErrorLogCount: 0n,
+    webFindingCount: 0n,
+    mysqlConfigCount: 0n,
+    mysqlLogCount: 0n,
+    mysqlFindingCount: 0n,
+    totalCount: 0n,
     truncated: false,
     coverageRatio: 1,
     journalEntries: [],
@@ -41,6 +41,7 @@ function baseSummary(overrides: Partial<LinuxArtifactSummary> = {}): LinuxArtifa
     mysqlLogs: [],
     mysqlFindings: [],
     warnings: [],
+    coverageNotes: [],
     generatedAt: '2026-07-02T10:00:00Z',
     ...overrides,
   };
@@ -94,8 +95,8 @@ describe('LinuxArtifactsPanel', () => {
 
   it('keeps login source and failure fields distinct', () => {
     const summary = baseSummary({
-      loginCount: 2,
-      totalCount: 2,
+      loginCount: 2n,
+      totalCount: 2n,
       loginRecords: [
         {
           artifactId: 'lastlog-1',
@@ -135,8 +136,8 @@ describe('LinuxArtifactsPanel', () => {
 
   it('renders legacy login rows that lack a record type', () => {
     const summary = baseSummary({
-      loginCount: 1,
-      totalCount: 1,
+      loginCount: 1n,
+      totalCount: 1n,
       loginRecords: [
         {
           artifactId: 'legacy-wtmp',
@@ -161,14 +162,14 @@ describe('LinuxArtifactsPanel', () => {
 
   it('keeps overview counts out of the work area', () => {
     const summary = baseSummary({
-      journalCount: 3,
-      loginCount: 2,
-      bashCommandCount: 5,
-      aptEventCount: 1,
-      cronJobCount: 4,
-      sudoEventCount: 6,
-      systemConfigCount: 7,
-      totalCount: 28,
+      journalCount: 3n,
+      loginCount: 2n,
+      bashCommandCount: 5n,
+      aptEventCount: 1n,
+      cronJobCount: 4n,
+      sudoEventCount: 6n,
+      systemConfigCount: 7n,
+      totalCount: 28n,
     });
     render(createElement(LinuxArtifactsPanel, { summary }));
     expect(screen.queryByText('28')).toBeNull();
@@ -176,15 +177,15 @@ describe('LinuxArtifactsPanel', () => {
 
   it('renders bash commands with monospace command text', () => {
     const summary = baseSummary({
-      bashCommandCount: 1,
-      totalCount: 1,
+      bashCommandCount: 1n,
+      totalCount: 1n,
       bashCommands: [
         {
           artifactId: 'bash-1',
           fileId: 'file-1',
           sourcePath: 'home/alice/.bash_history',
           command: 'ls -la /home',
-          lineNumber: 1,
+          lineNumber: 1n,
           timestamp: '2026-07-02T10:00:00Z',
         },
       ],
@@ -195,8 +196,8 @@ describe('LinuxArtifactsPanel', () => {
 
   it('renders sudo events with success/failure indicators', () => {
     const summary = baseSummary({
-      sudoEventCount: 2,
-      totalCount: 2,
+      sudoEventCount: 2n,
+      totalCount: 2n,
       truncated: true,
       coverageRatio: 0.5,
       sudoEvents: [
@@ -228,8 +229,8 @@ describe('LinuxArtifactsPanel', () => {
 
   it('renders Linux system config records', () => {
     const summary = baseSummary({
-      systemConfigCount: 1,
-      totalCount: 1,
+      systemConfigCount: 1n,
+      totalCount: 1n,
       systemConfigs: [
         {
           artifactId: 'config-1',
@@ -238,7 +239,11 @@ describe('LinuxArtifactsPanel', () => {
           sourcePath: '/etc/passwd',
           configKind: 'passwdAccount',
           line: '',
-          lineNumber: 0,
+          lineNumber: 0n,
+          execStart: [],
+          execStop: [],
+          wantedBy: [],
+          requiredBy: [],
           username: 'root',
           uid: 0,
           gid: 0,
@@ -254,10 +259,10 @@ describe('LinuxArtifactsPanel', () => {
 
   it('renders Linux MySQL service configs, logs, and findings', () => {
     const summary = baseSummary({
-      mysqlConfigCount: 1,
-      mysqlLogCount: 1,
-      mysqlFindingCount: 1,
-      totalCount: 3,
+      mysqlConfigCount: 1n,
+      mysqlLogCount: 1n,
+      mysqlFindingCount: 1n,
+      totalCount: 3n,
       mysqlConfigs: [
         {
           artifactId: 'mysql-config-1',
@@ -266,7 +271,7 @@ describe('LinuxArtifactsPanel', () => {
           section: 'mysqld',
           key: 'bind-address',
           value: '0.0.0.0',
-          lineNumber: 2,
+          lineNumber: 2n,
         },
       ],
       mysqlLogs: [
@@ -278,7 +283,7 @@ describe('LinuxArtifactsPanel', () => {
           severity: 'warning',
           threadId: '8',
           message: "Access denied for user 'root'@'192.0.2.10'",
-          lineNumber: 1,
+          lineNumber: 1n,
         },
       ],
       mysqlFindings: [
@@ -290,7 +295,7 @@ describe('LinuxArtifactsPanel', () => {
           severity: 'medium',
           confidence: 0.86,
           evidence: 'bind-address=0.0.0.0',
-          lineNumber: 2,
+          lineNumber: 2n,
         },
       ],
     });
@@ -302,10 +307,10 @@ describe('LinuxArtifactsPanel', () => {
 
   it('renders Linux web service findings and site records', () => {
     const summary = baseSummary({
-      webSiteCount: 1,
-      webAccessLogCount: 1,
-      webFindingCount: 1,
-      totalCount: 3,
+      webSiteCount: 1n,
+      webAccessLogCount: 1n,
+      webFindingCount: 1n,
+      totalCount: 3n,
       webSites: [
         {
           artifactId: 'site-1',
@@ -318,7 +323,7 @@ describe('LinuxArtifactsPanel', () => {
           documentRoots: ['/var/www/html'],
           accessLogs: ['/var/log/nginx/access.log'],
           errorLogs: ['/var/log/nginx/error.log'],
-          lineNumber: 2,
+          lineNumber: 2n,
         },
       ],
       webAccessLogs: [
@@ -331,9 +336,9 @@ describe('LinuxArtifactsPanel', () => {
           uri: '/products?id=1 UNION SELECT password',
           protocol: 'HTTP/1.1',
           status: 200,
-          responseBytes: 4532,
+          responseBytes: 4532n,
           userAgent: 'sqlmap/1.7',
-          lineNumber: 1,
+          lineNumber: 1n,
         },
       ],
       webFindings: [
@@ -347,7 +352,7 @@ describe('LinuxArtifactsPanel', () => {
           evidence: '/products?id=1 UNION SELECT password',
           clientIp: '192.0.2.10',
           uri: '/products?id=1 UNION SELECT password',
-          lineNumber: 1,
+          lineNumber: 1n,
         },
       ],
     });
@@ -360,8 +365,8 @@ describe('LinuxArtifactsPanel', () => {
   });
   it('shows loaded/total progress and truncation warning for partially loaded families', () => {
     const summary = baseSummary({
-      sudoEventCount: 3,
-      totalCount: 3,
+      sudoEventCount: 3n,
+      totalCount: 3n,
       truncated: true,
       sudoEvents: [
         {
@@ -381,9 +386,9 @@ describe('LinuxArtifactsPanel', () => {
 
   it('renders the journal log kind column distinguishing journald and text fallback rows', () => {
     const summary = baseSummary({
-      journalCount: 1,
-      textLogCount: 1,
-      totalCount: 2,
+      journalCount: 1n,
+      textLogCount: 1n,
+      totalCount: 2n,
       journalEntries: [
         {
           artifactId: 'journal-1',
@@ -410,16 +415,22 @@ describe('LinuxArtifactsPanel', () => {
 
   it('renders the system info overview when systemInfo is present', () => {
     const summary = baseSummary({
-      systemConfigCount: 5,
-      totalCount: 5,
+      systemConfigCount: 5n,
+      totalCount: 5n,
       systemInfo: {
         osPrettyName: 'CentOS Stream 9',
         osId: 'centos',
         osVersionId: '9',
         hostname: 'forensic-host',
-        accountCount: 3,
-        userAccountCount: 2,
-        lockedAccountCount: 1,
+        accountCount: 3n,
+        userAccountCount: 2n,
+        lockedAccountCount: 1n,
+        kernelVersions: [],
+        accounts: [
+          { username: 'root', uid: 0, gid: 0, locked: false, hasPassword: true },
+          { username: 'alice', uid: 1000, gid: 1000, locked: false, hasPassword: true },
+          { username: 'bob', uid: 1001, gid: 1001, locked: true, hasPassword: true },
+        ],
       },
     });
     render(createElement(LinuxArtifactsPanel, { summary }));
@@ -431,21 +442,21 @@ describe('LinuxArtifactsPanel', () => {
   });
 
   it('falls back to a hint when artifacts exist without system info', () => {
-    const summary = baseSummary({ journalCount: 2, totalCount: 2 });
+    const summary = baseSummary({ journalCount: 2n, totalCount: 2n });
     render(createElement(LinuxArtifactsPanel, { summary }));
     expect(screen.getByText('已发现 Linux 痕迹，但未解析到系统基本信息（os-release/主机名/账户）。')).toBeDefined();
   });
 
   it('renders the kernel versions card and the account table on overview', () => {
     const summary = baseSummary({
-      systemConfigCount: 2,
-      totalCount: 2,
+      systemConfigCount: 2n,
+      totalCount: 2n,
       systemInfo: {
         osPrettyName: 'Ubuntu 22.04 LTS',
         hostname: 'forensic-host',
-        accountCount: 2,
-        userAccountCount: 1,
-        lockedAccountCount: 1,
+        accountCount: 2n,
+        userAccountCount: 1n,
+        lockedAccountCount: 1n,
         kernelVersions: ['5.15.0-91-generic', '6.5.0-14-generic'],
         accounts: [
           {
@@ -481,14 +492,14 @@ describe('LinuxArtifactsPanel', () => {
 
   it('shows 未解析 for an empty kernel version list and hides the account table without accounts', () => {
     const summary = baseSummary({
-      systemConfigCount: 1,
-      totalCount: 1,
+      systemConfigCount: 1n,
+      totalCount: 1n,
       systemInfo: {
         osPrettyName: 'Debian GNU/Linux 12',
         hostname: 'forensic-host',
-        accountCount: 0,
-        userAccountCount: 0,
-        lockedAccountCount: 0,
+        accountCount: 0n,
+        userAccountCount: 0n,
+        lockedAccountCount: 0n,
         kernelVersions: [],
         accounts: [],
       },

@@ -17,8 +17,12 @@ pub(crate) fn recover_pending(
         }
         match kind.as_str() {
             "contentIndex" => {
-                let plan =
-                    app_services::evidence_tasks::plan_relaunch(&connection, &active.meta.id, &id)?;
+                let plan = app_services::evidence_tasks::plan_relaunch(
+                    &connection,
+                    &active.case_root,
+                    &active.meta.id,
+                    &id,
+                )?;
                 let app = state
                     .app_handle()
                     .ok_or_else(|| CommandError::internal("桌面应用句柄尚未初始化"))?;

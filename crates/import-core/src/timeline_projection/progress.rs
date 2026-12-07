@@ -2,7 +2,7 @@ use super::TimelineProjectionError;
 use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;
 
-pub use transport::dto::TaskProgressWorkDto as TimelineWork;
+pub use domain::import::TimelineWork;
 pub type TimelineProgressCallback<'a> = dyn Fn(TimelineWork, u64, Option<u64>) + 'a;
 
 pub(super) fn prepare_generation(

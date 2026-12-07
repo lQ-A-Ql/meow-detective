@@ -1,12 +1,12 @@
+use domain::import::CancellationState;
 use persistence_sqlite::repositories::job_repo::JobRepo;
-use transport::dto::CancellationStateDto;
 
 use super::ImportEventSink;
 
 pub(crate) fn emit_import_cancellation_state(
     event_sink: Option<&dyn ImportEventSink>,
     job_id: &domain::JobId,
-    state: CancellationStateDto,
+    state: CancellationState,
     safe_to_close: bool,
     detail: &str,
 ) {
@@ -18,20 +18,20 @@ pub(crate) fn emit_import_cancellation_state(
 
 pub fn job_cancellation_dto(
     job_id: &str,
-    state: CancellationStateDto,
+    state: CancellationState,
     safe_to_close: bool,
     detail: &str,
-) -> transport::dto::JobCancellationDto {
+) -> domain::import::JobCancellation {
     let now = chrono::Utc::now().to_rfc3339();
-    transport::dto::JobCancellationDto {
+    domain::import::JobCancellation {
         job_id: job_id.to_string(),
         requested_at: Some(now.clone()),
         acknowledged_at: matches!(
             state,
-            CancellationStateDto::Acknowledged
-                | CancellationStateDto::Draining
-                | CancellationStateDto::Cancelled
-                | CancellationStateDto::TimedOut
+            CancellationState::Acknowledged
+                | CancellationState::Draining
+                | CancellationState::Cancelled
+                | CancellationState::TimedOut
         )
         .then_some(now),
         state,
@@ -61,7 +61,7 @@ pub(crate) fn reject_cancelled_before_analysis(
     emit_import_cancellation_state(
         ctx.event_sink(),
         ctx.job_id,
-        transport::dto::CancellationStateDto::Acknowledged,
+        domain::import::CancellationState::Acknowledged,
         false,
         "Cancellation acknowledged before post-import analysis",
     );

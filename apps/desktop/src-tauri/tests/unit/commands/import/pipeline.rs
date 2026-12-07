@@ -1,4 +1,4 @@
-use transport::dto::CancellationStateDto;
+use domain::import::CancellationState;
 
 use super::super::cancellation::job_cancellation_dto;
 
@@ -6,23 +6,23 @@ use super::super::cancellation::job_cancellation_dto;
 fn job_cancellation_dto_maps_requested_and_draining_states() {
     let requested = job_cancellation_dto(
         "job-cancel-1",
-        CancellationStateDto::Requested,
+        CancellationState::Requested,
         false,
         "Cancel requested by user",
     );
     assert_eq!(requested.job_id, "job-cancel-1");
-    assert_eq!(requested.state, CancellationStateDto::Requested);
+    assert_eq!(requested.state, CancellationState::Requested);
     assert!(!requested.safe_to_close);
     assert!(requested.requested_at.is_some());
     assert!(requested.acknowledged_at.is_none());
 
     let draining = job_cancellation_dto(
         "job-cancel-1",
-        CancellationStateDto::Draining,
+        CancellationState::Draining,
         false,
         "Cancellation acknowledged; draining workers",
     );
-    assert_eq!(draining.state, CancellationStateDto::Draining);
+    assert_eq!(draining.state, CancellationState::Draining);
     assert!(!draining.safe_to_close);
     assert!(draining.requested_at.is_some());
     assert!(draining.acknowledged_at.is_some());

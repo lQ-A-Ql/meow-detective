@@ -1,11 +1,10 @@
 use serde_json::Value;
 
 pub fn events_request_schema() -> Value {
-    let mut schema = crate::mcp_files::schema(include_str!(
+    let schema = crate::mcp_files::schema(include_str!(
         "../../schema/meow/timeline/v1/timeline.GetTimelineEventsRequest.schema.json"
     ));
-    schema["required"] = serde_json::json!(["caseId"]);
-    schema
+    crate::mcp_files::active_case_schema(schema)
 }
 
 pub fn event_request_schema() -> Value {
@@ -17,11 +16,10 @@ pub fn event_request_schema() -> Value {
 }
 
 pub fn facets_request_schema() -> Value {
-    let mut schema = crate::mcp_files::schema(include_str!(
+    let schema = crate::mcp_files::schema(include_str!(
         "../../schema/meow/timeline/facets/v1/facets.GetTimelineFacetsRequest.schema.json"
     ));
-    schema["required"] = serde_json::json!(["caseId"]);
-    schema
+    crate::mcp_files::active_case_schema(schema)
 }
 
 pub fn page_schema() -> Value {

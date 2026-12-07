@@ -3,6 +3,8 @@ syntax = "proto3";
 package meow.infrastructure.v1;
 
 import "meow/common/v1/error.proto";
+import "meow/common/v1/identity.proto";
+import "meow/structure/operations/v1/operations.proto";
 
 message GetStorageRangePlanRequest {
   string case_id = 1;
@@ -12,9 +14,10 @@ message GetStorageRangePlanRequest {
 }
 
 message StorageRangePlan {
-  string source_id = 1;
-  uint64 source_revision = 2;
-  string plan_json = 3;
+  reserved 1, 2, 3;
+  reserved "source_id", "source_revision", "plan_json";
+  meow.common.v1.SourceRevisionRef source = 4;
+  meow.structure.operations.v1.ReadOperationPlan plan = 5;
 }
 
 message GetStorageRangePlanResponse {

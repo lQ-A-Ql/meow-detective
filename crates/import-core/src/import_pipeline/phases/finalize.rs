@@ -1,5 +1,5 @@
+use domain::import::{ImportPhase, ImportPhaseState};
 use std::time::Instant;
-use transport::dto::{ImportPhaseDto, ImportPhaseStateDto};
 use transport::CommandError;
 
 use crate::import_pipeline::context::ImportJobContext;
@@ -33,7 +33,7 @@ pub(crate) fn checkpoint_source_database(
     let started = Instant::now();
     super::super::profile::measure_optional(
         ctx.profiler.as_ref(),
-        transport::dto::import_benchmark::ImportBenchmarkPhaseDto::Checkpoint,
+        domain::import::benchmark::ImportBenchmarkPhase::Checkpoint,
         || source_db::checkpoint_source_db(connection),
     )
     .map_err(|error| {
@@ -42,8 +42,8 @@ pub(crate) fn checkpoint_source_database(
     })?;
     super::super::profile::emit_timed_phase_profile(
         ctx,
-        ImportPhaseDto::Checkpoint,
-        ImportPhaseStateDto::Completed,
+        ImportPhase::Checkpoint,
+        ImportPhaseState::Completed,
         95,
         started.elapsed(),
         format!(

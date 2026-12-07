@@ -2,6 +2,12 @@
 pub enum BoltReadError {
     #[error("Bolt input exceeds the supported byte limit")]
     InputLimit,
+    #[error("Bolt input changed before the worker read")]
+    InputChanged,
+    #[error("Bolt traversal exceeds its entry limit")]
+    EntryLimit,
+    #[error("Bolt traversal exceeds its depth limit")]
+    DepthLimit,
     #[error("Bolt input path is invalid")]
     InvalidInput,
     #[error("Bolt reader runtime is unavailable")]
@@ -21,7 +27,7 @@ pub enum BoltReadError {
     #[error("Bolt worker IO failed: {0}")]
     Io(#[from] std::io::Error),
     #[error("Bolt worker protocol failed")]
-    Protocol(#[from] serde_json::Error),
+    Protocol(#[from] prost::DecodeError),
     #[error("{0}")]
     Budget(#[from] crate::resource_budget::ResourceError),
 }
@@ -41,8 +47,10 @@ impl transport::ServiceErrorCategory for BoltReadError {
         match self {
             Self::Cancelled => ErrorCategory::Cancelled,
             Self::Timeout => ErrorCategory::Timeout,
-            Self::InputLimit | Self::OutputLimit => ErrorCategory::Unsupported,
-            Self::InvalidInput => ErrorCategory::Validation,
+            Self::InputLimit | Self::OutputLimit | Self::EntryLimit | Self::DepthLimit => {
+                ErrorCategory::Unsupported
+            }
+            Self::InvalidInput | Self::InputChanged => ErrorCategory::Validation,
             Self::MissingWorker | Self::WorkerFailed => ErrorCategory::External,
             Self::Decode => ErrorCategory::Parser,
             Self::InvalidResponse | Self::Protocol(_) => ErrorCategory::Internal,

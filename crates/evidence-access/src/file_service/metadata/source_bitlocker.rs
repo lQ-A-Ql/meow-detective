@@ -1,8 +1,9 @@
 use std::{path::Path, sync::Arc};
 
+use domain::evidence_io::{DocumentPreview, TextPreview};
 use domain::evidence_io::{FileRange, FileRangeRequest};
 use domain::{CaseId, DataSourceId};
-use transport::dto::{DocumentPreviewDto, ImageMetadataDto, ImageStegDto, TextPreviewDto};
+use image_inspection::{ImageAnalysisReport, StegReport};
 
 use crate::{
     bitlocker_runtime::BitLockerUnlockRegistry,
@@ -33,7 +34,7 @@ pub fn image_metadata_for_source_case_with_bitlocker(
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<ImageMetadataDto, FileServiceError> {
+) -> Result<ImageAnalysisReport, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     image_metadata_for_file(
         context(
@@ -54,7 +55,7 @@ pub fn image_steg_for_source_case_with_bitlocker(
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<ImageStegDto, FileServiceError> {
+) -> Result<StegReport, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     image_steg_for_file(
         context(
@@ -100,7 +101,7 @@ pub fn text_preview_for_source_case_with_bitlocker(
     case_id: &CaseId,
     file_id: &str,
     max_bytes: Option<usize>,
-) -> Result<TextPreviewDto, FileServiceError> {
+) -> Result<TextPreview, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     text_preview_for_file(
         context(
@@ -143,7 +144,7 @@ pub fn document_preview_for_source_case_with_bitlocker(
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<DocumentPreviewDto, FileServiceError> {
+) -> Result<DocumentPreview, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     document_preview_for_file(
         context(

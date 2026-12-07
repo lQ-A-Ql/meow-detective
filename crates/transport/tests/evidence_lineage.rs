@@ -1,247 +1,281 @@
-use serde_json::{json, Value};
-use transport::dto::evidence_lineage::{
-    EvidenceLineageConfidenceDto, EvidenceLineageEntryDto, EvidenceLineageExecutionSummaryDto,
-    EvidenceLineageFactSummaryDto, EvidenceLineageKindDto, EvidenceLineagePageDto,
-    EvidenceLineageReferenceDto, EvidenceLineageScopeDto, EvidenceLineageScopeKindDto,
-    EvidenceLineageSupportSummaryDto, EvidenceLineageVerificationKindDto,
+use domain::{
+    evidence_lineage::{
+        AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceAvailability,
+        EvidenceRef, EvidenceScope, ExecutionEvidenceLink, GenerationRef, LineageEntry,
+        LineageFact, LineagePage, LineageRelationKind, LineageSupport, LineageSupportGroup,
+        ReceiptKind, ReceiptRef, SupportGroup, SupportMember, SupportSemantics, VerificationClaim,
+        VerificationKind,
+    },
+    structure::{ByteRange, ByteRangeSet, NativeVersion, SourceRevisionRef, StructureAttemptRef},
 };
+use prost::Message;
+use transport::{evidence_reference, lineage, proto::meow::lineage::v1 as wire};
 
-fn request() -> Value {
-    json!({
-        "subjectJson": r#"{"kind":"source_revision","sourceRevision":{"caseId":"case","sourceId":"source","revision":18446744073709551615}}"#,
-        "direction": "reverse",
-        "relations": ["required_input"],
-        "maxDepth": 8,
-        "maxNodes": 32,
-        "maxEdges": 64,
-        "pageSize": 16,
-        "pageBytes": 1048576,
-        "includeExecution": true
-    })
+fn generation() -> GenerationRef {
+    GenerationRef::new(
+        SourceRevisionRef {
+            case_id: "case".into(),
+            source_id: "source".into(),
+            revision: u64::MAX,
+        },
+        "catalog",
+    )
+    .unwrap()
 }
 
-fn reference() -> EvidenceLineageReferenceDto {
-    EvidenceLineageReferenceDto {
-        reference_json: request()["subjectJson"].as_str().unwrap().into(),
-        kind: EvidenceLineageKindDto::SourceRevision,
+fn page(entries: Vec<LineageEntry>) -> LineagePage {
+    LineagePage {
+        subject: EvidenceRef::target(generation(), "target").unwrap(),
+        manifest_sha256: "a".repeat(64),
+        high_water: 9_007_199_254_740_993,
+        entries,
+        nodes_visited: 2,
+        edges_visited: 1,
+        stop_reasons: Vec::new(),
+        next_cursor: None,
+    }
+}
+
+fn decode(value: LineagePage) -> wire::LineagePage {
+    let sizing = lineage::sizing();
+    let entries_bytes = value
+        .entries
+        .iter()
+        .map(|entry| (sizing.entry_bytes)(entry).unwrap())
+        .sum();
+    let length = (sizing.response_bytes)(&value, entries_bytes).unwrap();
+    let encoded = lineage::response(Ok(value));
+    assert_eq!(length, encoded.len());
+    let result = wire::ReadLineageResponse::decode(encoded.as_slice())
+        .unwrap()
+        .result
+        .unwrap();
+    match result {
+        wire::read_lineage_response::Result::Value(value) => value,
+        wire::read_lineage_response::Result::Error(error) => panic!("{error:?}"),
+    }
+}
+
+fn byte_scope() -> EvidenceScope {
+    EvidenceScope::bytes(
+        ByteRangeSet::new(
+            u64::MAX,
+            [ByteRange::new(9_007_199_254_740_993, 4096).unwrap()],
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
+
+fn fact() -> AssertionSemanticVersion {
+    let source = EvidenceRef::source_revision(generation().source_revision().clone()).unwrap();
+    let scope = byte_scope();
+    let group = SupportGroup::new(
+        scope.clone(),
+        SupportSemantics::AllRequired,
+        vec![SupportMember::new(source.clone(), "parent", scope.clone(), Some(0)).unwrap()],
+    )
+    .unwrap();
+    AssertionSemanticVersion::new(AssertionDefinition {
         case_id: "case".into(),
-        source_id: Some("source".into()),
-        revision: Some(u64::MAX.to_string()),
-        generation: None,
-        local_id: None,
-        observation_id: None,
-        object_version_id: None,
-        assertion_version_id: None,
-        receipt_id: None,
-    }
-}
-
-fn scope() -> EvidenceLineageScopeDto {
-    EvidenceLineageScopeDto {
-        space: EvidenceLineageScopeKindDto::Subject,
-        target_size: None,
-        ranges: vec![],
-        name: None,
-        selector_sha256: None,
-    }
-}
-
-#[test]
-fn response_keeps_unsigned_values_as_decimal_or_json_text_without_rounding() {
-    let wire = json!({
-        "subjectJson": request()["subjectJson"],
-        "manifestSha256": "a".repeat(64),
-        "highWater": "9007199254740993",
-        "nodesVisited": "1",
-        "edgesVisited": "0",
-        "entries": [{
-            "kind": "node",
-            "referenceJson": request()["subjectJson"],
-            "depth": 0,
-            "availabilityJson": r#"{"status":"available"}"#,
-            "linked": true,
-            "summary": {
-                "reference": reference(),
-                "availability": {"status":"available"}
-            }
+        logical_key: "native-proof".into(),
+        subject: EvidenceRef::target(generation(), "target").unwrap(),
+        predicate: "native-proof".into(),
+        scope,
+        native_versions: vec![NativeVersion::Btrfs {
+            fsid: "filesystem".into(),
+            generation: u64::MAX,
+            device_count: 9_007_199_254_740_993,
+            mapping_sha256: "b".repeat(64),
         }],
-        "stopReasons": []
-    });
-    let page: EvidenceLineagePageDto = serde_json::from_value(wire.clone()).unwrap();
-    page.validate().unwrap();
-    assert_eq!(serde_json::to_value(page).unwrap(), wire);
-    for (field, value) in [
-        ("highWater", json!(9007199254740993_u64)),
-        ("nodesVisited", json!("01")),
-        ("edgesVisited", json!("18446744073709551616")),
-        ("manifestSha256", json!("A".repeat(64))),
-        ("stopReasons", json!(["page_bytes", "page_bytes"])),
-    ] {
-        let mut invalid = wire.clone();
-        invalid[field] = value;
-        assert!(serde_json::from_value::<EvidenceLineagePageDto>(invalid).is_err());
-    }
+        fixed_inputs: vec![source],
+        support_groups: vec![group],
+        confidence: Confidence::Corroborated,
+        assessment_rule: "native-rule".into(),
+        parser_id: "native-parser".into(),
+        parser_version: "1".into(),
+        policy_version: "1".into(),
+        payload: serde_json::json!({"privateCredential": "private-value-must-not-be-returned"}),
+    })
+    .unwrap()
 }
 
 #[test]
-fn fact_support_and_execution_entries_preserve_their_json_text_boundaries() {
-    let entries = [
-        EvidenceLineageEntryDto::Fact {
-            identity_json: r#"{"versionId":"fact-id"}"#.into(),
-            content_sha256: "a".repeat(64),
-            definition_json: r#"{"nativeVersions":[{"seqno":18446744073709551615}]}"#.into(),
-            relation: transport::dto::evidence_lineage::EvidenceLineageRelationDto::RequiredInput,
-            ledger_sequence: "9007199254740993".into(),
-            summary: EvidenceLineageFactSummaryDto {
-                subject: reference(),
-                predicate: "metadata-observation".into(),
-                confidence: EvidenceLineageConfidenceDto::Candidate,
-                scope: scope(),
-                native_versions: vec![r#"{"seqno":18446744073709551615}"#.into()],
-                assessment_rule: "observed-metadata".into(),
-                parser_id: "native-metadata".into(),
-                parser_version: "1".into(),
-                policy_version: "1".into(),
-            },
-        },
-        EvidenceLineageEntryDto::Support {
-            link_json: r#"{"id":"support","member":{"revision":18446744073709551615}}"#.into(),
-            summary: EvidenceLineageSupportSummaryDto {
-                link_id: "support".into(),
-                assertion_version_id: "fact-id".into(),
-                relation: transport::dto::evidence_lineage::EvidenceLineageRelationDto::Observation,
-                subject: reference(),
-                input: reference(),
-                required: false,
-                group: None,
-                member: None,
-            },
-        },
-        EvidenceLineageEntryDto::Execution {
-            link_json: r#"{"id":"execution","verification":{"bytes":18446744073709551615}}"#.into(),
-            summary: EvidenceLineageExecutionSummaryDto {
-                link_id: "execution".into(),
-                subject: reference(),
-                run_id: "run".into(),
-                work_key: "work".into(),
-                attempt_id: "attempt".into(),
-                receipt_id: "receipt".into(),
-                verification_kind: EvidenceLineageVerificationKindDto::MetadataAnalysis,
-                scope: scope(),
-                coverage: None,
-            },
-        },
-    ];
-    for entry in entries {
-        entry.validate().unwrap();
-        let wire = serde_json::to_value(&entry).unwrap();
-        let restored: EvidenceLineageEntryDto = serde_json::from_value(wire).unwrap();
-        assert_eq!(restored, entry);
-    }
-}
-
-#[test]
-fn display_reference_requires_text_revision_and_closed_kinds() {
-    let value = serde_json::to_value(reference()).unwrap();
-    assert_eq!(value["revision"], u64::MAX.to_string());
-    for (field, invalid) in [
-        ("revision", json!(u64::MAX)),
-        ("kind", json!("unregistered_kind")),
-        ("sourcePath", json!("unauthorized")),
-    ] {
-        let mut changed = value.clone();
-        changed[field] = invalid;
-        assert!(serde_json::from_value::<EvidenceLineageReferenceDto>(changed).is_err());
-    }
-    let mut missing = reference();
-    missing.source_id = None;
-    missing.revision = None;
-    assert!(missing.validate().is_err());
-}
-
-#[test]
-fn evaluator_availability_reasons_round_trip_with_their_public_names() {
-    use transport::dto::evidence_lineage::EvidenceLineageUnavailableReasonDto;
-    for (reason, name) in [
-        (
-            EvidenceLineageUnavailableReasonDto::NativeVersionChanged,
-            "native_version_changed",
-        ),
-        (
-            EvidenceLineageUnavailableReasonDto::ParserChanged,
-            "parser_changed",
-        ),
-        (
-            EvidenceLineageUnavailableReasonDto::PolicyChanged,
-            "policy_changed",
-        ),
-    ] {
-        let encoded = serde_json::to_value(reason).unwrap();
-        assert_eq!(encoded, json!(name));
-        assert_eq!(
-            serde_json::from_value::<EvidenceLineageUnavailableReasonDto>(encoded).unwrap(),
-            reason
-        );
-    }
-}
-
-#[test]
-fn support_semantics_and_scopes_round_trip_without_changing_native_integer_text() {
-    use transport::dto::evidence_lineage::{
-        EvidenceLineageRangeDto, EvidenceLineageSupportGroupDto, EvidenceLineageSupportMemberDto,
-        EvidenceLineageSupportSemanticsDto,
+fn public_facts_preserve_structured_versions_inputs_and_ranges_without_the_payload() {
+    let fact = fact();
+    let model = LineageEntry::Fact {
+        identity: fact.identity().clone(),
+        content_sha256: fact.content_sha256().into(),
+        definition: LineageFact::from(fact.definition()),
+        relation: LineageRelationKind::NativeRecovery,
+        ledger_sequence: u64::MAX,
     };
-    let scope = EvidenceLineageScopeDto {
-        space: EvidenceLineageScopeKindDto::Bytes,
-        target_size: Some(u64::MAX.to_string()),
-        ranges: vec![EvidenceLineageRangeDto {
-            start: "9007199254740993".into(),
-            length: "4096".into(),
-        }],
-        name: None,
-        selector_sha256: None,
+    let encoded = lineage::response(Ok(page(vec![model.clone()])));
+    assert!(!String::from_utf8_lossy(&encoded).contains("private-value-must-not-be-returned"));
+    let decoded = decode(page(vec![model]));
+    let wire::entry::Entry::Fact(entry) = decoded.entries[0].entry.as_ref().unwrap() else {
+        panic!("expected fact");
     };
-    for semantics in [
-        EvidenceLineageSupportSemanticsDto::AllRequired,
-        EvidenceLineageSupportSemanticsDto::SelectedReplica {
-            selected: reference(),
-            selection_witness_sha256: "a".repeat(64),
+    assert_eq!(entry.ledger_sequence, u64::MAX);
+    assert_eq!(
+        entry.identity.as_ref().unwrap().version_id,
+        fact.identity().version_id()
+    );
+    let summary = entry.summary.as_ref().unwrap();
+    let version = summary.native_versions[0].version.as_ref().unwrap();
+    let transport::proto::meow::structure::operations::v1::native_version::Version::Btrfs(version) =
+        version
+    else {
+        panic!("expected Btrfs native version");
+    };
+    assert_eq!(version.generation, u64::MAX);
+    assert_eq!(version.device_count, 9_007_199_254_740_993);
+    let scope = summary.scope.as_ref().unwrap();
+    assert_eq!(scope.target_size, Some(u64::MAX));
+    assert_eq!(scope.ranges[0].start, 9_007_199_254_740_993);
+    assert_eq!(scope.ranges[0].length, 4096);
+    assert_eq!(
+        evidence_reference::from_proto(&summary.fixed_inputs[0]).unwrap(),
+        fact.definition().fixed_inputs[0],
+    );
+    assert_eq!(
+        evidence_reference::from_proto(
+            summary.support_groups[0].members[0]
+                .evidence
+                .as_ref()
+                .unwrap()
+        )
+        .unwrap(),
+        fact.definition().fixed_inputs[0],
+    );
+}
+
+#[test]
+fn selected_replica_and_execution_links_keep_their_exact_references_and_receipts() {
+    let fact = fact();
+    let source = fact.definition().fixed_inputs[0].clone();
+    let group = &fact.definition().support_groups[0];
+    let support = LineageSupport {
+        link_id: "support".into(),
+        assertion: fact.identity().clone(),
+        relation: LineageRelationKind::SelectedReplica,
+        subject: fact.definition().subject.clone(),
+        input: source.clone(),
+        required: true,
+        group: Some(LineageSupportGroup {
+            group_id: group.canonical_id().unwrap(),
+            scope: group.scope().clone(),
+            semantics: SupportSemantics::SelectedReplica {
+                selected: source.clone(),
+                selection_witness_sha256: "c".repeat(64),
+            },
+            member_count: 1,
+        }),
+        member: Some(group.members()[0].clone()),
+    };
+    let receipt = ReceiptRef::new(ReceiptKind::ReadVerification, generation(), "receipt").unwrap();
+    let link = ExecutionEvidenceLink::new(
+        EvidenceRef::assertion(fact.identity().clone()).unwrap(),
+        "run",
+        "work",
+        StructureAttemptRef {
+            attempt_id: "attempt".into(),
+            owner: "owner".into(),
         },
-        EvidenceLineageSupportSemanticsDto::NativeRecovery {
-            algorithm_id: "native-recovery".into(),
-            algorithm_version: "1".into(),
-            parameters_sha256: "b".repeat(64),
-            version_witness_sha256: "c".repeat(64),
-            version_conditions: vec!["original-object-version".into()],
+        VerificationClaim::new(
+            receipt.clone(),
+            VerificationKind::ContentDigest,
+            byte_scope(),
+            None,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let decoded = decode(page(vec![
+        LineageEntry::Support { link: support },
+        LineageEntry::Execution { link },
+    ]));
+    let wire::entry::Entry::Support(entry) = decoded.entries[0].entry.as_ref().unwrap() else {
+        panic!("expected support");
+    };
+    let support = entry.summary.as_ref().unwrap();
+    assert_eq!(
+        support.assertion.as_ref().unwrap().version_id,
+        fact.identity().version_id()
+    );
+    let semantics = support
+        .group
+        .as_ref()
+        .unwrap()
+        .semantics
+        .as_ref()
+        .unwrap()
+        .semantics
+        .as_ref()
+        .unwrap();
+    let wire::support_semantics::Semantics::SelectedReplica(replica) = semantics else {
+        panic!("expected selected replica");
+    };
+    assert_eq!(
+        evidence_reference::from_proto(replica.selected.as_ref().unwrap()).unwrap(),
+        source,
+    );
+    let wire::entry::Entry::Execution(entry) = decoded.entries[1].entry.as_ref().unwrap() else {
+        panic!("expected execution");
+    };
+    let execution = entry.summary.as_ref().unwrap();
+    assert_eq!(execution.owner, "owner");
+    assert_eq!(execution.attempt_id, "attempt");
+    assert_eq!(
+        transport::receipt_reference::from_proto(execution.receipt.clone().unwrap()).unwrap(),
+        receipt,
+    );
+}
+
+#[test]
+fn relation_scopes_keep_their_predicate_and_empty_available_gaps() {
+    let fact = fact();
+    let mut public = LineageFact::from(fact.definition());
+    public.scope = EvidenceScope::relation("deployment-control").unwrap();
+    let decoded = decode(page(vec![
+        LineageEntry::Node {
+            reference: fact.definition().subject.clone(),
+            depth: 0,
+            availability: EvidenceAvailability::available(),
+            linked: true,
         },
-    ] {
-        let value = EvidenceLineageSupportSummaryDto {
-            link_id: "support".into(),
-            assertion_version_id: "fixed-assessment".into(),
-            relation: transport::dto::evidence_lineage::EvidenceLineageRelationDto::RequiredInput,
-            subject: reference(),
-            input: reference(),
-            required: true,
-            group: Some(EvidenceLineageSupportGroupDto {
-                group_id: "group".into(),
-                scope: scope.clone(),
-                semantics,
-                member_count: "2".into(),
-            }),
-            member: Some(EvidenceLineageSupportMemberDto {
-                role: "data".into(),
-                scope: scope.clone(),
-                slot: Some(u32::MAX),
-            }),
-        };
-        value.validate().unwrap();
-        let wire = serde_json::to_value(&value).unwrap();
-        assert_eq!(wire["member"]["scope"]["targetSize"], u64::MAX.to_string());
-        assert_eq!(
-            wire["member"]["scope"]["ranges"][0]["start"],
-            "9007199254740993"
-        );
-        let restored: EvidenceLineageSupportSummaryDto = serde_json::from_value(wire).unwrap();
-        assert_eq!(restored, value);
-    }
+        LineageEntry::Fact {
+            identity: fact.identity().clone(),
+            content_sha256: fact.content_sha256().into(),
+            definition: public,
+            relation: LineageRelationKind::DeploymentControl,
+            ledger_sequence: 1,
+        },
+    ]));
+    let wire::entry::Entry::Node(node) = decoded.entries[0].entry.as_ref().unwrap() else {
+        panic!("expected node");
+    };
+    let availability = node
+        .summary
+        .as_ref()
+        .unwrap()
+        .availability
+        .as_ref()
+        .unwrap();
+    assert!(availability.available);
+    assert!(availability.gaps.is_empty());
+    let wire::entry::Entry::Fact(fact) = decoded.entries[1].entry.as_ref().unwrap() else {
+        panic!("expected fact");
+    };
+    assert_eq!(
+        fact.summary
+            .as_ref()
+            .unwrap()
+            .scope
+            .as_ref()
+            .unwrap()
+            .relation_predicate
+            .as_deref(),
+        Some("deployment-control"),
+    );
 }

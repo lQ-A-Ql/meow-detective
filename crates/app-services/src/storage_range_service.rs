@@ -4,8 +4,9 @@ use std::{
 };
 
 use domain::{
-    structure::{ByteRange, ByteRangeError, OperationModelError},
-    CaseId, DataSourceId,
+    storage_range::{StorageRangePlan, StorageRangeRequest},
+    structure::{ByteRangeError, OperationModelError},
+    CaseId,
 };
 use evidence_access::structure_access::{
     acquire_registered_scope, plan_registered_read_operations, RegisteredMappingError,
@@ -14,17 +15,12 @@ use evidence_access::structure_access::{
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
-use transport::{
-    dto::{StorageRangePlanDto, StorageRangePlanRequestDto},
-    ErrorCategory, ServiceErrorCategory,
-};
+use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageRangeServiceError {
     #[error("storage range source ID is empty")]
     EmptySourceId,
-    #[error("storage range {field} must be decimal u64 text")]
-    InvalidDecimal { field: &'static str },
     #[error("storage range length must be positive")]
     EmptyRange,
     #[error("storage range is invalid: {0}")]
@@ -43,8 +39,6 @@ pub enum StorageRangeServiceError {
     Io(#[from] std::io::Error),
     #[error("storage range operation plan is invalid: {0}")]
     Plan(#[from] OperationModelError),
-    #[error("storage range operation plan serialization failed: {0}")]
-    Serialization(#[from] serde_json::Error),
     #[error("storage range planning was cancelled")]
     Cancelled,
 }
@@ -52,17 +46,15 @@ pub enum StorageRangeServiceError {
 impl ServiceErrorCategory for StorageRangeServiceError {
     fn category(&self) -> ErrorCategory {
         match self {
-            Self::EmptySourceId
-            | Self::InvalidDecimal { .. }
-            | Self::EmptyRange
-            | Self::Range(_)
-            | Self::SourceNotReady => ErrorCategory::Validation,
+            Self::EmptySourceId | Self::EmptyRange | Self::Range(_) | Self::SourceNotReady => {
+                ErrorCategory::Validation
+            }
             Self::SourceNotInCase => ErrorCategory::Security,
             Self::Database(error) => database_category(error),
             Self::Mapping(error) => mapping_category(error),
             Self::Scope(error) => access_category(error),
             Self::Io(error) => io_category(error),
-            Self::Plan(_) | Self::Serialization(_) => ErrorCategory::Internal,
+            Self::Plan(_) => ErrorCategory::Internal,
             Self::Cancelled => ErrorCategory::Cancelled,
         }
     }
@@ -70,7 +62,6 @@ impl ServiceErrorCategory for StorageRangeServiceError {
     fn user_message(&self) -> Option<&'static str> {
         Some(match self {
             Self::EmptySourceId => "A source ID is required",
-            Self::InvalidDecimal { .. } => "Range values must be decimal u64 strings",
             Self::EmptyRange => "Range length must be positive",
             Self::Range(_) => "The requested range exceeds the source address space",
             Self::SourceNotInCase => "The source is unavailable in the active case",
@@ -85,17 +76,14 @@ pub fn get_storage_range_plan(
     connection: &rusqlite::Connection,
     case_root: &Path,
     active_case_id: &CaseId,
-    request: &StorageRangePlanRequestDto,
+    request: &StorageRangeRequest,
     cancel: &AtomicBool,
-) -> Result<StorageRangePlanDto, StorageRangeServiceError> {
+) -> Result<StorageRangePlan, StorageRangeServiceError> {
     check_cancel(cancel)?;
-    if request.source_id.trim().is_empty() {
+    if request.source_id.0.trim().is_empty() {
         return Err(StorageRangeServiceError::EmptySourceId);
     }
-    let range = ByteRange::new(
-        decimal_u64(&request.start, "start")?,
-        decimal_u64(&request.length, "length")?,
-    )?;
+    let range = request.range;
     if range.is_empty() {
         return Err(StorageRangeServiceError::EmptyRange);
     }
@@ -103,11 +91,11 @@ pub fn get_storage_range_plan(
         .unchecked_transaction()
         .map_err(persistence_sqlite::DbError::from)?;
     let sources = DataSourceRepo::new(&transaction);
-    let source_id = DataSourceId(request.source_id.clone());
+    let source_id = &request.source_id;
     let storage = sources
-        .find_storage(&source_id)?
+        .find_storage(source_id)?
         .ok_or(StorageRangeServiceError::SourceNotInCase)?;
-    if sources.case_id(&source_id)? != *active_case_id {
+    if sources.case_id(source_id)? != *active_case_id {
         return Err(StorageRangeServiceError::SourceNotInCase);
     }
     if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
@@ -122,27 +110,13 @@ pub fn get_storage_range_plan(
     check_cancel(cancel)?;
     let plan = plan_registered_read_operations(&transaction, case_root, &source, range, cancel)?;
     plan.validate()?;
-    let plan_json = serde_json::to_string(&plan)?;
     revisions.require_current(&source)?;
     scope.validate_cached()?;
     check_cancel(cancel)?;
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
-    Ok(StorageRangePlanDto {
-        source_id: source.source_id,
-        source_revision: source.revision.to_string(),
-        plan_json,
-    })
-}
-
-fn decimal_u64(value: &str, field: &'static str) -> Result<u64, StorageRangeServiceError> {
-    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(StorageRangeServiceError::InvalidDecimal { field });
-    }
-    value
-        .parse()
-        .map_err(|_| StorageRangeServiceError::InvalidDecimal { field })
+    Ok(StorageRangePlan { source, plan })
 }
 
 fn check_cancel(cancel: &AtomicBool) -> Result<(), StorageRangeServiceError> {

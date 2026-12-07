@@ -1,171 +1,124 @@
-use super::{name, number};
-use crate::{dto::evidence_lineage as model, proto::meow::lineage::v1 as wire, CommandError};
+use domain::evidence_lineage::{
+    AssertionIdentity, EvidenceAvailability, EvidenceRef, EvidenceScope, ExecutionEvidenceLink,
+    LineageFact,
+};
 
-fn reference(
-    value: model::EvidenceLineageReferenceDto,
-) -> Result<wire::ReferenceSummary, CommandError> {
-    Ok(wire::ReferenceSummary {
-        reference_json: value.reference_json,
-        kind: name(value.kind)?,
-        case_id: value.case_id,
-        source_id: value.source_id,
-        revision: value.revision.map(number).transpose()?,
-        generation: value.generation,
-        local_id: value.local_id,
-        observation_id: value.observation_id,
-        object_version_id: value.object_version_id,
-        assertion_version_id: value.assertion_version_id,
-        receipt_id: value.receipt_id,
-    })
+use crate::{
+    proto::meow::{evidence::v1 as evidence, lineage::v1 as wire},
+    CommandError,
+};
+
+pub(super) fn reference(value: &EvidenceRef) -> Result<evidence::EvidenceRef, CommandError> {
+    crate::evidence_reference::to_proto(value)
+        .map_err(|error| CommandError::internal(error.to_string()))
 }
 
-fn scope(value: model::EvidenceLineageScopeDto) -> Result<wire::Scope, CommandError> {
-    Ok(wire::Scope {
-        space: name(value.space)?,
-        target_size: value.target_size.map(number).transpose()?,
+pub(super) fn identity(value: &AssertionIdentity) -> evidence::AssertionRef {
+    evidence::AssertionRef {
+        case_id: value.case_id().into(),
+        logical_key: value.logical_key().into(),
+        version_id: value.version_id().into(),
+    }
+}
+
+pub(super) fn scope(value: &EvidenceScope) -> wire::Scope {
+    wire::Scope {
+        space: super::names::scope(value.kind()).into(),
+        target_size: value.ranges().map(|ranges| ranges.target_size()),
         ranges: value
-            .ranges
-            .into_iter()
-            .map(|value| {
-                Ok(wire::Range {
-                    start: number(value.start)?,
-                    length: number(value.length)?,
-                })
+            .ranges()
+            .map(|ranges| {
+                ranges
+                    .ranges()
+                    .iter()
+                    .map(|range| wire::Range {
+                        start: range.start(),
+                        length: range.length(),
+                    })
+                    .collect()
             })
-            .collect::<Result<_, CommandError>>()?,
-        name: value.name,
-        selector_sha256: value.selector_sha256,
-    })
+            .unwrap_or_default(),
+        name: value.name().map(str::to_owned),
+        selector_sha256: value.selector_sha256().map(str::to_owned),
+        relation_predicate: value.predicate().map(str::to_owned),
+    }
 }
 
 pub(super) fn node(
-    value: model::EvidenceLineageNodeSummaryDto,
+    subject: &EvidenceRef,
+    availability: &EvidenceAvailability,
 ) -> Result<wire::NodeSummary, CommandError> {
-    let availability = match value.availability {
-        model::EvidenceLineageAvailabilityDto::Available => wire::Availability {
-            available: true,
-            gaps: Vec::new(),
-        },
-        model::EvidenceLineageAvailabilityDto::Unavailable { gaps } => wire::Availability {
-            available: false,
-            gaps: gaps
-                .into_iter()
+    Ok(wire::NodeSummary {
+        reference: Some(reference(subject)?),
+        availability: Some(wire::Availability {
+            available: availability.is_available(),
+            gaps: availability
+                .gaps()
+                .iter()
                 .map(|gap| {
                     Ok(wire::Gap {
-                        subject: Some(reference(gap.subject)?),
-                        reason: name(gap.reason)?,
+                        subject: Some(reference(gap.subject())?),
+                        reason: super::names::unavailable(gap.reason()).into(),
                     })
                 })
                 .collect::<Result<_, CommandError>>()?,
-        },
-    };
-    Ok(wire::NodeSummary {
-        reference: Some(reference(value.reference)?),
-        availability: Some(availability),
-    })
-}
-
-pub(super) fn fact(
-    value: model::EvidenceLineageFactSummaryDto,
-) -> Result<wire::FactSummary, CommandError> {
-    Ok(wire::FactSummary {
-        subject: Some(reference(value.subject)?),
-        predicate: value.predicate,
-        confidence: name(value.confidence)?,
-        scope: Some(scope(value.scope)?),
-        native_versions: value.native_versions,
-        assessment_rule: value.assessment_rule,
-        parser_id: value.parser_id,
-        parser_version: value.parser_version,
-        policy_version: value.policy_version,
-    })
-}
-
-pub(super) fn support(
-    value: model::EvidenceLineageSupportSummaryDto,
-) -> Result<wire::SupportSummary, CommandError> {
-    Ok(wire::SupportSummary {
-        link_id: value.link_id,
-        assertion_version_id: value.assertion_version_id,
-        relation: name(value.relation)?,
-        subject: Some(reference(value.subject)?),
-        input: Some(reference(value.input)?),
-        required: value.required,
-        group: value.group.map(group).transpose()?,
-        member: value
-            .member
-            .map(|value| {
-                Ok::<wire::SupportMember, CommandError>(wire::SupportMember {
-                    role: value.role,
-                    scope: Some(scope(value.scope)?),
-                    slot: value.slot,
-                })
-            })
-            .transpose()?,
-    })
-}
-
-fn group(value: model::EvidenceLineageSupportGroupDto) -> Result<wire::SupportGroup, CommandError> {
-    use wire::support_semantics::Semantics;
-    Ok(wire::SupportGroup {
-        group_id: value.group_id,
-        scope: Some(scope(value.scope)?),
-        member_count: number(value.member_count)?,
-        semantics: Some(wire::SupportSemantics {
-            semantics: Some(match value.semantics {
-                model::EvidenceLineageSupportSemanticsDto::AllRequired => {
-                    Semantics::AllRequired(true)
-                }
-                model::EvidenceLineageSupportSemanticsDto::SelectedReplica {
-                    selected,
-                    selection_witness_sha256,
-                } => Semantics::SelectedReplica(wire::SelectedReplica {
-                    selected: Some(reference(selected)?),
-                    selection_witness_sha256,
-                }),
-                model::EvidenceLineageSupportSemanticsDto::NativeRecovery {
-                    algorithm_id,
-                    algorithm_version,
-                    parameters_sha256,
-                    version_witness_sha256,
-                    version_conditions,
-                } => Semantics::NativeRecovery(wire::NativeRecovery {
-                    algorithm_id,
-                    algorithm_version,
-                    parameters_sha256,
-                    version_witness_sha256,
-                    version_conditions,
-                }),
-            }),
         }),
     })
 }
 
+pub(super) fn fact(value: &LineageFact) -> Result<wire::FactSummary, CommandError> {
+    Ok(wire::FactSummary {
+        subject: Some(reference(&value.subject)?),
+        predicate: value.predicate.clone(),
+        confidence: super::names::confidence(value.confidence).into(),
+        scope: Some(scope(&value.scope)),
+        native_versions: value
+            .native_versions
+            .iter()
+            .cloned()
+            .map(crate::storage_range::native_version)
+            .collect(),
+        fixed_inputs: value
+            .fixed_inputs
+            .iter()
+            .map(reference)
+            .collect::<Result<_, _>>()?,
+        support_groups: value
+            .support_groups
+            .iter()
+            .map(super::support::definition)
+            .collect::<Result<_, _>>()?,
+        assessment_rule: value.assessment_rule.clone(),
+        parser_id: value.parser_id.clone(),
+        parser_version: value.parser_version.clone(),
+        policy_version: value.policy_version.clone(),
+    })
+}
+
 pub(super) fn execution(
-    value: model::EvidenceLineageExecutionSummaryDto,
+    value: &ExecutionEvidenceLink,
 ) -> Result<wire::ExecutionSummary, CommandError> {
-    let complete = value
-        .coverage
-        .as_ref()
-        .map(|value| {
-            value
-                .is_complete()
-                .map_err(|error| CommandError::internal(error.to_string()))
-        })
-        .transpose()?;
+    let verification = value.verification();
     Ok(wire::ExecutionSummary {
-        link_id: value.link_id,
-        subject: Some(reference(value.subject)?),
-        run_id: value.run_id,
-        work_key: value.work_key,
-        attempt_id: value.attempt_id,
-        receipt_id: value.receipt_id,
-        verification_kind: name(value.verification_kind)?,
-        scope: Some(scope(value.scope)?),
-        coverage: value
-            .coverage
-            .as_ref()
+        link_id: value.id().into(),
+        subject: Some(reference(value.subject())?),
+        run_id: value.run_id().into(),
+        work_key: value.work_key().into(),
+        attempt_id: value.attempt().attempt_id.clone(),
+        owner: value.attempt().owner.clone(),
+        receipt: Some(crate::receipt_reference::to_proto(verification.receipt())),
+        verification_kind: super::names::verification(verification.kind()).into(),
+        scope: Some(scope(verification.scope())),
+        coverage: verification
+            .coverage()
             .map(crate::structure_runs::coverage_message),
-        coverage_complete: complete,
+        coverage_complete: verification
+            .coverage()
+            .map(|coverage| {
+                coverage
+                    .is_complete()
+                    .map_err(|error| CommandError::internal(error.to_string()))
+            })
+            .transpose()?,
     })
 }

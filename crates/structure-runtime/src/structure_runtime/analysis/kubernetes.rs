@@ -1,7 +1,7 @@
 use domain::{
     structure::{
-        CancellationScope, CapabilityKind, EvidenceRequirement, MetadataFailure, ResourceKind,
-        SourceRevisionRef, TargetFailure,
+        CancellationScope, CapabilityKind, ConflictReason, EvidenceRequirement, MetadataFailure,
+        ResourceKind, SourceRevisionRef, TargetFailure,
     },
     CaseId, DataSourceId,
 };
@@ -205,14 +205,23 @@ fn parser_error(error: KubernetesParserError) -> RuntimeError {
                 BoltReadError::Timeout => RuntimeError::Target(TargetFailure::DeadlineExceeded),
                 BoltReadError::Io(error) => super::super::proof_state::classify(error),
                 BoltReadError::Decode => RuntimeError::corrupt(MetadataFailure::InvalidStructure),
-                BoltReadError::InputLimit | BoltReadError::OutputLimit => unsupported(),
+                BoltReadError::InputChanged => {
+                    RuntimeError::conflicted(ConflictReason::InputChanged)
+                }
+                BoltReadError::InputLimit
+                | BoltReadError::OutputLimit
+                | BoltReadError::EntryLimit
+                | BoltReadError::DepthLimit => unsupported(),
+                BoltReadError::InvalidInput => RuntimeError::InvalidDefinition,
                 BoltReadError::Budget(source_kernel::resource_budget::ResourceError::Cancelled) => {
                     RuntimeError::cancelled(CancellationScope::Target)
                 }
                 BoltReadError::InvalidResponse | BoltReadError::Protocol(_) => {
                     RuntimeError::InvalidOutput
                 }
-                _ => RuntimeError::Target(TargetFailure::IoUnavailable),
+                BoltReadError::MissingWorker
+                | BoltReadError::WorkerFailed
+                | BoltReadError::Budget(_) => RuntimeError::Target(TargetFailure::IoUnavailable),
             }
         }
         KubernetesParserError::WorkspaceRequired => RuntimeError::InvalidDefinition,

@@ -25,7 +25,7 @@ export function useAndroidDeviceInfo(source?: AnalysisSource) {
   const dataSourceId = source?.id;
   return useQuery({
     queryKey: ['analysis', 'android-device', currentCase.data?.id ?? null, dataSourceId ?? null],
-    queryFn: () => getAndroidDeviceInfo(dataSourceId ?? ''),
+    queryFn: () => getAndroidDeviceInfo(currentCase.data!.id, dataSourceId ?? ''),
     enabled:
       currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'android',
     retry: false,
@@ -41,15 +41,16 @@ export function useAndroidPackageSummary(request: OptionalAnalysisPageRequest = 
     queryKey: ['analysis', 'android-packages', currentCase.data?.id ?? null, dataSourceId ?? null, limit],
     queryFn: ({ pageParam }) =>
       getAndroidPackageSummary({
+        caseId: currentCase.data!.id,
         dataSourceId: dataSourceId ?? '',
         offset: pageParam,
         limit,
       }),
-    initialPageParam: request.offset ?? 0,
+    initialPageParam: request.offset ?? 0n,
     getNextPageParam: (lastPage, pages) => {
       if (lastPage.packages.length === 0) return undefined;
       const loaded = pages.reduce((total, page) => total + page.packages.length, 0);
-      return loaded < lastPage.totalCount ? (request.offset ?? 0) + loaded : undefined;
+      return BigInt(loaded) < lastPage.totalCount ? (request.offset ?? 0n) + BigInt(loaded) : undefined;
     },
     enabled:
       currentCase.isSuccess &&

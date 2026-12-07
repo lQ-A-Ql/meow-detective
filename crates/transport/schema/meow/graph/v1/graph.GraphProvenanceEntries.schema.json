@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.graph.v1.GraphProvenanceEntries",
+  "$defs": {
+    ".meow.graph.v1.GraphProvenanceEntries": {
+      "properties": {
+        "entries": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphProvenanceEntries.entries"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.graph.v1.GraphProvenanceEntries.entries": {
+      "items": {
+        "$ref": "#/$defs/.meow.graph.v1.GraphProvenanceEntry"
+      },
+      "type": "array"
+    },
+    ".meow.graph.v1.GraphProvenanceEntry": {
+      "properties": {
+        "edgeId": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphProvenanceEntry.edge_id"
+        },
+        "sourceRuleId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.graph.v1.GraphProvenanceEntry.source_rule_id"
+            }
+          ]
+        },
+        "sourceParser": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.graph.v1.GraphProvenanceEntry.source_parser"
+            }
+          ]
+        },
+        "extractionTimestamp": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.graph.v1.GraphProvenanceEntry.extraction_timestamp"
+            }
+          ]
+        },
+        "parserVersion": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.graph.v1.GraphProvenanceEntry.parser_version"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.graph.v1.GraphProvenanceEntry.edge_id": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphProvenanceEntry.extraction_timestamp": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphProvenanceEntry.parser_version": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphProvenanceEntry.source_parser": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphProvenanceEntry.source_rule_id": {
+      "type": "string"
+    }
+  }
+}

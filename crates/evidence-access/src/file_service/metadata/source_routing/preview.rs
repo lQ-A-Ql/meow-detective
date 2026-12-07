@@ -16,7 +16,7 @@ pub fn image_metadata_for_source_case(
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<transport::dto::ImageMetadataDto, FileServiceError> {
+) -> Result<image_inspection::ImageAnalysisReport, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     image_metadata_for_file(
         scoped_context(
@@ -38,7 +38,7 @@ pub fn text_preview_for_source_case(
     case_id: &CaseId,
     file_id: &str,
     max_bytes: Option<usize>,
-) -> Result<transport::dto::TextPreviewDto, FileServiceError> {
+) -> Result<domain::evidence_io::TextPreview, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     text_preview_for_file(
         scoped_context(
@@ -78,7 +78,7 @@ pub fn document_preview_for_source_case(
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<transport::dto::DocumentPreviewDto, FileServiceError> {
+) -> Result<domain::evidence_io::DocumentPreview, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     crate::file_service::viewer::document_preview_for_file(
         scoped_context(

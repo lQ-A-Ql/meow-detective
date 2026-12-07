@@ -1,9 +1,65 @@
-use transport::{commands::GetAnalysisSourceRequest, CommandError};
+use domain::analysis_query::requests::{
+    EvtxQuery, PluginFamilyQuery, SourcePageQuery, SourceQuery,
+};
+use tauri::ipc::Request;
+use transport::{analysis::requests, proto::meow::analysis::v1 as wire, CommandError};
 
+use crate::{
+    commands::command_support::{require_case, ActiveCaseSnapshot},
+    state::AppState,
+};
+
+pub(super) use crate::commands::command_support::run_bound_case_read_command as run_bound_read;
 pub(super) use crate::commands::command_support::run_case_read_command as run_read_case_command;
 
-pub(super) fn validate_source_request(
-    request: &GetAnalysisSourceRequest,
-) -> Result<(), CommandError> {
-    request.validate().map_err(CommandError::invalid_input)
+pub(super) fn case_request(
+    state: &AppState,
+    request: &Request<'_>,
+) -> Result<ActiveCaseSnapshot, CommandError> {
+    let request = crate::commands::protobuf::decode::<wire::CaseRequest>(request)?;
+    require_case(state, &request.case_id)
+}
+
+pub(super) fn source_request(
+    state: &AppState,
+    request: &Request<'_>,
+) -> Result<(ActiveCaseSnapshot, SourceQuery), CommandError> {
+    let request = requests::source(crate::commands::protobuf::decode(request)?)?;
+    Ok((require_case(state, &request.case_id)?, request))
+}
+
+pub(super) fn page_request(
+    state: &AppState,
+    request: &Request<'_>,
+) -> Result<(ActiveCaseSnapshot, SourcePageQuery), CommandError> {
+    let request = requests::page(crate::commands::protobuf::decode(request)?)?;
+    Ok((require_case(state, &request.source.case_id)?, request))
+}
+
+pub(super) fn plugin_request(
+    state: &AppState,
+    request: &Request<'_>,
+) -> Result<(ActiveCaseSnapshot, PluginFamilyQuery), CommandError> {
+    let request = requests::plugin(crate::commands::protobuf::decode(request)?)?;
+    Ok((require_case(state, &request.page.source.case_id)?, request))
+}
+
+pub(super) fn evtx_request(
+    state: &AppState,
+    request: &Request<'_>,
+) -> Result<(ActiveCaseSnapshot, EvtxQuery), CommandError> {
+    let request = requests::evtx(crate::commands::protobuf::decode(request)?)?;
+    Ok((require_case(state, &request.page.source.case_id)?, request))
+}
+
+pub(super) fn set_request(
+    state: &AppState,
+    request: &Request<'_>,
+) -> Result<(ActiveCaseSnapshot, String), CommandError> {
+    let request = crate::commands::protobuf::decode::<wire::LinuxEvidenceSetRequest>(request)?;
+    requests::required(&request.import_set_id, "importSetId")?;
+    Ok((
+        require_case(state, &request.case_id)?,
+        request.import_set_id,
+    ))
 }

@@ -33,6 +33,19 @@ import {
 import { type FileSortKey, type FileSortDirection } from '@/lib/file-sort';
 import { COMMANDS } from './commands';
 import { apiClient } from './client';
+import {
+  ExportDeletedRecoveryRequestSchema,
+  ExportDeletedRecoveryResponseSchema,
+  ListDeletedRecoveriesRequestSchema,
+  ListDeletedRecoveriesResponseSchema,
+  ReadDeletedRecoveryRangeRequestSchema,
+  ReadDeletedRecoveryRangeResponseSchema,
+  RunDeletedRecoveryRequestSchema,
+  RunDeletedRecoveryResponseSchema,
+  SearchDeletedRecoveriesByHashRequestSchema,
+  SearchDeletedRecoveriesByHashResponseSchema,
+} from '@/gen/proto/meow/recovery/deleted/v1/deleted_pb';
+import { recoveryHashSearch, recoveryPage, recoveryRun } from './recovery-codec';
 import { jsonByteOffset } from '@/lib/byte-offset';
 import { protobufValue } from './protobuf';
 import { runReference } from './source-codec';
@@ -587,49 +600,77 @@ export async function getFileJumpContext(
 }
 
 export async function listDeletedRecoveries(
+  caseId: string,
   dataSourceId: string,
   partitionIndex: number,
-  offset = 0,
+  offset = 0n,
   limit = 100,
 ): Promise<DeletedRecoveryPage> {
-  return apiClient.request<DeletedRecoveryPage>(COMMANDS.files.LIST_DELETED_RECOVERIES, {
-    request: { dataSourceId, partitionIndex, offset, limit },
-  });
+  const response = await apiClient.requestProto(
+    COMMANDS.files.LIST_DELETED_RECOVERIES,
+    ListDeletedRecoveriesRequestSchema,
+    { caseId, dataSourceId, partitionIndex, offset, limit },
+    ListDeletedRecoveriesResponseSchema,
+  );
+  return recoveryPage(protobufValue(response.result));
 }
 
-export async function runDeletedRecovery(dataSourceId: string, partitionIndex?: number): Promise<DeletedRecoveryRun> {
-  return apiClient.request<DeletedRecoveryRun>(COMMANDS.files.RUN_DELETED_RECOVERY, {
-    request: { dataSourceId, partitionIndex: partitionIndex ?? null },
-  });
+export async function runDeletedRecovery(
+  caseId: string,
+  dataSourceId: string,
+  partitionIndex?: number,
+): Promise<DeletedRecoveryRun> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.RUN_DELETED_RECOVERY,
+    RunDeletedRecoveryRequestSchema,
+    { caseId, dataSourceId, partitionIndex },
+    RunDeletedRecoveryResponseSchema,
+  );
+  return recoveryRun(protobufValue(response.result));
 }
 
 export async function searchDeletedRecoveriesByHash(
+  caseId: string,
   dataSourceId: string,
   hash: string,
 ): Promise<DeletedRecoveryHashSearch> {
-  return apiClient.request<DeletedRecoveryHashSearch>(COMMANDS.files.SEARCH_DELETED_RECOVERIES_BY_HASH, {
-    request: { dataSourceId, hash },
-  });
+  const response = await apiClient.requestProto(
+    COMMANDS.files.SEARCH_DELETED_RECOVERIES_BY_HASH,
+    SearchDeletedRecoveriesByHashRequestSchema,
+    { caseId, dataSourceId, hash },
+    SearchDeletedRecoveriesByHashResponseSchema,
+  );
+  return recoveryHashSearch(protobufValue(response.result));
 }
 
 export async function readDeletedRecoveryRange(
+  caseId: string,
   dataSourceId: string,
   recoveryId: string,
-  offset: number,
+  offset: bigint,
   length: number,
 ): Promise<DeletedRecoveryContentRange> {
-  return apiClient.request<DeletedRecoveryContentRange>(COMMANDS.files.READ_DELETED_RECOVERY_RANGE, {
-    request: { dataSourceId, recoveryId, offset, length },
-  });
+  const response = await apiClient.requestProto(
+    COMMANDS.files.READ_DELETED_RECOVERY_RANGE,
+    ReadDeletedRecoveryRangeRequestSchema,
+    { caseId, dataSourceId, recoveryId, offset, length },
+    ReadDeletedRecoveryRangeResponseSchema,
+  );
+  return protobufValue(response.result);
 }
 
 export async function exportDeletedRecovery(
+  caseId: string,
   dataSourceId: string,
   recoveryId: string,
   destinationPath: string,
   overwrite = false,
 ): Promise<DeletedRecoveryExport> {
-  return apiClient.request<DeletedRecoveryExport>(COMMANDS.files.EXPORT_DELETED_RECOVERY, {
-    request: { dataSourceId, recoveryId, destinationPath, overwrite },
-  });
+  const response = await apiClient.requestProto(
+    COMMANDS.files.EXPORT_DELETED_RECOVERY,
+    ExportDeletedRecoveryRequestSchema,
+    { caseId, dataSourceId, recoveryId, destinationPath, overwrite },
+    ExportDeletedRecoveryResponseSchema,
+  );
+  return protobufValue(response.result);
 }

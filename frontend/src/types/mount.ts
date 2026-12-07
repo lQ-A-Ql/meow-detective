@@ -1,32 +1,12 @@
-export type MountState = 'preparing' | 'mounted' | 'unmounting' | 'released' | 'failed';
-
-export interface MountImageRequest {
-  dataSourceId: string;
-  partitionIndex: number;
-  mountPoint?: string | null;
-}
-
-export interface MountPhysicalImageRequest {
-  dataSourceId: string;
-}
-
-export type MountMode = 'logicalPartition' | 'physicalDisk';
-
-export interface MountTarget {
-  mountId: string;
-  dataSourceId: string;
-  partitionIndex: number;
-  filesystem: string;
-  mountPoint: string;
-  readOnly: boolean;
-  mode: MountMode;
-  physicalDevicePath?: string;
-  targetAddress?: string;
-}
-
-export interface MountStatus {
-  target: MountTarget;
-  state: MountState;
-  activeHandleCount: number;
-  error?: string;
-}
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import type {
+  MountStatus as Status,
+  MountTarget,
+  MountImageRequestSchema,
+  MountPhysicalImageRequestSchema,
+} from '@/gen/proto/meow/mount/v1/mount_pb';
+export { MountMode, MountState } from '@/gen/proto/meow/mount/v1/mount_pb';
+export type { MountTarget } from '@/gen/proto/meow/mount/v1/mount_pb';
+export type MountStatus = Status & { target: MountTarget };
+export type MountImageRequest = MessageInitShape<typeof MountImageRequestSchema>;
+export type MountPhysicalImageRequest = MessageInitShape<typeof MountPhysicalImageRequestSchema>;

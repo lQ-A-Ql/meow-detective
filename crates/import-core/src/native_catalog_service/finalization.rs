@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
+use domain::import::{ImportPhase, ImportPhaseState};
 use evidence_access::file_service::EnumerationStats;
-use transport::dto::{ImportPhaseDto, ImportPhaseStateDto};
 
 use crate::import_pipeline::{context::ImportJobContext, phases, profile};
 
@@ -15,8 +15,8 @@ pub(super) fn prepare(
     ctx.report_job_progress(95, "Finalizing...")?;
     profile::emit_timed_phase_profile(
         ctx,
-        ImportPhaseDto::Finalize,
-        ImportPhaseStateDto::Running,
+        ImportPhase::Finalize,
+        ImportPhaseState::Running,
         95,
         Duration::ZERO,
         "Finalizing...".into(),
@@ -26,8 +26,8 @@ pub(super) fn prepare(
     phases::checkpoint_source_database(ctx, source)?;
     profile::emit_timed_phase_profile(
         ctx,
-        ImportPhaseDto::Finalize,
-        ImportPhaseStateDto::Completed,
+        ImportPhase::Finalize,
+        ImportPhaseState::Completed,
         95,
         started.elapsed(),
         "Catalog finalization complete".into(),

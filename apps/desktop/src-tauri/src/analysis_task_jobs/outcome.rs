@@ -1,11 +1,9 @@
 use app_services::analysis_service::AnalysisExtractionExecution;
+use domain::analysis_query::{AnalysisExtractionRunDto, AnalysisParseStatusDto};
 use domain::JobId;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use tauri::AppHandle;
-use transport::{
-    dto::{AnalysisExtractionRunDto, AnalysisParseStatusDto},
-    CommandError,
-};
+use transport::CommandError;
 
 pub(crate) struct AnalysisTaskOutcome<T> {
     pub(super) value: T,

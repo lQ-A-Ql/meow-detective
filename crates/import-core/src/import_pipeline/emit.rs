@@ -1,7 +1,5 @@
+use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
-use transport::dto::{
-    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
-};
 
 /// UI/event bridge used by the import pipeline.
 ///
@@ -21,13 +19,13 @@ pub trait ImportEventSink: Sync {
 
     fn data_source_imported(&self, case_id: &str, data_source: &DataSourceSummary, job_id: &str);
 
-    fn import_phase_progress(&self, progress: &ImportPhaseProgressDto);
+    fn import_phase_progress(&self, progress: &ImportPhaseProgress);
 
-    fn import_partial_result(&self, result: &PartialResultDto);
+    fn import_partial_result(&self, result: &PartialResult);
 
-    fn cache_index_status(&self, status: &IndexCacheStatusDto);
+    fn cache_index_status(&self, status: &IndexCacheStatus);
 
-    fn job_cancellation(&self, cancellation: &JobCancellationDto);
+    fn job_cancellation(&self, cancellation: &JobCancellation);
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -54,13 +52,13 @@ impl ImportEventSink for NoopImportEventSink {
     ) {
     }
 
-    fn import_phase_progress(&self, _progress: &ImportPhaseProgressDto) {}
+    fn import_phase_progress(&self, _progress: &ImportPhaseProgress) {}
 
-    fn import_partial_result(&self, _result: &PartialResultDto) {}
+    fn import_partial_result(&self, _result: &PartialResult) {}
 
-    fn cache_index_status(&self, _status: &IndexCacheStatusDto) {}
+    fn cache_index_status(&self, _status: &IndexCacheStatus) {}
 
-    fn job_cancellation(&self, _cancellation: &JobCancellationDto) {}
+    fn job_cancellation(&self, _cancellation: &JobCancellation) {}
 }
 
 pub(crate) fn emit_job_progress(
@@ -100,7 +98,7 @@ pub(crate) fn emit_data_source_imported(
 
 pub(crate) fn emit_import_phase_progress(
     sink: Option<&dyn ImportEventSink>,
-    progress: &ImportPhaseProgressDto,
+    progress: &ImportPhaseProgress,
 ) {
     if let Some(sink) = sink {
         sink.import_phase_progress(progress);
@@ -109,7 +107,7 @@ pub(crate) fn emit_import_phase_progress(
 
 pub(crate) fn emit_import_partial_result(
     sink: Option<&dyn ImportEventSink>,
-    result: &PartialResultDto,
+    result: &PartialResult,
 ) {
     if let Some(sink) = sink {
         sink.import_partial_result(result);
@@ -118,7 +116,7 @@ pub(crate) fn emit_import_partial_result(
 
 pub(crate) fn emit_cache_index_status(
     sink: Option<&dyn ImportEventSink>,
-    status: &IndexCacheStatusDto,
+    status: &IndexCacheStatus,
 ) {
     if let Some(sink) = sink {
         sink.cache_index_status(status);
@@ -127,7 +125,7 @@ pub(crate) fn emit_cache_index_status(
 
 pub(crate) fn emit_job_cancellation(
     sink: Option<&dyn ImportEventSink>,
-    cancellation: &JobCancellationDto,
+    cancellation: &JobCancellation,
 ) {
     if let Some(sink) = sink {
         sink.job_cancellation(cancellation);

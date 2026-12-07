@@ -1,15 +1,31 @@
 use super::{catalog::find_tool, McpHostServiceError};
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-pub(super) fn parse_arguments<T: DeserializeOwned>(
-    arguments: &Value,
-) -> Result<T, McpHostServiceError> {
-    serde_json::from_value(arguments.clone())
-        .map_err(|_| McpHostServiceError::Invalid("字段类型或取值与工具 schema 不匹配".to_string()))
-}
-
 pub(super) fn validate_arguments(name: &str, arguments: &Value) -> Result<(), McpHostServiceError> {
+    match name {
+        "forensics.get_correlation_snapshot"
+        | "forensics.query_graph"
+        | "forensics.get_provenance_chain"
+        | "forensics.get_timeline_events"
+        | "forensics.get_timeline_event"
+        | "forensics.get_timeline_facets"
+        | "forensics.search_files"
+        | "forensics.get_file_classification_board" => {
+            if !arguments.is_object() {
+                return Err(McpHostServiceError::InvalidInput);
+            }
+            return Ok(());
+        }
+        "forensics.get_job" => {
+            required_string(arguments, "jobId")?;
+            return Ok(());
+        }
+        "forensics.get_task" => {
+            required_string(arguments, "taskId")?;
+            return Ok(());
+        }
+        _ => {}
+    }
     let tool = find_tool(name)
         .ok_or_else(|| McpHostServiceError::NotFoundDetail(format!("工具 {name}")))?;
     let fields = arguments
@@ -39,6 +55,23 @@ pub(super) fn validate_arguments(name: &str, arguments: &Value) -> Result<(), Mc
         }
     }
     Ok(())
+}
+
+pub(super) fn active_case_arguments(
+    case_id: &str,
+    arguments: &Value,
+) -> Result<Value, McpHostServiceError> {
+    let mut fields = arguments
+        .as_object()
+        .cloned()
+        .ok_or_else(|| McpHostServiceError::Invalid("arguments must be an object".into()))?;
+    if fields.contains_key("caseId") || fields.contains_key("case_id") {
+        return Err(McpHostServiceError::Invalid(
+            "case identity belongs to the active MCP session".into(),
+        ));
+    }
+    fields.insert("caseId".into(), case_id.into());
+    Ok(Value::Object(fields))
 }
 
 pub(super) fn required_string<'a>(

@@ -1,5 +1,5 @@
+use containers_bolt::BoltWorkerLimits;
 use std::{io, process::Child};
-use transport::dto::bolt_reader::BoltReadLimitsDto;
 
 #[cfg(windows)]
 pub(super) struct Job(windows_sys::Win32::Foundation::HANDLE);
@@ -14,7 +14,7 @@ impl Job {
         }
     }
 
-    pub(super) fn attach(child: &Child, limits: &BoltReadLimitsDto) -> io::Result<Self> {
+    pub(super) fn attach(child: &Child, limits: &BoltWorkerLimits) -> io::Result<Self> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::System::JobObjects::*;
         // SAFETY: Null security attributes and name create a new unnamed job object.
@@ -65,7 +65,7 @@ pub(super) struct Job(Option<i32>);
 
 #[cfg(unix)]
 impl Job {
-    pub(super) fn attach(child: &Child, _limits: &BoltReadLimitsDto) -> io::Result<Self> {
+    pub(super) fn attach(child: &Child, _limits: &BoltWorkerLimits) -> io::Result<Self> {
         Ok(Self(Some(
             i32::try_from(child.id()).map_err(io::Error::other)?,
         )))

@@ -1,129 +1,154 @@
 use app_services::analysis_service;
-use domain::DataSourceId;
-use tauri::State;
-use transport::{
-    commands::{GetAnalysisSourceRequest, GetAndroidPackagesRequest},
-    dto::{
-        AnalysisSystemInfoDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto,
-        EvidenceClassificationSummaryDto, KubernetesClusterSummaryDto,
-    },
-    CommandError,
+use tauri::{
+    ipc::{Request, Response},
+    State,
 };
+use transport::CommandError;
 
-use super::support::{run_read_case_command, validate_source_request};
+use super::support::{page_request, run_bound_read, source_request};
 use crate::state::AppState;
 
-#[tauri::command]
-pub async fn get_system_info(
+#[tauri::command(async)]
+pub fn get_system_info(
     state: State<'_, AppState>,
-    request: GetAnalysisSourceRequest,
-) -> Result<AnalysisSystemInfoDto, CommandError> {
-    validate_source_request(&request)?;
-    let app_state = state.inner().clone();
-    let source_runtime = analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-        app_state.bitlocker_runtime.clone(),
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let request = source_request(state.inner(), &request);
+    let state = state.inner().clone();
+    let runtime = analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
+        state.bitlocker_runtime.clone(),
     );
-    let data_source_id = DataSourceId(request.data_source_id);
-
-    run_read_case_command(app_state, move |case_conn, active| {
-        analysis_service::get_source_system_info(
-            case_conn,
-            &active.case_root,
-            &active.meta.id,
-            &data_source_id,
-            &source_runtime,
-        )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
+    async move {
+        let result = match request {
+            Ok((active, request)) => {
+                run_bound_read(state, active, move |connection, active| {
+                    analysis_service::get_source_system_info(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &request.data_source_id,
+                        &runtime,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::analysis::system_info(result))
+    }
 }
 
-#[tauri::command]
-pub async fn get_kubernetes_cluster_summary(
+#[tauri::command(async)]
+pub fn get_kubernetes_cluster_summary(
     state: State<'_, AppState>,
-    request: GetAnalysisSourceRequest,
-) -> Result<KubernetesClusterSummaryDto, CommandError> {
-    validate_source_request(&request)?;
-    let app_state = state.inner().clone();
-    let data_source_id = DataSourceId(request.data_source_id);
-
-    run_read_case_command(app_state, move |case_conn, active| {
-        app_services::cluster_service::get_source_kubernetes_cluster_summary(
-            case_conn,
-            &active.case_root,
-            &active.meta.id,
-            &data_source_id,
-        )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let request = source_request(state.inner(), &request);
+    let state = state.inner().clone();
+    async move {
+        let result = match request {
+            Ok((active, request)) => {
+                run_bound_read(state, active, move |connection, active| {
+                    app_services::cluster_service::get_source_kubernetes_cluster_summary(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &request.data_source_id,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::analysis::kubernetes_summary(result))
+    }
 }
 
-#[tauri::command]
-pub async fn get_android_device_info(
+#[tauri::command(async)]
+pub fn get_android_device_info(
     state: State<'_, AppState>,
-    request: GetAnalysisSourceRequest,
-) -> Result<AndroidDeviceInfoDto, CommandError> {
-    validate_source_request(&request)?;
-    let app_state = state.inner().clone();
-    let data_source_id = DataSourceId(request.data_source_id);
-
-    run_read_case_command(app_state, move |case_conn, active| {
-        analysis_service::get_source_android_device_info(
-            case_conn,
-            &active.case_root,
-            &active.meta.id,
-            &data_source_id,
-        )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let request = source_request(state.inner(), &request);
+    let state = state.inner().clone();
+    async move {
+        let result = match request {
+            Ok((active, request)) => {
+                run_bound_read(state, active, move |connection, active| {
+                    analysis_service::get_source_android_device_info(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &request.data_source_id,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::analysis::android_device(result))
+    }
 }
 
-#[tauri::command]
-pub async fn get_android_package_summary(
+#[tauri::command(async)]
+pub fn get_android_package_summary(
     state: State<'_, AppState>,
-    mut request: GetAndroidPackagesRequest,
-) -> Result<AndroidPackageSummaryDto, CommandError> {
-    request.validate().map_err(CommandError::invalid_input)?;
-    let app_state = state.inner().clone();
-    let source_runtime = analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-        app_state.bitlocker_runtime.clone(),
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let request = page_request(state.inner(), &request);
+    let state = state.inner().clone();
+    let runtime = analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
+        state.bitlocker_runtime.clone(),
     );
-    let data_source_id = DataSourceId(request.data_source_id);
-
-    run_read_case_command(app_state, move |case_conn, active| {
-        analysis_service::get_source_android_package_summary(
-            case_conn,
-            &active.case_root,
-            &active.meta.id,
-            &data_source_id,
-            request.offset,
-            request.limit,
-            &source_runtime,
-        )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
+    async move {
+        let result = match request {
+            Ok((active, request)) => {
+                run_bound_read(state, active, move |connection, active| {
+                    analysis_service::get_source_android_package_summary(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &request.source.data_source_id,
+                        request.offset,
+                        request.limit,
+                        &runtime,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::analysis::android_packages(result))
+    }
 }
 
-#[tauri::command]
-pub async fn get_evidence_classification_summary(
+#[tauri::command(async)]
+pub fn get_evidence_classification_summary(
     state: State<'_, AppState>,
-    request: GetAnalysisSourceRequest,
-) -> Result<EvidenceClassificationSummaryDto, CommandError> {
-    validate_source_request(&request)?;
-    let app_state = state.inner().clone();
-    let data_source_id = DataSourceId(request.data_source_id);
-
-    run_read_case_command(app_state, move |case_conn, active| {
-        analysis_service::get_source_evidence_summary(
-            case_conn,
-            &active.case_root,
-            &active.meta.id,
-            &data_source_id,
-        )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let request = source_request(state.inner(), &request);
+    let state = state.inner().clone();
+    async move {
+        let result = match request {
+            Ok((active, request)) => {
+                run_bound_read(state, active, move |connection, active| {
+                    analysis_service::get_source_evidence_summary(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &request.data_source_id,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::analysis::classification(result))
+    }
 }

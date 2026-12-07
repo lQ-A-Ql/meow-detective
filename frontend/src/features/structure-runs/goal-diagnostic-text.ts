@@ -78,13 +78,11 @@ function name(group: keyof typeof vocabulary, value: string, t: TFunction): stri
   return t(`structureRun.diagnostics.${group}.${value}`);
 }
 
-function decimal(value: string): string {
-  if (value.length === 0 || value.length > 20) throw new GoalEventPageError('invalid_page');
-  const number = BigInt(value);
-  if (number < 0n || number > 18446744073709551615n || number.toString() !== value) {
+function decimal(value: bigint): string {
+  if (value < 0n || value > 18446744073709551615n) {
     throw new GoalEventPageError('invalid_page');
   }
-  return value;
+  return value.toString();
 }
 
 export function goalDiagnosticText(diagnostic: StructureGoalDiagnostic, t: TFunction): string {

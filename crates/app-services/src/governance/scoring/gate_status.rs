@@ -1,4 +1,4 @@
-use transport::dto::{ReleaseGateEntryDto, ReleaseGateStatusDto};
+use domain::analysis_query::{ReleaseGateEntryDto, ReleaseGateStatusDto};
 
 use crate::governance::fact_loader::RuntimeGateFactFile;
 

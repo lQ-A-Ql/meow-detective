@@ -44,29 +44,9 @@ export interface GraphQueryResult {
   projectionStatus?: 'ready' | 'stale' | 'missing' | 'source';
 }
 
-export interface GraphSnapshot {
-  nodeCountByType: Record<string, number>;
-  edgeCountByType: Record<string, number>;
-  totalNodes: number;
-  totalEdges: number;
-  density: number;
-  largestComponentSize: number;
-  dataSourceCount: number;
-  crossSourceEntityCount: number;
-  crossSourceEdgeCount: number;
-  seedIds: string[];
-  projectionBuiltAt?: string;
+export type GraphSnapshot = Omit<WireGraphSnapshot, '$typeName' | '$unknown' | 'projectionStatus'> & {
   projectionStatus?: 'ready' | 'stale' | 'missing' | 'source';
-}
-
-export interface GraphStats {
-  nodeCountByType: Record<string, number>;
-  edgeCountByType: Record<string, number>;
-  totalNodes: number;
-  totalEdges: number;
-  density: number;
-  largestComponentSize: number;
-}
+};
 
 export interface GraphProvenanceEntry {
   edgeId: string;
@@ -75,3 +55,4 @@ export interface GraphProvenanceEntry {
   extractionTimestamp?: string;
   parserVersion?: string;
 }
+import type { GraphSnapshot as WireGraphSnapshot } from '@/gen/proto/meow/graph/v1/graph_pb';

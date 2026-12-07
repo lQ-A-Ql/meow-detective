@@ -1,4 +1,7 @@
 use app_services::deleted_recovery::{list_deleted_recoveries, search_deleted_recoveries_by_hash};
+use domain::deleted_recovery::{
+    RecoveryAllocationState, RecoveryCompleteness, RecoveryHashAlgorithm,
+};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -6,9 +9,6 @@ use persistence_sqlite::repositories::{
         DeletedRecoveryAggregate, DeletedRecoveryRecord, DeletedRecoveryRepo, RecoveryRangeRecord,
         RecoveryScanRecord,
     },
-};
-use transport::dto::{
-    RecoveryAllocationStateDto, RecoveryCompletenessDto, RecoveryHashAlgorithmDto,
 };
 
 #[test]
@@ -31,11 +31,11 @@ fn lists_source_local_recovery_candidates_through_the_service_boundary() {
     assert_eq!(page.recoveries[0].inode, "77");
     assert_eq!(
         page.recoveries[0].completeness,
-        RecoveryCompletenessDto::MetadataOnly
+        RecoveryCompleteness::MetadataOnly
     );
     assert_eq!(
         page.recoveries[0].allocation_state,
-        RecoveryAllocationStateDto::Unverified
+        RecoveryAllocationState::Unverified
     );
     assert_eq!(page.recoveries[0].recoverable_bytes, 0);
 }
@@ -59,12 +59,12 @@ fn searches_source_local_recoveries_by_normalized_hash() {
         case_root.path(),
         &case_id,
         &data_source_id,
-        RecoveryHashAlgorithmDto::Sha1,
+        RecoveryHashAlgorithm::Sha1,
         "da39a3ee5e6b4b0d3255bfef95601890afd80709",
     )
     .unwrap();
 
-    assert_eq!(result.algorithm, RecoveryHashAlgorithmDto::Sha1);
+    assert_eq!(result.algorithm, RecoveryHashAlgorithm::Sha1);
     assert_eq!(result.matches.len(), 1);
     assert_eq!(result.matches[0].partition_index, 2);
     assert_eq!(

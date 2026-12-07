@@ -1,10 +1,10 @@
+use domain::mcp::HostMetrics;
 use prost::Message;
 use serde_json::json;
 use transport::{
-    dto::mcp_host::{McpHostMetricsDto, McpHostToolCallResultDto},
     mcp_management,
     proto::meow::{common::v1 as common, mcp::v1 as wire},
-    ApiErrorDto, CommandError,
+    CommandError,
 };
 
 #[test]
@@ -40,7 +40,7 @@ fn settings_and_tool_arguments_require_message_presence() {
 
 #[test]
 fn metrics_result_preserves_integer_precision_in_its_typed_branch() {
-    let metrics = McpHostMetricsDto {
+    let metrics = HostMetrics {
         running: true,
         active_requests: u32::MAX,
         queued_requests: 0,
@@ -48,17 +48,15 @@ fn metrics_result_preserves_integer_precision_in_its_typed_branch() {
         successful_calls: u64::MAX - 1,
         failed_calls: 1,
         cancelled_calls: 0,
-        total_duration_ms: u64::MAX,
-        average_duration_ms: 99,
+        total_duration: std::time::Duration::from_millis(u64::MAX),
         current_rss_mb: 512,
         peak_rss_mb: 1024,
     };
-    let response = McpHostToolCallResultDto {
-        success: true,
-        data: Some(serde_json::to_value(metrics).unwrap()),
-        error: None,
-        error_details: None,
-    };
+    let response = Ok(transport::proto_json::to_value(
+        "meow.mcp.v1.HostMetrics",
+        &mcp_management::metrics(metrics),
+    )
+    .unwrap());
     let encoded = mcp_management::call_response(Ok(("forensics.get_mcp_metrics".into(), response)));
     let decoded = wire::CallHostToolResponse::decode(encoded.as_slice()).unwrap();
     let Some(wire::call_host_tool_response::Result::Value(result)) = decoded.result else {
@@ -73,14 +71,9 @@ fn metrics_result_preserves_integer_precision_in_its_typed_branch() {
 
 #[test]
 fn tool_failures_and_command_failures_have_separate_error_branches() {
-    let mut error = ApiErrorDto::new("CANCELLED", "读取已取消", true);
-    error.category = Some("cancelled".into());
-    let response = McpHostToolCallResultDto {
-        success: false,
-        data: None,
-        error: Some(error.message.clone()),
-        error_details: Some(error),
-    };
+    let mut error = CommandError::cancelled("读取已取消");
+    error.recoverable = Some(true);
+    let response = Err(error);
     let encoded = mcp_management::call_response(Ok(("forensics.read_file".into(), response)));
     let decoded = wire::CallHostToolResponse::decode(encoded.as_slice()).unwrap();
     let Some(wire::call_host_tool_response::Result::Value(result)) = decoded.result else {
@@ -100,4 +93,46 @@ fn tool_failures_and_command_failures_have_separate_error_branches() {
             .result,
         Some(wire::call_host_tool_response::Result::Error(_))
     ));
+}
+
+#[test]
+fn host_policy_deduplicates_disabled_tools_and_stopped_status_has_no_listener_endpoint() {
+    let policy = mcp_management::settings(wire::SetHostSettingsRequest {
+        settings: Some(wire::HostSettings {
+            enabled: true,
+            disabled_tools: vec!["forensics.read_file".into(), "forensics.read_file".into()],
+            policy_version: None,
+        }),
+    })
+    .unwrap();
+    assert_eq!(policy.disabled_tools.len(), 1);
+    assert!(!policy.allows("forensics.read_file"));
+    assert!(policy.allows("forensics.list_jobs"));
+    let encoded = mcp_management::status_response(Ok(domain::mcp::HostStatus {
+        policy,
+        listener: None,
+        last_error: None,
+    }));
+    let response = wire::HostStatusResponse::decode(encoded.as_slice()).unwrap();
+    let Some(wire::host_status_response::Result::Value(status)) = response.result else {
+        panic!("MCP host status required");
+    };
+    assert!(!status.running);
+    assert!(status.endpoint.is_none());
+}
+
+#[test]
+fn host_operation_input_uses_protojson_and_retains_uint64_page_position() {
+    let request: wire::HostListFilesRequest = transport::proto_json::from_value(
+        "meow.mcp.v1.HostListFilesRequest",
+        json!({"dataSourceId":"source","offset":"9007199254740993","limit":200}),
+    )
+    .unwrap();
+    assert_eq!(request.offset, Some(9_007_199_254_740_993));
+    assert_eq!(request.limit, Some(200));
+    assert!(transport::proto_json::from_value::<wire::HostJobRequest>(
+        "meow.mcp.v1.HostJobRequest",
+        json!({"jobId":"job","sql":"select 1"}),
+    )
+    .is_err());
 }

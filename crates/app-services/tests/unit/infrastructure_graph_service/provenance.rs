@@ -80,3 +80,35 @@ fn declared_references_from_another_case_or_source_are_rejected() {
     )
     .is_err());
 }
+
+#[test]
+fn declared_source_revision_must_match_the_complete_file_reference() {
+    let file = reference("source", 7, "catalog");
+    let source = file.source().unwrap();
+    let actual = evidence(
+        "case",
+        &serde_json::json!({ "sourceRevision": source, "evidenceRef": file }),
+    )
+    .unwrap();
+    assert_eq!(actual[0].evidence_ref.as_ref(), Some(&file));
+    for revision in [
+        SourceRevisionRef {
+            revision: 8,
+            ..source.clone()
+        },
+        SourceRevisionRef {
+            case_id: "another-case".into(),
+            ..source.clone()
+        },
+        SourceRevisionRef {
+            source_id: "another-source".into(),
+            ..source.clone()
+        },
+    ] {
+        assert!(evidence(
+            "case",
+            &serde_json::json!({ "sourceRevision": revision, "evidenceRef": file }),
+        )
+        .is_err());
+    }
+}

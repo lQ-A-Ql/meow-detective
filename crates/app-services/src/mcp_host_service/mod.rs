@@ -15,6 +15,7 @@ mod read_file;
 mod sanitization;
 mod search;
 pub mod task_submission;
+mod timeline;
 
 pub use analysis::{execute_analysis_tool, read_analysis_report, McpHostAnalysisQueryContext};
 pub use catalog::{is_known_tool, tool_catalog, validate_settings};

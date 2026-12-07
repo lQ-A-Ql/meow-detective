@@ -14,9 +14,16 @@ fn fixture() -> Vec<u8> {
     .unwrap()
 }
 
+fn workspace() -> tempfile::TempDir {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/bolt-reader-pipeline");
+    std::fs::create_dir_all(&root).unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
+
 #[test]
 fn shared_worker_routes_containerd_and_etcd_with_evidence_values_redacted() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = workspace();
     let cancel = AtomicBool::new(false);
     let bytes = fixture();
     let images = decode(
@@ -60,7 +67,7 @@ fn shared_worker_routes_containerd_and_etcd_with_evidence_values_redacted() {
 
 #[test]
 fn corrupted_metadata_and_cancelled_request_release_workspace_files() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = workspace();
     let mut bytes = fixture();
     bytes[72] ^= 1;
     bytes[4096 + 72] ^= 1;

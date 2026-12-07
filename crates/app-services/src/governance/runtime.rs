@@ -1,13 +1,13 @@
+use domain::analysis_query::{
+    CorrelationCoverageStatusDto, GovernanceRuntimeSignalsDto, SecurityAuditEntryDto,
+    VerificationGuaranteeLevelDto,
+};
 use domain::DataSourceHashStatus;
 use persistence_sqlite::repositories::{
     audit_repo::AuditRepo, datasource_repo::DataSourceRepo, report_repo::ReportRepo,
 };
 use rusqlite::Connection;
 use std::path::Path;
-use transport::dto::{
-    CorrelationCoverageStatusDto, GovernanceRuntimeSignalsDto, SecurityAuditEntryDto,
-    VerificationGuaranteeLevelDto,
-};
 
 use crate::governance::error::GovernanceError;
 
@@ -21,7 +21,7 @@ pub(crate) struct CorrelationRuntimeSnapshot {
     pub(crate) rule_family_count: u32,
     pub(crate) covered_family_count: u32,
     pub(crate) high_confidence_family_count: u32,
-    pub(crate) family_coverage: Vec<transport::dto::CorrelationFamilyCoverageDto>,
+    pub(crate) family_coverage: Vec<domain::analysis_query::CorrelationFamilyCoverageDto>,
 }
 
 pub(crate) fn build_runtime_signals_for_case(
@@ -78,9 +78,15 @@ fn build_runtime_signals_with_correlation(
         .iter()
         .filter(|source| !source.provenance.warnings.is_empty())
         .count() as u32;
-    let running_job_count = jobs.iter().filter(|job| job.status == "running").count() as u32;
+    let running_job_count = jobs
+        .iter()
+        .filter(|job| job.status == domain::job_query::JobStatus::Running)
+        .count() as u32;
     let partial_job_count = jobs.iter().filter(|job| job.partial).count() as u32;
-    let failed_job_count = jobs.iter().filter(|job| job.status == "failed").count() as u32;
+    let failed_job_count = jobs
+        .iter()
+        .filter(|job| job.status == domain::job_query::JobStatus::Failed)
+        .count() as u32;
 
     Ok(GovernanceRuntimeSignalsDto {
         data_source_count: data_sources.len() as u32,
@@ -123,7 +129,7 @@ pub(crate) fn correlation_runtime_snapshot_for_case_read_only(
 }
 
 fn correlation_runtime_from_snapshot(
-    snapshot: transport::dto::CorrelationSnapshotDto,
+    snapshot: domain::analysis_query::CorrelationSnapshot,
 ) -> Result<CorrelationRuntimeSnapshot, GovernanceError> {
     let high_confidence_lead_count = snapshot
         .leads
@@ -131,8 +137,8 @@ fn correlation_runtime_from_snapshot(
         .filter(|lead| {
             matches!(
                 lead.confidence,
-                transport::dto::CorrelationConfidenceDto::Direct
-                    | transport::dto::CorrelationConfidenceDto::Strong
+                domain::analysis_query::CorrelationConfidence::Direct
+                    | domain::analysis_query::CorrelationConfidence::Strong
             )
         })
         .count() as u32;
@@ -143,8 +149,8 @@ fn correlation_runtime_from_snapshot(
             !lead.caveats.is_empty()
                 || matches!(
                     lead.confidence,
-                    transport::dto::CorrelationConfidenceDto::Weak
-                        | transport::dto::CorrelationConfidenceDto::Heuristic
+                    domain::analysis_query::CorrelationConfidence::Weak
+                        | domain::analysis_query::CorrelationConfidence::Heuristic
                 )
                 || lead.provenance.iter().any(|item| {
                     matches!(

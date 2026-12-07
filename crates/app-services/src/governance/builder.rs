@@ -1,9 +1,9 @@
 use chrono::Utc;
-use rusqlite::Connection;
-use transport::dto::{
+use domain::analysis_query::{
     BenchmarkRequirementStatusDto, BenchmarkSummaryDto, SecurityAuditSummaryDto,
     V2GovernanceSnapshotDto,
 };
+use rusqlite::Connection;
 
 use super::error::GovernanceError;
 use super::fact_loader::*;
@@ -13,7 +13,7 @@ use super::scoring::{benchmark_required_checks, release_gates, release_scorecard
 pub(super) fn build_v2_governance_snapshot_with_runtime(
     conn: &Connection,
     case_id: &str,
-    runtime_signals: transport::dto::GovernanceRuntimeSignalsDto,
+    runtime_signals: domain::analysis_query::GovernanceRuntimeSignalsDto,
 ) -> Result<V2GovernanceSnapshotDto, GovernanceError> {
     let audit_snapshot = security_audit_snapshot(conn, case_id)?;
     let chain_catalog = governance_chain_catalog();

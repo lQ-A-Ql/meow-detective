@@ -1,4 +1,5 @@
 import { ErrorCategory, type RpcError } from '@/gen/proto/meow/common/v1/error_pb';
+import { attributeValue } from './attributes-codec';
 import type { ApiErrorDto } from '@/types/models';
 import {
   create,
@@ -30,18 +31,23 @@ const categories: Record<ErrorCategory, NonNullable<ApiErrorDto['category']>> = 
   [ErrorCategory.INTERNAL]: 'internal',
 };
 
+export function protobufError(value: RpcError): ApiErrorDto {
+  return {
+    code: value.code,
+    message: value.message,
+    category: categories[value.category],
+    recoverable: value.retryable,
+    ...(value.details ? { details: attributeValue(value.details) } : {}),
+    ...(value.suggestion !== undefined ? { suggestion: value.suggestion } : {}),
+  };
+}
+
 export function protobufValue<Value>(
   result: { case: 'value'; value: Value } | { case: 'error'; value: RpcError } | { case: undefined; value?: undefined },
 ): Value {
   if (result.case === 'value') return result.value;
   if (result.case === 'error') {
-    const error: ApiErrorDto = {
-      code: result.value.code,
-      message: result.value.message,
-      category: categories[result.value.category],
-      recoverable: result.value.retryable,
-    };
-    throw error;
+    throw protobufError(result.value);
   }
   throw new Error('Protobuf response has no result');
 }

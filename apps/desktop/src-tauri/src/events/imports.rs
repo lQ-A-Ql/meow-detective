@@ -1,42 +1,39 @@
-use transport::{
-    dto::{
-        CancellationStateDto, ImportPhaseDto, ImportPhaseProgressDto, ImportPhaseStateDto,
-        IndexCacheStatusDto, JobCancellationDto, PartialResultDto, PartialResultKindDto,
-        PerformanceReportDto, ResultFreshnessDto,
-    },
-    proto::meow::events::imports::v1 as wire,
+use domain::import::{
+    CancellationState, ImportPhase, ImportPhaseProgress, ImportPhaseState, IndexCacheStatus,
+    JobCancellation, PartialResult, PartialResultKind, PerformanceReport, ResultFreshness,
 };
+use transport::proto::meow::events::imports::v1 as wire;
 
-pub(super) fn phase(value: &ImportPhaseProgressDto) -> wire::ImportPhaseProgress {
+pub(super) fn phase(value: &ImportPhaseProgress) -> wire::ImportPhaseProgress {
     let metrics = &value.metrics;
     wire::ImportPhaseProgress {
         job_id: value.job_id.clone(),
         case_id: value.case_id.clone(),
         data_source_id: value.data_source_id.clone(),
         phase: match value.phase {
-            ImportPhaseDto::Queued => wire::ImportPhase::Queued,
-            ImportPhaseDto::Attach => wire::ImportPhase::Attach,
-            ImportPhaseDto::Probe => wire::ImportPhase::Probe,
-            ImportPhaseDto::Enumerate => wire::ImportPhase::Enumerate,
-            ImportPhaseDto::MergeEnumeration => wire::ImportPhase::MergeEnumeration,
-            ImportPhaseDto::Analyze => wire::ImportPhase::Analyze,
-            ImportPhaseDto::MergeAnalysis => wire::ImportPhase::MergeAnalysis,
-            ImportPhaseDto::HashEvidence => wire::ImportPhase::HashEvidence,
-            ImportPhaseDto::BuildIndexes => wire::ImportPhase::BuildIndexes,
-            ImportPhaseDto::Timeline => wire::ImportPhase::Timeline,
-            ImportPhaseDto::Checkpoint => wire::ImportPhase::Checkpoint,
-            ImportPhaseDto::PostReady => wire::ImportPhase::PostReady,
-            ImportPhaseDto::Finalize => wire::ImportPhase::Finalize,
+            ImportPhase::Queued => wire::ImportPhase::Queued,
+            ImportPhase::Attach => wire::ImportPhase::Attach,
+            ImportPhase::Probe => wire::ImportPhase::Probe,
+            ImportPhase::Enumerate => wire::ImportPhase::Enumerate,
+            ImportPhase::MergeEnumeration => wire::ImportPhase::MergeEnumeration,
+            ImportPhase::Analyze => wire::ImportPhase::Analyze,
+            ImportPhase::MergeAnalysis => wire::ImportPhase::MergeAnalysis,
+            ImportPhase::HashEvidence => wire::ImportPhase::HashEvidence,
+            ImportPhase::BuildIndexes => wire::ImportPhase::BuildIndexes,
+            ImportPhase::Timeline => wire::ImportPhase::Timeline,
+            ImportPhase::Checkpoint => wire::ImportPhase::Checkpoint,
+            ImportPhase::PostReady => wire::ImportPhase::PostReady,
+            ImportPhase::Finalize => wire::ImportPhase::Finalize,
         } as i32,
         state: match value.state {
-            ImportPhaseStateDto::Pending => wire::ImportPhaseState::Pending,
-            ImportPhaseStateDto::Running => wire::ImportPhaseState::Running,
-            ImportPhaseStateDto::Completed => wire::ImportPhaseState::Completed,
-            ImportPhaseStateDto::Skipped => wire::ImportPhaseState::Skipped,
-            ImportPhaseStateDto::Cancelling => wire::ImportPhaseState::Cancelling,
-            ImportPhaseStateDto::Cancelled => wire::ImportPhaseState::Cancelled,
-            ImportPhaseStateDto::Failed => wire::ImportPhaseState::Failed,
-            ImportPhaseStateDto::Partial => wire::ImportPhaseState::Partial,
+            ImportPhaseState::Pending => wire::ImportPhaseState::Pending,
+            ImportPhaseState::Running => wire::ImportPhaseState::Running,
+            ImportPhaseState::Completed => wire::ImportPhaseState::Completed,
+            ImportPhaseState::Skipped => wire::ImportPhaseState::Skipped,
+            ImportPhaseState::Cancelling => wire::ImportPhaseState::Cancelling,
+            ImportPhaseState::Cancelled => wire::ImportPhaseState::Cancelled,
+            ImportPhaseState::Failed => wire::ImportPhaseState::Failed,
+            ImportPhaseState::Partial => wire::ImportPhaseState::Partial,
         } as i32,
         percent: value.percent,
         detail: value.detail.clone(),
@@ -60,51 +57,51 @@ pub(super) fn phase(value: &ImportPhaseProgressDto) -> wire::ImportPhaseProgress
     }
 }
 
-pub(super) fn partial(value: &PartialResultDto) -> wire::PartialResult {
+pub(super) fn partial(value: &PartialResult) -> wire::PartialResult {
     wire::PartialResult {
         kind: match value.kind {
-            PartialResultKindDto::FileTree => wire::PartialResultKind::FileTree,
-            PartialResultKindDto::FileRows => wire::PartialResultKind::FileRows,
-            PartialResultKindDto::Partition => wire::PartialResultKind::Partition,
-            PartialResultKindDto::TimelineEvents => wire::PartialResultKind::TimelineEvents,
-            PartialResultKindDto::TimelineBuckets => wire::PartialResultKind::TimelineBuckets,
-            PartialResultKindDto::ArtifactFamily => wire::PartialResultKind::ArtifactFamily,
-            PartialResultKindDto::SearchIndex => wire::PartialResultKind::SearchIndex,
-            PartialResultKindDto::EvidenceHash => wire::PartialResultKind::EvidenceHash,
+            PartialResultKind::FileTree => wire::PartialResultKind::FileTree,
+            PartialResultKind::FileRows => wire::PartialResultKind::FileRows,
+            PartialResultKind::Partition => wire::PartialResultKind::Partition,
+            PartialResultKind::TimelineEvents => wire::PartialResultKind::TimelineEvents,
+            PartialResultKind::TimelineBuckets => wire::PartialResultKind::TimelineBuckets,
+            PartialResultKind::ArtifactFamily => wire::PartialResultKind::ArtifactFamily,
+            PartialResultKind::SearchIndex => wire::PartialResultKind::SearchIndex,
+            PartialResultKind::EvidenceHash => wire::PartialResultKind::EvidenceHash,
         } as i32,
         scope_id: value.scope_id.clone(),
         ready_count: value.ready_count,
         total_estimate: value.total_estimate,
         query_key: value.query_key.clone(),
         freshness: match value.freshness {
-            ResultFreshnessDto::Ready => wire::ResultFreshness::Ready,
-            ResultFreshnessDto::Partial => wire::ResultFreshness::Partial,
-            ResultFreshnessDto::Deferred => wire::ResultFreshness::Deferred,
-            ResultFreshnessDto::Stale => wire::ResultFreshness::Stale,
-            ResultFreshnessDto::Invalidated => wire::ResultFreshness::Invalidated,
+            ResultFreshness::Ready => wire::ResultFreshness::Ready,
+            ResultFreshness::Partial => wire::ResultFreshness::Partial,
+            ResultFreshness::Deferred => wire::ResultFreshness::Deferred,
+            ResultFreshness::Stale => wire::ResultFreshness::Stale,
+            ResultFreshness::Invalidated => wire::ResultFreshness::Invalidated,
         } as i32,
     }
 }
 
-pub(super) fn cancellation(value: &JobCancellationDto) -> wire::JobCancellation {
+pub(super) fn cancellation(value: &JobCancellation) -> wire::JobCancellation {
     wire::JobCancellation {
         job_id: value.job_id.clone(),
         requested_at: value.requested_at.clone(),
         acknowledged_at: value.acknowledged_at.clone(),
         state: match value.state {
-            CancellationStateDto::NotRequested => wire::CancellationState::NotRequested,
-            CancellationStateDto::Requested => wire::CancellationState::Requested,
-            CancellationStateDto::Acknowledged => wire::CancellationState::Acknowledged,
-            CancellationStateDto::Draining => wire::CancellationState::Draining,
-            CancellationStateDto::Cancelled => wire::CancellationState::Cancelled,
-            CancellationStateDto::TimedOut => wire::CancellationState::TimedOut,
+            CancellationState::NotRequested => wire::CancellationState::NotRequested,
+            CancellationState::Requested => wire::CancellationState::Requested,
+            CancellationState::Acknowledged => wire::CancellationState::Acknowledged,
+            CancellationState::Draining => wire::CancellationState::Draining,
+            CancellationState::Cancelled => wire::CancellationState::Cancelled,
+            CancellationState::TimedOut => wire::CancellationState::TimedOut,
         } as i32,
         safe_to_close: value.safe_to_close,
         detail: value.detail.clone(),
     }
 }
 
-pub(super) fn cache(value: &IndexCacheStatusDto) -> wire::IndexCacheStatus {
+pub(super) fn cache(value: &IndexCacheStatus) -> wire::IndexCacheStatus {
     wire::IndexCacheStatus {
         cache_key: value.cache_key.clone(),
         state: value.state.clone(),
@@ -115,7 +112,7 @@ pub(super) fn cache(value: &IndexCacheStatusDto) -> wire::IndexCacheStatus {
     }
 }
 
-pub(super) fn performance(value: &PerformanceReportDto) -> wire::PerformanceReport {
+pub(super) fn performance(value: &PerformanceReport) -> wire::PerformanceReport {
     wire::PerformanceReport {
         summary: Some(wire::PerformanceReportSummary {
             report_id: value.summary.report_id.clone(),

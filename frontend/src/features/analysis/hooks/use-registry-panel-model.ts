@@ -9,7 +9,7 @@ export function useRegistryPanelModel(summary?: RegistryExtractionSummary, struc
   const [activeTab, setActiveTab] = useState<RegistryTab>('users');
   const info = summary ?? {
     status: 'unavailable' as const,
-    total: 0,
+    total: 0n,
     values: [],
     generatedAt: '',
     warnings: [t('analysis.registry.unavailable')],

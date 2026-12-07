@@ -104,6 +104,13 @@ impl EvidenceScope {
         }
     }
 
+    pub fn predicate(&self) -> Option<&str> {
+        match &self.0 {
+            ScopeRecord::Relation { predicate } => Some(predicate),
+            _ => None,
+        }
+    }
+
     pub fn selector_sha256(&self) -> Option<&str> {
         match &self.0 {
             ScopeRecord::Namespace {

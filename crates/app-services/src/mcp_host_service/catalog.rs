@@ -1,22 +1,24 @@
 use super::McpHostServiceError;
 use std::sync::LazyLock;
+mod core;
 mod schema;
 mod timeline;
+use self::core::core_tools;
 use timeline::timeline_tools;
 
+use domain::mcp::{HostPolicy, HostTool, ToolAccess};
 use schema::{
     identifier, job_snapshot_schema, metrics_schema, non_negative_integer, output_schema,
     page_limit, source_id,
 };
 use serde_json::{json, Value};
-use transport::dto::mcp_host::{McpHostSettingsDto, McpHostToolDto, MCP_FILE_PAGE_LIMIT};
 use transport::mcp_files::{
     close_request_schema, close_response_schema, extraction_request_schema,
     extraction_response_schema, list_response_schema, metadata_response_schema,
     read_request_schema, read_response_schema,
 };
 
-static TOOLS: LazyLock<Vec<McpHostToolDto>> = LazyLock::new(|| {
+static TOOLS: LazyLock<Vec<HostTool>> = LazyLock::new(|| {
     core_tools()
         .into_iter()
         .chain(file_tools())
@@ -26,7 +28,7 @@ static TOOLS: LazyLock<Vec<McpHostToolDto>> = LazyLock::new(|| {
         .collect()
 });
 
-pub fn tool_catalog() -> Vec<McpHostToolDto> {
+pub fn tool_catalog() -> Vec<HostTool> {
     TOOLS.clone()
 }
 
@@ -34,110 +36,17 @@ pub fn is_known_tool(name: &str) -> bool {
     find_tool(name).is_some()
 }
 
-pub(super) fn find_tool(name: &str) -> Option<&'static McpHostToolDto> {
+pub(super) fn find_tool(name: &str) -> Option<&'static HostTool> {
     TOOLS.iter().find(|tool| tool.name == name)
 }
 
-fn core_tools() -> Vec<McpHostToolDto> {
-    [
-        (
-            "forensics.get_current_case",
-            "读取当前打开案件的基本信息。",
-            json!({}),
-            vec![],
-        ),
-        (
-            "forensics.list_data_sources",
-            "读取当前案件的数据源摘要、分区及处理状态。",
-            json!({}),
-            vec![],
-        ),
-        (
-            "forensics.get_data_source",
-            "读取指定数据源的摘要、分区及哈希状态。",
-            json!({"dataSourceId":identifier()}),
-            vec!["dataSourceId"],
-        ),
-        (
-            "forensics.list_plugin_modules",
-            "读取指定数据源的插件模块、版本和家族数量。",
-            json!({"dataSourceId":identifier()}),
-            vec!["dataSourceId"],
-        ),
-        (
-            "forensics.get_plugin_module",
-            "读取指定数据源上一个插件的版本和家族数量。",
-            json!({"dataSourceId":identifier(), "pluginId":identifier()}),
-            vec!["dataSourceId", "pluginId"],
-        ),
-        (
-            "forensics.list_jobs",
-            "读取当前案件最近任务的状态、进度和结果摘要。",
-            json!({}),
-            vec![],
-        ),
-        (
-            "forensics.get_job",
-            "读取当前案件指定任务的状态和进度。",
-            json!({"jobId":identifier()}),
-            vec!["jobId"],
-        ),
-        (
-            "forensics.get_task",
-            "读取当前案件证据任务的状态、进度和已发布结果。",
-            json!({"taskId":identifier()}),
-            vec!["taskId"],
-        ),
-        (
-            "forensics.cancel_job",
-            "请求取消当前案件中的后台任务，并返回取消请求是否已写入任务状态。",
-            json!({"jobId":identifier()}),
-            vec!["jobId"],
-        ),
-        (
-            "forensics.start_content_index",
-            "为指定数据源创建内容索引任务并返回任务标识。",
-            json!({"dataSourceId":identifier(), "idempotencyKey":{"type":"string","minLength":1,"maxLength":128}}),
-            vec!["dataSourceId"],
-        ),
-        (
-            "forensics.list_report_templates",
-            "读取当前版本支持的报告模板。",
-            json!({}),
-            vec![],
-        ),
-        (
-            "forensics.get_report_history",
-            "读取当前案件已生成报告的历史记录。",
-            json!({}),
-            vec![],
-        ),
-        (
-            "forensics.start_report_export",
-            "创建报告导出任务并返回任务标识。",
-            json!({"templateId":identifier(), "format":{"type":"string","enum":["html","csv","json"]}, "idempotencyKey":{"type":"string","minLength":1,"maxLength":128}}),
-            vec!["templateId", "format"],
-        ),
-        (
-            "forensics.get_mcp_metrics",
-            "读取 MCP 服务运行、队列、调用计数和平均耗时指标。",
-            json!({}),
-            vec![],
-        ),
-    ]
-    .into_iter()
-    .map(|(name, description, properties, required)| tool(name, description, properties, required))
-    .collect()
-}
-
-fn file_tools() -> Vec<McpHostToolDto> {
-    let offset = non_negative_integer();
+fn file_tools() -> Vec<HostTool> {
     [
         (
             "forensics.list_files",
             "分页列出数据源根目录或指定目录的文件，包含隐藏、系统及已删除条目。parentId 使用返回的目录 id。",
-            json!({"dataSourceId":identifier(), "parentId":identifier(), "offset":offset, "limit":{"type":"integer", "minimum":1, "maximum":MCP_FILE_PAGE_LIMIT, "default":100}}),
-            vec!["dataSourceId"],
+            json!({}),
+            vec![],
         ),
         (
             "forensics.get_file_metadata",
@@ -229,7 +138,7 @@ fn file_tools() -> Vec<McpHostToolDto> {
     .collect()
 }
 
-fn analysis_tools() -> Vec<McpHostToolDto> {
+fn analysis_tools() -> Vec<HostTool> {
     source_analysis_tools()
         .into_iter()
         .chain(extraction_analysis_tools())
@@ -237,7 +146,7 @@ fn analysis_tools() -> Vec<McpHostToolDto> {
         .collect()
 }
 
-fn source_analysis_tools() -> Vec<McpHostToolDto> {
+fn source_analysis_tools() -> Vec<HostTool> {
     [
         (
             "forensics.get_analysis_system_info",
@@ -271,7 +180,7 @@ fn source_analysis_tools() -> Vec<McpHostToolDto> {
     .collect()
 }
 
-fn extraction_analysis_tools() -> Vec<McpHostToolDto> {
+fn extraction_analysis_tools() -> Vec<HostTool> {
     let source_page = json!({
         "dataSourceId":identifier(),
         "offset":non_negative_integer(),
@@ -358,7 +267,7 @@ fn extraction_analysis_tools() -> Vec<McpHostToolDto> {
     .collect()
 }
 
-fn case_analysis_tools() -> Vec<McpHostToolDto> {
+fn case_analysis_tools() -> Vec<HostTool> {
     [
         (
             "forensics.get_case_overview",
@@ -369,20 +278,20 @@ fn case_analysis_tools() -> Vec<McpHostToolDto> {
         (
             "forensics.get_correlation_snapshot",
             "分页读取当前案件的关联分析快照；节点、边、簇和线索使用同一 offset/limit。",
-            json!({"offset":non_negative_integer(), "limit":page_limit(100, 50)}),
+            json!({}),
             vec![],
         ),
         (
             "forensics.query_graph",
             "按类型化起始节点和边条件查询当前案件图关系。",
-            json!({"startIds":{"type":"array","maxItems":64,"items":identifier()}, "edgeTypes":{"type":"array","maxItems":16,"items":identifier()}, "maxDepth":{"type":"integer","minimum":0,"maximum":8,"default":3}, "confidenceFloor":{"type":"number","minimum":0,"maximum":1}, "limit":{"type":"integer","minimum":1,"maximum":200,"default":100}, "edgeLimit":{"type":"integer","minimum":1,"maximum":600,"default":400}}),
-            vec!["startIds"],
+            json!({}),
+            vec![],
         ),
         (
             "forensics.get_provenance_chain",
             "读取指定图边的来源规则、解析器和提取版本链。",
-            json!({"edgeId":identifier()}),
-            vec!["edgeId"],
+            json!({}),
+            vec![],
         ),
     ]
     .into_iter()
@@ -390,7 +299,7 @@ fn case_analysis_tools() -> Vec<McpHostToolDto> {
     .collect()
 }
 
-fn index_tools() -> Vec<McpHostToolDto> {
+fn index_tools() -> Vec<HostTool> {
     let mut search = tool(
         "forensics.search_files",
         "搜索当前案件全局文件索引；返回完整证据引用，使用 nextCursor 继续读取结果。",
@@ -410,7 +319,7 @@ fn index_tools() -> Vec<McpHostToolDto> {
     ]
 }
 
-fn tool(name: &str, description: &str, properties: Value, required: Vec<&str>) -> McpHostToolDto {
+fn tool(name: &str, description: &str, properties: Value, required: Vec<&str>) -> HostTool {
     tool_with_access(name, description, properties, required, true, false)
 }
 
@@ -421,11 +330,21 @@ fn tool_with_access(
     required: Vec<&str>,
     read_only: bool,
     destructive: bool,
-) -> McpHostToolDto {
-    McpHostToolDto {
+) -> HostTool {
+    HostTool {
         name: name.into(),
         description: description.into(),
         input_schema: match name {
+            "forensics.get_correlation_snapshot" => transport::correlation::request_schema(),
+            "forensics.query_graph" => transport::graph::mcp::query_schema(),
+            "forensics.get_provenance_chain" => transport::graph::mcp::provenance_schema(),
+            "forensics.get_job"
+            | "forensics.cancel_job"
+            | "forensics.get_task"
+            | "forensics.start_content_index"
+            | "forensics.start_report_export"
+            | "forensics.list_files" => transport::mcp_management::request_schema(name)
+                .expect("MCP operation Schema is registered"),
             "forensics.read_file" => read_request_schema(),
             "forensics.close_file" => close_request_schema(),
             "forensics.extract_file" => extraction_request_schema(),
@@ -433,14 +352,19 @@ fn tool_with_access(
             "forensics.get_timeline_events" => transport::timeline::events_request_schema(),
             "forensics.get_timeline_event" => transport::timeline::event_request_schema(),
             "forensics.get_timeline_facets" => transport::timeline::facets_request_schema(),
-            _ => json!({
-                "type":"object",
-                "properties":properties,
-                "required":required,
-                "additionalProperties":false
+            _ => transport::registry_browser::mcp::request_schema(name).unwrap_or_else(|| {
+                json!({
+                    "type":"object",
+                    "properties":properties,
+                    "required":required,
+                    "additionalProperties":false
+                })
             }),
         },
         output_schema: match name {
+            "forensics.get_correlation_snapshot" => transport::correlation::page_schema(),
+            "forensics.query_graph" => transport::graph::mcp::query_result_schema(),
+            "forensics.get_provenance_chain" => transport::graph::mcp::provenance_result_schema(),
             "forensics.list_jobs" => json!({
                 "type":"array",
                 "items":job_snapshot_schema()
@@ -458,12 +382,15 @@ fn tool_with_access(
             "forensics.get_timeline_facets" => transport::timeline::facets_schema(),
             _ => output_schema(),
         },
-        read_only,
-        destructive,
+        access: if read_only && !destructive {
+            ToolAccess::Read
+        } else {
+            ToolAccess::Write
+        },
     }
 }
 
-pub fn validate_settings(settings: &mut McpHostSettingsDto) -> Result<(), McpHostServiceError> {
+pub fn validate_settings(settings: &HostPolicy) -> Result<(), McpHostServiceError> {
     if settings
         .disabled_tools
         .iter()
@@ -471,7 +398,5 @@ pub fn validate_settings(settings: &mut McpHostSettingsDto) -> Result<(), McpHos
     {
         return Err(McpHostServiceError::InvalidInput);
     }
-    settings.disabled_tools.sort();
-    settings.disabled_tools.dedup();
     Ok(())
 }

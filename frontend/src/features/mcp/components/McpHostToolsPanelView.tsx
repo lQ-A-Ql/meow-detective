@@ -56,7 +56,7 @@ export function McpHostToolsPanelView({
           <code className="min-w-0 break-all text-[11px] text-forensics-muted">{status?.endpoint}</code>
           <IconButton
             label={t(copied ? 'mcpUi.host.copied' : 'mcpUi.host.copyEndpoint')}
-            disabled={!status}
+            disabled={!status?.endpoint}
             onClick={onCopy}
           >
             <ActionIcon name={copied ? 'check' : 'copy'} />

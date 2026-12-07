@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.mcp.v1.CancelHostJobResult",
+  "$defs": {
+    ".meow.mcp.v1.CancelHostJobResult": {
+      "properties": {
+        "jobId": {
+          "$ref": "#/$defs/.meow.mcp.v1.CancelHostJobResult.job_id"
+        },
+        "cancelRequested": {
+          "$ref": "#/$defs/.meow.mcp.v1.CancelHostJobResult.cancel_requested"
+        },
+        "status": {
+          "$ref": "#/$defs/.meow.mcp.v1.CancelHostJobResult.status"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.mcp.v1.CancelHostJobResult.cancel_requested": {
+      "type": "boolean"
+    },
+    ".meow.mcp.v1.CancelHostJobResult.job_id": {
+      "type": "string"
+    },
+    ".meow.mcp.v1.CancelHostJobResult.status": {
+      "type": "string"
+    }
+  }
+}

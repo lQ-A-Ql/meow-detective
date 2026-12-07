@@ -43,7 +43,7 @@ function mergeEvtxPages(pages: EvtxEventSummary[]): EvtxEventSummary | undefined
 async function refreshPluginQueries(
   queryClient: QueryClient,
   caseId: string | null,
-  request: PluginExtractionRequest,
+  request: Pick<PluginExtractionRequest, 'dataSourceId'>,
 ): Promise<void> {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ['artifacts'], refetchType: 'active' }),
@@ -72,7 +72,7 @@ export function useAnalysisSystemInfo(source?: AnalysisSource) {
   const dataSourceId = source?.id;
   return useQuery({
     queryKey: ['analysis', 'system-info', currentCase.data?.id ?? null, dataSourceId ?? null, source?.platform ?? null],
-    queryFn: () => getSystemInfo(dataSourceId ?? ''),
+    queryFn: () => getSystemInfo(currentCase.data!.id, dataSourceId ?? ''),
     enabled:
       currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
     retry: false,
@@ -111,7 +111,7 @@ export function useEvidenceClassificationSummary(source?: AnalysisSource) {
       dataSourceId ?? null,
       source?.platform ?? null,
     ],
-    queryFn: () => getEvidenceClassificationSummary(dataSourceId ?? ''),
+    queryFn: () => getEvidenceClassificationSummary(currentCase.data!.id, dataSourceId ?? ''),
     enabled:
       currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
     retry: false,
@@ -122,7 +122,7 @@ export function useEvidenceClassificationSummary(source?: AnalysisSource) {
 export function useRegistryExtractionSummary(request: OptionalAnalysisPageRequest = {}) {
   const currentCase = useCurrentCase();
   const dataSourceId = request.source?.id;
-  const offset = request.offset ?? 0;
+  const offset = request.offset ?? 0n;
   const limit = request.limit ?? 200;
   return useQuery({
     queryKey: [
@@ -134,7 +134,8 @@ export function useRegistryExtractionSummary(request: OptionalAnalysisPageReques
       offset,
       limit,
     ],
-    queryFn: () => getRegistryExtractionSummary({ dataSourceId: dataSourceId ?? '', offset, limit }),
+    queryFn: () =>
+      getRegistryExtractionSummary({ caseId: currentCase.data!.id, dataSourceId: dataSourceId ?? '', offset, limit }),
     enabled:
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
@@ -156,7 +157,7 @@ export function useRegistryStructuredSummary(source?: AnalysisSource) {
       dataSourceId ?? null,
       source?.platform ?? null,
     ],
-    queryFn: () => getRegistryStructuredSummary(dataSourceId ?? ''),
+    queryFn: () => getRegistryStructuredSummary(currentCase.data!.id, dataSourceId ?? ''),
     enabled:
       currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
     retry: false,
@@ -167,7 +168,7 @@ export function useRegistryStructuredSummary(source?: AnalysisSource) {
 export function useBrowserHistorySummary(request: OptionalAnalysisPageRequest = {}) {
   const currentCase = useCurrentCase();
   const dataSourceId = request.source?.id;
-  const offset = request.offset ?? 0;
+  const offset = request.offset ?? 0n;
   const limit = request.limit ?? 200;
   return useQuery({
     queryKey: [
@@ -179,7 +180,8 @@ export function useBrowserHistorySummary(request: OptionalAnalysisPageRequest = 
       offset,
       limit,
     ],
-    queryFn: () => getBrowserHistorySummary({ dataSourceId: dataSourceId ?? '', offset, limit }),
+    queryFn: () =>
+      getBrowserHistorySummary({ caseId: currentCase.data!.id, dataSourceId: dataSourceId ?? '', offset, limit }),
     enabled:
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
@@ -193,7 +195,7 @@ export function useBrowserHistorySummary(request: OptionalAnalysisPageRequest = 
 export function useEmailExtractionSummary(request: OptionalAnalysisPageRequest = {}) {
   const currentCase = useCurrentCase();
   const dataSourceId = request.source?.id;
-  const offset = request.offset ?? 0;
+  const offset = request.offset ?? 0n;
   const limit = request.limit ?? 200;
   return useQuery({
     queryKey: [
@@ -205,7 +207,8 @@ export function useEmailExtractionSummary(request: OptionalAnalysisPageRequest =
       offset,
       limit,
     ],
-    queryFn: () => getEmailExtractionSummary({ dataSourceId: dataSourceId ?? '', offset, limit }),
+    queryFn: () =>
+      getEmailExtractionSummary({ caseId: currentCase.data!.id, dataSourceId: dataSourceId ?? '', offset, limit }),
     enabled:
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
@@ -233,19 +236,20 @@ export function useEvtxEventSummary(request: OptionalAnalysisPageRequest & { vie
     ],
     queryFn: ({ pageParam }) =>
       getEvtxEventSummary({
+        caseId: currentCase.data!.id,
         dataSourceId: dataSourceId ?? '',
         view,
         offset: pageParam,
         limit,
       }),
-    initialPageParam: request.offset ?? 0,
+    initialPageParam: request.offset ?? 0n,
     getNextPageParam: (lastPage, pages) => {
       const pageItemCount = (page: EvtxEventSummary) =>
         (page.bootEvents?.length ?? 0) + (page.securityEvents?.length ?? 0) + (page.applicationEvents?.length ?? 0);
       const lastPageItemCount = pageItemCount(lastPage);
       if (lastPageItemCount === 0) return undefined;
       const loaded = pages.reduce((total, page) => total + pageItemCount(page), 0);
-      return loaded < lastPage.pageTotal ? (request.offset ?? 0) + loaded : undefined;
+      return BigInt(loaded) < lastPage.pageTotal ? (request.offset ?? 0n) + BigInt(loaded) : undefined;
     },
     enabled:
       currentCase.isSuccess &&
@@ -282,7 +286,7 @@ export function usePluginModules(source?: AnalysisSource) {
       dataSourceId ?? null,
       source?.platform ?? null,
     ],
-    queryFn: () => listPluginModules(dataSourceId ?? ''),
+    queryFn: () => listPluginModules(currentCase.data!.id, dataSourceId ?? ''),
     enabled:
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
@@ -297,7 +301,7 @@ export function usePluginFamilyEntries(request: {
   dataSourceId?: string;
   pluginId?: string;
   family?: string;
-  offset?: number;
+  offset?: bigint;
   limit?: number;
 }) {
   const currentCase = useCurrentCase();
@@ -315,17 +319,18 @@ export function usePluginFamilyEntries(request: {
     ],
     queryFn: ({ pageParam }) =>
       getPluginFamilyEntries({
+        caseId: currentCase.data!.id,
         dataSourceId: dataSourceId ?? '',
         pluginId: request.pluginId ?? '',
         family: request.family ?? '',
         offset: pageParam,
         limit,
       }),
-    initialPageParam: request.offset ?? 0,
+    initialPageParam: request.offset ?? 0n,
     getNextPageParam: (lastPage, pages) => {
       if (lastPage.entries.length === 0) return undefined;
       const loaded = pages.reduce((total, page) => total + page.entries.length, 0);
-      return loaded < lastPage.totalCount ? (request.offset ?? 0) + loaded : undefined;
+      return BigInt(loaded) < lastPage.totalCount ? (request.offset ?? 0n) + BigInt(loaded) : undefined;
     },
     enabled:
       currentCase.isSuccess &&
@@ -346,7 +351,7 @@ export function useV3GovernanceSnapshot() {
   const currentCase = useCurrentCase();
   return useQuery({
     queryKey: ['analysis', 'v3-governance', currentCase.data?.id ?? null],
-    queryFn: getV3GovernanceSnapshot,
+    queryFn: () => getV3GovernanceSnapshot(currentCase.data!.id),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
     retry: false,
     ...ANALYSIS_QUERY_OPTIONS,
@@ -357,7 +362,7 @@ export function useCaseOverviewSnapshot() {
   const currentCase = useCurrentCase();
   return useQuery({
     queryKey: caseOverviewQueryKey(currentCase.data?.id ?? null),
-    queryFn: getCaseOverviewSnapshot,
+    queryFn: () => getCaseOverviewSnapshot(currentCase.data!.id),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
     retry: false,
     ...ANALYSIS_QUERY_OPTIONS,
@@ -368,7 +373,11 @@ export function useRunPluginExtraction() {
   const qc = useQueryClient();
   const currentCase = useCurrentCase();
   return useMutation({
-    mutationFn: (request: PluginExtractionRequest) => runPluginExtraction(request),
+    mutationFn: (request: Pick<PluginExtractionRequest, 'dataSourceId'>) => {
+      const caseId = currentCase.data?.id;
+      if (!caseId) throw new Error('An active case is required for plugin extraction');
+      return runPluginExtraction({ caseId, dataSourceId: request.dataSourceId });
+    },
     onSuccess: (_data, variables) => refreshPluginQueries(qc, currentCase.data?.id ?? null, variables),
   });
 }

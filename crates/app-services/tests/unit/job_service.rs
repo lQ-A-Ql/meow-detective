@@ -1,29 +1,5 @@
-use super::{
-    cancel_job, get_job_activity_from_db, get_jobs_from_db, parse_partition_progress,
-    recover_interrupted_jobs,
-};
+use super::{cancel_job, get_job_activity_from_db, get_jobs_from_db, recover_interrupted_jobs};
 use persistence_sqlite::repositories::job_repo::JobRepo;
-
-#[test]
-fn parses_partition_progress_payload() {
-    let meta = parse_partition_progress(
-        "[partition-progress] 1|5|42|Partition 3 (NTFS) - Basic data partition|Enumerating Partition 3 (NTFS) - Basic data partition",
-    )
-    .expect("expected metadata");
-
-    assert_eq!(meta.completed_partitions, 1);
-    assert_eq!(meta.total_partitions, 5);
-    assert_eq!(meta.partition_progress, 42);
-    assert_eq!(
-        meta.current_partition.as_deref(),
-        Some("Partition 3 (NTFS) - Basic data partition")
-    );
-    assert_eq!(meta.scope.as_deref(), Some("分区 2/5"));
-    assert_eq!(
-        meta.detail,
-        "Enumerating Partition 3 (NTFS) - Basic data partition"
-    );
-}
 
 #[test]
 fn maps_job_partial_counts_from_repository() {
@@ -47,7 +23,7 @@ fn maps_job_partial_counts_from_repository() {
     assert_eq!(snapshot.skipped_count, 3);
     assert_eq!(snapshot.failed_count, 0);
     assert!(snapshot.partial);
-    assert_eq!(snapshot.status, "completed");
+    assert_eq!(snapshot.status, domain::job_query::JobStatus::Completed);
 }
 
 #[test]
@@ -90,7 +66,7 @@ fn cancel_job_sets_status_to_cancelled() {
 
     let jobs = get_jobs_from_db(&conn).unwrap();
     let snapshot = jobs.iter().find(|job| job.id == job_id.0).unwrap();
-    assert_eq!(snapshot.status, "cancelled");
+    assert_eq!(snapshot.status, domain::job_query::JobStatus::Cancelled);
 }
 
 #[test]
@@ -132,23 +108,35 @@ fn recover_interrupted_jobs_marks_running_and_cancelling_as_failed() {
     let jobs = get_jobs_from_db(&conn).unwrap();
 
     let running_snapshot = jobs.iter().find(|job| job.id == running_id.0).unwrap();
-    assert_eq!(running_snapshot.status, "failed");
+    assert_eq!(
+        running_snapshot.status,
+        domain::job_query::JobStatus::Failed
+    );
     assert!(running_snapshot.detail.contains("Interrupted"));
 
     let cancelling_snapshot = jobs.iter().find(|job| job.id == cancelling_id.0).unwrap();
-    assert_eq!(cancelling_snapshot.status, "failed");
+    assert_eq!(
+        cancelling_snapshot.status,
+        domain::job_query::JobStatus::Failed
+    );
     assert!(cancelling_snapshot.detail.contains("Interrupted"));
 
     // Completed job unchanged
     let completed_snapshot = jobs.iter().find(|job| job.id == completed_id.0).unwrap();
-    assert_eq!(completed_snapshot.status, "completed");
+    assert_eq!(
+        completed_snapshot.status,
+        domain::job_query::JobStatus::Completed
+    );
 
     // Already-failed job unchanged
     let already_failed_snapshot = jobs
         .iter()
         .find(|job| job.id == already_failed_id.0)
         .unwrap();
-    assert_eq!(already_failed_snapshot.status, "failed");
+    assert_eq!(
+        already_failed_snapshot.status,
+        domain::job_query::JobStatus::Failed
+    );
     assert_eq!(already_failed_snapshot.detail, "disk full");
 }
 

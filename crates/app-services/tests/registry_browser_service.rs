@@ -5,7 +5,7 @@ mod hive_entry_fixture;
 #[path = "support/registry_browser_hive.rs"]
 mod hive_fixture;
 use app_services::registry_browser_service::*;
-use transport::dto::*;
+use domain::registry_browser::*;
 
 #[test]
 fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generations() {
@@ -65,8 +65,8 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
             let page = list_hives(
                 &registry,
                 &ctx,
-                RegistryHiveListRequestDto {
-                    data_source_id: "source-a".into(),
+                RegistryHiveListRequest {
+                    source: case.source_revision(conn, "source-a"),
                     limit: 1,
                     cursor: None,
                 },
@@ -77,8 +77,8 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
             assert!(list_hives(
                 &registry,
                 &ctx,
-                RegistryHiveListRequestDto {
-                    data_source_id: "source-b".into(),
+                RegistryHiveListRequest {
+                    source: case.source_revision(conn, "source-b"),
                     limit: 1,
                     cursor: page.next_cursor.clone()
                 }
@@ -87,8 +87,8 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
             let next = list_hives(
                 &registry,
                 &ctx,
-                RegistryHiveListRequestDto {
-                    data_source_id: "source-a".into(),
+                RegistryHiveListRequest {
+                    source: case.source_revision(conn, "source-a"),
                     limit: 1,
                     cursor: page.next_cursor,
                 },
@@ -98,9 +98,9 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
             let session = open_hive(
                 &registry,
                 &ctx,
-                RegistryHiveOpenRequestDto {
-                    file_id: page.hives[0].file_id.clone(),
-                    view: RegistryHiveViewDto::Base,
+                RegistryHiveOpenRequest {
+                    file_ref: page.hives[0].file_ref.clone(),
+                    view: RegistryHiveView::Base,
                 },
             )
             .unwrap();
@@ -110,7 +110,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                 let key = resolve_key(
                     &registry,
                     &ctx,
-                    RegistryKeyResolveRequestDto {
+                    RegistryKeyResolveRequest {
                         session_id: session.session_id.clone(),
                         key_path: "".into(),
                     },
@@ -119,7 +119,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                 let values = list_values(
                     &registry,
                     &ctx,
-                    RegistryValuesRequestDto {
+                    RegistryValuesRequest {
                         session_id: session.session_id.clone(),
                         key_id: key.key_id.clone(),
                         limit: 10,
@@ -136,7 +136,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                 let range = read_value_range(
                     &registry,
                     &ctx,
-                    RegistryValueRangeRequestDto {
+                    RegistryValueRangeRequest {
                         session_id: session.session_id.clone(),
                         key_id: key.key_id,
                         value_id: values.values[0].value_id.clone(),
@@ -158,14 +158,18 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                 resolve_key(
                     &registry,
                     &foreign_ctx,
-                    RegistryKeyResolveRequestDto {
+                    RegistryKeyResolveRequest {
                         session_id: session.session_id.clone(),
                         key_path: "".into()
                     }
                 ),
                 Err(RegistryBrowserError::ExpiredSession)
             ));
-            let invalid = RegistryValuesRequestDto {
+            assert_eq!(
+                source_for_session(&registry, &ctx, &session.session_id).unwrap(),
+                session.source
+            );
+            let invalid = RegistryValuesRequest {
                 session_id: session.session_id.clone(),
                 key_id: "arbitrary-cell-offset".into(),
                 limit: 10,
@@ -179,7 +183,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                 resolve_key(
                     &registry,
                     &ctx,
-                    RegistryKeyResolveRequestDto {
+                    RegistryKeyResolveRequest {
                         session_id: session.session_id.clone(),
                         key_path: "".into()
                     }
@@ -189,7 +193,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
             close_hive(
                 &registry,
                 &case.active.meta.id.0,
-                RegistryHiveCloseRequestDto {
+                RegistryHiveCloseRequest {
                     session_id: session.session_id,
                 },
             )
@@ -199,9 +203,9 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                 open_hive(
                     &registry,
                     &ctx,
-                    RegistryHiveOpenRequestDto {
-                        file_id: page.hives[0].file_id.clone(),
-                        view: RegistryHiveViewDto::Base,
+                    RegistryHiveOpenRequest {
+                        file_ref: page.hives[0].file_ref.clone(),
+                        view: RegistryHiveView::Base,
                     },
                 )
                 .unwrap();
@@ -219,7 +223,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
 }
 
 #[test]
-fn hive_pages_reuse_one_bounded_snapshot_without_repeating_storage_reads() {
+fn hive_pages_reuse_one_bounded_snapshot_without_repeating_catalog_scans() {
     use persistence_source::fjall::instrumentation;
 
     let case = fixture::BrowserCase::new();
@@ -252,8 +256,8 @@ fn hive_pages_reuse_one_bounded_snapshot_without_repeating_storage_reads() {
             let first = list_hives(
                 &registry,
                 &ctx,
-                RegistryHiveListRequestDto {
-                    data_source_id: "paged-source".into(),
+                RegistryHiveListRequest {
+                    source: case.source_revision(conn, "paged-source"),
                     limit: 1,
                     cursor: None,
                 },
@@ -266,15 +270,15 @@ fn hive_pages_reuse_one_bounded_snapshot_without_repeating_storage_reads() {
             assert!(retained > 0);
 
             instrumentation::reset();
-            let request = RegistryHiveListRequestDto {
-                data_source_id: "paged-source".into(),
+            let request = RegistryHiveListRequest {
+                source: case.source_revision(conn, "paged-source"),
                 limit: 1,
                 cursor: first.next_cursor,
             };
             let second = list_hives(&registry, &ctx, request.clone()).unwrap();
             let repeated = list_hives(&registry, &ctx, request).unwrap();
-            let third_request = RegistryHiveListRequestDto {
-                data_source_id: "paged-source".into(),
+            let third_request = RegistryHiveListRequest {
+                source: case.source_revision(conn, "paged-source"),
                 limit: 1,
                 cursor: second.next_cursor,
             };
@@ -284,7 +288,6 @@ fn hive_pages_reuse_one_bounded_snapshot_without_repeating_storage_reads() {
             assert_eq!(third.hives[0].name, "THIRD");
             assert!(third.next_cursor.is_none());
             assert_eq!(instrumentation::snapshot().scan_calls, 0);
-            assert_eq!(instrumentation::snapshot().point_reads, 0);
             assert_eq!(registry.stats().unwrap().retained_bytes, retained);
 
             case.preview

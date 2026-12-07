@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RegistryBrowserClient } from '@/lib/api/registry-browser';
-import type { RegistryKeyMetadata, RegistryHiveView } from '@/types/registryBrowser';
+import type { RegistryHiveDescriptor, RegistryKeyMetadata, RegistryHiveView } from '@/types/registryBrowser';
 import { REGISTRY_BROWSER_LAYOUT } from '@/design/registry-browser';
-import { jsonByteOffset } from '@/lib/byte-offset';
+import { sameFileReference } from '@/lib/evidence-reference';
 import { useRegistryHives } from './hooks/use-registry-hives';
 import { useRegistrySession } from './hooks/use-registry-session';
 import { useRegistryTree } from './hooks/use-registry-tree';
@@ -30,10 +30,7 @@ export function useRegistryBrowserModel(
   const hives = useRegistryHives(client, context);
   const [view, setView] = useState<RegistryHiveView>('base');
   const pendingViewPath = useRef<{ view: RegistryHiveView; fileId: string; path: string }>();
-  const hive = useRegistrySession(client, {
-    ...context,
-    sourceRevision: hives.data?.sourceRevision ?? context.sourceRevision,
-  });
+  const hive = useRegistrySession(client, context);
   const session = hive.session;
   const openHiveSession = hive.openHive;
   const expireSession = hive.expire;
@@ -57,15 +54,15 @@ export function useRegistryBrowserModel(
     valueSelection && valueSelection.sessionId === session?.sessionId && valueSelection.keyId === selectedKey?.keyId
       ? rawValues.find((value) => value.valueId === valueSelection.valueId)
       : undefined;
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState(0n);
   const range = useRegistryValueRange(client, session, selectedKey, selectedValue, offset);
   const rangePreview = useMemo(
     () =>
       range.data
         ? {
-            bytes: Uint8Array.from(range.data.bytes),
-            offset: jsonByteOffset(range.data.offset),
-            totalLength: jsonByteOffset(range.data.totalLength),
+            bytes: range.data.bytes,
+            offset: range.data.offset,
+            totalLength: range.data.totalLength,
           }
         : undefined,
     [range.data],
@@ -102,16 +99,16 @@ export function useRegistryBrowserModel(
       setPathInput(key.path);
       setPathError(undefined);
       setValueSelection(undefined);
-      setOffset(0);
+      setOffset(0n);
       setCopyStatus(undefined);
     },
     [session],
   );
   const openHive = useCallback(
-    async (fileId: string, revision?: string, requestedView = view) => {
+    async (selectedHive: RegistryHiveDescriptor, requestedView = view) => {
       if (
         pendingViewPath.current &&
-        (pendingViewPath.current.fileId !== fileId || pendingViewPath.current.view !== requestedView)
+        (pendingViewPath.current.fileId !== selectedHive.fileId || pendingViewPath.current.view !== requestedView)
       )
         pendingViewPath.current = undefined;
       navigationEpoch.current += 1;
@@ -119,20 +116,20 @@ export function useRegistryBrowserModel(
       setCopyStatus(undefined);
       setSelection(undefined);
       setValueSelection(undefined);
-      setOffset(0);
+      setOffset(0n);
       setPathInput('');
       setPathError(undefined);
-      return openHiveSession(fileId, revision, requestedView);
+      return openHiveSession(selectedHive, requestedView);
     },
     [openHiveSession, view],
   );
   const activate = (node: RegistryTreeNode) => {
-    if (node.key && session?.hive.fileId === node.hive.fileId) selectKey(node.key);
-    else void openHive(node.hive.fileId);
+    if (node.key && session && sameFileReference(session.fileRef, node.hive.fileRef)) selectKey(node.key);
+    else void openHive(node.hive);
   };
   const toggle = (node: RegistryTreeNode) => {
-    if (node.key && session?.hive.fileId === node.hive.fileId) tree.toggle(node.key);
-    else void openHive(node.hive.fileId);
+    if (node.key && session && sameFileReference(session.fileRef, node.hive.fileRef)) tree.toggle(node.key);
+    else void openHive(node.hive);
   };
   const nodes = filterRegistryTree(
     registryTreeNodes(
@@ -160,12 +157,20 @@ export function useRegistryBrowserModel(
       setLocating(true);
       setPathError(undefined);
       try {
-        const key = await client.resolveKey({ sessionId, keyPath: parts.join('\\') });
+        const key = await client.resolveKey({
+          caseId: session.source.caseId,
+          sessionId,
+          keyPath: parts.join('\\'),
+        });
         for (let depth = 0; depth < parts.length; depth++) {
           const parent =
             depth === 0
               ? session.rootKey
-              : await client.resolveKey({ sessionId, keyPath: parts.slice(0, depth).join('\\') });
+              : await client.resolveKey({
+                  caseId: session.source.caseId,
+                  sessionId,
+                  keyPath: parts.slice(0, depth).join('\\'),
+                });
           if (token !== navigationEpoch.current || activeSession.current !== sessionId) return;
           const childPath = parts
             .slice(0, depth + 1)
@@ -182,7 +187,7 @@ export function useRegistryBrowserModel(
         setSelection({ sessionId, key });
         setPathInput(key.path);
         setValueSelection(undefined);
-        setOffset(0);
+        setOffset(0n);
         setTreeKeyboardFocus(key.keyId);
         return key;
       } catch (error) {
@@ -197,7 +202,7 @@ export function useRegistryBrowserModel(
   useEffect(() => {
     if (!initialDone.current && hives.data?.hives.length) {
       initialDone.current = true;
-      void openHive(hives.data.hives[0].fileId);
+      void openHive(hives.data.hives[0]);
     }
   }, [hives.data, openHive]);
   const initialPathDone = useRef(false);
@@ -227,10 +232,11 @@ export function useRegistryBrowserModel(
     if (!session) return;
     const sessionId = session.sessionId;
     const key = await locate(hit.path);
-    if (!key || activeSession.current !== sessionId || !client.locateSearchHit) return;
+    if (!key || activeSession.current !== sessionId) return;
     const token = navigationEpoch.current;
     try {
       const target = await client.locateSearchHit({
+        caseId: session.source.caseId,
         sessionId,
         keyPath: hit.path,
         keyCellOffset: hit.keyCellOffset ?? key.cellOffset,
@@ -241,7 +247,7 @@ export function useRegistryBrowserModel(
       setValueSelection(
         target.value ? { sessionId, keyId: target.key.keyId, valueId: target.value.valueId } : undefined,
       );
-      setOffset(hit.dataOffset ?? 0);
+      setOffset(hit.dataOffset ?? 0n);
     } catch (error) {
       if (token === navigationEpoch.current && activeSession.current === sessionId) setPathError(error);
     }
@@ -305,30 +311,38 @@ export function useRegistryBrowserModel(
     provenance,
     rangeSummary,
     selectedValueLabel,
-    previousRange: () => setOffset((value) => Math.max(0, value - REGISTRY_BROWSER_LAYOUT.valueRangeBytes)),
-    nextRange: () => setOffset((value) => value + REGISTRY_BROWSER_LAYOUT.valueRangeBytes),
+    previousRange: () =>
+      setOffset((value) =>
+        value > BigInt(REGISTRY_BROWSER_LAYOUT.valueRangeBytes)
+          ? value - BigInt(REGISTRY_BROWSER_LAYOUT.valueRangeBytes)
+          : 0n,
+      ),
+    nextRange: () => setOffset((value) => value + BigInt(REGISTRY_BROWSER_LAYOUT.valueRangeBytes)),
     rows: registryValueRows(rawValues, t),
     loadedCount: rawValues.length,
-    declaredCount: pages[0]?.coverage.declaredCount ?? selectedKey?.valueCount ?? 0,
+    declaredCount: (pages[0]?.coverage.declaredCount ?? BigInt(selectedKey?.valueCount ?? 0)).toString(),
     partial: pages.some((page) => page.coverage.status === 'partial'),
     selectValue: (valueId: string) => {
       if (session && selectedKey)
         setValueSelection({ sessionId: session.sessionId, keyId: selectedKey.keyId, valueId });
-      setOffset(0);
+      setOffset(0n);
       setDetailTab('decoded');
       setCopyStatus(undefined);
     },
     opening: hive.opening,
-    requestedFileId: hive.requestedFileId,
+    requestedFileId: hive.requestedHive?.fileId,
     hiveError: errorText(hive.error),
     hivesError: errorText(hives.error),
     pathError: errorText(pathError),
     valuesError: errorText(values.error),
     rangeError: errorText(range.error),
     retryHive: async () => {
-      if (!hive.requestedFileId) return;
+      if (!hive.requestedHive) return;
       const current = await hives.refetch();
-      if (current.data) await openHive(hive.requestedFileId, current.data.pages[0].sourceRevision);
+      const selectedHive = current.data?.pages
+        .flatMap((page) => page.hives)
+        .find((item) => item.fileId === hive.requestedHive?.fileId);
+      if (selectedHive) await openHive(selectedHive);
     },
     loadChildren: (node: RegistryTreeNode) => {
       if (node.key) void tree.load(node.key, node.nextCursor);
@@ -341,10 +355,12 @@ export function useRegistryBrowserModel(
     recovery: session?.recovery ?? recoveryFailureDetails(hive.error),
     switchView: (next: RegistryHiveView) => {
       if (next === view) return;
-      const fileId = session?.hive.fileId ?? hive.requestedFileId;
-      pendingViewPath.current = fileId ? { view: next, fileId, path: selectedKey?.path ?? '' } : undefined;
+      const selectedHive = session?.hive ?? hive.requestedHive;
+      pendingViewPath.current = selectedHive
+        ? { view: next, fileId: selectedHive.fileId, path: selectedKey?.path ?? '' }
+        : undefined;
       setView(next);
-      if (fileId) void openHive(fileId, undefined, next);
+      if (selectedHive) void openHive(selectedHive, next);
     },
   };
 }

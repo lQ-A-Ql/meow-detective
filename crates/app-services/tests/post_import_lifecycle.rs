@@ -6,6 +6,7 @@ use app_services::{capability_service, case_service, post_import_service};
 use domain::capability::{
     CapabilityKind as CapabilityKindDto, CapabilityState as CapabilityStateDto,
 };
+use domain::timeline::query::TimelineProjectionState;
 use domain::{
     structure::{ActivityState, RunState},
     DataSourceId, DataSourcePlatform,
@@ -28,7 +29,6 @@ use source_kernel::{
 use std::collections::BTreeSet;
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 use std::time::Duration;
-use domain::timeline::query::TimelineProjectionState;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
@@ -376,7 +376,7 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     }));
     assert!(analysis_progress
         .iter()
-        .any(|event| event.phase == transport::dto::AnalysisExtractionPhaseDto::Completed));
+        .any(|event| event.phase == domain::analysis_query::AnalysisExtractionPhaseDto::Completed));
     assert!(
         app_services::timeline_service::count_timeline_events_for_case(
             &fixture.case.connection().unwrap(),
@@ -498,7 +498,7 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
     assert!(events.0.lock().unwrap().iter().any(|event| {
         matches!(event, ApplicationEvent::AnalysisExtractionProgress(progress)
             if progress.category == "LinuxCommands"
-                && progress.phase == transport::dto::AnalysisExtractionPhaseDto::Completed
+                && progress.phase == domain::analysis_query::AnalysisExtractionPhaseDto::Completed
                 && progress.artifact_count == 2)
     }));
 }

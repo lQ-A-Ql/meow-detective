@@ -15,5 +15,7 @@ sha2.workspace = true
 chrono.workspace = true
 tracing.workspace = true
 domain.workspace = true
+fs-ntfs.workspace = true
+image-inspection.workspace = true
 thiserror.workspace = true
 hex.workspace = true

@@ -30,6 +30,7 @@ impl EvidenceCase {
         let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../.codex-tmp/evidence-fixtures");
         std::fs::create_dir_all(&workspace).unwrap();
+        let workspace = std::fs::canonicalize(workspace).unwrap();
         let temp = tempfile::tempdir_in(workspace).unwrap();
         let active = app_services::case_service::create_case(
             &temp.path().join("cases"),

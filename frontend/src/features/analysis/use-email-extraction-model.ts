@@ -7,7 +7,7 @@ export function useEmailExtractionModel(summary?: EmailExtractionSummary) {
   const [showHeaders, setShowHeaders] = useState(false);
   const info = summary ?? {
     status: 'unavailable' as const,
-    total: 0,
+    total: 0n,
     messages: [],
     accounts: [],
     generatedAt: '',

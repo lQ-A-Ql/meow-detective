@@ -27,11 +27,11 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use domain::emulation::{
+    EmulationFsVolumeState, EmulationLinuxBypassMethod, EmulationLinuxBypassStatus,
+};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use sha2::{Digest, Sha256};
-use transport::dto::{
-    EmulationFsVolumeStateDto, EmulationLinuxBypassMethodDto, EmulationLinuxBypassStatusDto,
-};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
@@ -224,7 +224,7 @@ fn xfs_log_repair_and_materialization() {
             "P{} state={:?} repaired={} log_bytes={}",
             item.partition_index, item.state, item.repaired, item.log_bytes
         );
-        assert_ne!(item.state, EmulationFsVolumeStateDto::Unsupported);
+        assert_ne!(item.state, EmulationFsVolumeState::Unsupported);
     }
 
     let (partition_index, username) = active
@@ -273,7 +273,7 @@ fn xfs_log_repair_and_materialization() {
     );
 
     match bypass.status {
-        EmulationLinuxBypassStatusDto::Unavailable => {
+        EmulationLinuxBypassStatus::Unavailable => {
             // The host in-place channel was refused (SharedExtents / DirtyLog /
             // UnsupportedLayout). Nothing was
             // written; prove the evidence still matches the baseline and fail
@@ -290,10 +290,10 @@ fn xfs_log_repair_and_materialization() {
                 .unwrap_or_else(|| "<none>".to_string());
             panic!("客户端无法安全完成自动绕密：{reason}；请释放会话并保持账户不变启动原系统");
         }
-        EmulationLinuxBypassStatusDto::Applied => {
+        EmulationLinuxBypassStatus::Applied => {
             assert_eq!(
                 bypass.method,
-                EmulationLinuxBypassMethodDto::HostInPlace,
+                EmulationLinuxBypassMethod::HostInPlace,
                 "Applied bypass must use the host in-place channel"
             );
             assert!(
@@ -325,8 +325,8 @@ fn xfs_log_repair_and_materialization() {
                 repeated.password_set,
                 repeated.already_configured
             );
-            assert_eq!(repeated.status, EmulationLinuxBypassStatusDto::Applied);
-            assert_eq!(repeated.method, EmulationLinuxBypassMethodDto::HostInPlace);
+            assert_eq!(repeated.status, EmulationLinuxBypassStatus::Applied);
+            assert_eq!(repeated.method, EmulationLinuxBypassMethod::HostInPlace);
             assert!(!repeated.password_set);
             assert!(repeated.already_configured);
 

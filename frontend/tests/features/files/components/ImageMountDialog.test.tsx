@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ImageMountDialog } from '@/features/files/components/ImageMountDialog';
 import type { ImageMountModel } from '@/features/files/hooks/use-image-mount-model';
 import type { DataSourceSummary, MountStatus } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { MountStatusSchema, MountMode, MountState } from '@/gen/proto/meow/mount/v1/mount_pb';
 
 const source: DataSourceSummary = {
   id: 'ds-1',
@@ -116,7 +118,7 @@ describe('ImageMountDialog', () => {
 
   it('exposes an active mount and delegates unmount to the feature model', () => {
     const unmount = vi.fn().mockResolvedValue(undefined);
-    const mount: MountStatus = {
+    const generated = create(MountStatusSchema, {
       target: {
         mountId: 'mount-1',
         dataSourceId: source.id,
@@ -124,11 +126,12 @@ describe('ImageMountDialog', () => {
         filesystem: 'NTFS',
         mountPoint: 'M:',
         readOnly: true,
-        mode: 'logicalPartition',
+        mode: MountMode.LOGICAL_PARTITION,
       },
-      state: 'mounted',
-      activeHandleCount: 0,
-    };
+      state: MountState.MOUNTED,
+      activeHandleCount: 0n,
+    });
+    const mount: MountStatus = { ...generated, target: generated.target! };
     render(<ImageMountDialog model={createModel({ selectedMount: mount, unmount })} />);
 
     fireEvent.click(screen.getByRole('button', { name: '卸载' }));

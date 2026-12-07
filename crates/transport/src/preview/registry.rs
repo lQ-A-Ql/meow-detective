@@ -1,11 +1,8 @@
 use domain::evidence_io::BoundFilePreview;
 use prost::Message;
 
+use crate::{proto::meow::preview::registry::v1 as wire, CommandError};
 use domain::registry_browser::{RegistryBrowserKey, RegistryOverlaySource};
-use crate::{
-    proto::meow::preview::registry::v1 as wire,
-    CommandError,
-};
 
 pub fn response(result: Result<BoundFilePreview<RegistryBrowserKey>, CommandError>) -> Vec<u8> {
     use wire::registry_preview_response::Result;

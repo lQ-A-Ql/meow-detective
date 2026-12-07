@@ -7,6 +7,7 @@ import type { EmulationWorkspaceModel } from '@/features/emulation/use-emulation
 import { LaunchPanelShell } from './launch-shared';
 import { LinuxBypassOutcomePanel } from './LinuxBypassOutcomePanel';
 import { EmulationMediaPlanPanel } from './EmulationMediaPlanPanel';
+import { EmulationInstallPlatform } from '@/types/models';
 
 interface LinuxLaunchPanelProps {
   model: EmulationWorkspaceModel;
@@ -14,7 +15,9 @@ interface LinuxLaunchPanelProps {
 
 function LinuxBypassFieldset({ model }: LinuxLaunchPanelProps) {
   const { t } = useTranslation();
-  const linuxInstalls = (model.preflight?.installs ?? []).filter((install) => install.platform === 'linux');
+  const linuxInstalls = (model.preflight?.installs ?? []).filter(
+    (install) => install.platform === EmulationInstallPlatform.LINUX,
+  );
   if (linuxInstalls.length === 0) return null;
   return (
     <fieldset className="min-w-0 space-y-3">

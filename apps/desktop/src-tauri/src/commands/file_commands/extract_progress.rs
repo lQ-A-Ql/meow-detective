@@ -1,7 +1,7 @@
 use app_services::evidence::{FileExtractionProgressPhase, FileExtractionProgressUpdate};
 use tauri::AppHandle;
 use transport::{
-    dto::{FileExtractionPhaseDto, FileExtractionProgressDto},
+    proto::meow::events::analysis::v1::{FileExtractionPhase, FileExtractionProgress},
     CommandError,
 };
 
@@ -13,7 +13,7 @@ pub(super) fn emit_preparing(app: &AppHandle, operation_id: &str, file_id: &str)
         app,
         operation_id,
         file_id,
-        FileExtractionPhaseDto::Preparing,
+        FileExtractionPhase::Preparing,
         0,
         None,
     );
@@ -26,8 +26,8 @@ pub(super) fn emit_copy_update(
     update: FileExtractionProgressUpdate,
 ) {
     let phase = match update.phase {
-        FileExtractionProgressPhase::Copying => FileExtractionPhaseDto::Copying,
-        FileExtractionProgressPhase::Finalizing => FileExtractionPhaseDto::Finalizing,
+        FileExtractionProgressPhase::Copying => FileExtractionPhase::Copying,
+        FileExtractionProgressPhase::Finalizing => FileExtractionPhase::Finalizing,
     };
     emit(
         app,
@@ -50,9 +50,9 @@ pub(super) fn emit_terminal(
     match result {
         Ok(extraction) => {
             let phase = if extraction.audit_persisted {
-                FileExtractionPhaseDto::Completed
+                FileExtractionPhase::Completed
             } else {
-                FileExtractionPhaseDto::CompletedWithWarning
+                FileExtractionPhase::CompletedWithWarning
             };
             emit(
                 app,
@@ -67,7 +67,7 @@ pub(super) fn emit_terminal(
             app,
             operation_id,
             file_id,
-            FileExtractionPhaseDto::Failed,
+            FileExtractionPhase::Failed,
             last_bytes_written,
             last_total_bytes,
         ),
@@ -78,7 +78,7 @@ fn emit(
     app: &AppHandle,
     operation_id: &str,
     file_id: &str,
-    phase: FileExtractionPhaseDto,
+    phase: FileExtractionPhase,
     bytes_written: u64,
     total_bytes: Option<u64>,
 ) {
@@ -94,10 +94,10 @@ fn emit(
     });
     event_bridge::emit_file_extraction_progress(
         app,
-        &FileExtractionProgressDto {
+        &FileExtractionProgress {
             operation_id: operation_id.to_string(),
             file_id: file_id.to_string(),
-            phase,
+            phase: phase as i32,
             bytes_written,
             total_bytes,
             percent,

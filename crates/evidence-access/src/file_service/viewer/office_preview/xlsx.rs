@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
+use domain::evidence_io::{DocumentPreview, DocumentSection, DocumentTable};
 use quick_xml::events::Event;
-use transport::dto::{DocumentPreviewDto, DocumentSectionDto, DocumentTableDto};
 use zip::ZipArchive;
 
 use super::{
@@ -14,7 +14,7 @@ use crate::file_service::viewer::document::{DocumentKind, MAX_SECTION_LINES};
 
 const MAX_XLSX_PREVIEW_COLUMNS: usize = 256;
 
-pub(crate) fn preview_xlsx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServiceError> {
+pub(crate) fn preview_xlsx(bytes: &[u8]) -> Result<DocumentPreview, FileServiceError> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|error| {
         FileServiceError::invalid_input(format!("XLSX container parse failed: {error}"))
     })?;
@@ -77,10 +77,10 @@ pub(crate) fn preview_xlsx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
                     .map(|cells| bounded_line(&cells.join(" | ")))
                     .collect::<Vec<_>>();
                 let width = parsed.rows.iter().map(Vec::len).max().unwrap_or(0);
-                sections.push(DocumentSectionDto {
+                sections.push(DocumentSection {
                     title: format!("Sheet: {name}"),
                     lines,
-                    table: Some(DocumentTableDto {
+                    table: Some(DocumentTable {
                         columns: spreadsheet_column_names(width),
                         rows: parsed.rows,
                     }),
@@ -90,7 +90,7 @@ pub(crate) fn preview_xlsx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
         }
     }
 
-    Ok(DocumentPreviewDto {
+    Ok(DocumentPreview {
         kind: DocumentKind::Xlsx.as_str().to_string(),
         summary: format!("{} sheets", sheets.len()),
         sections,

@@ -1,19 +1,33 @@
 use super::{manifest, projection};
+use domain::evidence_task::{
+    ContentIndexCoverage, ContentIndexRequest, ContentIndexSummary, EvidenceTaskRequest,
+};
+use domain::structure::SourceRevisionRef;
 use domain::{CaseId, DataSourceId};
 use persistence_source::repositories::{content_index_repo::ContentIndexRepo, file_repo::FileRepo};
 use std::path::Path;
-use transport::{
-    dto::{ContentIndexCoverageDto, ContentIndexSummaryDto, EvidenceTaskRequestDto},
-    CommandError,
-};
+use transport::CommandError;
 
 pub fn get(
     connection: &rusqlite::Connection,
     root: &Path,
     case: &CaseId,
-    source_id: &str,
-) -> Result<ContentIndexCoverageDto, CommandError> {
-    let source_id = DataSourceId(source_id.into());
+    reference: &SourceRevisionRef,
+) -> Result<ContentIndexCoverage, CommandError> {
+    if reference.case_id != case.0 {
+        return Err(CommandError::invalid_input(
+            "Content index input belongs to another case",
+        ));
+    }
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+        .require_current(reference)
+        .map_err(source_kernel::connection::command_error_from_db)?;
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        connection, root, reference,
+    )
+    .map_err(CommandError::from_service_error)?;
+    let binding = source_kernel::source_runtime::read_scope::binding_for_scope(&scope);
+    let source_id = DataSourceId(reference.source_id.clone());
     let source = source_kernel::source_db::open_ready_source_read_only_by_id(
         connection, root, case, &source_id,
     )
@@ -23,26 +37,30 @@ pub fn get(
     let expected = FileRepo::new(&source.connection)
         .count_by_data_source(&source_id)
         .map_err(CommandError::from_service_error)?;
-    let revision = crate::evidence_tasks::revision(
+    let revision = crate::evidence_tasks::fingerprint(
         connection,
         root,
         case,
-        &EvidenceTaskRequestDto::ContentIndex {
-            data_source_id: source_id.0.clone(),
-        },
+        &EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
+            source_revision: reference.clone(),
+        }),
     )?;
     let key = manifest::fingerprint(&source_id.0, &revision);
     let checkpoint = ContentIndexRepo::new(connection)
         .checkpoint(&key)
         .map_err(CommandError::from_service_error)?;
     let Some(marker) = manifest::read(&path)? else {
-        return Ok(ContentIndexCoverageDto {
-            summary: ContentIndexSummaryDto {
+        scope
+            .validate_full()
+            .map_err(CommandError::from_service_error)?;
+        return Ok(ContentIndexCoverage {
+            binding,
+            summary: ContentIndexSummary {
                 expected,
                 ..Default::default()
             },
             stale: checkpoint.is_some(),
-            source_revision: None,
+            input_fingerprint: None,
         });
     };
     source_kernel::source_db::safe_existing_case_path(root, &path)
@@ -67,9 +85,13 @@ pub fn get(
     if stale {
         summary.complete = false;
     }
-    Ok(ContentIndexCoverageDto {
+    scope
+        .validate_full()
+        .map_err(CommandError::from_service_error)?;
+    Ok(ContentIndexCoverage {
+        binding,
         summary,
         stale,
-        source_revision: Some(marker.source_revision),
+        input_fingerprint: Some(marker.source_revision),
     })
 }

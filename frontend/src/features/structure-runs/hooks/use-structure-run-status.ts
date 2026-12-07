@@ -22,7 +22,7 @@ export function useStructureRunStatus(runId: string, expanded: boolean) {
   const sessionVersion = JSON.stringify([epoch, currentCase.dataUpdatedAt]);
   const summary = useQuery({
     queryKey: ['structure-run', caseId, runId, sessionVersion],
-    queryFn: () => getStructureRun({ runId }),
+    queryFn: () => getStructureRun({ caseId, runId }),
     enabled: !!caseId,
     retry: false,
     structuralSharing: mergeStructureRunSummary,
@@ -49,7 +49,13 @@ export function useStructureRunStatus(runId: string, expanded: boolean) {
     queryKey: ['structure-targets', caseId, runId, sessionVersion, version, resultGeneration],
     initialPageParam: {} as StructureResultPosition,
     queryFn: async ({ pageParam, signal }) => {
-      const page = await listStructureTargets({ runId, cursor: pageParam.cursor, limit: 50, pageBytes: 1024 * 1024 });
+      const page = await listStructureTargets({
+        caseId,
+        runId,
+        cursor: pageParam.cursor,
+        limit: 50,
+        pageBytes: 1024 * 1024,
+      });
       signal.throwIfAborted();
       return structureResultPage(runId, summary.data!.attemptId, pageParam, page);
     },
@@ -62,6 +68,7 @@ export function useStructureRunStatus(runId: string, expanded: boolean) {
     initialPageParam: {} as StructureResultPosition,
     queryFn: async ({ pageParam, signal }) => {
       const page = await listStructureActivities({
+        caseId,
         runId,
         cursor: pageParam.cursor,
         limit: 50,

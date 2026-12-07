@@ -6,13 +6,13 @@ use app_services::{
         McpHostAnalysisQueryContext, McpHostQueryContext, McpHostServiceError,
     },
 };
+use domain::mcp::{HostPolicy, ToolAccess};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     job_repo::JobRepo,
 };
 use serde_json::json;
-use transport::dto::mcp_host::McpHostSettingsDto;
 
 fn workspace() -> tempfile::TempDir {
     let directory =
@@ -138,7 +138,12 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
             tool.name.as_str(),
             "forensics.read_file" | "forensics.close_file"
         ) {
-            assert_eq!(tool.input_schema["additionalProperties"], false);
+            let constraint = &tool.input_schema["additionalProperties"];
+            assert!(
+                constraint == &json!(false) || constraint == &json!({"not":{}}),
+                "{} permits unknown fields: {constraint}",
+                tool.name,
+            );
         }
     }
     assert!(!catalog
@@ -157,14 +162,17 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
             .output_schema["type"],
         "object"
     );
-    assert_eq!(
-        catalog
-            .iter()
-            .find(|tool| tool.name == "forensics.get_mcp_metrics")
-            .unwrap()
-            .output_schema["properties"]["peakRssMb"]["type"],
-        "integer"
-    );
+    let metrics = &catalog
+        .iter()
+        .find(|tool| tool.name == "forensics.get_mcp_metrics")
+        .unwrap()
+        .output_schema;
+    let rss_schema = metrics["properties"]["peakRssMb"]["$ref"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("#/$defs/")
+        .unwrap();
+    assert_eq!(metrics["$defs"][rss_schema]["type"], "string");
     let reader = catalog
         .iter()
         .find(|tool| tool.name == "forensics.read_file")
@@ -193,20 +201,19 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
         .iter()
         .find(|tool| tool.name == "forensics.extract_file")
         .unwrap();
-    assert!(!extractor.read_only);
-    assert!(extractor.destructive);
-    assert!(reader.read_only);
-    assert!(!reader.destructive);
-    let mut settings = McpHostSettingsDto {
+    assert_eq!(extractor.access, ToolAccess::Write);
+    assert_eq!(reader.access, ToolAccess::Read);
+    let mut settings = HostPolicy {
         enabled: true,
-        disabled_tools: vec![catalog[0].name.clone(), catalog[0].name.clone()],
-        policy_version: 1,
+        disabled_tools: [catalog[0].name.clone(), catalog[0].name.clone()]
+            .into_iter()
+            .collect(),
     };
     validate_settings(&mut settings).unwrap();
     assert_eq!(settings.disabled_tools.len(), 1);
     settings
         .disabled_tools
-        .push("forensics.arbitrary_execute".into());
+        .insert("forensics.arbitrary_execute".into());
     assert!(validate_settings(&mut settings).is_err());
 }
 
@@ -305,14 +312,21 @@ fn timeline_search_and_empty_case_analysis_use_real_read_only_services() {
         &json!({"limit":25}),
     )
     .unwrap();
-    assert_eq!(timeline["total"], 0);
+    let timeline: transport::proto::meow::timeline::v1::TimelinePage =
+        transport::proto_json::from_value("meow.timeline.v1.TimelinePage", timeline).unwrap();
+    assert_eq!(timeline.total, 0);
+    assert!(timeline.items.is_empty());
     let facets = execute_tool(
         context(),
         "forensics.get_timeline_facets",
         &json!({"bucketCount":20}),
     )
     .unwrap();
-    assert_eq!(facets["totalEvents"], 0);
+    let facets: transport::proto::meow::timeline::facets::v1::TimelineFacets =
+        transport::proto_json::from_value("meow.timeline.facets.v1.TimelineFacets", facets)
+            .unwrap();
+    assert_eq!(facets.total_events, 0);
+    assert!(facets.histogram.is_empty());
     let search = execute_tool(
         context(),
         "forensics.search_files",
@@ -345,9 +359,15 @@ fn timeline_search_and_empty_case_analysis_use_real_read_only_services() {
         &json!({"offset":0,"limit":25}),
     )
     .unwrap();
-    assert_eq!(correlation["offset"], 0);
-    assert_eq!(correlation["limit"], 25);
-    assert_eq!(correlation["hasMore"], false);
+    let correlation: transport::proto::meow::correlation::v1::CorrelationSnapshotPage =
+        transport::proto_json::from_value(
+            "meow.correlation.v1.CorrelationSnapshotPage",
+            correlation,
+        )
+        .unwrap();
+    assert_eq!(correlation.offset, 0);
+    assert_eq!(correlation.limit, 25);
+    assert!(!correlation.has_more);
     assert!(matches!(
         execute_analysis_tool(
             analysis_context(),
@@ -356,6 +376,43 @@ fn timeline_search_and_empty_case_analysis_use_real_read_only_services() {
         ),
         Err(McpHostServiceError::Invalid(_))
     ));
+    let graph = execute_analysis_tool(
+        analysis_context(),
+        "forensics.query_graph",
+        &json!({"startIds":[]}),
+    )
+    .unwrap();
+    let graph: transport::proto::meow::graph::v1::GraphQueryResult =
+        transport::proto_json::from_value("meow.graph.v1.GraphQueryResult", graph).unwrap();
+    assert!(graph.nodes.is_empty());
+    assert_eq!(graph.projection_status, "missing");
+    for (name, arguments) in [
+        (
+            "forensics.get_correlation_snapshot",
+            json!({"offset":u64::MAX.to_string(),"limit":1}),
+        ),
+        (
+            "forensics.get_correlation_snapshot",
+            json!({"offset":"0","limit":50,"sql":"select 1"}),
+        ),
+        ("forensics.query_graph", json!({"startIds":[],"limit":0})),
+        (
+            "forensics.query_graph",
+            json!({"startIds":[],"hostPath":"source.db"}),
+        ),
+        (
+            "forensics.get_provenance_chain",
+            json!({"edgeId":"edge","caseId":"another-case"}),
+        ),
+    ] {
+        assert!(
+            matches!(
+                execute_analysis_tool(analysis_context(), name, &arguments),
+                Err(McpHostServiceError::Invalid(_))
+            ),
+            "{name}"
+        );
+    }
 }
 
 #[test]

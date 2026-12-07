@@ -26,9 +26,9 @@ impl post_import_service::ApplicationEventSink for ProgressEvents {
 }
 
 impl import_core::native_processing_service::NativeProcessingProgress for ProgressEvents {
-    fn run_changed(&self, _: &transport::dto::StructureRunSignalDto) {}
+    fn run_changed(&self, _: &domain::structure_query::RunSignal) {}
 
-    fn analysis(&self, progress: transport::dto::AnalysisExtractionProgressDto) {
+    fn analysis(&self, progress: domain::analysis_query::AnalysisExtractionProgressDto) {
         import_core::application_events::publish_application_event(
             Some(self),
             ApplicationEvent::AnalysisExtractionProgress(progress),
@@ -36,15 +36,7 @@ impl import_core::native_processing_service::NativeProcessingProgress for Progre
         .unwrap();
     }
 
-    fn timeline(
-        &self,
-        _: &str,
-        _: &str,
-        _: transport::dto::TaskProgressWorkDto,
-        _: u64,
-        _: Option<u64>,
-    ) {
-    }
+    fn timeline(&self, _: &str, _: &str, _: domain::import::TimelineWork, _: u64, _: Option<u64>) {}
 }
 
 #[test]

@@ -4,22 +4,18 @@ mod fixture;
 use std::collections::BTreeSet;
 
 use domain::evidence_lineage::{
-    EvidenceAvailability, EvidenceRef, ExecutionEvidenceLink, LineageRelationKind,
+    EvidenceRef, LineageEntry as Entry, LineagePage, LineageRelationKind,
+    LineageStopReason as Reason,
 };
+use domain::evidence_lineage::{LineageDirection as Direction, LineageRelationKind as Relation};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
-    evidence_lineage_repo::{
-        AssertionPublication, EvidenceLineageRepo, EvidenceSupportLink, HeadExpectation,
-    },
+    evidence_lineage_repo::{AssertionPublication, EvidenceLineageRepo, HeadExpectation},
 };
 use structure_runtime::evidence_lineage_service::{
     EvidenceLineageQueryError as Error, EvidenceLineageService,
 };
-use transport::dto::evidence_lineage::{
-    EvidenceLineageDirectionDto as Direction, EvidenceLineageEntryDto as Entry,
-    EvidenceLineagePageDto, EvidenceLineageRelationDto as Relation,
-    EvidenceLineageStopReasonDto as Reason,
-};
+use transport::lineage;
 
 use fixture::{request, Fixture};
 
@@ -29,9 +25,12 @@ fn actual_range_facts_support_and_execution_links_are_readonly_and_keep_native_v
     let active = fixture.active();
     let service = EvidenceLineageService::new();
     let page = service
-        .get(&active, &request(&fixture.fact_reference(0)))
+        .get(
+            &active,
+            &request(&fixture.fact_reference(0)),
+            lineage::sizing(),
+        )
         .unwrap();
-    page.validate().unwrap();
     assert!(page.next_cursor.is_none());
     let mut facts = 0;
     let mut supports = 0;
@@ -39,65 +38,62 @@ fn actual_range_facts_support_and_execution_links_are_readonly_and_keep_native_v
     for entry in &page.entries {
         match entry {
             Entry::Fact {
-                identity_json,
+                identity,
                 content_sha256,
-                definition_json,
-                summary,
+                definition,
                 ..
             } => {
-                assert_eq!(
-                    *identity_json,
-                    serde_json::to_string(fixture.facts[0].identity()).unwrap()
-                );
+                assert_eq!(identity, fixture.facts[0].identity());
                 assert_eq!(content_sha256, fixture.facts[0].content_sha256());
-                let value: serde_json::Value = serde_json::from_str(definition_json).unwrap();
-                assert_eq!(value["confidence"], "candidate");
                 assert_eq!(
-                    serde_json::to_value(summary.confidence).unwrap(),
-                    value["confidence"]
+                    definition.confidence,
+                    fixture.facts[0].definition().confidence,
+                );
+                assert_eq!(definition.subject, fixture.facts[0].definition().subject,);
+                assert_eq!(
+                    definition.native_versions,
+                    fixture.facts[0].definition().native_versions,
                 );
                 assert_eq!(
-                    summary.subject.reference_json,
-                    serde_json::to_string(&fixture.facts[0].definition().subject).unwrap()
+                    definition.support_groups,
+                    fixture.facts[0].definition().support_groups,
                 );
-                assert!(value.get("payload").is_none());
                 facts += 1;
             }
-            Entry::Support { link_json, summary } => {
-                let link: EvidenceSupportLink = serde_json::from_str(link_json).unwrap();
+            Entry::Support { link } => {
                 assert_eq!(link.input, fixture.source());
                 assert_eq!(&link.assertion, fixture.facts[0].identity());
-                assert_eq!(summary.required, link.required);
-                assert_eq!(summary.link_id, link.id);
+                assert!(link.required);
+                assert_eq!(link.member.as_ref().unwrap().evidence(), &link.input);
                 assert_eq!(
-                    summary.input.reference_json,
-                    serde_json::to_string(&link.input).unwrap()
+                    link.group.as_ref().unwrap().member_count,
+                    fixture.facts[0].definition().support_groups[0]
+                        .members()
+                        .len() as u64,
                 );
                 supports += 1;
             }
-            Entry::Execution { link_json, summary } => {
-                let link: ExecutionEvidenceLink = serde_json::from_str(link_json).unwrap();
-                assert_eq!(link, fixture.links[0]);
+            Entry::Execution { link } => {
+                assert_eq!(link, &fixture.links[0]);
                 assert_eq!(link.verification().receipt().id(), fixture.receipts[0].id());
-                assert_eq!(summary.receipt_id, fixture.receipts[0].id());
-                assert_eq!(summary.run_id, link.run_id());
-                assert_eq!(summary.attempt_id, link.attempt().attempt_id);
                 executions += 1;
             }
             Entry::Node {
-                availability_json, ..
+                reference,
+                availability,
+                ..
             } => {
                 assert!(
-                    serde_json::from_str::<EvidenceAvailability>(availability_json)
-                        .unwrap()
-                        .is_available()
+                    availability.is_available(),
+                    "{reference:?}: {availability:?}"
                 );
             }
         }
     }
     assert_eq!((facts, supports, executions), (1, 1, 1));
-    assert_eq!(page.nodes_visited, "2");
-    let encoded = serde_json::to_string(&page).unwrap();
+    assert_eq!(page.nodes_visited, 2);
+    let bytes = lineage::response(Ok(page));
+    let encoded = String::from_utf8_lossy(&bytes);
     assert!(!encoded.contains(fixture.runtime.root.path().to_str().unwrap()));
     assert!(!encoded.contains("sourcePath"));
     let connection = active.connection().unwrap();
@@ -123,8 +119,8 @@ fn tiny_keyset_windows_continue_every_entry_without_duplicates_and_pin_the_high_
     query.page_size = 1;
     query.max_nodes = 1;
     query.max_edges = 1;
-    let first = service.get(&active, &query).unwrap();
-    let high_water = first.high_water.clone();
+    let first = service.get(&active, &query, lineage::sizing()).unwrap();
+    let high_water = first.high_water;
     let manifest = first.manifest_sha256.clone();
     let target = fixture.facts[0].definition().subject.clone();
     let later = fixture.metadata_fact(
@@ -139,7 +135,7 @@ fn tiny_keyset_windows_continue_every_entry_without_duplicates_and_pin_the_high_
         if query.cursor.is_none() {
             break;
         }
-        let page = service.get(&active, &query).unwrap();
+        let page = service.get(&active, &query, lineage::sizing()).unwrap();
         assert_eq!(page.high_water, high_water);
         assert_eq!(page.manifest_sha256, manifest);
         assert!(page.entries.len() <= 1);
@@ -153,18 +149,16 @@ fn tiny_keyset_windows_continue_every_entry_without_duplicates_and_pin_the_high_
     let mut execution_ids = BTreeSet::new();
     for entry in entries {
         match entry {
-            Entry::Node { reference_json, .. } => {
-                assert!(node_ids.insert(reference_json));
+            Entry::Node { reference, .. } => {
+                assert!(node_ids.insert(reference.canonical_id().unwrap()));
             }
-            Entry::Support { link_json, .. } => {
-                let link: EvidenceSupportLink = serde_json::from_str(&link_json).unwrap();
-                assert!(support_ids.insert(link.id));
+            Entry::Support { link } => {
+                assert!(support_ids.insert(link.link_id));
             }
-            Entry::Fact { identity_json, .. } => {
-                assert!(fact_ids.insert(identity_json));
+            Entry::Fact { identity, .. } => {
+                assert!(fact_ids.insert(identity.version_id().to_owned()));
             }
-            Entry::Execution { link_json, .. } => {
-                let link: ExecutionEvidenceLink = serde_json::from_str(&link_json).unwrap();
+            Entry::Execution { link } => {
                 assert!(execution_ids.insert(link.id().to_owned()));
             }
         }
@@ -173,7 +167,7 @@ fn tiny_keyset_windows_continue_every_entry_without_duplicates_and_pin_the_high_
     assert_eq!(support_ids, published.supports);
     assert_eq!(fact_ids, published.facts);
     assert_eq!(execution_ids, published.executions);
-    assert!(!fact_ids.contains(&serde_json::to_string(later.identity()).unwrap()));
+    assert!(!fact_ids.contains(later.identity().version_id()));
 }
 
 #[test]
@@ -184,7 +178,10 @@ fn cursors_reject_mutation_other_sessions_subject_versions_directions_filters_an
     let mut original = request(&fixture.source());
     original.direction = Direction::Forward;
     original.page_size = 1;
-    original.cursor = service.get(&active, &original).unwrap().next_cursor;
+    original.cursor = service
+        .get(&active, &original, lineage::sizing())
+        .unwrap()
+        .next_cursor;
     assert!(original.cursor.is_some());
     let mut variants = vec![original.clone(); 9];
     variants[0].direction = Direction::Reverse;
@@ -194,19 +191,18 @@ fn cursors_reject_mutation_other_sessions_subject_versions_directions_filters_an
     variants[4].max_nodes -= 1;
     variants[5].max_edges -= 1;
     variants[6].page_bytes -= 1;
-    variants[7].subject_json = serde_json::to_string(&fixture.fact_reference(0)).unwrap();
+    variants[7].subject = fixture.fact_reference(0);
     let mut another_version = fixture.capture.source.clone();
     another_version.revision += 1;
-    variants[8].subject_json =
-        serde_json::to_string(&EvidenceRef::source_revision(another_version).unwrap()).unwrap();
+    variants[8].subject = EvidenceRef::source_revision(another_version).unwrap();
     for changed in variants {
         assert!(matches!(
-            service.get(&active, &changed),
+            service.get(&active, &changed, lineage::sizing()),
             Err(Error::InvalidCursor)
         ));
     }
     assert!(matches!(
-        service.get(&fixture.active(), &original),
+        service.get(&fixture.active(), &original, lineage::sizing()),
         Err(Error::InvalidCursor)
     ));
     let mut altered = original.clone();
@@ -214,14 +210,14 @@ fn cursors_reject_mutation_other_sessions_subject_versions_directions_filters_an
     token[6] = if token[6] == b'a' { b'b' } else { b'a' };
     altered.cursor = Some(String::from_utf8(token).unwrap());
     assert!(matches!(
-        service.get(&active, &altered),
+        service.get(&active, &altered, lineage::sizing()),
         Err(Error::InvalidCursor)
     ));
     let mut foreign = fixture.capture.source.clone();
     foreign.case_id = "foreign-case".into();
     let foreign = request(&EvidenceRef::source_revision(foreign).unwrap());
     assert!(matches!(
-        service.get(&active, &foreign),
+        service.get(&active, &foreign, lineage::sizing()),
         Err(Error::Unavailable)
     ));
 }
@@ -241,34 +237,27 @@ fn control_cycles_and_shared_parents_terminate_with_typed_reference_deduplicatio
     query.direction = Direction::Forward;
     query.include_execution = false;
     let page = EvidenceLineageService::new()
-        .get(&fixture.active(), &query)
+        .get(&fixture.active(), &query, lineage::sizing())
         .unwrap();
     assert!(page.next_cursor.is_none());
     let nodes = page
         .entries
         .iter()
         .filter_map(|entry| match entry {
-            Entry::Node { reference_json, .. } => Some(reference_json),
+            Entry::Node { reference, .. } => Some(reference.canonical_id().unwrap()),
             _ => None,
         })
         .collect::<BTreeSet<_>>();
     assert_eq!(nodes.len(), 3);
-    assert_eq!(page.nodes_visited, "3");
+    assert_eq!(page.nodes_visited, 3);
     let published = fixture.published_ids();
-    assert_eq!(
-        nodes.into_iter().cloned().collect::<BTreeSet<_>>(),
-        published.nodes
-    );
-    assert_eq!(page.edges_visited, published.supports.len().to_string());
+    assert_eq!(nodes, published.nodes);
+    assert_eq!(page.edges_visited, published.supports.len() as u64);
     let supports = page
         .entries
         .iter()
         .filter_map(|entry| match entry {
-            Entry::Support { link_json, .. } => Some(
-                serde_json::from_str::<EvidenceSupportLink>(link_json)
-                    .unwrap()
-                    .id,
-            ),
+            Entry::Support { link } => Some(link.link_id.clone()),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -302,7 +291,7 @@ fn depth_limit_and_page_byte_budget_report_real_boundaries_without_skipping_resu
     query.include_execution = false;
     let service = EvidenceLineageService::new();
     let active = fixture.active();
-    let page = service.get(&active, &query).unwrap();
+    let page = service.get(&active, &query, lineage::sizing()).unwrap();
     assert!(page.stop_reasons.contains(&Reason::DepthLimit));
     assert!(page
         .entries
@@ -310,14 +299,38 @@ fn depth_limit_and_page_byte_budget_report_real_boundaries_without_skipping_resu
         .all(|entry| !matches!(entry, Entry::Node { depth, .. } if *depth > 1)));
     query.page_bytes = 1;
     assert!(matches!(
-        service.get(&active, &query),
+        service.get(&active, &query, lineage::sizing()),
         Err(Error::PageBudget)
     ));
-    query.page_bytes = 4096;
+    query.page_bytes = 4 * 1024 * 1024;
+    let full = service.get(&active, &query, lineage::sizing()).unwrap();
+    let sizing = lineage::sizing();
+    let largest_entry = full
+        .entries
+        .iter()
+        .map(|entry| (sizing.entry_bytes)(entry).unwrap())
+        .max()
+        .unwrap();
+    let mut reserved = full.clone();
+    reserved.entries.clear();
+    reserved.next_cursor = Some(format!("elq1.{}", "0".repeat(64)));
+    reserved.nodes_visited = u64::from(domain::evidence_lineage::MAX_LINEAGE_NODES);
+    reserved.edges_visited = u64::from(domain::evidence_lineage::MAX_LINEAGE_EDGES);
+    reserved.stop_reasons = vec![
+        Reason::PageSize,
+        Reason::PageBytes,
+        Reason::NodeBudget,
+        Reason::EdgeBudget,
+        Reason::DepthLimit,
+        Reason::TraversalLimit,
+    ];
+    query.page_bytes =
+        u32::try_from((sizing.response_bytes)(&reserved, largest_entry).unwrap()).unwrap();
+    assert!((query.page_bytes as usize) < lineage::response(Ok(full)).len());
     let mut saw_bytes = false;
     for _ in 0..32 {
-        let page = service.get(&active, &query).unwrap();
-        assert!(serde_json::to_vec(&page).unwrap().len() <= query.page_bytes as usize);
+        let page = service.get(&active, &query, lineage::sizing()).unwrap();
+        assert!(lineage::response(Ok(page.clone())).len() <= query.page_bytes as usize);
         saw_bytes |= page.stop_reasons.contains(&Reason::PageBytes);
         query.cursor = page.next_cursor;
         if query.cursor.is_none() {
@@ -334,9 +347,9 @@ fn deleted_sources_keep_historical_facts_without_reopening_evidence() {
     let active = fixture.active();
     let service = EvidenceLineageService::new();
     let query = request(&fixture.fact_reference(0));
-    let before = service.get(&active, &query).unwrap();
+    let before = service.get(&active, &query, lineage::sizing()).unwrap();
     std::fs::remove_file(fixture.runtime.root.path().join("lineage-query-raw.raw")).unwrap();
-    let without_file = service.get(&active, &query).unwrap();
+    let without_file = service.get(&active, &query, lineage::sizing()).unwrap();
     assert_eq!(before, without_file);
     DataSourceRepo::new(&fixture.runtime.connection)
         .delete_cascade_with_audit(
@@ -344,7 +357,7 @@ fn deleted_sources_keep_historical_facts_without_reopening_evidence() {
             "{}",
         )
         .unwrap();
-    let historical = service.get(&active, &query).unwrap();
+    let historical = service.get(&active, &query, lineage::sizing()).unwrap();
     assert!(historical
         .entries
         .iter()
@@ -353,9 +366,7 @@ fn deleted_sources_keep_historical_facts_without_reopening_evidence() {
         .entries
         .iter()
         .find_map(|entry| match entry {
-            Entry::Node {
-                availability_json, ..
-            } => Some(serde_json::from_str::<EvidenceAvailability>(availability_json).unwrap()),
+            Entry::Node { availability, .. } => Some(availability),
             _ => None,
         })
         .unwrap();
@@ -384,13 +395,15 @@ fn public_facts_keep_canonical_identity_without_exposing_arbitrary_payload() {
             projections: &[],
         })
         .unwrap();
-    let page: EvidenceLineagePageDto = EvidenceLineageService::new()
+    let page: LineagePage = EvidenceLineageService::new()
         .get(
             &fixture.active(),
             &request(&EvidenceRef::assertion(version.identity().clone()).unwrap()),
+            lineage::sizing(),
         )
         .unwrap();
-    let encoded = serde_json::to_string(&page).unwrap();
+    let bytes = lineage::response(Ok(page));
+    let encoded = String::from_utf8_lossy(&bytes);
     assert!(!encoded.contains("query-does-not-publish-this-secret"));
     assert!(!encoded.contains(fixture.runtime.root.path().to_str().unwrap()));
 }
@@ -410,14 +423,12 @@ fn exact_relation_filters_and_execution_selection_use_the_persisted_records() {
     query.relations = vec![Relation::DeploymentControl];
     let service = EvidenceLineageService::new();
     let active = fixture.active();
-    let page = service.get(&active, &query).unwrap();
+    let page = service.get(&active, &query, lineage::sizing()).unwrap();
     let links = page
         .entries
         .iter()
         .filter_map(|entry| match entry {
-            Entry::Support { link_json, .. } => {
-                Some(serde_json::from_str::<EvidenceSupportLink>(link_json).unwrap())
-            }
+            Entry::Support { link } => Some(link),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -427,9 +438,9 @@ fn exact_relation_filters_and_execution_selection_use_the_persisted_records() {
         .entries
         .iter()
         .all(|entry| !matches!(entry, Entry::Execution { .. })));
-    query.subject_json = r#"{"kind":"source_revision","sourcePath":"unauthorized"}"#.into();
+    query.max_depth = 0;
     assert!(matches!(
-        service.get(&active, &query),
+        service.get(&active, &query, lineage::sizing()),
         Err(Error::InvalidRequest)
     ));
 }
@@ -442,7 +453,7 @@ fn modified_snapshot_anchor_is_rejected_without_exposing_database_details() {
     let mut query = request(&fixture.source());
     query.direction = Direction::Forward;
     query.page_size = 1;
-    let first = service.get(&active, &query).unwrap();
+    let first = service.get(&active, &query, lineage::sizing()).unwrap();
     query.cursor = first.next_cursor;
     assert!(query.cursor.is_some());
     fixture
@@ -450,14 +461,10 @@ fn modified_snapshot_anchor_is_rejected_without_exposing_database_details() {
         .connection
         .execute(
             "UPDATE forensic_ledger SET entry_hash=?1 WHERE case_id=?2 AND sequence=?3",
-            rusqlite::params![
-                "0".repeat(64),
-                fixture.runtime.case_id.0,
-                first.high_water.parse::<u64>().unwrap(),
-            ],
+            rusqlite::params!["0".repeat(64), fixture.runtime.case_id.0, first.high_water,],
         )
         .unwrap();
-    let error = service.get(&active, &query).unwrap_err();
+    let error = service.get(&active, &query, lineage::sizing()).unwrap_err();
     assert!(matches!(error, Error::SnapshotChanged));
     let command = transport::CommandError::from_typed_service_error(error);
     assert_eq!(command.code, "LINEAGE_QUERY_SNAPSHOT_CHANGED");
@@ -496,14 +503,13 @@ fn reverse_pages_preserve_every_registered_parent_and_their_joint_support_group(
     let mut observed = BTreeSet::new();
     let mut groups = BTreeSet::new();
     for _ in 0..32 {
-        let page = service.get(&active, &query).unwrap();
+        let page = service.get(&active, &query, lineage::sizing()).unwrap();
         for entry in page.entries {
-            if let Entry::Support { link_json, .. } = entry {
-                let link: EvidenceSupportLink = serde_json::from_str(&link_json).unwrap();
+            if let Entry::Support { link } = entry {
                 assert!(link.required);
                 assert_eq!(&link.assertion, version.identity());
-                observed.insert(serde_json::to_string(&link.input).unwrap());
-                groups.insert(link.group_id.unwrap());
+                observed.insert(link.input.canonical_id().unwrap());
+                groups.insert(link.group.unwrap().group_id);
             }
         }
         query.cursor = page.next_cursor;
@@ -517,7 +523,7 @@ fn reverse_pages_preserve_every_registered_parent_and_their_joint_support_group(
         observed,
         parents
             .iter()
-            .map(|reference| serde_json::to_string(reference).unwrap())
+            .map(|reference| reference.canonical_id().unwrap())
             .collect(),
     );
 }
@@ -556,7 +562,11 @@ fn querying_facts_does_not_execute_a_queued_projection_or_change_case_storage() 
         )
         .unwrap();
     EvidenceLineageService::new()
-        .get(&fixture.active(), &request(&fixture.fact_reference(0)))
+        .get(
+            &fixture.active(),
+            &request(&fixture.fact_reference(0)),
+            lineage::sizing(),
+        )
         .unwrap();
     let after: (u64, u64) = fixture
         .runtime

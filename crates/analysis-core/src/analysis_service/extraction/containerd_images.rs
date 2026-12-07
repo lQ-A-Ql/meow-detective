@@ -5,9 +5,8 @@ use crate::analysis_service::{
     candidates::EvidenceCandidate,
     error::AnalysisServiceError,
 };
-use evidence_access::bolt_reader_service::{decode, BoltReadMode};
+use evidence_access::bolt_reader_service::{decode, BoltReadMode, BoltReadReport};
 use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
-use transport::dto::bolt_reader::BoltReadReportDto;
 
 pub(crate) fn is_metadata_path(path: &str) -> bool {
     path.ends_with("/io.containerd.metadata.v1.bolt/meta.db")
@@ -65,11 +64,11 @@ pub(super) fn extract(
         attrs.insert("namespace".into(), "moby".into());
         attrs.insert(
             "metadataChecksumVerified".into(),
-            report.metadata_checksum_verified.into(),
+            report.metadata.metadata_checksum_verified.into(),
         );
         attrs.insert(
             "metadataTransactionId".into(),
-            report.txid.to_string().into(),
+            report.metadata.txid.to_string().into(),
         );
         outcome.artifacts.push(make_artifact(
             "LinuxSystemConfig",
@@ -84,7 +83,7 @@ pub(super) fn extract(
 }
 
 fn images(
-    report: &BoltReadReportDto,
+    report: &BoltReadReport,
 ) -> Result<BTreeMap<Vec<u8>, Option<&[u8]>>, AnalysisServiceError> {
     let mut images = BTreeMap::new();
     for entry in report.entries.iter().filter(|entry| entry.is_bucket) {

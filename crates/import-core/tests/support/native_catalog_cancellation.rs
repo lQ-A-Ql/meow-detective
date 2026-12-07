@@ -59,10 +59,10 @@ impl ImportEventSink for CatalogCancellation<'_> {
 
     fn partition_progress(&self, _: &str, _: &str, _: u32, _: u32, _: u32) {}
     fn data_source_imported(&self, _: &str, _: &domain::source_query::DataSourceSummary, _: &str) {}
-    fn import_phase_progress(&self, _: &transport::dto::ImportPhaseProgressDto) {}
-    fn import_partial_result(&self, _: &transport::dto::PartialResultDto) {}
-    fn cache_index_status(&self, _: &transport::dto::IndexCacheStatusDto) {}
-    fn job_cancellation(&self, _: &transport::dto::JobCancellationDto) {}
+    fn import_phase_progress(&self, _: &domain::import::ImportPhaseProgress) {}
+    fn import_partial_result(&self, _: &domain::import::PartialResult) {}
+    fn cache_index_status(&self, _: &domain::import::IndexCacheStatus) {}
+    fn job_cancellation(&self, _: &domain::import::JobCancellation) {}
 }
 
 fn cancel_catalog(fixture: &Fixture, stage: CancelAt) -> u64 {

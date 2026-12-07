@@ -13,6 +13,9 @@ mod retry;
 use std::{sync::Arc, time::Duration};
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::structure_query::{
+    CancelRunRequest, PlanRunRequest, RetryRunRequest, RunRequest, RunScope,
+};
 use domain::{
     structure::{ByteRange, RunKey, RunState, StructureSubmission, TargetSelector, TargetStatus},
     CaseMeta,
@@ -27,10 +30,6 @@ use structure_runtime::structure_runtime::{registered_source_seed, source_scope_
 use structure_runtime::{
     structure_run_control_service::{StructureRunControlError, StructureRunControlService},
     structure_run_query_service::StructureRunQueryService,
-};
-use transport::dto::{
-    StructureRunCancelRequestDto, StructureRunRequestDto, StructureRunRetryRequestDto,
-    StructureRunScopeDto, StructureRunStateDto, StructureRunSubmissionDto,
 };
 
 use fixture::Fixture;
@@ -51,7 +50,7 @@ fn active(fixture: &Fixture) -> ActiveCase {
     )
 }
 
-fn submission(fixture: &Fixture, explicit: bool) -> StructureRunSubmissionDto {
+fn submission(fixture: &Fixture, explicit: bool) -> PlanRunRequest {
     let capture = fixture.source("control-evidence", b"actual structure control evidence");
     let mut request = fixture.request(vec![capture.clone()]);
     if explicit {
@@ -68,11 +67,8 @@ fn submission(fixture: &Fixture, explicit: bool) -> StructureRunSubmissionDto {
             },
         ];
     }
-    StructureRunSubmissionDto {
-        submission_json: serde_json::to_string(
-            &StructureSubmission::from_registered(&request).unwrap(),
-        )
-        .unwrap(),
+    PlanRunRequest {
+        submission: StructureSubmission::from_registered(&request).unwrap(),
         client_request_key: "public-structure-control".into(),
     }
 }
@@ -101,7 +97,7 @@ fn preparation_failure_interrupts_the_run_and_finishes_its_bound_job() {
         Arc::new(StructureRunCapabilityPort::ordinary()),
     );
     let planned = service.plan(&active, &request).unwrap();
-    let job = record(&active, &planned.run_id)
+    let job = record(&active, &planned.reference.run_id)
         .registration
         .job_id
         .unwrap();
@@ -115,8 +111,9 @@ fn preparation_failure_interrupts_the_run_and_finishes_its_bound_job() {
     service
         .start(
             &active,
-            &StructureRunRequestDto {
-                run_id: planned.run_id.clone(),
+            &RunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone(),
             },
         )
         .unwrap();
@@ -125,7 +122,7 @@ fn preparation_failure_interrupts_the_run_and_finishes_its_bound_job() {
         .unwrap()
         .is_err());
     assert_eq!(
-        record(&active, &planned.run_id).state,
+        record(&active, &planned.reference.run_id).state,
         RunState::Interrupted
     );
     let connection = active.connection().unwrap();
@@ -150,7 +147,7 @@ fn retired_case_registration_interrupts_the_run_and_its_job_together() {
         Arc::new(StructureRunCapabilityPort::ordinary()),
     );
     let planned = service.plan(&active, &request).unwrap();
-    let job = record(&active, &planned.run_id)
+    let job = record(&active, &planned.reference.run_id)
         .registration
         .job_id
         .unwrap();
@@ -158,13 +155,14 @@ fn retired_case_registration_interrupts_the_run_and_its_job_together() {
     assert!(service
         .start(
             &active,
-            &StructureRunRequestDto {
-                run_id: planned.run_id.clone()
+            &RunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone()
             }
         )
         .is_err());
     assert_eq!(
-        record(&active, &planned.run_id).state,
+        record(&active, &planned.reference.run_id).state,
         RunState::Interrupted
     );
     let connection = active.connection().unwrap();
@@ -190,39 +188,35 @@ fn metadata_plan_is_idempotent_and_start_executes_the_real_registered_input() {
         Arc::new(StructureRunCapabilityPort::ordinary()),
     );
     let first = service.plan(&active, &request).unwrap();
-    let planned = record(&active, &first.run_id);
+    let planned = record(&active, &first.reference.run_id);
     let job = planned.registration.job_id.clone().unwrap();
-    assert_eq!(first.state, StructureRunStateDto::Queued);
-    assert_eq!(first.activity_count, "0");
-    assert_eq!(first.target_count, "0");
-    assert!(first
-        .plan_json
-        .as_ref()
-        .unwrap()
-        .contains(&planned.registration.request.request_sha256));
-    assert!(!first
-        .plan_json
-        .as_ref()
-        .unwrap()
-        .contains(fixture.root.path().to_str().unwrap()));
+    assert_eq!(first.reference.state, RunState::Queued);
+    assert_eq!(first.activity_count, 0);
+    assert_eq!(first.target_count, 0);
+    assert_eq!(
+        first.plan.as_ref().unwrap().request_sha256,
+        planned.registration.request.request_sha256
+    );
+    assert!(!format!("{:?}", first.plan).contains(fixture.root.path().to_str().unwrap()));
     assert_eq!(tasks.task_count(), 0);
     let repeated = service.plan(&active, &request).unwrap();
-    assert_eq!(repeated.run_id, first.run_id);
-    assert_eq!(repeated.attempt_id, first.attempt_id);
+    assert_eq!(repeated.reference.run_id, first.reference.run_id);
+    assert_eq!(repeated.reference.attempt_id, first.reference.attempt_id);
     assert_eq!(
-        record(&active, &first.run_id).registration,
+        record(&active, &first.reference.run_id).registration,
         planned.registration
     );
     service
         .start(
             &active,
-            &StructureRunRequestDto {
-                run_id: first.run_id.clone(),
+            &RunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: first.reference.run_id.clone(),
             },
         )
         .unwrap();
     assert_eq!(tasks.wait_task(&job, Duration::from_secs(30)), Some(Ok(())));
-    let completed = record(&active, &first.run_id);
+    let completed = record(&active, &first.reference.run_id);
     assert_eq!(
         completed.state,
         RunState::Succeeded,
@@ -254,11 +248,13 @@ fn metadata_plan_is_idempotent_and_start_executes_the_real_registered_input() {
     );
     drop(connection);
     assert_eq!(
-        service.plan(&active, &request).unwrap().state,
-        StructureRunStateDto::Succeeded
+        service.plan(&active, &request).unwrap().reference.state,
+        RunState::Succeeded
     );
     assert_eq!(
-        record(&active, &first.run_id).registration.request,
+        record(&active, &first.reference.run_id)
+            .registration
+            .request,
         planned.registration.request
     );
 }
@@ -274,28 +270,30 @@ fn cancel_before_start_creates_no_read_activities_and_retry_keeps_the_original_j
         Arc::new(StructureRunCapabilityPort::ordinary()),
     );
     let planned = service.plan(&active, &request).unwrap();
-    let original = record(&active, &planned.run_id);
+    let original = record(&active, &planned.reference.run_id);
     let job = original.registration.job_id.clone().unwrap();
     let cancelled = service
         .cancel(
             &active,
-            &StructureRunCancelRequestDto {
-                run_id: planned.run_id.clone(),
-                scope: StructureRunScopeDto::Run {},
+            &CancelRunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone(),
+                scope: RunScope::Run,
             },
         )
         .unwrap();
-    assert_eq!(cancelled.state, StructureRunStateDto::Cancelled);
-    assert_eq!(cancelled.activity_count, "0");
-    let retry_request = StructureRunRetryRequestDto {
-        run_id: planned.run_id.clone(),
-        scope: StructureRunScopeDto::Run {},
+    assert_eq!(cancelled.reference.state, RunState::Cancelled);
+    assert_eq!(cancelled.activity_count, 0);
+    let retry_request = RetryRunRequest {
+        case_id: fixture.case_id.0.clone(),
+        run_id: planned.reference.run_id.clone(),
+        scope: RunScope::Run,
         client_request_key: "retry-original-job".into(),
     };
     let retried = service.retry(&active, &retry_request).unwrap();
-    assert_ne!(retried.attempt_id, planned.attempt_id);
+    assert_ne!(retried.attempt_id, planned.reference.attempt_id);
     assert_eq!(tasks.wait_task(&job, Duration::from_secs(30)), Some(Ok(())));
-    let completed = record(&active, &planned.run_id);
+    let completed = record(&active, &planned.reference.run_id);
     assert_eq!(completed.state, RunState::Succeeded);
     assert_eq!(completed.attempt_number, 2);
     assert_eq!(completed.registration.job_id.as_deref(), Some(job.as_str()));
@@ -322,7 +320,7 @@ fn cancel_before_start_creates_no_read_activities_and_retry_keeps_the_original_j
     drop(connection);
     let replay = service.retry(&active, &retry_request).unwrap();
     assert_eq!(replay.attempt_id, retried.attempt_id);
-    assert_eq!(replay.state, StructureRunStateDto::Succeeded);
+    assert_eq!(replay.state, RunState::Succeeded);
     assert_eq!(tasks.task_count(), 0);
 }
 
@@ -330,7 +328,7 @@ fn cancel_before_start_creates_no_read_activities_and_retry_keeps_the_original_j
 fn target_retry_executes_only_the_selected_actual_range() {
     let fixture = Fixture::new();
     let request = submission(&fixture, true);
-    let domain: StructureSubmission = serde_json::from_str(&request.submission_json).unwrap();
+    let domain = &request.submission;
     let target_id = domain.targets[0].identity().unwrap();
     let other_id = domain.targets[1].identity().unwrap();
     let active = active(&fixture);
@@ -340,22 +338,24 @@ fn target_retry_executes_only_the_selected_actual_range() {
         Arc::new(StructureRunCapabilityPort::ordinary()),
     );
     let planned = service.plan(&active, &request).unwrap();
-    let original = record(&active, &planned.run_id);
+    let original = record(&active, &planned.reference.run_id);
     service
         .cancel(
             &active,
-            &StructureRunCancelRequestDto {
-                run_id: planned.run_id.clone(),
-                scope: StructureRunScopeDto::Run {},
+            &CancelRunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone(),
+                scope: RunScope::Run,
             },
         )
         .unwrap();
     let retry = service
         .retry(
             &active,
-            &StructureRunRetryRequestDto {
-                run_id: planned.run_id.clone(),
-                scope: StructureRunScopeDto::Targets {
+            &RetryRunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone(),
+                scope: RunScope::Targets {
                     target_ids: vec![target_id.clone()],
                 },
                 client_request_key: "only-first-range".into(),
@@ -369,7 +369,7 @@ fn target_retry_executes_only_the_selected_actual_range() {
         ),
         Some(Ok(()))
     );
-    let current = record(&active, &planned.run_id);
+    let current = record(&active, &planned.reference.run_id);
     assert_eq!(current.state, RunState::Succeeded);
     assert_eq!(current.registration.owner.attempt_id, retry.attempt_id);
     let connection = active.connection().unwrap();
@@ -405,12 +405,13 @@ fn an_unknown_target_cancel_preserves_the_original_run_and_task_scope() {
         Arc::new(StructureRunCapabilityPort::ordinary()),
     );
     let planned = service.plan(&active, &request).unwrap();
-    let original = record(&active, &planned.run_id);
+    let original = record(&active, &planned.reference.run_id);
     let rejected = service.cancel(
         &active,
-        &StructureRunCancelRequestDto {
-            run_id: planned.run_id.clone(),
-            scope: StructureRunScopeDto::Targets {
+        &CancelRunRequest {
+            case_id: fixture.case_id.0.clone(),
+            run_id: planned.reference.run_id.clone(),
+            scope: RunScope::Targets {
                 target_ids: vec!["foreign-target".into()],
             },
         },
@@ -421,18 +422,20 @@ fn an_unknown_target_cancel_preserves_the_original_run_and_task_scope() {
             persistence_sqlite::repositories::structure_run_control_repo::RunControlError::UnknownTarget
         ))
     ));
-    assert_eq!(record(&active, &planned.run_id), original);
+    assert_eq!(record(&active, &planned.reference.run_id), original);
     assert_eq!(tasks.task_count(), 0);
     assert_eq!(
         StructureRunQueryService::new()
             .get_run(
                 &active,
-                &StructureRunRequestDto {
-                    run_id: planned.run_id
+                &RunRequest {
+                    case_id: fixture.case_id.0.clone(),
+                    run_id: planned.reference.run_id
                 }
             )
             .unwrap()
+            .reference
             .state,
-        StructureRunStateDto::Queued
+        RunState::Queued
     );
 }

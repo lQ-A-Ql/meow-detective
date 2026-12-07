@@ -49,9 +49,11 @@ pub(crate) fn matching_identity<'a>(
     identities
         .iter()
         .find(|identity| MetadataFingerprint::from_metadata(&identity.metadata) == *fingerprint)
-        .ok_or_else(|| super::BitLockerServiceError::EvidenceBinding(std::io::Error::other(
-            "BitLocker metadata identity changed",
-        )))
+        .ok_or_else(|| {
+            super::BitLockerServiceError::EvidenceBinding(std::io::Error::other(
+                "BitLocker metadata identity changed",
+            ))
+        })
 }
 
 fn protector(code: u16, kind: ProtectorKind) -> BitLockerProtector {

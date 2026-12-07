@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use domain::import::benchmark::ImportBenchmarkState;
 use domain::structure::{RunState, StructureSubmission};
 use import_core::{
     import_pipeline::source_import_operation_id,
@@ -8,7 +9,7 @@ use import_core::{
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationState,
 };
-use transport::{dto::import_benchmark::ImportBenchmarkStateDto, ServiceErrorCategory};
+use transport::ServiceErrorCategory;
 
 use super::{StructureRunExecution, StructureRunServiceError};
 
@@ -29,9 +30,9 @@ pub(super) fn finish(
             outcome = Err(error.into());
         }
         let state = match &outcome {
-            Ok(RunState::Cancelled) => ImportBenchmarkStateDto::Cancelled,
-            Ok(RunState::Succeeded | RunState::Partial) => ImportBenchmarkStateDto::Completed,
-            _ => ImportBenchmarkStateDto::Failed,
+            Ok(RunState::Cancelled) => ImportBenchmarkState::Cancelled,
+            Ok(RunState::Succeeded | RunState::Partial) => ImportBenchmarkState::Completed,
+            _ => ImportBenchmarkState::Failed,
         };
         profiler.record_workflow(started.elapsed(), state);
         if let Some(error) = profiler.output_error() {

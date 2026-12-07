@@ -13,12 +13,13 @@ use app_services::{
     },
 };
 use chrono::{TimeZone, Utc};
-use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::fjall::{
     timeline_projection_marker_envelope, KeyspaceName, PersistMode, TimelineProjectionState,
     TimelineRecord,
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use rusqlite::Connection;
 use source_kernel::source_db::{open_fjall_source_for_build, open_source_db};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
@@ -29,17 +30,15 @@ mod projection_support;
 mod query_identity;
 
 fn rejected_reference(
-    case: &source_kernel::active_case::ActiveCase,
+    connection: &Connection,
+    case_id: &CaseId,
     source: &str,
     local: &str,
 ) -> domain::evidence_lineage::EvidenceRef {
-    let connection = case.connection().unwrap();
     let (revision, _) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &connection,
-        )
-        .current(&case.meta.id.0, source)
-        .unwrap();
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+            .current(&case_id.0, source)
+            .unwrap();
     domain::evidence_lineage::EvidenceRef::timeline(
         domain::evidence_lineage::GenerationRef::new(revision, "unavailable-projection").unwrap(),
         domain::TimelineEventId(local.into()),
@@ -178,7 +177,7 @@ fn missing_marker_blocks_explicit_reads_and_is_skipped_by_case_queries() {
                 conn,
                 &case.case_root,
                 &case.meta.id,
-                &rejected_reference(&case, "legacy", "e1"),
+                &rejected_reference(conn, &case.meta.id, "legacy", "e1"),
             )
             .is_err())
         })
@@ -260,7 +259,7 @@ fn building_source_is_skipped_by_cross_source_readers_but_blocks_explicit_querie
         &connection,
         &case.case_root,
         &case.meta.id,
-        &rejected_reference(&case, "building", "b1"),
+        &rejected_reference(&connection, &case.meta.id, "building", "b1"),
     );
     let Err(TimelineServiceError::ProjectionNotReady { status, .. }) = by_id else {
         panic!("explicit get-by-id on a building source must return ProjectionNotReady");
@@ -337,7 +336,7 @@ fn explicit_queries_return_typed_not_ready_error() {
         &connection,
         &case.case_root,
         &case.meta.id,
-        &rejected_reference(&case, "building", "b1"),
+        &rejected_reference(&connection, &case.meta.id, "building", "b1"),
     );
     let Err(TimelineServiceError::ProjectionNotReady {
         source_id, status, ..

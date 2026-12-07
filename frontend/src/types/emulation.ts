@@ -1,194 +1,42 @@
-export type EmulationState = 'descriptorReady' | 'running' | 'quiescing' | 'released' | 'failedCleanupPending';
-
-export type EmulationControlMode = 'interactiveOnly';
-
-export type EmulationGuestPhase = 'unknown' | 'booting' | 'filesystemMounted';
-
-export type EmulationNetworkMode = 'off' | 'hostOnly' | 'nat' | 'bridged';
-
-export interface EmulationOptions {
-  networkMode: EmulationNetworkMode;
-  clipboard: boolean;
-  timeSync: boolean;
-  processorCount: number;
-  memoryMib: number;
-}
-
-export interface PrepareEmulationRequest {
-  dataSourceId: string;
-  recoveryIsoPath?: string | null;
-  allowDirectBoot?: boolean;
-  options?: EmulationOptions;
-}
-
-export interface EmulationInstall {
-  partitionIndex: number;
-  platform?: 'windows' | 'linux';
-  osdataPresent: boolean;
-  samPresent: boolean;
-  utilmanBypassAvailable: boolean;
-  osdataEmpty?: boolean;
-  osReleasePrettyName?: string;
-  kernelPresent?: boolean;
-  fstabPresent?: boolean;
-  bootRiskNotes?: string[];
-}
-
-export interface DirectNtfsVolume {
-  bytesPerSector: number;
-  logicalMediaBytes: number;
-  declaredVolumeBytes: number;
-  verifiedExtentBytes?: number;
-  volumeSerial: string;
-}
-
-export interface EmulationPreflight {
-  dataSourceId: string;
-  mediaPlan?: EmulationMediaPlan;
-  directVolume?: DirectNtfsVolume;
-  installs: EmulationInstall[];
-  recommendedBootRoute: 'recoveryMedia' | 'directSystem';
-  maintenanceToolAvailable?: boolean;
-}
-
-export interface EmulationMediaPlan {
-  media: {
-    dataSourceId: string;
-    name: string;
-    kind: string;
-    sourceRevision: number;
-    logicalBytes: number;
-  }[];
-  bootDataSourceId?: string;
-  firmware: string;
-  blockers: string[];
-}
-
-export interface EmulationSessionStatus {
-  sessionId: string;
-  dataSourceId: string;
-  state: EmulationState;
-  logicalLength: number;
-  controlMode: EmulationControlMode;
-  guestPhase?: EmulationGuestPhase;
-  maintenanceMedia?: boolean;
-  error?: string | null;
-}
-
-export interface EmulationBypassAccount {
-  rid: number;
-  username: string;
-  disabled: boolean;
-  lockedOut: boolean;
-  hasPassword: boolean;
-}
-
-export type EmulationBypassAction = 'clearPassword' | 'enableAndClearPassword';
-
-export interface EmulationBypassApplyRequest {
-  sessionId: string;
-  partitionIndex: number;
-  rid: number;
-  action: EmulationBypassAction;
-}
-
-export interface EmulationBypassResult {
-  sessionId: string;
-  dataSourceId: string;
-  partitionIndex: number;
-  rid: number;
-  username: string;
-  passwordCleared: boolean;
-  accountEnabled: boolean;
-  alreadyPasswordless: boolean;
-}
-
-export interface EmulationOsdataCleanupRequest {
-  sessionId: string;
-  partitionIndex: number;
-}
-
-export type EmulationOsdataCleanupState = 'removed' | 'absent' | 'refusedNonEmpty';
-
-export interface EmulationOsdataCleanupResult {
-  sessionId: string;
-  dataSourceId: string;
-  partitionIndex: number;
-  state: EmulationOsdataCleanupState;
-  editsApplied: number;
-}
-
-export interface EmulationLinuxAccount {
-  username: string;
-  hasPassword: boolean;
-  locked: boolean;
-}
-
-export interface EmulationLinuxBypassRequest {
-  sessionId: string;
-  partitionIndex: number;
-  username: string;
-}
-
-export type EmulationEfiFallbackStrategy = 'shim' | 'grub' | 'systemdBoot';
-
-export interface EmulationEfiFallbackResult {
-  sessionId: string;
-  dataSourceId: string;
-  espPartitionIndex: number;
-  strategy?: EmulationEfiFallbackStrategy | null;
-  filesWritten: string[];
-  alreadyPresent: boolean;
-}
-
-export type EmulationFsVolumeState = 'clean' | 'dirty' | 'unsupported';
-
-export interface EmulationFsRepairItem {
-  partitionIndex: number;
-  initialState: EmulationFsVolumeState;
-  state: EmulationFsVolumeState;
-  repaired: boolean;
-  logBytes: number;
-}
-
-export interface EmulationFsRepairResult {
-  sessionId: string;
-  dataSourceId: string;
-  items: EmulationFsRepairItem[];
-}
-
-export type EmulationLinuxBypassStatus = 'applied' | 'unavailable';
-
-export type EmulationLinuxBypassMethod = 'hostInPlace' | 'none';
-
-export type EmulationLinuxBypassBlocker =
-  'sharedExtents' | 'dirtyLog' | 'encryptedVolume' | 'unsupportedLayout' | 'accountNotFound' | 'hashSchemeUnknown';
-
-export interface EmulationLinuxBypassResult {
-  sessionId: string;
-  dataSourceId: string;
-  partitionIndex: number;
-  username: string;
-  passwordSet: boolean;
-  alreadyConfigured: boolean;
-  status: EmulationLinuxBypassStatus;
-  method: EmulationLinuxBypassMethod;
-  reason?: EmulationLinuxBypassBlocker | null;
-}
-
-export interface EmulationLinuxBypassInspectRequest {
-  sessionId: string;
-  partitionIndex: number;
-}
-
-export interface EmulationLinuxBypassInspection {
-  sessionId: string;
-  dataSourceId: string;
-  partitionIndex: number;
-  filesystem: string;
-  volumeReflinkEnabled: boolean;
-  targetInodeReflink?: boolean | null;
-  logClean: boolean;
-  recommendedMethod: EmulationLinuxBypassMethod;
-  blockers: EmulationLinuxBypassBlocker[];
-}
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import type {
+  PrepareRequestSchema,
+  BypassRequestSchema,
+  SessionPartitionRequestSchema,
+  LinuxBypassRequestSchema,
+} from '@/gen/proto/meow/emulation/v1/emulation_pb';
+export {
+  SessionState as EmulationState,
+  GuestPhase as EmulationGuestPhase,
+  NetworkMode as EmulationNetworkMode,
+  BypassAction as EmulationBypassAction,
+  OsdataCleanupState as EmulationOsdataCleanupState,
+  LinuxBypassStatus as EmulationLinuxBypassStatus,
+  LinuxBypassMethod as EmulationLinuxBypassMethod,
+  LinuxBypassBlocker as EmulationLinuxBypassBlocker,
+  EfiFallbackStrategy as EmulationEfiFallbackStrategy,
+  FsVolumeState as EmulationFsVolumeState,
+  InstallPlatform as EmulationInstallPlatform,
+} from '@/gen/proto/meow/emulation/v1/emulation_pb';
+export type {
+  Options as EmulationOptions,
+  Install as EmulationInstall,
+  DirectNtfsVolume,
+  Preflight as EmulationPreflight,
+  MediaPlan as EmulationMediaPlan,
+  SessionStatus as EmulationSessionStatus,
+  BypassAccount as EmulationBypassAccount,
+  BypassResult as EmulationBypassResult,
+  OsdataCleanupResult as EmulationOsdataCleanupResult,
+  LinuxAccount as EmulationLinuxAccount,
+  LinuxBypassResult as EmulationLinuxBypassResult,
+  LinuxBypassInspection as EmulationLinuxBypassInspection,
+  EfiFallbackResult as EmulationEfiFallbackResult,
+  FsRepairItem as EmulationFsRepairItem,
+  FsRepairResult as EmulationFsRepairResult,
+} from '@/gen/proto/meow/emulation/v1/emulation_pb';
+export type PrepareEmulationRequest = MessageInitShape<typeof PrepareRequestSchema>;
+export type EmulationBypassApplyRequest = MessageInitShape<typeof BypassRequestSchema>;
+export type EmulationOsdataCleanupRequest = MessageInitShape<typeof SessionPartitionRequestSchema>;
+export type EmulationLinuxBypassRequest = MessageInitShape<typeof LinuxBypassRequestSchema>;
+export type EmulationLinuxBypassInspectRequest = MessageInitShape<typeof SessionPartitionRequestSchema>;

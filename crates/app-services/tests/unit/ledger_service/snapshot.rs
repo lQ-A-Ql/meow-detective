@@ -36,13 +36,16 @@ fn subsequent_page_performs_bounded_sqlite_work_and_keeps_the_observation_connec
     let observation_handle = {
         let mut guard = service.snapshot.lock().unwrap();
         let snapshot = guard.as_mut().unwrap();
-        snapshot.connection.progress_handler(
-            1,
-            Some(move || {
-                count.fetch_add(1, Ordering::Relaxed);
-                false
-            }),
-        ).unwrap();
+        snapshot
+            .connection
+            .progress_handler(
+                1,
+                Some(move || {
+                    count.fetch_add(1, Ordering::Relaxed);
+                    false
+                }),
+            )
+            .unwrap();
         &snapshot.connection as *const Connection as usize
     };
     let next = service

@@ -1,35 +1,51 @@
 use app_services::analysis_service;
-use domain::DataSourceId;
-use tauri::{AppHandle, State};
-use transport::{
-    commands::RunPluginExtractionRequest, dto::AnalysisExtractionRunDto, CommandError,
+use domain::analysis_query::{requests::SourceQuery, AnalysisExtractionRunDto};
+use tauri::{
+    ipc::{Request, Response},
+    AppHandle, State,
 };
+use transport::CommandError;
 
+use super::super::support::source_request;
 use crate::events::event_bridge;
 use crate::state::AppState;
 use crate::{
     analysis_task_jobs::{self, AnalysisTaskRequest},
-    commands::command_support::require_active_case,
+    commands::command_support::ActiveCaseSnapshot,
 };
 
 const PLUGIN_CATEGORIES: &[&str] = &["PluginArtifacts"];
 
-#[tauri::command]
-pub async fn run_plugin_extraction(
+#[tauri::command(async)]
+pub fn run_plugin_extraction(
     app: AppHandle,
     state: State<'_, AppState>,
-    request: RunPluginExtractionRequest,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let request = source_request(state.inner(), &request);
+    let state = state.inner().clone();
+    async move {
+        let result = match request {
+            Ok((active, request)) => run(app, state, active, request).await,
+            Err(error) => Err(error),
+        };
+        Response::new(transport::analysis::extraction_run(result))
+    }
+}
+
+async fn run(
+    app: AppHandle,
+    app_state: AppState,
+    active: ActiveCaseSnapshot,
+    request: SourceQuery,
 ) -> Result<AnalysisExtractionRunDto, CommandError> {
-    request.validate().map_err(CommandError::invalid_input)?;
-    let app_state = state.inner().clone();
     let source_runtime = analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
         app_state.bitlocker_runtime.clone(),
     );
-    let data_source_id = DataSourceId(request.data_source_id);
+    let data_source_id = request.data_source_id;
     let run_id = uuid::Uuid::new_v4().to_string();
 
     tauri::async_runtime::spawn_blocking(move || {
-        let active = require_active_case(&app_state)?;
         let case_id = active.meta.id.0.clone();
         let case_root = active.case_root.clone();
         let worker_case_id = case_id.clone();

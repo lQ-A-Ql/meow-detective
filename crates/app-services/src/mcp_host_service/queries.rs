@@ -17,28 +17,26 @@ pub fn execute_tool(
 ) -> Result<Value, McpHostServiceError> {
     validate_arguments(name, arguments)?;
     match name {
+        "forensics.get_timeline_events"
+        | "forensics.get_timeline_event"
+        | "forensics.get_timeline_facets" => super::timeline::execute(&context, name, arguments),
         "forensics.get_current_case" => Ok(super::current_case::get_current_case(&context)),
         "forensics.list_jobs" => {
             let jobs = crate::job_service::get_jobs_from_db(context.connection)
                 .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
-            serde_json::to_value(jobs)
-                .map(|value| {
-                    value
-                        .as_array()
-                        .map(|items| {
-                            items
-                                .iter()
-                                .cloned()
-                                .map(super::sanitization::job_snapshot)
-                                .collect()
-                        })
-                        .unwrap_or(value)
+            jobs.into_iter()
+                .map(|job| {
+                    transport::jobs::snapshot_json(job)
+                        .map(super::sanitization::job_snapshot)
+                        .map_err(|error| McpHostServiceError::Invalid(error.message))
                 })
-                .map_err(McpHostServiceError::from)
+                .collect::<Result<Vec<_>, _>>()
+                .map(Value::Array)
         }
         "forensics.get_job" => {
-            let request: transport::dto::mcp_host::McpHostJobRequestDto =
-                serde_json::from_value(arguments.clone())?;
+            let request: transport::proto::meow::mcp::v1::HostJobRequest =
+                transport::proto_json::from_value("meow.mcp.v1.HostJobRequest", arguments.clone())
+                    .map_err(|_| McpHostServiceError::InvalidInput)?;
             let job = crate::job_service::get_job_from_db(
                 context.connection,
                 &domain::JobId(request.job_id),
@@ -47,13 +45,14 @@ pub fn execute_tool(
                 crate::job_service::JobServiceError::NotFound(_) => McpHostServiceError::NotFound,
                 other => McpHostServiceError::Invalid(other.to_string()),
             })?;
-            serde_json::to_value(job)
+            transport::jobs::snapshot_json(job)
                 .map(super::sanitization::job_snapshot)
-                .map_err(McpHostServiceError::from)
+                .map_err(|error| McpHostServiceError::Invalid(error.message))
         }
         "forensics.get_task" => {
-            let request: transport::dto::mcp_host::McpHostTaskRequestDto =
-                serde_json::from_value(arguments.clone())?;
+            let request: transport::proto::meow::mcp::v1::HostTaskRequest =
+                transport::proto_json::from_value("meow.mcp.v1.HostTaskRequest", arguments.clone())
+                    .map_err(|_| McpHostServiceError::InvalidInput)?;
             let task = crate::evidence_tasks::get(
                 context.connection,
                 &context.case_meta.id,
@@ -66,7 +65,10 @@ pub fn execute_tool(
                     McpHostServiceError::Invalid(error.message)
                 }
             })?;
-            serde_json::to_value(task).map_err(McpHostServiceError::from)
+            let message = transport::evidence_tasks::task_to_proto(task)
+                .map_err(|error| McpHostServiceError::Invalid(error.message))?;
+            transport::proto_json::to_value("meow.tasks.v1.EvidenceTask", &message)
+                .map_err(McpHostServiceError::from)
         }
         "forensics.list_data_sources" => super::data_sources::list_data_sources(&context),
         "forensics.get_data_source" => super::data_sources::get_data_source(&context, arguments),

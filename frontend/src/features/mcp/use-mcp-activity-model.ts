@@ -1,7 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { callMcpHostTool } from '@/lib/api/mcp-host';
 import { useCurrentCase } from '@/features/case/hooks';
-import type { JobSnapshot } from '@/types/jobs';
+import { fromJson } from '@bufbuild/protobuf';
+import { JobSnapshotSchema } from '@/gen/proto/meow/jobs/v1/jobs_pb';
+import { jobSnapshot } from '@/lib/api/jobs-codec';
+import { mcpJsonValue } from '@/lib/api/mcp-json-codec';
 import type { McpHostMetrics } from '@/types/mcpHost';
 
 async function readTool<T>(name: string): Promise<T> {
@@ -24,7 +27,10 @@ export function useMcpActivityModel(enabled: boolean) {
   });
   const jobs = useQuery({
     queryKey: ['mcp-host', 'activity', caseId ?? null, 'jobs'],
-    queryFn: () => readTool<JobSnapshot[]>('forensics.list_jobs'),
+    queryFn: async () =>
+      (await readTool<unknown[]>('forensics.list_jobs')).map((value) =>
+        jobSnapshot(fromJson(JobSnapshotSchema, mcpJsonValue(value))),
+      ),
     enabled: available,
     retry: false,
   });

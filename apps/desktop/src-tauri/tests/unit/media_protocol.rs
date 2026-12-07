@@ -222,7 +222,10 @@ fn write_exfat_raw_fixture(path: &std::path::Path) -> std::io::Result<()> {
 
 #[test]
 fn protocol_url_encodes_opaque_handle() {
-    let url = format!("evidence-media://handle/{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode("opaque-handle-123"));
+    let url = format!(
+        "evidence-media://handle/{}",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode("opaque-handle-123")
+    );
     assert_eq!(url, "evidence-media://handle/b3BhcXVlLWhhbmRsZS0xMjM");
 }
 

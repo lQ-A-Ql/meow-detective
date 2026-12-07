@@ -1,10 +1,10 @@
 use super::super::confidence_rank;
 use super::super::coverage::build_family_coverage;
 use chrono::Utc;
+use domain::analysis_query::CorrelationSnapshot;
 use std::cmp::Reverse;
-use transport::dto::CorrelationSnapshotDto;
 
-pub(super) fn finalize_local_snapshot(snapshot: &mut CorrelationSnapshotDto) {
+pub(super) fn finalize_local_snapshot(snapshot: &mut CorrelationSnapshot) {
     snapshot
         .nodes
         .sort_by_key(|node| (node.kind.clone(), node.title.clone(), node.id.clone()));

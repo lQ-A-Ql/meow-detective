@@ -1,15 +1,15 @@
 use super::super::CorrelationError;
 use chrono::Utc;
+use domain::analysis_query::{CorrelationConfidence, CorrelationLead};
 use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge};
 use persistence_source::repositories::correlation_repo;
 use persistence_sqlite::repositories::graph_repo::GraphRepo;
 use rusqlite::Connection;
-use transport::dto::{CorrelationConfidenceDto, CorrelationLeadDto};
 
 pub(crate) fn persist_correlation_edges(
     conn: &Connection,
-    leads: &[CorrelationLeadDto],
+    leads: &[CorrelationLead],
 ) -> Result<(), CorrelationError> {
     if leads.is_empty() {
         return Ok(());
@@ -34,7 +34,7 @@ fn resolve_case_id(conn: &Connection) -> Result<Option<String>, CorrelationError
 }
 
 fn build_edges(
-    leads: &[CorrelationLeadDto],
+    leads: &[CorrelationLead],
     case_id: &str,
     created_at: &str,
 ) -> Result<Vec<GraphEdge>, CorrelationError> {
@@ -59,17 +59,17 @@ fn build_edges(
     Ok(edges)
 }
 
-fn map_correlation_confidence(confidence: &CorrelationConfidenceDto) -> f64 {
+fn map_correlation_confidence(confidence: &CorrelationConfidence) -> f64 {
     match confidence {
-        CorrelationConfidenceDto::Direct => 1.0,
-        CorrelationConfidenceDto::Strong => 0.9,
-        CorrelationConfidenceDto::Weak => 0.5,
-        CorrelationConfidenceDto::Heuristic => 0.3,
+        CorrelationConfidence::Direct => 1.0,
+        CorrelationConfidence::Strong => 0.9,
+        CorrelationConfidence::Weak => 0.5,
+        CorrelationConfidence::Heuristic => 0.3,
     }
 }
 
 fn build_correlation_provenance(
-    lead: &CorrelationLeadDto,
+    lead: &CorrelationLead,
     artifact_id: &str,
 ) -> Result<String, serde_json::Error> {
     let origin = lead

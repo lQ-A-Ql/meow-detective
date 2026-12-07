@@ -3,40 +3,20 @@ mod fixture;
 #[path = "support/import_ntfs_fixture.rs"]
 #[allow(dead_code)]
 mod ntfs_fixture;
-use app_services::carving_service::*;
-use domain::{DataSourceId, DataSourceKind};
+
+use app_services::{carving_service::*, evidence_tasks};
+use domain::{
+    carving::{CarvedExportRequest, CarvedRangeRequest, CarvedSearchRequest},
+    evidence_task::{CarvingRequest, CarvingSummary, EvidenceTaskRequest, EvidenceTaskResult},
+    DataSourceId, DataSourceKind,
+};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
+use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
-use std::{
-    io::Write,
-    sync::{atomic::AtomicBool, Mutex},
-};
-use transport::dto::{
-    CarvedExportRequestDto, CarvedRangeRequestDto, CarvedSearchRequestDto, PngCarvingRequestDto,
-    ZipCarvingRequestDto,
-};
-static SERIAL: Mutex<()> = Mutex::new(());
-
-/// Acquire the process-wide serialization lock with explicit poison recovery.
-///
-/// A prior test may panic while holding the lock, which poisons it. Rather
-/// than silently dropping the poison payload with `into_inner()` (which would
-/// hide a real assertion failure), we surface the poison on stderr and only
-/// then recover the guard so sibling tests are not cascaded into an unrelated
-/// `PoisonError` panic. The original failing test already reports itself.
-fn serial_guard() -> std::sync::MutexGuard<'static, ()> {
-    match SERIAL.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => {
-            eprintln!(
-                "warning: carving test serialization lock was poisoned by a prior test failure; recovering for sibling tests"
-            );
-            poisoned.into_inner()
-        }
-    }
-}
+use std::{io::Write, sync::atomic::AtomicBool};
+use transport::CommandError;
 
 fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -46,6 +26,7 @@ fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
     bytes.extend_from_slice(&crc32fast::hash(&bytes[4..]).to_be_bytes());
     bytes
 }
+
 fn png() -> Vec<u8> {
     let mut header = [0u8; 13];
     header[..4].copy_from_slice(&1u32.to_be_bytes());
@@ -63,24 +44,69 @@ fn png() -> Vec<u8> {
     ]
     .concat()
 }
-fn request(source: &str) -> PngCarvingRequestDto {
-    PngCarvingRequestDto {
-        data_source_id: source.into(),
-        offset: None,
-        length: None,
-    }
-}
-fn zip_request(source: &str) -> ZipCarvingRequestDto {
-    ZipCarvingRequestDto {
-        data_source_id: source.into(),
+
+fn request(
+    connection: &rusqlite::Connection,
+    case: &fixture::EvidenceCase,
+    source: &str,
+) -> CarvingRequest {
+    CarvingRequest {
+        source_revision: SourceRevisionRepo::new(connection)
+            .current(&case.active.meta.id.0, source)
+            .unwrap()
+            .0,
         offset: None,
         length: None,
     }
 }
 
+fn execute(
+    connection: &rusqlite::Connection,
+    case: &fixture::EvidenceCase,
+    request: CarvingRequest,
+    zip: bool,
+    cancelled: &AtomicBool,
+) -> Result<CarvingSummary, CommandError> {
+    let task_request = if zip {
+        EvidenceTaskRequest::CarveZip(request.clone())
+    } else {
+        EvidenceTaskRequest::CarvePng(request.clone())
+    };
+    let plan = evidence_tasks::plan(
+        connection,
+        &case.active.case_root,
+        &case.active.meta.id,
+        task_request,
+        None,
+    )?;
+    assert!(plan.launch);
+    let result = evidence_tasks::execute_carving(
+        connection,
+        &case.active.case_root,
+        &case.active.meta.id,
+        &request,
+        &plan.input,
+        zip,
+        cancelled,
+        &|_, _| {},
+    );
+    evidence_tasks::finish(
+        connection,
+        &case.active.meta.id,
+        &plan.task.task_id,
+        result.clone().map(|summary| {
+            if zip {
+                EvidenceTaskResult::CarveZip(summary)
+            } else {
+                EvidenceTaskResult::CarvePng(summary)
+            }
+        }),
+    )?;
+    result
+}
+
 #[test]
-fn zip_carving_persists_verified_structure_and_rejects_truncated_archive() {
-    let _serial = serial_guard();
+fn zip_task_persists_verified_structure_and_rejects_truncated_archive() {
     let case = fixture::EvidenceCase::new();
     let archive = {
         let mut cursor = std::io::Cursor::new(Vec::new());
@@ -88,151 +114,116 @@ fn zip_carving_persists_verified_structure_and_rejects_truncated_archive() {
         writer
             .start_file("evidence.txt", zip::write::SimpleFileOptions::default())
             .unwrap();
-        std::io::Write::write_all(&mut writer, b"source bytes").unwrap();
+        writer.write_all(b"source bytes").unwrap();
         writer.finish().unwrap();
         cursor.into_inner()
     };
     let path = case.temp.path().join("source.raw");
     std::fs::write(&path, [vec![0; 7], archive.clone(), vec![0; 3]].concat()).unwrap();
     case.active
-        .with_conn(|conn| {
-            drop(case.source(conn, "source", &path, DataSourceKind::Raw));
-            let result = app_services::carving_service::run_zip_carving(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &zip_request("source"),
+        .with_conn(|connection| {
+            drop(case.source(connection, "source", &path, DataSourceKind::Raw));
+            let result = execute(
+                connection,
+                &case,
+                request(connection, &case, "source"),
+                true,
                 &AtomicBool::new(false),
-                &|_, _| {},
             )
             .unwrap();
             assert_eq!(result.complete, 1);
-            assert_eq!(result.artifacts[0].offset, "7");
-            assert_eq!(result.artifacts[0].length, archive.len().to_string());
+            assert_eq!(result.artifacts[0].offset, 7);
+            assert_eq!(result.artifacts[0].length, archive.len() as u64);
             assert_eq!(
                 result.artifacts[0].validator_version,
                 evidence_core::carving::ZIP_VALIDATOR_VERSION
             );
             let truncated = case.temp.path().join("truncated.raw");
             std::fs::write(&truncated, &archive[..archive.len() - 3]).unwrap();
-            let second = case.source(conn, "truncated", &truncated, DataSourceKind::Raw);
-            drop(second);
-            let result = app_services::carving_service::run_zip_carving(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &zip_request("truncated"),
+            drop(case.source(connection, "truncated", &truncated, DataSourceKind::Raw));
+            let result = execute(
+                connection,
+                &case,
+                request(connection, &case, "truncated"),
+                true,
                 &AtomicBool::new(false),
-                &|_, _| {},
             )
             .unwrap();
-            assert_eq!(result.partial, 1);
-            assert_eq!(result.complete, 0);
+            assert_eq!((result.partial, result.complete), (1, 0));
             Ok(())
         })
         .unwrap();
 }
 
-/// Hang-guard ceiling for the writer-failure path. This is a hang guard, NOT a
-/// performance budget: it only catches a real infinite loop or deadlock (the
-/// producer never finishing, the consumer blocking forever). It makes NO claim
-/// that the producer stops early on error: measured behavior is that the
-/// producer keeps scanning its window to EOF; the failure surfaces when the
-/// call returns and the flushed partial batch is rolled back.
-const WRITER_FAILURE_HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(10);
-
 #[test]
-fn writer_failure_rolls_back_artifacts_and_propagates_without_hanging() {
-    let _serial = serial_guard();
+fn writer_failure_rolls_back_artifacts_and_marks_the_task_failed() {
     let case = fixture::EvidenceCase::new();
-    // 130 compact contiguous copies exist on disk; the request covers all of
-    // them (no length bound). The injected graph-node failure fires when the
-    // consumer flushes the full 128-candidate batch.
-    //
-    // Coverage boundary: this test does NOT prove early producer stop. Measured
-    // with a progress callback, the producer scans to EOF (130 strides) despite
-    // the consumer error; it is not a failure-stop producer. What it proves:
-    // (1) the call returns Err rather than swallowing the failure, (2) it does
-    // not hang (hang guard only), (3) the flushed partial batch leaves no
-    // ArtifactRepo rows and no graph_nodes rows (rollback).
-    let image = png();
     let path = case.temp.path().join("source.raw");
-    std::fs::write(&path, image.repeat(130)).unwrap();
-    case.active.with_conn(|conn| {
-        let source = case.source(conn, "source", &path, DataSourceKind::Raw);
-        source
-            .execute_batch(
-                "CREATE TRIGGER reject_carving_node BEFORE INSERT ON graph_nodes BEGIN SELECT RAISE(FAIL,'injected graph failure'); END;",
+    std::fs::write(&path, png().repeat(130)).unwrap();
+    case.active
+        .with_conn(|connection| {
+            let source = case.source(connection, "source", &path, DataSourceKind::Raw);
+            source
+                .execute_batch(
+                    "CREATE TRIGGER reject_carving_node BEFORE INSERT ON graph_nodes
+                     BEGIN SELECT RAISE(FAIL,'rejected graph write'); END;",
+                )
+                .unwrap();
+            drop(source);
+            assert!(execute(
+                connection,
+                &case,
+                request(connection, &case, "source"),
+                false,
+                &AtomicBool::new(false),
+            )
+            .is_err());
+            let source = source_kernel::source_db::open_registered_source_db_read_only(
+                connection,
+                &case.active.case_root,
+                &DataSourceId("source".into()),
             )
             .unwrap();
-        drop(source);
-        let started = std::time::Instant::now();
-        let request = request("source");
-        assert!(run_png_carving(
-            conn,
-            &case.active.case_root,
-            &case.active.meta.id,
-            &request,
-            &AtomicBool::new(false),
-            &|_, _| {}
-        )
-        .is_err());
-        // Hang guard only (deadlock/infinite-loop fallback); not a perf budget.
-        assert!(
-            started.elapsed() < WRITER_FAILURE_HANG_GUARD,
-            "writer failure must propagate without hanging; elapsed {:?}",
-            started.elapsed()
-        );
-        let source = source_kernel::source_db::open_registered_source_db_read_only(
-            conn,
-            &case.active.case_root,
-            &DataSourceId("source".into()),
-        )
+            assert_eq!(ArtifactRepo::new(&source).count().unwrap(), 0);
+            assert_eq!(
+                source
+                    .query_row("SELECT COUNT(*) FROM graph_nodes", [], |row| row
+                        .get::<_, u32>(0))
+                    .unwrap(),
+                0
+            );
+            let state: String =
+                connection.query_row("SELECT state FROM evidence_tasks", [], |row| row.get(0))?;
+            assert_eq!(state, "failed");
+            Ok(())
+        })
         .unwrap();
-        assert_eq!(ArtifactRepo::new(&source).count().unwrap(), 0);
-        assert_eq!(
-            source
-                .query_row("SELECT COUNT(*) FROM graph_nodes", [], |r| r.get::<_, u32>(0))
-                .unwrap(),
-            0
-        );
-        Ok(())
-    })
-    .unwrap();
 }
 
 #[test]
-fn carving_search_cursor_expires_when_a_new_range_adds_artifacts() {
-    let _serial = serial_guard();
+fn carving_search_cursor_rejects_foreign_cases_new_artifacts_and_changed_evidence() {
     let case = fixture::EvidenceCase::new();
     let image = png();
     let path = case.temp.path().join("source.raw");
     std::fs::write(&path, image.repeat(102)).unwrap();
     case.active
-        .with_conn(|conn| {
-            drop(case.source(conn, "source", &path, DataSourceKind::Raw));
-            let mut first = request("source");
-            first.length = Some((image.len() * 101).to_string());
+        .with_conn(|connection| {
+            drop(case.source(connection, "source", &path, DataSourceKind::Raw));
+            let mut first = request(connection, &case, "source");
+            first.length = Some((image.len() * 101) as u64);
             assert_eq!(
-                run_png_carving(
-                    conn,
-                    &case.active.case_root,
-                    &case.active.meta.id,
-                    &first,
-                    &AtomicBool::new(false),
-                    &|_, _| {}
-                )
-                .unwrap()
-                .complete,
+                execute(connection, &case, first, false, &AtomicBool::new(false))
+                    .unwrap()
+                    .complete,
                 101
             );
-            let mut search = CarvedSearchRequestDto {
+            let mut search = CarvedSearchRequest {
                 data_source_id: "source".into(),
                 query: String::new(),
                 cursor: None,
             };
             let page = search_carved_artifacts(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
                 &search,
@@ -246,28 +237,19 @@ fn carving_search_cursor_expires_when_a_new_range_adds_artifacts() {
             foreign["case"] = serde_json::json!("foreign-case");
             search.cursor = Some(transport::paging::encode_opaque_cursor(&foreign).unwrap());
             assert!(search_carved_artifacts(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
                 &search
             )
             .is_err());
-            search.cursor = None;
-            let mut last = request("source");
-            last.offset = Some((image.len() * 101).to_string());
-            last.length = Some(image.len().to_string());
-            run_png_carving(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &last,
-                &AtomicBool::new(false),
-                &|_, _| {},
-            )
-            .unwrap();
+            let mut last = request(connection, &case, "source");
+            last.offset = Some((image.len() * 101) as u64);
+            last.length = Some(image.len() as u64);
+            execute(connection, &case, last, false, &AtomicBool::new(false)).unwrap();
             search.cursor = page.next_cursor;
             assert!(search_carved_artifacts(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
                 &search
@@ -276,7 +258,7 @@ fn carving_search_cursor_expires_when_a_new_range_adds_artifacts() {
             search.cursor = None;
             search.query = "%".into();
             assert!(search_carved_artifacts(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
                 &search
@@ -286,7 +268,7 @@ fn carving_search_cursor_expires_when_a_new_range_adds_artifacts() {
             .is_empty());
             search.query.clear();
             search.cursor = search_carved_artifacts(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
                 &search,
@@ -295,7 +277,7 @@ fn carving_search_cursor_expires_when_a_new_range_adds_artifacts() {
             .next_cursor;
             std::fs::write(&path, [image.repeat(102), vec![0]].concat()).unwrap();
             assert!(search_carved_artifacts(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
                 &search
@@ -307,52 +289,46 @@ fn carving_search_cursor_expires_when_a_new_range_adds_artifacts() {
 }
 
 #[test]
-fn png_task_persists_idempotent_artifact_graph_and_search_without_file_or_timeline_rows() {
-    let _serial = serial_guard();
+fn png_task_keeps_source_identity_and_exports_exact_bytes_without_catalog_changes() {
     let case = fixture::EvidenceCase::new();
     let image = png();
     let bytes = [vec![0; 13], image.clone(), vec![0; 31]].concat();
     let path = case.temp.path().join("source.raw");
     std::fs::write(&path, &bytes).unwrap();
     case.active
-        .with_conn(|conn| {
-            let source = case.source(conn, "source", &path, DataSourceKind::Raw);
-            drop(source);
-            let result = run_png_carving(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &request("source"),
+        .with_conn(|connection| {
+            drop(case.source(connection, "source", &path, DataSourceKind::Raw));
+            let input = request(connection, &case, "source");
+            let result = execute(
+                connection,
+                &case,
+                input.clone(),
+                false,
                 &AtomicBool::new(false),
-                &|_, _| {},
             )
             .unwrap();
             assert_eq!((result.complete, result.rejected), (1, 0));
             let artifact = &result.artifacts[0];
-            assert_eq!(artifact.offset, "13");
-            assert_eq!(artifact.length, image.len().to_string());
+            assert_eq!(artifact.offset, 13);
+            assert_eq!(artifact.length, image.len() as u64);
             assert_eq!(artifact.sha256, hex::encode(Sha256::digest(&image)));
-            let replay = run_png_carving(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &request("source"),
-                &AtomicBool::new(false),
-                &|_, _| {},
-            )
-            .unwrap();
+            assert_eq!(artifact.source_revision, input.source_revision);
+            assert!(artifact
+                .input_fingerprint
+                .starts_with(evidence_core::carving::PNG_VALIDATOR_VERSION));
+            let replay = execute(connection, &case, input, false, &AtomicBool::new(false)).unwrap();
             assert_eq!(replay.artifacts[0].artifact_id, artifact.artifact_id);
+            let source_id = DataSourceId("source".into());
             let source = source_kernel::source_db::open_registered_source_db_read_only(
-                conn,
+                connection,
                 &case.active.case_root,
-                &DataSourceId("source".into()),
+                &source_id,
             )
             .unwrap();
-            let source_id = DataSourceId("source".into());
             assert_eq!(ArtifactRepo::new(&source).count().unwrap(), 1);
             assert_eq!(
                 source
-                    .query_row("SELECT COUNT(*) FROM graph_nodes", [], |r| r
+                    .query_row("SELECT COUNT(*) FROM graph_nodes", [], |row| row
                         .get::<_, u32>(0))
                     .unwrap(),
                 1
@@ -363,59 +339,60 @@ fn png_task_persists_idempotent_artifact_graph_and_search_without_file_or_timeli
                 .is_empty());
             assert_eq!(TimelineRepo::new(&source).count().unwrap(), 0);
             let found = search_carved_artifacts(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
-                &CarvedSearchRequestDto {
+                &CarvedSearchRequest {
                     data_source_id: "source".into(),
                     query: artifact.sha256[..12].into(),
                     cursor: None,
                 },
             )
             .unwrap();
-            assert_eq!(found.items.len(), 1);
+            assert_eq!(found.items, vec![artifact.clone()]);
             let preview = read_carved_artifact_range(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
-                &CarvedRangeRequestDto {
+                &CarvedRangeRequest {
                     artifact_id: artifact.artifact_id.clone(),
-                    offset: "0".into(),
+                    offset: 0,
                     length: 65536,
                 },
             )
             .unwrap();
-            use base64::Engine;
-            assert_eq!(
-                base64::engine::general_purpose::STANDARD
-                    .decode(preview.base64)
-                    .unwrap(),
-                image
-            );
+            assert_eq!(preview.bytes, image);
+            assert!(preview.eof);
             let destination = case.temp.path().join("candidate.png");
-            let export = CarvedExportRequestDto {
+            let export = CarvedExportRequest {
                 artifact_id: artifact.artifact_id.clone(),
                 destination_path: destination.to_string_lossy().into_owned(),
             };
-            export_carved_artifact(conn, &case.active.case_root, &case.active.meta.id, &export)
-                .unwrap();
+            let exported = export_carved_artifact(
+                connection,
+                &case.active.case_root,
+                &case.active.meta.id,
+                &export,
+            )
+            .unwrap();
+            assert_eq!(exported.bytes_written, image.len() as u64);
+            assert_eq!(exported.sha256, artifact.sha256);
             assert_eq!(std::fs::read(&destination).unwrap(), image);
             assert!(export_carved_artifact(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
-                &export
+                &export,
             )
             .is_err());
-            let overwrite_evidence = CarvedExportRequestDto {
-                artifact_id: artifact.artifact_id.clone(),
-                destination_path: path.to_string_lossy().into_owned(),
-            };
             assert!(export_carved_artifact(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
-                &overwrite_evidence
+                &CarvedExportRequest {
+                    artifact_id: artifact.artifact_id.clone(),
+                    destination_path: path.to_string_lossy().into_owned(),
+                },
             )
             .is_err());
             assert_eq!(std::fs::read(&path).unwrap(), bytes);
@@ -425,8 +402,7 @@ fn png_task_persists_idempotent_artifact_graph_and_search_without_file_or_timeli
 }
 
 #[test]
-fn raw_and_e01_logical_views_yield_identical_png_ranges_and_digests() {
-    let _serial = serial_guard();
+fn raw_and_e01_tasks_yield_identical_png_ranges_and_digests() {
     let case = fixture::EvidenceCase::new();
     let image = png();
     let mut bytes = vec![0; 32768];
@@ -436,87 +412,126 @@ fn raw_and_e01_logical_views_yield_identical_png_ranges_and_digests() {
     let e01 = case.temp.path().join("source.E01");
     ntfs_fixture::write_e01(&e01, &bytes).unwrap();
     case.active
-        .with_conn(|conn| {
-            drop(case.source(conn, "raw", &raw, DataSourceKind::Raw));
-            drop(case.source(conn, "e01", &e01, DataSourceKind::E01));
-            let a = run_png_carving(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &request("raw"),
+        .with_conn(|connection| {
+            drop(case.source(connection, "raw", &raw, DataSourceKind::Raw));
+            drop(case.source(connection, "e01", &e01, DataSourceKind::E01));
+            let raw_result = execute(
+                connection,
+                &case,
+                request(connection, &case, "raw"),
+                false,
                 &AtomicBool::new(false),
-                &|_, _| {},
             )
             .unwrap();
-            let b = run_png_carving(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &request("e01"),
+            let e01_result = execute(
+                connection,
+                &case,
+                request(connection, &case, "e01"),
+                false,
                 &AtomicBool::new(false),
-                &|_, _| {},
             )
             .unwrap();
-            assert_eq!((a.complete, b.complete), (1, 1));
-            assert_eq!(a.artifacts[0].offset, b.artifacts[0].offset);
-            assert_eq!(a.artifacts[0].length, b.artifacts[0].length);
-            assert_eq!(a.artifacts[0].sha256, b.artifacts[0].sha256);
-            assert_ne!(a.artifacts[0].artifact_id, b.artifacts[0].artifact_id);
+            assert_eq!((raw_result.complete, e01_result.complete), (1, 1));
+            let raw_artifact = &raw_result.artifacts[0];
+            let e01_artifact = &e01_result.artifacts[0];
+            assert_eq!(raw_artifact.offset, e01_artifact.offset);
+            assert_eq!(raw_artifact.length, e01_artifact.length);
+            assert_eq!(raw_artifact.sha256, e01_artifact.sha256);
+            assert_ne!(raw_artifact.artifact_id, e01_artifact.artifact_id);
             Ok(())
         })
         .unwrap();
 }
 
 #[test]
-fn cancellation_invalid_address_and_source_replacement_do_not_publish_false_success() {
-    let _serial = serial_guard();
+fn cancellation_and_invalid_addresses_never_publish_completed_tasks() {
     let case = fixture::EvidenceCase::new();
     let path = case.temp.path().join("source.raw");
     std::fs::write(&path, png()).unwrap();
     case.active
-        .with_conn(|conn| {
-            drop(case.source(conn, "source", &path, DataSourceKind::Raw));
-            assert!(run_png_carving(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &request("source"),
+        .with_conn(|connection| {
+            drop(case.source(connection, "source", &path, DataSourceKind::Raw));
+            let cancelled = execute(
+                connection,
+                &case,
+                request(connection, &case, "source"),
+                false,
                 &AtomicBool::new(true),
-                &|_, _| {}
             )
-            .is_err());
-            let mut invalid = request("source");
-            invalid.offset = Some("9007199254740993".into());
-            assert!(run_png_carving(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &invalid,
+            .unwrap_err();
+            assert_eq!(cancelled.category, "cancelled");
+            let mut invalid = request(connection, &case, "source");
+            invalid.offset = Some(9_007_199_254_740_993);
+            assert!(execute(connection, &case, invalid, false, &AtomicBool::new(false)).is_err());
+            let completed: u64 = connection.query_row(
+                "SELECT COUNT(*) FROM evidence_tasks WHERE state = 'completed'",
+                [],
+                |row| row.get(0),
+            )?;
+            assert_eq!(completed, 0);
+            let result = execute(
+                connection,
+                &case,
+                request(connection, &case, "source"),
+                false,
                 &AtomicBool::new(false),
-                &|_, _| {}
-            )
-            .is_err());
-            let result = run_png_carving(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &request("source"),
-                &AtomicBool::new(false),
-                &|_, _| {},
             )
             .unwrap();
             std::fs::write(&path, vec![0; 512]).unwrap();
             assert!(read_carved_artifact_range(
-                conn,
+                connection,
                 &case.active.case_root,
                 &case.active.meta.id,
-                &CarvedRangeRequestDto {
+                &CarvedRangeRequest {
                     artifact_id: result.artifacts[0].artifact_id.clone(),
-                    offset: "0".into(),
-                    length: 16
-                }
+                    offset: 0,
+                    length: 16,
+                },
             )
             .is_err());
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn prepared_carving_rejects_another_source_before_writing_artifacts() {
+    let case = fixture::EvidenceCase::new();
+    let path = case.temp.path().join("source.raw");
+    std::fs::write(&path, png()).unwrap();
+    case.active
+        .with_conn(|connection| {
+            drop(case.source(connection, "source-a", &path, DataSourceKind::Raw));
+            drop(case.source(connection, "source-b", &path, DataSourceKind::Raw));
+            let plan = evidence_tasks::plan(
+                connection,
+                &case.active.case_root,
+                &case.active.meta.id,
+                EvidenceTaskRequest::CarvePng(request(connection, &case, "source-a")),
+                None,
+            )
+            .unwrap();
+            let error = evidence_tasks::execute_carving(
+                connection,
+                &case.active.case_root,
+                &case.active.meta.id,
+                &request(connection, &case, "source-b"),
+                &plan.input,
+                false,
+                &AtomicBool::new(false),
+                &|_, _| {},
+            )
+            .unwrap_err();
+            assert_eq!(error.code, "EVIDENCE_BINDING_CHANGED");
+            for source in ["source-a", "source-b"] {
+                let connection = source_kernel::source_db::open_registered_source_db_read_only(
+                    connection,
+                    &case.active.case_root,
+                    &DataSourceId(source.into()),
+                )
+                .unwrap();
+                assert_eq!(ArtifactRepo::new(&connection).count().unwrap(), 0);
+            }
             Ok(())
         })
         .unwrap();

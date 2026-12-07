@@ -248,14 +248,11 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
         value.registration.activity.state == domain::structure::ActivityState::Succeeded
     }));
     let visible = app_services::job_service::get_job_from_db(&fixture.connection, &job).unwrap();
-    assert_eq!(visible.status, "completed");
+    assert_eq!(visible.status, domain::job_query::JobStatus::Completed);
     let associated = visible.structure_run.unwrap();
     assert_eq!(associated.run_id, owner.key.run_id);
     assert_eq!(associated.attempt_id, owner.attempt_id);
-    assert_eq!(
-        associated.state,
-        transport::dto::StructureRunStateDto::Succeeded
-    );
+    assert_eq!(associated.state, domain::structure::RunState::Succeeded);
     let sources = evidence_access::file_service::get_data_sources_for_case(
         &fixture.connection,
         fixture.root.path(),

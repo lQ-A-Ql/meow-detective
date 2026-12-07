@@ -1,4 +1,5 @@
 use app_services::{case_service, graph_service};
+use domain::graph_query::{GraphQuery, ListGraphNodesRequest};
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EdgeType, GraphEdge, GraphNode,
     NodeType,
@@ -9,7 +10,6 @@ use persistence_sqlite::repositories::{
 };
 use rusqlite::Connection;
 use source_kernel::{active_case::ActiveCase, source_db};
-use transport::dto::{GraphQueryDto, ListGraphNodesRequest};
 
 fn make_node(id: &str, case_id: &str, created_at: String) -> GraphNode {
     GraphNode {
@@ -244,7 +244,7 @@ fn scoped_graph_reads_reject_non_ready_sources() {
                 case_conn,
                 &active.case_root,
                 &active.meta.id.0,
-                GraphQueryDto {
+                GraphQuery {
                     start_ids: vec!["ds:importing-source:node-a".to_string()],
                     edge_types: vec![],
                     max_depth: 1,

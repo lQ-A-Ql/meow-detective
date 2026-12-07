@@ -101,8 +101,8 @@ impl EmulationRegistry {
         session_id: &str,
         partition_index: u32,
         rid: u32,
-        action: transport::dto::EmulationBypassActionDto,
-    ) -> Result<transport::dto::EmulationBypassResultDto, EmulationRegistryError> {
+        action: domain::emulation::EmulationBypassAction,
+    ) -> Result<domain::emulation::EmulationBypassResult, EmulationRegistryError> {
         let session = self.edit_session_entry(
             session_id,
             "bypass edits are only allowed before the guest is launched",
@@ -130,7 +130,7 @@ impl EmulationRegistry {
         case: &BypassCaseRef<'_>,
         session_id: &str,
         partition_index: u32,
-    ) -> Result<transport::dto::EmulationOsdataCleanupDto, EmulationRegistryError> {
+    ) -> Result<domain::emulation::EmulationOsdataCleanup, EmulationRegistryError> {
         let session = self.edit_session_entry(
             session_id,
             "namespace edits are only allowed before the guest is launched",
@@ -156,7 +156,7 @@ impl EmulationRegistry {
     pub fn install_efi_fallback(
         &self,
         session_id: &str,
-    ) -> Result<transport::dto::EmulationEfiFallbackResultDto, EmulationRegistryError> {
+    ) -> Result<domain::emulation::EmulationEfiFallbackResult, EmulationRegistryError> {
         let session = self.edit_session_entry(
             session_id,
             "ESP edits are only allowed before the guest is launched",
@@ -190,7 +190,7 @@ impl EmulationRegistry {
         &self,
         case: &BypassCaseRef<'_>,
         session_id: &str,
-    ) -> Result<transport::dto::EmulationFsRepairResultDto, EmulationRegistryError> {
+    ) -> Result<domain::emulation::EmulationFsRepairResult, EmulationRegistryError> {
         let session = self.edit_session_entry(
             session_id,
             "filesystem repairs are only allowed before the guest is launched",

@@ -1,149 +1,103 @@
-import type { StructureCoverageContext, StructureCoverageSummary } from '@/types/structureCoverage';
+import { create } from '@bufbuild/protobuf';
+import { TargetCoverageSchema } from '@/gen/proto/meow/structure/coverage/v1/coverage_pb';
 
 export const nativeVersionText = '{"generation":18446744073709551615,"epoch":9007199254740993}';
-
-const context: StructureCoverageContext = {
-  viewId: 'coverage-projection-input',
-  nativeNamespace: 'projection-values',
+const context = {
+  viewId: 'view',
+  nativeNamespace: 'namespace',
   version: {
-    adapterId: 'coverage-projection-test',
+    adapterId: 'native',
     nativeKind: 'snapshot',
     nativeValue: nativeVersionText,
     witnessSha256: 'a'.repeat(64),
   },
 };
-
 export const coverageSummaries = {
-  bytes: {
-    complete: false,
-    hasProvenPortion: true,
+  bytes: create(TargetCoverageSchema, {
     coverage: {
-      space: 'bytes',
-      targetSize: '18446744073709551615',
-      requestedBytes: '9007199254740993',
-      verifiedBytes: '9007199254740989',
-      nativeHoleBytes: '1',
-      unknownBytes: '2',
-      unreadableBytes: '1',
-      requested: [{ start: '0', length: '9007199254740993' }],
-      verified: [{ start: '0', length: '9007199254740989' }],
-      nativeHoles: [{ start: '9007199254740989', length: '1' }],
-      unknown: [{ start: '9007199254740990', length: '2' }],
-      unreadable: [{ start: '9007199254740992', length: '1' }],
+      case: 'bytes',
+      value: {
+        targetSize: 18446744073709551615n,
+        requested: [{ start: 0n, length: 9007199254740993n }],
+        verified: [{ start: 0n, length: 9007199254740989n }],
+        nativeHoles: [{ start: 9007199254740989n, length: 1n }],
+        unknown: [{ start: 9007199254740990n, length: 2n }],
+        unreadable: [{ start: 9007199254740992n, length: 1n }],
+      },
     },
-  },
-  namespace: {
-    complete: true,
-    hasProvenPortion: true,
+  }),
+  namespace: create(TargetCoverageSchema, {
     coverage: {
-      space: 'namespace',
-      context,
-      rootId: 'root',
-      querySha256: 'b'.repeat(64),
-      orderingId: 'native-order',
-      verifiedObjects: '18446744073709551615',
-      verifiedPages: '1',
-      observedPages: '1',
-      verifiedEof: true,
-      eofWitnessSha256: 'c'.repeat(64),
+      case: 'namespace',
+      value: {
+        context,
+        rootId: 'root',
+        querySha256: 'b'.repeat(64),
+        orderingId: 'native-order',
+        manifest: {
+          pageCount: 1n,
+          verifiedObjects: 18446744073709551615n,
+          lastPageSha256: 'c'.repeat(64),
+          lastReceiptId: 'receipt',
+          eofWitnessSha256: 'd'.repeat(64),
+          manifestSha256: 'e'.repeat(64),
+        },
+      },
     },
-  },
-  keys: {
-    complete: false,
-    hasProvenPortion: true,
+  }),
+  keys: create(TargetCoverageSchema, {
     coverage: {
-      space: 'keys',
-      context,
-      comparatorId: 'native-comparator',
-      sortKeyEncodingId: 'order-preserving-key',
-      orderingWitnessSha256: 'd'.repeat(64),
-      requested: [{ lower: { kind: 'unbounded_start' }, upper: { kind: 'unbounded_end' } }],
-      verified: [
-        {
-          lower: { kind: 'unbounded_start' },
-          upper: { kind: 'before', nativeKeyHex: '00ff', sortKeyHex: '01' },
-        },
-      ],
-      tombstones: [
-        {
-          lower: { kind: 'before', nativeKeyHex: '00ff', sortKeyHex: '01' },
-          upper: { kind: 'after', nativeKeyHex: '00ff', sortKeyHex: '01' },
-        },
-      ],
-      unknown: [
-        {
-          lower: { kind: 'after', nativeKeyHex: '00ff', sortKeyHex: '01' },
-          upper: { kind: 'before', nativeKeyHex: '80', sortKeyHex: '02' },
-        },
-      ],
-      unreadable: [
-        {
-          lower: { kind: 'before', nativeKeyHex: '80', sortKeyHex: '02' },
-          upper: { kind: 'unbounded_end' },
-        },
-      ],
+      case: 'keys',
+      value: {
+        context,
+        ordering: { comparatorId: 'native-comparator', sortKeyEncodingId: 'encoding', witnessSha256: 'a'.repeat(64) },
+        requested: [
+          {
+            lower: { boundary: { case: 'unboundedStart', value: {} } },
+            upper: { boundary: { case: 'unboundedEnd', value: {} } },
+          },
+        ],
+        unknown: [
+          {
+            lower: { boundary: { case: 'unboundedStart', value: {} } },
+            upper: { boundary: { case: 'unboundedEnd', value: {} } },
+          },
+        ],
+      },
     },
-  },
-  events: {
-    complete: false,
-    hasProvenPortion: true,
+  }),
+  events: create(TargetCoverageSchema, {
     coverage: {
-      space: 'events',
-      context,
-      sequenceDomain: 'journal-sequence',
-      nativeOrderingId: 'journal-order',
-      ordering: 'receipt_time',
-      requested: [{ first: '0', lastInclusive: '18446744073709551615' }],
-      verified: [{ first: '0', lastInclusive: '9007199254740992' }],
-      nativeGaps: [{ first: '9007199254740993', lastInclusive: '9007199254740993' }],
-      unknown: [{ first: '9007199254740994', lastInclusive: '18446744073709551614' }],
-      unreadable: [{ first: '18446744073709551615', lastInclusive: '18446744073709551615' }],
-      eventClock: { kind: 'fixed_offset', seconds: '-3600', uncertaintyNanoseconds: '9007199254740993' },
-      observationClock: { kind: 'timezone_unknown' },
-      receiptClock: { kind: 'monotonic', clockId: 'receipt-clock', uncertaintyNanoseconds: '18446744073709551615' },
+      case: 'events',
+      value: {
+        context,
+        sequenceDomain: 'journal',
+        nativeOrderingId: 'journal-order',
+        ordering: 'receipt_time',
+        requested: [{ first: 0n, lastInclusive: 18446744073709551615n }],
+        unknown: [{ first: 0n, lastInclusive: 18446744073709551615n }],
+        eventClock: { basis: { case: 'fixedOffsetSeconds', value: -3600 }, uncertaintyNanoseconds: 9007199254740993n },
+        receiptClock: { basis: { case: 'monotonicClockId', value: 'receipt-clock' } },
+      },
     },
-  },
-  runtime: {
-    complete: false,
-    hasProvenPortion: true,
+  }),
+  runtime: create(TargetCoverageSchema, {
     coverage: {
-      space: 'runtime',
-      context,
-      snapshotId: 'runtime-snapshot',
-      requestedComponents: '4',
-      capturedComponents: '1',
-      notCapturedComponents: '1',
-      unavailableComponents: '1',
-      unknownComponents: '1',
-      requested: [
-        { kind: 'process', processId: '18446744073709551615' },
-        { kind: 'native_state', nativeKind: 'process-state', nativeId: 'not-captured' },
-        { kind: 'native_state', nativeKind: 'process-state', nativeId: 'unavailable' },
-        {
-          kind: 'memory_region',
-          processId: '18446744073709551615',
-          range: { start: '9007199254740993', length: '4096' },
-        },
-      ],
-      captured: [{ kind: 'process', processId: '18446744073709551615' }],
-      notCaptured: [{ kind: 'native_state', nativeKind: 'process-state', nativeId: 'not-captured' }],
-      unavailable: [{ kind: 'native_state', nativeKind: 'process-state', nativeId: 'unavailable' }],
-      unknown: [
-        {
-          kind: 'memory_region',
-          processId: '18446744073709551615',
-          range: { start: '9007199254740993', length: '4096' },
-        },
-      ],
+      case: 'runtime',
+      value: {
+        context,
+        snapshotId: 'runtime',
+        requested: [{ component: { case: 'processId', value: '18446744073709551615' } }],
+        unknown: [{ component: { case: 'processId', value: '18446744073709551615' } }],
+      },
     },
-  },
-  unresolved: {
-    complete: false,
-    hasProvenPortion: false,
+  }),
+  unresolved: create(TargetCoverageSchema, {
     coverage: {
-      space: 'unresolved',
-      selector: { kind: 'block', viewId: 'unresolved-input', range: { start: '9007199254740993', length: '4096' } },
-      selectorJson: '{"kind":"block","viewId":"unresolved-input","range":{"start":9007199254740993,"length":4096}}',
+      case: 'unresolved',
+      value: {
+        target: { case: 'block', value: { viewId: 'unresolved', range: { start: 9007199254740993n, length: 4096n } } },
+      },
     },
-  },
-} satisfies Record<'bytes' | 'namespace' | 'keys' | 'events' | 'runtime' | 'unresolved', StructureCoverageSummary>;
+  }),
+};

@@ -1,7 +1,7 @@
+use domain::mcp::HostTool;
 use serde_json::json;
-use transport::dto::mcp_host::McpHostToolDto;
 
-pub(super) fn timeline_tools() -> Vec<McpHostToolDto> {
+pub(super) fn timeline_tools() -> Vec<HostTool> {
     [
         (
             "forensics.get_timeline_events",

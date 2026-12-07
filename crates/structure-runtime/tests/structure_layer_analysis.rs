@@ -561,8 +561,7 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
 }
 
 fn assert_current_layer_facts_available(fixture: &Fixture) {
-    use domain::evidence_lineage::{AssertionSemanticVersion, EvidenceAvailability, EvidenceRef};
-    use transport::dto::evidence_lineage::EvidenceLineageEntryDto;
+    use domain::evidence_lineage::{AssertionSemanticVersion, EvidenceRef, LineageEntry};
     let active = source_kernel::active_case::ActiveCase::new(
         persistence_sqlite::repositories::case_repo::CaseRepo::new(&fixture.connection)
             .find_by_id(&fixture.case_id)
@@ -589,7 +588,6 @@ fn assert_current_layer_facts_available(fixture: &Fixture) {
         }
         profiles.insert(profile.clone());
         let subject = EvidenceRef::assertion(fact.identity().clone()).unwrap();
-        let subject_json = serde_json::to_string(&subject).unwrap();
         let page = service
             .get(
                 &active,
@@ -605,19 +603,18 @@ fn assert_current_layer_facts_available(fixture: &Fixture) {
                     include_execution: false,
                     cursor: None,
                 },
+                transport::lineage::sizing(),
             )
             .unwrap();
         let available = page
             .entries
             .iter()
             .find_map(|entry| match entry {
-                EvidenceLineageEntryDto::Node {
-                    reference_json,
-                    availability_json,
+                LineageEntry::Node {
+                    reference,
+                    availability,
                     ..
-                } if *reference_json == subject_json => {
-                    Some(serde_json::from_str::<EvidenceAvailability>(availability_json).unwrap())
-                }
+                } if reference == &subject => Some(availability),
                 _ => None,
             })
             .unwrap();

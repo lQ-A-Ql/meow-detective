@@ -1,4 +1,4 @@
-use super::{CommandError, ContentIndexSummaryDto};
+use super::{CommandError, ContentIndexSummary};
 use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
@@ -9,7 +9,7 @@ use std::{
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Manifest {
     pub source_revision: String,
-    pub summary: ContentIndexSummaryDto,
+    pub summary: ContentIndexSummary,
     pub index_generation: String,
     pub build_id: String,
     pub index_opstamp: u64,

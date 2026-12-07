@@ -1,166 +1,87 @@
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import type { SourceRevisionRef } from '@/gen/proto/meow/common/v1/identity_pb';
+import type * as Wire from '@/gen/proto/meow/registry/browser/v1/browser_pb';
 import type { RegistryRecovery } from './registryRecovery';
 export * from './registryRecovery';
-/** Source-bound native registry browsing contract. */
+
 export type RegistryHiveView = 'base' | 'recovered';
 export type RegistryHiveReadState = 'candidate' | 'readable' | 'locked' | 'unsupported' | 'corrupt';
 export type RegistryItemReadState = 'readable' | 'deferred' | 'unsupported' | 'corrupt';
-export interface RegistryBrowserSource {
-  caseId: string;
-  dataSourceId: string;
-  fileId: string;
-  sourceRevision: string;
+export type RegistryOverlaySource = 'base' | 'recovered' | 'merged';
+export type RegistryValueDecodeStatus = 'decoded' | 'rawOnly' | 'partial';
+
+export type RegistryBrowserSource = Omit<Wire.BrowserSource, '$typeName' | 'sourceRevision' | 'view'> & {
+  sourceRevision: SourceRevisionRef;
   view: RegistryHiveView;
-}
-export interface RegistryBrowserCoverage {
-  declaredCount: number;
-  returnedCount: number;
-  skippedCount: number;
+};
+export type RegistryBrowserCoverage = Omit<Wire.Coverage, '$typeName' | 'status'> & {
   status: 'complete' | 'partial';
-}
-export interface RegistryBrowserDiagnostic {
-  code: string;
-  recoverable: boolean;
-  itemId?: string;
-}
-export interface RegistryHiveDescriptor {
-  fileId: string;
-  dataSourceId: string;
-  name: string;
-  evidencePath: string;
-  byteLength: number;
+};
+export type RegistryBrowserDiagnostic = Wire.Diagnostic;
+export type RegistryHiveDescriptor = Omit<Wire.HiveDescriptor, '$typeName' | 'fileRef' | 'readState'> & {
+  fileRef: EvidenceRef;
   readState: RegistryHiveReadState;
-  partitionIndex?: number;
-  profileLabel?: string;
-}
-export interface RegistryHiveListRequest {
-  dataSourceId: string;
-  limit: number;
-  cursor?: string;
-}
-export interface RegistryHivePage {
-  sourceRevision: string;
+};
+export type RegistryHiveListRequest = Omit<Wire.ListHivesRequest, '$typeName' | 'source'> & {
+  source: SourceRevisionRef;
+};
+export type RegistryHivePage = Omit<Wire.HivePage, '$typeName' | 'sourceRevision' | 'hives' | 'coverage'> & {
+  sourceRevision: SourceRevisionRef;
   hives: RegistryHiveDescriptor[];
   coverage: RegistryBrowserCoverage;
-  diagnostics: RegistryBrowserDiagnostic[];
-  nextCursor?: string;
-}
-export interface RegistryKeyMetadata {
-  keyId: string;
-  path: string;
-  name: string;
-  cellOffset: number;
-  subkeyCount: number;
-  valueCount: number;
+};
+export type RegistryKeyMetadata = Omit<Wire.KeyMetadata, '$typeName' | 'readState' | 'overlaySource'> & {
   readState: RegistryItemReadState;
-  overlaySource: 'base' | 'recovered' | 'merged';
-  lastWriteFiletime?: string;
-}
-export interface RegistryHiveOpenRequest {
-  fileId: string;
+  overlaySource: RegistryOverlaySource;
+};
+export type RegistryHiveOpenRequest = Omit<Wire.OpenHiveRequest, '$typeName' | 'fileRef' | 'view'> & {
+  fileRef: EvidenceRef;
   view: RegistryHiveView;
-}
-export interface RegistryHiveSession {
-  sessionId: string;
+};
+export type RegistryHiveSession = Omit<
+  Wire.HiveSession,
+  '$typeName' | 'fileRef' | 'source' | 'hive' | 'rootKey' | 'recovery'
+> & {
+  fileRef: EvidenceRef;
   source: RegistryBrowserSource;
   hive: RegistryHiveDescriptor;
   rootKey: RegistryKeyMetadata;
-  expiresAt: string;
-  diagnostics: RegistryBrowserDiagnostic[];
   recovery?: RegistryRecovery;
-}
-export interface RegistryHiveCloseRequest {
-  sessionId: string;
-}
-export interface RegistryKeyResolveRequest {
-  sessionId: string;
-  keyPath: string;
-}
-export interface RegistrySubkeysRequest {
-  sessionId: string;
-  keyId: string;
-  limit: number;
-  cursor?: string;
-}
-export interface RegistrySubkeyPage {
+};
+export type RegistryHiveCloseRequest = Omit<Wire.CloseHiveRequest, '$typeName'>;
+export type RegistryKeyResolveRequest = Omit<Wire.ResolveKeyRequest, '$typeName'>;
+export type RegistrySubkeysRequest = Omit<Wire.ListSubkeysRequest, '$typeName'>;
+export type RegistrySubkeyPage = Omit<Wire.KeyPage, '$typeName' | 'keys' | 'coverage'> & {
   keys: RegistryKeyMetadata[];
   coverage: RegistryBrowserCoverage;
-  diagnostics: RegistryBrowserDiagnostic[];
-  nextCursor?: string;
-}
-export interface RegistryValueMetadata {
-  valueId: string;
-  name: string;
-  typeCode: number;
-  typeName: string;
-  byteLength: number;
-  preview: string;
-  cellOffset: number;
+};
+export type RegistryValueMetadata = Omit<
+  Wire.ValueMetadata,
+  '$typeName' | 'readState' | 'overlaySource' | 'dataOverlaySource'
+> & {
   readState: RegistryItemReadState;
-  overlaySource: 'base' | 'recovered' | 'merged';
-  dataOverlaySource: 'base' | 'recovered' | 'merged';
-}
-export interface RegistryValuesRequest {
-  sessionId: string;
-  keyId: string;
-  limit: number;
-  cursor?: string;
-}
-export interface RegistryValuePage {
+  overlaySource: RegistryOverlaySource;
+  dataOverlaySource: RegistryOverlaySource;
+};
+export type RegistryValuesRequest = Omit<Wire.ListValuesRequest, '$typeName'>;
+export type RegistryValuePage = Omit<Wire.ValuePage, '$typeName' | 'values' | 'coverage'> & {
   values: RegistryValueMetadata[];
   coverage: RegistryBrowserCoverage;
-  diagnostics: RegistryBrowserDiagnostic[];
-  nextCursor?: string;
-}
-export interface RegistryValueRangeRequest {
-  sessionId: string;
-  keyId: string;
-  valueId: string;
-  offset: number;
-  length: number;
-}
-export interface RegistryValueRange {
-  valueId: string;
-  offset: number;
-  totalLength: number;
-  bytes: number[];
-  eof: boolean;
-  decodeStatus: 'decoded' | 'rawOnly' | 'partial';
-  overlaySource: 'base' | 'recovered' | 'merged';
-  diagnostics: RegistryBrowserDiagnostic[];
-  decodedText?: string;
-}
-
-export interface RegistrySearchHit {
-  kind: string;
-  path: string;
-  name: string;
-  cellOffset: number;
-  matchedField: string;
-  preview: string;
-  keyCellOffset?: number;
-  valueIndex?: number;
-  dataOffset?: number;
-  overlaySource: 'base' | 'recovered' | 'merged';
-  dataOverlaySource: 'base' | 'recovered' | 'merged';
-}
-export interface RegistrySearchPage {
+};
+export type RegistryValueRangeRequest = Omit<Wire.ReadValueRangeRequest, '$typeName'>;
+export type RegistryValueRange = Omit<Wire.ValueRange, '$typeName' | 'decodeStatus' | 'overlaySource'> & {
+  decodeStatus: RegistryValueDecodeStatus;
+  overlaySource: RegistryOverlaySource;
+};
+export type RegistrySearchHit = Omit<Wire.SearchHit, '$typeName' | 'overlaySource' | 'dataOverlaySource'> & {
+  overlaySource: RegistryOverlaySource;
+  dataOverlaySource: RegistryOverlaySource;
+};
+export type RegistrySearchPage = Omit<Wire.SearchPage, '$typeName' | 'hits'> & {
   hits: RegistrySearchHit[];
-  scannedKeys: number;
-  scannedValues: number;
-  skippedCount: number;
-  truncated: boolean;
-  totalMatches?: number;
-  complete?: boolean;
-}
-export interface RegistrySearchLocation {
+};
+export type RegistrySearchLocation = Omit<Wire.SearchLocation, '$typeName' | 'key' | 'value'> & {
   key: RegistryKeyMetadata;
   value?: RegistryValueMetadata;
-  valuesCursor?: string;
-}
-export interface RegistrySearchLocateRequest {
-  sessionId: string;
-  keyPath: string;
-  keyCellOffset: number;
-  valueCellOffset?: number;
-  valueIndex?: number;
-}
+};
+export type RegistrySearchLocateRequest = Omit<Wire.LocateSearchHitRequest, '$typeName'>;

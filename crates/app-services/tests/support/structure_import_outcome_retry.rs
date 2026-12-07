@@ -8,10 +8,13 @@ use std::{
 };
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::analysis_query::AnalysisExtractionProgressDto;
+use domain::import::TimelineWork;
 use domain::structure::{
     canonical_identity, RunOwner, RunState, StructureBootstrapResult, StructureInputRef,
     TargetFailure,
 };
+use domain::structure_query::RunSignal;
 use import_core::native_processing_service::NativeProcessingProgress;
 use persistence_sqlite::repositories::{
     job_repo::JobRepo,
@@ -24,7 +27,6 @@ use structure_runtime::{
     structure_import_service::publish_import_outcome,
     structure_run_service::{execute_structure_run, StructureRunExecution},
 };
-use transport::dto::{AnalysisExtractionProgressDto, StructureRunSignalDto, TaskProgressWorkDto};
 
 use super::fixture::Fixture;
 
@@ -37,7 +39,7 @@ struct CancelMemberTimeline {
 }
 
 impl NativeProcessingProgress for CancelMemberTimeline {
-    fn run_changed(&self, _signal: &StructureRunSignalDto) {}
+    fn run_changed(&self, _signal: &RunSignal) {}
 
     fn analysis(&self, _progress: AnalysisExtractionProgressDto) {}
 
@@ -45,7 +47,7 @@ impl NativeProcessingProgress for CancelMemberTimeline {
         &self,
         _case_id: &str,
         source_id: &str,
-        _work: TaskProgressWorkDto,
+        _work: TimelineWork,
         _done: u64,
         _total: Option<u64>,
     ) {

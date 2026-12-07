@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use chrono::Utc;
+use domain::analysis_query::{CaseOverviewSnapshotDto, CorrelationOverviewDto};
+use domain::artifact_query::FamilyCount;
 use domain::CaseId;
 use rusqlite::Connection;
-use domain::artifact_query::FamilyCount;
-use transport::dto::{CaseOverviewSnapshotDto, CorrelationOverviewDto};
 
 use super::platform_coverage::assess_source_artifact_counts;
 use super::{build_batch_status, V3GovernanceError};

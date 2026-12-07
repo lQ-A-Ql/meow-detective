@@ -11,7 +11,6 @@ import {
   searchDeletedRecoveriesByHash,
 } from '@/lib/api/files';
 import { errorMessage, isApiErrorDto } from '@/lib/errors';
-import { jsonByteOffset } from '@/lib/byte-offset';
 import { saveDialog } from '@/lib/platform/dialog';
 import i18n from '@/i18n';
 import type {
@@ -34,11 +33,6 @@ function isMissingScan(error: unknown) {
   return isApiErrorDto(error) && error.code === 'RECOVERY_SCAN_NOT_FOUND';
 }
 
-function decodeBase64(value: string) {
-  const encoded = atob(value);
-  return Uint8Array.from(encoded, (character) => character.charCodeAt(0));
-}
-
 function isValidRecoveryHash(value: string) {
   return /^(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
 }
@@ -55,7 +49,7 @@ function verifiedContentRanges(recovery?: DeletedFileRecovery) {
   }
   return recovery.provenanceRanges.filter(
     (range) =>
-      range.rangeRole === 'content' && range.length > 0 && range.allocationState === 'free' && Boolean(range.sha256),
+      range.rangeRole === 'content' && range.length > 0n && range.allocationState === 'free' && Boolean(range.sha256),
   );
 }
 
@@ -64,6 +58,9 @@ export function useDeletedRecoveryModel(
   enabled: boolean,
 ): DeletedRecoveryViewModel {
   const currentCase = useCurrentCase();
+  const caseId = currentCase.data?.id;
+  const caseIdRef = useRef(caseId);
+  caseIdRef.current = caseId;
   const pngCarving = usePngCarvingModel(
     currentCase.data?.id,
     source &&
@@ -93,7 +90,7 @@ export function useDeletedRecoveryModel(
   const partitionIdentity = partitions.map((partition) => partition.index).join(',');
   const initialPartitionIndex = partitions[0]?.index;
   const [selectedPartitionIndex, setSelectedPartitionIndex] = useState<number>();
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState(0n);
   const [selectedRecoveryId, setSelectedRecoveryId] = useState<string>();
   const [selectedRangeOrdinal, setSelectedRangeOrdinal] = useState<number>();
   const [preview, setPreview] = useState<DeletedRecoveryPreviewWindow>();
@@ -109,12 +106,12 @@ export function useDeletedRecoveryModel(
 
   useEffect(() => {
     setSelectedPartitionIndex(initialPartitionIndex);
-    setOffset(0);
+    setOffset(0n);
     setSelectedRecoveryId(undefined);
     setSelectedRangeOrdinal(undefined);
     setPreview(undefined);
     setHashQueryState('');
-  }, [initialPartitionIndex, partitionIdentity, source?.id]);
+  }, [caseId, initialPartitionIndex, partitionIdentity, source?.id]);
 
   const queryKey = [
     'recovery',
@@ -122,11 +119,16 @@ export function useDeletedRecoveryModel(
     currentCase.data?.id ?? null,
     source?.id ?? null,
     selectedPartitionIndex ?? null,
-    offset,
+    offset.toString(),
   ] as const;
   const recoveryQuery = useQuery({
     queryKey,
-    queryFn: () => listDeletedRecoveries(source?.id ?? '', selectedPartitionIndex ?? 0, offset, PAGE_SIZE),
+    queryFn: () => {
+      if (!caseId || !source?.id || selectedPartitionIndex === undefined) {
+        throw new Error('Recovery source context is unavailable');
+      }
+      return listDeletedRecoveries(caseId, source.id, selectedPartitionIndex, offset, PAGE_SIZE);
+    },
     enabled:
       enabled &&
       currentCase.isSuccess &&
@@ -137,10 +139,10 @@ export function useDeletedRecoveryModel(
   });
 
   const hashMutation = useMutation({
-    mutationFn: ({ dataSourceId, hash }: { dataSourceId: string; hash: string }) =>
-      searchDeletedRecoveriesByHash(dataSourceId, hash),
+    mutationFn: ({ caseId, dataSourceId, hash }: { caseId: string; dataSourceId: string; hash: string }) =>
+      searchDeletedRecoveriesByHash(caseId, dataSourceId, hash),
     onSuccess: (result, request) => {
-      if (request.dataSourceId === sourceIdRef.current) {
+      if (request.caseId === caseIdRef.current && request.dataSourceId === sourceIdRef.current) {
         setHashQueryState(result.normalizedHash);
         setSelectedRecoveryId(undefined);
         setSelectedRangeOrdinal(undefined);
@@ -150,13 +152,24 @@ export function useDeletedRecoveryModel(
   });
 
   const scanMutation = useMutation({
-    mutationFn: ({ dataSourceId, partitionIndex }: { dataSourceId: string; partitionIndex: number }) =>
-      runDeletedRecovery(dataSourceId, partitionIndex),
+    mutationFn: ({
+      caseId,
+      dataSourceId,
+      partitionIndex,
+    }: {
+      caseId: string;
+      dataSourceId: string;
+      partitionIndex: number;
+    }) => runDeletedRecovery(caseId, dataSourceId, partitionIndex),
     onSuccess: async (result, request) => {
-      if (request.dataSourceId !== sourceIdRef.current || result.dataSourceId !== request.dataSourceId) {
+      if (
+        request.caseId !== caseIdRef.current ||
+        request.dataSourceId !== sourceIdRef.current ||
+        result.dataSourceId !== request.dataSourceId
+      ) {
         return;
       }
-      setOffset(0);
+      setOffset(0n);
       setSelectedRecoveryId(undefined);
       setPreview(undefined);
       hashMutation.reset();
@@ -167,25 +180,36 @@ export function useDeletedRecoveryModel(
   });
 
   const readMutation = useMutation({
-    mutationFn: async ({ recovery, range }: { recovery: DeletedFileRecovery; range: RecoveryProvenanceRange }) => {
+    mutationFn: async ({
+      caseId,
+      recovery,
+      range,
+    }: {
+      caseId: string;
+      recovery: DeletedFileRecovery;
+      range: RecoveryProvenanceRange;
+    }) => {
       const response = await readDeletedRecoveryRange(
+        caseId,
         recovery.dataSourceId,
         recovery.id,
         range.logicalOffset,
-        Math.min(range.length, MAX_READ_LENGTH),
+        Number(range.length < BigInt(MAX_READ_LENGTH) ? range.length : BigInt(MAX_READ_LENGTH)),
       );
       return {
+        caseId,
         dataSourceId: recovery.dataSourceId,
         recoveryId: response.recoveryId,
-        offset: jsonByteOffset(response.offset),
-        bytes: decodeBase64(response.bytesBase64),
-        declaredSize: jsonByteOffset(response.declaredSize),
+        offset: response.offset,
+        bytes: response.data,
+        declaredSize: response.declaredSize,
         eof: response.eof,
         verifiedRangeOrdinals: response.verifiedRangeOrdinals,
       };
     },
-    onSuccess: ({ dataSourceId, ...result }, { recovery, range }) => {
+    onSuccess: ({ caseId, dataSourceId, ...result }, { recovery, range }) => {
       if (
+        caseId === caseIdRef.current &&
         dataSourceId === sourceIdRef.current &&
         recovery.id === selectedRecoveryIdRef.current &&
         range.ordinal === selectedRangeOrdinalRef.current
@@ -196,20 +220,24 @@ export function useDeletedRecoveryModel(
   });
 
   const exportMutation = useMutation({
-    mutationFn: async (recovery: DeletedFileRecovery) => {
+    mutationFn: async ({ caseId, recovery }: { caseId: string; recovery: DeletedFileRecovery }) => {
       const destinationPath = await saveDialog({ defaultPath: recoveredFileName(recovery) });
       if (!destinationPath) {
         return undefined;
       }
-      const result = await exportDeletedRecovery(recovery.dataSourceId, recovery.id, destinationPath, false);
-      return { dataSourceId: recovery.dataSourceId, result };
+      const result = await exportDeletedRecovery(caseId, recovery.dataSourceId, recovery.id, destinationPath, false);
+      return { caseId, dataSourceId: recovery.dataSourceId, result };
     },
     onSuccess: (outcome) => {
-      if (outcome && outcome.dataSourceId === sourceIdRef.current) {
+      if (outcome && outcome.caseId === caseIdRef.current && outcome.dataSourceId === sourceIdRef.current) {
         toast.success(i18n.t('recovery.exportSuccess', { bytes: outcome.result.bytesWritten }));
       }
     },
-    onError: (error) => toast.error(i18n.t('recovery.exportFailed', { message: errorMessage(error) })),
+    onError: (error, request) => {
+      if (request.caseId === caseIdRef.current) {
+        toast.error(i18n.t('recovery.exportFailed', { message: errorMessage(error) }));
+      }
+    },
   });
 
   const resetScanMutation = scanMutation.reset;
@@ -221,9 +249,20 @@ export function useDeletedRecoveryModel(
     resetReadMutation();
     resetExportMutation();
     resetHashMutation();
-  }, [partitionIdentity, resetExportMutation, resetHashMutation, resetReadMutation, resetScanMutation, source?.id]);
+  }, [
+    caseId,
+    partitionIdentity,
+    resetExportMutation,
+    resetHashMutation,
+    resetReadMutation,
+    resetScanMutation,
+    source?.id,
+  ]);
 
-  const hashSearch = hashMutation.variables?.dataSourceId === source?.id ? hashMutation.data : undefined;
+  const hashSearch =
+    hashMutation.variables?.caseId === caseId && hashMutation.variables?.dataSourceId === source?.id
+      ? hashMutation.data
+      : undefined;
   const recoveries = hashSearch?.matches ?? recoveryQuery.data?.recoveries ?? [];
   const selectedRecovery = recoveries.find((recovery) => recovery.id === selectedRecoveryId);
   const contentRanges = useMemo(() => verifiedContentRanges(selectedRecovery), [selectedRecovery]);
@@ -260,10 +299,22 @@ export function useDeletedRecoveryModel(
     state = 'unscanned';
   }
 
-  const scanError = scanMutation.variables?.dataSourceId === source?.id ? scanMutation.error : undefined;
-  const readError = readMutation.variables?.recovery.dataSourceId === source?.id ? readMutation.error : undefined;
-  const exportError = exportMutation.variables?.dataSourceId === source?.id ? exportMutation.error : undefined;
-  const hashError = hashMutation.variables?.dataSourceId === source?.id ? hashMutation.error : undefined;
+  const scanError =
+    scanMutation.variables?.caseId === caseId && scanMutation.variables?.dataSourceId === source?.id
+      ? scanMutation.error
+      : undefined;
+  const readError =
+    readMutation.variables?.caseId === caseId && readMutation.variables?.recovery.dataSourceId === source?.id
+      ? readMutation.error
+      : undefined;
+  const exportError =
+    exportMutation.variables?.caseId === caseId && exportMutation.variables?.recovery.dataSourceId === source?.id
+      ? exportMutation.error
+      : undefined;
+  const hashError =
+    hashMutation.variables?.caseId === caseId && hashMutation.variables?.dataSourceId === source?.id
+      ? hashMutation.error
+      : undefined;
   const operationError = scanError ?? readError ?? exportError;
   const error =
     recoveryQuery.error && !missingScan
@@ -277,7 +328,7 @@ export function useDeletedRecoveryModel(
 
   function selectPartition(partitionIndex: number) {
     setSelectedPartitionIndex(partitionIndex);
-    setOffset(0);
+    setOffset(0n);
     setSelectedRecoveryId(undefined);
     setSelectedRangeOrdinal(undefined);
     setPreview(undefined);
@@ -295,7 +346,7 @@ export function useDeletedRecoveryModel(
     exportMutation.reset();
   }
 
-  function changePage(nextOffset: number) {
+  function changePage(nextOffset: bigint) {
     setOffset(nextOffset);
     setSelectedRecoveryId(undefined);
     setSelectedRangeOrdinal(undefined);
@@ -312,8 +363,11 @@ export function useDeletedRecoveryModel(
     error,
     page: recoveryQuery.data,
     recoveries,
-    total: hashSearch?.matches.length ?? recoveryQuery.data?.total ?? 0,
-    failures: scanResult && scanResult.dataSourceId === source?.id ? scanResult.failures : [],
+    total: hashSearch ? BigInt(hashSearch.matches.length) : (recoveryQuery.data?.total ?? 0n),
+    failures:
+      scanResult && scanMutation.variables?.caseId === caseId && scanResult.dataSourceId === source?.id
+        ? scanResult.failures
+        : [],
     selectedRecovery,
     selectedRecoveryId,
     selectRecovery,
@@ -324,7 +378,10 @@ export function useDeletedRecoveryModel(
       setPreview(undefined);
     },
     preview,
-    lastExport: exportResult && exportResult.dataSourceId === source?.id ? exportResult.result : undefined,
+    lastExport:
+      exportResult && exportResult.caseId === caseId && exportResult.dataSourceId === source?.id
+        ? exportResult.result
+        : undefined,
     hashQuery,
     hashQueryValid: isValidRecoveryHash(hashQuery),
     hashSearch,
@@ -337,8 +394,8 @@ export function useDeletedRecoveryModel(
       }
     },
     runHashSearch: () => {
-      if (source?.id && isValidRecoveryHash(hashQuery)) {
-        hashMutation.mutate({ dataSourceId: source.id, hash: hashQuery });
+      if (caseId && source?.id && isValidRecoveryHash(hashQuery)) {
+        hashMutation.mutate({ caseId, dataSourceId: source.id, hash: hashQuery });
       }
     },
     clearHashSearch: () => {
@@ -353,23 +410,23 @@ export function useDeletedRecoveryModel(
     reading: readMutation.isPending,
     exporting: exportMutation.isPending,
     runScan: () => {
-      if (source?.id && selectedPartitionIndex !== undefined) {
-        scanMutation.mutate({ dataSourceId: source.id, partitionIndex: selectedPartitionIndex });
+      if (caseId && source?.id && selectedPartitionIndex !== undefined) {
+        scanMutation.mutate({ caseId, dataSourceId: source.id, partitionIndex: selectedPartitionIndex });
       }
     },
     readSelectedRange: () => {
-      if (selectedRecovery && selectedRange) {
-        readMutation.mutate({ recovery: selectedRecovery, range: selectedRange });
+      if (caseId && selectedRecovery && selectedRange) {
+        readMutation.mutate({ caseId, recovery: selectedRecovery, range: selectedRange });
       }
     },
     exportSelected: () => {
-      if (selectedRecovery?.completeness === 'complete') {
-        exportMutation.mutate(selectedRecovery);
+      if (caseId && selectedRecovery?.completeness === 'complete') {
+        exportMutation.mutate({ caseId, recovery: selectedRecovery });
       }
     },
-    hasPreviousPage: !hashSearch && offset > 0,
-    hasNextPage: !hashSearch && offset + recoveries.length < (recoveryQuery.data?.total ?? 0),
-    previousPage: () => changePage(Math.max(0, offset - PAGE_SIZE)),
-    nextPage: () => changePage(offset + PAGE_SIZE),
+    hasPreviousPage: !hashSearch && offset > 0n,
+    hasNextPage: !hashSearch && offset + BigInt(recoveries.length) < (recoveryQuery.data?.total ?? 0n),
+    previousPage: () => changePage(offset > BigInt(PAGE_SIZE) ? offset - BigInt(PAGE_SIZE) : 0n),
+    nextPage: () => changePage(offset + BigInt(PAGE_SIZE)),
   };
 }

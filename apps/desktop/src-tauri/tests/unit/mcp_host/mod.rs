@@ -1,7 +1,7 @@
 use super::*;
 use crate::state::AppState;
+use domain::mcp::{HostPolicy, ToolCallRequest};
 use serde_json::{json, Value};
-use transport::dto::mcp_host::{McpHostSettingsDto, McpHostToolCallRequestDto};
 
 mod files;
 mod tasks;
@@ -17,7 +17,10 @@ async fn server() -> (AppState, String, tempfile::TempDir) {
         .start_on(state.clone(), "127.0.0.1:0".parse().unwrap())
         .await
         .unwrap();
-    let endpoint = state.mcp_host.status().unwrap().endpoint;
+    let endpoint = format!(
+        "http://{}/mcp",
+        state.mcp_host.status().unwrap().listener.unwrap()
+    );
     (state, endpoint, temporary)
 }
 
@@ -136,15 +139,21 @@ async fn http_handshake_discovery_resources_prompts_and_settings() {
     assert_eq!(result["isError"], false);
     assert_eq!(result["structuredContent"]["name"], "MCP Case");
     let metrics = call(&endpoint, "forensics.get_mcp_metrics", json!({})).await;
-    assert!(metrics["structuredContent"]["totalCalls"].as_u64().unwrap() >= 1);
+    assert!(
+        metrics["structuredContent"]["totalCalls"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            >= 1
+    );
     state
         .mcp_host
         .configure(
             state.clone(),
-            McpHostSettingsDto {
+            HostPolicy {
                 enabled: true,
-                disabled_tools: vec!["forensics.get_current_case".into()],
-                policy_version: 1,
+                disabled_tools: ["forensics.get_current_case".into()].into_iter().collect(),
             },
         )
         .await
@@ -181,7 +190,7 @@ async fn http_handshake_discovery_resources_prompts_and_settings() {
     );
     state.mcp_host.shutdown();
     tokio::task::yield_now().await;
-    assert!(!state.mcp_host.status().unwrap().running);
+    assert!(state.mcp_host.status().unwrap().listener.is_none());
     assert!(reqwest::Client::new()
         .post(endpoint)
         .json(&json!({}))
@@ -259,10 +268,9 @@ async fn persisted_stop_and_invalid_settings_keep_the_service_stopped() {
         mcp_host_settings_path: temporary.path().join("mcp-host.json"),
         ..Default::default()
     };
-    let settings = McpHostSettingsDto {
+    let settings = HostPolicy {
         enabled: false,
-        disabled_tools: vec!["forensics.get_current_case".into()],
-        policy_version: 1,
+        disabled_tools: ["forensics.get_current_case".into()].into_iter().collect(),
     };
     state
         .mcp_host
@@ -274,14 +282,19 @@ async fn persisted_stop_and_invalid_settings_keep_the_service_stopped() {
         ..Default::default()
     };
     reloaded.mcp_host.initialize(reloaded.clone()).await;
-    assert_eq!(reloaded.mcp_host.status().unwrap().settings, settings);
-    assert!(!reloaded.mcp_host.status().unwrap().running);
-    for bytes in [b"invalid-json".to_vec(), vec![b' '; 33 * 1024]] {
+    assert_eq!(reloaded.mcp_host.status().unwrap().policy, settings);
+    assert!(reloaded.mcp_host.status().unwrap().listener.is_none());
+    for bytes in [
+        b"invalid-json".to_vec(),
+        br#"{"enabled":"invalid","disabledTools":[]}"#.to_vec(),
+        br#"{"enabled":true,"unknown":true}"#.to_vec(),
+        vec![b' '; 33 * 1024],
+    ] {
         std::fs::write(&state.mcp_host_settings_path, bytes).unwrap();
         reloaded.mcp_host.initialize(reloaded.clone()).await;
         let status = reloaded.mcp_host.status().unwrap();
-        assert!(!status.settings.enabled);
-        assert!(!status.running);
+        assert!(!status.policy.enabled);
+        assert!(status.listener.is_none());
         assert!(status.last_error.is_some());
     }
 }
@@ -296,23 +309,22 @@ async fn settings_defaults_and_listener_failures_preserve_current_configuration(
         .start_on(other.clone(), bound.local_addr().unwrap())
         .await
         .is_err());
-    assert!(!other.mcp_host.status().unwrap().running);
+    assert!(other.mcp_host.status().unwrap().listener.is_none());
     let blocker = temporary.path().join("not-a-directory");
     std::fs::write(&blocker, b"blocker").unwrap();
     state.mcp_host_settings_path = blocker.join("mcp-host.json");
-    let before = state.mcp_host.status().unwrap().settings;
-    let changed = McpHostSettingsDto {
+    let before = state.mcp_host.status().unwrap().policy;
+    let changed = HostPolicy {
         enabled: true,
-        disabled_tools: vec!["forensics.get_current_case".into()],
-        policy_version: 1,
+        disabled_tools: ["forensics.get_current_case".into()].into_iter().collect(),
     };
     assert!(state
         .mcp_host
         .configure(state.clone(), changed)
         .await
         .is_err());
-    assert_eq!(state.mcp_host.status().unwrap().settings, before);
-    assert!(state.mcp_host.status().unwrap().running);
+    assert_eq!(state.mcp_host.status().unwrap().policy, before);
+    assert!(state.mcp_host.status().unwrap().listener.is_some());
     state.mcp_host.shutdown();
     state.mcp_host_settings_path = temporary.path().join("mcp-host.json");
     std::fs::write(
@@ -321,8 +333,8 @@ async fn settings_defaults_and_listener_failures_preserve_current_configuration(
     )
     .unwrap();
     state.mcp_host.initialize(state.clone()).await;
-    let settings = state.mcp_host.status().unwrap().settings;
-    assert_eq!(settings.policy_version, 1);
+    let settings = state.mcp_host.status().unwrap().policy;
+    assert!(!settings.enabled);
     assert!(settings.disabled_tools.is_empty());
 }
 
@@ -330,15 +342,14 @@ async fn settings_defaults_and_listener_failures_preserve_current_configuration(
 async fn tools_require_active_case() {
     let result = call_tool(
         AppState::default(),
-        McpHostToolCallRequestDto {
+        ToolCallRequest {
             name: "forensics.get_current_case".into(),
             arguments: json!({}),
         },
     )
     .await
-    .unwrap();
-    assert!(!result.success);
-    assert!(result.error.unwrap().contains("case"));
+    .unwrap_err();
+    assert!(result.message.contains("case"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -354,16 +365,15 @@ async fn concurrent_tool_calls_share_the_execution_queue() {
         tasks.push(tokio::spawn(async move {
             call_tool(
                 state,
-                McpHostToolCallRequestDto {
+                ToolCallRequest {
                     name: "forensics.get_current_case".into(),
                     arguments: json!({}),
                 },
             )
             .await
-            .unwrap()
         }));
     }
     for task in tasks {
-        assert!(task.await.unwrap().success);
+        assert!(task.await.unwrap().is_ok());
     }
 }

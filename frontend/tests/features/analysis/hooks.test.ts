@@ -2,6 +2,15 @@ import { createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { create } from '@bufbuild/protobuf';
+import { FileClassificationBoardSchema } from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
+import type {
+  LinuxArtifactSummary,
+  PluginArtifactEntry,
+  PluginModule,
+  PluginFamilyEntries,
+  RegistryStructuredSummary,
+} from '@/types/models';
 
 const mocks = vi.hoisted(() => ({
   useCurrentCase: vi.fn(),
@@ -71,25 +80,25 @@ function createWrapper(queryClient = createQueryClient()) {
 const windowsSource = { id: 'ds-windows', platform: 'windows' } as const;
 const linuxSource = { id: 'ds-linux', platform: 'linux' } as const;
 
-function linuxSummaryFixture(overrides: Record<string, unknown> = {}) {
+function linuxSummaryFixture(overrides: Partial<LinuxArtifactSummary> = {}): LinuxArtifactSummary {
   return {
     status: 'notFound',
-    journalCount: 0,
-    textLogCount: 0,
-    loginCount: 0,
-    bashCommandCount: 0,
-    aptEventCount: 0,
-    cronJobCount: 0,
-    sudoEventCount: 0,
-    systemConfigCount: 0,
-    webSiteCount: 0,
-    webAccessLogCount: 0,
-    webErrorLogCount: 0,
-    webFindingCount: 0,
-    mysqlConfigCount: 0,
-    mysqlLogCount: 0,
-    mysqlFindingCount: 0,
-    totalCount: 0,
+    journalCount: 0n,
+    textLogCount: 0n,
+    loginCount: 0n,
+    bashCommandCount: 0n,
+    aptEventCount: 0n,
+    cronJobCount: 0n,
+    sudoEventCount: 0n,
+    systemConfigCount: 0n,
+    webSiteCount: 0n,
+    webAccessLogCount: 0n,
+    webErrorLogCount: 0n,
+    webFindingCount: 0n,
+    mysqlConfigCount: 0n,
+    mysqlLogCount: 0n,
+    mysqlFindingCount: 0n,
+    totalCount: 0n,
     truncated: false,
     coverageRatio: 0,
     journalEntries: [],
@@ -108,6 +117,7 @@ function linuxSummaryFixture(overrides: Record<string, unknown> = {}) {
     mysqlFindings: [],
     generatedAt: '2026-06-01T10:16:00Z',
     warnings: [],
+    coverageNotes: [],
     ...overrides,
   };
 }
@@ -121,12 +131,24 @@ describe('analysis hooks', () => {
       status: 'notParsed',
       warnings: [],
       provenance: [],
+      fieldProvenance: [],
     });
-    mocks.getFileClassificationBoard.mockResolvedValue({ groups: [] } as never);
+    mocks.getFileClassificationBoard.mockResolvedValue(
+      create(FileClassificationBoardSchema, {
+        status: 'parsed',
+        generatedAt: '2026-06-01T10:00:00Z',
+        totalFiles: 0n,
+        totalSize: 0n,
+        magicClassifiedCount: 0n,
+        metadataClassifiedCount: 0n,
+        groups: [],
+        warnings: [],
+      }),
+    );
     mocks.getCaseOverviewSnapshot.mockResolvedValue({
       generatedAt: '2026-08-02T00:00:00Z',
       dataSources: [],
-      timelineEventCount: 0,
+      timelineEventCount: 0n,
       artifactFamilyCounts: [],
       correlationStatistics: {
         nodeCount: 0,
@@ -154,62 +176,85 @@ describe('analysis hooks', () => {
       generatedAt: '2026-06-01T10:00:00Z',
       warnings: [],
       totals: {
-        categoryCount: 0,
-        candidateFileCount: 0,
-        totalSize: 0,
-        artifactCount: 0,
+        categoryCount: 0n,
+        candidateFileCount: 0n,
+        totalSize: 0n,
+        artifactCount: 0n,
       },
     });
     mocks.runPluginExtraction.mockResolvedValue({
       status: 'parsed',
-      scannedCount: 3,
-      checkpointHitCount: 0,
-      artifactCount: 2,
-      timelineEventCount: 1,
+      scannedCount: 3n,
+      checkpointHitCount: 0n,
+      artifactCount: 2n,
+      timelineEventCount: 1n,
+      sections: [
+        {
+          key: 'PluginArtifacts',
+          label: 'Plugin artifacts',
+          status: 'parsed',
+          scannedCount: 3n,
+          artifactCount: 2n,
+          timelineEventCount: 1n,
+          warnings: [],
+        },
+      ],
+      diagnosticCounts: {
+        capabilityLimits: 0n,
+        corruptInputs: 0n,
+        readFailures: 0n,
+        recoveredInputs: 0n,
+        emptyInputs: 0n,
+      },
       generatedAt: '2026-06-01T10:15:00Z',
       warnings: [],
     });
     mocks.getRegistryExtractionSummary.mockResolvedValue({
       status: 'parsed',
-      total: 1,
+      total: 0n,
       values: [],
       generatedAt: '2026-06-01T10:10:00Z',
       warnings: [],
     });
-    mocks.getRegistryStructuredSummary.mockResolvedValue({
-      status: 'notFound',
-      sections: [],
-      warnings: [],
-    });
+    mocks.getRegistryStructuredSummary.mockResolvedValue(registryStructuredFixture());
     mocks.getBrowserHistorySummary.mockResolvedValue({
       status: 'parsed',
-      visitTotal: 1,
-      downloadTotal: 0,
+      visitTotal: 0n,
+      downloadTotal: 0n,
+      cookieTotal: 0n,
+      sessionTotal: 0n,
+      passwordTotal: 0n,
+      extensionTotal: 0n,
       visits: [],
       downloads: [],
+      cookies: [],
+      sessions: [],
+      passwords: [],
+      extensions: [],
       generatedAt: '2026-06-01T10:12:00Z',
       warnings: [],
     });
     mocks.getEmailExtractionSummary.mockResolvedValue({
       status: 'parsed',
-      total: 1,
+      total: 0n,
       messages: [],
+      accounts: [],
       generatedAt: '2026-06-01T10:14:00Z',
       warnings: [],
     });
     mocks.getEvtxEventSummary.mockResolvedValue({
       status: 'notFound',
-      pageTotal: 0,
-      bootShutdownCount: 0,
-      logonLogoffCount: 0,
-      privilegeEscalationCount: 0,
-      processExecutionCount: 0,
-      accountManagementCount: 0,
-      scheduledTaskCount: 0,
-      applicationCrashCount: 0,
-      softwareInstallationCount: 0,
-      otherCount: 0,
-      totalCount: 0,
+      pageTotal: 0n,
+      bootShutdownCount: 0n,
+      logonLogoffCount: 0n,
+      privilegeEscalationCount: 0n,
+      processExecutionCount: 0n,
+      accountManagementCount: 0n,
+      scheduledTaskCount: 0n,
+      applicationCrashCount: 0n,
+      softwareInstallationCount: 0n,
+      otherCount: 0n,
+      totalCount: 0n,
       bootEvents: [],
       securityEvents: [],
       applicationEvents: [],
@@ -254,7 +299,7 @@ describe('analysis hooks', () => {
     const { result } = renderHook(() => useAnalysisSystemInfo(windowsSource), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.getSystemInfo).toHaveBeenCalledWith('ds-windows');
+    expect(mocks.getSystemInfo).toHaveBeenCalledWith('case-1', 'ds-windows');
   });
 
   it('passes magic read limit to classification board API', async () => {
@@ -280,7 +325,7 @@ describe('analysis hooks', () => {
     const wrapper = createWrapper();
     const registry = renderHook(() => useRegistryExtractionSummary({ source: windowsSource }), { wrapper });
     const browser = renderHook(() => useBrowserHistorySummary({ source: windowsSource, limit: 50 }), { wrapper });
-    const email = renderHook(() => useEmailExtractionSummary({ source: windowsSource, offset: 10, limit: 25 }), {
+    const email = renderHook(() => useEmailExtractionSummary({ source: windowsSource, offset: 10n, limit: 25 }), {
       wrapper,
     });
 
@@ -289,12 +334,23 @@ describe('analysis hooks', () => {
     await waitFor(() => expect(email.result.current.isSuccess).toBe(true));
 
     expect(mocks.getRegistryExtractionSummary).toHaveBeenCalledWith({
+      caseId: 'case-1',
       dataSourceId: 'ds-windows',
-      offset: 0,
+      offset: 0n,
       limit: 200,
     });
-    expect(mocks.getBrowserHistorySummary).toHaveBeenCalledWith({ dataSourceId: 'ds-windows', offset: 0, limit: 50 });
-    expect(mocks.getEmailExtractionSummary).toHaveBeenCalledWith({ dataSourceId: 'ds-windows', offset: 10, limit: 25 });
+    expect(mocks.getBrowserHistorySummary).toHaveBeenCalledWith({
+      caseId: 'case-1',
+      dataSourceId: 'ds-windows',
+      offset: 0n,
+      limit: 50,
+    });
+    expect(mocks.getEmailExtractionSummary).toHaveBeenCalledWith({
+      caseId: 'case-1',
+      dataSourceId: 'ds-windows',
+      offset: 10n,
+      limit: 25,
+    });
   });
 
   it('keeps every Windows query idle for a persisted Linux data source', () => {
@@ -335,25 +391,26 @@ describe('analysis hooks', () => {
     });
     mocks.getEvtxEventSummary.mockResolvedValueOnce({
       status: 'parsed',
-      pageTotal: 1,
-      bootShutdownCount: 0,
-      logonLogoffCount: 0,
-      privilegeEscalationCount: 0,
-      processExecutionCount: 1,
-      accountManagementCount: 0,
-      scheduledTaskCount: 0,
-      applicationCrashCount: 0,
-      softwareInstallationCount: 0,
-      otherCount: 0,
-      totalCount: 1,
+      pageTotal: 1n,
+      bootShutdownCount: 0n,
+      logonLogoffCount: 0n,
+      privilegeEscalationCount: 0n,
+      processExecutionCount: 1n,
+      accountManagementCount: 0n,
+      scheduledTaskCount: 0n,
+      applicationCrashCount: 0n,
+      softwareInstallationCount: 0n,
+      otherCount: 0n,
+      totalCount: 1n,
       bootEvents: [],
       securityEvents: [
         {
           timestamp: '2026-07-22T00:00:00Z',
           eventId: 4688,
-          recordId: 1,
+          recordId: 1n,
           kind: 'processCreated',
           sourcePath: 'Security.evtx',
+          details: {},
         },
       ],
       applicationEvents: [],
@@ -367,9 +424,10 @@ describe('analysis hooks', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mocks.getEvtxEventSummary).toHaveBeenCalledWith({
+      caseId: 'case-1',
       dataSourceId: 'ds-windows',
       view: 'process',
-      offset: 0,
+      offset: 0n,
       limit: 500,
     });
     expect(result.current.data?.securityEvents).toHaveLength(1);
@@ -400,8 +458,9 @@ describe('analysis hooks', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mocks.getLinuxArtifactSummary).toHaveBeenCalledWith({
+      caseId: 'case-1',
       dataSourceId: 'ds-linux',
-      offset: 0,
+      offset: 0n,
       limit: 200,
     });
   });
@@ -422,16 +481,16 @@ describe('analysis hooks', () => {
       .mockResolvedValueOnce(
         linuxSummaryFixture({
           status: 'parsed',
-          journalCount: 2,
-          totalCount: 2,
+          journalCount: 2n,
+          totalCount: 2n,
           journalEntries: [entry('j-1')],
         }),
       )
       .mockResolvedValueOnce(
         linuxSummaryFixture({
           status: 'parsed',
-          journalCount: 2,
-          totalCount: 2,
+          journalCount: 2n,
+          totalCount: 2n,
           journalEntries: [entry('j-2')],
         }),
       );
@@ -446,8 +505,9 @@ describe('analysis hooks', () => {
 
     await waitFor(() => expect(result.current.data?.journalEntries).toHaveLength(2));
     expect(mocks.getLinuxArtifactSummary).toHaveBeenLastCalledWith({
+      caseId: 'case-1',
       dataSourceId: 'ds-linux',
-      offset: 200,
+      offset: 200n,
       limit: 200,
     });
     expect(result.current.hasNextPage).toBe(false);
@@ -470,6 +530,7 @@ describe('analysis hooks', () => {
     });
 
     expect(mocks.runPluginExtraction).toHaveBeenCalledWith({
+      caseId: 'case-1',
       dataSourceId: 'ds-1',
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
@@ -493,7 +554,40 @@ describe('analysis hooks', () => {
   });
 });
 
-function pluginEntryFixture(artifactId: string, attrs: Record<string, unknown> = {}) {
+function registryStructuredFixture(): RegistryStructuredSummary {
+  return {
+    hiveOverviews: [],
+    hardwareDevices: [],
+    samUsers: [],
+    userAssistEntries: [],
+    networkAdapters: [],
+    networkProfiles: [],
+    installedSoftware: [],
+    usbDevices: [],
+    mountedDevices: [],
+    systemServices: [],
+    shutdownTimes: [],
+    shimcacheEntries: [],
+    runKeys: [],
+    openSaveMru: [],
+    lastVisitedMru: [],
+    runMru: [],
+    shellbagEntries: [],
+    muicacheEntries: [],
+    amcacheApplications: [],
+    amcacheApplicationFiles: [],
+    lsaPackages: [],
+    appcompatLayers: [],
+    securityPolicies: [],
+    lsaSecrets: [],
+    cachedCredentials: [],
+    status: 'notFound',
+    generatedAt: '2026-06-01T10:00:00Z',
+    warnings: [],
+  };
+}
+
+function pluginEntryFixture(artifactId: string, attrs: Record<string, unknown> = {}): PluginArtifactEntry {
   return {
     artifactId,
     fileId: 'file-1',
@@ -505,23 +599,23 @@ function pluginEntryFixture(artifactId: string, attrs: Record<string, unknown> =
   };
 }
 
-function pluginModuleFixture() {
+function pluginModuleFixture(): PluginModule {
   return {
     pluginId: 'plugin-prefetch',
     displayName: 'Prefetch Plugin',
     pluginVersion: '1.0.0',
     evidencePlatform: 'windows',
-    families: [{ family: 'ProgramExecution', count: 2 }],
-    totalCount: 2,
+    families: [{ family: 'ProgramExecution', count: 2n }],
+    totalCount: 2n,
     warnings: [],
   };
 }
 
-function pluginFamilyPageFixture(overrides: Record<string, unknown> = {}) {
+function pluginFamilyPageFixture(overrides: Partial<PluginFamilyEntries> = {}): PluginFamilyEntries {
   return {
     pluginId: 'plugin-prefetch',
     family: 'ProgramExecution',
-    totalCount: 0,
+    totalCount: 0n,
     truncated: false,
     entries: [],
     ...overrides,
@@ -543,7 +637,7 @@ describe('plugin analysis hooks', () => {
     const { result } = renderHook(() => usePluginModules(windowsSource), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.listPluginModules).toHaveBeenCalledWith('ds-windows');
+    expect(mocks.listPluginModules).toHaveBeenCalledWith('case-1', 'ds-windows');
     expect(result.current.data?.[0]?.pluginId).toBe('plugin-prefetch');
   });
 
@@ -558,13 +652,13 @@ describe('plugin analysis hooks', () => {
     mocks.getPluginFamilyEntries
       .mockResolvedValueOnce(
         pluginFamilyPageFixture({
-          totalCount: 2,
+          totalCount: 2n,
           entries: [pluginEntryFixture('a1')],
         }),
       )
       .mockResolvedValueOnce(
         pluginFamilyPageFixture({
-          totalCount: 2,
+          totalCount: 2n,
           entries: [pluginEntryFixture('a2')],
         }),
       );
@@ -587,10 +681,11 @@ describe('plugin analysis hooks', () => {
 
     await waitFor(() => expect(result.current.data?.entries.length).toBe(2));
     expect(mocks.getPluginFamilyEntries).toHaveBeenLastCalledWith({
+      caseId: 'case-1',
       dataSourceId: 'ds-windows',
       pluginId: 'plugin-prefetch',
       family: 'ProgramExecution',
-      offset: 1,
+      offset: 1n,
       limit: 1,
     });
     expect(result.current.hasNextPage).toBe(false);

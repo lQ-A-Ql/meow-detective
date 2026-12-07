@@ -1,13 +1,10 @@
 use domain::evidence_io::BoundFilePreview;
+use fs_ntfs::{ForensicDataRun, NtfsTechnicalAttribute, NtfsTechnicalFile};
 use prost::Message;
 
-use crate::{
-    dto::{ForensicDataRunDto, NtfsTechnicalAttributeDto, NtfsTechnicalFileDto},
-    proto::meow::preview::ntfs::v1 as wire,
-    CommandError,
-};
+use crate::{proto::meow::preview::ntfs::v1 as wire, CommandError};
 
-pub fn response(result: Result<BoundFilePreview<NtfsTechnicalFileDto>, CommandError>) -> Vec<u8> {
+pub fn response(result: Result<BoundFilePreview<NtfsTechnicalFile>, CommandError>) -> Vec<u8> {
     use wire::technical_file_response::Result;
     wire::TechnicalFileResponse {
         result: Some(
@@ -46,7 +43,7 @@ pub fn response(result: Result<BoundFilePreview<NtfsTechnicalFileDto>, CommandEr
     .encode_to_vec()
 }
 
-fn attribute(value: NtfsTechnicalAttributeDto) -> wire::Attribute {
+fn attribute(value: NtfsTechnicalAttribute) -> wire::Attribute {
     wire::Attribute {
         record_offset: value.record_offset,
         attribute_type: value.attribute_type,
@@ -61,7 +58,7 @@ fn attribute(value: NtfsTechnicalAttributeDto) -> wire::Attribute {
     }
 }
 
-fn data_run(value: ForensicDataRunDto) -> wire::DataRun {
+fn data_run(value: ForensicDataRun) -> wire::DataRun {
     wire::DataRun {
         header: value.header.into(),
         length_field_size: value.length_field_size.into(),

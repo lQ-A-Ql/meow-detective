@@ -25,22 +25,34 @@ import { shouldReleaseOnBypassError } from '@/features/emulation/linux-bypass-po
 import { useCapabilityMatrix } from '@/features/capability/hooks';
 import { isSourceCapabilityEligible } from '@/features/capability/gating';
 import { CapabilityKind } from '@/types/models';
+import {
+  EmulationState,
+  EmulationNetworkMode,
+  EmulationBypassAction,
+  EmulationInstallPlatform,
+  EmulationFsVolumeState,
+  EmulationOsdataCleanupState,
+  EmulationLinuxBypassStatus,
+} from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { OptionsSchema } from '@/gen/proto/meow/emulation/v1/emulation_pb';
 import type { CapabilityMatrix } from '@/types/models';
 import type {
   DataSourceSummary,
   EmulationBypassAccount,
-  EmulationBypassAction,
   EmulationLinuxAccount,
   EmulationLinuxBypassInspection,
   EmulationLinuxBypassResult,
-  EmulationNetworkMode,
   EmulationOptions,
   EmulationPreflight,
   EmulationSessionStatus,
-  EmulationState,
 } from '@/types/models';
 
-const ACTIVE_STATES = new Set<EmulationState>(['descriptorReady', 'running', 'quiescing']);
+const ACTIVE_STATES = new Set<EmulationState>([
+  EmulationState.DESCRIPTOR_READY,
+  EmulationState.RUNNING,
+  EmulationState.QUIESCING,
+]);
 
 export interface EmulationSourceView {
   id: string;
@@ -157,20 +169,23 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const currentCase = useCurrentCase();
+  const caseId = currentCase.data?.id;
   const dataSourcesQuery = useDataSources();
   const { data: capabilityMatrix } = useCapabilityMatrix();
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [recoveryIsoPath, setRecoveryIsoPath] = useState('');
-  const [options, setOptions] = useState<EmulationOptions>({
-    networkMode: 'off',
-    clipboard: false,
-    timeSync: false,
-    processorCount: 2,
-    memoryMib: 4096,
-  });
+  const [options, setOptions] = useState<EmulationOptions>(
+    create(OptionsSchema, {
+      networkMode: EmulationNetworkMode.OFF,
+      clipboard: false,
+      timeSync: false,
+      processorCount: 2,
+      memoryMib: 4096,
+    }),
+  );
   const [bypassPartition, setBypassPartition] = useState<number | undefined>(undefined);
   const [bypassRid, setBypassRid] = useState<number | undefined>(undefined);
-  const [bypassAction, setBypassAction] = useState<EmulationBypassAction>('clearPassword');
+  const [bypassAction, setBypassAction] = useState<EmulationBypassAction>(EmulationBypassAction.CLEAR_PASSWORD);
   const [linuxUsername, setLinuxUsername] = useState<string | undefined>(undefined);
   const [cleanupOsdata, setCleanupOsdata] = useState(true);
   const [installEfiFallback, setInstallEfiFallback] = useState(true);
@@ -178,8 +193,8 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
   const [directBootConfirmationOpen, setDirectBootConfirmationOpen] = useState(false);
   const [linuxBypassOutcome, setLinuxBypassOutcome] = useState<LinuxBypassOutcomeView | undefined>(undefined);
   const sessionsQuery = useQuery({
-    queryKey: EMULATION_SESSIONS_QUERY_KEY,
-    queryFn: listEmulationSessions,
+    queryKey: [...EMULATION_SESSIONS_QUERY_KEY, caseId],
+    queryFn: () => listEmulationSessions(caseId!),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
     refetchInterval: (query) => (query.state.data?.some(isActiveSession) ? 1500 : false),
     retry: false,
@@ -198,8 +213,8 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
 
   const preflightQuery = useQuery({
     queryKey: ['emulation', 'preflight', currentCase.data?.id ?? null, selectedSourceId],
-    queryFn: () => getEmulationPreflight(selectedSourceId),
-    enabled: Boolean(selectedSourceId),
+    queryFn: () => getEmulationPreflight(caseId!, selectedSourceId),
+    enabled: Boolean(caseId && selectedSourceId),
     staleTime: Infinity,
     gcTime: Infinity,
     refetchOnReconnect: false,
@@ -207,17 +222,17 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
   });
   const bypassIsLinux =
     (preflightQuery.data?.installs ?? []).find((install) => install.partitionIndex === bypassPartition)?.platform ===
-    'linux';
+    EmulationInstallPlatform.LINUX;
   const bypassAccountsQuery = useQuery({
     queryKey: ['emulation', 'bypass-accounts', currentCase.data?.id ?? null, selectedSourceId, bypassPartition],
-    queryFn: () => getEmulationBypassAccounts(selectedSourceId, bypassPartition!),
-    enabled: Boolean(selectedSourceId) && bypassPartition !== undefined && !bypassIsLinux,
+    queryFn: () => getEmulationBypassAccounts(caseId!, selectedSourceId, bypassPartition!),
+    enabled: Boolean(caseId && selectedSourceId) && bypassPartition !== undefined && !bypassIsLinux,
     retry: false,
   });
   const linuxAccountsQuery = useQuery({
     queryKey: ['emulation', 'linux-accounts', currentCase.data?.id ?? null, selectedSourceId, bypassPartition],
-    queryFn: () => getEmulationLinuxAccounts(selectedSourceId, bypassPartition!),
-    enabled: Boolean(selectedSourceId) && bypassPartition !== undefined && bypassIsLinux,
+    queryFn: () => getEmulationLinuxAccounts(caseId!, selectedSourceId, bypassPartition!),
+    enabled: Boolean(caseId && selectedSourceId) && bypassPartition !== undefined && bypassIsLinux,
     retry: false,
   });
 
@@ -229,7 +244,7 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
     setInstallEfiFallback(true);
     setRepairFilesystems(true);
     setLinuxBypassOutcome(undefined);
-  }, [selectedSourceId]);
+  }, [caseId, selectedSourceId]);
 
   useEffect(() => {
     setBypassRid(undefined);
@@ -288,6 +303,7 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
         throw new Error(t('emulationPage.errors.linuxAccountRequired'));
       }
       const prepared = await prepareEmulation({
+        caseId,
         dataSourceId: selectedSourceId,
         recoveryIsoPath: selectedRecoveryIsoPath || undefined,
         allowDirectBoot,
@@ -295,35 +311,38 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
       });
       try {
         if (isLinuxSource && needsFsRepair && repairFilesystems) {
-          const repair = await repairEmulationFsJournals(prepared.sessionId);
-          if (repair.items.some((item) => item.state === 'unsupported')) {
-            await releaseEmulation(prepared.sessionId).catch(() => undefined);
+          const repair = await repairEmulationFsJournals(caseId!, prepared.sessionId);
+          if (repair.items.some((item) => item.state === EmulationFsVolumeState.UNSUPPORTED)) {
+            await releaseEmulation(caseId!, prepared.sessionId).catch(() => undefined);
             throw new Error(t('emulationPage.errors.fsRepairUnsupported'));
           }
         }
         if (cleanupOsdata) {
           for (const partitionIndex of osdataCleanupPartitions) {
             const cleanup = await cleanupEmulationOsdata({
+              caseId,
               sessionId: prepared.sessionId,
               partitionIndex,
             });
-            if (cleanup.state === 'refusedNonEmpty') {
-              await releaseEmulation(prepared.sessionId).catch(() => undefined);
+            if (cleanup.state === EmulationOsdataCleanupState.REFUSED_NON_EMPTY) {
+              await releaseEmulation(caseId!, prepared.sessionId).catch(() => undefined);
               throw new Error(t('emulationPage.errors.osdataNonEmpty'));
             }
           }
         }
         if (bypassIsLinux && bypassPartition !== undefined && linuxUsername) {
           const inspection = await inspectEmulationLinuxBypass({
+            caseId,
             sessionId: prepared.sessionId,
             partitionIndex: bypassPartition,
           });
           const bypassResult = await applyEmulationLinuxBypass({
+            caseId,
             sessionId: prepared.sessionId,
             partitionIndex: bypassPartition,
             username: linuxUsername,
           });
-          if (bypassResult.status === 'unavailable') {
+          if (bypassResult.status === EmulationLinuxBypassStatus.UNAVAILABLE) {
             setLinuxBypassOutcome({
               result: bypassResult,
               inspection,
@@ -332,6 +351,7 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
           }
         } else if (bypassRid !== undefined && bypassPartition !== undefined) {
           await applyEmulationBypass({
+            caseId,
             sessionId: prepared.sessionId,
             partitionIndex: bypassPartition,
             rid: bypassRid,
@@ -340,19 +360,19 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
         }
         if (isLinuxSource && needsEfiFallback && installEfiFallback) {
           try {
-            await installEmulationEfiFallback(prepared.sessionId);
+            await installEmulationEfiFallback(caseId!, prepared.sessionId);
           } catch (error) {
-            await releaseEmulation(prepared.sessionId).catch(() => undefined);
+            await releaseEmulation(caseId!, prepared.sessionId).catch(() => undefined);
             throw error;
           }
         }
-        return await launchEmulation(prepared.sessionId);
+        return await launchEmulation(caseId!, prepared.sessionId);
       } catch (error) {
         // Only overlay poisoning, fatal transport failures and session-state
         // errors may release the prepared session; every other failure keeps it
         // alive so the investigator can choose another client action.
         if (shouldReleaseOnBypassError(error)) {
-          await releaseEmulation(prepared.sessionId).catch(() => undefined);
+          await releaseEmulation(caseId!, prepared.sessionId).catch(() => undefined);
         }
         throw error;
       }
@@ -360,7 +380,7 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
     onSuccess: invalidateSessions,
   });
   const releaseMutation = useMutation({
-    mutationFn: (sessionId: string) => releaseEmulation(sessionId),
+    mutationFn: (sessionId: string) => releaseEmulation(caseId!, sessionId),
     onSuccess: invalidateSessions,
   });
   const launchPreparedMutation = useMutation({
@@ -369,7 +389,7 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
       if (!outcome) {
         throw new Error(t('emulationPage.errors.bypassOutcomeMissing'));
       }
-      const launched = await launchEmulation(outcome.result.sessionId);
+      const launched = await launchEmulation(caseId!, outcome.result.sessionId);
       setLinuxBypassOutcome(undefined);
       return launched;
     },
@@ -382,7 +402,7 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
         ...session,
         sourceName: sourceNames.get(session.dataSourceId) ?? session.dataSourceId,
         active: isActiveSession(session),
-        releasable: session.state !== 'released',
+        releasable: session.state !== EmulationState.RELEASED,
       }))
       .sort(
         (left, right) =>
@@ -522,8 +542,8 @@ export function useEmulationWorkspaceModel(): EmulationWorkspaceModel {
     metrics: {
       sourceCount: sourceOptions.length,
       activeCount: sessions.filter((session) => session.active).length,
-      runningCount: sessions.filter((session) => session.state === 'running').length,
-      failedCount: sessions.filter((session) => session.state === 'failedCleanupPending').length,
+      runningCount: sessions.filter((session) => session.state === EmulationState.RUNNING).length,
+      failedCount: sessions.filter((session) => session.state === EmulationState.FAILED_CLEANUP_PENDING).length,
     },
     canStart:
       Boolean(selectedSourceId) &&

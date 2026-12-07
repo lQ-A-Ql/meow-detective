@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package meow.mcp.v1;
+
+message HostJobRequest {
+  string job_id = 1;
+}
+
+message HostTaskRequest {
+  string task_id = 1;
+}
+
+message StartContentIndexRequest {
+  string data_source_id = 1;
+  optional string idempotency_key = 2;
+}
+
+message StartReportExportRequest {
+  string template_id = 1;
+  string format = 2;
+  optional string idempotency_key = 3;
+}
+
+message HostListFilesRequest {
+  string data_source_id = 1;
+  optional string parent_id = 2;
+  optional uint64 offset = 3;
+  optional uint32 limit = 4;
+}
+
+message CancelHostJobResult {
+  string job_id = 1;
+  bool cancel_requested = 2;
+  string status = 3;
+}

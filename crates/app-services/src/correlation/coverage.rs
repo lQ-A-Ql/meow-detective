@@ -8,14 +8,12 @@ use super::{
     artifact_family, dedup_vec, has_family, CorrelationRuleGroup, CorrelationSourceGroup,
     CORRELATION_RULE_FAMILIES, LINUX_RULE_FAMILIES,
 };
-use transport::dto::{
-    CorrelationClusterDto, CorrelationConfidenceDto, CorrelationCoverageStatusDto,
-    CorrelationFamilyCoverageDto, CorrelationLeadDto,
-};
+use domain::analysis_query::{CorrelationCluster, CorrelationConfidence, CorrelationLead};
+use domain::analysis_query::{CorrelationCoverageStatusDto, CorrelationFamilyCoverageDto};
 
 pub(crate) fn build_family_coverage(
-    leads: &[CorrelationLeadDto],
-    clusters: &[CorrelationClusterDto],
+    leads: &[CorrelationLead],
+    clusters: &[CorrelationCluster],
 ) -> Vec<CorrelationFamilyCoverageDto> {
     declared_families(leads, clusters)
         .iter()
@@ -47,8 +45,8 @@ pub(crate) fn build_family_coverage(
 /// the coverage view only when a lead or cluster actually observed them, so
 /// platform families without any case data never dilute the baseline gate.
 fn declared_families(
-    leads: &[CorrelationLeadDto],
-    clusters: &[CorrelationClusterDto],
+    leads: &[CorrelationLead],
+    clusters: &[CorrelationCluster],
 ) -> Vec<(&'static str, &'static str)> {
     let mut families = CORRELATION_RULE_FAMILIES.to_vec();
     for &(family, display_name) in &LINUX_RULE_FAMILIES {
@@ -64,10 +62,10 @@ fn declared_families(
 }
 
 fn family_leads_for<'a>(
-    leads: &'a [CorrelationLeadDto],
+    leads: &'a [CorrelationLead],
     family: &str,
     family_token: &str,
-) -> Vec<&'a CorrelationLeadDto> {
+) -> Vec<&'a CorrelationLead> {
     leads
         .iter()
         .filter(|lead| {
@@ -89,11 +87,7 @@ fn family_leads_for<'a>(
         .collect()
 }
 
-fn family_clusters_for(
-    clusters: &[CorrelationClusterDto],
-    family: &str,
-    family_token: &str,
-) -> u32 {
+fn family_clusters_for(clusters: &[CorrelationCluster], family: &str, family_token: &str) -> u32 {
     clusters
         .iter()
         .filter(|cluster| {
@@ -112,32 +106,32 @@ fn family_clusters_for(
         .count() as u32
 }
 
-fn family_high_confidence_lead_count(related_leads: &[&CorrelationLeadDto]) -> u32 {
+fn family_high_confidence_lead_count(related_leads: &[&CorrelationLead]) -> u32 {
     related_leads
         .iter()
         .filter(|lead| {
             matches!(
                 lead.confidence,
-                CorrelationConfidenceDto::Direct | CorrelationConfidenceDto::Strong
+                CorrelationConfidence::Direct | CorrelationConfidence::Strong
             )
         })
         .count() as u32
 }
 
-fn family_review_lead_count(related_leads: &[&CorrelationLeadDto]) -> u32 {
+fn family_review_lead_count(related_leads: &[&CorrelationLead]) -> u32 {
     related_leads
         .iter()
         .filter(|lead| {
             !lead.caveats.is_empty()
                 || matches!(
                     lead.confidence,
-                    CorrelationConfidenceDto::Weak | CorrelationConfidenceDto::Heuristic
+                    CorrelationConfidence::Weak | CorrelationConfidence::Heuristic
                 )
         })
         .count() as u32
 }
 
-fn family_sample_signals(related_leads: &[&CorrelationLeadDto], family_token: &str) -> Vec<String> {
+fn family_sample_signals(related_leads: &[&CorrelationLead], family_token: &str) -> Vec<String> {
     let mut sample_signals = related_leads
         .iter()
         .flat_map(|lead| lead.match_signals.iter().cloned())

@@ -16,7 +16,7 @@ export function LinuxDockerPanel({
   loadStateKey,
 }: {
   rows: LinuxSystemConfig[];
-  total: number;
+  total: bigint;
   hasMore?: boolean;
   loadingMore?: boolean;
   loadMoreFailed?: boolean;

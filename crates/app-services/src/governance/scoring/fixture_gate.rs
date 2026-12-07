@@ -1,4 +1,4 @@
-use transport::dto::{
+use domain::analysis_query::{
     ParserSupportMatrixSummaryDto, ReleaseGateStatusDto, VerificationChainStatusDto,
     VerificationResultDto,
 };

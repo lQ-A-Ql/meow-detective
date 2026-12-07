@@ -8,22 +8,22 @@ use super::{
     group_confidence, group_summary, group_title, rule_group_caveats, rule_group_confidence,
     rule_group_match_signals, rule_group_summary, source_group_match_signals,
 };
-use std::collections::BTreeMap;
-use transport::dto::{
-    CorrelationClusterDto, CorrelationEdgeDto, CorrelationEdgeKindDto, CorrelationJumpTargetDto,
-    CorrelationLeadDto, CorrelationNodeDto, CorrelationProvenanceDto,
+use domain::analysis_query::{
+    CorrelationCluster, CorrelationEdge, CorrelationEdgeKind, CorrelationJumpTarget,
+    CorrelationLead, CorrelationNode, CorrelationProvenance,
 };
+use std::collections::BTreeMap;
 
-type NodeMap = BTreeMap<String, CorrelationNodeDto>;
-type EdgeMap = BTreeMap<String, CorrelationEdgeDto>;
+type NodeMap = BTreeMap<String, CorrelationNode>;
+type EdgeMap = BTreeMap<String, CorrelationEdge>;
 
 #[derive(Default)]
 struct ProjectionParts {
     node_ids: Vec<String>,
     edge_ids: Vec<String>,
     supporting_node_ids: Vec<String>,
-    provenance: Vec<CorrelationProvenanceDto>,
-    jumps: Vec<CorrelationJumpTargetDto>,
+    provenance: Vec<CorrelationProvenance>,
+    jumps: Vec<CorrelationJumpTarget>,
 }
 
 impl ProjectionParts {
@@ -48,8 +48,8 @@ pub(crate) fn append_source_group(
     group: &CorrelationSourceGroup,
     node_map: &mut NodeMap,
     edge_map: &mut EdgeMap,
-    clusters: &mut Vec<CorrelationClusterDto>,
-    leads: &mut Vec<CorrelationLeadDto>,
+    clusters: &mut Vec<CorrelationCluster>,
+    leads: &mut Vec<CorrelationLead>,
 ) {
     let file_node_id = format!("file:{}", group.source_object_id);
     let artifact_count = group.artifacts.len() as u32;
@@ -95,16 +95,14 @@ fn project_source_artifacts(
         let node_id = node.id.clone();
         let edge_id = format!("edge:{}:{}", artifact.id, group.source_object_id);
         insert_node(node_map, node);
-        edge_map
-            .entry(edge_id.clone())
-            .or_insert(CorrelationEdgeDto {
-                id: edge_id.clone(),
-                kind: CorrelationEdgeKindDto::SourceReference,
-                from_node_id: node_id.clone(),
-                to_node_id: file_node_id.to_string(),
-                summary: format!("{} 引用同一 source object", artifact.artifact_type),
-                confidence: transport::dto::CorrelationConfidenceDto::Direct,
-            });
+        edge_map.entry(edge_id.clone()).or_insert(CorrelationEdge {
+            id: edge_id.clone(),
+            kind: CorrelationEdgeKind::SourceReference,
+            from_node_id: node_id.clone(),
+            to_node_id: file_node_id.to_string(),
+            summary: format!("{} 引用同一 source object", artifact.artifact_type),
+            confidence: domain::analysis_query::CorrelationConfidence::Direct,
+        });
         parts.node_ids.push(node_id.clone());
         parts.edge_ids.push(edge_id);
         parts.supporting_node_ids.push(node_id);
@@ -127,20 +125,18 @@ fn project_source_timelines(
         let node_id = node.id.clone();
         let edge_id = format!("edge:{}:{}", timeline.id, group.source_object_id);
         insert_node(node_map, node);
-        edge_map
-            .entry(edge_id.clone())
-            .or_insert(CorrelationEdgeDto {
-                id: edge_id.clone(),
-                kind: CorrelationEdgeKindDto::TemporalContext,
-                from_node_id: node_id.clone(),
-                to_node_id: file_node_id.to_string(),
-                summary: format!("{} 时间线事件命中同一 source object", timeline.event_type),
-                confidence: if artifact_count > 0 {
-                    transport::dto::CorrelationConfidenceDto::Direct
-                } else {
-                    transport::dto::CorrelationConfidenceDto::Strong
-                },
-            });
+        edge_map.entry(edge_id.clone()).or_insert(CorrelationEdge {
+            id: edge_id.clone(),
+            kind: CorrelationEdgeKind::TemporalContext,
+            from_node_id: node_id.clone(),
+            to_node_id: file_node_id.to_string(),
+            summary: format!("{} 时间线事件命中同一 source object", timeline.event_type),
+            confidence: if artifact_count > 0 {
+                domain::analysis_query::CorrelationConfidence::Direct
+            } else {
+                domain::analysis_query::CorrelationConfidence::Strong
+            },
+        });
         parts.node_ids.push(node_id.clone());
         parts.edge_ids.push(edge_id);
         parts.supporting_node_ids.push(node_id);
@@ -158,16 +154,14 @@ fn insert_source_shared_edge(
         return None;
     };
     let edge_id = format!("edge:shared:{}:{}", artifact.id, timeline.id);
-    edge_map
-        .entry(edge_id.clone())
-        .or_insert(CorrelationEdgeDto {
-            id: edge_id.clone(),
-            kind: CorrelationEdgeKindDto::SharedSourceObject,
-            from_node_id: format!("artifact:{}", artifact.id),
-            to_node_id: format!("timeline:{}", timeline.id),
-            summary: "Artifact 与时间线共享同一 source object".to_string(),
-            confidence: transport::dto::CorrelationConfidenceDto::Direct,
-        });
+    edge_map.entry(edge_id.clone()).or_insert(CorrelationEdge {
+        id: edge_id.clone(),
+        kind: CorrelationEdgeKind::SharedSourceObject,
+        from_node_id: format!("artifact:{}", artifact.id),
+        to_node_id: format!("timeline:{}", timeline.id),
+        summary: "Artifact 与时间线共享同一 source object".to_string(),
+        confidence: domain::analysis_query::CorrelationConfidence::Direct,
+    });
     Some(edge_id)
 }
 
@@ -176,14 +170,14 @@ fn push_source_results(
     artifact_count: u32,
     timeline_count: u32,
     parts: ProjectionParts,
-    clusters: &mut Vec<CorrelationClusterDto>,
-    leads: &mut Vec<CorrelationLeadDto>,
+    clusters: &mut Vec<CorrelationCluster>,
+    leads: &mut Vec<CorrelationLead>,
 ) {
     let confidence = group_confidence(artifact_count, timeline_count);
     let title = group_title(group);
     let summary = group_summary(group);
     let families = derive_source_group_families(group);
-    clusters.push(CorrelationClusterDto {
+    clusters.push(CorrelationCluster {
         id: format!("cluster:{}", group.source_object_id),
         title: title.clone(),
         summary: summary.clone(),
@@ -196,7 +190,7 @@ fn push_source_results(
         edge_ids: parts.edge_ids,
         provenance: parts.provenance.clone(),
     });
-    leads.push(CorrelationLeadDto {
+    leads.push(CorrelationLead {
         id: format!("lead:{}", group.source_object_id),
         title: format!("{title} 形成关联线索"),
         summary,
@@ -215,8 +209,8 @@ pub(crate) fn append_rule_group(
     group: &CorrelationRuleGroup,
     node_map: &mut NodeMap,
     edge_map: &mut EdgeMap,
-    clusters: &mut Vec<CorrelationClusterDto>,
-    leads: &mut Vec<CorrelationLeadDto>,
+    clusters: &mut Vec<CorrelationCluster>,
+    leads: &mut Vec<CorrelationLead>,
 ) {
     let file_node_id = format!("file:{}", group.file.id.0);
     let related_count = (group.matches.len() + group.timelines.len()) as u32;
@@ -258,16 +252,14 @@ fn project_rule_matches(
             edge_kind_token(&rule.kind)
         );
         insert_node(node_map, node);
-        edge_map
-            .entry(edge_id.clone())
-            .or_insert(CorrelationEdgeDto {
-                id: edge_id.clone(),
-                kind: rule.kind.clone(),
-                from_node_id: node_id.clone(),
-                to_node_id: file_node_id.to_string(),
-                summary: rule.summary.clone(),
-                confidence: rule.confidence.clone(),
-            });
+        edge_map.entry(edge_id.clone()).or_insert(CorrelationEdge {
+            id: edge_id.clone(),
+            kind: rule.kind.clone(),
+            from_node_id: node_id.clone(),
+            to_node_id: file_node_id.to_string(),
+            summary: rule.summary.clone(),
+            confidence: rule.confidence.clone(),
+        });
         parts.node_ids.push(node_id.clone());
         parts.edge_ids.push(edge_id);
         parts.supporting_node_ids.push(node_id);
@@ -299,16 +291,14 @@ fn project_rule_timelines(
         let node_id = node.id.clone();
         let edge_id = format!("edge:rule-timeline:{}:{}", timeline.id, group.file.id.0);
         insert_node(node_map, node);
-        edge_map
-            .entry(edge_id.clone())
-            .or_insert(CorrelationEdgeDto {
-                id: edge_id.clone(),
-                kind: CorrelationEdgeKindDto::TemporalContext,
-                from_node_id: node_id.clone(),
-                to_node_id: file_node_id.to_string(),
-                summary: "关联文件时间线事件提供上下文".to_string(),
-                confidence: confidence.clone(),
-            });
+        edge_map.entry(edge_id.clone()).or_insert(CorrelationEdge {
+            id: edge_id.clone(),
+            kind: CorrelationEdgeKind::TemporalContext,
+            from_node_id: node_id.clone(),
+            to_node_id: file_node_id.to_string(),
+            summary: "关联文件时间线事件提供上下文".to_string(),
+            confidence: confidence.clone(),
+        });
         parts.node_ids.push(node_id.clone());
         parts.edge_ids.push(edge_id);
         parts.supporting_node_ids.push(node_id);
@@ -320,8 +310,8 @@ fn project_rule_timelines(
 fn push_rule_results(
     group: &CorrelationRuleGroup,
     parts: ProjectionParts,
-    clusters: &mut Vec<CorrelationClusterDto>,
-    leads: &mut Vec<CorrelationLeadDto>,
+    clusters: &mut Vec<CorrelationCluster>,
+    leads: &mut Vec<CorrelationLead>,
 ) {
     let confidence = rule_group_confidence(
         &group.matches,
@@ -335,7 +325,7 @@ fn push_rule_results(
         group.timeline_signals.len() as u32,
     );
     let families = derive_rule_group_families(group);
-    clusters.push(CorrelationClusterDto {
+    clusters.push(CorrelationCluster {
         id: format!("cluster:rules:{}", group.file.id.0),
         title: format!("{title} 规则命中"),
         summary: summary.clone(),
@@ -348,7 +338,7 @@ fn push_rule_results(
         edge_ids: parts.edge_ids,
         provenance: parts.provenance.clone(),
     });
-    leads.push(CorrelationLeadDto {
+    leads.push(CorrelationLead {
         id: format!("lead:rules:{}", group.file.id.0),
         title: format!("{title} 形成规则型关联线索"),
         summary,
@@ -371,8 +361,8 @@ fn push_rule_results(
     });
 }
 
-fn file_jump(group: &CorrelationRuleGroup) -> CorrelationJumpTargetDto {
-    CorrelationJumpTargetDto {
+fn file_jump(group: &CorrelationRuleGroup) -> CorrelationJumpTarget {
+    CorrelationJumpTarget {
         route: "/files".to_string(),
         target_id: group.file.id.0.clone(),
         label: "查看文件".to_string(),
@@ -380,8 +370,8 @@ fn file_jump(group: &CorrelationRuleGroup) -> CorrelationJumpTargetDto {
     }
 }
 
-fn artifact_jump(artifact_id: &str) -> CorrelationJumpTargetDto {
-    CorrelationJumpTargetDto {
+fn artifact_jump(artifact_id: &str) -> CorrelationJumpTarget {
+    CorrelationJumpTarget {
         route: "/artifacts".to_string(),
         target_id: artifact_id.to_string(),
         label: "查看痕迹".to_string(),

@@ -55,6 +55,17 @@ pub(crate) fn schema(json: &str) -> Value {
     root
 }
 
+pub(crate) fn active_case_schema(mut schema: Value) -> Value {
+    schema["properties"]
+        .as_object_mut()
+        .expect("generated MCP Schema properties are an object")
+        .remove("caseId");
+    if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+        required.retain(|field| field.as_str() != Some("caseId"));
+    }
+    schema
+}
+
 pub fn read_request_schema() -> Value {
     READ_REQUEST.clone()
 }

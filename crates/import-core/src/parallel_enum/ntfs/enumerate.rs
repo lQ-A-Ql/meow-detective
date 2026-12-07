@@ -8,10 +8,8 @@ use super::validation::validate_mft_staging_shape;
 use super::writer::{stage_batches, MFT_WRITER_BATCH_RECORDS};
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 use crate::staging;
+use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use std::sync::atomic::AtomicBool;
-use transport::dto::import_benchmark::{
-    ImportBenchmarkPhaseDto as Phase, ImportBenchmarkStateDto as State,
-};
 
 pub(in crate::parallel_enum) fn enumerate_ntfs_mft_to_staging(
     conn: &rusqlite::Connection,

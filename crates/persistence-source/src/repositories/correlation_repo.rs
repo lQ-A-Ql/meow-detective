@@ -1,7 +1,7 @@
 //! Repository for correlation snapshot caching and correlation edge persistence.
 //!
 //! Covers:
-//! - `correlation_snapshots` — cached serialized CorrelationSnapshotDto with hash tracking.
+//! - `correlation_snapshots` — cached serialized correlation snapshots with hash tracking.
 //! - `correlation_edges_cache` — cached correlation edges.
 
 use persistence_sqlite::connection::{DbError, DbResult};

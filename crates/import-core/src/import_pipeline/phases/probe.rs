@@ -24,7 +24,7 @@ pub(super) fn seed_manifest_if_needed(
     let started = std::time::Instant::now();
     let mut probe = super::super::profile::measure_optional(
         ctx.profiler.as_ref(),
-        transport::dto::import_benchmark::ImportBenchmarkPhaseDto::Probe,
+        domain::import::benchmark::ImportBenchmarkPhase::Probe,
         || probe_image(ctx),
     )?;
     expand_local_lvm(ctx, &mut probe);
@@ -73,7 +73,7 @@ pub(super) fn load_resume_candidates(
     let started = std::time::Instant::now();
     let mut probe = super::super::profile::measure_optional(
         ctx.profiler.as_ref(),
-        transport::dto::import_benchmark::ImportBenchmarkPhaseDto::Probe,
+        domain::import::benchmark::ImportBenchmarkPhase::Probe,
         || probe_image(ctx),
     )?;
     expand_local_lvm(ctx, &mut probe);

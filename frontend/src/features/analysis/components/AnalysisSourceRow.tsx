@@ -65,7 +65,7 @@ export function AnalysisSourceRow({ row, model, onSelectOrToggle }: Props) {
           connector={<TreeConnector depth={1} isLast={row.isLast} />}
           icon={<Puzzle size={11} className="shrink-0" />}
           label={module.displayName}
-          meta={<span className="font-mono text-[10px] text-forensics-ink-3">({module.totalCount})</span>}
+          meta={<span className="font-mono text-[10px] text-forensics-ink-3">({module.totalCount.toString()})</span>}
           onActivate={() => {
             if (!selected) model.onSelectDataSource(source.id);
             model.onSelectPluginModule?.(module.pluginId);

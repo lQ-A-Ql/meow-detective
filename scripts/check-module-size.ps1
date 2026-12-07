@@ -111,6 +111,9 @@ function Test-IsAllowedProductionRustRepositoryPath {
 
 function Get-ProductionRustFiles {
   foreach ($entry in @(Get-RustGuardFiles -RepoRoot $repoRoot -Mode Production)) {
+    if (Test-RustGuardGeneratedProtobufFile -RepoRoot $repoRoot -File $entry.File) {
+      continue
+    }
     Write-Output $entry.File
   }
 }
@@ -661,6 +664,7 @@ function Assert-SelfTestThrows {
 }
 
 function Invoke-ModuleGuardSelfTest {
+  Invoke-RustGuardGeneratedProtobufSelfTest -RepoRoot $repoRoot
   Invoke-RustGuardWorkspaceDiscoverySelfTest -Encoding $StrictUtf8 -CodeTargetAssertion {
     param(
       [System.IO.FileInfo]$TargetFile,

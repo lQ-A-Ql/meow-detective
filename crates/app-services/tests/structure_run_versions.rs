@@ -9,6 +9,10 @@ use std::{
 };
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::structure_query::{
+    ActivityPlan, RunPage, RunPageRequest, RunRequest, RunSummary, StructureActivity,
+    StructureTarget,
+};
 use domain::{
     structure::{
         EvidenceRequirement, RunOwner, RunState, SourceCaptureRef, StructureGoal,
@@ -31,10 +35,6 @@ use structure_runtime::{
     structure_run_query_service::StructureRunQueryService,
     structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
     structure_runtime::native_catalog::catalog_namespace_target,
-};
-use transport::dto::{
-    StructureActivityPageDto, StructureRunPageRequestDto, StructureRunRequestDto,
-    StructureRunStateDto, StructureRunSummaryDto, StructureTargetPageDto,
 };
 
 struct Fixture {
@@ -111,11 +111,9 @@ impl Fixture {
         let coverage = targets
             .entries
             .iter()
-            .find_map(|entry| {
-                match serde_json::from_str::<TargetCoverage>(&entry.coverage_json).unwrap() {
-                    TargetCoverage::Namespace(coverage) => Some(coverage),
-                    _ => None,
-                }
+            .find_map(|entry| match &entry.result.coverage {
+                TargetCoverage::Namespace(coverage) => Some(coverage.clone()),
+                _ => None,
             })
             .unwrap();
         assert_eq!(
@@ -182,9 +180,9 @@ fn query(
     case: &case::Fixture,
     owner: &RunOwner,
 ) -> (
-    StructureRunSummaryDto,
-    StructureTargetPageDto,
-    StructureActivityPageDto,
+    RunSummary,
+    RunPage<StructureTarget>,
+    RunPage<StructureActivity>,
 ) {
     let active = ActiveCase::new(
         CaseRepo::new(&case.connection)
@@ -198,19 +196,25 @@ fn query(
     let summary = service
         .get_run(
             &active,
-            &StructureRunRequestDto {
+            &RunRequest {
+                case_id: owner.key.case_id.clone(),
                 run_id: owner.key.run_id.clone(),
             },
         )
         .unwrap();
-    let page = StructureRunPageRequestDto {
+    let page = RunPageRequest {
+        case_id: owner.key.case_id.clone(),
         run_id: owner.key.run_id.clone(),
         cursor: None,
         limit: 128,
         page_bytes: 4 * 1024 * 1024,
     };
-    let targets = service.list_targets(&active, &page).unwrap();
-    let activities = service.list_activities(&active, &page).unwrap();
+    let targets = service
+        .list_targets(&active, &page, transport::structure_runs::target_sizing())
+        .unwrap();
+    let activities = service
+        .list_activities(&active, &page, transport::structure_runs::activity_sizing())
+        .unwrap();
     assert!(targets.next_cursor.is_none());
     assert!(activities.next_cursor.is_none());
     (summary, targets, activities)
@@ -226,11 +230,10 @@ fn historical_namespace_reads_the_original_published_boundary_after_import_analy
     );
     assert_eq!(state, RunState::Succeeded);
     let (summary, targets, activities) = query(&fixture.case, &owner);
-    assert_eq!(summary.state, StructureRunStateDto::Succeeded);
+    assert_eq!(summary.reference.state, RunState::Succeeded);
     assert_eq!(targets.entries.len(), 1);
     let target = &targets.entries[0];
-    let result: domain::structure::TargetResult =
-        serde_json::from_str(&target.result_json).unwrap();
+    let result = target.result.clone();
     assert_eq!(result.target_id, fixture.target.identity().unwrap());
     assert_eq!(result.status, TargetStatus::Verified);
     assert!(!result.evidence_ids.is_empty());
@@ -289,10 +292,9 @@ fn historical_namespace_rejects_tampered_boundaries_and_keeps_unsupported_goals(
         );
         assert_eq!(state, RunState::Failed);
         let (summary, targets, activities) = query(&fixture.case, &owner);
-        assert_eq!(summary.state, StructureRunStateDto::Failed);
+        assert_eq!(summary.reference.state, RunState::Failed);
         assert_eq!(targets.entries.len(), 1);
-        let result: domain::structure::TargetResult =
-            serde_json::from_str(&targets.entries[0].result_json).unwrap();
+        let result = &targets.entries[0].result;
         assert_eq!(result.target_id, fixture.target.identity().unwrap());
         assert_eq!(result.status, TargetStatus::NeedsEvidence);
         assert_eq!(
@@ -330,13 +332,12 @@ fn historical_namespace_rejects_tampered_boundaries_and_keeps_unsupported_goals(
     );
 }
 
-fn operations(page: &StructureActivityPageDto) -> BTreeSet<String> {
+fn operations(page: &RunPage<StructureActivity>) -> BTreeSet<String> {
     page.entries
         .iter()
-        .map(|activity| {
-            let plan: serde_json::Value =
-                serde_json::from_str(activity.plan_json.as_ref().unwrap()).unwrap();
-            plan["work"]["operationId"].as_str().unwrap().to_owned()
+        .map(|activity| match &activity.plan {
+            ActivityPlan::Standard(plan) => plan.work.operation_id.clone(),
+            ActivityPlan::Bootstrap(plan) => plan.work.operation_id.clone(),
         })
         .collect()
 }

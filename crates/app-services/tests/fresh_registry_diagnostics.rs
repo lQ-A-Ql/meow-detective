@@ -2,6 +2,7 @@ use app_services::{
     analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
     registry_browser_service,
 };
+use domain::registry_browser::{RegistryHiveOpenRequest, RegistryHiveView};
 use domain::DataSourcePlatform;
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
 use persistence_sqlite::repositories::{
@@ -13,7 +14,7 @@ use std::{
     time::Instant,
 };
 use tracing_subscriber::prelude::*;
-use transport::{dto::*, ErrorCategory, ServiceErrorCategory};
+use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
@@ -104,12 +105,30 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
         bitlocker: &bitlocker,
         preview: &preview,
     };
+    let revision = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+        &connection,
+    )
+    .current(&active.meta.id.0, &source.0)
+    .unwrap()
+    .0;
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        &connection,
+        &active.case_root,
+        &revision,
+    )
+    .unwrap();
+    let file_ref = domain::evidence_lineage::EvidenceRef::file(
+        scope.generation_ref().unwrap(),
+        domain::FileEntryId("mft:1:128009".into()),
+    )
+    .unwrap();
+    drop(scope);
     let browser_error = registry_browser_service::open_hive(
         &registry,
         &context,
-        RegistryHiveOpenRequestDto {
-            file_id: format!("ds:{}:mft:1:128009", source.0),
-            view: RegistryHiveViewDto::Recovered,
+        RegistryHiveOpenRequest {
+            file_ref,
+            view: RegistryHiveView::Recovered,
         },
     )
     .unwrap_err();

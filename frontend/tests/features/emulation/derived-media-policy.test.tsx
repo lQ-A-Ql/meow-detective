@@ -2,19 +2,20 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { derivedBootPolicy } from '@/features/emulation/derived-boot-policy';
 import { EmulationMediaPlanPanel } from '@/features/emulation/components/EmulationMediaPlanPanel';
-import type { EmulationPreflight } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { BootRoute, PreflightSchema } from '@/gen/proto/meow/emulation/v1/emulation_pb';
 
-const preflight: EmulationPreflight = {
+const preflight = create(PreflightSchema, {
   dataSourceId: 'lv',
   installs: [],
-  recommendedBootRoute: 'directSystem',
+  recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
   mediaPlan: {
-    media: [{ dataSourceId: 'pv', name: 'System disk', kind: 'raw', sourceRevision: 1, logicalBytes: 1048576 }],
+    media: [{ dataSourceId: 'pv', name: 'System disk', kind: 'raw', sourceRevision: 1n, logicalBytes: 1048576n }],
     firmware: 'efi',
     bootDataSourceId: 'pv',
     blockers: [],
   },
-};
+});
 
 describe('derived media launch assessment', () => {
   it('requires complete boot evidence for a composed source', () => {

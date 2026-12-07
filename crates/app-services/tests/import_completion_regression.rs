@@ -5,6 +5,7 @@ use app_services::{
     case_service, import_analysis::ImportAnalysisMode, import_precheck,
     structure_run_capabilities::StructureRunCapabilityPort,
 };
+use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{structure::RunState, DataSourcePlatform};
 use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
@@ -22,9 +23,6 @@ use std::{
 use structure_runtime::{
     structure_import_service::{submit_structure_import, StructureImportRequest},
     structure_run_service::{execute_structure_run, StructureRunExecution},
-};
-use transport::dto::{
-    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 struct CancelAtFinalization {
@@ -49,10 +47,10 @@ impl ImportEventSink for FailJournalAtFinalization {
         self.ready.fetch_add(1, Ordering::AcqRel);
     }
     fn partition_progress(&self, _: &str, _: &str, _: u32, _: u32, _: u32) {}
-    fn import_phase_progress(&self, _: &ImportPhaseProgressDto) {}
-    fn import_partial_result(&self, _: &PartialResultDto) {}
-    fn cache_index_status(&self, _: &IndexCacheStatusDto) {}
-    fn job_cancellation(&self, _: &JobCancellationDto) {}
+    fn import_phase_progress(&self, _: &ImportPhaseProgress) {}
+    fn import_partial_result(&self, _: &PartialResult) {}
+    fn cache_index_status(&self, _: &IndexCacheStatus) {}
+    fn job_cancellation(&self, _: &JobCancellation) {}
 }
 
 impl ImportEventSink for CancelAtFinalization {
@@ -61,16 +59,16 @@ impl ImportEventSink for CancelAtFinalization {
         self.ready.fetch_add(1, Ordering::AcqRel);
     }
     fn partition_progress(&self, _: &str, _: &str, _: u32, _: u32, _: u32) {}
-    fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {
-        if progress.phase == transport::dto::ImportPhaseDto::Finalize
-            && progress.state == transport::dto::ImportPhaseStateDto::Completed
+    fn import_phase_progress(&self, progress: &ImportPhaseProgress) {
+        if progress.phase == domain::import::ImportPhase::Finalize
+            && progress.state == domain::import::ImportPhaseState::Completed
         {
             self.token.store(true, Ordering::Release);
         }
     }
-    fn import_partial_result(&self, _: &PartialResultDto) {}
-    fn cache_index_status(&self, _: &IndexCacheStatusDto) {}
-    fn job_cancellation(&self, _: &JobCancellationDto) {}
+    fn import_partial_result(&self, _: &PartialResult) {}
+    fn cache_index_status(&self, _: &IndexCacheStatus) {}
+    fn job_cancellation(&self, _: &JobCancellation) {}
 }
 
 #[test]
@@ -153,8 +151,8 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
     assert_eq!(sink.ready.load(Ordering::Acquire), 0);
     let report = profiler.report();
     for phase in [
-        transport::dto::import_benchmark::ImportBenchmarkPhaseDto::PostReady,
-        transport::dto::import_benchmark::ImportBenchmarkPhaseDto::Workflow,
+        domain::import::benchmark::ImportBenchmarkPhase::PostReady,
+        domain::import::benchmark::ImportBenchmarkPhase::Workflow,
     ] {
         assert_eq!(
             report
@@ -163,7 +161,7 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
                 .find(|sample| sample.phase == phase)
                 .unwrap()
                 .state,
-            transport::dto::import_benchmark::ImportBenchmarkStateDto::Cancelled
+            domain::import::benchmark::ImportBenchmarkState::Cancelled
         );
     }
 }

@@ -1,14 +1,14 @@
 use super::super::confidence_rank;
 use super::super::coverage::build_family_coverage;
 use chrono::Utc;
-use std::cmp::Reverse;
-use transport::dto::{
-    CorrelationClusterDto, CorrelationEdgeDto, CorrelationLeadDto, CorrelationNodeDto,
-    CorrelationProvenanceDto, CorrelationSnapshotDto,
+use domain::analysis_query::{
+    CorrelationCluster, CorrelationEdge, CorrelationLead, CorrelationNode, CorrelationProvenance,
+    CorrelationSnapshot,
 };
+use std::cmp::Reverse;
 
-pub(crate) fn empty_snapshot() -> CorrelationSnapshotDto {
-    CorrelationSnapshotDto {
+pub(crate) fn empty_snapshot() -> CorrelationSnapshot {
+    CorrelationSnapshot {
         generated_at: Utc::now().to_rfc3339(),
         node_count: 0,
         edge_count: 0,
@@ -23,8 +23,8 @@ pub(crate) fn empty_snapshot() -> CorrelationSnapshotDto {
 }
 
 pub(crate) fn merge_source_snapshot(
-    merged: &mut CorrelationSnapshotDto,
-    snapshot: CorrelationSnapshotDto,
+    merged: &mut CorrelationSnapshot,
+    snapshot: CorrelationSnapshot,
     data_source_id: &domain::DataSourceId,
 ) {
     merged.nodes.extend(
@@ -53,7 +53,7 @@ pub(crate) fn merge_source_snapshot(
     );
 }
 
-pub(crate) fn finalize_snapshot_counts(snapshot: &mut CorrelationSnapshotDto) {
+pub(crate) fn finalize_snapshot_counts(snapshot: &mut CorrelationSnapshot) {
     snapshot.nodes.sort_by(|left, right| left.id.cmp(&right.id));
     snapshot.edges.sort_by(|left, right| left.id.cmp(&right.id));
     snapshot
@@ -75,9 +75,9 @@ pub(crate) fn finalize_snapshot_counts(snapshot: &mut CorrelationSnapshotDto) {
 }
 
 fn scope_correlation_node(
-    mut node: CorrelationNodeDto,
+    mut node: CorrelationNode,
     data_source_id: &domain::DataSourceId,
-) -> CorrelationNodeDto {
+) -> CorrelationNode {
     node.id = scope_node_id(&node.id, data_source_id);
     node.source_object_id = node
         .source_object_id
@@ -89,9 +89,9 @@ fn scope_correlation_node(
 }
 
 fn scope_correlation_edge(
-    mut edge: CorrelationEdgeDto,
+    mut edge: CorrelationEdge,
     data_source_id: &domain::DataSourceId,
-) -> CorrelationEdgeDto {
+) -> CorrelationEdge {
     edge.id = scoped_id(data_source_id, &edge.id);
     edge.from_node_id = scope_node_id(&edge.from_node_id, data_source_id);
     edge.to_node_id = scope_node_id(&edge.to_node_id, data_source_id);
@@ -99,9 +99,9 @@ fn scope_correlation_edge(
 }
 
 fn scope_correlation_cluster(
-    mut cluster: CorrelationClusterDto,
+    mut cluster: CorrelationCluster,
     data_source_id: &domain::DataSourceId,
-) -> CorrelationClusterDto {
+) -> CorrelationCluster {
     cluster.id = scoped_id(data_source_id, &cluster.id);
     cluster.primary_file_id = scope_record_id(&cluster.primary_file_id, data_source_id);
     cluster.node_ids = cluster
@@ -121,9 +121,9 @@ fn scope_correlation_cluster(
 }
 
 fn scope_correlation_lead(
-    mut lead: CorrelationLeadDto,
+    mut lead: CorrelationLead,
     data_source_id: &domain::DataSourceId,
-) -> CorrelationLeadDto {
+) -> CorrelationLead {
     lead.id = scoped_id(data_source_id, &lead.id);
     lead.primary_file_id = scope_record_id(&lead.primary_file_id, data_source_id);
     lead.supporting_node_ids = lead
@@ -140,10 +140,7 @@ fn scope_correlation_lead(
     lead
 }
 
-fn scope_provenance(
-    provenance: &mut CorrelationProvenanceDto,
-    data_source_id: &domain::DataSourceId,
-) {
+fn scope_provenance(provenance: &mut CorrelationProvenance, data_source_id: &domain::DataSourceId) {
     if matches!(provenance.source_kind.as_str(), "artifact" | "timeline") {
         provenance.source_record_id = scope_record_id(&provenance.source_record_id, data_source_id);
     }

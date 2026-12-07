@@ -33,7 +33,8 @@ pub fn clone_generation(
         |_| {},
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    verified.seal(&generation, "query-generation-replacement", &cancel)
+    verified
+        .seal(&generation, "query-generation-replacement", &cancel)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     drop(generation);
     persistence_source::detail::bind_generation(connection, name)

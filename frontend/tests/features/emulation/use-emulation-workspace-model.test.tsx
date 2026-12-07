@@ -8,6 +8,20 @@ import {
 } from '@/features/emulation/use-emulation-workspace-model';
 import { CAPABILITY_MATRIX_QUERY_KEY } from '@/features/capability/hooks';
 import type { DataSourceSummary } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { CapabilityMatrixSchema, CapabilityKind, CapabilityState } from '@/gen/proto/meow/capability/v1/capability_pb';
+import {
+  OptionsSchema,
+  NetworkMode,
+  SessionState,
+  BootRoute,
+  InstallPlatform,
+  FsVolumeState,
+  OsdataCleanupState,
+  LinuxBypassMethod,
+  LinuxBypassStatus,
+  LinuxBypassBlocker,
+} from '@/gen/proto/meow/emulation/v1/emulation_pb';
 
 const mocks = vi.hoisted(() => ({
   currentCase: vi.fn(),
@@ -70,16 +84,19 @@ function createWrapper() {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const sources: DataSourceSummary[] = mocks.dataSources().data;
-  client.setQueryData([...CAPABILITY_MATRIX_QUERY_KEY, 'case-1'], {
-    sources: sources.map((source) => ({
-      dataSourceId: source.id,
-      capability: 'catalog',
-      state: 'ready',
-      revision: 1,
-      derived: false,
-      updatedAt: source.importedAt,
-    })),
-  });
+  client.setQueryData(
+    [...CAPABILITY_MATRIX_QUERY_KEY, 'case-1'],
+    create(CapabilityMatrixSchema, {
+      sources: sources.map((source) => ({
+        dataSourceId: source.id,
+        capability: CapabilityKind.CATALOG,
+        state: CapabilityState.READY,
+        revision: 1n,
+        derived: false,
+        updatedAt: source.importedAt,
+      })),
+    }),
+  );
   return function Wrapper({ children }: { children: ReactNode }) {
     return createElement(QueryClientProvider, { client }, children);
   };
@@ -107,17 +124,25 @@ describe('useEmulationWorkspaceModel', () => {
     mocks.preflight.mockResolvedValue({
       dataSourceId: 'source-1',
       installs: [],
-      recommendedBootRoute: 'directSystem',
+      recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
     });
     mocks.bypassAccounts.mockResolvedValue([]);
     mocks.linuxAccounts.mockResolvedValue([]);
     mocks.prepare.mockResolvedValue({ sessionId: 'emulation-1' });
-    mocks.launch.mockResolvedValue({ sessionId: 'emulation-1', state: 'running' });
-    mocks.release.mockResolvedValue({ sessionId: 'emulation-1', state: 'released' });
+    mocks.launch.mockResolvedValue({ sessionId: 'emulation-1', state: SessionState.RUNNING });
+    mocks.release.mockResolvedValue({ sessionId: 'emulation-1', state: SessionState.RELEASED });
     mocks.repairFsJournals.mockResolvedValue({
       sessionId: 'emulation-1',
       dataSourceId: 'source-1',
-      items: [{ partitionIndex: 2, state: 'dirty', repaired: true, logBytes: 10_485_760 }],
+      items: [
+        {
+          partitionIndex: 2,
+          initialState: FsVolumeState.DIRTY,
+          state: FsVolumeState.CLEAN,
+          repaired: true,
+          logBytes: 10_485_760n,
+        },
+      ],
     });
   });
 
@@ -139,24 +164,25 @@ describe('useEmulationWorkspaceModel', () => {
     await act(async () => result.current.confirmDirectBoot?.());
 
     expect(mocks.prepare).toHaveBeenCalledWith({
+      caseId: 'case-1',
       dataSourceId: 'source-1',
       recoveryIsoPath: undefined,
       allowDirectBoot: true,
-      options: { networkMode: 'off', clipboard: false, timeSync: false, processorCount: 2, memoryMib: 4096 },
+      options: create(OptionsSchema, { networkMode: NetworkMode.OFF, processorCount: 2, memoryMib: 4096 }),
     });
-    expect(mocks.launch).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.launch).toHaveBeenCalledWith('case-1', 'emulation-1');
   });
 
   it('explains a direct volume layout and prevents emulation admission', async () => {
     mocks.preflight.mockResolvedValue({
       dataSourceId: 'source-1',
       installs: [],
-      recommendedBootRoute: 'recoveryMedia',
+      recommendedBootRoute: BootRoute.RECOVERY_MEDIA,
       directVolume: {
         bytesPerSector: 512,
-        logicalMediaBytes: 2_000_396_321_280,
-        declaredVolumeBytes: 275_402_194_432,
-        verifiedExtentBytes: 275_402_194_944,
+        logicalMediaBytes: 2_000_396_321_280n,
+        declaredVolumeBytes: 275_402_194_432n,
+        verifiedExtentBytes: 275_402_194_944n,
         volumeSerial: '4482D035A65A1162',
       },
     });
@@ -182,10 +208,11 @@ describe('useEmulationWorkspaceModel', () => {
 
     expect(confirm).not.toHaveBeenCalled();
     expect(mocks.prepare).toHaveBeenCalledWith({
+      caseId: 'case-1',
       dataSourceId: 'source-1',
       recoveryIsoPath: 'C:\\Tools\\WinPE.iso',
       allowDirectBoot: false,
-      options: { networkMode: 'off', clipboard: false, timeSync: false, processorCount: 2, memoryMib: 4096 },
+      options: create(OptionsSchema, { networkMode: NetworkMode.OFF, processorCount: 2, memoryMib: 4096 }),
     });
   });
 
@@ -235,9 +262,9 @@ describe('useEmulationWorkspaceModel', () => {
           utilmanBypassAvailable: false,
         },
       ],
-      recommendedBootRoute: 'recoveryMedia',
+      recommendedBootRoute: BootRoute.RECOVERY_MEDIA,
     });
-    mocks.cleanupOsdata.mockResolvedValue({ sessionId: 'emulation-1', state: 'refusedNonEmpty' });
+    mocks.cleanupOsdata.mockResolvedValue({ sessionId: 'emulation-1', state: OsdataCleanupState.REFUSED_NON_EMPTY });
     const { result } = renderHook(() => useEmulationWorkspaceModel(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.selectedSourceId).toBe('source-1'));
     await waitFor(() => expect(result.current.osdataCleanupPartitions).toEqual([2]));
@@ -247,8 +274,8 @@ describe('useEmulationWorkspaceModel', () => {
       await expect(result.current.confirmDirectBoot!()).rejects.toThrow();
     });
 
-    expect(mocks.cleanupOsdata).toHaveBeenCalledWith({ sessionId: 'emulation-1', partitionIndex: 2 });
-    expect(mocks.release).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.cleanupOsdata).toHaveBeenCalledWith({ caseId: 'case-1', sessionId: 'emulation-1', partitionIndex: 2 });
+    expect(mocks.release).toHaveBeenCalledWith('case-1', 'emulation-1');
     expect(mocks.launch).not.toHaveBeenCalled();
   });
 
@@ -307,14 +334,14 @@ describe('useEmulationWorkspaceModel', () => {
       installs: [
         {
           partitionIndex: 2,
-          platform: 'linux',
+          platform: InstallPlatform.LINUX,
           osdataPresent: false,
           samPresent: false,
           utilmanBypassAvailable: false,
           bootRiskNotes,
         },
       ],
-      recommendedBootRoute: 'directSystem',
+      recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
     });
   }
 
@@ -336,7 +363,7 @@ describe('useEmulationWorkspaceModel', () => {
       await result.current.confirmDirectBoot!();
     });
 
-    expect(mocks.installEfiFallback).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.installEfiFallback).toHaveBeenCalledWith('case-1', 'emulation-1');
     expect(mocks.installEfiFallback.mock.invocationCallOrder[0]).toBeGreaterThan(
       mocks.prepare.mock.invocationCallOrder[0]!,
     );
@@ -358,7 +385,7 @@ describe('useEmulationWorkspaceModel', () => {
     });
 
     expect(mocks.installEfiFallback).not.toHaveBeenCalled();
-    expect(mocks.launch).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.launch).toHaveBeenCalledWith('case-1', 'emulation-1');
   });
 
   it('repairs dirty XFS logs after prepare and before launch', async () => {
@@ -372,7 +399,7 @@ describe('useEmulationWorkspaceModel', () => {
       await result.current.confirmDirectBoot!();
     });
 
-    expect(mocks.repairFsJournals).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.repairFsJournals).toHaveBeenCalledWith('case-1', 'emulation-1');
     expect(mocks.repairFsJournals.mock.invocationCallOrder[0]).toBeGreaterThan(
       mocks.prepare.mock.invocationCallOrder[0]!,
     );
@@ -389,7 +416,7 @@ describe('useEmulationWorkspaceModel', () => {
       await result.current.confirmDirectBoot!();
     });
 
-    expect(mocks.repairFsJournals).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.repairFsJournals).toHaveBeenCalledWith('case-1', 'emulation-1');
     expect(mocks.repairFsJournals.mock.invocationCallOrder[0]).toBeGreaterThan(
       mocks.prepare.mock.invocationCallOrder[0]!,
     );
@@ -422,7 +449,7 @@ describe('useEmulationWorkspaceModel', () => {
     });
 
     expect(mocks.repairFsJournals).not.toHaveBeenCalled();
-    expect(mocks.launch).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.launch).toHaveBeenCalledWith('case-1', 'emulation-1');
   });
 
   it('releases the prepared session when an XFS volume is unsupported', async () => {
@@ -430,7 +457,15 @@ describe('useEmulationWorkspaceModel', () => {
     mocks.repairFsJournals.mockResolvedValue({
       sessionId: 'emulation-1',
       dataSourceId: 'source-1',
-      items: [{ partitionIndex: 2, state: 'unsupported', repaired: false, logBytes: 10_485_760 }],
+      items: [
+        {
+          partitionIndex: 2,
+          initialState: FsVolumeState.UNSUPPORTED,
+          state: FsVolumeState.UNSUPPORTED,
+          repaired: false,
+          logBytes: 10_485_760n,
+        },
+      ],
     });
     const { result } = renderHook(() => useEmulationWorkspaceModel(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.needsFsRepair).toBe(true));
@@ -440,7 +475,7 @@ describe('useEmulationWorkspaceModel', () => {
       await expect(result.current.confirmDirectBoot!()).rejects.toThrow();
     });
 
-    expect(mocks.release).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.release).toHaveBeenCalledWith('case-1', 'emulation-1');
     expect(mocks.launch).not.toHaveBeenCalled();
   });
 
@@ -456,7 +491,7 @@ describe('useEmulationWorkspaceModel', () => {
           bootRiskNotes: ['no-efi-fallback'],
         },
       ],
-      recommendedBootRoute: 'directSystem',
+      recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
     });
     const { result } = renderHook(() => useEmulationWorkspaceModel(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.needsEfiFallback).toBe(true));
@@ -467,7 +502,7 @@ describe('useEmulationWorkspaceModel', () => {
     });
 
     expect(mocks.installEfiFallback).not.toHaveBeenCalled();
-    expect(mocks.launch).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.launch).toHaveBeenCalledWith('case-1', 'emulation-1');
   });
 
   it('releases the prepared session when the EFI fallback install fails', async () => {
@@ -481,8 +516,8 @@ describe('useEmulationWorkspaceModel', () => {
       await expect(result.current.confirmDirectBoot!()).rejects.toThrow('esp write failed');
     });
 
-    expect(mocks.installEfiFallback).toHaveBeenCalledWith('emulation-1');
-    expect(mocks.release).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.installEfiFallback).toHaveBeenCalledWith('case-1', 'emulation-1');
+    expect(mocks.release).toHaveBeenCalledWith('case-1', 'emulation-1');
     expect(mocks.launch).not.toHaveBeenCalled();
   });
 
@@ -509,8 +544,8 @@ describe('useEmulationWorkspaceModel', () => {
       volumeReflinkEnabled: true,
       targetInodeReflink: true,
       logClean: false,
-      recommendedMethod: 'none',
-      blockers: ['sharedExtents'],
+      recommendedMethod: LinuxBypassMethod.NONE,
+      blockers: [LinuxBypassBlocker.SHARED_EXTENTS],
     });
   }
 
@@ -521,9 +556,9 @@ describe('useEmulationWorkspaceModel', () => {
     username: 'root',
     passwordSet: false,
     alreadyConfigured: false,
-    status: 'unavailable',
-    method: 'none',
-    reason: 'sharedExtents',
+    status: LinuxBypassStatus.UNAVAILABLE,
+    method: LinuxBypassMethod.NONE,
+    reason: LinuxBypassBlocker.SHARED_EXTENTS,
   };
 
   async function selectLinuxBypass(hook: { result: { current: EmulationWorkspaceModel } }) {
@@ -545,8 +580,9 @@ describe('useEmulationWorkspaceModel', () => {
       await hook.result.current.confirmDirectBoot!();
     });
 
-    expect(mocks.inspectBypass).toHaveBeenCalledWith({ sessionId: 'emulation-1', partitionIndex: 2 });
+    expect(mocks.inspectBypass).toHaveBeenCalledWith({ caseId: 'case-1', sessionId: 'emulation-1', partitionIndex: 2 });
     expect(mocks.applyLinuxBypass).toHaveBeenCalledWith({
+      caseId: 'case-1',
       sessionId: 'emulation-1',
       partitionIndex: 2,
       username: 'root',
@@ -569,7 +605,7 @@ describe('useEmulationWorkspaceModel', () => {
 
     await act(async () => hook.result.current.launchWithoutBypass());
 
-    expect(mocks.launch).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.launch).toHaveBeenCalledWith('case-1', 'emulation-1');
     expect(mocks.release).not.toHaveBeenCalled();
     expect(hook.result.current.linuxBypassOutcome).toBeUndefined();
   });
@@ -588,7 +624,7 @@ describe('useEmulationWorkspaceModel', () => {
     await act(async () => hook.result.current.releasePreparedBypassSession());
 
     expect(mocks.applyLinuxBypass).toHaveBeenCalledTimes(1);
-    expect(mocks.release).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.release).toHaveBeenCalledWith('case-1', 'emulation-1');
     expect(mocks.launch).not.toHaveBeenCalled();
     expect(hook.result.current.linuxBypassOutcome).toBeUndefined();
   });
@@ -609,7 +645,7 @@ describe('useEmulationWorkspaceModel', () => {
       await expect(hook.result.current.confirmDirectBoot!()).rejects.toThrow('overlay poisoned');
     });
 
-    expect(mocks.release).toHaveBeenCalledWith('emulation-1');
+    expect(mocks.release).toHaveBeenCalledWith('case-1', 'emulation-1');
     expect(mocks.launch).not.toHaveBeenCalled();
   });
 

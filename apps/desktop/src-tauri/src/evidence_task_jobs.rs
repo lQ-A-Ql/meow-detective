@@ -1,80 +1,101 @@
-//! Desktop tasks retain their original case instead of consulting UI state in workers.
+mod operations;
 mod worker;
-use crate::{
-    commands::command_support::require_active_case,
-    state::{AppState, TaskScope},
-};
+
 use app_services::evidence_tasks;
+use domain::evidence_task::{EvidenceTask, EvidenceTaskRequest};
 use std::sync::{atomic::AtomicBool, Arc};
 use tauri::AppHandle;
-use transport::{
-    dto::{EvidenceTaskDto, EvidenceTaskRequestDto},
-    CommandError,
+use transport::CommandError;
+
+use crate::{
+    commands::command_support::ActiveCaseSnapshot,
+    state::{AppState, TaskScope},
 };
 
 pub(crate) fn start(
     state: AppState,
     app: AppHandle,
-    request: EvidenceTaskRequestDto,
-) -> Result<EvidenceTaskDto, CommandError> {
-    let active = require_active_case(&state)?;
+    active: ActiveCaseSnapshot,
+    request: EvidenceTaskRequest,
+) -> Result<EvidenceTask, CommandError> {
     let case = domain::CaseId(active.case_id.clone());
-    let db_path = active.case_root.join("app.db");
-    let conn = source_kernel::connection::open_existing_case_db(&db_path)
+    request
+        .validate(&case.0)
+        .map_err(|error| CommandError::invalid_input(error.to_string()))?;
+    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
         .map_err(source_kernel::connection::command_error_from_db)?;
-    let plan = evidence_tasks::plan(&conn, &active.case_root, &case, request)?;
+    let registry = registry_input(&state, &connection, &active, &request)?;
+    let plan = evidence_tasks::plan(&connection, &active.case_root, &case, request, registry)?;
     launch(state, app, active, plan)
+}
+
+fn registry_input(
+    state: &AppState,
+    connection: &rusqlite::Connection,
+    active: &ActiveCaseSnapshot,
+    request: &EvidenceTaskRequest,
+) -> Result<Option<evidence_tasks::PreparedRegistryInput>, CommandError> {
+    let EvidenceTaskRequest::RegistrySearch(request) = request else {
+        return Ok(None);
+    };
+    let context = app_services::registry_browser_service::RegistryBrowserContext {
+        case_conn: connection,
+        case_root: &active.case_root,
+        case_id: &active.meta.id,
+        bitlocker: &state.bitlocker_runtime,
+        preview: &state.preview_runtime,
+    };
+    let (session, scope) = app_services::registry_browser_service::task_input_for_session(
+        &state.registry_browser,
+        &context,
+        &request.session_id,
+    )
+    .map_err(CommandError::from_typed_service_error)?;
+    if session.file_ref != request.file_ref {
+        return Err(CommandError::security(
+            "Registry task source differs from its session",
+        ));
+    }
+    Ok(Some(evidence_tasks::PreparedRegistryInput {
+        scope,
+        session,
+    }))
 }
 
 pub(crate) fn launch(
     state: AppState,
     app: AppHandle,
-    active: crate::commands::command_support::ActiveCaseSnapshot,
+    active: ActiveCaseSnapshot,
     plan: evidence_tasks::EvidenceTaskPlan,
-) -> Result<EvidenceTaskDto, CommandError> {
+) -> Result<EvidenceTask, CommandError> {
     let case = domain::CaseId(active.case_id.clone());
+    if plan.task.case_id != active.case_id {
+        return Err(CommandError::conflict(
+            "Evidence task belongs to another case",
+        ));
+    }
     let db_path = active.db_path();
-    let conn = source_kernel::connection::open_existing_case_db(&db_path)
+    let connection = source_kernel::connection::open_existing_case_db(&db_path)
         .map_err(source_kernel::connection::command_error_from_db)?;
     let task = plan.task.clone();
     if !plan.launch || state.task_manager.is_running(&task.task_id) {
         return Ok(task);
     }
+    plan.input
+        .validate(&connection, &active.case_root, &case, &plan.request)?;
     let token = Arc::new(AtomicBool::new(false));
     let worker_token = token.clone();
     let manager = state.task_manager.clone();
-    let source_id = match &plan.request {
-        EvidenceTaskRequestDto::CarvePng(request) => Some(request.data_source_id.clone()),
-        EvidenceTaskRequestDto::CarveZip(request) => Some(request.data_source_id.clone()),
-        EvidenceTaskRequestDto::Digest(request) => request.data_source_id.clone().or_else(|| {
-            request
-                .file_id
-                .as_deref()
-                .and_then(|id| id.strip_prefix("ds:"))
-                .and_then(|id| id.split_once(':'))
-                .map(|(id, _)| id.to_owned())
-        }),
-        EvidenceTaskRequestDto::NestedImport(request) => {
-            Some(request.parent_data_source_id.clone())
-        }
-        EvidenceTaskRequestDto::ContentIndex { data_source_id } => Some(data_source_id.clone()),
-        EvidenceTaskRequestDto::RegistrySearch { file_id, .. } => {
-            source_kernel::source_db::parse_source_scoped_id("registry file", file_id)
-                .ok()
-                .map(|(id, _)| id.0)
-        }
-    };
-    let scope = match source_id {
-        Some(source) => TaskScope::data_source(case.0.clone(), source, task.task_id.clone()),
-        None => TaskScope::case(case.0.clone(), task.task_id.clone()),
-    };
-    crate::events::event_bridge::emit_job_created(&app, &case.0, &task.task_id, &task.kind);
+    let source = &task.input.binding().capture().source;
+    let scope = TaskScope::data_source(&active.case_id, &source.source_id, &task.task_id);
+    crate::events::event_bridge::emit_job_created(&app, &case.0, &task.task_id, task.kind.as_str());
     let context = worker::TaskContext {
+        _access: active._access.clone(),
         capabilities: Arc::clone(&state.structure_run_capabilities),
-        root: active.case_root,
+        root: active.case_root.clone(),
         case,
         db_path,
-        app: app.clone(),
+        app,
         plan,
         registry: state.registry_browser.clone(),
         bitlocker: state.bitlocker_runtime.clone(),
@@ -91,8 +112,8 @@ pub(crate) fn launch(
         }
         let error = CommandError::internal(format!("Task registration failed: {error}"));
         evidence_tasks::finish(
-            &conn,
-            &domain::CaseId(active.case_id),
+            &connection,
+            &active.meta.id,
             &task.task_id,
             Err(error.clone()),
         )?;
@@ -100,20 +121,32 @@ pub(crate) fn launch(
     }
     Ok(task)
 }
-pub(crate) fn cancel(state: &AppState, id: &str) -> Result<EvidenceTaskDto, CommandError> {
-    let active = require_active_case(state)?;
-    let case = domain::CaseId(active.case_id);
-    let conn = source_kernel::connection::open_existing_case_db(&active.case_root.join("app.db"))
+
+pub(crate) fn cancel(
+    state: &AppState,
+    active: ActiveCaseSnapshot,
+    id: &str,
+) -> Result<EvidenceTask, CommandError> {
+    let database = active.db_path();
+    let _access = active._access;
+    let case = &active.meta.id;
+    let connection = source_kernel::connection::open_existing_case_db(&database)
         .map_err(source_kernel::connection::command_error_from_db)?;
-    let task = evidence_tasks::get(&conn, &case, id)?;
-    if matches!(task.state.as_str(), "queued" | "running" | "cancelling") {
+    let task = evidence_tasks::get(&connection, case, id)?;
+    if !task.state.is_terminal() {
         state.task_manager.cancel(id);
-        persistence_sqlite::repositories::evidence_task_repo::EvidenceTaskRepo::new(&conn)
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(CommandError::from_service_error)?;
+        persistence_sqlite::repositories::evidence_task_repo::EvidenceTaskRepo::new(&transaction)
             .request_cancel(&case.0, id)
             .map_err(CommandError::from_service_error)?;
-        persistence_sqlite::repositories::job_repo::JobRepo::new(&conn)
+        persistence_sqlite::repositories::job_repo::JobRepo::new(&transaction)
             .mark_cancelling(&domain::JobId(id.into()), "Cancellation requested")
             .map_err(CommandError::from_service_error)?;
+        transaction
+            .commit()
+            .map_err(CommandError::from_service_error)?;
     }
-    evidence_tasks::get(&conn, &case, id)
+    evidence_tasks::get(&connection, case, id)
 }

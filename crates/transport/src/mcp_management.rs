@@ -1,28 +1,36 @@
+use domain::mcp::{HostMetrics, HostPolicy, HostStatus, HostTool, ToolAccess, ToolCallRequest};
 use prost::Message;
+use serde_json::Value;
 
-use crate::{
-    dto::mcp_host::{
-        McpHostMetricsDto, McpHostSettingsDto, McpHostStatusDto, McpHostToolCallRequestDto,
-        McpHostToolCallResultDto, McpHostToolDto,
-    },
-    proto::meow::mcp::v1 as wire,
-    CommandError,
-};
+use crate::{proto::meow::mcp::v1 as wire, CommandError};
+mod schema;
+pub use schema::{job_schema, metrics_schema, request_schema};
 
-pub fn settings(input: wire::SetHostSettingsRequest) -> Result<McpHostSettingsDto, CommandError> {
+pub const HOST_POLICY_VERSION: u32 = 1;
+
+pub fn settings(input: wire::SetHostSettingsRequest) -> Result<HostPolicy, CommandError> {
     let settings = input
         .settings
         .ok_or_else(|| CommandError::invalid_input("MCP settings are required"))?;
-    Ok(McpHostSettingsDto {
-        enabled: settings.enabled,
-        disabled_tools: settings.disabled_tools,
-        policy_version: crate::dto::mcp_host::MCP_HOST_POLICY_VERSION,
-    })
+    Ok(policy(settings))
 }
 
-pub fn call_request(
-    input: wire::CallHostToolRequest,
-) -> Result<McpHostToolCallRequestDto, CommandError> {
+pub fn policy(input: wire::HostSettings) -> HostPolicy {
+    HostPolicy {
+        enabled: input.enabled,
+        disabled_tools: input.disabled_tools.into_iter().collect(),
+    }
+}
+
+pub fn settings_message(policy: HostPolicy) -> wire::HostSettings {
+    wire::HostSettings {
+        enabled: policy.enabled,
+        disabled_tools: policy.disabled_tools.into_iter().collect(),
+        policy_version: Some(HOST_POLICY_VERSION),
+    }
+}
+
+pub fn call_request(input: wire::CallHostToolRequest) -> Result<ToolCallRequest, CommandError> {
     let arguments = crate::attributes::json(
         input
             .arguments
@@ -33,24 +41,22 @@ pub fn call_request(
             "MCP tool arguments must be an object",
         ));
     }
-    Ok(McpHostToolCallRequestDto {
+    Ok(ToolCallRequest {
         name: input.name,
         arguments,
     })
 }
 
-pub fn status_response(result: Result<McpHostStatusDto, CommandError>) -> Vec<u8> {
+pub fn status_response(result: Result<HostStatus, CommandError>) -> Vec<u8> {
     use wire::host_status_response::Result;
     wire::HostStatusResponse {
         result: Some(match result {
             Ok(status) => Result::Value(wire::HostStatus {
-                settings: Some(wire::HostSettings {
-                    enabled: status.settings.enabled,
-                    disabled_tools: status.settings.disabled_tools,
-                    policy_version: Some(status.settings.policy_version),
-                }),
-                running: status.running,
-                endpoint: status.endpoint,
+                settings: Some(settings_message(status.policy)),
+                running: status.listener.is_some(),
+                endpoint: status
+                    .listener
+                    .map(|address| format!("http://{address}/mcp")),
                 last_error: status.last_error,
             }),
             Err(error) => Result::Error(crate::rpc::error(error)),
@@ -59,7 +65,7 @@ pub fn status_response(result: Result<McpHostStatusDto, CommandError>) -> Vec<u8
     .encode_to_vec()
 }
 
-pub fn tools_response(result: Result<Vec<McpHostToolDto>, CommandError>) -> Vec<u8> {
+pub fn tools_response(result: Result<Vec<HostTool>, CommandError>) -> Vec<u8> {
     use wire::list_host_tools_response::Result;
     let result = result.and_then(|tools| {
         tools
@@ -70,8 +76,8 @@ pub fn tools_response(result: Result<Vec<McpHostToolDto>, CommandError>) -> Vec<
                     description: tool.description,
                     input_schema: Some(crate::attributes::attribute(tool.input_schema)?),
                     output_schema: Some(crate::attributes::attribute(tool.output_schema)?),
-                    read_only: tool.read_only,
-                    destructive: tool.destructive,
+                    read_only: tool.access == ToolAccess::Read,
+                    destructive: tool.access == ToolAccess::Write,
                 })
             })
             .collect::<std::result::Result<_, CommandError>>()
@@ -85,7 +91,30 @@ pub fn tools_response(result: Result<Vec<McpHostToolDto>, CommandError>) -> Vec<
     .encode_to_vec()
 }
 
-pub fn call_response(result: Result<(String, McpHostToolCallResultDto), CommandError>) -> Vec<u8> {
+pub fn metrics(value: HostMetrics) -> wire::HostMetrics {
+    let total_duration_ms = value.total_duration.as_millis() as u64;
+    wire::HostMetrics {
+        running: value.running,
+        active_requests: value.active_requests,
+        queued_requests: value.queued_requests,
+        total_calls: value.total_calls,
+        successful_calls: value.successful_calls,
+        failed_calls: value.failed_calls,
+        cancelled_calls: value.cancelled_calls,
+        total_duration_ms,
+        average_duration_ms: if value.total_calls == 0 {
+            0
+        } else {
+            total_duration_ms / value.total_calls
+        },
+        current_rss_mb: value.current_rss_mb,
+        peak_rss_mb: value.peak_rss_mb,
+    }
+}
+
+pub fn call_response(
+    result: Result<(String, Result<Value, CommandError>), CommandError>,
+) -> Vec<u8> {
     use wire::call_host_tool_response::Result;
     wire::CallHostToolResponse {
         result: Some(
@@ -100,46 +129,16 @@ pub fn call_response(result: Result<(String, McpHostToolCallResultDto), CommandE
 
 fn tool_result(
     name: &str,
-    result: McpHostToolCallResultDto,
+    result: Result<Value, CommandError>,
 ) -> Result<wire::HostToolCallResult, CommandError> {
     use wire::host_tool_call_result::Outcome;
-    let outcome = if result.success {
-        let data = result
-            .data
-            .ok_or_else(|| CommandError::internal("MCP tool success must contain data"))?;
-        if name == "forensics.get_mcp_metrics" {
-            let metrics: McpHostMetricsDto =
-                serde_json::from_value(data).map_err(CommandError::from_typed_service_error)?;
-            Outcome::Metrics(wire::HostMetrics {
-                running: metrics.running,
-                active_requests: metrics.active_requests,
-                queued_requests: metrics.queued_requests,
-                total_calls: metrics.total_calls,
-                successful_calls: metrics.successful_calls,
-                failed_calls: metrics.failed_calls,
-                cancelled_calls: metrics.cancelled_calls,
-                total_duration_ms: metrics.total_duration_ms,
-                average_duration_ms: metrics.average_duration_ms,
-                current_rss_mb: metrics.current_rss_mb,
-                peak_rss_mb: metrics.peak_rss_mb,
-            })
-        } else {
-            Outcome::Value(crate::attributes::attribute(data)?)
-        }
-    } else {
-        let error = result
-            .error_details
-            .ok_or_else(|| CommandError::internal("MCP tool failure must contain error details"))?;
-        Outcome::Error(crate::rpc::error(CommandError {
-            code: error.code,
-            message: error.message,
-            category: error.category.ok_or_else(|| {
-                CommandError::internal("MCP tool failure must contain an error category")
-            })?,
-            details: error.details.map(Box::new),
-            recoverable: Some(error.recoverable),
-            suggestion: error.suggestion,
-        }))
+    let outcome = match result {
+        Ok(value) if name == "forensics.get_mcp_metrics" => Outcome::Metrics(
+            crate::proto_json::from_value("meow.mcp.v1.HostMetrics", value)
+                .map_err(CommandError::from_service_error)?,
+        ),
+        Ok(value) => Outcome::Value(crate::attributes::attribute(value)?),
+        Err(error) => Outcome::Error(crate::rpc::error(error)),
     };
     Ok(wire::HostToolCallResult {
         outcome: Some(outcome),

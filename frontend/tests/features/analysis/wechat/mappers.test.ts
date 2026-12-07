@@ -24,6 +24,37 @@ function entry(artifactId: string, attrs: Record<string, unknown>): PluginArtifa
 }
 
 describe('WeChat artifact mappers', () => {
+  it('links distinct 64-bit message identifiers without numeric precision loss', () => {
+    const firstId = 9_007_199_254_740_992n;
+    const secondId = firstId + 1n;
+    const messages = mapWeChatMessages([
+      entry('message-first', { talker: 'contact', localId: firstId, serverId: firstId, localType: 1n }),
+      entry('message-second', { talker: 'contact', localId: secondId, serverId: secondId, localType: 1n }),
+    ]);
+    const media = mapWeChatSupplemental([
+      entry('resource-first', {
+        table: 'MessageResourceDetail',
+        values: { server_id: firstId, payload: { mimeType: 'application/octet-stream', inlineDataBase64: 'AQ==' } },
+      }),
+      entry('resource-second', {
+        table: 'MessageResourceDetail',
+        values: { server_id: secondId, payload: { mimeType: 'application/octet-stream', inlineDataBase64: 'Ag==' } },
+      }),
+    ]);
+    const linked = linkWeChatMessageMedia(messages, media);
+    expect(linked.map((message) => message.serverId)).toEqual([firstId, secondId]);
+    expect(linked.map((message) => message.inlineMedia?.dataBase64)).toEqual(['AQ==', 'Ag==']);
+    expect(media[0].valuesText).toContain(firstId.toString());
+    expect(media[1].valuesText).toContain(secondId.toString());
+    const conversations = buildWeChatConversations([], [...messages].reverse(), []);
+    expect(conversations[0].messages.map((message) => message.localId)).toEqual([firstId, secondId]);
+  });
+
+  it('requires integer tags within their declared uint32 range', () => {
+    expect(() => mapWeChatMessages([entry('invalid-tag', { localType: 0x1_0000_0000n })])).toThrow(RangeError);
+    expect(() => mapWeChatMessages([entry('invalid-integer', { localId: 1 })])).toThrow(TypeError);
+  });
+
   it('joins contact names into sessions and orders loaded messages chronologically', () => {
     const contacts = mapWeChatContacts([
       entry('contact-1', { username: 'wxid_friend', nickName: '朋友昵称', remark: '案件联系人' }),
@@ -33,8 +64,8 @@ describe('WeChat artifact mappers', () => {
         talker: 'wxid_friend',
         senderUsername: 'wxid_friend',
         isSend: false,
-        localId: 2,
-        localType: 1,
+        localId: 2n,
+        localType: 1n,
         localTypeLabel: '文本',
         contentText: '后发消息',
         createTimeUtc: '2026-08-01T10:02:00Z',
@@ -43,8 +74,8 @@ describe('WeChat artifact mappers', () => {
         talker: 'wxid_friend',
         senderUsername: 'wxid_owner',
         isSend: true,
-        localId: 1,
-        localType: 1,
+        localId: 1n,
+        localType: 1n,
         localTypeLabel: '文本',
         contentText: '先发消息',
         createTimeUtc: '2026-08-01T10:01:00Z',
@@ -55,7 +86,7 @@ describe('WeChat artifact mappers', () => {
         entry('session-1', {
           username: 'wxid_friend',
           summary: '会话摘要',
-          unreadCount: 3,
+          unreadCount: 3n,
           lastTimestampUtc: '2026-08-01T10:00:00Z',
         }),
       ],
@@ -67,7 +98,7 @@ describe('WeChat artifact mappers', () => {
     expect(conversations[0]).toMatchObject({
       talker: 'wxid_friend',
       displayName: '案件联系人',
-      unreadCount: 3,
+      unreadCount: 3n,
       lastTimestampUtc: '2026-08-01T10:02:00Z',
     });
     expect(conversations[0].messages.map((message) => message.artifactId)).toEqual(['message-1', 'message-2']);
@@ -136,7 +167,7 @@ describe('WeChat artifact mappers', () => {
             mimeType: 'image/png',
             inlineDataBase64: 'iVBORw0KGgo=',
             sha256: 'a'.repeat(64),
-            sizeBytes: 8,
+            sizeBytes: 8n,
           },
         },
       }),
@@ -145,7 +176,7 @@ describe('WeChat artifact mappers', () => {
       mimeType: 'image/png',
       dataBase64: 'iVBORw0KGgo=',
       sha256: 'a'.repeat(64),
-      sizeBytes: 8,
+      sizeBytes: 8n,
     });
   });
 
@@ -155,9 +186,9 @@ describe('WeChat artifact mappers', () => {
       entry('message-1', {
         talker: 'gh_owner',
         talkerTable: `Msg_${tableHash}`,
-        localId: 7,
-        serverId: 99,
-        localType: 3,
+        localId: 7n,
+        serverId: 99n,
+        localType: 3n,
         mediaKind: 'image',
         sourceDisplayName: '案件号主',
         replyUsername: 'wxid_reader',
@@ -168,7 +199,7 @@ describe('WeChat artifact mappers', () => {
       entry('media-1', {
         table: `Resource_${tableHash}`,
         values: {
-          local_id: 7,
+          local_id: 7n,
           payload: {
             mimeType: 'image/png',
             inlineDataBase64: 'iVBORw0KGgo=',
@@ -193,7 +224,7 @@ describe('WeChat artifact mappers', () => {
     const messages = mapWeChatMessages([
       entry('message-1', {
         talker: 'wxid_friend',
-        localType: 3,
+        localType: 3n,
         mediaKind: 'image',
         mediaMd5: md5,
       }),
@@ -235,8 +266,8 @@ describe('WeChat artifact mappers', () => {
     const messages = mapWeChatMessages([
       entry('message-1', {
         talker: 'wxid_friend',
-        localId: 15,
-        localType: 3,
+        localId: 15n,
+        localType: 3n,
         mediaKind: 'image',
       }),
     ]);
@@ -244,7 +275,7 @@ describe('WeChat artifact mappers', () => {
       entry('resource-1', {
         table: 'MessageResourceDetail',
         values: {
-          localId: 15,
+          localId: 15n,
           storageKey,
         },
       }),
@@ -254,7 +285,7 @@ describe('WeChat artifact mappers', () => {
           localPathKind: 'messageAttachment',
           storageKey,
           encrypted: true,
-          encryptedSizeBytes: 5864,
+          encryptedSizeBytes: 5864n,
           encryptedSha256: 'b'.repeat(64),
         },
       }),
@@ -263,7 +294,7 @@ describe('WeChat artifact mappers', () => {
     expect(linkWeChatMessageMedia(messages, media)[0].localMedia).toMatchObject({
       state: 'encrypted',
       storageKey,
-      encryptedSizeBytes: 5864,
+      encryptedSizeBytes: 5864n,
     });
   });
 

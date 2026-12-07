@@ -173,7 +173,7 @@ pub struct StegReport {
 }
 
 impl StegReport {
-    pub(crate) fn failed(
+    pub fn failed(
         status: StegStatus,
         format: Option<StegFormat>,
         dims: Option<(u32, u32)>,

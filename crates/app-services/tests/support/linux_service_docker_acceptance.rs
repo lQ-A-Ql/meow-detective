@@ -1,13 +1,11 @@
+use domain::analysis_query::AnalysisExtractionProgressDto;
+use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use import_core::import_pipeline::ImportEventSink;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Mutex, time::Instant};
-use transport::dto::{
-    AnalysisExtractionProgressDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-    PartialResultDto,
-};
 
 #[derive(Default)]
 pub struct ProgressSink {
@@ -41,12 +39,12 @@ impl ImportEventSink for ProgressSink {
         self.emit(&format!("{partition} {percent}%"));
     }
     fn data_source_imported(&self, _: &str, _: &DataSourceSummary, _: &str) {}
-    fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {
+    fn import_phase_progress(&self, progress: &ImportPhaseProgress) {
         self.emit(&progress.detail);
     }
-    fn import_partial_result(&self, _: &PartialResultDto) {}
-    fn cache_index_status(&self, _: &IndexCacheStatusDto) {}
-    fn job_cancellation(&self, _: &JobCancellationDto) {}
+    fn import_partial_result(&self, _: &PartialResult) {}
+    fn cache_index_status(&self, _: &IndexCacheStatus) {}
+    fn job_cancellation(&self, _: &JobCancellation) {}
 }
 
 pub fn write_json(path: &Path, value: &Value) {

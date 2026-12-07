@@ -1,13 +1,2 @@
-export type StructureRunSignalScope =
-  | { kind: 'run' }
-  | { kind: 'activity'; workKey: string; subjectId: string; targetId?: string }
-  | { kind: 'target'; targetId: string };
-
-export interface StructureRunSignal {
-  caseId: string;
-  runId: string;
-  attemptId: string;
-  attemptNumber: number;
-  sequence: bigint;
-  scope: StructureRunSignalScope;
-}
+export type StructureRunSignal = ReturnType<typeof import('@/lib/events/event-codec').structureSignal>;
+export type StructureRunSignalScope = StructureRunSignal['scope'];

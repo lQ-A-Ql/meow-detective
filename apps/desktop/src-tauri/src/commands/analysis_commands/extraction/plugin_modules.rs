@@ -1,60 +1,66 @@
-//! Plugin analysis module commands (M2.5): generic per-plugin module listing
-//! and paged family entries. Thin wrappers over `analysis_service`.
-
-use super::super::support::{run_read_case_command, validate_source_request};
+use super::super::support::{plugin_request, run_bound_read, source_request};
 use crate::state::AppState;
 use app_services::analysis_service;
-use domain::DataSourceId;
-use tauri::State;
-use transport::{
-    commands::{GetAnalysisSourceRequest, GetPluginFamilyEntriesRequest},
-    dto::{PluginFamilyEntriesDto, PluginModuleDto},
-    CommandError,
+use tauri::{
+    ipc::{Request, Response},
+    State,
 };
+use transport::CommandError;
 
-#[tauri::command]
-pub async fn list_plugin_modules(
+#[tauri::command(async)]
+pub fn list_plugin_modules(
     state: State<'_, AppState>,
-    request: GetAnalysisSourceRequest,
-) -> Result<Vec<PluginModuleDto>, CommandError> {
-    validate_source_request(&request)?;
-    let app_state = state.inner().clone();
-    let data_source_id = DataSourceId(request.data_source_id);
-
-    run_read_case_command(app_state, move |case_conn, active| {
-        analysis_service::get_source_plugin_modules(
-            case_conn,
-            &active.case_root,
-            &active.meta.id,
-            &data_source_id,
-        )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let request = source_request(state.inner(), &request);
+    let state = state.inner().clone();
+    async move {
+        let result = match request {
+            Ok((active, request)) => {
+                run_bound_read(state, active, move |connection, active| {
+                    analysis_service::get_source_plugin_modules(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &request.data_source_id,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::analysis::plugin_modules(result))
+    }
 }
 
-#[tauri::command]
-pub async fn get_plugin_family_entries(
+#[tauri::command(async)]
+pub fn get_plugin_family_entries(
     state: State<'_, AppState>,
-    request: Option<GetPluginFamilyEntriesRequest>,
-) -> Result<PluginFamilyEntriesDto, CommandError> {
-    let mut request = request.unwrap_or_default();
-    request.validate().map_err(CommandError::invalid_input)?;
-    let data_source_id = DataSourceId(request.data_source_id);
-    let app_state = state.inner().clone();
-
-    run_read_case_command(app_state, move |case_conn, active| {
-        analysis_service::get_source_plugin_family_entries(
-            case_conn,
-            &active.case_root,
-            &active.meta.id,
-            &data_source_id,
-            &request.plugin_id,
-            &request.family,
-            request.offset,
-            request.limit,
-        )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let request = plugin_request(state.inner(), &request);
+    let state = state.inner().clone();
+    async move {
+        let result = match request {
+            Ok((active, request)) => {
+                run_bound_read(state, active, move |connection, active| {
+                    analysis_service::get_source_plugin_family_entries(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &request.page.source.data_source_id,
+                        &request.plugin_id,
+                        &request.family,
+                        request.page.offset,
+                        request.page.limit,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::analysis::plugin_entries(result))
+    }
 }

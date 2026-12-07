@@ -1,4 +1,4 @@
-use transport::dto::{GovernanceRuntimeSignalsDto, ReleaseGateStatusDto};
+use domain::analysis_query::{GovernanceRuntimeSignalsDto, ReleaseGateStatusDto};
 
 pub(super) fn correlation_family_gate_status(
     runtime_signals: &GovernanceRuntimeSignalsDto,

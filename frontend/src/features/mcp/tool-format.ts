@@ -32,9 +32,5 @@ function defaultArguments(schema: JsonSchema): unknown {
 /** Renders a tool result payload for display. */
 export function formatMcpResult(value: unknown): string {
   if (typeof value === 'string') return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
+  return JSON.stringify(value, (_key, item: unknown) => (typeof item === 'bigint' ? item.toString() : item), 2);
 }

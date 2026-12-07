@@ -12,7 +12,7 @@ export function derivedBootPolicy(preflight: EmulationPreflight | undefined, has
   if (!volume.verifiedExtentBytes) {
     return { allowed: false, hintKey: 'emulationPage.errors.derivedBootBackupUnverified' };
   }
-  if (volume.verifiedExtentBytes > (0xffff_ffff - 2048) * 512) {
+  if (volume.verifiedExtentBytes > (0xffff_ffffn - 2048n) * 512n) {
     return { allowed: false, hintKey: 'emulationPage.errors.derivedBootMbrCapacity' };
   }
   return hasRecoveryMedia

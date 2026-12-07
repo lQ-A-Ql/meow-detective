@@ -1,54 +1,43 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiClient } from '@/lib/api/client';
-import { COMMANDS } from '@/lib/api/commands';
-import { getMountStatus, listMounts, mountImage, mountPhysicalImage, unmountImage } from '@/lib/api/mount';
+import { describe, expect, it } from 'vitest';
+import { encodeProto, decodeProto, protobufValue } from '@/lib/api/protobuf';
+import {
+  MountImageRequestSchema,
+  MountResponseSchema,
+  MountState,
+  MountMode,
+} from '@/gen/proto/meow/mount/v1/mount_pb';
 
-vi.mock('@/lib/api/client', () => ({
-  apiClient: {
-    request: vi.fn(),
-  },
-}));
-
-const requestMock = vi.mocked(apiClient.request);
-
-describe('mount API', () => {
-  beforeEach(() => {
-    requestMock.mockReset();
+describe('mount binary messages', () => {
+  it('preserves the case and explicit partition in the raw request', () => {
+    const request = decodeProto(
+      MountImageRequestSchema,
+      encodeProto(MountImageRequestSchema, {
+        caseId: 'case-a',
+        dataSourceId: 'source',
+        partitionIndex: 3,
+        mountPoint: 'M:',
+      }),
+    );
+    expect(request.caseId).toBe('case-a');
+    expect(request.partitionIndex).toBe(3);
+    expect(request.mountPoint).toBe('M:');
   });
-
-  it('mountImage sends the real mount request through the command client', async () => {
-    requestMock.mockResolvedValueOnce({} as never);
-    const request = { dataSourceId: 'ds-1', partitionIndex: 2, mountPoint: 'M:' };
-
-    await mountImage(request);
-
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.mount.MOUNT_IMAGE, { request });
-  });
-
-  it('unmountImage sends the mount id without local state changes', async () => {
-    requestMock.mockResolvedValueOnce(undefined as never);
-
-    await unmountImage('mount-1');
-
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.mount.UNMOUNT_IMAGE, { mountId: 'mount-1' });
-  });
-
-  it('mountPhysicalImage sends only the data source identity', async () => {
-    requestMock.mockResolvedValueOnce({} as never);
-    const request = { dataSourceId: 'ds-1' };
-
-    await mountPhysicalImage(request);
-
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.mount.MOUNT_PHYSICAL_IMAGE, { request });
-  });
-
-  it('queries one mount status and the complete active mount list', async () => {
-    requestMock.mockResolvedValueOnce({} as never).mockResolvedValueOnce([] as never);
-
-    await getMountStatus('mount-1');
-    await listMounts();
-
-    expect(requestMock).toHaveBeenNthCalledWith(1, COMMANDS.mount.GET_MOUNT_STATUS, { mountId: 'mount-1' });
-    expect(requestMock).toHaveBeenNthCalledWith(2, COMMANDS.mount.LIST_MOUNTS);
+  it('retains all bits of handle counts and the physical mode', () => {
+    const response = decodeProto(
+      MountResponseSchema,
+      encodeProto(MountResponseSchema, {
+        result: {
+          case: 'value',
+          value: {
+            target: { mountId: 'physical-1', dataSourceId: 'source', mode: MountMode.PHYSICAL_DISK, readOnly: true },
+            state: MountState.MOUNTED,
+            activeHandleCount: 18_446_744_073_709_551_615n,
+          },
+        },
+      }),
+    );
+    const status = protobufValue(response.result);
+    expect(status.activeHandleCount).toBe(18_446_744_073_709_551_615n);
+    expect(status.target?.mode).toBe(MountMode.PHYSICAL_DISK);
   });
 });

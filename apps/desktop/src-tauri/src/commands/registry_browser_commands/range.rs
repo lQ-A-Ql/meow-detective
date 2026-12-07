@@ -1,18 +1,20 @@
 use crate::state::AppState;
 use app_services::registry_browser_service;
-use tauri::State;
-use transport::{
-    dto::{RegistryValueRangeDto, RegistryValueRangeRequestDto},
-    CommandError,
+use tauri::{
+    ipc::{Request, Response},
+    State,
 };
 
-#[tauri::command]
-pub async fn read_registry_value_range(
+#[tauri::command(async)]
+pub fn read_registry_value_range(
     state: State<'_, AppState>,
-    request: RegistryValueRangeRequestDto,
-) -> Result<RegistryValueRangeDto, CommandError> {
-    super::support::run(state.inner().clone(), move |registry, ctx| {
-        registry_browser_service::read_value_range(registry, ctx, request)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    super::support::run_proto(
+        state.inner().clone(),
+        request,
+        transport::registry_browser::range,
+        registry_browser_service::read_value_range,
+        transport::registry_browser::range_response,
+    )
 }

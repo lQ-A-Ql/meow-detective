@@ -38,15 +38,15 @@ describe('graph hooks', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getGraphSnapshot.mockResolvedValue({
-      nodeCountByType: { artifact: 1 },
-      edgeCountByType: { linked: 1 },
-      totalNodes: 1,
-      totalEdges: 1,
+      nodeCountByType: { artifact: 1n },
+      edgeCountByType: { linked: 1n },
+      totalNodes: 1n,
+      totalEdges: 1n,
       density: 0.5,
-      largestComponentSize: 2,
+      largestComponentSize: 2n,
       dataSourceCount: 2,
-      crossSourceEntityCount: 1,
-      crossSourceEdgeCount: 2,
+      crossSourceEntityCount: 1n,
+      crossSourceEdgeCount: 2n,
       seedIds: ['case:entity:one'],
       projectionBuiltAt: '2026-08-02T00:00:00Z',
     });
@@ -85,7 +85,7 @@ describe('graph hooks', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mocks.getGraphSnapshot).toHaveBeenCalledTimes(1);
     expect(result.current.data).toBeDefined();
-    expect(result.current.data!.totalNodes).toBe(1);
+    expect(result.current.data!.totalNodes).toBe(1n);
   });
 
   it('does not fetch graph snapshot when caseId is empty', () => {
@@ -98,18 +98,18 @@ describe('graph hooks', () => {
   });
 
   it('fetches graph query results when startIds are provided', async () => {
-    const query = { startIds: ['n1'], maxDepth: 2, edgeKinds: ['linked'] };
-    const { result } = renderHook(() => useGraphQuery(query as never), {
+    const query = { startIds: ['n1'], maxDepth: 2, edgeTypes: ['references' as const] };
+    const { result } = renderHook(() => useGraphQuery(query, 'case-1'), {
       wrapper: createWrapper(),
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.queryGraph).toHaveBeenCalledWith(query);
+    expect(mocks.queryGraph).toHaveBeenCalledWith('case-1', query);
   });
 
   it('does not fetch graph query when startIds is empty', () => {
-    const query = { startIds: [], maxDepth: 2, edgeKinds: [] };
-    const { result } = renderHook(() => useGraphQuery(query as never), {
+    const query = { startIds: [], maxDepth: 2, edgeTypes: [] };
+    const { result } = renderHook(() => useGraphQuery(query, 'case-1'), {
       wrapper: createWrapper(),
     });
 
@@ -118,12 +118,12 @@ describe('graph hooks', () => {
   });
 
   it('fetches node neighborhood with default depth', async () => {
-    const { result } = renderHook(() => useNodeNeighborhood('n1'), {
+    const { result } = renderHook(() => useNodeNeighborhood('n1', undefined, 'case-1'), {
       wrapper: createWrapper(),
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.getNodeNeighborhood).toHaveBeenCalledWith('n1', 1);
+    expect(mocks.getNodeNeighborhood).toHaveBeenCalledWith('case-1', 'n1', 1);
   });
 
   it('lists graph nodes for default citation candidates', async () => {
@@ -132,7 +132,7 @@ describe('graph hooks', () => {
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.listGraphNodes).toHaveBeenCalledWith(50, 10);
+    expect(mocks.listGraphNodes).toHaveBeenCalledWith('case-1', 50, 10);
   });
 
   it('fetches citation nodes only from explicit seed node ids', async () => {
@@ -141,9 +141,9 @@ describe('graph hooks', () => {
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.getNodeNeighborhood).toHaveBeenCalledWith('node:file-1', 1);
-    expect(mocks.getNodeNeighborhood).not.toHaveBeenCalledWith('file', 1);
-    expect(mocks.getNodeNeighborhood).not.toHaveBeenCalledWith('artifact', 1);
+    expect(mocks.getNodeNeighborhood).toHaveBeenCalledWith('case-1', 'node:file-1', 1);
+    expect(mocks.getNodeNeighborhood).not.toHaveBeenCalledWith('case-1', 'file', 1);
+    expect(mocks.getNodeNeighborhood).not.toHaveBeenCalledWith('case-1', 'artifact', 1);
   });
 
   it('does not fetch citation nodes without explicit seeds', () => {

@@ -35,31 +35,25 @@ export function BottomDrawerJobs({ model, analysisProgress }: BottomDrawerJobsPr
         {analysisProgress}
         <ImportStatusPanel importSignals={model.importSignals} evidenceHashStatus={model.evidenceHashStatus} />
         {model.runningJobs.map((job) => (
-          <JobStatusCard
-            key={job.id}
-            job={job}
-            tone="running"
-            phase={model.importSignals.phasesByJob[job.id]}
-            task={model.importSignals.tasksByJob[job.id]}
-          />
+          <JobStatusCard key={job.id} job={job} tone="running" phase={model.importSignals.phasesByJob[job.id]} />
         ))}
         {model.pendingJobs.map((job) => (
           <JobStatusCard key={job.id} job={job} tone="pending" />
         ))}
         {model.completedJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="completed" task={model.importSignals.tasksByJob[job.id]} />
+          <JobStatusCard key={job.id} job={job} tone="completed" />
         ))}
         {model.failedJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="failed" task={model.importSignals.tasksByJob[job.id]} />
+          <JobStatusCard key={job.id} job={job} tone="failed" />
         ))}
         {model.warningJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="warning" task={model.importSignals.tasksByJob[job.id]} />
+          <JobStatusCard key={job.id} job={job} tone="warning" />
         ))}
         {model.cancellingJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="cancelling" task={model.importSignals.tasksByJob[job.id]} />
+          <JobStatusCard key={job.id} job={job} tone="cancelling" />
         ))}
         {model.cancelledJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="cancelled" task={model.importSignals.tasksByJob[job.id]} />
+          <JobStatusCard key={job.id} job={job} tone="cancelled" />
         ))}
       </div>
     </ScrollArea>

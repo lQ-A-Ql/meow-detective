@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, path::PathBuf};
 
 use chrono::Utc;
+use domain::structure_query::RunPageRequest;
 use domain::{
     structure::{
         canonical_identity_digest, ActivityState, ByteCoverage, ByteRange, CapabilityKind,
@@ -21,7 +22,6 @@ use persistence_sqlite::{
 use rusqlite::{params, Connection};
 use source_kernel::active_case::ActiveCase;
 use structure_runtime::structure_runtime::{ActivityDefinition, ActivitySubject};
-use transport::dto::StructureRunPageRequestDto;
 
 pub const PRIVATE_LOCATOR: &str = r"D:\private-evidence\user-secrets\disk.E01";
 pub const PRIVATE_PASSWORD: &str = "query-fixture-only-secret";
@@ -186,8 +186,9 @@ pub fn create_run(conn: &Connection, case_id: &str, run_id: &str) -> RunOwner {
     owner
 }
 
-pub fn request(limit: u16) -> StructureRunPageRequestDto {
-    StructureRunPageRequestDto {
+pub fn request(limit: u16) -> RunPageRequest {
+    RunPageRequest {
+        case_id: "case-a".into(),
         run_id: "run-a".into(),
         cursor: None,
         limit,

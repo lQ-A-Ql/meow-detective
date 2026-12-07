@@ -1,6 +1,8 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::evidence_lineage::LineageEntry;
+use domain::evidence_lineage::{LineageDirection, LineageReadRequest};
 use domain::{
     evidence_lineage::EvidenceRef,
     structure::{
@@ -22,10 +24,6 @@ use structure_runtime::{
     structure_import_service::{submit_structure_import, StructureImportRequest},
     structure_run_service::{execute_structure_run, StructureRunExecution},
 };
-use transport::dto::evidence_lineage::{
-    EvidenceLineageDirectionDto, EvidenceLineageEntryDto, EvidenceLineageRequestDto,
-};
-use transport::dto::StructureCoverageDetailsDto;
 
 use super::{active_case, query, Fixture};
 
@@ -76,15 +74,10 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
     let target = page
         .entries
         .iter()
-        .find(|target| {
-            matches!(
-                target.coverage_summary.coverage,
-                StructureCoverageDetailsDto::Namespace { .. }
-            )
-        })
+        .find(|target| matches!(target.result.coverage, TargetCoverage::Namespace(_)))
         .unwrap();
     let stored = StructureRunRepo::new(&fixture.connection)
-        .get_target(&owner.key, &owner.attempt_id, &target.target_id)
+        .get_target(&owner.key, &owner.attempt_id, &target.result.target_id)
         .unwrap()
         .unwrap();
     let TargetCoverage::Namespace(coverage) = &stored.coverage else {
@@ -92,33 +85,12 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
     };
     assert_eq!(stored.status, TargetStatus::Verified);
     assert!(!stored.evidence_ids.is_empty());
-    assert_eq!(target.result_json, serde_json::to_string(&stored).unwrap());
-    assert_eq!(
-        target.coverage_json,
-        serde_json::to_string(&stored.coverage).unwrap()
-    );
-    let summary = serde_json::to_value(&target.coverage_summary).unwrap();
-    assert_eq!(summary["complete"], true);
-    assert_eq!(summary["coverage"]["verifiedEof"], true);
-    assert_eq!(
-        summary["coverage"]["verifiedObjects"],
-        coverage.verified_objects().unwrap().to_string()
-    );
-    assert_eq!(
-        summary["coverage"]["verifiedPages"],
-        coverage.pages.len().to_string()
-    );
-    assert_eq!(
-        summary["coverage"]["context"]["version"]["nativeValue"],
-        coverage.context.version.native_value
-    );
+    assert_eq!(target.result, stored);
+    assert!(target.result.coverage.is_complete().unwrap());
     let NamespacePageEnd::Eof { witness_sha256 } = &coverage.pages.last().unwrap().end else {
         panic!("actual verified namespace EOF");
     };
-    assert_eq!(
-        summary["coverage"]["eofWitnessSha256"],
-        witness_sha256.as_str()
-    );
+    assert!(!witness_sha256.is_empty());
     let published = published(&fixture, &run);
     assert_eq!(
         coverage.context.version.native_value,
@@ -129,10 +101,7 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
         coverage.verified_objects().unwrap(),
         published.counts.files + published.counts.directories
     );
-    let reference = serde_json::to_string(
-        &EvidenceRef::source_revision(published.capture.source.clone()).unwrap(),
-    )
-    .unwrap();
+    let reference = EvidenceRef::source_revision(published.capture.source.clone()).unwrap();
     let sources = page
         .entries
         .iter()
@@ -142,7 +111,6 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
     for source in sources {
         assert_eq!(source.source_lineage_subjects, [reference.clone()]);
         for target in &source.lineage_subjects {
-            let target: EvidenceRef = serde_json::from_str(target).unwrap();
             assert_eq!(
                 target.kind(),
                 domain::evidence_lineage::EvidenceKind::Target
@@ -153,9 +121,9 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
     let source_page = EvidenceLineageService::new()
         .get(
             &active_case(&fixture),
-            &EvidenceLineageRequestDto {
-                subject_json: reference,
-                direction: EvidenceLineageDirectionDto::Forward,
+            &LineageReadRequest {
+                subject: reference,
+                direction: LineageDirection::Forward,
                 relations: vec![],
                 max_depth: 8,
                 max_nodes: 64,
@@ -165,12 +133,13 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
                 include_execution: true,
                 cursor: None,
             },
+            transport::lineage::sizing(),
         )
         .unwrap();
     assert!(source_page
         .entries
         .iter()
-        .any(|entry| matches!(entry, EvidenceLineageEntryDto::Fact { .. })));
+        .any(|entry| matches!(entry, LineageEntry::Fact { .. })));
 }
 
 fn published(

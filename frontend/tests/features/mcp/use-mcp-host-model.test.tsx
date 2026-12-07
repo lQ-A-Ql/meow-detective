@@ -31,7 +31,6 @@ const initialStatus: McpHostStatus = {
 const updatedStatus: McpHostStatus = {
   settings: { enabled: false, disabledTools: ['forensics.search'] },
   running: false,
-  endpoint: 'http://127.0.0.1:3001/mcp',
 };
 
 const tools: McpHostTool[] = [

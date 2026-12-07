@@ -1,126 +1,257 @@
-import {
+import type {
   AnalysisExtractionPageRequest,
   PluginExtractionRequest,
-  AnalysisExtractionRun,
-  AnalysisSystemInfo,
-  AndroidDeviceInfo,
-  AndroidPackageSummary,
-  BrowserHistorySummary,
-  CaseOverviewSnapshot,
-  EmailExtractionSummary,
-  EvtxEventSummary,
   EvtxEventPageRequest,
-  EvidenceClassificationSummary,
-  FileClassificationBoard,
-  LinuxArtifactSummary,
-  LinuxEvidenceSetSummary,
-  LinuxEvidenceSetListItem,
-  LinuxEvidenceEvent,
-  PluginFamilyEntries,
   PluginFamilyEntriesRequest,
-  PluginModule,
-  RegistryExtractionSummary,
-  RegistryStructuredSummary,
-  V3GovernanceSnapshot,
 } from '@/types/models';
 import { COMMANDS } from './commands';
 import { apiClient } from './client';
 import { protobufValue } from './protobuf';
+import { analysisProjection } from './analysis-projection';
+import { sourceSummary } from './source-codec';
 import {
-  GetFileClassificationBoardRequestSchema, GetFileClassificationBoardResponseSchema,
+  CaseRequestSchema,
+  SourceRequestSchema,
+  SourcePageRequestSchema,
+  ExtractionRunSchema,
+  ExtractionRunResponseSchema,
+} from '@/gen/proto/meow/analysis/v1/common_pb';
+import * as System from '@/gen/proto/meow/analysis/v1/system_pb';
+import * as Registry from '@/gen/proto/meow/analysis/v1/registry_pb';
+import * as Browser from '@/gen/proto/meow/analysis/v1/browser_pb';
+import * as Email from '@/gen/proto/meow/analysis/v1/email_pb';
+import * as Events from '@/gen/proto/meow/analysis/v1/events_pb';
+import * as Linux from '@/gen/proto/meow/analysis/v1/linux_pb';
+import * as Cluster from '@/gen/proto/meow/analysis/v1/cluster_pb';
+import * as Governance from '@/gen/proto/meow/analysis/v1/governance_pb';
+import * as Plugin from '@/gen/proto/meow/analysis/v1/plugin_pb';
+import {
+  GetFileClassificationBoardRequestSchema,
+  GetFileClassificationBoardResponseSchema,
 } from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
 
-export async function getSystemInfo(dataSourceId: string): Promise<AnalysisSystemInfo> {
-  return apiClient.request(COMMANDS.analysis.GET_SYSTEM_INFO, { request: { dataSourceId } });
+function page(request: AnalysisExtractionPageRequest) {
+  return {
+    caseId: request.caseId,
+    dataSourceId: request.dataSourceId,
+    offset: request.offset ?? 0n,
+    limit: request.limit ?? 200,
+  };
 }
 
-export async function getFileClassificationBoard(
-  dataSourceId: string,
-  magicLimit = 300,
-): Promise<FileClassificationBoard> {
+export async function getSystemInfo(caseId: string, dataSourceId: string) {
   const response = await apiClient.requestProto(
-    COMMANDS.analysis.GET_FILE_CLASSIFICATION_BOARD, GetFileClassificationBoardRequestSchema,
-    { dataSourceId, sampleSize: magicLimit }, GetFileClassificationBoardResponseSchema,
+    COMMANDS.analysis.GET_SYSTEM_INFO,
+    SourceRequestSchema,
+    { caseId, dataSourceId },
+    System.SystemInfoResponseSchema,
+  );
+  return analysisProjection(System.SystemInfoSchema, protobufValue(response.result));
+}
+
+export async function getKubernetesClusterSummary(caseId: string, dataSourceId: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_KUBERNETES_CLUSTER_SUMMARY,
+    SourceRequestSchema,
+    { caseId, dataSourceId },
+    Cluster.KubernetesClusterSummaryResponseSchema,
+  );
+  return analysisProjection(Cluster.KubernetesClusterSummarySchema, protobufValue(response.result));
+}
+
+export async function getFileClassificationBoard(dataSourceId: string, magicLimit = 300) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_FILE_CLASSIFICATION_BOARD,
+    GetFileClassificationBoardRequestSchema,
+    { dataSourceId, sampleSize: magicLimit },
+    GetFileClassificationBoardResponseSchema,
   );
   return protobufValue(response.result);
 }
 
-export async function getEvidenceClassificationSummary(dataSourceId: string): Promise<EvidenceClassificationSummary> {
-  return apiClient.request(COMMANDS.analysis.GET_EVIDENCE_CLASSIFICATION_SUMMARY, { request: { dataSourceId } });
+export async function getEvidenceClassificationSummary(caseId: string, dataSourceId: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_EVIDENCE_CLASSIFICATION_SUMMARY,
+    SourceRequestSchema,
+    { caseId, dataSourceId },
+    System.EvidenceClassificationSummaryResponseSchema,
+  );
+  return analysisProjection(System.EvidenceClassificationSummarySchema, protobufValue(response.result));
 }
 
-export async function runPluginExtraction(request: PluginExtractionRequest): Promise<AnalysisExtractionRun> {
-  return apiClient.request(COMMANDS.analysis.RUN_PLUGIN_EXTRACTION, { request });
+export async function runPluginExtraction(request: PluginExtractionRequest) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.RUN_PLUGIN_EXTRACTION,
+    SourceRequestSchema,
+    request,
+    ExtractionRunResponseSchema,
+  );
+  return analysisProjection(ExtractionRunSchema, protobufValue(response.result));
 }
 
-export async function getRegistryExtractionSummary(
-  request: AnalysisExtractionPageRequest,
-): Promise<RegistryExtractionSummary> {
-  return apiClient.request(COMMANDS.analysis.GET_REGISTRY_EXTRACTION_SUMMARY, { request });
+export async function getRegistryExtractionSummary(request: AnalysisExtractionPageRequest) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_REGISTRY_EXTRACTION_SUMMARY,
+    SourcePageRequestSchema,
+    page(request),
+    Registry.RegistryExtractionSummaryResponseSchema,
+  );
+  return analysisProjection(Registry.RegistryExtractionSummarySchema, protobufValue(response.result));
 }
 
-export async function getRegistryStructuredSummary(dataSourceId: string): Promise<RegistryStructuredSummary> {
-  return apiClient.request(COMMANDS.analysis.GET_REGISTRY_STRUCTURED_SUMMARY, { request: { dataSourceId } });
+export async function getRegistryStructuredSummary(caseId: string, dataSourceId: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_REGISTRY_STRUCTURED_SUMMARY,
+    SourceRequestSchema,
+    { caseId, dataSourceId },
+    Registry.RegistryStructuredSummaryResponseSchema,
+  );
+  return analysisProjection(Registry.RegistryStructuredSummarySchema, protobufValue(response.result));
 }
 
-export async function getBrowserHistorySummary(request: AnalysisExtractionPageRequest): Promise<BrowserHistorySummary> {
-  return apiClient.request(COMMANDS.analysis.GET_BROWSER_HISTORY_SUMMARY, { request });
+export async function getBrowserHistorySummary(request: AnalysisExtractionPageRequest) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_BROWSER_HISTORY_SUMMARY,
+    SourcePageRequestSchema,
+    page(request),
+    Browser.BrowserHistorySummaryResponseSchema,
+  );
+  return analysisProjection(Browser.BrowserHistorySummarySchema, protobufValue(response.result));
 }
 
-export async function getEmailExtractionSummary(
-  request: AnalysisExtractionPageRequest,
-): Promise<EmailExtractionSummary> {
-  return apiClient.request(COMMANDS.analysis.GET_EMAIL_EXTRACTION_SUMMARY, { request });
+export async function getEmailExtractionSummary(request: AnalysisExtractionPageRequest) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_EMAIL_EXTRACTION_SUMMARY,
+    SourcePageRequestSchema,
+    page(request),
+    Email.EmailExtractionSummaryResponseSchema,
+  );
+  return analysisProjection(Email.EmailExtractionSummarySchema, protobufValue(response.result));
 }
 
-export async function getEvtxEventSummary(request: EvtxEventPageRequest): Promise<EvtxEventSummary> {
-  return apiClient.request(COMMANDS.analysis.GET_EVTX_EVENT_SUMMARY, { request });
+export async function getEvtxEventSummary(request: EvtxEventPageRequest) {
+  const view =
+    request.view &&
+    {
+      boot: Events.EvtxEventView.BOOT,
+      logon: Events.EvtxEventView.LOGON,
+      process: Events.EvtxEventView.PROCESS,
+      account: Events.EvtxEventView.ACCOUNT,
+      application: Events.EvtxEventView.APPLICATION,
+    }[request.view];
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_EVTX_EVENT_SUMMARY,
+    Events.EvtxEventRequestSchema,
+    { ...page(request), view },
+    Events.EvtxEventSummaryResponseSchema,
+  );
+  return analysisProjection(Events.EvtxEventSummarySchema, protobufValue(response.result));
 }
 
-export async function getLinuxArtifactSummary(request: AnalysisExtractionPageRequest): Promise<LinuxArtifactSummary> {
-  return apiClient.request(COMMANDS.analysis.GET_LINUX_ARTIFACT_SUMMARY, { request });
+export async function getLinuxArtifactSummary(request: AnalysisExtractionPageRequest) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_LINUX_ARTIFACT_SUMMARY,
+    SourcePageRequestSchema,
+    page(request),
+    Linux.LinuxArtifactSummaryResponseSchema,
+  );
+  return analysisProjection(Linux.LinuxArtifactSummarySchema, protobufValue(response.result));
 }
 
-export async function getV3GovernanceSnapshot(): Promise<V3GovernanceSnapshot> {
-  return apiClient.request(COMMANDS.analysis.GET_V3_GOVERNANCE_SNAPSHOT);
+export async function getV3GovernanceSnapshot(caseId: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_V3_GOVERNANCE_SNAPSHOT,
+    CaseRequestSchema,
+    { caseId },
+    Governance.GovernanceSnapshotResponseSchema,
+  );
+  return analysisProjection(Governance.GovernanceSnapshotSchema, protobufValue(response.result));
 }
 
-export async function getLinuxEvidenceSetSummary(importSetId: string): Promise<LinuxEvidenceSetSummary> {
-  return apiClient.request(COMMANDS.analysis.GET_LINUX_EVIDENCE_SET_SUMMARY, {
-    request: { importSetId },
-  });
+export async function getLinuxEvidenceSetSummary(caseId: string, importSetId: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_LINUX_EVIDENCE_SET_SUMMARY,
+    Cluster.LinuxEvidenceSetRequestSchema,
+    { caseId, importSetId },
+    Cluster.LinuxEvidenceSetSummaryResponseSchema,
+  );
+  return analysisProjection(Cluster.LinuxEvidenceSetSummarySchema, protobufValue(response.result));
 }
 
-export async function listLinuxEvidenceSets(): Promise<LinuxEvidenceSetListItem[]> {
-  return apiClient.request(COMMANDS.analysis.LIST_LINUX_EVIDENCE_SETS, { request: {} });
+export async function listLinuxEvidenceSets(caseId: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.LIST_LINUX_EVIDENCE_SETS,
+    CaseRequestSchema,
+    { caseId },
+    Cluster.LinuxEvidenceSetsResponseSchema,
+  );
+  return protobufValue(response.result).items.map((value) =>
+    analysisProjection(Cluster.LinuxEvidenceSetListItemSchema, value),
+  );
 }
 
-export async function getLinuxEvidenceEvents(
-  importSetId: string,
-  offset = 0,
-  limit = 100,
-): Promise<LinuxEvidenceEvent[]> {
-  return apiClient.request(COMMANDS.analysis.GET_LINUX_EVIDENCE_EVENTS, {
-    request: { importSetId, offset, limit },
-  });
+export async function getLinuxEvidenceEvents(caseId: string, importSetId: string, offset = 0n, limit = 100) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_LINUX_EVIDENCE_EVENTS,
+    Events.LinuxEvidenceEventsRequestSchema,
+    { caseId, importSetId, offset, limit },
+    Events.LinuxEvidenceEventsResponseSchema,
+  );
+  return protobufValue(response.result).items.map((value) =>
+    analysisProjection(Events.LinuxEvidenceEventSchema, value),
+  );
 }
 
-export async function getAndroidDeviceInfo(dataSourceId: string): Promise<AndroidDeviceInfo> {
-  return apiClient.request(COMMANDS.analysis.GET_ANDROID_DEVICE_INFO, { request: { dataSourceId } });
+export async function getAndroidDeviceInfo(caseId: string, dataSourceId: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_ANDROID_DEVICE_INFO,
+    SourceRequestSchema,
+    { caseId, dataSourceId },
+    System.AndroidDeviceInfoResponseSchema,
+  );
+  return analysisProjection(System.AndroidDeviceInfoSchema, protobufValue(response.result));
 }
 
-export async function getAndroidPackageSummary(request: AnalysisExtractionPageRequest): Promise<AndroidPackageSummary> {
-  return apiClient.request(COMMANDS.analysis.GET_ANDROID_PACKAGE_SUMMARY, { request });
+export async function getAndroidPackageSummary(request: AnalysisExtractionPageRequest) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_ANDROID_PACKAGE_SUMMARY,
+    SourcePageRequestSchema,
+    page(request),
+    System.AndroidPackageSummaryResponseSchema,
+  );
+  return analysisProjection(System.AndroidPackageSummarySchema, protobufValue(response.result));
 }
 
-export async function getCaseOverviewSnapshot(): Promise<CaseOverviewSnapshot> {
-  return apiClient.request(COMMANDS.analysis.GET_CASE_OVERVIEW_SNAPSHOT);
+export async function getCaseOverviewSnapshot(caseId: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_CASE_OVERVIEW_SNAPSHOT,
+    CaseRequestSchema,
+    { caseId },
+    Governance.CaseOverviewResponseSchema,
+  );
+  const value = protobufValue(response.result);
+  return {
+    ...analysisProjection(Governance.CaseOverviewSchema, value),
+    dataSources: value.dataSources.map(sourceSummary),
+  };
 }
 
-export async function listPluginModules(dataSourceId: string): Promise<PluginModule[]> {
-  return apiClient.request(COMMANDS.analysis.LIST_PLUGIN_MODULES, { request: { dataSourceId } });
+export async function listPluginModules(caseId: string, dataSourceId: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.LIST_PLUGIN_MODULES,
+    SourceRequestSchema,
+    { caseId, dataSourceId },
+    Plugin.PluginModulesResponseSchema,
+  );
+  return protobufValue(response.result).items.map((value) => analysisProjection(Plugin.PluginModuleSchema, value));
 }
 
-export async function getPluginFamilyEntries(request: PluginFamilyEntriesRequest): Promise<PluginFamilyEntries> {
-  return apiClient.request(COMMANDS.analysis.GET_PLUGIN_FAMILY_ENTRIES, { request });
+export async function getPluginFamilyEntries(request: PluginFamilyEntriesRequest) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_PLUGIN_FAMILY_ENTRIES,
+    Plugin.PluginFamilyRequestSchema,
+    request,
+    Plugin.PluginFamilyEntriesResponseSchema,
+  );
+  return analysisProjection(Plugin.PluginFamilyEntriesSchema, protobufValue(response.result));
 }

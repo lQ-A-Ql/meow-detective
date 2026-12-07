@@ -1,23 +1,11 @@
 import type { TFunction } from 'i18next';
-import type {
-  StructureByteRange,
-  StructureCoverageClock,
-  StructureCoverageContext,
-  StructureCoverageSelector,
-  StructureCoverageSummary,
-  StructureCoverageVersion,
-  StructureKeyBoundary,
-  StructureKeyRange,
-  StructureRuntimeComponent,
-  StructureSequenceRange,
-  StructureTargetKeyRange,
-} from '@/types/structureCoverage';
-
-export interface StructureCoverageField {
-  label: string;
-  text: string;
-}
-
+import type { TargetCoverage } from '@/gen/proto/meow/structure/coverage/v1/coverage_pb';
+import type { ByteRange } from '@/gen/proto/meow/structure/primitives/v1/primitives_pb';
+import type { CoverageContext } from '@/gen/proto/meow/structure/coverage/context/v1/context_pb';
+import type { KeyBoundary, NativeKeyRange } from '@/gen/proto/meow/structure/coverage/keys/v1/keys_pb';
+import type { RuntimeComponent } from '@/gen/proto/meow/structure/coverage/runtime/v1/runtime_pb';
+import type { EventClock } from '@/gen/proto/meow/structure/coverage/events/v1/events_pb';
+import { coverageSelectorFields } from './coverage-selector-fields';
 export interface StructureCoverageGroup {
   label: string;
   lines: string[];
@@ -26,40 +14,132 @@ export interface StructureCoverageGroup {
 export interface StructureCoverageModel {
   title: string;
   completion: string;
-  fields: StructureCoverageField[];
+  fields: { label: string; text: string }[];
   groups: StructureCoverageGroup[];
   detailsLabel: string;
 }
 
-export function coverageSummaryModel(summary: StructureCoverageSummary, t: TFunction): StructureCoverageModel {
-  const data = summary.coverage;
-  const field = (name: string, text: string): StructureCoverageField => ({
-    label: t(`structureRun.coverage.${name}`),
-    text,
+function range(value: ByteRange, translate: TFunction) {
+  return translate('structureRun.coverage.byteRange', {
+    start: value.start.toString(),
+    length: value.length.toString(),
   });
+}
+
+function contextFields(value: CoverageContext | undefined, translate: TFunction) {
+  if (!value?.version) throw new Error('Coverage context is incomplete');
+  return [
+    ['viewId', value.viewId],
+    ['nativeNamespace', value.nativeNamespace],
+    ['adapterId', value.version.adapterId],
+    ['nativeKind', value.version.nativeKind],
+    ['nativeVersion', value.version.nativeValue],
+    ['versionWitness', value.version.witnessSha256],
+  ].map(([name, text]) => ({ label: translate(`structureRun.coverage.${name}`), text }));
+}
+
+function groups<Value>(
+  values: [string, Value[]][],
+  describe: (value: Value) => string,
+  translate: TFunction,
+): StructureCoverageGroup[] {
+  return values.map(([name, entries]) => ({
+    label: translate(`structureRun.coverage.portions.${name}`),
+    lines: entries.length ? entries.map(describe) : [translate('structureRun.coverage.noRanges')],
+  }));
+}
+
+function boundary(value: KeyBoundary | undefined, translate: TFunction): string {
+  const bound = value?.boundary;
+  if (!bound?.case) throw new Error('Missing key boundary');
+  if (bound.case === 'unboundedStart') return translate('structureRun.coverage.unboundedStart');
+  if (bound.case === 'unboundedEnd') return translate('structureRun.coverage.unboundedEnd');
+  const hex = (bytes: Uint8Array) => Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+  return translate(`structureRun.coverage.${bound.case === 'before' ? 'beforeKey' : 'afterKey'}`, {
+    key: hex(bound.value.nativeKey),
+    sortKey: hex(bound.value.sortKey),
+  });
+}
+
+function keyRange(value: NativeKeyRange, translate: TFunction): string {
+  return translate('structureRun.coverage.interval', {
+    lower: boundary(value.lower, translate),
+    upper: boundary(value.upper, translate),
+  });
+}
+
+function runtime(value: RuntimeComponent, translate: TFunction): string {
+  const component = value.component;
+  switch (component.case) {
+    case 'processId':
+      return translate('structureRun.coverage.process', { id: component.value });
+    case 'memoryRegion':
+      if (!component.value.range) throw new Error('Missing memory range');
+      return translate('structureRun.coverage.memoryRegion', {
+        id: component.value.processId,
+        range: range(component.value.range, translate),
+      });
+    case 'nativeState':
+      return translate('structureRun.coverage.nativeState', {
+        kind: component.value.nativeKind,
+        id: component.value.nativeId,
+      });
+    default:
+      throw new Error('Missing runtime component');
+  }
+}
+
+function clock(value: EventClock, translate: TFunction): string {
+  const basis = value.basis;
+  switch (basis.case) {
+    case 'utc':
+      return translate('structureRun.coverage.clocks.utc');
+    case 'timezoneUnknown':
+      return translate('structureRun.coverage.clocks.timezone_unknown');
+    case 'fixedOffsetSeconds':
+      return translate('structureRun.coverage.clockOffset', { seconds: basis.value });
+    case 'monotonicClockId':
+      return translate('structureRun.coverage.clockMonotonic', { id: basis.value });
+    default:
+      throw new Error('Missing event clock');
+  }
+}
+
+export function coverageSummaryModel(
+  value: TargetCoverage,
+  complete: boolean,
+  translate: TFunction,
+): StructureCoverageModel {
+  const coverage = value.coverage;
+  if (!coverage.case) throw new Error('Missing target coverage');
+  const field = (name: string, text: string | bigint) => ({
+    label: translate(`structureRun.coverage.${name}`),
+    text: text.toString(),
+  });
+  const byteField = (name: string, value: bigint) =>
+    field(name, translate('structureRun.coverage.byteCount', { value: value.toString() }));
   const model: StructureCoverageModel = {
-    title: t(`structureRun.coverage.spaces.${data.space}`),
-    completion: t(
-      `structureRun.coverage.${data.space === 'unresolved' ? 'unresolved' : summary.complete ? 'complete' : 'incomplete'}`,
+    title: translate(`structureRun.coverage.spaces.${coverage.case}`),
+    completion: translate(
+      `structureRun.coverage.${coverage.case === 'unresolved' ? 'unresolved' : complete ? 'complete' : 'incomplete'}`,
     ),
+    detailsLabel: translate('structureRun.coverage.rangesAndIdentity'),
     fields: [],
     groups: [],
-    detailsLabel: t('structureRun.coverage.rangesAndIdentity'),
   };
-  if ('context' in data) model.fields.push(...contextFields(data.context, t));
-  switch (data.space) {
-    case 'bytes':
-      model.fields.push(
-        ...[
-          ['targetSize', data.targetSize],
-          ['requestedBytes', data.requestedBytes],
-          ['verifiedBytes', data.verifiedBytes],
-          ['nativeHoleBytes', data.nativeHoleBytes],
-          ['unknownBytes', data.unknownBytes],
-          ['unreadableBytes', data.unreadableBytes],
-        ].map(([name, value]) => field(name, t('structureRun.coverage.byteCount', { value }))),
-      );
-      model.groups = rangeGroups(
+  switch (coverage.case) {
+    case 'bytes': {
+      const data = coverage.value;
+      const total = (ranges: ByteRange[]) => ranges.reduce((total, range) => total + range.length, 0n);
+      model.fields = [
+        byteField('targetSize', data.targetSize),
+        byteField('requestedBytes', total(data.requested)),
+        byteField('verifiedBytes', total(data.verified)),
+        byteField('nativeHoleBytes', total(data.nativeHoles)),
+        byteField('unknownBytes', total(data.unknown)),
+        byteField('unreadableBytes', total(data.unreadable)),
+      ];
+      model.groups = groups(
         [
           ['requested', data.requested],
           ['verified', data.verified],
@@ -67,30 +147,39 @@ export function coverageSummaryModel(summary: StructureCoverageSummary, t: TFunc
           ['unknown', data.unknown],
           ['unreadable', data.unreadable],
         ],
-        (range) => byteRange(range, t),
-        t,
+        (value) => range(value, translate),
+        translate,
       );
       break;
-    case 'namespace':
-      model.fields.push(
-        field('verifiedObjects', data.verifiedObjects),
-        field('verifiedPages', data.verifiedPages),
-        field('observedPages', data.observedPages),
-        field('eof', t(`structureRun.coverage.${data.verifiedEof ? 'verifiedEof' : 'eofNotEstablished'}`)),
+    }
+    case 'namespace': {
+      const data = coverage.value;
+      model.fields = [
+        ...contextFields(data.context, translate),
         field('rootId', data.rootId),
         field('querySha256', data.querySha256),
         field('orderingId', data.orderingId),
-      );
-      if (data.eofWitnessSha256) model.fields.push(field('eofWitness', data.eofWitnessSha256));
-      if (data.nextCursor) model.fields.push(field('nextCursor', data.nextCursor));
+        field(
+          'verifiedObjects',
+          data.manifest?.verifiedObjects ??
+            data.pages.filter((page) => page.verified).reduce((total, page) => total + page.objectCount, 0n),
+        ),
+        field('verifiedPages', data.manifest?.pageCount ?? BigInt(data.pages.filter((page) => page.verified).length)),
+        field('observedPages', data.manifest?.pageCount ?? BigInt(data.pages.length)),
+        field('eof', translate(`structureRun.coverage.${complete ? 'verifiedEof' : 'eofNotEstablished'}`)),
+      ];
       break;
-    case 'keys':
-      model.fields.push(
-        field('comparatorId', data.comparatorId),
-        field('sortKeyEncodingId', data.sortKeyEncodingId),
-        field('orderingWitness', data.orderingWitnessSha256),
-      );
-      model.groups = rangeGroups(
+    }
+    case 'keys': {
+      const data = coverage.value;
+      if (!data.ordering) throw new Error('Missing key ordering');
+      model.fields = [
+        ...contextFields(data.context, translate),
+        field('comparatorId', data.ordering.comparatorId),
+        field('sortKeyEncodingId', data.ordering.sortKeyEncodingId),
+        field('orderingWitness', data.ordering.witnessSha256),
+      ];
+      model.groups = groups(
         [
           ['requested', data.requested],
           ['verified', data.verified],
@@ -98,24 +187,27 @@ export function coverageSummaryModel(summary: StructureCoverageSummary, t: TFunc
           ['unknown', data.unknown],
           ['unreadable', data.unreadable],
         ],
-        (range) => keyRange(range, t),
-        t,
+        (value) => keyRange(value, translate),
+        translate,
       );
       break;
-    case 'events':
-      model.fields.push(
+    }
+    case 'events': {
+      const data = coverage.value;
+      model.fields = [
+        ...contextFields(data.context, translate),
         field('sequenceDomain', data.sequenceDomain),
         field('orderingId', data.nativeOrderingId),
-        field('ordering', t(`structureRun.coverage.orderings.${data.ordering}`)),
-      );
-      for (const [name, clock] of [
+        field('ordering', translate(`structureRun.coverage.orderings.${data.ordering}`)),
+      ];
+      for (const [name, value] of [
         ['eventClock', data.eventClock],
         ['observationClock', data.observationClock],
         ['receiptClock', data.receiptClock],
       ] as const) {
-        if (clock) model.fields.push(field(name, clockText(clock, t)));
+        if (value) model.fields.push(field(name, clock(value, translate)));
       }
-      model.groups = rangeGroups(
+      model.groups = groups(
         [
           ['requested', data.requested],
           ['verified', data.verified],
@@ -123,22 +215,27 @@ export function coverageSummaryModel(summary: StructureCoverageSummary, t: TFunc
           ['unknown', data.unknown],
           ['unreadable', data.unreadable],
         ],
-        (range) => sequenceRange(range, t),
-        t,
+        (value) =>
+          translate('structureRun.coverage.sequenceRange', {
+            first: value.first.toString(),
+            last: value.lastInclusive.toString(),
+          }),
+        translate,
       );
       break;
-    case 'runtime':
-      model.fields.push(
-        ...[
-          ['snapshotId', data.snapshotId],
-          ['requestedComponents', data.requestedComponents],
-          ['capturedComponents', data.capturedComponents],
-          ['notCapturedComponents', data.notCapturedComponents],
-          ['unavailableComponents', data.unavailableComponents],
-          ['unknownComponents', data.unknownComponents],
-        ].map(([name, value]) => field(name, value)),
-      );
-      model.groups = rangeGroups(
+    }
+    case 'runtime': {
+      const data = coverage.value;
+      model.fields = [
+        ...contextFields(data.context, translate),
+        field('snapshotId', data.snapshotId),
+        field('requestedComponents', BigInt(data.requested.length)),
+        field('capturedComponents', BigInt(data.captured.length)),
+        field('notCapturedComponents', BigInt(data.notCaptured.length)),
+        field('unavailableComponents', BigInt(data.unavailable.length)),
+        field('unknownComponents', BigInt(data.unknown.length)),
+      ];
+      model.groups = groups(
         [
           ['requested', data.requested],
           ['captured', data.captured],
@@ -146,185 +243,22 @@ export function coverageSummaryModel(summary: StructureCoverageSummary, t: TFunc
           ['unavailable', data.unavailable],
           ['unknown', data.unknown],
         ],
-        (component) => runtimeComponent(component, t),
-        t,
+        (value) => runtime(value, translate),
+        translate,
       );
       break;
-    case 'unresolved':
-      model.fields = selectorFields(data.selector, t);
-      model.groups = [{ label: t('structureRun.coverage.originalSelector'), lines: [data.selectorJson] }];
+    }
+    case 'unresolved': {
+      const selector = coverageSelectorFields(coverage.value, translate);
+      model.fields = selector.fields;
+      model.groups = [
+        {
+          label: translate('structureRun.coverage.originalSelector'),
+          lines: [selector.json],
+        },
+      ];
       break;
+    }
   }
   return model;
-}
-
-function rangeGroups<T>(groups: [string, T[]][], format: (value: T) => string, t: TFunction): StructureCoverageGroup[] {
-  return groups.map(([name, ranges]) => ({
-    label: t(`structureRun.coverage.portions.${name}`),
-    lines: ranges.length ? ranges.map(format) : [t('structureRun.coverage.noRanges')],
-  }));
-}
-
-function byteRange(range: StructureByteRange, t: TFunction): string {
-  return t('structureRun.coverage.byteRange', { start: range.start, length: range.length });
-}
-
-function contextFields(context: StructureCoverageContext, t: TFunction): StructureCoverageField[] {
-  return [
-    { label: t('structureRun.coverage.viewId'), text: context.viewId },
-    { label: t('structureRun.coverage.nativeNamespace'), text: context.nativeNamespace },
-    ...versionFields(context.version, t),
-  ];
-}
-
-function versionFields(version: StructureCoverageVersion, t: TFunction): StructureCoverageField[] {
-  return [
-    { label: t('structureRun.coverage.adapterId'), text: version.adapterId },
-    { label: t('structureRun.coverage.nativeKind'), text: version.nativeKind },
-    { label: t('structureRun.coverage.nativeVersion'), text: version.nativeValue },
-    { label: t('structureRun.coverage.versionWitness'), text: version.witnessSha256 },
-  ];
-}
-
-function keyBoundary(boundary: StructureKeyBoundary, t: TFunction): string {
-  switch (boundary.kind) {
-    case 'unbounded_start':
-      return t('structureRun.coverage.unboundedStart');
-    case 'unbounded_end':
-      return t('structureRun.coverage.unboundedEnd');
-    default:
-      return t(`structureRun.coverage.${boundary.kind === 'before' ? 'beforeKey' : 'afterKey'}`, {
-        key: boundary.nativeKeyHex || t('structureRun.coverage.emptyKey'),
-        sortKey: boundary.sortKeyHex || t('structureRun.coverage.emptyKey'),
-      });
-  }
-}
-
-function keyRange(range: StructureKeyRange, t: TFunction): string {
-  return t('structureRun.coverage.interval', {
-    lower: keyBoundary(range.lower, t),
-    upper: keyBoundary(range.upper, t),
-  });
-}
-
-function sequenceRange(range: StructureSequenceRange, t: TFunction): string {
-  return t('structureRun.coverage.sequenceRange', { first: range.first, last: range.lastInclusive });
-}
-
-function runtimeComponent(component: StructureRuntimeComponent, t: TFunction): string {
-  switch (component.kind) {
-    case 'process':
-      return t('structureRun.coverage.process', { id: component.processId });
-    case 'memory_region':
-      return t('structureRun.coverage.memoryRegion', { id: component.processId, range: byteRange(component.range, t) });
-    case 'native_state':
-      return t('structureRun.coverage.nativeState', { kind: component.nativeKind, id: component.nativeId });
-  }
-}
-
-function clockText(clock: StructureCoverageClock, t: TFunction): string {
-  const basis =
-    clock.kind === 'fixed_offset'
-      ? t('structureRun.coverage.clockOffset', { seconds: clock.seconds })
-      : clock.kind === 'monotonic'
-        ? t('structureRun.coverage.clockMonotonic', { id: clock.clockId })
-        : t(`structureRun.coverage.clocks.${clock.kind}`);
-  return clock.uncertaintyNanoseconds === undefined
-    ? basis
-    : t('structureRun.coverage.clockUncertainty', { basis, value: clock.uncertaintyNanoseconds });
-}
-
-function selectorFields(selector: StructureCoverageSelector, t: TFunction): StructureCoverageField[] {
-  const field = (name: string, text: string): StructureCoverageField => ({
-    label: t(`structureRun.coverage.${name}`),
-    text,
-  });
-  const fields = [
-    field('selectorKind', t(`structureRun.coverage.selectors.${selector.kind}`)),
-    field('viewId', selector.viewId),
-  ];
-  switch (selector.kind) {
-    case 'block':
-      fields.push(field('unresolvedRequest', byteRange(selector.range, t)));
-      break;
-    case 'file':
-      fields.push(field('fileEntryId', selector.fileEntryId), field('snapshotId', selector.namespaceSnapshot));
-      if (selector.stream !== undefined) fields.push(field('stream', selector.stream));
-      fields.push(
-        field(
-          'unresolvedRequest',
-          selector.range ? byteRange(selector.range, t) : t('structureRun.coverage.entireFile'),
-        ),
-      );
-      break;
-    case 'object':
-      fields.push(
-        field('nativeNamespace', selector.nativeNamespace),
-        field('objectId', selector.objectId),
-        field('objectVersion', selector.objectVersion),
-      );
-      fields.push(
-        field(
-          'unresolvedRequest',
-          selector.range ? byteRange(selector.range, t) : t('structureRun.coverage.entireObject'),
-        ),
-      );
-      break;
-    case 'key':
-      fields.push(field('nativeNamespace', selector.nativeNamespace), ...versionFields(selector.boundary, t));
-      fields.push(field('unresolvedRequest', targetKeyRange(selector.range, t)));
-      break;
-    case 'namespace':
-      fields.push(
-        field('snapshotId', selector.namespaceSnapshot),
-        field('rootId', selector.rootId),
-        field('query', selector.queryJson),
-      );
-      break;
-    case 'event':
-      fields.push(field('sequenceDomain', selector.sequenceDomain), ...versionFields(selector.boundary, t));
-      fields.push(field('ordering', t(`structureRun.coverage.orderings.${selector.ordering}`)));
-      fields.push(
-        field(
-          'unresolvedRequest',
-          t('structureRun.coverage.sequenceRange', {
-            first: selector.first ?? t('structureRun.coverage.unboundedStart'),
-            last: selector.lastInclusive ?? t('structureRun.coverage.unboundedEnd'),
-          }),
-        ),
-      );
-      if (selector.timeJson) fields.push(field('timeRange', selector.timeJson));
-      break;
-    case 'runtime':
-      fields.push(
-        field('snapshotId', selector.snapshotId),
-        field('stateKind', selector.stateKind),
-        field('runtimeScope', t(`structureRun.coverage.runtimeScopes.${selector.scope.kind}`)),
-      );
-      if (selector.scope.kind === 'process') fields.push(field('processId', selector.scope.processId));
-      if (selector.scope.kind === 'region') {
-        fields.push(field('regionId', selector.scope.regionId));
-        if (selector.scope.processId !== undefined) fields.push(field('processId', selector.scope.processId));
-        if (selector.scope.range) fields.push(field('unresolvedRequest', byteRange(selector.scope.range, t)));
-      }
-      break;
-  }
-  return fields;
-}
-
-function targetKeyRange(range: StructureTargetKeyRange, t: TFunction): string {
-  if (range.kind === 'all') return t('structureRun.coverage.allKeys');
-  if (range.kind === 'exact')
-    return t('structureRun.coverage.exactKey', { key: range.keyHex || t('structureRun.coverage.emptyKey') });
-  const bound = (key: string | undefined, inclusive: boolean | undefined, unbounded: string) =>
-    key === undefined
-      ? t(`structureRun.coverage.${unbounded}`)
-      : t(`structureRun.coverage.${inclusive ? 'inclusiveKey' : 'exclusiveKey'}`, {
-          key: key || t('structureRun.coverage.emptyKey'),
-        });
-  return t('structureRun.coverage.keyInterval', {
-    lower: bound(range.lowerKeyHex, range.lowerInclusive, 'unboundedStart'),
-    upper: bound(range.upperKeyHex, range.upperInclusive, 'unboundedEnd'),
-    ordering: range.comparatorId ?? t(`structureRun.coverage.keyOrderings.${range.ordering}`),
-  });
 }

@@ -10,20 +10,21 @@ mod gif;
 mod ico;
 mod jpeg;
 mod limits;
-mod map;
 mod png;
 mod postprocess;
 mod report_helpers;
 mod source;
 mod tiff;
-mod types;
 mod webp;
 
 pub use analyze::{analyze_image, ImageAnalyzeOptions, ImageByteSource, ImageStructureError};
+pub use image_inspection::{
+    ExifBlockReport, ExifFields, ImageAnalysisReport, ImageAnalysisStatus, ImageFinding,
+    ImageFormat, ImageIssueSeverity, ImageSegmentReport, ImageStructureHashes,
+    ImageStructureReport, ImageWarning,
+};
 pub use limits::{ANALYSIS_SCAN_LIMIT, BUFFER_FALLBACK_LIMIT};
-pub use map::to_dto;
 pub use source::SeekableSource;
-pub use types::*;
 
 use report_helpers::{mark_truncated, push_finding, push_segment, push_warning, set_declared_end};
 

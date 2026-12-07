@@ -1,7 +1,11 @@
-import type { EvidenceLineageEntry, EvidenceLineagePage } from '@/types/evidenceLineage';
-import type { EvidenceLineageReference, EvidenceLineageScope } from '@/types/evidenceLineageSummary';
+import { create, toJsonString } from '@bufbuild/protobuf';
+import { EvidenceRefSchema, ReceiptKind } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { ScopeSchema, EntrySchema, LineagePageSchema } from '@/gen/proto/meow/lineage/v1/lineage_pb';
+import { entry, page, reference } from '@/lib/api/lineage-codec';
+import type { EvidenceLineageEntry } from '@/types/evidenceLineage';
 import type { LineageScope, LineageSelection } from '@/features/structure-runs/lineage-page';
-import { coverageSummaries, nativeVersionText } from './structure-coverage';
+import { coverageSummaries } from './structure-coverage';
+import { NativeVersionSchema } from '@/gen/proto/meow/structure/operations/v1/operations_pb';
 
 export const lineageScope: LineageScope = {
   caseId: 'case',
@@ -10,104 +14,137 @@ export const lineageScope: LineageScope = {
   sessionVersion: 'session',
   queryVersion: 'run-version',
 };
-export const sourceReference: EvidenceLineageReference = {
-  referenceJson:
-    '{"kind":"source_revision","sourceRevision":{"caseId":"case","sourceId":"source","revision":18446744073709551615}}',
-  kind: 'source_revision',
-  caseId: 'case',
-  sourceId: 'source',
-  revision: '18446744073709551615',
-};
+const sourceEvidence = create(EvidenceRefSchema, {
+  target: { case: 'sourceRevision', value: { caseId: 'case', sourceId: 'source', revision: 18446744073709551615n } },
+});
+export const sourceReference = reference(sourceEvidence);
 export const lineageSelection: LineageSelection = {
-  subjectJson: sourceReference.referenceJson,
+  subject: sourceEvidence,
   direction: 'reverse',
   includeExecution: true,
 };
-export const lineageByteScope: EvidenceLineageScope = {
+export const lineageByteScope = create(ScopeSchema, {
   space: 'bytes',
-  targetSize: '18446744073709551615',
-  ranges: [{ start: '9007199254740993', length: '4096' }],
-};
+  targetSize: 18446744073709551615n,
+  ranges: [{ start: 9007199254740993n, length: 4096n }],
+});
+const nativeVersion = create(NativeVersionSchema, {
+  version: { case: 'lvmCommitted', value: { vgUuid: 'volume-group', seqno: 18446744073709551615n } },
+});
+export const lineageNativeVersionText = toJsonString(NativeVersionSchema, nativeVersion);
 export const lineageEntries: EvidenceLineageEntry[] = [
-  {
-    kind: 'node',
-    referenceJson: sourceReference.referenceJson,
-    depth: 0,
-    availabilityJson: '{"status":"available"}',
-    linked: true,
-    summary: { reference: sourceReference, availability: { status: 'available' } },
-  },
-  {
-    kind: 'fact',
-    identityJson: '{"versionId":"fact-version"}',
-    contentSha256: 'a'.repeat(64),
-    definitionJson: '{"private":"C:\\\\private-host\\\\secret","nativeVersion":18446744073709551615}',
-    relation: 'observation',
-    ledgerSequence: '9007199254740993',
-    summary: {
-      subject: sourceReference,
-      predicate: 'native-range',
-      confidence: 'corroborated',
-      scope: lineageByteScope,
-      nativeVersions: [nativeVersionText],
-      assessmentRule: 'native-rule',
-      parserId: 'native-parser',
-      parserVersion: '1',
-      policyVersion: '1',
-    },
-  },
-  {
-    kind: 'support',
-    linkJson: '{"id":"support","hidden":"C:\\\\private-host\\\\secret"}',
-    summary: {
-      linkId: 'support',
-      assertionVersionId: 'fact-version',
-      relation: 'native_recovery',
-      subject: sourceReference,
-      input: sourceReference,
-      required: true,
-      group: {
-        groupId: 'joint-group',
-        memberCount: '2',
-        scope: lineageByteScope,
-        semantics: {
-          kind: 'native_recovery',
-          algorithmId: 'native-recovery',
-          algorithmVersion: '1',
-          parametersSha256: 'b'.repeat(64),
-          versionWitnessSha256: 'c'.repeat(64),
-          versionConditions: ['original-object-version'],
+  entry(
+    create(EntrySchema, {
+      entry: {
+        case: 'node',
+        value: {
+          depth: 0,
+          linked: true,
+          summary: { reference: sourceEvidence, availability: { available: true } },
         },
       },
-      member: { role: 'parity', slot: 0, scope: lineageByteScope },
-    },
-  },
-  {
-    kind: 'execution',
-    linkJson: '{"id":"execution","hidden":"C:\\\\private-host\\\\secret"}',
-    summary: {
-      linkId: 'execution',
-      subject: sourceReference,
-      runId: 'run',
-      workKey: 'work',
-      attemptId: 'attempt',
-      receiptId: 'receipt',
-      verificationKind: 'range_coverage',
-      scope: lineageByteScope,
-      coverage: coverageSummaries.bytes,
-    },
-  },
+    }),
+  ),
+  entry(
+    create(EntrySchema, {
+      entry: {
+        case: 'fact',
+        value: {
+          identity: { caseId: 'case', logicalKey: 'native-range', versionId: 'fact-version' },
+          contentSha256: 'a'.repeat(64),
+          relation: 'observation',
+          ledgerSequence: 9007199254740993n,
+          summary: {
+            subject: sourceEvidence,
+            predicate: 'native-range',
+            confidence: 'corroborated',
+            scope: lineageByteScope,
+            nativeVersions: [nativeVersion],
+            assessmentRule: 'native-rule',
+            parserId: 'native-parser',
+            parserVersion: '1',
+            policyVersion: '1',
+          },
+        },
+      },
+    }),
+  ),
+  entry(
+    create(EntrySchema, {
+      entry: {
+        case: 'support',
+        value: {
+          summary: {
+            linkId: 'support',
+            assertion: { caseId: 'case', logicalKey: 'native-range', versionId: 'fact-version' },
+            relation: 'native_recovery',
+            subject: sourceEvidence,
+            input: sourceEvidence,
+            required: true,
+            group: {
+              groupId: 'joint-group',
+              memberCount: 2n,
+              scope: lineageByteScope,
+              semantics: {
+                semantics: {
+                  case: 'nativeRecovery',
+                  value: {
+                    algorithmId: 'native-recovery',
+                    algorithmVersion: '1',
+                    parametersSha256: 'b'.repeat(64),
+                    versionWitnessSha256: 'c'.repeat(64),
+                    versionConditions: ['original-object-version'],
+                  },
+                },
+              },
+            },
+            member: { role: 'parity', slot: 0, scope: lineageByteScope, evidence: sourceEvidence },
+          },
+        },
+      },
+    }),
+  ),
+  entry(
+    create(EntrySchema, {
+      entry: {
+        case: 'execution',
+        value: {
+          summary: {
+            linkId: 'execution',
+            subject: sourceEvidence,
+            runId: 'run',
+            workKey: 'work',
+            attemptId: 'attempt',
+            receipt: {
+              id: 'receipt',
+              kind: ReceiptKind.READ_VERIFICATION,
+              generation: {
+                sourceRevision: { caseId: 'case', sourceId: 'source', revision: 18446744073709551615n },
+                generation: 'catalog',
+              },
+            },
+            owner: 'owner',
+            verificationKind: 'range_coverage',
+            scope: lineageByteScope,
+            coverage: coverageSummaries.bytes,
+            coverageComplete: false,
+          },
+        },
+      },
+    }),
+  ),
 ];
 
-export function lineagePage(entries = lineageEntries, nextCursor?: string): EvidenceLineagePage {
-  return {
-    subjectJson: lineageSelection.subjectJson,
-    manifestSha256: 'd'.repeat(64),
-    highWater: '9007199254740993',
-    entries,
-    nodesVisited: '18446744073709551615',
-    edgesVisited: '9007199254740993',
-    stopReasons: [],
-    nextCursor,
-  };
+export function lineagePage(entries = lineageEntries, nextCursor?: string) {
+  const base = page(
+    create(LineagePageSchema, {
+      subject: lineageSelection.subject,
+      manifestSha256: 'd'.repeat(64),
+      highWater: 9007199254740993n,
+      nodesVisited: 18446744073709551615n,
+      edgesVisited: 9007199254740993n,
+      nextCursor,
+    }),
+  );
+  return { ...base, entries };
 }

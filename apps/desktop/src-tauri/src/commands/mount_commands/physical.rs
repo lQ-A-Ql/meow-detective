@@ -1,50 +1,52 @@
-use source_reconstruction::mount_service::record_physical_mount_audit;
-use tauri::State;
-use transport::{commands::MountPhysicalImageRequestDto, dto::MountStatusDto, CommandError};
-
 use crate::state::AppState;
+use source_reconstruction::mount_service::record_physical_mount_audit;
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::{proto::meow::mount::v1 as wire, CommandError};
 
-#[tauri::command]
-pub async fn mount_physical_image(
+#[tauri::command(async)]
+pub fn mount_physical_image(
     state: State<'_, AppState>,
-    request: MountPhysicalImageRequestDto,
-) -> Result<MountStatusDto, CommandError> {
-    request.validate().map_err(CommandError::invalid_input)?;
-    let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let connection = app_state
-            .get_connection()
-            .map_err(CommandError::from_service_error)?;
-        let active = crate::commands::command_support::require_active_case(&app_state)?;
-        let data_source_id = domain::DataSourceId(request.data_source_id.clone());
-        let registry = app_state.physical_mount_registry.clone();
-        let status = registry
-            .mount(
-                &connection,
-                &active.case_root,
-                &active.meta.id,
-                &data_source_id,
-            )
-            .map_err(CommandError::from_typed_service_error)?;
-        let audit = registry
-            .binding(&status.target.mount_id)
-            .map_err(CommandError::from_typed_service_error)
-            .and_then(|binding| {
-                record_physical_mount_audit(&connection, &active.meta.id, &status, &binding)
-                    .map_err(CommandError::from_typed_service_error)
-            });
-        if let Err(error) = audit {
-            if let Err(cleanup_error) = registry.unmount(&status.target.mount_id) {
-                tracing::error!(
-                    error = %cleanup_error,
-                    mount_id = %status.target.mount_id,
-                    "Failed to roll back an unaudited physical image mount"
-                );
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = crate::commands::protobuf::decode::<wire::MountPhysicalImageRequest>(&request)
+        .and_then(|input| Ok((super::case(&state, &input.case_id)?, input)));
+    let state = state.inner().clone();
+    super::run(
+        move || {
+            let (active, input) = decoded?;
+            if input.data_source_id.trim().is_empty() {
+                return Err(CommandError::invalid_input("mount source is required"));
             }
-            return Err(error);
-        }
-        Ok(status)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+            let connection = state
+                .get_connection()
+                .map_err(CommandError::from_service_error)?;
+            let registry = &state.physical_mount_registry;
+            let status = registry
+                .mount(
+                    &connection,
+                    &active.case_root,
+                    &active.meta.id,
+                    &domain::DataSourceId(input.data_source_id),
+                )
+                .map_err(CommandError::from_typed_service_error)?;
+            let audit = registry
+                .binding(&status.target.mount_id)
+                .map_err(CommandError::from_typed_service_error)
+                .and_then(|binding| {
+                    record_physical_mount_audit(&connection, &active.meta.id, &status, &binding)
+                        .map_err(CommandError::from_typed_service_error)
+                });
+            if let Err(error) = audit {
+                if let Err(cleanup_error) = registry.unmount(&status.target.mount_id) {
+                    tracing::error!(%cleanup_error, mount_id = %status.target.mount_id, "Unaudited mount cleanup failed");
+                }
+                return Err(error);
+            }
+            Ok(status)
+        },
+        transport::mount::response,
+    )
 }

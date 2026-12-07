@@ -1,15 +1,12 @@
+use domain::analysis_query::{AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto};
+use domain::import::{
+    ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult, PerformanceReport,
+};
 use domain::source_query::DataSourceSummary;
 use tauri::{AppHandle, Manager};
-use transport::{
-    dto::{
-        AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto, FileExtractionProgressDto,
-        ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
-        PerformanceReportDto,
-    },
-    proto::meow::events::{
-        lifecycle::v1 as life,
-        v1::{event_frame::Payload, EventFrame},
-    },
+use transport::proto::meow::events::{
+    lifecycle::v1 as life,
+    v1::{event_frame::Payload, EventFrame},
 };
 
 pub(crate) fn emit_event(app: &AppHandle, payload: Payload) -> tauri::Result<()> {
@@ -92,7 +89,7 @@ pub fn emit_job_cancelled(app: &AppHandle, case_id: &str, job_id: &str, reason: 
     publish(app, Payload::JobCancelled(job(case_id, job_id, reason)));
 }
 
-pub fn emit_job_cancellation(app: &AppHandle, value: &JobCancellationDto) {
+pub fn emit_job_cancellation(app: &AppHandle, value: &JobCancellation) {
     publish(
         app,
         Payload::JobCancellation(super::imports::cancellation(value)),
@@ -106,11 +103,11 @@ pub fn emit_analysis_extraction_progress(app: &AppHandle, value: &AnalysisExtrac
     );
 }
 
-pub fn emit_file_extraction_progress(app: &AppHandle, value: &FileExtractionProgressDto) {
-    publish(
-        app,
-        Payload::FileExtractProgress(super::analysis::file(value)),
-    );
+pub fn emit_file_extraction_progress(
+    app: &AppHandle,
+    value: &transport::proto::meow::events::analysis::v1::FileExtractionProgress,
+) {
+    publish(app, Payload::FileExtractProgress(value.clone()));
 }
 
 pub fn emit_analysis_extraction_failed(
@@ -197,25 +194,25 @@ pub fn emit_partition_progress(
     );
 }
 
-pub fn emit_import_phase_progress(app: &AppHandle, value: &ImportPhaseProgressDto) {
+pub fn emit_import_phase_progress(app: &AppHandle, value: &ImportPhaseProgress) {
     publish(
         app,
         Payload::ImportPhaseProgress(super::imports::phase(value)),
     );
 }
 
-pub fn emit_import_partial_result(app: &AppHandle, value: &PartialResultDto) {
+pub fn emit_import_partial_result(app: &AppHandle, value: &PartialResult) {
     publish(
         app,
         Payload::ImportPartialResult(super::imports::partial(value)),
     );
 }
 
-pub fn emit_cache_index_status(app: &AppHandle, value: &IndexCacheStatusDto) {
+pub fn emit_cache_index_status(app: &AppHandle, value: &IndexCacheStatus) {
     publish(app, Payload::CacheIndexStatus(super::imports::cache(value)));
 }
 
-pub fn emit_performance_report_ready(app: &AppHandle, value: &PerformanceReportDto) {
+pub fn emit_performance_report_ready(app: &AppHandle, value: &PerformanceReport) {
     publish(
         app,
         Payload::PerformanceReportReady(super::imports::performance(value)),

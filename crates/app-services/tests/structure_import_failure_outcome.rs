@@ -10,6 +10,7 @@ use std::{
 };
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{
     structure::{
@@ -37,9 +38,6 @@ use structure_runtime::{
     },
     structure_run_service::{execute_structure_run, StructureRunExecution},
 };
-use transport::dto::{
-    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
-};
 
 use fixture::Fixture;
 
@@ -58,10 +56,10 @@ impl ImportEventSink for CancelAtEnumeration {
 
     fn partition_progress(&self, _: &str, _: &str, _: u32, _: u32, _: u32) {}
     fn data_source_imported(&self, _: &str, _: &DataSourceSummary, _: &str) {}
-    fn import_phase_progress(&self, _: &ImportPhaseProgressDto) {}
-    fn import_partial_result(&self, _: &PartialResultDto) {}
-    fn cache_index_status(&self, _: &IndexCacheStatusDto) {}
-    fn job_cancellation(&self, _: &JobCancellationDto) {}
+    fn import_phase_progress(&self, _: &ImportPhaseProgress) {}
+    fn import_partial_result(&self, _: &PartialResult) {}
+    fn cache_index_status(&self, _: &IndexCacheStatus) {}
+    fn job_cancellation(&self, _: &JobCancellation) {}
 }
 
 fn submit(fixture: &Fixture, paths: &[&Path], kind: DataSourceKind) -> (JobId, RunCreation) {

@@ -1,9 +1,12 @@
 use super::{identity, load_source, DigestServiceError, DigestTarget};
 use domain::CaseId;
-use std::path::Path;
 use domain::{
     digest::{DigestResult, DigestResultsRequest},
     evidence_task::{DigestAlgorithm, DigestScope, DigestStatus, EvidenceDigest},
+};
+use std::{
+    collections::{btree_map::Entry, BTreeMap},
+    path::Path,
 };
 pub fn list(
     conn: &rusqlite::Connection,
@@ -31,6 +34,7 @@ pub fn list(
                 file_id.as_deref(),
                 request.partition_index,
             )?;
+    let mut fingerprints = BTreeMap::new();
     records
         .into_iter()
         .map(|record| {
@@ -39,8 +43,14 @@ pub fn list(
                 file_id: record.file_id.as_deref(),
                 partition_index: record.partition_index,
             };
-            let stale =
-                identity::snapshot(conn, root, case, &target)?.revision != record.source_revision;
+            let fingerprint =
+                match fingerprints.entry((record.file_id.clone(), record.partition_index)) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        entry.insert(identity::snapshot(conn, root, case, &target)?.revision)
+                    }
+                };
+            let stale = fingerprint.as_str() != record.source_revision;
             let scope = match record.scope.as_str() {
                 "ContainerFile" => DigestScope::ContainerFile,
                 "ContainerSet" => DigestScope::ContainerSet,

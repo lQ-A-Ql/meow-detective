@@ -1,15 +1,14 @@
 mod cursor;
-mod display;
 mod error;
 mod evaluator;
 mod page;
 mod projection;
 mod query;
+mod support;
 mod traversal;
 
-use domain::evidence_lineage::LineageReadRequest;
+use domain::evidence_lineage::{LineagePage, LineagePageSizing, LineageReadRequest};
 use source_kernel::active_case::ActiveCase;
-use transport::dto::evidence_lineage::EvidenceLineagePageDto;
 
 pub use error::EvidenceLineageQueryError;
 type Result<T> = std::result::Result<T, EvidenceLineageQueryError>;
@@ -29,7 +28,8 @@ impl EvidenceLineageService {
         &self,
         active: &ActiveCase,
         request: &LineageReadRequest,
-    ) -> Result<EvidenceLineagePageDto> {
-        query::get(self, active, request)
+        sizing: LineagePageSizing,
+    ) -> Result<LineagePage> {
+        query::get(self, active, request, sizing)
     }
 }

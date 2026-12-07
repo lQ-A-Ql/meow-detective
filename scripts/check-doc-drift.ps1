@@ -146,8 +146,11 @@ function Assert-TableFact {
 }
 
 $readme = Read-Text 'README.md'
-$agentsPath = Join-Path $repoRoot 'AGENTS.md'
-$agents = if (Test-Path -LiteralPath $agentsPath) { Read-Text 'AGENTS.md' } else { $null }
+$trackedAgents = @(git ls-files -- AGENTS.md)
+if ($LASTEXITCODE -ne 0) {
+  throw 'Unable to inspect tracked documentation'
+}
+$agents = if ($trackedAgents.Count -gt 0) { Read-Text 'AGENTS.md' } else { $null }
 $docIndex = Read-Text 'docs/documentation-index.md'
 $knownUnsupportedDoc = Read-Text 'docs/known-unsupported-formats.md'
 $validationDoc = Read-Text 'docs/validation-trust-framework.md'
@@ -195,10 +198,6 @@ $eventTopicCount = ([regex]::Matches(
     (Read-Text 'proto/meow/events/v1/events.proto'),
     '(?m)^    meow\.events\.[a-z]+\.v1\.[A-Za-z]+ [a-z_]+ = [0-9]+;'
   ) | Measure-Object).Count
-$dtoModuleCount = (
-  Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/transport/src/dto') -File -Filter '*.rs' |
-    Measure-Object
-).Count
 $knownLimitationRows = Get-KnownLimitationDocRows $knownUnsupportedDoc
 $moduleBaselineRows = @(Import-Csv -LiteralPath (Join-Path $repoRoot 'scripts/baselines/rust-module-size-baseline.csv'))
 $functionBaselineRows = @(Import-Csv -LiteralPath (Join-Path $repoRoot 'scripts/baselines/rust-function-size-baseline.csv'))
@@ -224,7 +223,6 @@ if ($null -ne $agents) {
   Assert-Contains $agents "$pageCount frontend pages" 'AGENTS frontend page count is stale'
   Assert-Contains $agents "$frontendTestCount frontend test files" 'AGENTS frontend test count is stale'
   Assert-Contains $agents "$eventTopicCount event topics" 'AGENTS event topic count is stale'
-  Assert-Contains $agents "$dtoModuleCount DTO module files" 'AGENTS DTO module count is stale'
   Assert-Contains $agents 'experimental/volume-android' 'AGENTS is missing the experimental volume-android boundary'
   Assert-NotMatches `
     -Content $agents `

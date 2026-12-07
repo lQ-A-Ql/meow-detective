@@ -1,6 +1,195 @@
 version: v2
 
 plugins:
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=CorrelationSnapshotRequest
+      - output_file_suffix=.CorrelationSnapshotRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=CorrelationSnapshotPage
+      - output_file_suffix=.CorrelationSnapshotPage.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=GraphQuery
+      - output_file_suffix=.GraphQuery.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=GraphQueryResult
+      - output_file_suffix=.GraphQueryResult.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=GetProvenanceChainRequest
+      - output_file_suffix=.GetProvenanceChainRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=GraphProvenanceEntries
+      - output_file_suffix=.GraphProvenanceEntries.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=CancelHostJobResult
+      - output_file_suffix=.CancelHostJobResult.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=HostJobRequest
+      - output_file_suffix=.HostJobRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=HostTaskRequest
+      - output_file_suffix=.HostTaskRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=StartContentIndexRequest
+      - output_file_suffix=.StartContentIndexRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=StartReportExportRequest
+      - output_file_suffix=.StartReportExportRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=HostListFilesRequest
+      - output_file_suffix=.HostListFilesRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=HostMetrics
+      - output_file_suffix=.HostMetrics.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=JobSnapshot
+      - output_file_suffix=.JobSnapshot.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=BrowseRegistryKeyRequest
+      - output_file_suffix=.BrowseRegistryKeyRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=OpenHiveRequest
+      - output_file_suffix=.OpenHiveRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=ResolveKeyRequest
+      - output_file_suffix=.ResolveKeyRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=ListSubkeysRequest
+      - output_file_suffix=.ListSubkeysRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=ListValuesRequest
+      - output_file_suffix=.ListValuesRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=ReadValueRangeRequest
+      - output_file_suffix=.ReadValueRangeRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=CloseHiveRequest
+      - output_file_suffix=.CloseHiveRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
   - local: protoc-gen-prost
     out: rust
     strategy: all

@@ -1,5 +1,7 @@
+use super::settings::{load_settings, persist_settings};
 use super::{handler::router, McpHostError};
 use crate::state::AppState;
+use domain::mcp::{HostMetrics, HostPolicy, HostStatus};
 use std::{
     net::SocketAddr,
     sync::{
@@ -9,9 +11,6 @@ use std::{
 };
 use tokio::{net::TcpListener, sync::Semaphore, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
-use transport::dto::mcp_host::{McpHostSettingsDto, McpHostStatusDto, MCP_HOST_POLICY_VERSION};
-
-const ADDRESS: &str = "127.0.0.1:3001";
 
 struct RunningServer {
     address: SocketAddr,
@@ -22,7 +21,7 @@ struct RunningServer {
 pub struct McpHostRuntime {
     pub(super) admission: Arc<super::admission::Admission>,
     pub(super) execution_cancel: Mutex<CancellationToken>,
-    settings: Mutex<McpHostSettingsDto>,
+    settings: Mutex<HostPolicy>,
     running: Mutex<Option<RunningServer>>,
     last_error: Mutex<Option<String>>,
     operation: tokio::sync::Mutex<()>,
@@ -43,7 +42,7 @@ impl Default for McpHostRuntime {
         Self {
             admission: Arc::new(Default::default()),
             execution_cancel: Mutex::new(CancellationToken::new()),
-            settings: Mutex::new(McpHostSettingsDto::default()),
+            settings: Mutex::new(HostPolicy::default()),
             running: Mutex::new(None),
             last_error: Mutex::new(None),
             operation: tokio::sync::Mutex::new(()),
@@ -81,10 +80,10 @@ impl McpHostRuntime {
         }
     }
 
-    pub fn metrics(&self) -> transport::dto::mcp_host::McpHostMetricsDto {
+    pub fn metrics(&self) -> HostMetrics {
         let total_calls = self.total_calls.load(Ordering::Acquire);
         let total_duration_ms = self.total_duration_ms.load(Ordering::Acquire);
-        transport::dto::mcp_host::McpHostMetricsDto {
+        HostMetrics {
             running: self.live.load(Ordering::Acquire),
             active_requests: self.active_requests.load(Ordering::Acquire) as u32,
             queued_requests: self.admission.pending_total(),
@@ -92,29 +91,24 @@ impl McpHostRuntime {
             successful_calls: self.successful_calls.load(Ordering::Acquire),
             failed_calls: self.failed_calls.load(Ordering::Acquire),
             cancelled_calls: self.cancelled_calls.load(Ordering::Acquire),
-            total_duration_ms,
-            average_duration_ms: total_duration_ms
-                .checked_div(total_calls)
-                .unwrap_or_default(),
+            total_duration: std::time::Duration::from_millis(total_duration_ms),
             current_rss_mb: source_kernel::runtime_resources::current_rss_mb(),
             peak_rss_mb: source_kernel::runtime_resources::peak_rss_mb(),
         }
     }
 
-    pub fn status(&self) -> Result<McpHostStatusDto, McpHostError> {
+    pub fn status(&self) -> Result<HostStatus, McpHostError> {
         let running = self.running.lock().map_err(|_| McpHostError::State)?;
-        let endpoint = running
-            .as_ref()
-            .map(|server| server.address.to_string())
-            .unwrap_or_else(|| ADDRESS.into());
-        Ok(McpHostStatusDto {
-            settings: self
+        Ok(HostStatus {
+            policy: self
                 .settings
                 .lock()
                 .map_err(|_| McpHostError::State)?
                 .clone(),
-            running: self.live.load(Ordering::Acquire),
-            endpoint: format!("http://{endpoint}/mcp"),
+            listener: running
+                .as_ref()
+                .filter(|_| self.live.load(Ordering::Acquire))
+                .map(|server| server.address),
             last_error: self
                 .last_error
                 .lock()
@@ -125,20 +119,15 @@ impl McpHostRuntime {
 
     pub fn tool_enabled(&self, name: &str) -> Result<bool, McpHostError> {
         let settings = self.settings.lock().map_err(|_| McpHostError::State)?;
-        Ok(settings.enabled
-            && !settings
-                .disabled_tools
-                .iter()
-                .any(|disabled| disabled == name))
+        Ok(settings.allows(name))
     }
 
     pub async fn initialize(&self, state: AppState) {
         let _operation = self.operation.lock().await;
         let settings = load_settings(&state);
         match settings {
-            Ok(mut settings) => {
-                if let Err(error) = app_services::mcp_host_service::validate_settings(&mut settings)
-                {
+            Ok(settings) => {
+                if let Err(error) = app_services::mcp_host_service::validate_settings(&settings) {
                     self.fail_closed();
                     self.record_error(error.to_string());
                     return;
@@ -165,11 +154,10 @@ impl McpHostRuntime {
     pub async fn configure(
         &self,
         state: AppState,
-        mut settings: McpHostSettingsDto,
-    ) -> Result<McpHostStatusDto, McpHostError> {
+        settings: HostPolicy,
+    ) -> Result<HostStatus, McpHostError> {
         let _operation = self.operation.lock().await;
-        settings.policy_version = MCP_HOST_POLICY_VERSION;
-        app_services::mcp_host_service::validate_settings(&mut settings)?;
+        app_services::mcp_host_service::validate_settings(&settings)?;
         let was_running = self.live.load(Ordering::Acquire);
         if settings.enabled && !was_running {
             if let Err(error) = self
@@ -279,43 +267,4 @@ impl McpHostRuntime {
             *guard = None;
         }
     }
-}
-
-fn settings_path(state: &AppState) -> std::path::PathBuf {
-    state.mcp_host_settings_path.clone()
-}
-
-fn load_settings(state: &AppState) -> Result<McpHostSettingsDto, McpHostError> {
-    use std::io::Read;
-    let file = match std::fs::File::open(settings_path(state)) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(McpHostSettingsDto::default())
-        }
-        Err(error) => return Err(McpHostError::Io(error)),
-    };
-    let mut bytes = Vec::new();
-    file.take(32 * 1024 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > 32 * 1024 {
-        return Err(McpHostError::SettingsTooLarge);
-    }
-    let mut settings: McpHostSettingsDto = serde_json::from_slice(&bytes)?;
-    if settings.policy_version < MCP_HOST_POLICY_VERSION {
-        settings.policy_version = MCP_HOST_POLICY_VERSION;
-    }
-    Ok(settings)
-}
-
-fn persist_settings(state: &AppState, settings: &McpHostSettingsDto) -> Result<(), McpHostError> {
-    use std::io::Write;
-    let path = settings_path(state);
-    let parent = path.parent().ok_or(McpHostError::State)?;
-    std::fs::create_dir_all(parent)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    temporary.write_all(&serde_json::to_vec_pretty(settings)?)?;
-    temporary.as_file().sync_all()?;
-    temporary
-        .persist(path)
-        .map_err(|error| McpHostError::Io(error.error))?;
-    Ok(())
 }

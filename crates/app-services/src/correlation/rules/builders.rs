@@ -3,8 +3,8 @@ use super::{
     basename, dedup_rule_matches, extract_file_name_candidates, extract_linux_path_candidates,
     extract_path_candidates, find_best_file_by_name, find_best_file_by_path, FileLookup,
 };
+use domain::analysis_query::{CorrelationConfidence, CorrelationEdgeKind};
 use domain::artifact_query::ArtifactRow;
-use transport::dto::{CorrelationConfidenceDto, CorrelationEdgeKindDto};
 
 // ── Rule match builders ──
 
@@ -18,8 +18,8 @@ pub(crate) fn build_artifact_rule_matches(
             artifact,
             first_string_attr(&artifact.attrs, &["target_path", "targetPath"]),
             "LNK 目标路径命中文件路径",
-            CorrelationEdgeKindDto::PathMatch,
-            CorrelationConfidenceDto::Direct,
+            CorrelationEdgeKind::PathMatch,
+            CorrelationConfidence::Direct,
             "路径类匹配依赖工件字段规范化，必要时需回跳原始 LNK 字段复核。",
             None,
         ),
@@ -28,8 +28,8 @@ pub(crate) fn build_artifact_rule_matches(
             artifact,
             first_string_attr(&artifact.attrs, &["targetPath"]),
             "浏览器下载目标路径命中文件路径",
-            CorrelationEdgeKindDto::PathMatch,
-            CorrelationConfidenceDto::Direct,
+            CorrelationEdgeKind::PathMatch,
+            CorrelationConfidence::Direct,
             "下载路径来自浏览器数据库记录，仍需结合文件内容与时间线复核。",
             None,
         ),
@@ -39,8 +39,8 @@ pub(crate) fn build_artifact_rule_matches(
             artifact,
             first_string_attr(&artifact.attrs, &["original_path", "originalPath"]),
             "Recycle Bin 原路径命中已删除文件",
-            CorrelationEdgeKindDto::RecoveredOriginalPath,
-            CorrelationConfidenceDto::Direct,
+            CorrelationEdgeKind::RecoveredOriginalPath,
+            CorrelationConfidence::Direct,
             "回收站原路径反映删除前路径声明，需结合 deleted 文件与删除时间复核。",
             Some(true),
         ),
@@ -52,7 +52,7 @@ pub(crate) fn build_artifact_rule_matches(
                 .map(|value| vec![basename(&value)])
                 .unwrap_or_default(),
             "Prefetch 可执行名命中文件名",
-            CorrelationConfidenceDto::Strong,
+            CorrelationConfidence::Strong,
             "名称匹配可能命中同名文件，需要结合路径与时间进一步复核。",
         ),
         "EmailMessage" => build_name_rules(
@@ -63,7 +63,7 @@ pub(crate) fn build_artifact_rule_matches(
                 .map(|value| basename(&value))
                 .collect(),
             "邮件附件名命中文件名",
-            CorrelationConfidenceDto::Weak,
+            CorrelationConfidence::Weak,
             "附件名匹配只提供弱线索，需要结合时间、路径与邮件上下文复核。",
         )
         .into_iter()
@@ -74,8 +74,8 @@ pub(crate) fn build_artifact_rule_matches(
             artifact,
             first_string_attr(&artifact.attrs, &["target_path", "targetPath"]),
             "JumpList 目标路径命中文件路径",
-            CorrelationEdgeKindDto::PathMatch,
-            CorrelationConfidenceDto::Direct,
+            CorrelationEdgeKind::PathMatch,
+            CorrelationConfidence::Direct,
             "JumpList 命中依赖嵌入式 LNK 提取结果，需结合原始 JumpList 复核。",
             None,
         ),
@@ -93,8 +93,8 @@ fn build_linux_rule_matches(
             artifact,
             first_string_attr(&artifact.attrs, &["executable"]),
             "Journal 可执行路径命中文件路径",
-            CorrelationEdgeKindDto::PathMatch,
-            CorrelationConfidenceDto::Direct,
+            CorrelationEdgeKind::PathMatch,
+            CorrelationConfidence::Direct,
             "journald _EXE 为结构化绝对路径字段，命中后仍需结合原始日志与时间线复核。",
             None,
         ),
@@ -121,8 +121,8 @@ fn build_linux_rule_matches(
             artifact,
             first_string_attr(&artifact.attrs, &["shell"]),
             "账户登录 shell 命中文件路径",
-            CorrelationEdgeKindDto::PathMatch,
-            CorrelationConfidenceDto::Strong,
+            CorrelationEdgeKind::PathMatch,
+            CorrelationConfidence::Strong,
             "shell 字段来自 passwd 声明而非执行记录，需结合登录证据复核。",
             None,
         ),
@@ -131,7 +131,7 @@ fn build_linux_rule_matches(
             artifact,
             &["accessLogs", "errorLogs"],
             "站点声明日志路径命中文件路径",
-            CorrelationConfidenceDto::Strong,
+            CorrelationConfidence::Strong,
             "站点配置声明的日志路径反映部署声明，需结合配置原文复核。",
         ),
         "LinuxWebErrorLog" => build_linux_message_path_rules(lookup, artifact),
@@ -145,8 +145,8 @@ pub(crate) fn build_single_path_rule(
     artifact: &ArtifactRow,
     path: Option<String>,
     summary: &str,
-    kind: CorrelationEdgeKindDto,
-    confidence: CorrelationConfidenceDto,
+    kind: CorrelationEdgeKind,
+    confidence: CorrelationConfidence,
     caveat: &str,
     prefer_deleted: Option<bool>,
 ) -> Vec<CorrelationRuleMatch> {
@@ -187,8 +187,8 @@ fn build_command_rules(
             artifact,
             Some(first_token.to_string()),
             &format!("{label}路径命中文件路径"),
-            CorrelationEdgeKindDto::PathMatch,
-            CorrelationConfidenceDto::Strong,
+            CorrelationEdgeKind::PathMatch,
+            CorrelationConfidence::Strong,
             caveat,
             None,
         );
@@ -198,7 +198,7 @@ fn build_command_rules(
         artifact,
         vec![basename(first_token)],
         &format!("{label}名命中文件名"),
-        CorrelationConfidenceDto::Weak,
+        CorrelationConfidence::Weak,
         caveat,
     )
 }
@@ -208,7 +208,7 @@ fn build_multi_path_rules(
     artifact: &ArtifactRow,
     keys: &[&str],
     summary: &str,
-    confidence: CorrelationConfidenceDto,
+    confidence: CorrelationConfidence,
     caveat: &str,
 ) -> Vec<CorrelationRuleMatch> {
     let mut matches = Vec::new();
@@ -219,7 +219,7 @@ fn build_multi_path_rules(
                 artifact,
                 Some(path),
                 summary,
-                CorrelationEdgeKindDto::PathMatch,
+                CorrelationEdgeKind::PathMatch,
                 confidence.clone(),
                 caveat,
                 None,
@@ -243,8 +243,8 @@ fn build_linux_message_path_rules(
             matches.push(CorrelationRuleMatch {
                 artifact: artifact.clone(),
                 file: file.clone(),
-                kind: CorrelationEdgeKindDto::PathMatch,
-                confidence: CorrelationConfidenceDto::Weak,
+                kind: CorrelationEdgeKind::PathMatch,
+                confidence: CorrelationConfidence::Weak,
                 summary: "Web 错误日志路径命中文件路径".to_string(),
                 caveat: "错误日志路径从自由文本提取，可能为 URL 或截断路径，需回跳原始日志行复核。"
                     .to_string(),
@@ -269,8 +269,8 @@ pub(crate) fn build_registry_rules(
             matches.push(CorrelationRuleMatch {
                 artifact: artifact.clone(),
                 file: file.clone(),
-                kind: CorrelationEdgeKindDto::PathMatch,
-                confidence: CorrelationConfidenceDto::Strong,
+                kind: CorrelationEdgeKind::PathMatch,
+                confidence: CorrelationConfidence::Strong,
                 summary: "Registry 值数据命中文件路径".to_string(),
                 caveat: "Registry 值可能包含环境变量或启动参数，命中后仍需回跳原始值复核。"
                     .to_string(),
@@ -285,7 +285,7 @@ pub(crate) fn build_registry_rules(
             artifact,
             names,
             "Registry 值数据命中文件名",
-            CorrelationConfidenceDto::Weak,
+            CorrelationConfidence::Weak,
             "Registry 名称匹配可能存在同名文件，需要结合路径与 key path 复核。",
         ));
     }
@@ -311,7 +311,7 @@ pub(crate) fn build_browser_history_rules(
         artifact,
         names,
         "BrowserHistory 标题或 URL 命中文件名",
-        CorrelationConfidenceDto::Weak,
+        CorrelationConfidence::Weak,
         "BrowserHistory 命中基于标题或 URL 文本，需要结合访问时间与原始记录复核。",
     )
 }
@@ -321,7 +321,7 @@ pub(crate) fn build_name_rules(
     artifact: &ArtifactRow,
     names: Vec<String>,
     summary: &str,
-    confidence: CorrelationConfidenceDto,
+    confidence: CorrelationConfidence,
     caveat: &str,
 ) -> Vec<CorrelationRuleMatch> {
     let mut matches = Vec::new();
@@ -332,7 +332,7 @@ pub(crate) fn build_name_rules(
         matches.push(CorrelationRuleMatch {
             artifact: artifact.clone(),
             file: file.clone(),
-            kind: CorrelationEdgeKindDto::NameMatch,
+            kind: CorrelationEdgeKind::NameMatch,
             confidence: confidence.clone(),
             summary: summary.to_string(),
             caveat: caveat.to_string(),
@@ -360,7 +360,7 @@ pub(crate) fn build_email_subject_rules(
         artifact,
         names,
         "邮件主题命中文件名",
-        CorrelationConfidenceDto::Weak,
+        CorrelationConfidence::Weak,
         "主题命名匹配只提供弱线索，需要结合 sentAt 与附件/时间线复核。",
     )
 }

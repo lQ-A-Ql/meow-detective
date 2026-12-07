@@ -19,6 +19,7 @@ use domain::structure::{
     CapabilityKind, EvidenceRequirement, RunOwner, RunState, StructureSubmission, TargetCoverage,
     TargetFailure, TargetResult, TargetStatus,
 };
+use domain::structure_query::{RunPage, RunPageRequest, StructureTarget};
 use persistence_sqlite::{
     open_existing_case_read_only,
     repositories::{case_repo::CaseRepo, structure_run_repo::StructureRunRepo},
@@ -27,9 +28,6 @@ use source_kernel::active_case::ActiveCase;
 use structure_runtime::{
     structure_run_query_service::StructureRunQueryService,
     structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
-};
-use transport::dto::{
-    StructureCoverageDetailsDto, StructureRunPageRequestDto, StructureTargetPageDto,
 };
 
 use runtime_fixture::Fixture;
@@ -64,25 +62,21 @@ fn active_case(fixture: &Fixture) -> ActiveCase {
     )
 }
 
-fn query(fixture: &Fixture, owner: &RunOwner) -> StructureTargetPageDto {
+fn query(fixture: &Fixture, owner: &RunOwner) -> RunPage<StructureTarget> {
     let active = active_case(fixture);
     let result = StructureRunQueryService::new()
         .list_targets(
             &active,
-            &StructureRunPageRequestDto {
+            &RunPageRequest {
+                case_id: owner.key.case_id.clone(),
                 run_id: owner.key.run_id.clone(),
                 cursor: None,
                 limit: 32,
                 page_bytes: 1024 * 1024,
             },
+            transport::structure_runs::target_sizing(),
         )
         .unwrap();
-    result.validate().unwrap();
-    let wire = serde_json::to_string(&result).unwrap();
-    assert_eq!(
-        serde_json::from_str::<StructureTargetPageDto>(&wire).unwrap(),
-        result
-    );
     result
 }
 
@@ -107,33 +101,24 @@ fn actual_raw_execution_queries_its_verified_bytes_and_original_saved_result() {
     let target = page
         .entries
         .iter()
-        .find(|target| {
-            matches!(
-                target.coverage_summary.coverage,
-                StructureCoverageDetailsDto::Bytes { .. }
-            )
-        })
+        .find(|target| matches!(target.result.coverage, TargetCoverage::Bytes(_)))
         .unwrap();
     let saved = StructureRunRepo::new(&fixture.connection)
-        .get_target(&owner.key, &owner.attempt_id, &target.target_id)
+        .get_target(&owner.key, &owner.attempt_id, &target.result.target_id)
         .unwrap()
         .unwrap();
-    assert_eq!(target.result_json, serde_json::to_string(&saved).unwrap());
-    assert_eq!(
-        target.coverage_json,
-        serde_json::to_string(&saved.coverage).unwrap()
-    );
+    assert_eq!(target.result, saved);
     assert!(!saved.evidence_ids.is_empty());
     assert_eq!(saved.status, TargetStatus::Verified);
-    let summary = serde_json::to_value(&target.coverage_summary).unwrap();
-    assert_eq!(summary["complete"], true);
-    assert_eq!(summary["hasProvenPortion"], true);
-    for field in ["targetSize", "requestedBytes", "verifiedBytes"] {
-        assert_eq!(summary["coverage"][field], INPUT.len().to_string());
-    }
-    for field in ["nativeHoleBytes", "unknownBytes", "unreadableBytes"] {
-        assert_eq!(summary["coverage"][field], "0");
-    }
+    assert!(target.result.coverage.is_complete().unwrap());
+    assert!(target.result.coverage.has_proven_portion().unwrap());
+    let TargetCoverage::Bytes(coverage) = &target.result.coverage else {
+        unreachable!()
+    };
+    assert_eq!(coverage.target_size, INPUT.len() as u64);
+    assert_eq!(coverage.verified_bytes().unwrap(), INPUT.len() as u64);
+    assert_eq!(coverage.native_hole_bytes().unwrap(), 0);
+    assert!(coverage.unknown.is_empty() && coverage.unreadable.is_empty());
 }
 
 #[test]
@@ -175,55 +160,44 @@ fn sqlite_query_projects_every_incomplete_space_without_creating_success_or_evid
     let page = query(&fixture, &owner);
     assert_eq!(page.entries.len(), 6);
     for (target, original) in page.entries.iter().zip(&originals) {
-        assert_eq!(target.target_id, original.target_id);
-        assert_eq!(target.result_json, serde_json::to_string(original).unwrap());
-        assert_eq!(
-            target.coverage_json,
-            serde_json::to_string(&original.coverage).unwrap()
-        );
-        assert!(!target.coverage_summary.complete);
-        assert!(!target.coverage_summary.has_proven_portion);
+        assert_eq!(target.result, *original);
+        assert!(!target.result.coverage.is_complete().unwrap());
+        assert!(!target.result.coverage.has_proven_portion().unwrap());
         assert!(target.lineage_subjects.is_empty());
         assert!(target.source_lineage_subjects.is_empty());
     }
-    let wire = serde_json::to_value(&page).unwrap();
+    let TargetCoverage::Bytes(bytes) = &page.entries[0].result.coverage else {
+        unreachable!()
+    };
+    assert_eq!(bytes.target_size, u64::MAX);
     assert_eq!(
-        wire["entries"][0]["coverageSummary"]["coverage"]["targetSize"],
-        u64::MAX.to_string()
+        bytes
+            .unknown
+            .iter()
+            .map(|range| range.length())
+            .sum::<u64>(),
+        values::LARGE
     );
+    let TargetCoverage::Events(events) = &page.entries[3].result.coverage else {
+        unreachable!()
+    };
+    assert_eq!(events.unknown[0].last_inclusive, u64::MAX);
+    let TargetCoverage::Namespace(namespace) = &page.entries[1].result.coverage else {
+        unreachable!()
+    };
+    assert_eq!(namespace.verified_objects().unwrap(), 0);
+    assert!(namespace.pages.is_empty() && !namespace.has_verified_eof());
+    let TargetCoverage::Runtime(runtime) = &page.entries[4].result.coverage else {
+        unreachable!()
+    };
     assert_eq!(
-        wire["entries"][0]["coverageSummary"]["coverage"]["unknownBytes"],
-        values::LARGE.to_string()
+        (
+            runtime.requested.len(),
+            runtime.captured.len(),
+            runtime.unknown.len()
+        ),
+        (4, 0, 4)
     );
-    assert_eq!(
-        wire["entries"][3]["coverageSummary"]["coverage"]["unknown"][0]["lastInclusive"],
-        u64::MAX.to_string()
-    );
-    assert_eq!(
-        wire["entries"][5]["coverageSummary"]["coverage"]["selector"]["range"]["start"],
-        values::LARGE.to_string()
-    );
-    for target in &page.entries[1..5] {
-        let summary = serde_json::to_value(&target.coverage_summary).unwrap();
-        assert_eq!(
-            summary["coverage"]["context"]["version"]["nativeValue"],
-            values::NATIVE_VALUE
-        );
-    }
-    let namespace = &wire["entries"][1]["coverageSummary"]["coverage"];
-    assert_eq!(namespace["verifiedObjects"], "0");
-    assert_eq!(namespace["verifiedPages"], "0");
-    assert_eq!(namespace["observedPages"], "0");
-    assert_eq!(namespace["verifiedEof"], false);
-    assert!(namespace.get("eofWitnessSha256").is_none());
-    let keys = &wire["entries"][2]["coverageSummary"]["coverage"];
-    assert_eq!(keys["unknown"][0]["lower"]["kind"], "unbounded_start");
-    assert_eq!(keys["unknown"][0]["upper"]["kind"], "unbounded_end");
-    assert!(keys.get("verifiedObjects").is_none());
-    let runtime = &wire["entries"][4]["coverageSummary"]["coverage"];
-    assert_eq!(runtime["requestedComponents"], "4");
-    assert_eq!(runtime["capturedComponents"], "0");
-    assert_eq!(runtime["unknownComponents"], "4");
     verify_pages(&fixture, &owner, &page);
     assert_eq!(
         repository.get(&owner.key).unwrap().unwrap().state,
@@ -231,10 +205,11 @@ fn sqlite_query_projects_every_incomplete_space_without_creating_success_or_evid
     );
 }
 
-fn verify_pages(fixture: &Fixture, owner: &RunOwner, complete: &StructureTargetPageDto) {
+fn verify_pages(fixture: &Fixture, owner: &RunOwner, complete: &RunPage<StructureTarget>) {
     let active = active_case(fixture);
     let service = StructureRunQueryService::new();
-    let mut request = StructureRunPageRequestDto {
+    let mut request = RunPageRequest {
+        case_id: owner.key.case_id.clone(),
         run_id: owner.key.run_id.clone(),
         cursor: None,
         limit: 2,
@@ -247,8 +222,13 @@ fn verify_pages(fixture: &Fixture, owner: &RunOwner, complete: &StructureTargetP
         .unwrap();
     let mut entries = Vec::new();
     for _ in 0..3 {
-        let page = service.list_targets(&active, &request).unwrap();
-        page.validate().unwrap();
+        let page = service
+            .list_targets(
+                &active,
+                &request,
+                transport::structure_runs::target_sizing(),
+            )
+            .unwrap();
         assert_eq!(page.entries.len(), 2);
         assert_eq!(page.event_sequence, complete.event_sequence);
         entries.extend(page.entries);

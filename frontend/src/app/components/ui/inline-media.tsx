@@ -7,7 +7,7 @@ export interface InlineMediaData {
   mimeType: string;
   dataBase64: string;
   sha256?: string;
-  sizeBytes?: number;
+  sizeBytes?: bigint;
 }
 
 export interface InlineMediaProps extends HTMLAttributes<HTMLDivElement> {

@@ -15,7 +15,7 @@ use super::*;
 fn target_cancel_returns_with_its_saved_intent_while_an_independent_read_task_remains_active() {
     let fixture = Fixture::new();
     let request = submission(&fixture, true);
-    let submission: StructureSubmission = serde_json::from_str(&request.submission_json).unwrap();
+    let submission = &request.submission;
     let target_id = submission.targets[0].identity().unwrap();
     let independent_id = submission.targets[1].identity().unwrap();
     let StructureInputRef::Registered { capture } = &submission.inputs[0] else {
@@ -31,7 +31,7 @@ fn target_cancel_returns_with_its_saved_intent_while_an_independent_read_task_re
         Arc::new(StructureRunCapabilityPort::ordinary()),
     );
     let planned = service.plan(&active, &request).unwrap();
-    let run = record(&active, &planned.run_id);
+    let run = record(&active, &planned.reference.run_id);
     let owner = run.registration.owner.clone();
     let job = domain::JobId(run.registration.job_id.clone().unwrap());
     let database = active.db_path();
@@ -113,9 +113,10 @@ fn target_cancel_returns_with_its_saved_intent_while_an_independent_read_task_re
     let independent_digest = observed.recv_timeout(Duration::from_secs(5)).unwrap();
     let response = service.cancel(
         &active,
-        &StructureRunCancelRequestDto {
-            run_id: planned.run_id.clone(),
-            scope: StructureRunScopeDto::Targets {
+        &CancelRunRequest {
+            case_id: fixture.case_id.0.clone(),
+            run_id: planned.reference.run_id.clone(),
+            scope: RunScope::Targets {
                 target_ids: vec![target_id.clone()],
             },
         },
@@ -131,7 +132,7 @@ fn target_cancel_returns_with_its_saved_intent_while_an_independent_read_task_re
         infrastructure::hashing::sha256_bytes(b"al s")
     );
     let response = response.unwrap();
-    assert_eq!(response.state, StructureRunStateDto::Running);
+    assert_eq!(response.reference.state, RunState::Running);
     assert!(remained_active);
     assert!(!cancel.load(Ordering::Acquire));
     let connection = active.connection().unwrap();

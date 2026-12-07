@@ -1,19 +1,17 @@
 use super::super::{dedup_vec, CorrelationRuleMatch, CorrelationSourceGroup};
+use domain::analysis_query::VerificationGuaranteeLevelDto;
+use domain::analysis_query::{CorrelationConfidence, CorrelationEdgeKind, CorrelationJumpTarget};
 use std::collections::BTreeSet;
-use transport::dto::{
-    CorrelationConfidenceDto, CorrelationEdgeKindDto, CorrelationJumpTargetDto,
-    VerificationGuaranteeLevelDto,
-};
 
-pub(crate) fn build_lead_jumps(group: &CorrelationSourceGroup) -> Vec<CorrelationJumpTargetDto> {
-    let mut jumps = vec![CorrelationJumpTargetDto {
+pub(crate) fn build_lead_jumps(group: &CorrelationSourceGroup) -> Vec<CorrelationJumpTarget> {
+    let mut jumps = vec![CorrelationJumpTarget {
         route: "/files".to_string(),
         target_id: group.source_object_id.clone(),
         label: "查看文件".to_string(),
         evidence_ref: None,
     }];
     if let Some(artifact) = group.artifacts.first() {
-        jumps.push(CorrelationJumpTargetDto {
+        jumps.push(CorrelationJumpTarget {
             route: "/artifacts".to_string(),
             target_id: artifact.id.clone(),
             label: "查看痕迹".to_string(),
@@ -21,7 +19,7 @@ pub(crate) fn build_lead_jumps(group: &CorrelationSourceGroup) -> Vec<Correlatio
         });
     }
     if let Some(timeline) = group.timelines.first() {
-        jumps.push(CorrelationJumpTargetDto {
+        jumps.push(CorrelationJumpTarget {
             route: "/timeline".to_string(),
             target_id: timeline.id.clone(),
             label: "查看时间线".to_string(),
@@ -136,9 +134,9 @@ fn summarize_rule_matches(
     for item in matches {
         artifact_types.insert(item.artifact.artifact_type.clone());
         match item.kind {
-            CorrelationEdgeKindDto::PathMatch => path_matches += 1,
-            CorrelationEdgeKindDto::NameMatch => name_matches += 1,
-            CorrelationEdgeKindDto::RecoveredOriginalPath => recovered_matches += 1,
+            CorrelationEdgeKind::PathMatch => path_matches += 1,
+            CorrelationEdgeKind::NameMatch => name_matches += 1,
+            CorrelationEdgeKind::RecoveredOriginalPath => recovered_matches += 1,
             _ => {}
         }
     }
@@ -184,18 +182,15 @@ pub(crate) fn timeline_guarantee_level(parser_id: Option<&str>) -> VerificationG
     }
 }
 
-pub(crate) fn group_confidence(
-    artifact_count: u32,
-    timeline_count: u32,
-) -> CorrelationConfidenceDto {
+pub(crate) fn group_confidence(artifact_count: u32, timeline_count: u32) -> CorrelationConfidence {
     if artifact_count > 0 && timeline_count > 0 {
-        CorrelationConfidenceDto::Direct
+        CorrelationConfidence::Direct
     } else if artifact_count + timeline_count >= 3 {
-        CorrelationConfidenceDto::Strong
+        CorrelationConfidence::Strong
     } else if artifact_count + timeline_count >= 1 {
-        CorrelationConfidenceDto::Weak
+        CorrelationConfidence::Weak
     } else {
-        CorrelationConfidenceDto::Heuristic
+        CorrelationConfidence::Heuristic
     }
 }
 
@@ -203,24 +198,24 @@ pub(crate) fn rule_group_confidence(
     matches: &[CorrelationRuleMatch],
     timeline_count: u32,
     has_proximity_timeline: bool,
-) -> CorrelationConfidenceDto {
+) -> CorrelationConfidence {
     if matches.iter().any(|item| {
         matches!(
             item.kind,
-            CorrelationEdgeKindDto::RecoveredOriginalPath | CorrelationEdgeKindDto::PathMatch
+            CorrelationEdgeKind::RecoveredOriginalPath | CorrelationEdgeKind::PathMatch
         )
     }) {
-        CorrelationConfidenceDto::Direct
+        CorrelationConfidence::Direct
     } else if ((timeline_count > 0 || has_proximity_timeline) && !matches.is_empty())
         || matches.len() >= 2
         || matches
             .iter()
-            .any(|item| item.confidence == CorrelationConfidenceDto::Strong)
+            .any(|item| item.confidence == CorrelationConfidence::Strong)
     {
-        CorrelationConfidenceDto::Strong
+        CorrelationConfidence::Strong
     } else if !matches.is_empty() {
-        CorrelationConfidenceDto::Weak
+        CorrelationConfidence::Weak
     } else {
-        CorrelationConfidenceDto::Heuristic
+        CorrelationConfidence::Heuristic
     }
 }

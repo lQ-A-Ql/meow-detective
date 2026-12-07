@@ -37,13 +37,13 @@ function Assert-Version([string]$Name, [string]$Actual, [string]$Expected) {
   }
 }
 
-function Get-OutputFiles([string]$Root, [string]$ExcludedFile = '') {
+function Get-OutputFiles([string]$Root, [string[]]$ExcludedFiles = @()) {
   $files = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
   if (Test-Path -LiteralPath $Root -PathType Container) {
     foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
       Assert-OwnedPath $file.FullName $Root
       $relative = $file.FullName.Substring($Root.Length + 1).Replace('\', '/')
-      if ($relative -cne $ExcludedFile) {
+      if ($relative -cnotin $ExcludedFiles) {
         $files.Add($relative, (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)
       }
     }
@@ -51,9 +51,9 @@ function Get-OutputFiles([string]$Root, [string]$ExcludedFile = '') {
   return ,$files
 }
 
-function Sync-Output([string]$Generated, [string]$Destination, [string]$ExcludedFile = '') {
+function Sync-Output([string]$Generated, [string]$Destination, [string[]]$ExcludedFiles = @()) {
   $expected = Get-OutputFiles $Generated
-  $current = Get-OutputFiles $Destination $ExcludedFile
+  $current = Get-OutputFiles $Destination $ExcludedFiles
   $differences = New-Object 'System.Collections.Generic.List[string]'
   foreach ($relative in $expected.Keys) {
     if (-not $current.ContainsKey($relative)) {
@@ -136,7 +136,7 @@ try {
     }
   }
   $differences = @(
-    Sync-Output $generatedRust $rustOut 'mod.rs'
+    Sync-Output $generatedRust $rustOut @('mod.rs', 'meow/mod.rs', 'meow/structure/mod.rs')
     Sync-Output $generatedTypescript $typescriptOut
     Sync-Output (Join-Path $stageRoot 'schema') $schemaOut
   )

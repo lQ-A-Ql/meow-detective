@@ -80,7 +80,7 @@ export function RegistryValueDetail({ model }: { model: RegistryBrowserModel }) 
             <span>{model.rangeSummary}</span>
             <IconButton
               label={t('registryBrowser.previousRange')}
-              disabled={model.offset === 0 || model.range.isFetching}
+              disabled={model.offset === 0n || model.range.isFetching}
               onClick={model.previousRange}
             >
               <ActionIcon name="chevron-left" />

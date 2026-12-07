@@ -1,12 +1,15 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use domain::mount::{
+    MountMode as MountModeDto, MountState as MountStateDto, MountStatus as MountStatusDto,
+    MountTarget as MountTargetDto,
+};
 use physical_mount::{PhysicalMount, PhysicalMountError};
 use source_reconstruction::mount_service::{
     MountService, MountServiceError, PreparedPhysicalMount,
 };
 use thiserror::Error;
-use transport::dto::{MountModeDto, MountStateDto, MountStatusDto, MountTargetDto};
 
 #[derive(Clone, Default)]
 pub struct PhysicalMountRegistry {
@@ -61,6 +64,59 @@ impl transport::ServiceErrorCategory for PhysicalMountRegistryError {
 }
 
 impl PhysicalMountRegistry {
+    pub(crate) fn status_for_release(
+        &self,
+        case_id: &str,
+        mount_id: &str,
+    ) -> Result<MountStatusDto, PhysicalMountRegistryError> {
+        let entries = self
+            .entries
+            .lock()
+            .map_err(|_| PhysicalMountRegistryError::LockPoisoned)?;
+        entries
+            .get(mount_id)
+            .filter(|entry| entry.case_id == case_id)
+            .map(|entry| entry.status.clone())
+            .ok_or_else(|| PhysicalMountRegistryError::NotFound(mount_id.into()))
+    }
+
+    pub(crate) fn require_case(
+        &self,
+        case_id: &str,
+        mount_id: &str,
+    ) -> Result<(), PhysicalMountRegistryError> {
+        let entries = self
+            .entries
+            .lock()
+            .map_err(|_| PhysicalMountRegistryError::LockPoisoned)?;
+        if entries
+            .get(mount_id)
+            .is_some_and(|entry| entry.case_id == case_id)
+        {
+            Ok(())
+        } else {
+            Err(PhysicalMountRegistryError::NotFound(mount_id.into()))
+        }
+    }
+
+    pub(crate) fn list_for_case(
+        &self,
+        case_id: &str,
+    ) -> Result<Vec<MountStatusDto>, PhysicalMountRegistryError> {
+        let entries = self
+            .entries
+            .lock()
+            .map_err(|_| PhysicalMountRegistryError::LockPoisoned)?;
+        entries
+            .values()
+            .filter(|entry| entry.case_id == case_id)
+            .map(|entry| {
+                entry.source.validate()?;
+                Ok(entry.status.clone())
+            })
+            .collect()
+    }
+
     pub(crate) fn mount(
         &self,
         case_conn: &rusqlite::Connection,

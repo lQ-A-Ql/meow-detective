@@ -3,10 +3,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use domain::registry_browser::{RegistryBrowserKey, RegistryBrowserValue, RegistryOverlaySource};
 use domain::CaseId;
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
-use domain::registry_browser::{RegistryBrowserKey, RegistryBrowserValue, RegistryOverlaySource};
 
 use crate::bitlocker_runtime::BitLockerUnlockRegistry;
 use crate::file_service::{FileServiceError, SourceReadContext};
@@ -24,7 +24,10 @@ pub fn browse_registry_key_for_case(
     let (global, scope) =
         super::shared::resolve_catalog_file_reference(case_conn, case_root, case_id, file_ref)?;
     let source_conn = super::shared::open_source_for_data_source(
-        case_conn, case_root, case_id, &global.data_source_id,
+        case_conn,
+        case_root,
+        case_id,
+        &global.data_source_id,
     )?;
     let mut context = SourceReadContext::new(
         &source_conn,

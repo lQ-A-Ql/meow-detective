@@ -1,5 +1,8 @@
 use domain::{
-    evidence_lineage::{EvidenceRef, GenerationRef, LineageDirection},
+    evidence_lineage::{
+        EvidenceAvailability, EvidenceRef, GenerationRef, LineageDirection, LineageEntry,
+        LineagePage,
+    },
     structure::SourceRevisionRef,
 };
 use prost::Message;
@@ -44,49 +47,36 @@ fn request_keeps_the_complete_reference_and_rejects_wrong_cases_and_budgets() {
 
 #[test]
 fn binary_page_preserves_exact_counters_and_source_identity() {
-    use transport::dto::evidence_lineage::{
-        EvidenceLineageAvailabilityDto, EvidenceLineageEntryDto, EvidenceLineageKindDto,
-        EvidenceLineageNodeSummaryDto, EvidenceLineagePageDto, EvidenceLineageReferenceDto,
-    };
     let source = SourceRevisionRef {
         case_id: "case".into(),
         source_id: "source".into(),
         revision: u64::MAX,
     };
     let subject = EvidenceRef::source_revision(source).unwrap();
-    let text = serde_json::to_string(&subject).unwrap();
-    let page = EvidenceLineagePageDto {
-        subject_json: text.clone(),
+    let page = LineagePage {
+        subject: subject.clone(),
         manifest_sha256: "a".repeat(64),
-        high_water: u64::MAX.to_string(),
-        entries: vec![EvidenceLineageEntryDto::Node {
-            reference_json: text.clone(),
+        high_water: u64::MAX,
+        entries: vec![LineageEntry::Node {
+            reference: subject.clone(),
             depth: 0,
-            availability_json: r#"{"status":"available"}"#.into(),
+            availability: EvidenceAvailability::available(),
             linked: false,
-            summary: EvidenceLineageNodeSummaryDto {
-                reference: EvidenceLineageReferenceDto {
-                    reference_json: text,
-                    kind: EvidenceLineageKindDto::SourceRevision,
-                    case_id: "case".into(),
-                    source_id: Some("source".into()),
-                    revision: Some(u64::MAX.to_string()),
-                    generation: None,
-                    local_id: None,
-                    observation_id: None,
-                    object_version_id: None,
-                    assertion_version_id: None,
-                    receipt_id: None,
-                },
-                availability: EvidenceLineageAvailabilityDto::Available,
-            },
         }],
-        nodes_visited: "9007199254740993".into(),
-        edges_visited: "0".into(),
+        nodes_visited: 9_007_199_254_740_993,
+        edges_visited: 0,
         stop_reasons: Vec::new(),
         next_cursor: None,
     };
-    let bytes = lineage::response(Some(subject.clone()), Ok(page));
+    let sizing = lineage::sizing();
+    let entries_bytes = page
+        .entries
+        .iter()
+        .map(|entry| (sizing.entry_bytes)(entry).unwrap())
+        .sum();
+    let expected_bytes = (sizing.response_bytes)(&page, entries_bytes).unwrap();
+    let bytes = lineage::response(Ok(page));
+    assert_eq!(bytes.len(), expected_bytes);
     let response = wire::ReadLineageResponse::decode(bytes.as_slice()).unwrap();
     let wire::read_lineage_response::Result::Value(page) = response.result.unwrap() else {
         unreachable!()
@@ -102,13 +92,8 @@ fn binary_page_preserves_exact_counters_and_source_identity() {
     };
     assert!(!node.linked);
     assert_eq!(
-        node.summary
-            .as_ref()
-            .unwrap()
-            .reference
-            .as_ref()
-            .unwrap()
-            .revision,
-        Some(u64::MAX)
+        evidence_reference::from_proto(node.summary.as_ref().unwrap().reference.as_ref().unwrap())
+            .unwrap(),
+        subject,
     );
 }

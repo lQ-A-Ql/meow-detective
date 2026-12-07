@@ -219,7 +219,7 @@ pub(super) struct EmulationProvenance<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     recovery_media: Option<RecoveryMediaProvenance<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    derived_ntfs: Option<&'a transport::dto::case::DerivedNtfsDiskDto>,
+    derived_ntfs: Option<&'a domain::emulation::DerivedNtfsDisk>,
 }
 
 #[derive(Serialize)]
@@ -244,7 +244,7 @@ pub(super) struct ProvenanceGuest<'a> {
     pub disk_adapter: evidence_emulation::VmdkAdapter,
     pub disk_adapter_reason: &'a str,
     pub maintenance_media: bool,
-    pub derived_ntfs: Option<&'a transport::dto::case::DerivedNtfsDiskDto>,
+    pub derived_ntfs: Option<&'a domain::emulation::DerivedNtfsDisk>,
 }
 
 impl<'a> EmulationProvenance<'a> {

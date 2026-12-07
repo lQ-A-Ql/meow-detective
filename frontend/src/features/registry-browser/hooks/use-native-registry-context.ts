@@ -6,12 +6,19 @@ export function useNativeRegistryContext(dataSourceId?: string): RegistryBrowser
   const sources = useDataSources();
   const source = sources.data?.find((item) => item.id === dataSourceId);
   if (!currentCase.data || !source || source.platform !== 'windows' || source.importState !== 'ready') return undefined;
-  const partitions = source.partitions
-    ?.map((partition) => [partition.index, partition.status, partition.filesystem].join(':'))
-    .join('|');
+  const revision = source.capture?.source;
+  if (
+    !revision ||
+    revision.caseId !== currentCase.data.id ||
+    revision.sourceId !== source.id ||
+    revision.revision === 0n ||
+    !source.catalogGeneration
+  )
+    return undefined;
   return {
     caseId: currentCase.data.id,
     dataSourceId: source.id,
-    sourceRevision: [source.importedAt, source.schemaVersion, source.catalogVersion, partitions].join(':'),
+    sourceRevision: revision,
+    catalogGeneration: source.catalogGeneration,
   };
 }

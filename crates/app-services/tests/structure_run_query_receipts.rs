@@ -11,6 +11,7 @@ use domain::structure::{
     DigestVerification, RunOwner, RunState, SourceCaptureRef, StructureAttemptRef,
     StructureSubmission,
 };
+use domain::structure_query::{ReceiptRequest, StructureReceiptBody};
 use persistence_sqlite::{
     open_existing_case_read_only,
     repositories::{
@@ -31,7 +32,6 @@ use structure_runtime::structure_run_query_service::{
 use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution,
 };
-use transport::dto::StructureReceiptRequestDto;
 
 use runtime_fixture::Fixture;
 
@@ -49,8 +49,9 @@ fn read_case(fixture: &Fixture) -> ActiveCase {
     )
 }
 
-fn query(owner: &RunOwner, receipt_id: &str) -> StructureReceiptRequestDto {
-    StructureReceiptRequestDto {
+fn query(owner: &RunOwner, receipt_id: &str) -> ReceiptRequest {
+    ReceiptRequest {
+        case_id: owner.key.case_id.clone(),
         run_id: owner.key.run_id.clone(),
         attempt_id: owner.attempt_id.clone(),
         receipt_id: receipt_id.into(),
@@ -138,24 +139,19 @@ fn actual_runtime_range_receipt_is_retrieved_with_its_original_body_and_byte_dig
     let result = StructureRunQueryService::new()
         .get_receipt(&read_case(&fixture), &query(&owner, id))
         .unwrap();
-    assert_eq!(result.receipt_id, *id);
-    assert_eq!(result.receipt_json, serde_json::to_string(&stored).unwrap());
+    let StructureReceiptBody::Range(body) = &result.body else {
+        panic!("expected range receipt");
+    };
+    assert_eq!(&body.id, id);
     assert_eq!(
-        serde_json::from_str::<StoredStructureReceipt>(&result.receipt_json).unwrap(),
-        stored
+        body.output_sha256,
+        infrastructure::hashing::sha256_bytes(INPUT)
     );
-    let body: serde_json::Value = serde_json::from_str(&result.receipt_json).unwrap();
-    assert_eq!(body["kind"], "range");
-    assert_eq!(
-        body["receipt"]["outputSha256"].as_str(),
-        Some(infrastructure::hashing::sha256_bytes(INPUT).as_str())
-    );
-    assert_eq!(
-        body["receipt"]["bytesVerified"].as_u64(),
-        Some(INPUT.len() as u64)
-    );
-    assert!(!result.receipt_json.contains("sourcePath"));
-    assert!(!result.receipt_json.contains("locator"));
+    assert_eq!(body.bytes_verified, INPUT.len() as u64);
+    assert_eq!(StoredStructureReceipt::Range(body.clone()), stored);
+    let encoded = serde_json::to_string(body).unwrap();
+    assert!(!encoded.contains("sourcePath"));
+    assert!(!encoded.contains("locator"));
 }
 
 #[test]
@@ -166,8 +162,7 @@ fn actual_snapshot_receipt_remains_readable_after_retry_and_source_revision_chan
     let service = StructureRunQueryService::new();
     let active = read_case(&fixture);
     let first = service.get_receipt(&active, &query(&owner, &id)).unwrap();
-    let body: serde_json::Value = serde_json::from_str(&first.receipt_json).unwrap();
-    assert_eq!(body["kind"], "snapshot");
+    assert!(matches!(first.body, StructureReceiptBody::Snapshot(_)));
     let repository = StructureRunRepo::new(&fixture.connection);
     repository
         .transition(&owner, RunState::Running, RunState::Interrupted)
@@ -218,7 +213,8 @@ fn receipt_lookup_rejects_other_run_attempt_case_and_unknown_identity() {
         assert!(matches!(
             service.get_receipt(
                 &active,
-                &StructureReceiptRequestDto {
+                &ReceiptRequest {
+                    case_id: owner.key.case_id.clone(),
                     run_id: run.clone(),
                     attempt_id: attempt.clone(),
                     receipt_id: receipt.into(),
@@ -261,8 +257,11 @@ fn actual_snapshot_receipt_query_is_readonly_and_preserves_the_stored_body() {
     let result = StructureRunQueryService::new()
         .get_receipt(&active, &query(&owner, &id))
         .unwrap();
-    result.validate().unwrap();
-    assert_eq!(result.receipt_json, serde_json::to_string(&stored).unwrap());
+    let StructureReceiptBody::Snapshot(body) = result.body else {
+        panic!("expected snapshot receipt");
+    };
+    body.validate().unwrap();
+    assert_eq!(StoredStructureReceipt::Snapshot(body), stored);
     let after: u64 = active
         .connection()
         .unwrap()

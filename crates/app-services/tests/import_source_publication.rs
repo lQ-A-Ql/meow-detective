@@ -2,6 +2,7 @@
 #[allow(dead_code)]
 mod fixture;
 use app_services::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
+use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use import_core::import_pipeline::ImportEventSink;
 use persistence_sqlite::repositories::job_repo::JobRepo;
@@ -15,9 +16,6 @@ use structure_runtime::{
         publish_import_outcome, submit_structure_import, StructureImportRequest,
     },
     structure_run_service::{execute_structure_run, StructureRunExecution},
-};
-use transport::dto::{
-    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 struct RetireAt {
@@ -54,17 +52,17 @@ impl ImportEventSink for RetireAt {
     fn data_source_imported(&self, _: &str, _: &DataSourceSummary, _: &str) {
         self.ready.store(true, Ordering::Release);
     }
-    fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {
+    fn import_phase_progress(&self, progress: &ImportPhaseProgress) {
         if self.point == RetirementPoint::Publish
-            && progress.phase == transport::dto::ImportPhaseDto::Finalize
-            && progress.state == transport::dto::ImportPhaseStateDto::Completed
+            && progress.phase == domain::import::ImportPhase::Finalize
+            && progress.state == domain::import::ImportPhaseState::Completed
         {
             self.retire();
         }
     }
-    fn import_partial_result(&self, _: &PartialResultDto) {}
-    fn cache_index_status(&self, _: &IndexCacheStatusDto) {}
-    fn job_cancellation(&self, _: &JobCancellationDto) {}
+    fn import_partial_result(&self, _: &PartialResult) {}
+    fn cache_index_status(&self, _: &IndexCacheStatus) {}
+    fn job_cancellation(&self, _: &JobCancellation) {}
 }
 
 fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatform) {

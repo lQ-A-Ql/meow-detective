@@ -1,5 +1,5 @@
 use crate::{file_service::FileServiceError, text_service::TextService};
-use transport::dto::TextPreviewDto;
+use domain::evidence_io::TextPreview;
 
 use super::{preview_bytes::read_preview_bytes_for_file, PreviewReadContext};
 
@@ -7,7 +7,7 @@ pub fn text_preview_for_file<C>(
     mut context: C,
     file_id: &str,
     max_bytes: Option<usize>,
-) -> Result<TextPreviewDto, FileServiceError>
+) -> Result<TextPreview, FileServiceError>
 where
     C: PreviewReadContext,
 {
@@ -21,7 +21,7 @@ where
     let content = preview.content;
     let hex_dump = is_binary.then(|| format_hex_dump(&content_bytes));
 
-    Ok(TextPreviewDto {
+    Ok(TextPreview {
         hex_dump,
         content,
         encoding: preview.encoding,

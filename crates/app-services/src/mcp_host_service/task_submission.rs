@@ -1,4 +1,5 @@
 use crate::evidence_tasks::{self, EvidenceTaskPlan};
+use domain::evidence_task::{ContentIndexRequest, EvidenceTaskRequest, EvidenceTaskState};
 use domain::report::{ExportReportRequest, ReportFormat};
 use domain::{CaseId, JobId};
 use infrastructure::hashing::sha256_bytes;
@@ -8,10 +9,7 @@ use persistence_sqlite::repositories::{
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::path::Path;
-use transport::{
-    dto::{mcp_host::McpHostStartReportExportRequestDto, EvidenceTaskRequestDto},
-    CommandError,
-};
+use transport::CommandError;
 
 pub struct TaskSubmission<'a> {
     pub connection: &'a Connection,
@@ -38,15 +36,22 @@ pub fn content(
         Transaction::new_unchecked(context.connection, TransactionBehavior::Immediate)
             .map_err(CommandError::from_service_error)?;
     if let Some(id) = find(&transaction, &context, "start_content_index", &hash)? {
-        return evidence_tasks::plan_relaunch(&transaction, context.case_id, &id);
+        return evidence_tasks::plan_relaunch(&transaction, context.root, context.case_id, &id);
     }
     let mut plan = evidence_tasks::plan(
         &transaction,
         context.root,
         context.case_id,
-        EvidenceTaskRequestDto::ContentIndex {
-            data_source_id: source_id.into(),
-        },
+        EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
+            source_revision:
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    &transaction,
+                )
+                .current(&context.case_id.0, source_id)
+                .map_err(CommandError::from_service_error)?
+                .0,
+        }),
+        None,
     )?;
     bind(
         &transaction,
@@ -59,7 +64,7 @@ pub fn content(
     McpTaskBindingRepo::new(&transaction)
         .prepare_dispatch(&plan.task.task_id, &payload)
         .map_err(CommandError::from_service_error)?;
-    plan.launch = plan.task.state == "queued";
+    plan.launch = plan.task.state == EvidenceTaskState::Queued;
     transaction
         .commit()
         .map_err(CommandError::from_service_error)?;
@@ -68,16 +73,11 @@ pub fn content(
 
 pub fn report(
     context: TaskSubmission<'_>,
-    input: &McpHostStartReportExportRequestDto,
+    format: ReportFormat,
 ) -> Result<ReportTaskAdmission, CommandError> {
-    if input.template_id != "report-summary" {
-        return Err(CommandError::invalid_input("报告模板无效"));
-    }
-    let format: ReportFormat = serde_json::from_value(serde_json::json!(input.format))
-        .map_err(|_| CommandError::invalid_input("报告格式无效"))?;
     let hash = sha256_bytes(
         &serde_json::to_vec(&serde_json::json!({
-            "templateId": input.template_id, "format": input.format,
+            "templateId": "report-summary", "format": format,
         }))
         .map_err(CommandError::from_service_error)?,
     );

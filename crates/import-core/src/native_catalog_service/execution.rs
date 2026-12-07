@@ -72,8 +72,8 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
     ctx.report_job_progress(0, "Attaching data source")?;
     crate::import_pipeline::profile::emit_timed_phase_profile(
         &ctx,
-        transport::dto::ImportPhaseDto::Attach,
-        transport::dto::ImportPhaseStateDto::Running,
+        domain::import::ImportPhase::Attach,
+        domain::import::ImportPhaseState::Running,
         0,
         std::time::Duration::ZERO,
         "Attaching data source".into(),

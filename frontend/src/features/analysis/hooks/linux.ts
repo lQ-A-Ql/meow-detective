@@ -9,7 +9,7 @@ const LINUX_PAGE_SIZE = 200;
 
 const LINUX_ENTRY_FAMILIES: ReadonlyArray<{
   entries: (page: LinuxArtifactSummary) => readonly unknown[];
-  count: (page: LinuxArtifactSummary) => number;
+  count: (page: LinuxArtifactSummary) => bigint;
 }> = [
   { entries: (page) => page.journalEntries, count: (page) => page.journalCount + page.textLogCount },
   { entries: (page) => page.loginRecords, count: (page) => page.loginCount },
@@ -56,7 +56,7 @@ function hasUnloadedEntries(pages: LinuxArtifactSummary[]): boolean {
   if (!last) return false;
   return LINUX_ENTRY_FAMILIES.some((family) => {
     const loaded = pages.reduce((total, page) => total + family.entries(page).length, 0);
-    return loaded < family.count(last);
+    return BigInt(loaded) < family.count(last);
   });
 }
 
@@ -75,18 +75,19 @@ export function useLinuxArtifactSummary(request: OptionalAnalysisPageRequest = {
     ],
     queryFn: ({ pageParam }) =>
       getLinuxArtifactSummary({
+        caseId: currentCase.data!.id,
         dataSourceId: dataSourceId ?? '',
         offset: pageParam,
         limit,
       }),
-    initialPageParam: request.offset ?? 0,
+    initialPageParam: request.offset ?? 0n,
     getNextPageParam: (lastPage, pages) => {
       const lastPageItemCount = LINUX_ENTRY_FAMILIES.reduce(
         (total, family) => total + family.entries(lastPage).length,
         0,
       );
       if (lastPageItemCount === 0) return undefined;
-      return hasUnloadedEntries(pages) ? (request.offset ?? 0) + pages.length * limit : undefined;
+      return hasUnloadedEntries(pages) ? (request.offset ?? 0n) + BigInt(pages.length * limit) : undefined;
     },
     enabled:
       currentCase.isSuccess &&

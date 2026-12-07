@@ -13,8 +13,8 @@ const DYNAMIC_ATTR_COLUMN_CAP = 6;
 function attrText(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return JSON.stringify(value);
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  return JSON.stringify(value, (_key, entry: unknown) => (typeof entry === 'bigint' ? entry.toString() : entry));
 }
 
 function confidenceText(confidence?: number): string {
@@ -78,7 +78,7 @@ function PluginFamilyTable({
   dataSourceId: string;
   pluginId: string;
   family: string;
-  expectedCount: number;
+  expectedCount: bigint;
   loadContextKey: string;
 }) {
   const { t } = useTranslation();
@@ -208,7 +208,7 @@ export function PluginModulePanel({ dataSourceId, module, loadContextKey }: Plug
               v{module.pluginVersion}
             </span>
             <span>
-              {t('pluginModule.totalCount')}: {module.totalCount}
+              {t('pluginModule.totalCount')}: {module.totalCount.toString()}
             </span>
           </div>
         </div>
@@ -222,7 +222,7 @@ export function PluginModulePanel({ dataSourceId, module, loadContextKey }: Plug
         module.families.map((family) => (
           <section key={family.family}>
             <div className="mb-2 text-[12px] font-light text-forensics-text">
-              {family.family} ({family.count})
+              {family.family} ({family.count.toString()})
             </div>
             <PluginFamilyTable
               dataSourceId={dataSourceId}

@@ -14,18 +14,18 @@ export interface GoalQueryScope {
 
 export interface GoalEventSnapshot {
   queryVersion: string;
-  highWater: string;
+  highWater: bigint;
 }
 
 export interface GoalEventPosition {
   cursor?: string;
-  afterSequence?: string;
+  afterSequence?: bigint;
   snapshot?: GoalEventSnapshot;
 }
 
 export interface GoalMetadataEntry {
   key: string;
-  sequence: string;
+  sequence: bigint;
   metadata: StructureGoalMetadata;
   start: GoalEventPosition;
 }
@@ -57,13 +57,11 @@ export function goalIdentity(goal: Pick<StructureGoalMetadata, 'consumerId' | 'g
   return JSON.stringify([goal.consumerId, goal.goal, goal.profileId ?? null]);
 }
 
-function sequence(value: string): bigint {
-  if (value.length === 0 || value.length > 20) throw new GoalEventPageError('invalid_page');
-  const parsed = BigInt(value);
-  if (parsed < 0n || parsed > 18446744073709551615n || parsed.toString() !== value) {
+function sequence(value: bigint): bigint {
+  if (value < 0n || value > 18446744073709551615n) {
     throw new GoalEventPageError('invalid_page');
   }
-  return parsed;
+  return value;
 }
 
 function validatePage(scope: GoalQueryScope, position: GoalEventPosition, page: StructureRunEventPage) {
@@ -78,7 +76,7 @@ function validatePage(scope: GoalQueryScope, position: GoalEventPosition, page: 
     throw new GoalEventPageError('snapshot_changed');
   }
   const highWater = sequence(snapshot.highWater);
-  let last = sequence(position.afterSequence ?? '0');
+  let last = sequence(position.afterSequence ?? 0n);
   if (last > highWater || page.entries.length > GOAL_EVENT_PAGE_LIMIT) {
     throw new GoalEventPageError('invalid_page');
   }
@@ -92,7 +90,7 @@ function validatePage(scope: GoalQueryScope, position: GoalEventPosition, page: 
   if (page.nextCursor && (page.entries.length === 0 || page.nextCursor === position.cursor)) {
     throw new GoalEventPageError('invalid_page');
   }
-  const next = page.nextCursor ? { cursor: page.nextCursor, afterSequence: last.toString(), snapshot } : undefined;
+  const next = page.nextCursor ? { cursor: page.nextCursor, afterSequence: last, snapshot } : undefined;
   return { snapshot, next };
 }
 

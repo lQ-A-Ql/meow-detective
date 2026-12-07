@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use domain::{evidence_io::BoundFilePreview, CaseId};
 use domain::registry_browser::RegistryBrowserKey;
+use domain::{evidence_io::BoundFilePreview, CaseId};
 
 use crate::{
     bitlocker_runtime::BitLockerUnlockRegistry,

@@ -1,4 +1,5 @@
 use crate::digest_service::{calculate_evidence_digest, DigestServiceError, DigestTarget};
+use domain::evidence_task::{DigestAlgorithm, DigestScope, EvidenceDigest};
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
@@ -6,7 +7,6 @@ use persistence_sqlite::repositories::{
 };
 use rusqlite::Connection;
 use std::path::Path;
-use transport::dto::{DigestAlgorithmDto, DigestScopeDto};
 
 #[path = "digest_service/captured.rs"]
 mod captured;
@@ -75,8 +75,8 @@ fn unsupported_partition_scope_fails_closed() {
         &connection,
         Path::new("."),
         &CaseId("case".into()),
-        DigestScopeDto::Partition,
-        DigestAlgorithmDto::Sha256,
+        DigestScope::Partition,
+        DigestAlgorithm::Sha256,
         DigestTarget {
             data_source_id: Some("source"),
             file_id: None,
@@ -98,8 +98,8 @@ fn logical_disk_scope_rejects_unreadable_e01() {
         &connection,
         Path::new("."),
         &case_id,
-        DigestScopeDto::LogicalDisk,
-        DigestAlgorithmDto::Sha256,
+        DigestScope::LogicalDisk,
+        DigestAlgorithm::Sha256,
         DigestTarget {
             data_source_id: Some("source-1"),
             file_id: None,
@@ -117,8 +117,8 @@ fn logical_disk_scope_uses_physical_reader_for_local_disk() {
         &connection,
         Path::new("."),
         &case_id,
-        DigestScopeDto::LogicalDisk,
-        DigestAlgorithmDto::Sha256,
+        DigestScope::LogicalDisk,
+        DigestAlgorithm::Sha256,
         DigestTarget {
             data_source_id: Some("source-1"),
             file_id: None,
@@ -160,8 +160,8 @@ fn logical_disk_scope_hashes_the_virtual_bytes_of_raw_images() {
         &connection,
         Path::new("."),
         &case_id,
-        DigestScopeDto::LogicalDisk,
-        DigestAlgorithmDto::Sha256,
+        DigestScope::LogicalDisk,
+        DigestAlgorithm::Sha256,
         DigestTarget {
             data_source_id: Some("source-1"),
             file_id: None,
@@ -204,14 +204,14 @@ fn explicit_e01_digests_keep_container_and_logical_scopes_without_rebinding_boot
         .bind(&case.0, "source-1", &content, false)
         .unwrap();
     let mut results = Vec::new();
-    for scope in [DigestScopeDto::ContainerSet, DigestScopeDto::LogicalDisk] {
+    for scope in [DigestScope::ContainerSet, DigestScope::LogicalDisk] {
         results.push(
             calculate_evidence_digest(
                 &connection,
                 Path::new("."),
                 &case,
                 scope,
-                DigestAlgorithmDto::Sha256,
+                DigestAlgorithm::Sha256,
                 DigestTarget {
                     data_source_id: Some("source-1"),
                     file_id: None,

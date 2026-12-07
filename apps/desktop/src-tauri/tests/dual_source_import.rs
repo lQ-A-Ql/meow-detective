@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::analysis_query::ReleaseGateStatusDto;
 use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, CaseMeta, DataSourceId, DataSourcePlatform, FileEntryId};
 use persistence_source::repositories::{
@@ -20,7 +21,6 @@ use persistence_sqlite::repositories::{
 };
 use source_kernel::source_db::{self, GlobalFileId};
 use tempfile::TempDir;
-use transport::dto::ReleaseGateStatusDto;
 
 #[path = "../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
 mod unified_import;

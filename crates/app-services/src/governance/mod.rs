@@ -6,9 +6,9 @@ pub mod scoring;
 
 pub use error::GovernanceError;
 
+use domain::analysis_query::V2GovernanceSnapshotDto;
 use rusqlite::Connection;
 use std::path::Path;
-use transport::dto::V2GovernanceSnapshotDto;
 
 pub fn get_v2_governance_snapshot_for_case(
     conn: &Connection,

@@ -6,7 +6,6 @@ import type {
   StructureRunChanged,
 } from '@/gen/proto/meow/events/lifecycle/v1/lifecycle_pb';
 import type { EventEnvelope } from '@/types/events';
-import type { StructureRunSignal } from '@/types/structureRunSignal';
 import { analysisProgress, fileProgress } from './analysis-codec';
 import { importPhase, jobCancellation, partialResult, performanceReport } from './import-codec';
 
@@ -15,17 +14,22 @@ function jobPayload<Value extends JobMessage | JobProgress | PartitionProgress>(
   return value;
 }
 
-function structureSignal(value: StructureRunChanged): StructureRunSignal {
+export function structureSignal(value: StructureRunChanged) {
   const { scope } = value;
   if (!scope.case) throw new Error('Structure run event scope is required');
   return {
     ...value,
     scope:
       scope.case === 'run'
-        ? { kind: 'run' }
+        ? { kind: 'run' as const }
         : scope.case === 'target'
-          ? { kind: 'target', targetId: scope.value.targetId }
-          : { kind: 'activity', ...scope.value },
+          ? { kind: 'target' as const, targetId: scope.value.targetId }
+          : {
+              kind: 'activity' as const,
+              workKey: scope.value.workKey,
+              subjectId: scope.value.subjectId,
+              targetId: scope.value.targetId,
+            },
   };
 }
 
@@ -38,17 +42,33 @@ export function applicationEvent(frame: EventFrame): EventEnvelope {
     case 'caseClosed':
       return { ...envelope, topic: 'case-closed', payload: payload.value };
     case 'jobCreated':
-      return { ...envelope, topic: 'job-created', payload: { ...jobPayload(payload.value), name: payload.value.detail } };
+      return {
+        ...envelope,
+        topic: 'job-created',
+        payload: { ...jobPayload(payload.value), name: payload.value.detail },
+      };
     case 'jobStarted':
       return { ...envelope, topic: 'job-started', payload: jobPayload(payload.value) };
     case 'jobProgress':
       return { ...envelope, topic: 'job-progress', payload: jobPayload(payload.value) };
     case 'jobCompleted':
-      return { ...envelope, topic: 'job-completed', payload: { ...jobPayload(payload.value), message: payload.value.detail } };
+      return {
+        ...envelope,
+        topic: 'job-completed',
+        payload: { ...jobPayload(payload.value), message: payload.value.detail },
+      };
     case 'jobFailed':
-      return { ...envelope, topic: 'job-failed', payload: { ...jobPayload(payload.value), error: payload.value.detail } };
+      return {
+        ...envelope,
+        topic: 'job-failed',
+        payload: { ...jobPayload(payload.value), error: payload.value.detail },
+      };
     case 'jobCancelled':
-      return { ...envelope, topic: 'job-cancelled', payload: { ...jobPayload(payload.value), reason: payload.value.detail } };
+      return {
+        ...envelope,
+        topic: 'job-cancelled',
+        payload: { ...jobPayload(payload.value), reason: payload.value.detail },
+      };
     case 'dataSourceImported':
       return { ...envelope, topic: 'data-source-imported', payload: payload.value };
     case 'artifactAdded':

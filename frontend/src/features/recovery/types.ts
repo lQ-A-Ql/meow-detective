@@ -29,7 +29,7 @@ export interface DeletedRecoveryViewModel {
   error?: string;
   page?: DeletedRecoveryPage;
   recoveries: DeletedFileRecovery[];
-  total: number;
+  total: bigint;
   failures: DeletedRecoveryFailure[];
   selectedRecovery?: DeletedFileRecovery;
   selectedRecoveryId?: string;

@@ -1,10 +1,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use domain::mount::{
+    MountMode as MountModeDto, MountState as MountStateDto, MountStatus as MountStatusDto,
+    MountTarget as MountTargetDto,
+};
 use evidence_mount::MountSession;
 use source_reconstruction::mount_service::MountService;
 use thiserror::Error;
-use transport::dto::{MountModeDto, MountStateDto, MountStatusDto, MountTargetDto};
 
 use crate::mount_backend::{self, BackendHandle, MountBackendError};
 
@@ -70,6 +73,44 @@ impl Drop for MountRegistry {
 }
 
 impl MountRegistry {
+    pub(crate) fn require_case(
+        &self,
+        case_id: &str,
+        mount_id: &str,
+    ) -> Result<(), MountRegistryError> {
+        let entries = self
+            .entries
+            .lock()
+            .map_err(|_| MountRegistryError::LockPoisoned)?;
+        if entries
+            .get(mount_id)
+            .is_some_and(|entry| entry.case_id == case_id)
+        {
+            Ok(())
+        } else {
+            Err(MountRegistryError::NotFound(mount_id.into()))
+        }
+    }
+
+    pub(crate) fn list_for_case(
+        &self,
+        case_id: &str,
+    ) -> Result<Vec<MountStatusDto>, MountRegistryError> {
+        let mut entries = self
+            .entries
+            .lock()
+            .map_err(|_| MountRegistryError::LockPoisoned)?;
+        let mut statuses = Vec::new();
+        for entry in entries
+            .values_mut()
+            .filter(|entry| entry.case_id == case_id)
+        {
+            refresh_backend_state(entry);
+            statuses.push(status_for_entry(entry));
+        }
+        Ok(statuses)
+    }
+
     pub(crate) fn mount(
         &self,
         case_conn: &rusqlite::Connection,

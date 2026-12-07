@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.graph.v1.GetProvenanceChainRequest",
+  "$defs": {
+    ".meow.graph.v1.GetProvenanceChainRequest": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.graph.v1.GetProvenanceChainRequest.case_id"
+        },
+        "edgeId": {
+          "$ref": "#/$defs/.meow.graph.v1.GetProvenanceChainRequest.edge_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.graph.v1.GetProvenanceChainRequest.case_id": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GetProvenanceChainRequest.edge_id": {
+      "type": "string"
+    }
+  }
+}

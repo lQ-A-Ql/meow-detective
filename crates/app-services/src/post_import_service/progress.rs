@@ -3,11 +3,12 @@ use std::sync::{
     Arc, Mutex,
 };
 
+use domain::analysis_query::AnalysisExtractionProgressDto;
+use domain::import::TimelineWork as Step;
 use import_core::{
     application_events::{publish_application_event, ApplicationEvent, ApplicationEventSink},
     native_processing_service::NativeProcessingProgress,
 };
-use transport::dto::{AnalysisExtractionProgressDto, TaskProgressWorkDto as Step};
 
 use super::worker::Work;
 
@@ -85,8 +86,8 @@ impl CapabilityProgress {
 }
 
 impl NativeProcessingProgress for CapabilityProgress {
-    fn run_changed(&self, signal: &transport::dto::StructureRunSignalDto) {
-        if signal.scope == transport::dto::StructureRunSignalScopeDto::Run {
+    fn run_changed(&self, signal: &domain::structure_query::RunSignal) {
+        if signal.scope == domain::structure_query::RunSignalScope::Run {
             self.active();
         }
         self.emit(ApplicationEvent::StructureRunChanged(signal.clone()));

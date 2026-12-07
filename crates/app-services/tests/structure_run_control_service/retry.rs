@@ -6,7 +6,7 @@ use super::*;
 fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_target() {
     let fixture = Fixture::new();
     let request = submission(&fixture, true);
-    let submission: StructureSubmission = serde_json::from_str(&request.submission_json).unwrap();
+    let submission = &request.submission;
     let first_id = submission.targets[0].identity().unwrap();
     let second_id = submission.targets[1].identity().unwrap();
     let active = active(&fixture);
@@ -16,14 +16,15 @@ fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_
         Arc::new(StructureRunCapabilityPort::ordinary()),
     );
     let planned = service.plan(&active, &request).unwrap();
-    let original = record(&active, &planned.run_id);
+    let original = record(&active, &planned.reference.run_id);
     let job = original.registration.job_id.clone().unwrap();
     service
         .cancel(
             &active,
-            &StructureRunCancelRequestDto {
-                run_id: planned.run_id.clone(),
-                scope: StructureRunScopeDto::Targets {
+            &CancelRunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone(),
+                scope: RunScope::Targets {
                     target_ids: vec![second_id.clone()],
                 },
             },
@@ -32,13 +33,14 @@ fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_
     service
         .start(
             &active,
-            &StructureRunRequestDto {
-                run_id: planned.run_id.clone(),
+            &RunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone(),
             },
         )
         .unwrap();
     assert_eq!(tasks.wait_task(&job, Duration::from_secs(30)), Some(Ok(())));
-    let prior = record(&active, &planned.run_id);
+    let prior = record(&active, &planned.reference.run_id);
     assert_eq!(prior.state, RunState::Partial);
     let (successful, original_receipt) = {
         let connection = active.connection().unwrap();
@@ -69,15 +71,16 @@ fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_
     let retried = service
         .retry(
             &active,
-            &StructureRunRetryRequestDto {
-                run_id: planned.run_id.clone(),
-                scope: StructureRunScopeDto::Run {},
+            &RetryRunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone(),
+                scope: RunScope::Run,
                 client_request_key: "retry-only-incomplete-range".into(),
             },
         )
         .unwrap();
     assert_eq!(tasks.wait_task(&job, Duration::from_secs(30)), Some(Ok(())));
-    let current = record(&active, &planned.run_id);
+    let current = record(&active, &planned.reference.run_id);
     assert_eq!(current.state, RunState::Succeeded);
     assert_eq!(current.registration.request, original.registration.request);
     assert_eq!(current.registration.job_id.as_deref(), Some(job.as_str()));

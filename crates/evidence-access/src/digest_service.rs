@@ -1,6 +1,7 @@
 //! Case-scoped evidence digest use case.
 use crate::file_service;
 use crate::hash_service::EvidenceHashError;
+use domain::evidence_task::{DigestAlgorithm, DigestScope, EvidenceDigest};
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::evidence_digest_repo::{
@@ -9,7 +10,6 @@ use persistence_sqlite::repositories::evidence_digest_repo::{
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use domain::evidence_task::{DigestAlgorithm, DigestScope, EvidenceDigest};
 use transport::{ErrorCategory, ServiceErrorCategory};
 mod executor;
 pub mod identity;

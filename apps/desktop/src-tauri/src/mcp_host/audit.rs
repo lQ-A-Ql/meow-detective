@@ -4,7 +4,8 @@ use crate::{
     state::AppState,
 };
 use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
-use transport::{dto::mcp_host::McpHostToolCallResultDto, CommandError};
+use serde_json::Value;
+use transport::CommandError;
 
 pub(super) fn record_protocol(
     state: &AppState,
@@ -41,7 +42,7 @@ pub(super) fn record(
     invocation: Option<&Invocation>,
     actor: &str,
     tool: &str,
-    response: &McpHostToolCallResultDto,
+    response: &Result<Value, CommandError>,
 ) -> Result<(), CommandError> {
     let active = match snapshot_active_case(state) {
         Ok(active) => active,
@@ -74,18 +75,15 @@ pub(super) fn record_detached(
     invocation: Option<&Invocation>,
     actor: &str,
     tool: &str,
-    response: &McpHostToolCallResultDto,
+    response: &Result<Value, CommandError>,
 ) {
     tracing::info!(
         actor,
         tool,
-        success = response.success,
+        success = response.is_ok(),
         request_id = invocation.map(|value| value.request_id.as_str()),
         case_id = invocation.map(|value| value.case_id.as_str()),
-        error_code = response
-            .error_details
-            .as_ref()
-            .map(|error| error.code.as_str()),
+        error_code = response.as_ref().err().map(|error| error.code.as_str()),
         "MCP tool audit"
     );
 }
@@ -94,7 +92,7 @@ pub(super) fn record_for_active(
     active: &ActiveCaseSnapshot,
     invocation: &Invocation,
     tool: &str,
-    response: &McpHostToolCallResultDto,
+    response: &Result<Value, CommandError>,
 ) -> Result<(), CommandError> {
     match persist_event(active, invocation, tool, response) {
         Ok(()) => {
@@ -102,7 +100,7 @@ pub(super) fn record_for_active(
             Ok(())
         }
         Err(error) => {
-            let response = super::result::failure(error.clone());
+            let response = Err(error.clone());
             record_detached(Some(invocation), &invocation.actor, tool, &response);
             Err(error)
         }
@@ -113,16 +111,16 @@ fn persist_event(
     active: &ActiveCaseSnapshot,
     invocation: &Invocation,
     tool: &str,
-    response: &McpHostToolCallResultDto,
+    response: &Result<Value, CommandError>,
 ) -> Result<(), CommandError> {
     let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
         .map_err(source_kernel::connection::command_error_from_db)?;
-    let error = response.error_details.as_ref();
+    let error = response.as_ref().err();
     let details = serde_json::json!({
-        "serverId":"embedded", "toolName":tool, "success":response.success,
+        "serverId":"embedded", "toolName":tool, "success":response.is_ok(),
         "requestId":invocation.request_id,
         "entryPoint":if invocation.http { "http" } else { "desktop" },
-        "errorCode":error.map(|error| &error.code), "category":error.and_then(|error| error.category.as_deref()),
+        "errorCode":error.map(|error| &error.code), "category":error.map(|error| error.category.as_str()),
     });
     AuditRepo::new(&connection)
         .log(

@@ -7,6 +7,7 @@ use std::{
 };
 
 use domain::structure::{ByteRange, RunState, StructureGoal, StructureSubmission, TargetSelector};
+use domain::structure_query::{RunSignal, RunSignalScope};
 use import_core::native_processing_service::NativeProcessingProgress;
 use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
 use structure_runtime::{
@@ -16,25 +17,16 @@ use structure_runtime::{
     },
     structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
 };
-use transport::dto::{StructureRunSignalDto, StructureRunSignalScopeDto};
 
 #[derive(Default)]
-struct Recorded(Mutex<Vec<StructureRunSignalDto>>);
+struct Recorded(Mutex<Vec<RunSignal>>);
 
 impl NativeProcessingProgress for Recorded {
-    fn run_changed(&self, signal: &StructureRunSignalDto) {
+    fn run_changed(&self, signal: &RunSignal) {
         self.0.lock().unwrap().push(signal.clone());
     }
-    fn analysis(&self, _: transport::dto::AnalysisExtractionProgressDto) {}
-    fn timeline(
-        &self,
-        _: &str,
-        _: &str,
-        _: transport::dto::TaskProgressWorkDto,
-        _: u64,
-        _: Option<u64>,
-    ) {
-    }
+    fn analysis(&self, _: domain::analysis_query::AnalysisExtractionProgressDto) {}
+    fn timeline(&self, _: &str, _: &str, _: domain::import::TimelineWork, _: u64, _: Option<u64>) {}
 }
 
 #[test]
@@ -87,16 +79,13 @@ fn actual_raw_run_emits_committed_activity_and_target_sequences_and_reconnects()
     let repository = StructureRunRepo::new(&fixture.connection);
     let current = repository.get(&owner.key).unwrap().unwrap();
     let recorded = observed.0.lock().unwrap();
-    assert!(recorded.windows(2).all(|pair| {
-        pair[0].sequence.parse::<u64>().unwrap() < pair[1].sequence.parse::<u64>().unwrap()
-    }));
-    assert_eq!(
-        recorded.last().unwrap().sequence,
-        current.event_sequence.to_string()
-    );
+    assert!(recorded
+        .windows(2)
+        .all(|pair| { pair[0].sequence < pair[1].sequence }));
+    assert_eq!(recorded.last().unwrap().sequence, current.event_sequence);
     assert!(recorded
         .iter()
-        .any(|signal| matches!(signal.scope, StructureRunSignalScopeDto::Target { .. })));
+        .any(|signal| matches!(signal.scope, RunSignalScope::Target { .. })));
     let activities = repository
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap();
@@ -105,7 +94,7 @@ fn actual_raw_run_emits_committed_activity_and_target_sequences_and_reconnects()
         assert_eq!(signal.case_id, fixture.case_id.0);
         assert_eq!(signal.run_id, owner.key.run_id);
         assert_eq!(signal.attempt_id, owner.attempt_id);
-        if let StructureRunSignalScopeDto::Activity {
+        if let RunSignalScope::Activity {
             work_key,
             subject_id,
             ..
@@ -138,7 +127,7 @@ fn actual_raw_run_emits_committed_activity_and_target_sequences_and_reconnects()
     assert_eq!(after, current.event_sequence);
     let restored =
         structure_run_snapshot_signal(&fixture.connection, &fixture.case_id, owner).unwrap();
-    assert_eq!(restored.sequence, current.event_sequence.to_string());
+    assert_eq!(restored.sequence, current.event_sequence);
     let tail = read_structure_run_event_page(
         &fixture.connection,
         &fixture.case_id,
@@ -199,7 +188,7 @@ fn a_real_cancelled_run_retry_rejects_old_owner_and_does_not_publish_rollback_ev
         structure_run_snapshot_signal(&fixture.connection, &fixture.case_id, owner),
         Err(StructureRunEventError::Ownership)
     ));
-    let after = previous.sequence.parse::<u64>().unwrap();
+    let after = previous.sequence;
     let tail =
         read_structure_run_event_page(&fixture.connection, &fixture.case_id, &next, after).unwrap();
     assert_eq!(tail.signals.len(), 1);

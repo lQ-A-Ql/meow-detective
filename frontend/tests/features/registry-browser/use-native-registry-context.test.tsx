@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useNativeRegistryContext } from '@/features/registry-browser/hooks/use-native-registry-context';
 import type { DataSourceSummary } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { SourceCaptureRefSchema } from '@/gen/proto/meow/common/v1/identity_pb';
 
 const source: DataSourceSummary = {
   id: 'windows-source',
@@ -15,6 +17,11 @@ const source: DataSourceSummary = {
   importState: 'ready',
   schemaVersion: '2',
   catalogVersion: '18446744073709551615',
+  catalogGeneration: 'catalog-generation-1',
+  capture: create(SourceCaptureRefSchema, {
+    source: { caseId: 'case-1', sourceId: 'windows-source', revision: 18_446_744_073_709_551_615n },
+    acquisitionId: 'acquisition',
+  }),
   warnings: [],
   linuxRootMounts: [],
   partitions: [
@@ -48,31 +55,36 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 describe('native registry catalog context', () => {
-  it('uses the published catalog version verbatim within the case and source scope', () => {
+  it('uses the published source revision and catalog generation independently', () => {
     const { result } = renderHook(() => useNativeRegistryContext(source.id), { wrapper });
 
     expect(result.current).toEqual({
       caseId: 'case-1',
       dataSourceId: source.id,
-      sourceRevision: `${source.importedAt}:2:18446744073709551615:1:supported:ntfs`,
+      sourceRevision: source.capture!.source,
+      catalogGeneration: 'catalog-generation-1',
     });
     expect(client.isFetching()).toBe(0);
   });
 
-  it('refreshes the revision when the catalog publication changes', async () => {
+  it('refreshes the catalog generation without inventing a source revision', async () => {
     const { result } = renderHook(() => useNativeRegistryContext(source.id), { wrapper });
-    const previous = result.current?.sourceRevision;
+    const previous = result.current?.catalogGeneration;
 
     act(() => {
-      client.setQueryData(['case', 'data-sources', 'case-1'], [{ ...source, catalogVersion: 'catalog-publication-2' }]);
+      client.setQueryData(
+        ['case', 'data-sources', 'case-1'],
+        [{ ...source, catalogGeneration: 'catalog-generation-2' }],
+      );
     });
 
-    await waitFor(() => expect(result.current?.sourceRevision).not.toBe(previous));
-    expect(result.current?.sourceRevision).toBe(`${source.importedAt}:2:catalog-publication-2:1:supported:ntfs`);
+    await waitFor(() => expect(result.current?.catalogGeneration).not.toBe(previous));
+    expect(result.current?.sourceRevision).toEqual(source.capture!.source);
+    expect(result.current?.catalogGeneration).toBe('catalog-generation-2');
     expect(client.isFetching()).toBe(0);
   });
 
-  it('preserves partition changes in the revision', async () => {
+  it('keeps partition metadata independent of the source revision', async () => {
     const { result } = renderHook(() => useNativeRegistryContext(source.id), { wrapper });
 
     act(() => {
@@ -82,36 +94,53 @@ describe('native registry catalog context', () => {
       );
     });
 
-    await waitFor(() => expect(result.current?.sourceRevision).toContain('1:locked:bitlocker'));
+    await waitFor(() => expect(result.current?.sourceRevision).toEqual(source.capture!.source));
     expect(result.current?.caseId).toBe('case-1');
     expect(result.current?.dataSourceId).toBe(source.id);
   });
 
-  it('keeps source and case selection scoped when the catalog version is unchanged', async () => {
-    client.setQueryData(['case', 'data-sources', 'case-1'], [source, { ...source, id: 'other-source' }]);
+  it('requires the captured case and source to match the selected source', async () => {
+    const other = {
+      ...source,
+      id: 'other-source',
+      capture: create(SourceCaptureRefSchema, {
+        source: { caseId: 'case-1', sourceId: 'other-source', revision: 1n },
+        acquisitionId: 'other-acquisition',
+      }),
+    };
+    client.setQueryData(['case', 'data-sources', 'case-1'], [source, other]);
     const { result, rerender } = renderHook(({ id }) => useNativeRegistryContext(id), {
       wrapper,
       initialProps: { id: source.id },
     });
-    const revision = result.current?.sourceRevision;
     rerender({ id: 'other-source' });
-    expect(result.current).toEqual({ caseId: 'case-1', dataSourceId: 'other-source', sourceRevision: revision });
+    expect(result.current).toEqual({
+      caseId: 'case-1',
+      dataSourceId: 'other-source',
+      sourceRevision: other.capture.source,
+      catalogGeneration: source.catalogGeneration,
+    });
 
     act(() => {
-      client.setQueryData(['case', 'data-sources', 'case-2'], [{ ...source, id: 'other-source' }]);
+      client.setQueryData(['case', 'data-sources', 'case-2'], [other]);
       client.setQueryData(['case', 'current'], { id: 'case-2' });
     });
 
-    await waitFor(() => expect(result.current?.caseId).toBe('case-2'));
-    expect(result.current?.dataSourceId).toBe('other-source');
-    expect(result.current?.sourceRevision).toBe(revision);
+    await waitFor(() => expect(result.current).toBeUndefined());
   });
 
-  it('supports a source without a published catalog version', () => {
-    client.setQueryData(['case', 'data-sources', 'case-1'], [{ ...source, catalogVersion: undefined }]);
+  it('requires a captured source revision and published catalog generation', () => {
+    client.setQueryData(['case', 'data-sources', 'case-1'], [{ ...source, catalogGeneration: undefined }]);
     const { result } = renderHook(() => useNativeRegistryContext(source.id), { wrapper });
 
-    expect(result.current?.sourceRevision).toBe(`${source.importedAt}:2::1:supported:ntfs`);
+    expect(result.current).toBeUndefined();
+    expect(client.isFetching()).toBe(0);
+  });
+
+  it('rejects a ready source that has no captured revision', () => {
+    client.setQueryData(['case', 'data-sources', 'case-1'], [{ ...source, capture: undefined }]);
+    const { result } = renderHook(() => useNativeRegistryContext(source.id), { wrapper });
+    expect(result.current).toBeUndefined();
     expect(client.isFetching()).toBe(0);
   });
 

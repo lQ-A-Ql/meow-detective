@@ -1,8 +1,8 @@
 use app_services::analysis_service::{
     extract_system_info_for_case, get_evidence_classification_summary,
 };
+use domain::analysis_query::AnalysisParseStatusDto;
 use domain::DataSourcePlatform;
-use transport::dto::AnalysisParseStatusDto;
 
 #[path = "support/native_analysis_fixture.rs"]
 mod native_analysis_fixture;

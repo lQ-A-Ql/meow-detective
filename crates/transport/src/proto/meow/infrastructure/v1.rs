@@ -95,7 +95,10 @@ pub struct InfrastructureGraph {
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GetInfrastructureGraphRequest {}
+pub struct GetInfrastructureGraphRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetInfrastructureGraphResponse {
@@ -128,12 +131,10 @@ pub struct GetStorageRangePlanRequest {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StorageRangePlan {
-    #[prost(string, tag = "1")]
-    pub source_id: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "2")]
-    pub source_revision: u64,
-    #[prost(string, tag = "3")]
-    pub plan_json: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "4")]
+    pub source: ::core::option::Option<super::super::common::v1::SourceRevisionRef>,
+    #[prost(message, optional, tag = "5")]
+    pub plan: ::core::option::Option<super::super::structure::operations::v1::ReadOperationPlan>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

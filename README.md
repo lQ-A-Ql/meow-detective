@@ -6,7 +6,7 @@
 
 Meow~Detective 面向磁盘镜像、逻辑目录、Android 镜像与 Linux/PVE 证据源的本地离线分析。后端 workspace 当前包含 53 Rust crates。存储按控制面与明细分层：案件级数据库负责案件、数据源注册、任务和审计；每个数据源的 `source.db` 保存控制面、处理阶段与发布回执，分区、文件树、制品、时间线和源内索引以 Fjall 原子 generation 持久化于案件工作区；可重建的案件级跨源关系投影保存于 `indexes/case-graph.db`。
 
-当前工程事实快照包含 12 frontend pages、171 Tauri commands、56 source modules、migration scripts (95)、191 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
+当前工程事实快照包含 12 frontend pages、168 Tauri commands、56 source modules、migration scripts (97)、192 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
 
 RAW/E01 导入采用作业级 SourceRuntime、独立 reader 与共享 E01 OpenPlan，默认 CPU 预算使用全部可用逻辑处理器；实际并发由读取器能力、12 个存储工作线程额度、1536 MiB 内存估算和句柄准入共同约束，导入 RSS 验收上限为 2048 MiB。集合成员准备复用元数据快照，LV目录枚举持有已准备的读取计划。来源元数据身份用于续导绑定和失效检查，证据内容摘要由显式字节校验路径生成。
 
@@ -114,7 +114,7 @@ artifacts 阶段将独立 Linux 候选及可寻址 EVTX 的读取、解析与分
 
 - 全文检索、时间线、实体归并、关联图与 Notebook 调查记录。案件概览展示真实关联统计，治理汇总保留历史批处理记录统计。
 - HTML、CSV、JSON 与证据包报告导出；报告和错误信息遵循脱敏规则。
-- 内置本机 MCP 服务端监听 `http://127.0.0.1:3001/mcp`，设置页管理启停、地址复制及工具开关；支持 tools/resources/prompts/tasks 与案件任务查询。服务信任所有连接客户端，无需鉴权；请求绑定当前活动案件。目录包含 51 个工具，覆盖案件、数据源、插件结果、文件与注册表浏览、分析摘要、Linux services/Docker、时间线、搜索、内容索引、图查询与溯源、任务取消、运行指标及报告导出；任务创建支持幂等键，文件内容每块最多 64 KiB，支持 UTF-8/Base64。外部文件提取限定在数据源对应的受控导出目录，默认拒绝覆盖。工具调用受当前案件会话约束并记录访问审计，原始证据保持只读。
+- 内置本机 MCP 服务端监听 `http://127.0.0.1:3001/mcp`，设置页管理启停、地址复制及工具开关；支持 tools/resources/prompts/tasks 与案件任务查询。服务信任所有连接客户端，无需鉴权；请求绑定当前活动案件。目录包含 52 个工具，覆盖案件、数据源、插件结果、文件与注册表浏览、分析摘要、Linux services/Docker、时间线、搜索、内容索引、图查询与溯源、任务取消、运行指标及报告导出；任务创建支持幂等键，文件内容每块最多 64 KiB，支持 UTF-8/Base64。外部文件提取限定在数据源对应的受控导出目录，默认拒绝覆盖。工具调用受当前案件会话约束并记录访问审计，原始证据保持只读。
 - NTFS WOF 文件压缩支持 XPRESS 4K/8K/16K 与 LZX 32K 的按需解压，适用于预览、导出、流式读取及 MCP；大文件按块定位并限制缓存。外置 WIM 提供器需要关联 WIM 数据源，当前明确返回不支持。
 
 ### 制品查询与分页
@@ -153,7 +153,7 @@ artifacts 阶段将独立 Linux 候选及可寻址 EVTX 的读取、解析与分
 flowchart TB
     UI["React 18 + TypeScript + Vite\n调查工作台"]
     IPC["Tauri 2 IPC\ncommands / events"]
-    CMD["桌面命令层\n校验、DTO 适配、调用服务"]
+    CMD["桌面命令层\n校验、协议适配、调用服务"]
     SVC["应用服务层\n案件、导入、预览、分析、导出编排"]
     CORE["核心能力层\n证据读取、文件系统、制品、检索、时间线、报告"]
     STORE["持久化与运行时\nSQLite 控制面、Fjall 明细投影、索引、受限句柄、密钥存储"]
@@ -213,7 +213,7 @@ erDiagram
     }
 ```
 
-全局文件 ID 采用 `ds:<dataSourceId>:<localId>` 形式。`source.db` 不保存可重建的文件/制品明细，明细由 Fjall generation 承载并与发布回执绑定。前端只接收 DTO 和逻辑 ID，不接触主机原始路径或数据库物理路径。
+全局文件 ID 采用 `ds:<dataSourceId>:<localId>` 形式。证据预览与提取使用携带案件、来源修订、目录代次和对象标识的 `EvidenceRef`。`source.db` 不保存可重建的文件/制品明细，明细由 Fjall generation 承载并与发布回执绑定。前端通过生成消息和视图模型访问逻辑证据对象，证据读取使用受控句柄。
 
 ### 存储分层与发布
 
@@ -394,7 +394,8 @@ cargo build --release
 |---|---|
 | `frontend/` | React 18、TypeScript、Vite、Tailwind 4 调查界面与前端测试。 |
 | `apps/desktop/src-tauri/` | Tauri shell、命令薄适配器、事件桥接和桌面运行时。 |
-| `crates/transport/` | Rust DTO、请求、事件与错误契约的唯一事实源。 |
+| `proto/meow/` | 跨边界消息的唯一 Schema 来源，生成 Rust、TypeScript、描述符与 JSON Schema。 |
+| `crates/transport/` | 生成的 Protobuf 类型、业务类型转换、二进制响应和 ProtoJSON 适配。内部能力使用普通 Rust 业务类型。 |
 | `crates/app-services/` | 应用能力入口与用例编排，管理业务请求及资源生命周期。 |
 | `crates/source-kernel/` | 数据源生命周期、source.db 与存储运行时、reader 缓存、资源预算与存储清单校验。 |
 | `crates/import-core/` | 导入流水线、staging、并行枚举、调度检查点、发布与导入后分析。 |
@@ -417,13 +418,14 @@ cargo build --release
 | `crates/search/`、`timeline/`、`reports/` | 检索、时间线和报告能力。 |
 | `crates/ceph-wire/`、`rocksdb-wire/` | 只读 Ceph/BlueStore/RocksDB 低层解析原语。 |
 | `crates/evidence-emulation/`、`winpe-maintenance/` | COW 虚拟磁盘、VMDK/VMX/ISO9660 材料生成，以及维护引导 ISO 的 guest 侧工具。 |
-| `docs/` | 支持矩阵、测试基线、错误分类、安全和前后端契约。模块设计与开发文档仅保留在工作站。 |
+| `docs/` | 支持矩阵、测试基线、错误分类、安全和前后端协议。模块设计与开发文档仅保留在工作站。 |
 | `scripts/` | 架构边界、质量门禁、真实样本回归和基准脚本。 |
 | `crates/portable-updater/`、`scripts/portable-release.py` | 签名便携 EXE 的自更新校验、备份/替换/回滚，以及静态更新索引生成。 |
 
 ## 质量与安全约束
 
-- Rust DTO 必须定义在 `crates/transport/src/dto/`，前端 TypeScript 镜像需要手工同步。
+- 跨边界消息以 `proto/meow/**` 为唯一来源，通过 `scripts/generate-proto.ps1` 生成 Rust、TypeScript 和 Schema；生成文件禁止手工修改。应用能力与领域模块使用普通 Rust 业务类型，由边界适配器完成转换。
+- 桌面命令使用 Tauri Raw IPC 传输 Protobuf，事件通过共享 Raw Channel 发送；外部 MCP 保持标准 JSON-RPC，已定义的业务消息使用 ProtoJSON 映射。
 - 页面不得直接调用 Tauri `invoke`；所有请求必须经由 `frontend/src/lib/api/`。
 - 原始证据只读；预览不能通过拼接宿主路径访问证据内容。
 - 导出前校验目标路径，默认 `overwrite=false`，使用临时文件和原子改名避免半成品。
@@ -434,7 +436,7 @@ cargo build --release
 
 ### 技术文档
 
-- [预期 JSON 契约](docs/expected-json-contract.md)
+- [预期 JSON 规范](docs/expected-json-contract.md)
 - [错误分类手册](docs/error-classification-manual.md)
 - [性能基线](docs/benchmark-baseline.md)
 - [解析器支持矩阵](docs/parser-support-matrix.md)
@@ -442,7 +444,7 @@ cargo build --release
 - [文档索引](docs/documentation-index.md)
 - [验证可信框架](docs/validation-trust-framework.md)
 - [错误分类与脱敏口径](docs/error-taxonomy.md)
-- [插件开发契约](docs/plugin-development-contract.md)
+- [插件开发规范](docs/plugin-development-contract.md)
 - [MCP 安全模型](docs/mcp-security-model.md)
 - [导出与媒体安全](docs/export-and-media-safety.md)
 
@@ -464,7 +466,7 @@ cargo build --release
 | [libewf](https://github.com/libyal/libewf) | LGPL-3.0 | 参考 `ewfmount.c`、Dokan/FUSE 回调和 EWF handle 生命周期设计，确定最小只读操作集、句柄边界与卸载清理；生产链路使用本项目 `image-e01` reader，未复用 libewf 源码或调用其 CLI |
 | [Microsoft go-winio](https://github.com/microsoft/go-winio) | MIT | `crates/fs-ntfs` 的 WOF WIM-LZX 解压按 go-winio `wim/lzx` 的算法与帧结构适配，上游 MIT 许可证文本保留于 `crates/fs-ntfs/NOTICE`，仓库未包含其 Go 源码文件 |
 | [libyal/libfwevt](https://github.com/libyal/libfwevt) | LGPL-3.0 | `crates/evtx-patched` 的 `WEVT_TEMPLATE`（manifest）解析为按 libfwevt《Windows Event manifest binary format》文档重写的 Rust 解析器，字段语义与参考 C 实现对齐，见 `crates/evtx-patched/src/wevt_templates/manifest/mod.rs`；仓库未包含其 C 源码文件 |
-| [AOSP libsparse / liblp](https://android.googlesource.com/platform/system/core/+/refs/heads/main/libsparse/) | Apache-2.0 | `crates/image-android` 的 sparse 格式/CRC32 与 `experimental/volume-android` 的 liblp 逻辑分区线格式按 AOSP 实现契约与已知测试向量对照，见对应 crate 注释；仓库未包含 AOSP 源码文件 |
+| [AOSP libsparse / liblp](https://android.googlesource.com/platform/system/core/+/refs/heads/main/libsparse/) | Apache-2.0 | `crates/image-android` 的 sparse 格式/CRC32 与 `experimental/volume-android` 的 liblp 逻辑分区线格式按 AOSP 实现规范与已知测试向量对照，见对应 crate 注释；仓库未包含 AOSP 源码文件 |
 | [XFS 内核日志格式](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/xfs) / [xfsprogs](https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git) | GPL-2.0 | `crates/fs-xfs` 的日志解析按 `xfs_log_format.h`、`xfs_log_recover.c` 与 xfsprogs log-print/recovery 的结构和行为对照实现，见 `crates/fs-xfs/src/log/mod.rs`；仅解析已提交事务元数据，仓库未包含上游源码文件 |
 | [iscsi-target](https://github.com/lawless-m/iscsi-crate) | MIT OR Apache-2.0 | 物理磁盘模式的本机 loopback iSCSI target 基础实现；仓库在 `vendor/iscsi-target` 保留许可证并增加写保护 SCSI 与 Windows 互操作补丁，修改说明见 `vendor/iscsi-target/MEOW_PATCH.md` |
 | [Microsoft Windows iSCSI API](https://learn.microsoft.com/windows/win32/iscsi/portal) | Microsoft Learn / Windows SDK 使用条款 | 物理挂载使用系统 `iscsidsc.dll`、Microsoft iSCSI Initiator 和 Service Control Manager API；不复制或分发 Windows 组件，服务修改范围见本文“Windows 权限与系统服务” |

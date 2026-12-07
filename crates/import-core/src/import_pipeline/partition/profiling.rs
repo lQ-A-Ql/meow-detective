@@ -3,11 +3,9 @@ use std::path::Path;
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 use crate::import_pipeline::ImportProfiler;
 use crate::parallel_enum::PartitionWork;
+use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use domain::DataSourceKind;
 use evidence_access::datasource_service::ImageFilesystemCandidate;
-use transport::dto::import_benchmark::{
-    ImportBenchmarkPhaseDto as Phase, ImportBenchmarkStateDto as State,
-};
 
 pub(crate) fn build_partition_work_profiled(
     source_path: &Path,

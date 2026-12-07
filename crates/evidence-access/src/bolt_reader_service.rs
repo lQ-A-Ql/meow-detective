@@ -7,26 +7,27 @@ mod profile;
 mod validation;
 
 use crate::resource_budget::{ResourcePermit, Resources};
+pub use containers_bolt::BoltReadReport;
 pub use error::BoltReadError;
 pub use profile::BoltReadMode;
+use sha2::{Digest, Sha256};
 use std::{
     io::Write,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
-use transport::dto::bolt_reader::BoltReadReportDto;
 
 pub fn register_host_worker(path: std::path::PathBuf) -> Result<(), BoltReadError> {
     process::register_host_worker(path)
 }
 
 pub struct BoltRead {
-    report: BoltReadReportDto,
+    report: BoltReadReport,
     _permit: ResourcePermit,
 }
 
 impl BoltRead {
-    pub fn report(&self) -> &BoltReadReportDto {
+    pub fn report(&self) -> &BoltReadReport {
         &self.report
     }
 }
@@ -41,12 +42,12 @@ pub fn decode(
         return Err(BoltReadError::Cancelled);
     }
     let mut request = profile::request(mode, bytes.len() as u64);
-    if bytes.len() as u64 > request.limits.max_file_bytes {
+    if bytes.len() as u64 > request.options.max_file_bytes {
         return Err(BoltReadError::InputLimit);
     }
     let resources = Resources {
         bytes: request.limits.memory_limit_bytes
-            + request.limits.max_output_bytes
+            + request.options.max_output_bytes as u64
             + bytes.len() as u64,
         handles: 16,
         ..Resources::default()
@@ -57,8 +58,8 @@ pub fn decode(
     copy.write_all(bytes)?;
     copy.flush()?;
     let path = copy.into_temp_path();
-    request.input_path = path.to_str().ok_or(BoltReadError::InvalidInput)?.into();
-    request.input_sha256 = infrastructure::hashing::sha256_bytes(bytes);
+    request.input_path = path.to_path_buf();
+    request.input_sha256 = Sha256::digest(bytes).into();
     if cancel.load(Ordering::Acquire) {
         return Err(BoltReadError::Cancelled);
     }

@@ -1,4 +1,4 @@
-use super::{encode, index_error, manifest, projection, CommandError, ContentIndexSummaryDto};
+use super::{encode, index_error, manifest, projection, CommandError, ContentIndexSummary};
 use domain::DataSourceId;
 use persistence_source::repositories::content_index_repo::{
     ContentIndexCheckpoint, ContentIndexRepo,
@@ -9,11 +9,11 @@ use std::{io::Write, path::Path};
 pub(super) enum Prepared {
     Published {
         index: SearchIndex,
-        summary: ContentIndexSummaryDto,
+        summary: ContentIndexSummary,
     },
     Build {
         index: SearchIndex,
-        summary: ContentIndexSummaryDto,
+        summary: ContentIndexSummary,
         after: String,
         build_id: String,
     },
@@ -55,7 +55,7 @@ pub(super) fn prepare(
     let mut file = std::fs::File::create(next.join("content-index-build.json"))?;
     file.write_all(build_id.as_bytes())?;
     file.sync_all()?;
-    let summary = ContentIndexSummaryDto {
+    let summary = ContentIndexSummary {
         expected,
         ..Default::default()
     };
@@ -87,7 +87,7 @@ fn recover(
     let Some(build_id) = stored.build_id.as_deref() else {
         return Ok(None);
     };
-    let summary: ContentIndexSummaryDto =
+    let summary: ContentIndexSummary =
         serde_json::from_str(&stored.summary_json).map_err(CommandError::from_service_error)?;
     if summary.expected != expected {
         return Ok(None);

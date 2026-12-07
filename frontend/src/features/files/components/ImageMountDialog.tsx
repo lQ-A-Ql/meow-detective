@@ -19,17 +19,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/app/components/ui/tabs';
 import { formatBytes } from '@/lib/format-bytes';
 import type { ImageMountModel } from '@/features/files/hooks/use-image-mount-model';
+import { MountState } from '@/types/models';
+import { EMULATION_STATE_NAMES, MOUNT_STATE_NAMES } from '@/design/emulation';
 
 interface ImageMountDialogProps {
   model: ImageMountModel;
 }
 
-function stateLabel(state: string, t: (key: string) => string) {
-  if (state === 'mounted') return t('fileBrowser.mount.status.mounted');
-  if (state === 'preparing') return t('fileBrowser.mount.status.preparing');
-  if (state === 'unmounting') return t('fileBrowser.mount.status.unmounting');
-  if (state === 'failed') return t('fileBrowser.mount.status.failed');
-  return state;
+function stateLabel(state: MountState, t: (key: string) => string) {
+  return t(`fileBrowser.mount.status.${MOUNT_STATE_NAMES[state]}`);
 }
 
 function sourceLabel(source: ImageMountModel['dataSources'][number]) {
@@ -247,7 +245,9 @@ export function ImageMountDialog({ model }: ImageMountDialogProps) {
                 <div className="flex min-w-0 items-center gap-2 text-[11px]">
                   <Disc3 className="size-4 shrink-0 text-forensics-primary-blue" />
                   <span className="truncate text-forensics-text">
-                    {t('fileBrowser.mount.activeEmulation', { state: selectedEmulation.state })}
+                    {t('fileBrowser.mount.activeEmulation', {
+                      state: t(`emulationPage.states.${EMULATION_STATE_NAMES[selectedEmulation.state]}`),
+                    })}
                   </span>
                 </div>
                 <Tooltip content={t('fileBrowser.mount.releaseEmulation')}>

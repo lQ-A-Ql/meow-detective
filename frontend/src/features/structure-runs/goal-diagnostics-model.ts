@@ -54,7 +54,7 @@ export function goalDiagnosticRows(entries: GoalMetadataEntry[], t: TFunction): 
         !statuses.includes(metadata.status) ||
         (metadata.profileId !== undefined && !profiles.includes(metadata.profileId)) ||
         (metadata.status === 'verified') !== (metadata.diagnostic === undefined) ||
-        (metadata.status === 'verified') !== (metadata.errorJson === undefined)
+        (metadata.status === 'verified') !== (metadata.error === undefined)
       ) {
         throw new GoalEventPageError('invalid_page');
       }

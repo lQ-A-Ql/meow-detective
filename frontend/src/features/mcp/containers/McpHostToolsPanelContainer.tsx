@@ -29,7 +29,7 @@ export function McpHostToolsPanelContainer() {
         if (settings) void model.save({ ...settings, enabled });
       }}
       onCopy={() => {
-        if (model.status) void clipboard.copy(model.status.endpoint);
+        if (model.status?.endpoint) void clipboard.copy(model.status.endpoint);
       }}
       onRetry={() => {
         if (settings) void model.save(settings);

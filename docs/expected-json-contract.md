@@ -1,4 +1,4 @@
-# Expected JSON 契约说明
+# Expected JSON 规范说明
 
 ## 1. 目标
 
@@ -90,6 +90,27 @@ Expected JSON 不用于描述 parser 的全部原始输出，而用于描述“�
   - 未解析
   - 不存在
   - 不支持
+
+### 4.1 Protobuf 与外部 JSON 边界
+
+跨边界消息以 `proto/meow/**` 为唯一 Schema 来源。`scripts/generate-proto.ps1`
+生成 Rust、TypeScript、描述符和 JSON Schema；`crates/transport/src/` 负责普通 Rust
+业务类型与生成消息之间的转换。前端视图模型由生成类型派生。
+
+桌面 Raw IPC 的协议断言使用真实 Protobuf 编码与解码，覆盖 `oneof`、可选字段、
+完整整数范围、二进制内容和错误分支。TypeScript 中 `uint64` 使用 `bigint`，
+`bytes` 使用 `Uint8Array`；期望值应保留字段缺省与显式零值之间的差异。
+
+MCP 对外保持 JSON-RPC。采用 ProtoJSON 的消息通过
+`crates/transport/src/proto_json.rs` 映射：`uint64` 输出十进制字符串，
+`bytes` 输出 Base64，枚举输出 Schema 名称，互斥字段按所选分支输出。
+协议测试同时验证生成消息和 JSON 映射，相关入口包括
+`crates/transport/tests/mcp_proto_json.rs`、
+`crates/transport/tests/registry_browser_contract.rs` 与
+`frontend/tests/lib/api/registry-browser-protobuf.test.ts`。
+
+解析器 expected JSON 继续固定证据解析的业务结果；协议消息的字段、类型与存在性
+由对应 Schema 和真实编码往返测试验证。新增期望数据必须注明所使用的表示形式。
 
 ## 5. 差异分类
 

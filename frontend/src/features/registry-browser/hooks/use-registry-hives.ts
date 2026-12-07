@@ -5,10 +5,18 @@ import { REGISTRY_BROWSER_LAYOUT } from '@/design/registry-browser';
 
 export function useRegistryHives(client: RegistryBrowserClient, context: RegistryBrowserContext) {
   const query = useInfiniteQuery({
-    queryKey: ['registry-browser', 'hives', context.caseId, context.dataSourceId, context.sourceRevision],
+    queryKey: [
+      'registry-browser',
+      'hives',
+      context.caseId,
+      context.dataSourceId,
+      context.sourceRevision.revision.toString(),
+      context.catalogGeneration,
+    ],
     queryFn: ({ pageParam }) =>
       client.listHives({
-        dataSourceId: context.dataSourceId,
+        caseId: context.caseId,
+        source: context.sourceRevision,
         limit: REGISTRY_BROWSER_LAYOUT.pageSize,
         cursor: pageParam,
       }),

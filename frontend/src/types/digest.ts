@@ -1,26 +1,16 @@
+import type { EvidenceDigest as WireDigest } from '@/gen/proto/meow/digest/v1/digest_pb';
+import type { DigestResult as WireResult } from '@/gen/proto/meow/digest/v1/list_pb';
+
 export type DigestScope = 'containerFile' | 'containerSet' | 'logicalDisk' | 'partition' | 'file' | 'derivedEvidence';
 
 export type DigestAlgorithm = 'md5' | 'sha1' | 'sha256' | 'sm3';
 
-export interface CalculateEvidenceDigestRequest {
+export type EvidenceDigest = Omit<WireDigest, '$typeName' | 'scope' | 'algorithm' | 'status'> & {
   scope: DigestScope;
   algorithm: DigestAlgorithm;
-  dataSourceId?: string;
-  fileId?: string;
-  partitionIndex?: number;
-  forceRecompute?: boolean;
-}
-
-export interface EvidenceDigest {
-  scope: DigestScope;
-  algorithm: DigestAlgorithm;
-  value: string;
-  byteLength: number;
   status: 'running' | 'completed' | 'cancelled' | 'failed';
-}
+};
 
-export interface DigestResult {
+export type DigestResult = Omit<WireResult, '$typeName' | 'digest'> & {
   digest: EvidenceDigest;
-  sourceRevision: string;
-  stale: boolean;
-}
+};

@@ -1,5 +1,30 @@
 import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
+export function evidenceCaseId(reference: EvidenceRef): string {
+  const target = reference.target;
+  switch (target.case) {
+    case 'sourceRevision':
+      return target.value.caseId;
+    case 'objectVersion':
+    case 'assertion':
+      return target.value.caseId;
+    case 'observation':
+      if (!target.value.sourceRevision) throw new Error('Missing observation source');
+      return target.value.sourceRevision.caseId;
+    case 'file':
+    case 'artifact':
+    case 'timeline':
+    case 'structureTarget':
+    case 'finding':
+    case 'report':
+    case 'receipt':
+      if (!target.value.generation?.sourceRevision) throw new Error('Missing evidence generation');
+      return target.value.generation.sourceRevision.caseId;
+    default:
+      throw new Error('Missing evidence reference');
+  }
+}
+
 export function evidenceReferenceIdentity(reference: EvidenceRef): readonly string[] {
   const target = reference.target;
   if (target.case !== 'file' && target.case !== 'artifact' && target.case !== 'timeline') {

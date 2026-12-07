@@ -1,5 +1,11 @@
 import type { EvidenceLineageEntry, EvidenceLineagePage, EvidenceLineageRequest } from '@/types/evidenceLineage';
 import type { StructureTarget } from '@/types/structureRun';
+import { equals } from '@bufbuild/protobuf';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { Direction } from '@/gen/proto/meow/lineage/v1/lineage_pb';
+import { EvidenceRefSchema } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { evidenceCaseId } from '@/lib/evidence-reference';
+import { referenceKey } from '@/lib/api/lineage-codec';
 
 export const LINEAGE_PAGE_SIZE = 32;
 export const LINEAGE_PAGE_BYTES = 1024 * 1024;
@@ -13,21 +19,25 @@ export interface LineageScope {
 }
 
 export interface LineageSelection {
-  subjectJson: string;
+  subject: EvidenceRef;
   direction: 'forward' | 'reverse';
   includeExecution: boolean;
 }
 
 export interface LineagePosition {
   cursor?: string;
-  snapshot?: { manifestSha256: string; highWater: string };
+  snapshot?: { manifestSha256: string; highWater: bigint };
 }
 
 export function lineageSubjectChoices(target: Pick<StructureTarget, 'lineageSubjects' | 'sourceLineageSubjects'>) {
   return [
-    ...target.lineageSubjects.map((subjectJson) => ({ subjectJson, source: false, direction: 'reverse' as const })),
-    ...target.sourceLineageSubjects.map((subjectJson) => ({
-      subjectJson,
+    ...target.lineageSubjects.map((subject) => ({
+      subject,
+      source: false,
+      direction: 'reverse' as const,
+    })),
+    ...target.sourceLineageSubjects.map((subject) => ({
+      subject,
       source: true,
       direction: 'forward' as const,
     })),
@@ -47,8 +57,9 @@ export function lineageScopeKey(scope: LineageScope) {
 
 export function lineageRequest(selection: LineageSelection, position: LineagePosition): EvidenceLineageRequest {
   return {
-    subjectJson: selection.subjectJson,
-    direction: selection.direction,
+    caseId: evidenceCaseId(selection.subject),
+    subject: selection.subject,
+    direction: selection.direction === 'forward' ? Direction.FORWARD : Direction.REVERSE,
     relations: [],
     maxDepth: 8,
     maxNodes: 64,
@@ -60,21 +71,19 @@ export function lineageRequest(selection: LineageSelection, position: LineagePos
   };
 }
 
-export function exactLineageInteger(value: string): string {
-  if (!value.length || value.length > 20) throw new LineagePageError('invalid_page');
-  const integer = BigInt(value);
-  if (integer < 0n || integer > 18446744073709551615n || integer.toString() !== value) {
+export function exactLineageInteger(value: bigint): string {
+  if (value < 0n || value > 18446744073709551615n) {
     throw new LineagePageError('invalid_page');
   }
-  return value;
+  return value.toString();
 }
 
 function entryKey(entry: EvidenceLineageEntry): string {
   switch (entry.kind) {
     case 'node':
-      return `${entry.kind}:${entry.referenceJson}`;
+      return `${entry.kind}:${referenceKey(entry.summary.reference.reference)}`;
     case 'fact':
-      return `${entry.kind}:${entry.identityJson}`;
+      return JSON.stringify([entry.kind, entry.identity.caseId, entry.identity.logicalKey, entry.identity.versionId]);
     case 'support':
     case 'execution':
       return `${entry.kind}:${entry.summary.linkId}`;
@@ -82,8 +91,8 @@ function entryKey(entry: EvidenceLineageEntry): string {
 }
 
 export function projectLineagePage(selection: LineageSelection, position: LineagePosition, page: EvidenceLineagePage) {
-  if (page.subjectJson !== selection.subjectJson) throw new LineagePageError('snapshot_changed');
-  const snapshot = { manifestSha256: page.manifestSha256, highWater: exactLineageInteger(page.highWater) };
+  if (!equals(EvidenceRefSchema, page.subject, selection.subject)) throw new LineagePageError('snapshot_changed');
+  const snapshot = { manifestSha256: page.manifestSha256, highWater: page.highWater };
   if (
     position.snapshot &&
     (snapshot.manifestSha256 !== position.snapshot.manifestSha256 || snapshot.highWater !== position.snapshot.highWater)

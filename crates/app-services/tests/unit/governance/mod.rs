@@ -1,4 +1,7 @@
 use chrono::Utc;
+use domain::analysis_query::{
+    BenchmarkRequirementStatusDto, CorrelationCoverageStatusDto, ReleaseGateStatusDto,
+};
 use domain::{
     CaseId, DataSource, DataSourceHashStatus, DataSourceKind, DataSourceProvenance,
     DataSourceProvenanceStatus,
@@ -8,9 +11,6 @@ use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
     job_repo::JobRepo,
     report_repo::{ReportRecord, ReportRepo},
-};
-use transport::dto::{
-    BenchmarkRequirementStatusDto, CorrelationCoverageStatusDto, ReleaseGateStatusDto,
 };
 
 use crate::governance::get_v2_governance_snapshot_for_case_read_only;
@@ -24,7 +24,7 @@ fn native_storage_support_facts_preserve_profile_and_composition_limits() {
         .unwrap();
     assert_eq!(
         btrfs.status,
-        transport::dto::KnownLimitationStatusDto::Partial
+        domain::analysis_query::KnownLimitationStatusDto::Partial
     );
     for profile in [
         "SINGLE",
@@ -43,7 +43,10 @@ fn native_storage_support_facts_preserve_profile_and_composition_limits() {
         .iter()
         .find(|item| item.category == "Linux MD")
         .unwrap();
-    assert_eq!(md.status, transport::dto::KnownLimitationStatusDto::Partial);
+    assert_eq!(
+        md.status,
+        domain::analysis_query::KnownLimitationStatusDto::Partial
+    );
     for composition in ["GPT→EXT4", "LVM linear→EXT4", "直接XFS", "单设备Btrfs"] {
         assert!(md.summary.contains(composition));
     }

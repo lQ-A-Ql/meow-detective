@@ -1,8 +1,9 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::evidence_lineage::{LineageDirection, LineageReadRequest};
 use domain::{
-    evidence_lineage::{AssertionIdentity, EvidenceRef, ReceiptRef},
+    evidence_lineage::{EvidenceRef, LineageEntry, ReceiptRef},
     structure::RunState,
 };
 use persistence_sqlite::repositories::{
@@ -13,9 +14,6 @@ use persistence_sqlite::repositories::{
 use structure_runtime::{
     evidence_lineage_service::EvidenceLineageService,
     structure_run_service::{execute_structure_run, StructureRunExecution},
-};
-use transport::dto::evidence_lineage::{
-    EvidenceLineageDirectionDto, EvidenceLineageEntryDto, EvidenceLineageRequestDto,
 };
 
 use super::{active_case, query, submit, Fixture};
@@ -43,7 +41,7 @@ fn real_target_query_resolves_its_original_receipt_and_paged_readonly_source_ass
         .find(|target| !target.lineage_subjects.is_empty())
         .unwrap();
     let saved = StructureRunRepo::new(&fixture.connection)
-        .get_target(&owner.key, &owner.attempt_id, &target.target_id)
+        .get_target(&owner.key, &owner.attempt_id, &target.result.target_id)
         .unwrap()
         .unwrap();
     let receipt = saved
@@ -59,24 +57,19 @@ fn real_target_query_resolves_its_original_receipt_and_paged_readonly_source_ass
         panic!("actual RAW target must retain its range receipt");
     };
     let reference = ReceiptRef::from_verification(&receipt).unwrap();
-    let expected = EvidenceRef::target(reference.generation().clone(), &target.target_id).unwrap();
-    assert_eq!(
-        target.lineage_subjects,
-        [serde_json::to_string(&expected).unwrap()]
-    );
+    let expected =
+        EvidenceRef::target(reference.generation().clone(), &target.result.target_id).unwrap();
+    assert_eq!(target.lineage_subjects, [expected]);
     assert_eq!(
         target.source_lineage_subjects,
-        [serde_json::to_string(
-            &EvidenceRef::source_revision(receipt.source_revision.clone()).unwrap()
-        )
-        .unwrap()]
+        [EvidenceRef::source_revision(receipt.source_revision.clone()).unwrap()]
     );
 
     let active = active_case(&fixture);
     let service = EvidenceLineageService::new();
-    let mut request = EvidenceLineageRequestDto {
-        subject_json: target.lineage_subjects[0].clone(),
-        direction: EvidenceLineageDirectionDto::Reverse,
+    let mut request = LineageReadRequest {
+        subject: target.lineage_subjects[0].clone(),
+        direction: LineageDirection::Reverse,
         relations: vec![],
         max_depth: 8,
         max_nodes: 64,
@@ -89,8 +82,10 @@ fn real_target_query_resolves_its_original_receipt_and_paged_readonly_source_ass
     let mut snapshot = None;
     let mut counts = [0; 3];
     for _ in 0..256 {
-        let page = service.get(&active, &request).unwrap();
-        let identity = (page.manifest_sha256.clone(), page.high_water.clone());
+        let page = service
+            .get(&active, &request, transport::lineage::sizing())
+            .unwrap();
+        let identity = (page.manifest_sha256.clone(), page.high_water);
         if let Some(prior) = &snapshot {
             assert_eq!(prior, &identity);
         } else {
@@ -98,37 +93,33 @@ fn real_target_query_resolves_its_original_receipt_and_paged_readonly_source_ass
         }
         for entry in page.entries {
             match entry {
-                EvidenceLineageEntryDto::Fact {
-                    identity_json,
-                    summary,
+                LineageEntry::Fact {
+                    identity,
+                    definition,
                     ..
                 } => {
-                    let id: AssertionIdentity = serde_json::from_str(&identity_json).unwrap();
                     let stored = EvidenceLineageRepo::new(&fixture.connection)
-                        .version(id.case_id(), id.version_id())
+                        .version(identity.case_id(), identity.version_id())
                         .unwrap()
                         .unwrap();
                     assert_eq!(
-                        serde_json::to_value(summary.confidence).unwrap(),
-                        serde_json::to_value(stored.version.definition().confidence).unwrap()
+                        definition.confidence,
+                        stored.version.definition().confidence,
                     );
-                    assert_eq!(
-                        summary.subject.reference_json,
-                        serde_json::to_string(&stored.version.definition().subject).unwrap()
-                    );
+                    assert_eq!(definition.subject, stored.version.definition().subject,);
                     counts[0] += 1;
                 }
-                EvidenceLineageEntryDto::Support { summary, .. } => {
-                    assert_eq!(summary.input.case_id, fixture.case_id.0);
+                LineageEntry::Support { link } => {
+                    assert_eq!(link.input.case_id(), fixture.case_id.0);
                     counts[1] += 1;
                 }
-                EvidenceLineageEntryDto::Execution { summary, .. } => {
-                    assert_eq!(summary.run_id, owner.key.run_id);
-                    assert_eq!(summary.attempt_id, owner.attempt_id);
-                    assert_eq!(summary.receipt_id, receipt.id);
+                LineageEntry::Execution { link } => {
+                    assert_eq!(link.run_id(), owner.key.run_id);
+                    assert_eq!(link.attempt().attempt_id, owner.attempt_id);
+                    assert_eq!(link.verification().receipt().id(), receipt.id);
                     counts[2] += 1;
                 }
-                EvidenceLineageEntryDto::Node { .. } => {}
+                LineageEntry::Node { .. } => {}
             }
         }
         request.cursor = page.next_cursor;

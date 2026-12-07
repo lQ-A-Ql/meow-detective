@@ -90,7 +90,10 @@ export function useJobsSnapshot(caseId?: string) {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ['jobs', 'snapshot', caseId ?? null],
-    queryFn: getJobsSnapshot,
+    queryFn: () => {
+      if (!caseId) throw new Error('Missing case identity');
+      return getJobsSnapshot(caseId);
+    },
     enabled: Boolean(caseId),
     structuralSharing: mergeJobSnapshots,
     refetchOnWindowFocus: true,

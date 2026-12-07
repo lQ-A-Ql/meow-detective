@@ -1,4 +1,5 @@
 use super::*;
+use app_services::{bitlocker_runtime::BitLockerUnlockRegistry, evidence::EvidenceService};
 use evidence_core::FileSystemReader;
 
 #[test]
@@ -287,28 +288,47 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
                 })
                 .unwrap();
             let global = format!("ds:{source}:{id}");
-            let handle =
-                file_service::open_file_handle_for_case(case_conn, root, &case_id, &global)
-                    .unwrap();
-            let range = file_service::read_file_range_for_source_case(
-                case_conn,
-                root,
-                &case_id,
-                &domain::evidence_io::FileRangeRequest {
-                    handle_id: handle.handle_id,
-                    offset: 2,
-                    length: 5,
-                },
+            let file_ref =
+                file_service::get_file_metadata_for_case(case_conn, root, &case_id, &global)
+                    .unwrap()
+                    .evidence_ref;
+            let preview = Arc::new(file_service::PreviewRuntimeRegistry::default());
+            let evidence = EvidenceService::new(
+                preview.clone(),
+                Arc::new(BitLockerUnlockRegistry::default()),
+            );
+            let opened = evidence
+                .open(case_conn, root, &case_id, &file_ref, None)
+                .unwrap();
+            let range = evidence
+                .read(
+                    &case_id,
+                    &domain::evidence_io::FileRangeRequest {
+                        handle_id: opened.info.handle_id.clone(),
+                        offset: 2,
+                        length: 5,
+                    },
+                )
+                .unwrap();
+            assert_eq!(range.range.raw_bytes, fixture::FILE_CONTENT[2..7]);
+            assert!(evidence.close(&case_id, &opened.info.handle_id).unwrap());
+            let missing_source = domain::structure::SourceRevisionRef {
+                source_id: "absent".into(),
+                ..file_ref.source().unwrap().clone()
+            };
+            let missing_reference = domain::evidence_lineage::EvidenceRef::file(
+                domain::evidence_lineage::GenerationRef::new(
+                    missing_source,
+                    file_ref.generation().unwrap().generation(),
+                )
+                .unwrap(),
+                FileEntryId(id),
             )
             .unwrap();
-            assert_eq!(range.raw_bytes, fixture::FILE_CONTENT[2..7]);
-            assert!(file_service::open_file_handle_for_case(
-                case_conn,
-                root,
-                &case_id,
-                &format!("ds:absent:{id}")
-            )
-            .is_err());
+            assert!(evidence
+                .open(case_conn, root, &case_id, &missing_reference, None)
+                .is_err());
+            assert_eq!(preview.stats().unwrap().session_count, 0);
         },
     );
 }

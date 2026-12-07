@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.graph.v1.GraphQuery",
+  "$defs": {
+    ".meow.graph.v1.GraphQuery": {
+      "properties": {
+        "startIds": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQuery.start_ids"
+        },
+        "edgeTypes": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQuery.edge_types"
+        },
+        "maxDepth": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQuery.max_depth"
+        },
+        "confidenceFloor": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.graph.v1.GraphQuery.confidence_floor"
+            }
+          ]
+        },
+        "limit": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQuery.limit"
+        },
+        "edgeLimit": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQuery.edge_limit"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.graph.v1.GraphQuery.confidence_floor": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    ".meow.graph.v1.GraphQuery.edge_limit": {
+      "type": "integer"
+    },
+    ".meow.graph.v1.GraphQuery.edge_types": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.graph.v1.GraphQuery.limit": {
+      "type": "integer"
+    },
+    ".meow.graph.v1.GraphQuery.max_depth": {
+      "type": "integer"
+    },
+    ".meow.graph.v1.GraphQuery.start_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  }
+}

@@ -2,7 +2,7 @@ use super::{
     audit,
     context::CaseContext,
     invocation::Invocation,
-    result::{coded, failure, tool_response},
+    result::{coded, tool_response},
 };
 use crate::{
     commands::command_support::{snapshot_active_case, ActiveCaseSnapshot},
@@ -12,32 +12,27 @@ use app_services::mcp_host_service::{
     execute_analysis_tool, execute_file_tool, execute_tool, is_known_tool,
     McpHostAnalysisQueryContext, McpHostFileQueryContext, McpHostQueryContext,
 };
+use domain::mcp::ToolCallRequest;
+use serde_json::Value;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
-use transport::{
-    dto::mcp_host::{McpHostToolCallRequestDto, McpHostToolCallResultDto},
-    CommandError,
-};
+use transport::CommandError;
 mod files_codec;
 mod report_codec;
-mod timeline_codec;
 mod tasks;
 
 use tasks::{cancel_job, start_content_index, start_report_export};
 
-pub async fn call_tool(
-    state: AppState,
-    request: McpHostToolCallRequestDto,
-) -> Result<McpHostToolCallResultDto, CommandError> {
+pub async fn call_tool(state: AppState, request: ToolCallRequest) -> Result<Value, CommandError> {
     call_tool_as(state, request, None, CancellationToken::new()).await
 }
 
 pub(super) async fn call_tool_as(
     state: AppState,
-    request: McpHostToolCallRequestDto,
+    request: ToolCallRequest,
     case: Option<CaseContext>,
     cancel: CancellationToken,
-) -> Result<McpHostToolCallResultDto, CommandError> {
+) -> Result<Value, CommandError> {
     let known = is_known_tool(&request.name);
     let safe_name = if known {
         request.name.clone()
@@ -94,15 +89,12 @@ pub(super) async fn call_tool_as(
     match tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let result = execute_for_active_case(&worker_state, &request, &worker_invocation);
-        if let Ok(response) = &result {
-            metrics.finish(
-                response.success,
-                response
-                    .error_details
-                    .as_ref()
-                    .is_some_and(|error| error.category.as_deref() == Some("cancelled")),
-            );
-        }
+        metrics.finish(
+            result.is_ok(),
+            result
+                .as_ref()
+                .is_err_and(|error| error.category == "cancelled"),
+        );
         result
     })
     .await
@@ -127,16 +119,16 @@ async fn reject(
     actor: String,
     tool: String,
     error: CommandError,
-) -> Result<McpHostToolCallResultDto, CommandError> {
+) -> Result<Value, CommandError> {
     let waiting = match state.mcp_host.audit_waiters.clone().try_acquire_owned() {
         Ok(waiting) => waiting,
         Err(_) => {
-            let response = failure(coded(
+            let response = Err(coded(
                 CommandError::conflict("MCP 审计请求容量已满，请稍后重试"),
                 "MCP_AUDIT_BUSY",
             ));
             audit::record_detached(invocation.as_deref(), &actor, &tool, &response);
-            return Ok(response);
+            return response;
         }
     };
     let permit = match tokio::time::timeout(
@@ -147,20 +139,20 @@ async fn reject(
     {
         Ok(Ok(permit)) => permit,
         _ => {
-            let response = failure(coded(
+            let response = Err(coded(
                 CommandError::conflict("MCP 审计请求容量已满，请稍后重试"),
                 "MCP_AUDIT_BUSY",
             ));
             audit::record_detached(invocation.as_deref(), &actor, &tool, &response);
-            return Ok(response);
+            return response;
         }
     };
     drop(waiting);
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let response = failure(error);
+        let response = Err(error);
         audit::record(&state, invocation.as_deref(), &actor, &tool, &response)?;
-        Ok(response)
+        response
     })
     .await
     .map_err(CommandError::from_join_error)?
@@ -168,9 +160,9 @@ async fn reject(
 
 fn execute_for_active_case(
     state: &AppState,
-    request: &McpHostToolCallRequestDto,
+    request: &ToolCallRequest,
     invocation: &Invocation,
-) -> Result<McpHostToolCallResultDto, CommandError> {
+) -> Result<Value, CommandError> {
     let active = match snapshot_active_case(state) {
         Ok(Some(active))
             if active.case_id == invocation.case_id
@@ -186,33 +178,30 @@ fn execute_for_active_case(
                     "MCP_CASE_CHANGED",
                 ),
             };
-            let response = failure(error);
+            let response = Err(error);
             audit::record_detached(
                 Some(invocation),
                 &invocation.actor,
                 &request.name,
                 &response,
             );
-            return Ok(response);
+            return response;
         }
     };
-    let response = match query_active_case(state, request, invocation, &active) {
-        Ok(response) => response,
-        Err(error) => failure(error),
-    };
+    let response = query_active_case(state, request, invocation, &active);
     audit::record_for_active(&active, invocation, &request.name, &response)?;
-    if response.success {
+    if response.is_ok() {
         invocation.publish_file_session()?;
     }
-    Ok(response)
+    response
 }
 
 fn query_active_case(
     state: &AppState,
-    request: &McpHostToolCallRequestDto,
+    request: &ToolCallRequest,
     invocation: &Invocation,
     active: &ActiveCaseSnapshot,
-) -> Result<McpHostToolCallResultDto, CommandError> {
+) -> Result<Value, CommandError> {
     invocation.check()?;
     if !state
         .mcp_host
@@ -228,10 +217,9 @@ fn query_active_case(
         return cancel_job(state, active, request);
     }
     if request.name == "forensics.get_mcp_metrics" {
-        return Ok(tool_response(Ok(serde_json::to_value(
-            state.mcp_host.metrics(),
-        )
-        .map_err(|error| CommandError::internal(error.to_string()))?)));
+        let metrics = transport::mcp_management::metrics(state.mcp_host.metrics());
+        return transport::proto_json::to_value("meow.mcp.v1.HostMetrics", &metrics)
+            .map_err(CommandError::from_service_error);
     }
     if request.name == "forensics.start_content_index" {
         return start_content_index(state, active, request, invocation);
@@ -263,15 +251,15 @@ fn query_active_case(
         invocation,
     );
     invocation.check()?;
-    Ok(tool_response(result))
+    tool_response(result)
 }
 
 fn dispatch_extract_file(
     state: &AppState,
     active: &ActiveCaseSnapshot,
-    request: &McpHostToolCallRequestDto,
+    request: &ToolCallRequest,
     invocation: &Invocation,
-) -> Result<McpHostToolCallResultDto, CommandError> {
+) -> Result<Value, CommandError> {
     let _scope = invocation.reads.enter();
     invocation.check()?;
     let file_request = files_codec::extraction_request(&request.arguments)
@@ -306,7 +294,7 @@ fn dispatch_extract_file(
         &file_request,
     );
     invocation.check()?;
-    Ok(tool_response(result))
+    tool_response(result)
 }
 
 struct CallMetricsGuard {
@@ -347,7 +335,7 @@ impl Drop for CallMetricsGuard {
 fn dispatch_tool(
     state: &AppState,
     context: McpHostQueryContext<'_>,
-    request: &McpHostToolCallRequestDto,
+    request: &ToolCallRequest,
     managed_destination: Option<&std::path::Path>,
     invocation: &Invocation,
 ) -> Result<serde_json::Value, app_services::mcp_host_service::McpHostServiceError> {
@@ -360,7 +348,7 @@ fn dispatch_tool(
             | "forensics.get_timeline_event"
             | "forensics.get_timeline_facets"
     ) {
-        return timeline_codec::execute(&context, &request.name, &request.arguments);
+        return execute_tool(context, &request.name, &request.arguments);
     }
     if matches!(
         request.name.as_str(),
@@ -368,7 +356,6 @@ fn dispatch_tool(
             | "forensics.close_file"
             | "forensics.list_files"
             | "forensics.get_file_metadata"
-            | "forensics.get_file_classification_board"
     ) {
         return files_codec::execute(
             McpHostFileQueryContext {

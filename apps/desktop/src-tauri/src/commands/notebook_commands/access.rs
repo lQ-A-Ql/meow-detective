@@ -1,5 +1,7 @@
 use crate::{
-    commands::command_support::{get_case_connection, run_bound_case_read_command, ActiveCaseSnapshot},
+    commands::command_support::{
+        get_case_connection, run_bound_case_read_command, ActiveCaseSnapshot,
+    },
     state::AppState,
 };
 use std::path::Path;

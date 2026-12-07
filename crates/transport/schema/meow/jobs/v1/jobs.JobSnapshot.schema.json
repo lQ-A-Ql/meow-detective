@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot",
+  "$defs": {
+    ".meow.jobs.v1.JobSnapshot": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.id"
+        },
+        "name": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.name"
+        },
+        "scope": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.scope"
+        },
+        "progress": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.progress"
+        },
+        "status": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.status"
+        },
+        "detail": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.detail"
+        },
+        "warningCount": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.warning_count"
+        },
+        "skippedCount": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.skipped_count"
+        },
+        "failedCount": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.failed_count"
+        },
+        "partial": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.partial"
+        },
+        "currentPartition": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.current_partition"
+            }
+          ]
+        },
+        "completedPartitions": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.completed_partitions"
+            }
+          ]
+        },
+        "totalPartitions": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.total_partitions"
+            }
+          ]
+        },
+        "partitionProgress": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.partition_progress"
+            }
+          ]
+        },
+        "structureRun": {
+          "$ref": "#/$defs/.meow.jobs.v1.JobSnapshot.structure_run"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.jobs.v1.JobSnapshot.completed_partitions": {
+      "type": "integer"
+    },
+    ".meow.jobs.v1.JobSnapshot.current_partition": {
+      "type": "string"
+    },
+    ".meow.jobs.v1.JobSnapshot.detail": {
+      "type": "string"
+    },
+    ".meow.jobs.v1.JobSnapshot.failed_count": {
+      "type": "integer"
+    },
+    ".meow.jobs.v1.JobSnapshot.id": {
+      "type": "string"
+    },
+    ".meow.jobs.v1.JobSnapshot.name": {
+      "type": "string"
+    },
+    ".meow.jobs.v1.JobSnapshot.partial": {
+      "type": "boolean"
+    },
+    ".meow.jobs.v1.JobSnapshot.partition_progress": {
+      "type": "integer"
+    },
+    ".meow.jobs.v1.JobSnapshot.progress": {
+      "type": "integer"
+    },
+    ".meow.jobs.v1.JobSnapshot.scope": {
+      "type": "string"
+    },
+    ".meow.jobs.v1.JobSnapshot.skipped_count": {
+      "type": "integer"
+    },
+    ".meow.jobs.v1.JobSnapshot.status": {
+      "$ref": "#/$defs/.meow.jobs.v1.JobStatus"
+    },
+    ".meow.jobs.v1.JobSnapshot.structure_run": {
+      "$ref": "#/$defs/.meow.structure.v1.RunReference"
+    },
+    ".meow.jobs.v1.JobSnapshot.total_partitions": {
+      "type": "integer"
+    },
+    ".meow.jobs.v1.JobSnapshot.warning_count": {
+      "type": "integer"
+    },
+    ".meow.jobs.v1.JobStatus": {
+      "type": "string",
+      "enum": [
+        "JOB_STATUS_UNSPECIFIED",
+        "JOB_STATUS_PENDING",
+        "JOB_STATUS_RUNNING",
+        "JOB_STATUS_COMPLETED",
+        "JOB_STATUS_FAILED",
+        "JOB_STATUS_WARNING",
+        "JOB_STATUS_CANCELLING",
+        "JOB_STATUS_CANCELLED"
+      ]
+    },
+    ".meow.structure.v1.RunReference": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.structure.v1.RunReference.case_id"
+        },
+        "runId": {
+          "$ref": "#/$defs/.meow.structure.v1.RunReference.run_id"
+        },
+        "attemptId": {
+          "$ref": "#/$defs/.meow.structure.v1.RunReference.attempt_id"
+        },
+        "state": {
+          "$ref": "#/$defs/.meow.structure.v1.RunReference.state"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.structure.v1.RunReference.attempt_id": {
+      "type": "string"
+    },
+    ".meow.structure.v1.RunReference.case_id": {
+      "type": "string"
+    },
+    ".meow.structure.v1.RunReference.run_id": {
+      "type": "string"
+    },
+    ".meow.structure.v1.RunReference.state": {
+      "$ref": "#/$defs/.meow.structure.v1.RunState"
+    },
+    ".meow.structure.v1.RunState": {
+      "type": "string",
+      "enum": [
+        "RUN_STATE_UNSPECIFIED",
+        "RUN_STATE_QUEUED",
+        "RUN_STATE_RUNNING",
+        "RUN_STATE_SUCCEEDED",
+        "RUN_STATE_PARTIAL",
+        "RUN_STATE_FAILED",
+        "RUN_STATE_CANCELLED",
+        "RUN_STATE_INTERRUPTED"
+      ]
+    }
+  }
+}

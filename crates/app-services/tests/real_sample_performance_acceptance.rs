@@ -4,6 +4,7 @@ use app_services::{
     import_precheck,
     structure_run_capabilities::{NativeProcessingProgress, StructureRunCapabilityPort},
 };
+use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
@@ -21,9 +22,6 @@ use std::{
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant, UNIX_EPOCH},
-};
-use transport::dto::{
-    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 #[path = "support/real_sample_analysis_diagnostic.rs"]
@@ -368,7 +366,7 @@ fn run_import(
 struct ProgressSink {
     last: Mutex<Option<Instant>>,
     phases: Mutex<BTreeMap<String, Value>>,
-    analysis: Mutex<BTreeMap<String, transport::dto::AnalysisExtractionProgressDto>>,
+    analysis: Mutex<BTreeMap<String, domain::analysis_query::AnalysisExtractionProgressDto>>,
     analysis_window: Mutex<Option<(Instant, Instant)>>,
 }
 
@@ -385,7 +383,7 @@ impl ProgressSink {
         self.phases.lock().unwrap().values().cloned().collect()
     }
 
-    fn analysis_report(&self) -> Vec<transport::dto::AnalysisExtractionProgressDto> {
+    fn analysis_report(&self) -> Vec<domain::analysis_query::AnalysisExtractionProgressDto> {
         self.analysis.lock().unwrap().values().cloned().collect()
     }
 
@@ -413,7 +411,7 @@ impl ImportEventSink for ProgressSink {
         self.emit(json!({"phase":"sourceReady"}));
     }
 
-    fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {
+    fn import_phase_progress(&self, progress: &ImportPhaseProgress) {
         let value = json!({"phase":progress.phase,"state":progress.state,"percent":progress.percent,
             "rows":progress.metrics.rows_processed,"bytes":progress.metrics.bytes_processed,
             "elapsedMs":progress.metrics.elapsed_ms,"warnings":progress.metrics.warnings,
@@ -425,21 +423,21 @@ impl ImportEventSink for ProgressSink {
         self.emit(value);
     }
 
-    fn import_partial_result(&self, progress: &PartialResultDto) {
+    fn import_partial_result(&self, progress: &PartialResult) {
         self.emit(json!({"phase":"partialReady","records":progress.ready_count}));
     }
 
-    fn cache_index_status(&self, _: &IndexCacheStatusDto) {}
+    fn cache_index_status(&self, _: &IndexCacheStatus) {}
 
-    fn job_cancellation(&self, _: &JobCancellationDto) {}
+    fn job_cancellation(&self, _: &JobCancellation) {}
 }
 
 impl NativeProcessingProgress for ProgressSink {
-    fn run_changed(&self, signal: &transport::dto::StructureRunSignalDto) {
-        self.emit(json!({"phase":"structureRun", "signal":signal}));
+    fn run_changed(&self, signal: &domain::structure_query::RunSignal) {
+        self.emit(json!({"phase":"structureRun", "caseId":signal.case_id, "runId":signal.run_id, "sequence":signal.sequence}));
     }
 
-    fn analysis(&self, progress: transport::dto::AnalysisExtractionProgressDto) {
+    fn analysis(&self, progress: domain::analysis_query::AnalysisExtractionProgressDto) {
         let now = Instant::now();
         let mut window = self.analysis_window.lock().unwrap();
         let (start, _) = window.get_or_insert((now, now));
@@ -456,7 +454,7 @@ impl NativeProcessingProgress for ProgressSink {
         &self,
         case_id: &str,
         source_id: &str,
-        work: transport::dto::TaskProgressWorkDto,
+        work: domain::import::TimelineWork,
         done: u64,
         total: Option<u64>,
     ) {

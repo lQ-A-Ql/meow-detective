@@ -9,7 +9,8 @@ import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { EmulationSettingsDialog } from './EmulationSettingsDialog';
 import type { EmulationSessionView, EmulationWorkspaceModel } from '@/features/emulation/use-emulation-workspace-model';
 import { formatBytes } from '@/lib/format-bytes';
-import type { EmulationState } from '@/types/models';
+import { EmulationState } from '@/types/models';
+import { EMULATION_STATE_NAMES, EMULATION_GUEST_PHASE_NAMES } from '@/design/emulation';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 import { BrandWatermark } from '@/components/brand';
 
@@ -20,9 +21,9 @@ interface EmulationWorkspaceProps {
 }
 
 function stateVariant(state: EmulationState): 'default' | 'secondary' | 'destructive' | 'outline' {
-  if (state === 'running') return 'default';
-  if (state === 'failedCleanupPending') return 'destructive';
-  if (state === 'released') return 'outline';
+  if (state === EmulationState.RUNNING) return 'default';
+  if (state === EmulationState.FAILED_CLEANUP_PENDING) return 'destructive';
+  if (state === EmulationState.RELEASED) return 'outline';
   return 'secondary';
 }
 
@@ -46,14 +47,14 @@ function SessionRow({
           {session.sessionId}
         </div>
       </div>
-      <Badge variant={stateVariant(session.state)}>{t(`emulationPage.states.${session.state}`)}</Badge>
+      <Badge variant={stateVariant(session.state)}>
+        {t(`emulationPage.states.${EMULATION_STATE_NAMES[session.state]}`)}
+      </Badge>
       <span className="font-mono text-[11px] text-forensics-text-secondary">{formatBytes(session.logicalLength)}</span>
       <div className="min-w-0">
-        <div className="truncate text-forensics-text-secondary">
-          {t(`emulationPage.controlModes.${session.controlMode}`)}
-        </div>
+        <div className="truncate text-forensics-text-secondary">{t('emulationPage.controlModes.interactiveOnly')}</div>
         <div className="mt-1 truncate text-[10px] text-forensics-muted">
-          {t(`emulationPage.guestPhases.${session.guestPhase ?? 'unknown'}`)}
+          {t(`emulationPage.guestPhases.${EMULATION_GUEST_PHASE_NAMES[session.guestPhase]}`)}
         </div>
         <div className="mt-1 truncate text-[10px] text-forensics-muted">
           {t(session.maintenanceMedia ? 'emulationPage.maintenance.attached' : 'emulationPage.maintenance.absent')}

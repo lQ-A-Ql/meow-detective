@@ -1,9 +1,10 @@
+use domain::evidence_task::ContentIndexSummary;
 use domain::FileEntry;
 use std::{
     io::Read,
     sync::atomic::{AtomicBool, Ordering},
 };
-use transport::{dto::ContentIndexSummaryDto, CommandError};
+use transport::CommandError;
 const MAX_TEXT: usize = 1024 * 1024;
 pub(super) fn read(
     context: &mut evidence_access::file_service::SourceReadContext<'_>,
@@ -54,7 +55,7 @@ pub(super) fn read(
     };
     Ok((status, text.content))
 }
-pub(super) fn count(summary: &mut ContentIndexSummaryDto, status: &str) {
+pub(super) fn count(summary: &mut ContentIndexSummary, status: &str) {
     match status {
         "indexed" => summary.indexed += 1,
         "binary" => summary.binary += 1,
@@ -64,7 +65,7 @@ pub(super) fn count(summary: &mut ContentIndexSummaryDto, status: &str) {
         _ => summary.not_applicable += 1,
     }
 }
-pub(super) fn processed(summary: &ContentIndexSummaryDto) -> u64 {
+pub(super) fn processed(summary: &ContentIndexSummary) -> u64 {
     summary.indexed
         + summary.binary
         + summary.oversized

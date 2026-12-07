@@ -1,10 +1,9 @@
-use super::{
-    read_file_range_for_state, support, AppState,
-};
+use super::{read_file_range_for_state, support, AppState};
 
 fn preview(state: &AppState) -> app_services::evidence::EvidenceService {
     app_services::evidence::EvidenceService::new(
-        state.preview_runtime.clone(), state.bitlocker_runtime.clone(),
+        state.preview_runtime.clone(),
+        state.bitlocker_runtime.clone(),
     )
 }
 
@@ -16,9 +15,22 @@ fn open(
     file_id: &str,
 ) -> domain::evidence_io::OpenedFile {
     let reference = evidence_access::file_service::get_file_metadata_for_case(
-        connection, case_root, &domain::CaseId(case_id.into()), file_id,
-    ).unwrap().evidence_ref;
-    service.open(connection, case_root, &domain::CaseId(case_id.into()), &reference, None).unwrap()
+        connection,
+        case_root,
+        &domain::CaseId(case_id.into()),
+        file_id,
+    )
+    .unwrap()
+    .evidence_ref;
+    service
+        .open(
+            connection,
+            case_root,
+            &domain::CaseId(case_id.into()),
+            &reference,
+            None,
+        )
+        .unwrap()
 }
 
 #[test]
@@ -47,8 +59,15 @@ fn image_preview_logical_directory_reads_direct_without_service_fallback() {
             let state = support::test_state_with_case(&case_id, case_root.clone());
             let service = preview(&state);
             let handle = open(&service, connection, &case_root, &case_id, &file_id);
-            let image = service.image_preview(connection, &case_root, &domain::CaseId(case_id.clone()), &handle.info.handle_id)
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?.value;
+            let image = service
+                .image_preview(
+                    connection,
+                    &case_root,
+                    &domain::CaseId(case_id.clone()),
+                    &handle.info.handle_id,
+                )
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
+                .value;
 
             assert_eq!(image.mime_type, "image/png");
             assert_eq!(image.data, support::PNG_BYTES);
@@ -67,8 +86,15 @@ fn image_preview_raw_image_reads_via_bytes_only_service_path() {
             let state = support::test_state_with_case(&case_id, case_root.clone());
             let service = preview(&state);
             let handle = open(&service, connection, &case_root, &case_id, &file_id);
-            let image = service.image_preview(connection, &case_root, &domain::CaseId(case_id.clone()), &handle.info.handle_id)
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?.value;
+            let image = service
+                .image_preview(
+                    connection,
+                    &case_root,
+                    &domain::CaseId(case_id.clone()),
+                    &handle.info.handle_id,
+                )
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
+                .value;
 
             assert_eq!(image.mime_type, "image/png");
             assert_eq!(image.data.len(), 1536);
@@ -93,8 +119,16 @@ fn text_preview_raw_image_header_reads_via_bytes_only_service_path() {
             let state = support::test_state_with_case(&case_id, case_root.clone());
             let service = preview(&state);
             let handle = open(&service, connection, &case_root, &case_id, &file_id);
-            let preview = service.text_preview(connection, &case_root, &domain::CaseId(case_id.clone()), &handle.info.handle_id, Some(16))
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?.value;
+            let preview = service
+                .text_preview(
+                    connection,
+                    &case_root,
+                    &domain::CaseId(case_id.clone()),
+                    &handle.info.handle_id,
+                    Some(16),
+                )
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
+                .value;
 
             assert_eq!(preview.content, "AAAAAAAAAAAAAAAA");
             assert_eq!(preview.encoding, "UTF-8");

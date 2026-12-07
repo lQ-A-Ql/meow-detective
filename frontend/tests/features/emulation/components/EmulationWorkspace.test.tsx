@@ -2,9 +2,45 @@ import { fireEvent, render as renderBase, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import { EmulationWorkspaceController as EmulationWorkspace } from '@/features/emulation/containers/EmulationWorkspaceController';
 import type { EmulationWorkspaceModel } from '@/features/emulation/use-emulation-workspace-model';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import {
+  OptionsSchema,
+  PreflightSchema,
+  SessionStatusSchema,
+  BypassAccountSchema,
+  LinuxAccountSchema,
+  LinuxBypassResultSchema,
+  LinuxBypassInspectionSchema,
+  NetworkMode,
+  BypassAction,
+  SessionState,
+  GuestPhase,
+  BootRoute,
+  InstallPlatform,
+  LinuxBypassStatus,
+  LinuxBypassMethod,
+  LinuxBypassBlocker,
+} from '@/gen/proto/meow/emulation/v1/emulation_pb';
 
-function createModel(overrides: Partial<EmulationWorkspaceModel> = {}): EmulationWorkspaceModel {
-  return {
+type ModelInput = Omit<
+  Partial<EmulationWorkspaceModel>,
+  'preflight' | 'options' | 'sessions' | 'linuxAccounts' | 'bypassAccounts' | 'linuxBypassOutcome'
+> & {
+  preflight?: MessageInitShape<typeof PreflightSchema>;
+  options?: MessageInitShape<typeof OptionsSchema>;
+  sessions?: Array<
+    MessageInitShape<typeof SessionStatusSchema> & { sourceName: string; active: boolean; releasable: boolean }
+  >;
+  linuxAccounts?: Array<MessageInitShape<typeof LinuxAccountSchema>>;
+  bypassAccounts?: Array<MessageInitShape<typeof BypassAccountSchema>>;
+  linuxBypassOutcome?: {
+    result: MessageInitShape<typeof LinuxBypassResultSchema>;
+    inspection?: MessageInitShape<typeof LinuxBypassInspectionSchema>;
+  };
+};
+
+function createModel(overrides: ModelInput = {}): EmulationWorkspaceModel {
+  const base = {
     caseLoaded: true,
     hasCase: true,
     caseName: '启动验证案件',
@@ -33,10 +69,10 @@ function createModel(overrides: Partial<EmulationWorkspaceModel> = {}): Emulatio
     preflightLoading: false,
     recoveryIsoPath: '',
     recoveryMediaAvailable: true,
-    bootRoute: 'directSystem',
+    bootRoute: 'directSystem' as const,
     pickRecoveryIso: vi.fn().mockResolvedValue(undefined),
     clearRecoveryIso: vi.fn(),
-    options: { networkMode: 'off', clipboard: false, timeSync: false, processorCount: 2, memoryMib: 4096 },
+    options: create(OptionsSchema, { networkMode: NetworkMode.OFF, processorCount: 2, memoryMib: 4096 }),
     toggleOption: vi.fn(),
     selectNetworkMode: vi.fn(),
     setResourceValue: vi.fn(),
@@ -56,7 +92,7 @@ function createModel(overrides: Partial<EmulationWorkspaceModel> = {}): Emulatio
     bypassAccountsLoading: false,
     bypassRid: undefined,
     selectBypassRid: vi.fn(),
-    bypassAction: 'clearPassword',
+    bypassAction: BypassAction.CLEAR_PASSWORD,
     selectBypassAction: vi.fn(),
     linuxAccounts: [],
     linuxAccountsLoading: false,
@@ -81,6 +117,27 @@ function createModel(overrides: Partial<EmulationWorkspaceModel> = {}): Emulatio
     release: vi.fn().mockResolvedValue(undefined),
     refresh: vi.fn().mockResolvedValue(undefined),
     ...overrides,
+  };
+  return {
+    ...base,
+    options: create(OptionsSchema, base.options),
+    preflight: base.preflight ? create(PreflightSchema, base.preflight) : undefined,
+    sessions: base.sessions.map((session) => ({
+      ...create(SessionStatusSchema, session),
+      sourceName: session.sourceName,
+      active: session.active,
+      releasable: session.releasable,
+    })),
+    linuxAccounts: base.linuxAccounts.map((account) => create(LinuxAccountSchema, account)),
+    bypassAccounts: base.bypassAccounts.map((account) => create(BypassAccountSchema, account)),
+    linuxBypassOutcome: base.linuxBypassOutcome
+      ? {
+          result: create(LinuxBypassResultSchema, base.linuxBypassOutcome.result),
+          inspection: base.linuxBypassOutcome.inspection
+            ? create(LinuxBypassInspectionSchema, base.linuxBypassOutcome.inspection)
+            : undefined,
+        }
+      : undefined,
   };
 }
 
@@ -129,10 +186,9 @@ describe('EmulationWorkspace', () => {
               sessionId: 'emulation-session-1',
               dataSourceId: 'source-1',
               sourceName: '早起王的PC镜像',
-              state: 'running',
-              logicalLength: 214_748_364_800,
-              controlMode: 'interactiveOnly',
-              guestPhase: 'filesystemMounted',
+              state: SessionState.RUNNING,
+              logicalLength: 214_748_364_800n,
+              guestPhase: GuestPhase.FILESYSTEM_MOUNTED,
               active: true,
               releasable: true,
             },
@@ -166,7 +222,7 @@ describe('EmulationWorkspace', () => {
                 utilmanBypassAvailable: true,
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
           osdataCleanupPartitions: [2],
           cleanupOsdata: true,
@@ -196,7 +252,7 @@ describe('EmulationWorkspace', () => {
                 utilmanBypassAvailable: true,
               },
             ],
-            recommendedBootRoute: 'recoveryMedia',
+            recommendedBootRoute: BootRoute.RECOVERY_MEDIA,
           },
           osdataCleanupPartitions: [2],
         })}
@@ -216,7 +272,7 @@ describe('EmulationWorkspace', () => {
           preflight: {
             dataSourceId: 'source-1',
             installs: [],
-            recommendedBootRoute: 'recoveryMedia',
+            recommendedBootRoute: BootRoute.RECOVERY_MEDIA,
             maintenanceToolAvailable: false,
           },
         })}
@@ -232,7 +288,13 @@ describe('EmulationWorkspace', () => {
     render(
       <EmulationWorkspace
         model={createModel({
-          options: { networkMode: 'nat', clipboard: false, timeSync: false, processorCount: 4, memoryMib: 8192 },
+          options: {
+            networkMode: NetworkMode.NAT,
+            clipboard: false,
+            timeSync: false,
+            processorCount: 4,
+            memoryMib: 8192,
+          },
           selectNetworkMode,
           setResourceValue,
         })}
@@ -268,7 +330,7 @@ describe('EmulationWorkspace', () => {
             installs: [
               {
                 partitionIndex: 5,
-                platform: 'linux',
+                platform: InstallPlatform.LINUX,
                 osdataPresent: false,
                 samPresent: false,
                 utilmanBypassAvailable: false,
@@ -278,7 +340,7 @@ describe('EmulationWorkspace', () => {
                 bootRiskNotes: ['no-kernel'],
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
         })}
       />,
@@ -329,13 +391,13 @@ describe('EmulationWorkspace', () => {
             installs: [
               {
                 partitionIndex: 5,
-                platform: 'linux',
+                platform: InstallPlatform.LINUX,
                 osdataPresent: false,
                 samPresent: false,
                 utilmanBypassAvailable: false,
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
           bypassPartition: 5,
           bypassIsLinux: true,
@@ -368,13 +430,13 @@ describe('EmulationWorkspace', () => {
             installs: [
               {
                 partitionIndex: 5,
-                platform: 'linux',
+                platform: InstallPlatform.LINUX,
                 osdataPresent: false,
                 samPresent: false,
                 utilmanBypassAvailable: false,
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
           bypassPartition: 5,
           bypassIsLinux: true,
@@ -406,13 +468,13 @@ describe('EmulationWorkspace', () => {
             installs: [
               {
                 partitionIndex: 5,
-                platform: 'linux',
+                platform: InstallPlatform.LINUX,
                 osdataPresent: false,
                 samPresent: false,
                 utilmanBypassAvailable: false,
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
           bypassPartition: 5,
           bypassIsLinux: true,
@@ -425,9 +487,9 @@ describe('EmulationWorkspace', () => {
               username: 'root',
               passwordSet: false,
               alreadyConfigured: false,
-              status: 'unavailable',
-              method: 'none',
-              reason: 'sharedExtents',
+              status: LinuxBypassStatus.UNAVAILABLE,
+              method: LinuxBypassMethod.NONE,
+              reason: LinuxBypassBlocker.SHARED_EXTENTS,
             },
             inspection: {
               sessionId: 'emulation-1',
@@ -437,8 +499,8 @@ describe('EmulationWorkspace', () => {
               volumeReflinkEnabled: true,
               targetInodeReflink: true,
               logClean: true,
-              recommendedMethod: 'none',
-              blockers: ['sharedExtents'],
+              recommendedMethod: LinuxBypassMethod.NONE,
+              blockers: [LinuxBypassBlocker.SHARED_EXTENTS],
             },
           },
           launchWithoutBypass,
@@ -470,7 +532,7 @@ describe('EmulationWorkspace', () => {
                 utilmanBypassAvailable: true,
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
           bypassPartition: 2,
           bypassAccounts: [
@@ -501,14 +563,14 @@ describe('EmulationWorkspace', () => {
           installs: [
             {
               partitionIndex: 2,
-              platform: 'linux',
+              platform: InstallPlatform.LINUX,
               osdataPresent: false,
               samPresent: false,
               utilmanBypassAvailable: false,
               bootRiskNotes,
             },
           ],
-          recommendedBootRoute: 'directSystem',
+          recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
         },
         needsEfiFallback: (bootRiskNotes ?? []).includes('no-efi-fallback'),
         toggleInstallEfiFallback,
@@ -542,13 +604,13 @@ describe('EmulationWorkspace', () => {
             installs: [
               {
                 partitionIndex: 5,
-                platform: 'linux',
+                platform: InstallPlatform.LINUX,
                 osdataPresent: false,
                 samPresent: false,
                 utilmanBypassAvailable: false,
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
         })}
       />,
@@ -574,13 +636,13 @@ describe('EmulationWorkspace', () => {
             installs: [
               {
                 partitionIndex: 5,
-                platform: 'linux',
+                platform: InstallPlatform.LINUX,
                 osdataPresent: false,
                 samPresent: false,
                 utilmanBypassAvailable: false,
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
           bypassPartition: 5,
           bypassIsLinux: true,
@@ -609,13 +671,13 @@ describe('EmulationWorkspace', () => {
             installs: [
               {
                 partitionIndex: 5,
-                platform: 'linux',
+                platform: InstallPlatform.LINUX,
                 osdataPresent: false,
                 samPresent: false,
                 utilmanBypassAvailable: false,
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
           bypassPartition: 5,
           bypassIsLinux: true,
@@ -644,14 +706,14 @@ describe('EmulationWorkspace', () => {
           installs: [
             {
               partitionIndex: 5,
-              platform: 'linux',
+              platform: InstallPlatform.LINUX,
               osdataPresent: false,
               samPresent: false,
               utilmanBypassAvailable: false,
               bootRiskNotes,
             },
           ],
-          recommendedBootRoute: 'directSystem',
+          recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
         },
         needsFsRepair: (bootRiskNotes ?? []).some((note) => note === 'xfs-log-dirty' || note === 'ext4-journal-dirty'),
         toggleRepairFilesystems,
@@ -685,14 +747,14 @@ describe('EmulationWorkspace', () => {
             installs: [
               {
                 partitionIndex: 5,
-                platform: 'linux',
+                platform: InstallPlatform.LINUX,
                 osdataPresent: false,
                 samPresent: false,
                 utilmanBypassAvailable: false,
                 bootRiskNotes: ['ext4-journal-dirty'],
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
           needsFsRepair: true,
         })}
@@ -718,14 +780,14 @@ describe('EmulationWorkspace', () => {
             installs: [
               {
                 partitionIndex: 5,
-                platform: 'linux',
+                platform: InstallPlatform.LINUX,
                 osdataPresent: false,
                 samPresent: false,
                 utilmanBypassAvailable: false,
                 bootRiskNotes: ['custom-service-always-restart', 'remote-session-guard'],
               },
             ],
-            recommendedBootRoute: 'directSystem',
+            recommendedBootRoute: BootRoute.DIRECT_SYSTEM,
           },
         })}
       />,

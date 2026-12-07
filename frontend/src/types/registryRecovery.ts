@@ -1,3 +1,5 @@
+import type { LogProvenance, Recovery } from '@/gen/proto/meow/registry/browser/v1/browser_pb';
+
 export type RegistryRecoveryStatus = 'notNeeded' | 'recovered' | 'partial' | 'failed';
 export type RegistryLogSlot = 'log1' | 'log2';
 export type RegistryLogFormat = 'hvle' | 'dirt';
@@ -13,30 +15,12 @@ export type RegistryLogStatus =
   | 'ambiguous'
   | 'locked'
   | 'tooLarge';
-export interface RegistryLogProvenance {
+export type RegistryLogProvenance = Omit<LogProvenance, '$typeName' | 'slot' | 'status' | 'format'> & {
   slot: RegistryLogSlot;
   status: RegistryLogStatus;
-  appliedEntries: number;
-  appliedPages: number;
-  fileId?: string;
-  evidencePath?: string;
-  byteLength?: number;
-  sha256?: string;
   format?: RegistryLogFormat;
-  firstSequence?: number;
-  lastSequence?: number;
-  diagnosticCode?: string;
-}
-export interface RegistryRecovery {
+};
+export type RegistryRecovery = Omit<Recovery, '$typeName' | 'status' | 'logs'> & {
   status: RegistryRecoveryStatus;
-  basePrimarySequence: number;
-  baseSecondarySequence: number;
-  baseChecksumValid: boolean;
-  appliedEntries: number;
-  appliedPages: number;
   logs: RegistryLogProvenance[];
-  diagnosticCodes: string[];
-  baseSha256?: string;
-  resultSha256?: string;
-  resultSequence?: number;
-}
+};

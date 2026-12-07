@@ -1,6 +1,4 @@
-use transport::dto::{
-    ImportPhaseDto, ImportPhaseMetricsDto, ImportPhaseProgressDto, ImportPhaseStateDto,
-};
+use domain::import::{ImportPhase, ImportPhaseMetrics, ImportPhaseProgress, ImportPhaseState};
 
 use super::parsing::{
     profile_f64, profile_nonzero_u64, profile_u64, profile_value, rows_from_profile,
@@ -51,8 +49,8 @@ pub(crate) fn emit_import_profile_progress(
 
 pub(crate) fn emit_timed_phase_profile(
     ctx: &crate::import_pipeline::context::ImportJobContext<'_>,
-    phase: ImportPhaseDto,
-    state: ImportPhaseStateDto,
+    phase: ImportPhase,
+    state: ImportPhaseState,
     percent: u32,
     elapsed: std::time::Duration,
     detail: String,
@@ -77,10 +75,7 @@ pub(crate) fn emit_timed_phase_profile(
     Ok(())
 }
 
-fn emit_progress(
-    event_sink: Option<&dyn ImportEventSink>,
-    phase_progress: &ImportPhaseProgressDto,
-) {
+fn emit_progress(event_sink: Option<&dyn ImportEventSink>, phase_progress: &ImportPhaseProgress) {
     crate::import_pipeline::emit::emit_import_phase_progress(event_sink, phase_progress);
     for result in &phase_progress.partial_results {
         crate::import_pipeline::emit::emit_import_partial_result(event_sink, result);
@@ -107,8 +102,8 @@ pub fn import_phase_progress_from_profile(
     progress: u32,
     detail: &str,
     cancel_requested: bool,
-) -> ImportPhaseProgressDto {
-    ImportPhaseProgressDto {
+) -> ImportPhaseProgress {
+    ImportPhaseProgress {
         job_id: job_id.0.clone(),
         case_id: case_id.0.clone(),
         data_source_id: data_source_id.map(|id| id.0.clone()),
@@ -123,59 +118,59 @@ pub fn import_phase_progress_from_profile(
     }
 }
 
-fn import_phase_from_profile(detail: &str, progress: u32) -> ImportPhaseDto {
+fn import_phase_from_profile(detail: &str, progress: u32) -> ImportPhase {
     match profile_value(detail, "phase").as_deref() {
-        Some("attach") => ImportPhaseDto::Attach,
-        Some("probe") | Some("probe-resume") | Some("reader-build") => ImportPhaseDto::Probe,
-        Some("enumeration") => ImportPhaseDto::Enumerate,
-        Some("enum-merge") => ImportPhaseDto::MergeEnumeration,
-        Some("analysis-start") | Some("analysis") => ImportPhaseDto::Analyze,
-        Some("analysis-admission") => ImportPhaseDto::Analyze,
-        Some("analysis-merge") | Some("analysis-summary") => ImportPhaseDto::MergeAnalysis,
-        Some("search-index") => ImportPhaseDto::MergeAnalysis,
-        Some("source-index") => ImportPhaseDto::BuildIndexes,
-        Some("timeline") => ImportPhaseDto::Timeline,
-        Some("checkpoint") => ImportPhaseDto::Checkpoint,
-        Some("post-import") => ImportPhaseDto::MergeAnalysis,
-        Some("post-ready") => ImportPhaseDto::PostReady,
-        Some("finalize") | Some("post-import-skip") | Some("total") => ImportPhaseDto::Finalize,
-        _ if progress < 25 => ImportPhaseDto::Attach,
-        _ if progress < 70 => ImportPhaseDto::Enumerate,
-        _ if progress < 84 => ImportPhaseDto::Analyze,
-        _ if progress < 95 => ImportPhaseDto::MergeAnalysis,
-        _ => ImportPhaseDto::Finalize,
+        Some("attach") => ImportPhase::Attach,
+        Some("probe") | Some("probe-resume") | Some("reader-build") => ImportPhase::Probe,
+        Some("enumeration") => ImportPhase::Enumerate,
+        Some("enum-merge") => ImportPhase::MergeEnumeration,
+        Some("analysis-start") | Some("analysis") => ImportPhase::Analyze,
+        Some("analysis-admission") => ImportPhase::Analyze,
+        Some("analysis-merge") | Some("analysis-summary") => ImportPhase::MergeAnalysis,
+        Some("search-index") => ImportPhase::MergeAnalysis,
+        Some("source-index") => ImportPhase::BuildIndexes,
+        Some("timeline") => ImportPhase::Timeline,
+        Some("checkpoint") => ImportPhase::Checkpoint,
+        Some("post-import") => ImportPhase::MergeAnalysis,
+        Some("post-ready") => ImportPhase::PostReady,
+        Some("finalize") | Some("post-import-skip") | Some("total") => ImportPhase::Finalize,
+        _ if progress < 25 => ImportPhase::Attach,
+        _ if progress < 70 => ImportPhase::Enumerate,
+        _ if progress < 84 => ImportPhase::Analyze,
+        _ if progress < 95 => ImportPhase::MergeAnalysis,
+        _ => ImportPhase::Finalize,
     }
 }
 
-fn import_phase_state_from_profile(detail: &str, cancel_requested: bool) -> ImportPhaseStateDto {
+fn import_phase_state_from_profile(detail: &str, cancel_requested: bool) -> ImportPhaseState {
     if cancel_requested {
-        return ImportPhaseStateDto::Cancelling;
+        return ImportPhaseState::Cancelling;
     }
     let lower = detail.to_ascii_lowercase();
     if lower.contains("cancel") {
-        ImportPhaseStateDto::Cancelling
+        ImportPhaseState::Cancelling
     } else if lower.contains("skipped")
         || profile_value(detail, "phase").as_deref() == Some("post-import-skip")
     {
-        ImportPhaseStateDto::Skipped
+        ImportPhaseState::Skipped
     } else if lower.contains("complete")
         || lower.contains("ready")
         || lower.contains("already merged")
     {
-        ImportPhaseStateDto::Completed
+        ImportPhaseState::Completed
     } else if lower.contains("failed") || lower.contains("hard limit exceeded") {
-        ImportPhaseStateDto::Failed
+        ImportPhaseState::Failed
     } else {
-        ImportPhaseStateDto::Running
+        ImportPhaseState::Running
     }
 }
 
-fn import_phase_metrics_from_profile(detail: &str) -> ImportPhaseMetricsDto {
+fn import_phase_metrics_from_profile(detail: &str) -> ImportPhaseMetrics {
     let (rows_processed, rows_total) = rows_from_profile(detail);
     let bytes_processed = profile_u64(detail, "bytes")
         .or_else(|| profile_u64(detail, "dataMb").map(|mb| mb.saturating_mul(1024 * 1024)))
         .unwrap_or(0);
-    ImportPhaseMetricsDto {
+    ImportPhaseMetrics {
         elapsed_ms: profile_u64(detail, "elapsedMs"),
         rss_mb: profile_u64(detail, "rssMb").unwrap_or(0),
         workers: profile_u64(detail, "workers")

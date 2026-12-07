@@ -32,13 +32,8 @@ pub(super) fn validate(
                     && node.case_id == case_id
                     && matches!(
                         (target, &node.node_type),
-                        (
-                            CitationTarget::Entity(_),
-                            domain::NodeType::Entity
-                        ) | (
-                            CitationTarget::Lead(_),
-                            domain::NodeType::Lead
-                        )
+                        (CitationTarget::Entity(_), domain::NodeType::Entity)
+                            | (CitationTarget::Lead(_), domain::NodeType::Lead)
                     )
             });
             if !exists {

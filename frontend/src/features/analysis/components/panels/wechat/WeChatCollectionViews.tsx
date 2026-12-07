@@ -263,7 +263,7 @@ export function WeChatSupplementalView({
                   </div>
                 ) : (
                   <pre className="mt-2 max-h-32 overflow-auto scrollbar-none whitespace-pre-wrap break-all font-mono text-[9px] text-forensics-text-tertiary">
-                    {JSON.stringify(record.values, null, 2)}
+                    {record.valuesText}
                   </pre>
                 )}
               </article>

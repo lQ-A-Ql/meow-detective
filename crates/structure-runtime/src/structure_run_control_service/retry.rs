@@ -81,14 +81,7 @@ pub(super) fn retry(
             {
                 super::worker::publish(&connection, &active.case_root, &owner, &job, state)?;
             }
-            let identity = (&owner.key, &request.client_request_key);
-            let next = RunOwner {
-                key: owner.key.clone(),
-                attempt_id: canonical_identity("structure-control-retry-attempt-v1", &identity)
-                    .map_err(|_| StructureRunControlError::InvalidRequest)?,
-                owner_id: canonical_identity("structure-control-retry-owner-v1", &identity)
-                    .map_err(|_| StructureRunControlError::InvalidRequest)?,
-            };
+            let next = next_retry_owner(&owner, &request.client_request_key)?;
             let transaction = rusqlite::Transaction::new_unchecked(
                 &connection,
                 rusqlite::TransactionBehavior::Immediate,
@@ -116,6 +109,17 @@ pub(super) fn retry(
         },
         capabilities,
     )
+}
+
+fn next_retry_owner(owner: &RunOwner, client_request_key: &str) -> Result<RunOwner> {
+    let identity = (&owner.key, client_request_key);
+    Ok(RunOwner {
+        key: owner.key.clone(),
+        attempt_id: canonical_identity("structure-control-retry-attempt-v1", &identity)
+            .map_err(|_| StructureRunControlError::InvalidRequest)?,
+        owner_id: canonical_identity("structure-control-retry-owner-v1", &identity)
+            .map_err(|_| StructureRunControlError::InvalidRequest)?,
+    })
 }
 
 fn complete_attempt_metadata(

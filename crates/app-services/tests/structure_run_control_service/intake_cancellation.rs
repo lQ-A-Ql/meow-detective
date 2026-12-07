@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::structure_query::{CancelRunRequest, RunRequest, RunScope};
 use domain::{
     structure::{
         canonical_identity, AcquisitionId, ActivityState, BootstrapActivityDefinition, ByteRange,
@@ -22,10 +23,6 @@ use structure_runtime::{
     structure_intake_service::{prepare_structure_intake, PrepareStructureIntake},
     structure_run_control_service::StructureRunControlService,
     structure_run_service::{submit_structure_run, STRUCTURE_ENGINE_VERSION, STRUCTURE_RUN_POLICY},
-};
-use transport::dto::{
-    StructureRunCancelRequestDto, StructureRunRequestDto, StructureRunScopeDto,
-    StructureRunStateDto,
 };
 
 use super::{active, record, Fixture};
@@ -125,18 +122,20 @@ fn run_cancelled_targets(prepared: &PreparedIntakes, target_ids: Vec<String>) ->
     let cancelled = service
         .cancel(
             &active,
-            &StructureRunCancelRequestDto {
+            &CancelRunRequest {
+                case_id: prepared.fixture.case_id.0.clone(),
                 run_id: prepared.owner.key.run_id.clone(),
-                scope: StructureRunScopeDto::Targets { target_ids },
+                scope: RunScope::Targets { target_ids },
             },
         )
         .unwrap();
-    assert_eq!(cancelled.state, StructureRunStateDto::Queued);
+    assert_eq!(cancelled.reference.state, RunState::Queued);
     assert_eq!(tasks.task_count(), 0);
     service
         .start(
             &active,
-            &StructureRunRequestDto {
+            &RunRequest {
+                case_id: prepared.fixture.case_id.0.clone(),
                 run_id: prepared.owner.key.run_id.clone(),
             },
         )

@@ -4,10 +4,8 @@ use evidence_access::{
     bitlocker_runtime::BitLockerUnlockRegistry, file_service::PreviewRuntimeRegistry,
 };
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use rusqlite::Connection;
-use sha2::{Digest, Sha256};
 use source_kernel::source_db;
 use std::{path::Path, sync::Arc};
 
@@ -56,31 +54,19 @@ impl RegistryBrowserContext<'_> {
         }
         Ok(())
     }
-    pub(super) fn fingerprint(&self, id: &DataSourceId) -> Result<String, RegistryBrowserError> {
+    pub(super) fn fingerprint(
+        &self,
+        scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    ) -> Result<String, RegistryBrowserError> {
         let generation = self
             .preview
-            .source_generation(&self.case_id.0, &id.0)
+            .source_generation(&self.case_id.0, &scope.source().source_id)
             .map_err(|_| RegistryBrowserError::ExpiredSession)?;
-        let storage = DataSourceRepo::new(self.case_conn)
-            .find_storage(id)
-            .map_err(|_| RegistryBrowserError::SourceUnavailable)?
-            .ok_or(RegistryBrowserError::SourceUnavailable)?;
-        let source = DataSourceRepo::new(self.case_conn)
-            .find_by_case(self.case_id)
-            .map_err(|_| RegistryBrowserError::SourceUnavailable)?
-            .into_iter()
-            .find(|s| s.id == *id)
-            .ok_or(RegistryBrowserError::SourceUnavailable)?;
-        let text = format!(
-            "{}:{}:{}:{:?}:{:?}:{}",
-            self.case_id.0,
-            id.0,
-            source.imported_at,
-            storage.source_db_rel_path,
-            storage.schema_version,
-            generation
-        );
-        Ok(hex::encode(Sha256::digest(text.as_bytes())))
+        domain::structure::canonical_identity_digest(
+            "registry-browser-input-v1",
+            &(scope.fingerprint(), scope.generation_identity(), generation),
+        )
+        .map_err(|_| RegistryBrowserError::Internal)
     }
     pub(super) fn file(
         &self,

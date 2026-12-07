@@ -37,7 +37,7 @@
 ### 3.1 后端
 
 - 一个生产文件只负责一个具体用例或功能；公共纯函数放共享模块。
-- DTO 只定义于 `crates/transport/src/dto/`，使用 `camelCase` 序列化，Rust 类型以 `Dto` 结尾。
+- 跨语言消息定义于 `proto/meow/**`，由 `scripts/generate-proto.ps1` 生成 Rust 与 TypeScript 类型；内部能力传递普通 Rust 业务类型。
 - Tauri 命令只做请求校验、调用应用服务和 DTO 返回，不写业务 SQL、文件解析或证据读取。
 - 应用服务负责用例编排；Parser/Repository/Core crate 不依赖 Tauri 或前端。
 - 原始证据和源数据库只读打开；派生数据只写案件工作区或用户明确的导出目录。
@@ -334,7 +334,7 @@ Open Nested / Copy Path / Copy File ID
 
 按类型扩展：View MFT/DataRuns、View EXIF、Open Nested、View Git History。
 
-## 9. IPC、服务和错误契约
+## 9. IPC、服务和错误协议
 
 每个新增能力遵循：
 

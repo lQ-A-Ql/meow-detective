@@ -1,8 +1,11 @@
 mod display;
-use crate::dto::evidence_lineage::{EvidenceLineageEntryDto as Entry, EvidenceLineagePageDto};
+mod names;
+mod support;
+
 use crate::{proto::meow::lineage::v1 as wire, CommandError};
 use domain::evidence_lineage::{
-    EvidenceRef, LineageDirection, LineageReadRequest, LineageRelationKind,
+    EvidenceLineageError, LineageDirection, LineageEntry, LineagePage, LineagePageSizing,
+    LineageReadRequest, LineageRelationKind,
 };
 use prost::Message;
 
@@ -50,77 +53,88 @@ fn relation(value: &str) -> Result<LineageRelationKind, CommandError> {
     })
 }
 
-fn entry(value: Entry) -> Result<wire::Entry, CommandError> {
-    use wire::entry::Entry as Value;
+fn entry(value: &LineageEntry) -> Result<wire::Entry, CommandError> {
+    use wire::entry::Entry;
     Ok(wire::Entry {
         entry: Some(match value {
-            Entry::Node {
-                reference_json,
+            LineageEntry::Node {
+                reference,
                 depth,
-                availability_json,
+                availability,
                 linked,
-                summary,
-            } => Value::Node(wire::NodeEntry {
-                reference_json,
-                depth: depth.into(),
-                availability_json,
-                linked,
-                summary: Some(display::node(summary)?),
+            } => Entry::Node(wire::NodeEntry {
+                depth: u32::from(*depth),
+                linked: *linked,
+                summary: Some(display::node(reference, availability)?),
             }),
-            Entry::Fact {
-                identity_json,
+            LineageEntry::Fact {
+                identity,
                 content_sha256,
-                definition_json,
+                definition,
                 relation,
                 ledger_sequence,
-                summary,
-            } => Value::Fact(wire::FactEntry {
-                identity_json,
-                content_sha256,
-                definition_json,
-                relation: name(relation)?,
-                ledger_sequence: number(ledger_sequence)?,
-                summary: Some(display::fact(summary)?),
+            } => Entry::Fact(wire::FactEntry {
+                identity: Some(display::identity(identity)),
+                content_sha256: content_sha256.clone(),
+                relation: names::relation(*relation).into(),
+                ledger_sequence: *ledger_sequence,
+                summary: Some(display::fact(definition)?),
             }),
-            Entry::Support { link_json, summary } => Value::Support(wire::SupportEntry {
-                link_json,
-                summary: Some(display::support(summary)?),
+            LineageEntry::Support { link } => Entry::Support(wire::SupportEntry {
+                summary: Some(support::link(link)?),
             }),
-            Entry::Execution { link_json, summary } => Value::Execution(wire::ExecutionEntry {
-                link_json,
-                summary: Some(display::execution(summary)?),
+            LineageEntry::Execution { link } => Entry::Execution(wire::ExecutionEntry {
+                summary: Some(display::execution(link)?),
             }),
         }),
     })
 }
 
-pub fn response(
-    subject: Option<EvidenceRef>,
-    result: Result<EvidenceLineagePageDto, CommandError>,
-) -> Vec<u8> {
+fn page(value: &LineagePage, entries: Vec<wire::Entry>) -> Result<wire::LineagePage, CommandError> {
+    Ok(wire::LineagePage {
+        subject: Some(display::reference(&value.subject)?),
+        manifest_sha256: value.manifest_sha256.clone(),
+        high_water: value.high_water,
+        entries,
+        nodes_visited: value.nodes_visited,
+        edges_visited: value.edges_visited,
+        stop_reasons: value
+            .stop_reasons
+            .iter()
+            .map(|value| names::reason(*value).into())
+            .collect(),
+        next_cursor: value.next_cursor.clone(),
+    })
+}
+
+fn field_bytes(length: usize) -> usize {
+    1 + prost::encoding::encoded_len_varint(length as u64) + length
+}
+
+pub fn sizing() -> LineagePageSizing {
+    LineagePageSizing {
+        entry_bytes: |value| {
+            entry(value)
+                .map(|value| field_bytes(value.encoded_len()))
+                .map_err(|_| EvidenceLineageError::InvalidQueryBudget)
+        },
+        response_bytes: |value, entries| {
+            page(value, Vec::new())
+                .map(|value| field_bytes(value.encoded_len() + entries))
+                .map_err(|_| EvidenceLineageError::InvalidQueryBudget)
+        },
+    }
+}
+
+pub fn response(result: Result<LineagePage, CommandError>) -> Vec<u8> {
     use wire::read_lineage_response::Result;
     let result = result.and_then(|value| {
-        Ok(wire::LineagePage {
-            subject: Some(
-                crate::evidence_reference::to_proto(&required(subject)?)
-                    .map_err(|error| CommandError::internal(error.to_string()))?,
-            ),
-            manifest_sha256: value.manifest_sha256,
-            high_water: number(value.high_water)?,
-            entries: value
-                .entries
-                .into_iter()
-                .map(entry)
-                .collect::<std::result::Result<_, _>>()?,
-            nodes_visited: number(value.nodes_visited)?,
-            edges_visited: number(value.edges_visited)?,
-            stop_reasons: value
-                .stop_reasons
-                .into_iter()
-                .map(name)
-                .collect::<std::result::Result<_, _>>()?,
-            next_cursor: value.next_cursor,
-        })
+        let entries = value
+            .entries
+            .iter()
+            .map(entry)
+            .collect::<std::result::Result<_, _>>()?;
+        page(&value, entries)
     });
     wire::ReadLineageResponse {
         result: Some(match result {
@@ -134,17 +148,7 @@ pub fn response(
 fn required<T>(value: Option<T>) -> Result<T, CommandError> {
     value.ok_or_else(invalid)
 }
+
 fn invalid() -> CommandError {
     CommandError::invalid_input("Invalid lineage request")
-}
-fn number(value: String) -> Result<u64, CommandError> {
-    value
-        .parse()
-        .map_err(|_| CommandError::internal("Invalid lineage counter"))
-}
-fn name(value: impl serde::Serialize) -> Result<String, CommandError> {
-    match serde_json::to_value(value).map_err(CommandError::from_service_error)? {
-        serde_json::Value::String(value) => Ok(value),
-        _ => Err(CommandError::internal("Invalid lineage enum")),
-    }
 }

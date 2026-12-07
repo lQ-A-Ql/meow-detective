@@ -132,7 +132,8 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
             assert!(!run
                 .work_metrics
                 .iter()
-                .any(|work| work.stage == transport::dto::AnalysisWorkStageDto::GenerationClone));
+                .any(|work| work.stage
+                    == domain::analysis_query::AnalysisWorkStageDto::GenerationClone));
             assert_completion_timing(&run, &updates);
             Ok(())
         })
@@ -141,9 +142,9 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
 
 fn assert_completion_timing(
     run: &analysis_service::AnalysisExtractionExecution,
-    updates: &[transport::dto::AnalysisExtractionProgressDto],
+    updates: &[domain::analysis_query::AnalysisExtractionProgressDto],
 ) {
-    use transport::dto::{AnalysisExtractionPhaseDto, AnalysisWorkStageDto};
+    use domain::analysis_query::{AnalysisExtractionPhaseDto, AnalysisWorkStageDto};
     let stages = [
         AnalysisWorkStageDto::ResultBuilding,
         AnalysisWorkStageDto::Audit,
@@ -275,7 +276,7 @@ fn binding(active: &source_kernel::active_case::ActiveCase, source: &DataSourceI
 
 #[test]
 fn cancelled_real_analysis_never_emits_a_buffered_completion() {
-    use transport::dto::{AnalysisExtractionPhaseDto, AnalysisWorkStageDto};
+    use domain::analysis_query::{AnalysisExtractionPhaseDto, AnalysisWorkStageDto};
     let (_directory, active, source) = unanalyzed_source();
     let before = binding(&active, &source);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -317,7 +318,7 @@ fn cancelled_real_analysis_never_emits_a_buffered_completion() {
 
 #[test]
 fn failed_real_source_read_has_one_failed_terminal_per_category() {
-    use transport::dto::AnalysisExtractionPhaseDto;
+    use domain::analysis_query::AnalysisExtractionPhaseDto;
     let (directory, active, source) = unanalyzed_source();
     std::fs::remove_file(
         directory

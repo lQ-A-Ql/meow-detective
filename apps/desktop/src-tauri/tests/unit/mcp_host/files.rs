@@ -1,6 +1,7 @@
 use super::{call, request, server};
 use crate::state::AppState;
 use app_services::{case_service, evidence::EvidenceService};
+use domain::mcp::HostPolicy;
 use domain::{
     evidence_io::FileRangeRequest, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
@@ -10,7 +11,6 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 use serde_json::json;
 use source_kernel::source_db::{self, GlobalFileId};
 use tokio_util::sync::CancellationToken;
-use transport::dto::mcp_host::McpHostSettingsDto;
 use transport::ServiceErrorCategory;
 
 fn attach_evidence(state: &AppState, temporary: &tempfile::TempDir) -> String {
@@ -164,14 +164,14 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     assert!(!extracted_path.exists());
     let desktop = crate::mcp_host::call_tool(
         state.clone(),
-        transport::dto::mcp_host::McpHostToolCallRequestDto {
+        domain::mcp::ToolCallRequest {
             name: "forensics.extract_file".into(),
             arguments: json!({"fileId":file_id,"destinationPath":extracted_path}),
         },
     )
     .await
     .unwrap();
-    assert!(desktop.success);
+    assert!(desktop.is_object());
     assert_eq!(std::fs::read(&extracted_path).unwrap(), b"MCP byte proof");
     let bad = call(
         &endpoint,
@@ -185,10 +185,9 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
         .mcp_host
         .configure(
             state.clone(),
-            McpHostSettingsDto {
+            HostPolicy {
                 enabled: true,
-                disabled_tools: vec!["forensics.read_file".into()],
-                policy_version: 1,
+                disabled_tools: ["forensics.read_file".into()].into_iter().collect(),
             },
         )
         .await
@@ -210,7 +209,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
         .all(|event| !event.details.contains("MCP byte proof")));
     state
         .mcp_host
-        .configure(state.clone(), McpHostSettingsDto::default())
+        .configure(state.clone(), HostPolicy::default())
         .await
         .unwrap();
     *state.active_case.lock().unwrap() = Some(

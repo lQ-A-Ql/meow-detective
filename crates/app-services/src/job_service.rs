@@ -1,8 +1,8 @@
+use domain::job_query::{JobActivity, JobSnapshot, JobStatus, TraceItem, WarningItem};
 use domain::JobId;
 use persistence_sqlite::repositories::job_repo::{JobRepo, JobSummaryRow};
 use rusqlite::Connection;
 use thiserror::Error;
-use transport::dto::{JobActivityDto, JobSnapshotDto, TraceItemDto, WarningItemDto};
 
 mod structure_run;
 
@@ -34,7 +34,7 @@ impl transport::ServiceErrorCategory for JobServiceError {
     }
 }
 
-pub fn get_jobs_from_db(conn: &Connection) -> Result<Vec<JobSnapshotDto>, JobServiceError> {
+pub fn get_jobs_from_db(conn: &Connection) -> Result<Vec<JobSnapshot>, JobServiceError> {
     let repo = JobRepo::new(conn);
     let jobs = repo.list_recent(infrastructure::constants::JOB_LIST_LIMIT)?;
     jobs.into_iter()
@@ -42,14 +42,14 @@ pub fn get_jobs_from_db(conn: &Connection) -> Result<Vec<JobSnapshotDto>, JobSer
         .collect()
 }
 
-pub fn get_job_activity_from_db(conn: &Connection) -> Result<Vec<JobActivityDto>, JobServiceError> {
+pub fn get_job_activity_from_db(conn: &Connection) -> Result<Vec<JobActivity>, JobServiceError> {
     JobRepo::new(conn)
         .list_recent(infrastructure::constants::JOB_LIST_LIMIT)?
         .into_iter()
         .map(|job| {
             let warning = job_to_warning_item(&job);
             let trace = job_to_trace_item(&job);
-            Ok(JobActivityDto {
+            Ok(JobActivity {
                 job: job_snapshot(conn, job)?,
                 warning,
                 trace,
@@ -58,106 +58,43 @@ pub fn get_job_activity_from_db(conn: &Connection) -> Result<Vec<JobActivityDto>
         .collect()
 }
 
-pub fn get_job_from_db(
-    conn: &Connection,
-    job_id: &JobId,
-) -> Result<JobSnapshotDto, JobServiceError> {
+pub fn get_job_from_db(conn: &Connection, job_id: &JobId) -> Result<JobSnapshot, JobServiceError> {
     let job = JobRepo::new(conn)
         .find_by_id(job_id)?
         .ok_or_else(|| JobServiceError::NotFound(job_id.0.clone()))?;
     job_snapshot(conn, job)
 }
 
-fn job_snapshot(conn: &Connection, job: JobSummaryRow) -> Result<JobSnapshotDto, JobServiceError> {
+fn job_snapshot(conn: &Connection, job: JobSummaryRow) -> Result<JobSnapshot, JobServiceError> {
     let structure_run = structure_run::associate(conn, &job.id.0)?;
     let partial = match &structure_run {
-        Some(run) => run.state == transport::dto::StructureRunStateDto::Partial,
+        Some(run) => run.state == domain::structure::RunState::Partial,
         None => {
             job.partial || job.warning_count > 0 || job.skipped_count > 0 || job.failed_count > 0
         }
     };
     let has_db_partition = job.total_partitions > 0;
-    let meta = (!has_db_partition)
-        .then(|| parse_partition_progress(&job.detail))
-        .flatten();
-    let current_partition = has_db_partition
-        .then(|| job.current_partition.clone())
-        .flatten()
-        .or_else(|| {
-            meta.as_ref()
-                .and_then(|item| item.current_partition.clone())
-        });
-    let completed_partitions = has_db_partition
-        .then_some(job.completed_partitions)
-        .or_else(|| meta.as_ref().map(|item| item.completed_partitions));
-    let total_partitions = has_db_partition
-        .then_some(job.total_partitions)
-        .or_else(|| meta.as_ref().map(|item| item.total_partitions));
-    let partition_progress = has_db_partition
-        .then_some(job.partition_progress)
-        .or_else(|| meta.as_ref().map(|item| item.partition_progress));
-
-    Ok(JobSnapshotDto {
+    Ok(JobSnapshot {
         id: job.id.0,
         name: job.kind,
-        scope: meta
-            .as_ref()
-            .and_then(|item| item.scope.clone())
-            .unwrap_or_else(|| {
-                if job.detail.is_empty() {
-                    "Case ingest".to_string()
-                } else {
-                    job.detail.clone()
-                }
-            }),
+        scope: if job.detail.is_empty() {
+            "Case ingest".into()
+        } else {
+            job.detail.clone()
+        },
         progress: job.progress,
-        status: job.status,
-        detail: meta
-            .as_ref()
-            .map(|item| item.detail.clone())
-            .unwrap_or(job.detail),
+        status: JobStatus::from_name(&job.status)
+            .ok_or_else(|| JobServiceError::InvalidState(job.status.clone()))?,
+        detail: job.detail,
         warning_count: job.warning_count,
         skipped_count: job.skipped_count,
         failed_count: job.failed_count,
         partial,
-        current_partition,
-        completed_partitions,
-        total_partitions,
-        partition_progress,
+        current_partition: has_db_partition.then_some(job.current_partition).flatten(),
+        completed_partitions: has_db_partition.then_some(job.completed_partitions),
+        total_partitions: has_db_partition.then_some(job.total_partitions),
+        partition_progress: has_db_partition.then_some(job.partition_progress),
         structure_run,
-    })
-}
-
-#[derive(Debug, Clone)]
-struct PartitionProgressMeta {
-    scope: Option<String>,
-    detail: String,
-    current_partition: Option<String>,
-    completed_partitions: u32,
-    total_partitions: u32,
-    partition_progress: u32,
-}
-
-fn parse_partition_progress(detail: &str) -> Option<PartitionProgressMeta> {
-    let payload = detail.strip_prefix("[partition-progress] ")?;
-    let mut parts = payload.splitn(5, '|');
-    let completed: u32 = parts.next()?.parse().ok()?;
-    let total: u32 = parts.next()?.parse().ok()?;
-    let partition_progress: u32 = parts.next()?.parse().ok()?;
-    let current_partition = parts.next()?.to_string();
-    let human_detail = parts.next()?.to_string();
-
-    Some(PartitionProgressMeta {
-        scope: Some(format!(
-            "分区 {}/{}",
-            completed.saturating_add(1).min(total.max(1)),
-            total
-        )),
-        detail: human_detail,
-        current_partition: Some(current_partition),
-        completed_partitions: completed,
-        total_partitions: total,
-        partition_progress,
     })
 }
 
@@ -168,7 +105,7 @@ fn parse_partition_progress(detail: &str) -> Option<PartitionProgressMeta> {
 /// count or that failed outright, using the job's own detail text as the
 /// message. This makes existing warning signals visible without requiring a
 /// new schema.
-fn job_to_warning_item(job: &JobSummaryRow) -> Option<WarningItemDto> {
+fn job_to_warning_item(job: &JobSummaryRow) -> Option<WarningItem> {
     let has_outcome_warning =
         job.warning_count > 0 || job.skipped_count > 0 || job.failed_count > 0 || job.partial;
     let is_failed = job.status == "failed";
@@ -199,7 +136,7 @@ fn job_to_warning_item(job: &JobSummaryRow) -> Option<WarningItemDto> {
         (true, true) => "无详细信息".to_string(),
     };
 
-    Some(WarningItemDto {
+    Some(WarningItem {
         id: job.id.0.clone(),
         title,
         detail,
@@ -210,7 +147,7 @@ fn job_to_warning_item(job: &JobSummaryRow) -> Option<WarningItemDto> {
 ///
 /// This baseline reports one trace entry per recent job using its current
 /// status/detail as a coarse activity log, ordered most-recent-first.
-fn job_to_trace_item(job: &JobSummaryRow) -> TraceItemDto {
+fn job_to_trace_item(job: &JobSummaryRow) -> TraceItem {
     let ts = job
         .finished_at
         .clone()
@@ -220,7 +157,7 @@ fn job_to_trace_item(job: &JobSummaryRow) -> TraceItemDto {
     } else {
         format!("[{}] {} — {}", job.kind, job.status, job.detail)
     };
-    TraceItemDto {
+    TraceItem {
         id: job.id.0.clone(),
         ts,
         message,

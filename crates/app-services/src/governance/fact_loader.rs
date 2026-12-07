@@ -1,12 +1,12 @@
-use once_cell::sync::Lazy;
-use serde::Deserialize;
-use transport::dto::{
+use domain::analysis_query::{
     BenchmarkSnapshotDto, ErrorTaxonomyEntryDto, GovernanceFactSourceDto,
     GovernanceRuntimeCheckDto, GovernanceRuntimeResultsDto, GovernanceRuntimeSubcheckDto,
     KnownLimitationDto, ParserSupportMatrixEntryDto, ParserSupportMatrixSummaryDto,
     ReleaseGateStatusDto, SupportMaturityDto, VerificationChainStatusDto,
     VerificationGuaranteeLevelDto, VerificationResultDto,
 };
+use once_cell::sync::Lazy;
+use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

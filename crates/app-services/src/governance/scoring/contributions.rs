@@ -1,4 +1,6 @@
-use transport::dto::{GovernanceRuntimeSignalsDto, ReleaseGateEntryDto, ReleaseGateStatusDto};
+use domain::analysis_query::{
+    GovernanceRuntimeSignalsDto, ReleaseGateEntryDto, ReleaseGateStatusDto,
+};
 
 use crate::governance::fact_loader::{release_policy, ScoreContribution, ScoreDimensionPolicyFile};
 

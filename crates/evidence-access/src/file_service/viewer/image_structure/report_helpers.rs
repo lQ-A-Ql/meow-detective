@@ -1,7 +1,7 @@
 //! Shared mutations for image structure reports.
 
 use super::limits;
-use super::types::{
+use image_inspection::{
     ImageAnalysisReport, ImageFinding, ImageIssueSeverity, ImageSegmentReport, ImageWarning,
 };
 

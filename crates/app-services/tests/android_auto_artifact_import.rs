@@ -8,6 +8,7 @@ use app_services::{
     import_precheck::{prepare_import_source_config_from_path, ImportSourceMode},
     structure_run_capabilities,
 };
+use domain::analysis_query::AnalysisParseStatusDto;
 use domain::{DataSourceKind, DataSourcePlatform, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
@@ -18,7 +19,6 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 use structure_run_capabilities::StructureRunCapabilityPort;
-use transport::dto::AnalysisParseStatusDto;
 
 const INPUTS: &[(&str, &str)] = &[
     (

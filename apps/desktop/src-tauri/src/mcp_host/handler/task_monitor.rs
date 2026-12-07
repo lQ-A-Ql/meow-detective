@@ -4,27 +4,22 @@ use rmcp::{
     task_manager::{TaskContext, TaskExit},
     ErrorData,
 };
+use serde_json::Value;
 use std::time::Duration;
-use transport::dto::mcp_host::McpHostToolCallResultDto;
 
 pub(super) async fn wait_for_background_task(
     state: &AppState,
     case: &CaseContext,
-    mut result: McpHostToolCallResultDto,
+    mut result: Value,
     task_context: &TaskContext,
-) -> Result<McpHostToolCallResultDto, TaskExit> {
-    let Some((task_key, task_id)) = result
-        .data
-        .as_ref()
-        .and_then(serde_json::Value::as_object)
-        .and_then(|data| {
-            ["jobId", "taskId", "id"].into_iter().find_map(|key| {
-                data.get(key)
-                    .and_then(serde_json::Value::as_str)
-                    .map(|id| (key, id.to_owned()))
-            })
+) -> Result<Value, TaskExit> {
+    let Some((task_key, task_id)) = result.as_object().and_then(|data| {
+        ["jobId", "taskId", "id"].into_iter().find_map(|key| {
+            data.get(key)
+                .and_then(serde_json::Value::as_str)
+                .map(|id| (key, id.to_owned()))
         })
-    else {
+    }) else {
         return Ok(result);
     };
     loop {
@@ -37,13 +32,9 @@ pub(super) async fn wait_for_background_task(
             status.as_str(),
             "completed" | "failed" | "cancelled" | "warning"
         ) {
-            let data = result
-                .data
-                .as_mut()
-                .and_then(serde_json::Value::as_object_mut)
-                .ok_or_else(|| {
-                    TaskExit::Error(ErrorData::internal_error("任务结果不可用", None))
-                })?;
+            let data = result.as_object_mut().ok_or_else(|| {
+                TaskExit::Error(ErrorData::internal_error("任务结果不可用", None))
+            })?;
             data.insert("status".into(), serde_json::Value::String(status));
             data.insert("task".into(), snapshot);
             return Ok(result);
@@ -84,17 +75,22 @@ fn read_background_task(
             app_services::job_service::get_job_from_db(&connection, &domain::JobId(task_id.into()))
                 .map_err(|_| TaskExit::Error(ErrorData::invalid_request("任务不可用", None)))?;
         Ok((
-            snapshot.status.clone(),
-            serde_json::to_value(snapshot)
+            snapshot.status.as_str().to_owned(),
+            transport::jobs::snapshot_json(snapshot)
                 .map_err(|_| TaskExit::Error(ErrorData::internal_error("任务结果不可用", None)))?,
         ))
     } else {
         let snapshot = app_services::evidence_tasks::get(&connection, &active.meta.id, task_id)
             .map_err(|_| TaskExit::Error(ErrorData::invalid_request("任务不可用", None)))?;
         Ok((
-            snapshot.state.clone(),
-            serde_json::to_value(snapshot)
-                .map_err(|_| TaskExit::Error(ErrorData::internal_error("任务结果不可用", None)))?,
+            snapshot.state.as_str().to_owned(),
+            transport::evidence_tasks::task_to_proto(snapshot)
+                .map_err(|_| TaskExit::Error(ErrorData::internal_error("任务结果不可用", None)))
+                .and_then(|message| {
+                    transport::proto_json::to_value("meow.tasks.v1.EvidenceTask", &message).map_err(
+                        |_| TaskExit::Error(ErrorData::internal_error("任务结果不可用", None)),
+                    )
+                })?,
         ))
     }
 }

@@ -17,7 +17,7 @@ export function useStructureGoalSupport(
   selected: GoalMetadataEntry | undefined,
   queryIdentity: string,
 ) {
-  const identity = scope && selected ? JSON.stringify([queryIdentity, selected.key, selected.sequence]) : '';
+  const identity = scope && selected ? JSON.stringify([queryIdentity, selected.key, selected.sequence.toString()]) : '';
   const [navigation, setNavigation] = useState<{ identity: string; positions: GoalEventPosition[]; index: number }>();
   const history =
     navigation?.identity === identity
@@ -36,6 +36,7 @@ export function useStructureGoalSupport(
       let current = position;
       for (;;) {
         const page = await listStructureRunEvents({
+          caseId: scope.caseId,
           runId: scope.runId,
           cursor: current.cursor,
           limit: GOAL_EVENT_PAGE_LIMIT,

@@ -13,6 +13,7 @@ import { Slider } from '@/app/components/ui/slider';
 import type { EmulationWorkspaceModel } from '@/features/emulation/use-emulation-workspace-model';
 import { formatBytes } from '@/lib/format-bytes';
 import type { EmulationNetworkMode } from '@/types/models';
+import { EMULATION_NETWORK_MODES, EMULATION_BOOT_ROUTE_NAMES } from '@/design/emulation';
 
 interface LaunchPanelProps {
   model: EmulationWorkspaceModel;
@@ -106,10 +107,12 @@ export function BootRouteRow({ model }: LaunchPanelProps) {
           {t(`emulationPage.bootRoutes.${model.bootRoute}`)}
         </Badge>
       </div>
-      {model.recoveryMediaAvailable && model.preflight && model.preflight.recommendedBootRoute !== model.bootRoute ? (
+      {model.recoveryMediaAvailable &&
+      model.preflight &&
+      EMULATION_BOOT_ROUTE_NAMES[model.preflight.recommendedBootRoute] !== model.bootRoute ? (
         <div className="mt-2 text-[10px] text-forensics-warning-text">
           {t('emulationPage.launch.recommendedRoute', {
-            route: t(`emulationPage.bootRoutes.${model.preflight.recommendedBootRoute}`),
+            route: t(`emulationPage.bootRoutes.${EMULATION_BOOT_ROUTE_NAMES[model.preflight.recommendedBootRoute]}`),
           })}
         </div>
       ) : null}
@@ -173,16 +176,16 @@ export function OptionsFieldset({ model }: LaunchPanelProps) {
       <Field>
         <FieldLabel htmlFor="emulation-network-mode">{t('emulationPage.launch.optionNetworkMode')}</FieldLabel>
         <Select
-          value={model.options.networkMode}
-          onValueChange={(value) => model.selectNetworkMode(value as EmulationNetworkMode)}
+          value={model.options.networkMode.toString()}
+          onValueChange={(value) => model.selectNetworkMode(Number(value) as EmulationNetworkMode)}
         >
           <SelectTrigger id="emulation-network-mode" aria-label={t('emulationPage.launch.optionNetworkMode')}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {(['off', 'hostOnly', 'nat', 'bridged'] as const).map((mode) => (
-              <SelectItem key={mode} value={mode}>
-                {t(`emulationPage.launch.networkModes.${mode}`)}
+            {EMULATION_NETWORK_MODES.map((mode) => (
+              <SelectItem key={mode.value} value={mode.value.toString()}>
+                {t(`emulationPage.launch.networkModes.${mode.name}`)}
               </SelectItem>
             ))}
           </SelectContent>

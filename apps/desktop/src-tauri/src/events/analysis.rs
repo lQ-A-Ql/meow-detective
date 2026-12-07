@@ -1,10 +1,8 @@
-use transport::{
-    dto::{
-        AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto, AnalysisWorkProgressDto,
-        AnalysisWorkStageDto, FileExtractionPhaseDto, FileExtractionProgressDto,
-    },
-    proto::meow::events::analysis::v1 as wire,
+use domain::analysis_query::{
+    AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto, AnalysisWorkProgressDto,
+    AnalysisWorkStageDto,
 };
+use transport::proto::meow::events::analysis::v1 as wire;
 
 pub(super) fn extraction(
     value: &AnalysisExtractionProgressDto,
@@ -66,25 +64,5 @@ fn work(value: &AnalysisWorkProgressDto) -> wire::AnalysisWorkProgress {
         records: value.records,
         bytes: value.bytes,
         complete: value.complete,
-    }
-}
-
-pub(super) fn file(value: &FileExtractionProgressDto) -> wire::FileExtractionProgress {
-    wire::FileExtractionProgress {
-        operation_id: value.operation_id.clone(),
-        file_id: value.file_id.clone(),
-        phase: match value.phase {
-            FileExtractionPhaseDto::Preparing => wire::FileExtractionPhase::Preparing,
-            FileExtractionPhaseDto::Copying => wire::FileExtractionPhase::Copying,
-            FileExtractionPhaseDto::Finalizing => wire::FileExtractionPhase::Finalizing,
-            FileExtractionPhaseDto::Completed => wire::FileExtractionPhase::Completed,
-            FileExtractionPhaseDto::CompletedWithWarning => {
-                wire::FileExtractionPhase::CompletedWithWarning
-            }
-            FileExtractionPhaseDto::Failed => wire::FileExtractionPhase::Failed,
-        } as i32,
-        bytes_written: value.bytes_written,
-        total_bytes: value.total_bytes,
-        percent: value.percent,
     }
 }

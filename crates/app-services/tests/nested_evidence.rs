@@ -11,6 +11,7 @@ use app_services::{
         inspect_bitlocker_volume, BitLockerKeyStore, BitLockerKeyStoreError,
         BitLockerRuntimeContext, BitLockerServiceError,
     },
+    evidence::EvidenceService,
     import_precheck::ImportSourceConfig,
     nested_evidence_service,
 };
@@ -129,7 +130,7 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 .unwrap()
                 .0
             );
-            assert_eq!(result.lineage.parent_file_id.as_deref(), Some("child"));
+            assert_eq!(result.lineage.parent_file_ref.local_id(), Some("child"));
             let source = DataSourceRepo::new(conn)
                 .find_by_case(&case.active.meta.id)?
                 .into_iter()
@@ -236,32 +237,36 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 .find_by_partition_and_path(&source.id, partition_index as usize, "test.txt")?
                 .expect("browsable nested ext4 file");
             let file_id = source_kernel::source_db::encode_source_scoped_id(&source.id, &file.id.0);
-            let handle = evidence_access::file_service::open_file_handle_for_case(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &file_id,
-            )
-            .unwrap();
-            let range = evidence_access::file_service::read_file_range_for_source_case(
-                conn,
-                &case.active.case_root,
-                &case.active.meta.id,
-                &domain::evidence_io::FileRangeRequest {
-                    handle_id: handle.handle_id.clone(),
-                    offset: 0,
-                    length: 11,
-                },
-            )
-            .unwrap();
-            let bytes = range.raw_bytes;
+            let file_ref = case.file_reference(conn, &file_id);
+            let evidence = EvidenceService::new(preview_runtime.clone(), bitlocker_runtime.clone());
+            let opened = evidence
+                .open(
+                    conn,
+                    &case.active.case_root,
+                    &case.active.meta.id,
+                    &file_ref,
+                    None,
+                )
+                .unwrap();
+            let range = evidence
+                .read(
+                    &case.active.meta.id,
+                    &domain::evidence_io::FileRangeRequest {
+                        handle_id: opened.info.handle_id.clone(),
+                        offset: 0,
+                        length: 11,
+                    },
+                )
+                .unwrap();
+            assert_eq!(&range.source_revision, file_ref.source().unwrap());
+            let bytes = range.range.raw_bytes;
             assert_eq!(bytes, b"Hello World");
             assert_eq!(
                 nested_evidence_service::list_for_parent(
                     conn,
                     &case.active.case_root,
                     &case.active.meta.id,
-                    "parent",
+                    result.lineage.parent_file_ref.source().unwrap(),
                 )
                 .unwrap()[0]
                     .derived_data_source_id
@@ -273,19 +278,20 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 vhd_bytes()
             );
             change_parent_revision(&case);
-            assert!(
-                evidence_access::file_service::read_file_range_for_source_case(
-                    conn,
-                    &case.active.case_root,
+            assert!(evidence
+                .read(
                     &case.active.meta.id,
                     &domain::evidence_io::FileRangeRequest {
-                        handle_id: handle.handle_id,
+                        handle_id: opened.info.handle_id.clone(),
                         offset: 0,
                         length: 11,
                     },
                 )
-                .is_err()
-            );
+                .is_err());
+            assert!(evidence
+                .close(&case.active.meta.id, &opened.info.handle_id)
+                .unwrap());
+            assert_eq!(preview_runtime.stats().unwrap().session_count, 0);
             Ok(())
         })
         .unwrap();
@@ -301,8 +307,7 @@ fn cancelled_registration_leaves_no_derived_source_and_retry_succeeds() {
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "parent",
-                "child",
+                &case.file_reference(conn, "ds:parent:child"),
                 &revision,
                 &cancel,
             );
@@ -383,8 +388,7 @@ fn materialize(
         conn,
         &case.active.case_root,
         &case.active.meta.id,
-        "parent",
-        "child",
+        &case.file_reference(conn, "ds:parent:child"),
         revision,
         &AtomicBool::new(false),
     )

@@ -10,6 +10,8 @@ import type { SourceCaptureRef } from '../../common/v1/identity_pb';
 import { file_meow_common_v1_identity } from '../../common/v1/identity_pb';
 import type { EvidenceRef } from '../../evidence/v1/reference_pb';
 import { file_meow_evidence_v1_reference } from '../../evidence/v1/reference_pb';
+import type { RunReference } from '../../structure/v1/run_pb';
+import { file_meow_structure_v1_run } from '../../structure/v1/run_pb';
 import type { Message } from '@bufbuild/protobuf';
 
 /**
@@ -18,35 +20,14 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_sources_v1_sources: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch1tZW93L3NvdXJjZXMvdjEvc291cmNlcy5wcm90bxIPbWVvdy5zb3VyY2VzLnYxIkEKDFJ1blJlZmVyZW5jZRIOCgZydW5faWQYASABKAkSEgoKYXR0ZW1wdF9pZBgCIAEoCRINCgVzdGF0ZRgDIAEoCSLnCgoRRGF0YVNvdXJjZVN1bW1hcnkSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRraW5kGAMgASgJEhMKC3NvdXJjZV9wYXRoGAQgASgJEhMKC2ltcG9ydGVkX2F0GAUgASgJEhcKCmZpbGVfY291bnQYBiABKARIAIgBARIaCg1zdG9yYWdlX21vZGVsGAcgASgJSAGIAQESHwoSc291cmNlX2RiX3JlbF9wYXRoGAggASgJSAKIAQESGwoOaW5kZXhfcmVsX3BhdGgYCSABKAlIA4gBARIdChBzdGFnaW5nX3JlbF9wYXRoGAogASgJSASIAQESEAoIcGxhdGZvcm0YCyABKAkSFAoHcHJvZmlsZRgMIAEoCUgFiAEBEhkKDGltcG9ydF9zdGF0ZRgNIAEoCUgGiAEBEhsKDnNjaGVtYV92ZXJzaW9uGA4gASgJSAeIAQESFwoKbGFzdF9lcnJvchgPIAEoCUgIiAEBEjQKDXN0cnVjdHVyZV9ydW4YECABKAsyHS5tZW93LnNvdXJjZXMudjEuUnVuUmVmZXJlbmNlEhwKD2NhdGFsb2dfdmVyc2lvbhgRIAEoCUgJiAEBEhgKC3NvdXJjZV9oYXNoGBIgASgJSAqIAQESGAoLaGFzaF9zdGF0dXMYEyABKAlIC4gBARIhChRvcmlnaW5hbF9kaXNrX3NoYTI1NhgUIAEoCUgMiAEBEiYKGW9yaWdpbmFsX2Rpc2tfaGFzaF9zdGF0dXMYFSABKAlIDYgBARIbCg5jYW5vbmljYWxfcGF0aBgWIAEoCUgOiAEBEhoKDWV2aWRlbmNlX3NpemUYFyABKARID4gBARIYCgtyZWFkZXJfa2luZBgYIAEoCUgQiAEBEh4KEXByb3ZlbmFuY2Vfc3RhdHVzGBkgASgJSBGIAQESEAoId2FybmluZ3MYGiADKAkSOAoKcGFydGl0aW9ucxgbIAMoCzIkLm1lb3cuc291cmNlcy52MS5EYXRhU291cmNlUGFydGl0aW9uEhoKDWdwdF9kaXNrX2d1aWQYHCABKAlIEogBARI6ChFsaW51eF9yb290X21vdW50cxgdIAMoCzIfLm1lb3cuc291cmNlcy52MS5MaW51eFJvb3RNb3VudBI5CgpkZXJpdmF0aW9uGB4gASgLMiUubWVvdy5zb3VyY2VzLnYxLkRhdGFTb3VyY2VEZXJpdmF0aW9uEjEKB2NhcHR1cmUYHyABKAsyIC5tZW93LmNvbW1vbi52MS5Tb3VyY2VDYXB0dXJlUmVmEh8KEmNhdGFsb2dfZ2VuZXJhdGlvbhggIAEoCUgTiAEBQg0KC19maWxlX2NvdW50QhAKDl9zdG9yYWdlX21vZGVsQhUKE19zb3VyY2VfZGJfcmVsX3BhdGhCEQoPX2luZGV4X3JlbF9wYXRoQhMKEV9zdGFnaW5nX3JlbF9wYXRoQgoKCF9wcm9maWxlQg8KDV9pbXBvcnRfc3RhdGVCEQoPX3NjaGVtYV92ZXJzaW9uQg0KC19sYXN0X2Vycm9yQhIKEF9jYXRhbG9nX3ZlcnNpb25CDgoMX3NvdXJjZV9oYXNoQg4KDF9oYXNoX3N0YXR1c0IXChVfb3JpZ2luYWxfZGlza19zaGEyNTZCHAoaX29yaWdpbmFsX2Rpc2tfaGFzaF9zdGF0dXNCEQoPX2Nhbm9uaWNhbF9wYXRoQhAKDl9ldmlkZW5jZV9zaXplQg4KDF9yZWFkZXJfa2luZEIUChJfcHJvdmVuYW5jZV9zdGF0dXNCEAoOX2dwdF9kaXNrX2d1aWRCFQoTX2NhdGFsb2dfZ2VuZXJhdGlvbiLYAgoTRGF0YVNvdXJjZVBhcnRpdGlvbhINCgVpbmRleBgBIAEoDRIMCgRuYW1lGAIgASgJEhIKCmtpbmRfbGFiZWwYAyABKAkSDgoGc3RhdHVzGAQgASgJEg4KBm9mZnNldBgFIAEoBBIOCgZsZW5ndGgYBiABKAQSFgoJdHlwZV9ndWlkGAcgASgJSACIAQESHwoSZ3B0X3BhcnRpdGlvbl91dWlkGAggASgJSAGIAQESHAoPZmlsZXN5c3RlbV91dWlkGAkgASgJSAKIAQESFwoKZmlsZXN5c3RlbRgKIAEoCUgDiAEBEhgKC3VubG9ja19oaW50GAsgASgJSASIAQFCDAoKX3R5cGVfZ3VpZEIVChNfZ3B0X3BhcnRpdGlvbl91dWlkQhIKEF9maWxlc3lzdGVtX3V1aWRCDQoLX2ZpbGVzeXN0ZW1CDgoMX3VubG9ja19oaW50IrACCg5MaW51eFJvb3RNb3VudBIdChVmc3RhYl9wYXJ0aXRpb25faW5kZXgYASABKA0SEwoLc291cmNlX3NwZWMYAiABKAkSFQoNZXZpZGVuY2VfcGF0aBgDIAEoCRIVCg1ldmlkZW5jZV9saW5lGAQgASgNEg4KBnN0YXR1cxgFIAEoCRIlChhyZXNvbHZlZF9wYXJ0aXRpb25faW5kZXgYBiABKA1IAIgBARIcCg9maWxlc3lzdGVtX3V1aWQYByABKAlIAYgBARIfChJncHRfcGFydGl0aW9uX3V1aWQYCCABKAlIAogBAUIbChlfcmVzb2x2ZWRfcGFydGl0aW9uX2luZGV4QhIKEF9maWxlc3lzdGVtX3V1aWRCFQoTX2dwdF9wYXJ0aXRpb25fdXVpZCJiChpEYXRhU291cmNlRGVyaXZhdGlvblBhcmVudBIWCg5kYXRhX3NvdXJjZV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGtpbmQYAyABKAkSEAoIcmV2aXNpb24YBCABKAQiugEKG0RhdGFTb3VyY2VEZXJpdmF0aW9uTG9jYXRvchIdChVwYXJlbnRfZGF0YV9zb3VyY2VfaWQYASABKAkSGwoOcGFyZW50X2ZpbGVfaWQYAiABKAlIAIgBARIYChBuZXN0ZWRfZmlsZV9wYXRoGAMgASgJEg4KBm9mZnNldBgEIAEoBBIOCgZsZW5ndGgYBSABKAQSEgoKcHJvYmVfa2luZBgGIAEoCUIRCg9fcGFyZW50X2ZpbGVfaWQiqgEKFERhdGFTb3VyY2VEZXJpdmF0aW9uEhUKDXJlbGF0aW9uX2tpbmQYASABKAkSPAoHcGFyZW50cxgCIAMoCzIrLm1lb3cuc291cmNlcy52MS5EYXRhU291cmNlRGVyaXZhdGlvblBhcmVudBI9Cgdsb2NhdG9yGAMgASgLMiwubWVvdy5zb3VyY2VzLnYxLkRhdGFTb3VyY2VEZXJpdmF0aW9uTG9jYXRvciJ6CgtDYXNlTWV0cmljcxIZChFkYXRhX3NvdXJjZV9jb3VudBgBIAEoBBIaChJpbmRleGVkX2ZpbGVfY291bnQYAiABKAQSHAoUdGltZWxpbmVfZXZlbnRfY291bnQYAyABKAQSFgoOYXJ0aWZhY3RfY291bnQYBCABKAQihgEKDFJlY2VudE9iamVjdBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIOCgZkZXRhaWwYAyABKAkSDAoEdGltZRgEIAEoCRIMCgRraW5kGAUgASgJEi8KCGZpbGVfcmVmGAYgASgLMh0ubWVvdy5ldmlkZW5jZS52MS5FdmlkZW5jZVJlZiIoChVHZXREYXRhU291cmNlc1JlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCSJACgtEYXRhU291cmNlcxIxCgVpdGVtcxgBIAMoCzIiLm1lb3cuc291cmNlcy52MS5EYXRhU291cmNlU3VtbWFyeSJ8ChZHZXREYXRhU291cmNlc1Jlc3BvbnNlEi0KBXZhbHVlGAEgASgLMhwubWVvdy5zb3VyY2VzLnYxLkRhdGFTb3VyY2VzSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCIoChVHZXRDYXNlTWV0cmljc1JlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCSJ8ChZHZXRDYXNlTWV0cmljc1Jlc3BvbnNlEi0KBXZhbHVlGAEgASgLMhwubWVvdy5zb3VyY2VzLnYxLkNhc2VNZXRyaWNzSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCIqChdHZXRSZWNlbnRPYmplY3RzUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJIj0KDVJlY2VudE9iamVjdHMSLAoFaXRlbXMYASADKAsyHS5tZW93LnNvdXJjZXMudjEuUmVjZW50T2JqZWN0IoABChhHZXRSZWNlbnRPYmplY3RzUmVzcG9uc2USLwoFdmFsdWUYASABKAsyHi5tZW93LnNvdXJjZXMudjEuUmVjZW50T2JqZWN0c0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiUAoXUmVuYW1lRGF0YVNvdXJjZVJlcXVlc3QSFgoOZGF0YV9zb3VyY2VfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdjYXNlX2lkGAMgASgJIhgKFlJlbmFtZURhdGFTb3VyY2VSZXN1bHQiiQEKGFJlbmFtZURhdGFTb3VyY2VSZXNwb25zZRI4CgV2YWx1ZRgBIAEoCzInLm1lb3cuc291cmNlcy52MS5SZW5hbWVEYXRhU291cmNlUmVzdWx0SAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdGIGcHJvdG8z',
-    [file_meow_common_v1_error, file_meow_common_v1_identity, file_meow_evidence_v1_reference],
+    'Ch1tZW93L3NvdXJjZXMvdjEvc291cmNlcy5wcm90bxIPbWVvdy5zb3VyY2VzLnYxIukKChFEYXRhU291cmNlU3VtbWFyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGtpbmQYAyABKAkSEwoLc291cmNlX3BhdGgYBCABKAkSEwoLaW1wb3J0ZWRfYXQYBSABKAkSFwoKZmlsZV9jb3VudBgGIAEoBEgAiAEBEhoKDXN0b3JhZ2VfbW9kZWwYByABKAlIAYgBARIfChJzb3VyY2VfZGJfcmVsX3BhdGgYCCABKAlIAogBARIbCg5pbmRleF9yZWxfcGF0aBgJIAEoCUgDiAEBEh0KEHN0YWdpbmdfcmVsX3BhdGgYCiABKAlIBIgBARIQCghwbGF0Zm9ybRgLIAEoCRIUCgdwcm9maWxlGAwgASgJSAWIAQESGQoMaW1wb3J0X3N0YXRlGA0gASgJSAaIAQESGwoOc2NoZW1hX3ZlcnNpb24YDiABKAlIB4gBARIXCgpsYXN0X2Vycm9yGA8gASgJSAiIAQESNgoNc3RydWN0dXJlX3J1bhgQIAEoCzIfLm1lb3cuc3RydWN0dXJlLnYxLlJ1blJlZmVyZW5jZRIcCg9jYXRhbG9nX3ZlcnNpb24YESABKAlICYgBARIYCgtzb3VyY2VfaGFzaBgSIAEoCUgKiAEBEhgKC2hhc2hfc3RhdHVzGBMgASgJSAuIAQESIQoUb3JpZ2luYWxfZGlza19zaGEyNTYYFCABKAlIDIgBARImChlvcmlnaW5hbF9kaXNrX2hhc2hfc3RhdHVzGBUgASgJSA2IAQESGwoOY2Fub25pY2FsX3BhdGgYFiABKAlIDogBARIaCg1ldmlkZW5jZV9zaXplGBcgASgESA+IAQESGAoLcmVhZGVyX2tpbmQYGCABKAlIEIgBARIeChFwcm92ZW5hbmNlX3N0YXR1cxgZIAEoCUgRiAEBEhAKCHdhcm5pbmdzGBogAygJEjgKCnBhcnRpdGlvbnMYGyADKAsyJC5tZW93LnNvdXJjZXMudjEuRGF0YVNvdXJjZVBhcnRpdGlvbhIaCg1ncHRfZGlza19ndWlkGBwgASgJSBKIAQESOgoRbGludXhfcm9vdF9tb3VudHMYHSADKAsyHy5tZW93LnNvdXJjZXMudjEuTGludXhSb290TW91bnQSOQoKZGVyaXZhdGlvbhgeIAEoCzIlLm1lb3cuc291cmNlcy52MS5EYXRhU291cmNlRGVyaXZhdGlvbhIxCgdjYXB0dXJlGB8gASgLMiAubWVvdy5jb21tb24udjEuU291cmNlQ2FwdHVyZVJlZhIfChJjYXRhbG9nX2dlbmVyYXRpb24YICABKAlIE4gBAUINCgtfZmlsZV9jb3VudEIQCg5fc3RvcmFnZV9tb2RlbEIVChNfc291cmNlX2RiX3JlbF9wYXRoQhEKD19pbmRleF9yZWxfcGF0aEITChFfc3RhZ2luZ19yZWxfcGF0aEIKCghfcHJvZmlsZUIPCg1faW1wb3J0X3N0YXRlQhEKD19zY2hlbWFfdmVyc2lvbkINCgtfbGFzdF9lcnJvckISChBfY2F0YWxvZ192ZXJzaW9uQg4KDF9zb3VyY2VfaGFzaEIOCgxfaGFzaF9zdGF0dXNCFwoVX29yaWdpbmFsX2Rpc2tfc2hhMjU2QhwKGl9vcmlnaW5hbF9kaXNrX2hhc2hfc3RhdHVzQhEKD19jYW5vbmljYWxfcGF0aEIQCg5fZXZpZGVuY2Vfc2l6ZUIOCgxfcmVhZGVyX2tpbmRCFAoSX3Byb3ZlbmFuY2Vfc3RhdHVzQhAKDl9ncHRfZGlza19ndWlkQhUKE19jYXRhbG9nX2dlbmVyYXRpb24i2AIKE0RhdGFTb3VyY2VQYXJ0aXRpb24SDQoFaW5kZXgYASABKA0SDAoEbmFtZRgCIAEoCRISCgpraW5kX2xhYmVsGAMgASgJEg4KBnN0YXR1cxgEIAEoCRIOCgZvZmZzZXQYBSABKAQSDgoGbGVuZ3RoGAYgASgEEhYKCXR5cGVfZ3VpZBgHIAEoCUgAiAEBEh8KEmdwdF9wYXJ0aXRpb25fdXVpZBgIIAEoCUgBiAEBEhwKD2ZpbGVzeXN0ZW1fdXVpZBgJIAEoCUgCiAEBEhcKCmZpbGVzeXN0ZW0YCiABKAlIA4gBARIYCgt1bmxvY2tfaGludBgLIAEoCUgEiAEBQgwKCl90eXBlX2d1aWRCFQoTX2dwdF9wYXJ0aXRpb25fdXVpZEISChBfZmlsZXN5c3RlbV91dWlkQg0KC19maWxlc3lzdGVtQg4KDF91bmxvY2tfaGludCKwAgoOTGludXhSb290TW91bnQSHQoVZnN0YWJfcGFydGl0aW9uX2luZGV4GAEgASgNEhMKC3NvdXJjZV9zcGVjGAIgASgJEhUKDWV2aWRlbmNlX3BhdGgYAyABKAkSFQoNZXZpZGVuY2VfbGluZRgEIAEoDRIOCgZzdGF0dXMYBSABKAkSJQoYcmVzb2x2ZWRfcGFydGl0aW9uX2luZGV4GAYgASgNSACIAQESHAoPZmlsZXN5c3RlbV91dWlkGAcgASgJSAGIAQESHwoSZ3B0X3BhcnRpdGlvbl91dWlkGAggASgJSAKIAQFCGwoZX3Jlc29sdmVkX3BhcnRpdGlvbl9pbmRleEISChBfZmlsZXN5c3RlbV91dWlkQhUKE19ncHRfcGFydGl0aW9uX3V1aWQiYgoaRGF0YVNvdXJjZURlcml2YXRpb25QYXJlbnQSFgoOZGF0YV9zb3VyY2VfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRraW5kGAMgASgJEhAKCHJldmlzaW9uGAQgASgEIroBChtEYXRhU291cmNlRGVyaXZhdGlvbkxvY2F0b3ISHQoVcGFyZW50X2RhdGFfc291cmNlX2lkGAEgASgJEhsKDnBhcmVudF9maWxlX2lkGAIgASgJSACIAQESGAoQbmVzdGVkX2ZpbGVfcGF0aBgDIAEoCRIOCgZvZmZzZXQYBCABKAQSDgoGbGVuZ3RoGAUgASgEEhIKCnByb2JlX2tpbmQYBiABKAlCEQoPX3BhcmVudF9maWxlX2lkIqoBChREYXRhU291cmNlRGVyaXZhdGlvbhIVCg1yZWxhdGlvbl9raW5kGAEgASgJEjwKB3BhcmVudHMYAiADKAsyKy5tZW93LnNvdXJjZXMudjEuRGF0YVNvdXJjZURlcml2YXRpb25QYXJlbnQSPQoHbG9jYXRvchgDIAEoCzIsLm1lb3cuc291cmNlcy52MS5EYXRhU291cmNlRGVyaXZhdGlvbkxvY2F0b3IiegoLQ2FzZU1ldHJpY3MSGQoRZGF0YV9zb3VyY2VfY291bnQYASABKAQSGgoSaW5kZXhlZF9maWxlX2NvdW50GAIgASgEEhwKFHRpbWVsaW5lX2V2ZW50X2NvdW50GAMgASgEEhYKDmFydGlmYWN0X2NvdW50GAQgASgEIoYBCgxSZWNlbnRPYmplY3QSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGZGV0YWlsGAMgASgJEgwKBHRpbWUYBCABKAkSDAoEa2luZBgFIAEoCRIvCghmaWxlX3JlZhgGIAEoCzIdLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VSZWYiKAoVR2V0RGF0YVNvdXJjZXNSZXF1ZXN0Eg8KB2Nhc2VfaWQYASABKAkiQAoLRGF0YVNvdXJjZXMSMQoFaXRlbXMYASADKAsyIi5tZW93LnNvdXJjZXMudjEuRGF0YVNvdXJjZVN1bW1hcnkifAoWR2V0RGF0YVNvdXJjZXNSZXNwb25zZRItCgV2YWx1ZRgBIAEoCzIcLm1lb3cuc291cmNlcy52MS5EYXRhU291cmNlc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiKAoVR2V0Q2FzZU1ldHJpY3NSZXF1ZXN0Eg8KB2Nhc2VfaWQYASABKAkifAoWR2V0Q2FzZU1ldHJpY3NSZXNwb25zZRItCgV2YWx1ZRgBIAEoCzIcLm1lb3cuc291cmNlcy52MS5DYXNlTWV0cmljc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiKgoXR2V0UmVjZW50T2JqZWN0c1JlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCSI9Cg1SZWNlbnRPYmplY3RzEiwKBWl0ZW1zGAEgAygLMh0ubWVvdy5zb3VyY2VzLnYxLlJlY2VudE9iamVjdCKAAQoYR2V0UmVjZW50T2JqZWN0c1Jlc3BvbnNlEi8KBXZhbHVlGAEgASgLMh4ubWVvdy5zb3VyY2VzLnYxLlJlY2VudE9iamVjdHNIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0IlAKF1JlbmFtZURhdGFTb3VyY2VSZXF1ZXN0EhYKDmRhdGFfc291cmNlX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSDwoHY2FzZV9pZBgDIAEoCSIYChZSZW5hbWVEYXRhU291cmNlUmVzdWx0IokBChhSZW5hbWVEYXRhU291cmNlUmVzcG9uc2USOAoFdmFsdWUYASABKAsyJy5tZW93LnNvdXJjZXMudjEuUmVuYW1lRGF0YVNvdXJjZVJlc3VsdEgAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHRiBnByb3RvMw',
+    [
+      file_meow_common_v1_error,
+      file_meow_common_v1_identity,
+      file_meow_evidence_v1_reference,
+      file_meow_structure_v1_run,
+    ],
   );
-
-/**
- * @generated from message meow.sources.v1.RunReference
- */
-export type RunReference = Message<'meow.sources.v1.RunReference'> & {
-  /**
-   * @generated from field: string run_id = 1;
-   */
-  runId: string;
-
-  /**
-   * @generated from field: string attempt_id = 2;
-   */
-  attemptId: string;
-
-  /**
-   * @generated from field: string state = 3;
-   */
-  state: string;
-};
-
-/**
- * Describes the message meow.sources.v1.RunReference.
- * Use `create(RunReferenceSchema)` to create a new message.
- */
-export const RunReferenceSchema: GenMessage<RunReference> = /*@__PURE__*/ messageDesc(file_meow_sources_v1_sources, 0);
 
 /**
  * @generated from message meow.sources.v1.DataSourceSummary
@@ -128,7 +109,7 @@ export type DataSourceSummary = Message<'meow.sources.v1.DataSourceSummary'> & {
   lastError?: string | undefined;
 
   /**
-   * @generated from field: meow.sources.v1.RunReference structure_run = 16;
+   * @generated from field: meow.structure.v1.RunReference structure_run = 16;
    */
   structureRun?: RunReference | undefined;
 
@@ -219,7 +200,7 @@ export type DataSourceSummary = Message<'meow.sources.v1.DataSourceSummary'> & {
  */
 export const DataSourceSummarySchema: GenMessage<DataSourceSummary> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 1);
+  messageDesc(file_meow_sources_v1_sources, 0);
 
 /**
  * @generated from message meow.sources.v1.DataSourcePartition
@@ -287,7 +268,7 @@ export type DataSourcePartition = Message<'meow.sources.v1.DataSourcePartition'>
  */
 export const DataSourcePartitionSchema: GenMessage<DataSourcePartition> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 2);
+  messageDesc(file_meow_sources_v1_sources, 1);
 
 /**
  * @generated from message meow.sources.v1.LinuxRootMount
@@ -340,7 +321,7 @@ export type LinuxRootMount = Message<'meow.sources.v1.LinuxRootMount'> & {
  */
 export const LinuxRootMountSchema: GenMessage<LinuxRootMount> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 3);
+  messageDesc(file_meow_sources_v1_sources, 2);
 
 /**
  * @generated from message meow.sources.v1.DataSourceDerivationParent
@@ -373,7 +354,7 @@ export type DataSourceDerivationParent = Message<'meow.sources.v1.DataSourceDeri
  */
 export const DataSourceDerivationParentSchema: GenMessage<DataSourceDerivationParent> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 4);
+  messageDesc(file_meow_sources_v1_sources, 3);
 
 /**
  * @generated from message meow.sources.v1.DataSourceDerivationLocator
@@ -416,7 +397,7 @@ export type DataSourceDerivationLocator = Message<'meow.sources.v1.DataSourceDer
  */
 export const DataSourceDerivationLocatorSchema: GenMessage<DataSourceDerivationLocator> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 5);
+  messageDesc(file_meow_sources_v1_sources, 4);
 
 /**
  * @generated from message meow.sources.v1.DataSourceDerivation
@@ -444,7 +425,7 @@ export type DataSourceDerivation = Message<'meow.sources.v1.DataSourceDerivation
  */
 export const DataSourceDerivationSchema: GenMessage<DataSourceDerivation> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 6);
+  messageDesc(file_meow_sources_v1_sources, 5);
 
 /**
  * @generated from message meow.sources.v1.CaseMetrics
@@ -475,7 +456,7 @@ export type CaseMetrics = Message<'meow.sources.v1.CaseMetrics'> & {
  * Describes the message meow.sources.v1.CaseMetrics.
  * Use `create(CaseMetricsSchema)` to create a new message.
  */
-export const CaseMetricsSchema: GenMessage<CaseMetrics> = /*@__PURE__*/ messageDesc(file_meow_sources_v1_sources, 7);
+export const CaseMetricsSchema: GenMessage<CaseMetrics> = /*@__PURE__*/ messageDesc(file_meow_sources_v1_sources, 6);
 
 /**
  * @generated from message meow.sources.v1.RecentObject
@@ -516,7 +497,7 @@ export type RecentObject = Message<'meow.sources.v1.RecentObject'> & {
  * Describes the message meow.sources.v1.RecentObject.
  * Use `create(RecentObjectSchema)` to create a new message.
  */
-export const RecentObjectSchema: GenMessage<RecentObject> = /*@__PURE__*/ messageDesc(file_meow_sources_v1_sources, 8);
+export const RecentObjectSchema: GenMessage<RecentObject> = /*@__PURE__*/ messageDesc(file_meow_sources_v1_sources, 7);
 
 /**
  * @generated from message meow.sources.v1.GetDataSourcesRequest
@@ -534,7 +515,7 @@ export type GetDataSourcesRequest = Message<'meow.sources.v1.GetDataSourcesReque
  */
 export const GetDataSourcesRequestSchema: GenMessage<GetDataSourcesRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 9);
+  messageDesc(file_meow_sources_v1_sources, 8);
 
 /**
  * @generated from message meow.sources.v1.DataSources
@@ -550,7 +531,7 @@ export type DataSources = Message<'meow.sources.v1.DataSources'> & {
  * Describes the message meow.sources.v1.DataSources.
  * Use `create(DataSourcesSchema)` to create a new message.
  */
-export const DataSourcesSchema: GenMessage<DataSources> = /*@__PURE__*/ messageDesc(file_meow_sources_v1_sources, 10);
+export const DataSourcesSchema: GenMessage<DataSources> = /*@__PURE__*/ messageDesc(file_meow_sources_v1_sources, 9);
 
 /**
  * @generated from message meow.sources.v1.GetDataSourcesResponse
@@ -583,7 +564,7 @@ export type GetDataSourcesResponse = Message<'meow.sources.v1.GetDataSourcesResp
  */
 export const GetDataSourcesResponseSchema: GenMessage<GetDataSourcesResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 11);
+  messageDesc(file_meow_sources_v1_sources, 10);
 
 /**
  * @generated from message meow.sources.v1.GetCaseMetricsRequest
@@ -601,7 +582,7 @@ export type GetCaseMetricsRequest = Message<'meow.sources.v1.GetCaseMetricsReque
  */
 export const GetCaseMetricsRequestSchema: GenMessage<GetCaseMetricsRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 12);
+  messageDesc(file_meow_sources_v1_sources, 11);
 
 /**
  * @generated from message meow.sources.v1.GetCaseMetricsResponse
@@ -634,7 +615,7 @@ export type GetCaseMetricsResponse = Message<'meow.sources.v1.GetCaseMetricsResp
  */
 export const GetCaseMetricsResponseSchema: GenMessage<GetCaseMetricsResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 13);
+  messageDesc(file_meow_sources_v1_sources, 12);
 
 /**
  * @generated from message meow.sources.v1.GetRecentObjectsRequest
@@ -652,7 +633,7 @@ export type GetRecentObjectsRequest = Message<'meow.sources.v1.GetRecentObjectsR
  */
 export const GetRecentObjectsRequestSchema: GenMessage<GetRecentObjectsRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 14);
+  messageDesc(file_meow_sources_v1_sources, 13);
 
 /**
  * @generated from message meow.sources.v1.RecentObjects
@@ -670,7 +651,7 @@ export type RecentObjects = Message<'meow.sources.v1.RecentObjects'> & {
  */
 export const RecentObjectsSchema: GenMessage<RecentObjects> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 15);
+  messageDesc(file_meow_sources_v1_sources, 14);
 
 /**
  * @generated from message meow.sources.v1.GetRecentObjectsResponse
@@ -703,7 +684,7 @@ export type GetRecentObjectsResponse = Message<'meow.sources.v1.GetRecentObjects
  */
 export const GetRecentObjectsResponseSchema: GenMessage<GetRecentObjectsResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 16);
+  messageDesc(file_meow_sources_v1_sources, 15);
 
 /**
  * @generated from message meow.sources.v1.RenameDataSourceRequest
@@ -731,7 +712,7 @@ export type RenameDataSourceRequest = Message<'meow.sources.v1.RenameDataSourceR
  */
 export const RenameDataSourceRequestSchema: GenMessage<RenameDataSourceRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 17);
+  messageDesc(file_meow_sources_v1_sources, 16);
 
 /**
  * @generated from message meow.sources.v1.RenameDataSourceResult
@@ -744,7 +725,7 @@ export type RenameDataSourceResult = Message<'meow.sources.v1.RenameDataSourceRe
  */
 export const RenameDataSourceResultSchema: GenMessage<RenameDataSourceResult> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 18);
+  messageDesc(file_meow_sources_v1_sources, 17);
 
 /**
  * @generated from message meow.sources.v1.RenameDataSourceResponse
@@ -777,4 +758,4 @@ export type RenameDataSourceResponse = Message<'meow.sources.v1.RenameDataSource
  */
 export const RenameDataSourceResponseSchema: GenMessage<RenameDataSourceResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_sources_v1_sources, 19);
+  messageDesc(file_meow_sources_v1_sources, 18);

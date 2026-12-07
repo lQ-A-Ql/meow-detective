@@ -24,14 +24,14 @@ const metrics: McpHostMetrics = {
   running: true,
   activeRequests: 1,
   queuedRequests: 0,
-  totalCalls: 12,
-  successfulCalls: 11,
-  failedCalls: 1,
-  cancelledCalls: 0,
-  totalDurationMs: 2400,
-  averageDurationMs: 200,
-  currentRssMb: 512,
-  peakRssMb: 640,
+  totalCalls: 12n,
+  successfulCalls: 11n,
+  failedCalls: 1n,
+  cancelledCalls: 0n,
+  totalDurationMs: 2400n,
+  averageDurationMs: 200n,
+  currentRssMb: 512n,
+  peakRssMb: 640n,
 };
 
 const jobs: JobSnapshot[] = [

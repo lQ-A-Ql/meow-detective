@@ -1,11 +1,7 @@
-use domain::DataSourceId;
 use serde_json::Value;
-use transport::commands::{
-    GetAnalysisExtractionRequest, GetAnalysisSourceRequest, GetAndroidPackagesRequest,
-    GetEvtxEventSummaryRequest, GetPluginFamilyEntriesRequest,
-};
+use transport::analysis::mcp as requests;
 
-use super::arguments::{parse_arguments, validate_arguments};
+use super::arguments::validate_arguments;
 use super::{McpHostQueryContext, McpHostServiceError};
 use crate::analysis_service::AnalysisSourceReadRuntime;
 mod case;
@@ -28,6 +24,7 @@ pub fn execute_analysis_tool(
     match name {
         "forensics.get_analysis_system_info"
         | "forensics.get_evidence_classification_summary"
+        | "forensics.get_file_classification_board"
         | "forensics.get_registry_summary"
         | "forensics.get_registry_structured_summary"
         | "forensics.get_browser_history_summary"
@@ -60,6 +57,7 @@ fn execute_source_tool(
         | "forensics.get_registry_structured_summary" => {
             execute_summary_tool(context, name, arguments)
         }
+        "forensics.get_file_classification_board" => classification_board(context, arguments),
         "forensics.get_registry_summary"
         | "forensics.get_browser_history_summary"
         | "forensics.get_email_summary"
@@ -77,6 +75,39 @@ fn execute_source_tool(
     }
 }
 
+fn classification_board(
+    context: &McpHostAnalysisQueryContext<'_>,
+    arguments: &Value,
+) -> Result<Value, McpHostServiceError> {
+    let request: transport::proto::meow::analysis::classification::v1::GetFileClassificationBoardRequest =
+        transport::proto_json::from_value(
+            "meow.analysis.classification.v1.GetFileClassificationBoardRequest", arguments.clone(),
+        ).map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
+    if request.data_source_id.trim().is_empty()
+        || request
+            .sample_size
+            .is_some_and(|size| !(1..=5000).contains(&size))
+    {
+        return Err(McpHostServiceError::InvalidInput);
+    }
+    let board = crate::analysis_service::get_file_classification_board(
+        context.query.connection,
+        context.query.case_root,
+        &context.query.case_meta.id,
+        &domain::DataSourceId(request.data_source_id),
+        request.sample_size.unwrap_or(300),
+        context.runtime,
+    )
+    .map_err(analysis_error)?;
+    let board = transport::classification::board(board)
+        .map_err(|error| McpHostServiceError::Invalid(error.message))?;
+    transport::proto_json::to_value(
+        "meow.analysis.classification.v1.FileClassificationBoard",
+        &board,
+    )
+    .map_err(McpHostServiceError::from)
+}
+
 fn execute_summary_tool(
     context: &McpHostAnalysisQueryContext<'_>,
     name: &str,
@@ -84,8 +115,9 @@ fn execute_summary_tool(
 ) -> Result<Value, McpHostServiceError> {
     match name {
         "forensics.get_analysis_system_info" => {
-            let request = source_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request = requests::source(&context.query.case_meta.id.0, arguments)
+                .map_err(request_error)?;
+            let source_id = request.data_source_id;
             let result = crate::analysis_service::get_source_system_info(
                 context.query.connection,
                 context.query.case_root,
@@ -96,8 +128,9 @@ fn execute_summary_tool(
             to_value(result)
         }
         "forensics.get_evidence_classification_summary" => {
-            let request = source_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request = requests::source(&context.query.case_meta.id.0, arguments)
+                .map_err(request_error)?;
+            let source_id = request.data_source_id;
             let result = crate::analysis_service::get_source_evidence_summary(
                 context.query.connection,
                 context.query.case_root,
@@ -107,8 +140,9 @@ fn execute_summary_tool(
             to_value(result)
         }
         "forensics.get_registry_structured_summary" => {
-            let request = source_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request = requests::source(&context.query.case_meta.id.0, arguments)
+                .map_err(request_error)?;
+            let source_id = request.data_source_id;
             let result = crate::analysis_service::get_source_registry_structured_summary(
                 context.query.connection,
                 context.query.case_root,
@@ -128,8 +162,9 @@ fn execute_paged_tool(
 ) -> Result<Value, McpHostServiceError> {
     match name {
         "forensics.get_registry_summary" => {
-            let request = extraction_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request =
+                requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+            let source_id = request.source.data_source_id;
             let result = crate::analysis_service::get_source_registry_summary(
                 context.query.connection,
                 context.query.case_root,
@@ -141,8 +176,9 @@ fn execute_paged_tool(
             to_value(result)
         }
         "forensics.get_browser_history_summary" => {
-            let request = extraction_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request =
+                requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+            let source_id = request.source.data_source_id;
             let result = crate::analysis_service::get_source_browser_summary(
                 context.query.connection,
                 context.query.case_root,
@@ -154,8 +190,9 @@ fn execute_paged_tool(
             to_value(result)
         }
         "forensics.get_email_summary" => {
-            let request = extraction_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request =
+                requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+            let source_id = request.source.data_source_id;
             let result = crate::analysis_service::get_source_email_summary(
                 context.query.connection,
                 context.query.case_root,
@@ -167,22 +204,24 @@ fn execute_paged_tool(
             to_value(result)
         }
         "forensics.get_event_log_events" => {
-            let request = evtx_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request =
+                requests::evtx(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+            let source_id = request.page.source.data_source_id;
             let result = crate::analysis_service::get_source_evtx_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
                 &source_id,
                 request.view,
-                request.offset,
-                request.limit,
+                request.page.offset,
+                request.page.limit,
             );
             to_value(result)
         }
         "forensics.get_linux_artifact_summary" => {
-            let request = extraction_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request =
+                requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+            let source_id = request.source.data_source_id;
             let result = crate::analysis_service::get_source_linux_summary(
                 context.query.connection,
                 context.query.case_root,
@@ -195,28 +234,35 @@ fn execute_paged_tool(
         }
         "forensics.list_linux_services"
         | "forensics.list_docker_containers"
-        | "forensics.list_docker_images" => {
-            let request = extraction_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
-            let config_kind = match name {
-                "forensics.list_linux_services" => "systemdServiceUnit",
-                "forensics.list_docker_containers" => "dockerContainer",
-                "forensics.list_docker_images" => "dockerImage",
-                _ => unreachable!(),
-            };
-            let result = crate::analysis_service::get_source_linux_system_config_page(
-                context.query.connection,
-                context.query.case_root,
-                &context.query.case_meta.id,
-                &source_id,
-                config_kind,
-                request.offset,
-                request.limit,
-            );
-            to_value(result)
-        }
+        | "forensics.list_docker_images" => linux_system_config(context, name, arguments),
         _ => Err(McpHostServiceError::InvalidInput),
     }
+}
+
+fn linux_system_config(
+    context: &McpHostAnalysisQueryContext<'_>,
+    name: &str,
+    arguments: &Value,
+) -> Result<Value, McpHostServiceError> {
+    let request =
+        requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let source_id = request.source.data_source_id;
+    let config_kind = match name {
+        "forensics.list_linux_services" => "systemdServiceUnit",
+        "forensics.list_docker_containers" => "dockerContainer",
+        "forensics.list_docker_images" => "dockerImage",
+        _ => unreachable!(),
+    };
+    let result = crate::analysis_service::get_source_linux_system_config_page(
+        context.query.connection,
+        context.query.case_root,
+        &context.query.case_meta.id,
+        &source_id,
+        config_kind,
+        request.offset,
+        request.limit,
+    );
+    to_value(result)
 }
 
 fn execute_source_detail_tool(
@@ -226,8 +272,9 @@ fn execute_source_detail_tool(
 ) -> Result<Value, McpHostServiceError> {
     match name {
         "forensics.get_android_device_info" => {
-            let request = source_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request = requests::source(&context.query.case_meta.id.0, arguments)
+                .map_err(request_error)?;
+            let source_id = request.data_source_id;
             let result = crate::analysis_service::get_source_android_device_info(
                 context.query.connection,
                 context.query.case_root,
@@ -237,8 +284,9 @@ fn execute_source_detail_tool(
             to_value(result)
         }
         "forensics.get_android_package_summary" => {
-            let request = android_packages_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request =
+                requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+            let source_id = request.source.data_source_id;
             let result = crate::analysis_service::get_source_android_package_summary(
                 context.query.connection,
                 context.query.case_root,
@@ -251,8 +299,9 @@ fn execute_source_detail_tool(
             to_value(result)
         }
         "forensics.get_plugin_family_entries" => {
-            let request = plugin_family_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
+            let request = requests::plugin(&context.query.case_meta.id.0, arguments)
+                .map_err(request_error)?;
+            let source_id = request.page.source.data_source_id;
             let result = crate::analysis_service::get_source_plugin_family_entries(
                 context.query.connection,
                 context.query.case_root,
@@ -260,8 +309,8 @@ fn execute_source_detail_tool(
                 &source_id,
                 &request.plugin_id,
                 &request.family,
-                request.offset,
-                request.limit,
+                request.page.offset,
+                request.page.limit,
             );
             to_value(result)
         }
@@ -269,50 +318,8 @@ fn execute_source_detail_tool(
     }
 }
 
-fn source_request(arguments: &Value) -> Result<GetAnalysisSourceRequest, McpHostServiceError> {
-    let request: GetAnalysisSourceRequest = parse_arguments(arguments)?;
-    request
-        .validate()
-        .map_err(|_| McpHostServiceError::InvalidInput)?;
-    Ok(request)
-}
-
-fn extraction_request(
-    arguments: &Value,
-) -> Result<GetAnalysisExtractionRequest, McpHostServiceError> {
-    let mut request: GetAnalysisExtractionRequest = parse_arguments(arguments)?;
-    request
-        .validate()
-        .map_err(|_| McpHostServiceError::InvalidInput)?;
-    Ok(request)
-}
-
-fn evtx_request(arguments: &Value) -> Result<GetEvtxEventSummaryRequest, McpHostServiceError> {
-    let mut request: GetEvtxEventSummaryRequest = parse_arguments(arguments)?;
-    request
-        .validate()
-        .map_err(|_| McpHostServiceError::InvalidInput)?;
-    Ok(request)
-}
-
-fn android_packages_request(
-    arguments: &Value,
-) -> Result<GetAndroidPackagesRequest, McpHostServiceError> {
-    let mut request: GetAndroidPackagesRequest = parse_arguments(arguments)?;
-    request
-        .validate()
-        .map_err(|_| McpHostServiceError::InvalidInput)?;
-    Ok(request)
-}
-
-fn plugin_family_request(
-    arguments: &Value,
-) -> Result<GetPluginFamilyEntriesRequest, McpHostServiceError> {
-    let mut request: GetPluginFamilyEntriesRequest = parse_arguments(arguments)?;
-    request
-        .validate()
-        .map_err(|_| McpHostServiceError::InvalidInput)?;
-    Ok(request)
+fn request_error(error: transport::CommandError) -> McpHostServiceError {
+    McpHostServiceError::Invalid(error.message)
 }
 
 fn to_value<T: serde::Serialize>(

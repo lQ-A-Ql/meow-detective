@@ -1,18 +1,20 @@
 use crate::state::AppState;
 use app_services::registry_browser_service;
-use tauri::State;
-use transport::{
-    dto::{RegistryValuePageDto, RegistryValuesRequestDto},
-    CommandError,
+use tauri::{
+    ipc::{Request, Response},
+    State,
 };
 
-#[tauri::command]
-pub async fn list_registry_values(
+#[tauri::command(async)]
+pub fn list_registry_values(
     state: State<'_, AppState>,
-    request: RegistryValuesRequestDto,
-) -> Result<RegistryValuePageDto, CommandError> {
-    super::support::run(state.inner().clone(), move |registry, ctx| {
-        registry_browser_service::list_values(registry, ctx, request)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    super::support::run_proto(
+        state.inner().clone(),
+        request,
+        transport::registry_browser::values,
+        registry_browser_service::list_values,
+        transport::registry_browser::values_response,
+    )
 }

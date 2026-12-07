@@ -1,5 +1,6 @@
 use app_services::timeline_service::get_timeline_facets_for_case;
 use chrono::{DateTime, TimeZone, Utc};
+use domain::timeline::query::{TimelineFacetCount, TimelineFacets};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::fjall::{
     instrumentation, PersistMode, TimelineRecord, TimelineRecordStore,
@@ -8,7 +9,6 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use source_kernel::active_case::ActiveCase;
 use std::collections::BTreeMap;
-use domain::timeline::query::{TimelineFacetCount, TimelineFacets};
 
 const SOURCE: &str = "source-a";
 const DAY_SECONDS: i64 = 86_400;
@@ -648,11 +648,7 @@ fn case_facets_reject_a_nonempty_source_with_unprepared_counts() {
     );
 }
 
-fn assert_record_oracle(
-    result: &TimelineFacets,
-    records: &[TimelineRecord],
-    filter: &FacetFilter,
-) {
+fn assert_record_oracle(result: &TimelineFacets, records: &[TimelineRecord], filter: &FacetFilter) {
     let parse = |value: &str| DateTime::parse_from_rfc3339(value).unwrap().timestamp();
     let start = filter.start.as_deref().map(parse);
     let end = filter.end.as_deref().map(parse);

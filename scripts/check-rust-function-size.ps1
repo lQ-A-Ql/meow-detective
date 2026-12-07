@@ -60,6 +60,9 @@ function Get-NormalizedRelativePath {
 function Get-ProductionRustFiles {
   $files = @()
   foreach ($entry in @(Get-RustGuardFiles -RepoRoot $repoRoot -Mode Production)) {
+    if (Test-RustGuardGeneratedProtobufFile -RepoRoot $repoRoot -File $entry.File) {
+      continue
+    }
     $files += $entry.File
   }
   return $files
@@ -1036,6 +1039,7 @@ namespace Stage0
 }
 
 function Invoke-ScannerSelfTest {
+  Invoke-RustGuardGeneratedProtobufSelfTest -RepoRoot $repoRoot
   Invoke-RustGuardWorkspaceDiscoverySelfTest -Encoding $StrictUtf8 -CodeTargetAssertion {
     param($File, $Content, $HelperFile, $HelperContent)
 

@@ -3,7 +3,7 @@
 use super::limits;
 use super::report_helpers::push_finding;
 use super::source::{ScanError, ScanReader};
-use super::types::{ImageAnalysisReport, ImageFinding, ImageFormat, ImageIssueSeverity};
+use image_inspection::{ImageAnalysisReport, ImageFinding, ImageFormat, ImageIssueSeverity};
 
 pub(super) fn finish_structure(report: &mut ImageAnalysisReport, file_size: u64) {
     let Some(structure) = report.structure.as_mut() else {

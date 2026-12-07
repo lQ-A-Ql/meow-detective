@@ -82,6 +82,89 @@ function Test-RustGuardProductionRepositoryPath {
   return $true
 }
 
+function Test-RustGuardGeneratedProtobufFile {
+  param(
+    [Parameter(Mandatory = $true)][string]$RepoRoot,
+    [Parameter(Mandatory = $true)][System.IO.FileInfo]$File
+  )
+
+  $path = Get-RustGuardRepositoryRelativePath -RepoRoot $RepoRoot -FullName $File.FullName
+  $prefix = 'crates/transport/src/proto/meow/'
+  if (-not $path.StartsWith($prefix, [System.StringComparison]::Ordinal)) {
+    return $false
+  }
+  $module = $path.Substring($prefix.Length)
+  if ($module -cnotmatch '^(?:[a-z][a-z0-9_]*/)*v[1-9][0-9]*\.rs$') {
+    return $false
+  }
+  $schemaDirectory = Join-Path $RepoRoot ('proto/meow/' + $module.Substring(0, $module.Length - 3))
+  if (-not (Test-Path -LiteralPath $schemaDirectory -PathType Container)) {
+    return $false
+  }
+  if ((Test-RustGuardPathContainsReparsePoint -RootPath $RepoRoot -TargetPath $File.FullName) -or
+      (Test-RustGuardPathContainsReparsePoint -RootPath $RepoRoot -TargetPath $schemaDirectory)) {
+    return $false
+  }
+  $schemas = @(Get-ChildItem -LiteralPath $schemaDirectory -File -Filter '*.proto')
+  if ($schemas.Count -eq 0) {
+    return $false
+  }
+  foreach ($schema in $schemas) {
+    if (Test-RustGuardPathContainsReparsePoint -RootPath $RepoRoot -TargetPath $schema.FullName) {
+      return $false
+    }
+  }
+  $content = Read-RustGuardStrictUtf8Text -Path $File.FullName
+  return $content.StartsWith("// @generated`n", [System.StringComparison]::Ordinal) -or
+    $content.StartsWith("// @generated`r`n", [System.StringComparison]::Ordinal)
+}
+
+function Invoke-RustGuardGeneratedProtobufSelfTest {
+  param([Parameter(Mandatory = $true)][string]$RepoRoot)
+
+  $workspace = Join-Path $RepoRoot ('.codex-tmp/rust-protobuf-guard-' + [guid]::NewGuid().ToString('N'))
+  $encoding = New-Object System.Text.UTF8Encoding($false)
+  try {
+    $schemaDirectory = Join-Path $workspace 'proto/meow/sample/v1'
+    [void][System.IO.Directory]::CreateDirectory($schemaDirectory)
+    [System.IO.File]::WriteAllText(
+      (Join-Path $schemaDirectory 'sample.proto'),
+      'syntax = "proto3"; package meow.sample.v1; message Sample {}',
+      $encoding
+    )
+    foreach ($case in @(
+      @{ Path = 'crates/transport/src/proto/meow/sample/v1.rs'; Content = "// @generated`n"; Expected = $true },
+      @{ Path = 'crates/transport/src/proto/meow/sample/v1.rs'; Content = "// @generated`r`n"; Expected = $true },
+      @{ Path = 'crates/transport/src/proto/meow/sample/v1.rs'; Content = "pub struct Sample;`n"; Expected = $false },
+      @{ Path = 'crates/transport/src/proto/meow/unknown/v1.rs'; Content = "// @generated`n"; Expected = $false },
+      @{ Path = 'crates/transport/src/proto/meow/sample/v2.rs'; Content = "// @generated`n"; Expected = $false },
+      @{ Path = 'crates/transport/src/proto/meow/sample/helper.rs'; Content = "// @generated`n"; Expected = $false },
+      @{ Path = 'crates/transport/src/proto/meow/sample/mod.rs'; Content = "// @generated`n"; Expected = $false },
+      @{ Path = 'crates/transport/src/proto/meow/mod.rs'; Content = "// @generated`n"; Expected = $false },
+      @{ Path = 'crates/transport/src/proto/meow/structure/mod.rs'; Content = "// @generated`n"; Expected = $false },
+      @{ Path = 'crates/transport/src/proto/mod.rs'; Content = "// @generated`n"; Expected = $false },
+      @{ Path = 'crates/sample/src/generated/v1.rs'; Content = "// @generated`n"; Expected = $false },
+      @{ Path = 'crates/sample/src/proto/meow/sample/v1.rs'; Content = "// @generated`n"; Expected = $false }
+    )) {
+      $path = Join-Path $workspace $case.Path
+      [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $path))
+      [System.IO.File]::WriteAllText($path, $case.Content, $encoding)
+      $actual = Test-RustGuardGeneratedProtobufFile -RepoRoot $workspace -File (Get-Item -LiteralPath $path)
+      if ($actual -ne $case.Expected) {
+        throw "Protobuf generation ownership check failed for $($case.Path): expected $($case.Expected), found $actual"
+      }
+    }
+  } finally {
+    if (Test-Path -LiteralPath $workspace) {
+      $owned = Get-RustGuardRepositoryRelativePath -RepoRoot $RepoRoot -FullName $workspace
+      if (-not $owned.StartsWith('.codex-tmp/rust-protobuf-guard-', [System.StringComparison]::Ordinal)) {
+        throw "Protobuf guard self-test workspace is outside its owned directory: $workspace"
+      }
+      Remove-Item -LiteralPath $workspace -Recurse -Force
+    }
+  }
+}
+
 if (-not ('Stage0.RustGuardLexicalMasker' -as [type])) {
   Add-Type -Language CSharp -TypeDefinition @'
 using System;

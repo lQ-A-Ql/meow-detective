@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use transport::dto::{PerformanceMetricDto, PerformanceReportDto, PerformanceReportSummaryDto};
+use domain::import::{PerformanceMetric, PerformanceReport, PerformanceReportSummary};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PerfSample {
@@ -32,8 +32,8 @@ pub fn rows_per_sec(rows: u64, elapsed_ms: u64) -> Option<f64> {
     Some(rows as f64 * 1000.0 / elapsed_ms as f64)
 }
 
-pub fn metric(key: impl Into<String>, value: f64, unit: impl Into<String>) -> PerformanceMetricDto {
-    PerformanceMetricDto {
+pub fn metric(key: impl Into<String>, value: f64, unit: impl Into<String>) -> PerformanceMetric {
+    PerformanceMetric {
         key: key.into(),
         value,
         unit: unit.into(),
@@ -45,10 +45,10 @@ pub fn report(
     job_id: Option<String>,
     elapsed_ms: u64,
     summary: impl Into<String>,
-    metrics: Vec<PerformanceMetricDto>,
-) -> PerformanceReportDto {
-    PerformanceReportDto {
-        summary: PerformanceReportSummaryDto {
+    metrics: Vec<PerformanceMetric>,
+) -> PerformanceReport {
+    PerformanceReport {
+        summary: PerformanceReportSummary {
             report_id: report_id.into(),
             job_id,
             generated_at: chrono::Utc::now().to_rfc3339(),

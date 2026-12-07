@@ -1,3 +1,6 @@
+import type { HostMetrics, HostSettings, HostStatus, HostTool } from '@/gen/proto/meow/mcp/v1/management_pb';
+import type { ApiErrorDto } from './common';
+
 export interface JsonSchema {
   type: string;
   properties?: Record<string, JsonSchema>;
@@ -6,82 +9,19 @@ export interface JsonSchema {
   description?: string;
 }
 
-export interface McpHostSettings {
-  enabled: boolean;
-  disabledTools: string[];
-  policyVersion?: number;
-}
+export type McpHostSettings = Omit<HostSettings, '$typeName'>;
 
-export interface McpHostStatus {
+export type McpHostStatus = Omit<HostStatus, '$typeName' | 'settings'> & {
   settings: McpHostSettings;
-  running: boolean;
-  endpoint: string;
-  lastError?: string;
-}
+};
 
-export interface McpHostTool {
-  name: string;
-  description: string;
+export type McpHostTool = Omit<HostTool, '$typeName' | 'inputSchema' | 'outputSchema'> & {
   inputSchema: JsonSchema;
   outputSchema: JsonSchema;
-  readOnly: boolean;
-  destructive: boolean;
-}
+};
 
-export interface McpHostToolCallResult {
-  success: boolean;
-  data?: unknown;
-  error?: string;
-  errorDetails?: import('./common').ApiErrorDto;
-}
+export type McpHostToolCallResult =
+  | { success: true; data: unknown; error?: never; errorDetails?: never }
+  | { success: false; data?: never; error: string; errorDetails: ApiErrorDto };
 
-export interface McpHostMetrics {
-  running: boolean;
-  activeRequests: number;
-  queuedRequests: number;
-  totalCalls: number;
-  successfulCalls: number;
-  failedCalls: number;
-  cancelledCalls: number;
-  totalDurationMs: number;
-  averageDurationMs: number;
-  currentRssMb: number;
-  peakRssMb: number;
-}
-
-export interface McpHostListFilesRequest {
-  dataSourceId: string;
-  parentId?: string;
-  offset?: number;
-  limit?: number;
-}
-
-export interface McpHostFileRequest {
-  fileId: string;
-}
-
-export type McpHostFileEncoding = 'auto' | 'utf8' | 'base64';
-
-export interface McpHostReadFileRequest extends McpHostFileRequest {
-  offset?: number;
-  length?: number;
-  encoding?: McpHostFileEncoding;
-}
-
-export interface McpHostExtractFileRequest extends McpHostFileRequest {
-  destinationPath?: string;
-  relativePath?: string;
-  overwrite?: boolean;
-}
-
-export interface McpHostFileChunk {
-  fileId: string;
-  size: number;
-  offset: number;
-  bytesRead: number;
-  nextOffset: number;
-  eof: boolean;
-  encoding: McpHostFileEncoding;
-  content: string;
-  chunkSha256: string;
-}
+export type McpHostMetrics = Omit<HostMetrics, '$typeName'>;

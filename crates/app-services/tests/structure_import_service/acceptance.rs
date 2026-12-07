@@ -2,15 +2,12 @@ use domain::structure::{
     AcquisitionId, RunOwner, SourceCaptureRef, StructureBootstrapResult,
     StructureImportAnalysisMode, StructureInputRef, StructureSubmission,
 };
+use domain::structure_query::{RunInputRequest, RunPageRequest, RunRequest};
 use persistence_sqlite::repositories::case_repo::CaseRepo;
 use source_kernel::active_case::ActiveCase;
 use structure_runtime::{
     structure_run_query_service::StructureRunQueryService,
     structure_run_service::{submit_structure_run, StructureRunServiceError},
-};
-use transport::dto::{
-    StructureRunInputRequestDto, StructureRunPageRequestDto, StructureRunRequestDto,
-    StructureRunStateDto,
 };
 
 use super::*;
@@ -61,18 +58,17 @@ fn local_disk_submission_is_queryable_and_preserves_explicit_import_settings() {
     let summary = StructureRunQueryService::new()
         .get_run(
             &active(&fixture),
-            &StructureRunRequestDto {
+            &RunRequest {
+                case_id: fixture.case_id.0.clone(),
                 run_id: owner.key.run_id.clone(),
             },
         )
         .unwrap();
-    assert_eq!(summary.state, StructureRunStateDto::Queued);
-    assert_eq!(summary.run_id, owner.key.run_id);
-    assert_eq!(summary.attempt_id, owner.attempt_id);
-    assert_eq!(summary.activity_count, "0");
-    assert!(!serde_json::to_string(&summary)
-        .unwrap()
-        .contains("PhysicalDrive"));
+    assert_eq!(summary.reference.state, RunState::Queued);
+    assert_eq!(summary.reference.run_id, owner.key.run_id);
+    assert_eq!(summary.reference.attempt_id, owner.attempt_id);
+    assert_eq!(summary.activity_count, 0);
+    assert!(!format!("{summary:?}").contains("PhysicalDrive"));
     assert!(DataSourceRepo::new(&fixture.connection)
         .find_by_case(&fixture.case_id)
         .unwrap()
@@ -158,14 +154,15 @@ pub(super) fn assert_public_bootstrap(
     let input = service
         .get_input(
             &active,
-            &StructureRunInputRequestDto {
+            &RunInputRequest {
+                case_id: fixture.case_id.0.clone(),
                 run_id: owner.key.run_id.clone(),
                 attempt_id: owner.attempt_id.clone(),
                 ticket_id: intake.ticket_id.clone(),
             },
         )
         .unwrap();
-    let result: StructureBootstrapResult = serde_json::from_str(&input.result_json).unwrap();
+    let result = &input.result;
     let StructureBootstrapResult::Observed { receipt } = result else {
         panic!("the actual input requires its metadata observation receipt");
     };
@@ -179,12 +176,14 @@ pub(super) fn assert_public_bootstrap(
     let page = service
         .list_activities(
             &active,
-            &StructureRunPageRequestDto {
+            &RunPageRequest {
+                case_id: fixture.case_id.0.clone(),
                 run_id: owner.key.run_id.clone(),
                 cursor: None,
                 limit: 128,
                 page_bytes: 4 * 1024 * 1024,
             },
+            transport::structure_runs::activity_sizing(),
         )
         .unwrap();
     assert!(page.next_cursor.is_none());
@@ -192,10 +191,7 @@ pub(super) fn assert_public_bootstrap(
         activity.work_key == input.work_key
             && activity.output_receipt.as_deref() == Some(receipt.id.as_str())
     }));
-    for wire in [
-        serde_json::to_string(&input).unwrap(),
-        serde_json::to_string(&page).unwrap(),
-    ] {
+    for wire in [format!("{input:?}"), format!("{page:?}")] {
         assert!(!wire.contains("sourcePath"));
         assert!(!wire.contains("source_path"));
         assert!(!wire.contains("public-medium"));

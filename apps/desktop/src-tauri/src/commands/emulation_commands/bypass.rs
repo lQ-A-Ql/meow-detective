@@ -1,170 +1,162 @@
-use tauri::State;
-use transport::CommandError;
-
-use crate::commands::command_support::{
-    get_case_connection, get_case_read_connection, require_active_case,
-    write_emulation_edit_audit_log, EmulationAuditEvent,
+use super::support;
+use crate::{
+    commands::command_support::{write_emulation_edit_audit_log, EmulationAuditEvent},
+    state::AppState,
 };
-use crate::commands::emulation_commands::worker::run_emulation_blocking;
-use crate::state::AppState;
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::{emulation as codec, proto::meow::emulation::v1 as wire, CommandError};
 
-#[tauri::command]
-pub async fn get_emulation_bypass_accounts(
+#[tauri::command(async)]
+pub fn apply_emulation_bypass(
     state: State<'_, AppState>,
-    data_source_id: String,
-    partition_index: u32,
-) -> Result<Vec<transport::dto::EmulationBypassAccountDto>, CommandError> {
-    if data_source_id.trim().is_empty() {
-        return Err(CommandError::invalid_input("data source id is required"));
-    }
-    let app_state = state.inner().clone();
-    run_emulation_blocking("list-windows-accounts", move || {
-        let active = require_active_case(&app_state)?;
-        let connection = get_case_read_connection(&app_state)?;
-        app_services::emulation_bypass::list_bypass_accounts(
-            &app_services::emulation_bypass::BypassCaseContext {
-                case_conn: &connection,
-                case_root: &active.case_root,
-                case_id: &active.meta.id,
-                data_source_id: &domain::DataSourceId(data_source_id),
-            },
-            partition_index,
-        )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded =
+        crate::commands::protobuf::decode::<wire::BypassRequest>(&request).and_then(|input| {
+            let active = support::session(&state, &input.case_id, &input.session_id)?;
+            let action = codec::action(input.action)?;
+            Ok((active, input, action))
+        });
+    let state = state.inner().clone();
+    support::run(
+        "windows-bypass",
+        move || {
+            let (active, input, action) = decoded?;
+            let connection = state
+                .get_connection()
+                .map_err(CommandError::from_service_error)?;
+            let result = state
+                .emulation_registry
+                .apply_bypass(
+                    &crate::emulation_registry::BypassCaseRef {
+                        case_conn: &connection,
+                        case_root: &active.case_root,
+                        case_id: &active.meta.id,
+                    },
+                    &input.session_id,
+                    input.partition_index,
+                    input.rid,
+                    action,
+                )
+                .map_err(CommandError::from_typed_service_error)?;
+            write_emulation_edit_audit_log(
+                &state,
+                EmulationAuditEvent::Bypass,
+                &input.session_id,
+                &result.data_source_id,
+                serde_json::json!({
+                    "partitionIndex":result.partition_index, "rid":result.rid, "username":result.username,
+                    "action":format!("{action:?}"), "passwordCleared":result.password_cleared,
+                    "accountEnabled":result.account_enabled, "alreadyPasswordless":result.already_passwordless,
+                }),
+            );
+            Ok(codec::bypass(result))
+        },
+        codec::bypass_response,
+    )
 }
 
-#[tauri::command]
-pub async fn apply_emulation_bypass(
+#[tauri::command(async)]
+pub fn cleanup_emulation_osdata(
     state: State<'_, AppState>,
-    request: transport::dto::EmulationBypassApplyRequestDto,
-) -> Result<transport::dto::EmulationBypassResultDto, CommandError> {
-    if request.session_id.trim().is_empty() {
-        return Err(CommandError::invalid_input("session id is required"));
-    }
-    let app_state = state.inner().clone();
-    run_emulation_blocking("windows-bypass", move || {
-        let active = require_active_case(&app_state)?;
-        let connection = get_case_connection(&app_state)?;
-        let result = app_state
-            .emulation_registry
-            .apply_bypass(
-                &crate::emulation_registry::BypassCaseRef {
-                    case_conn: &connection,
-                    case_root: &active.case_root,
-                    case_id: &active.meta.id,
-                },
-                &request.session_id,
-                request.partition_index,
-                request.rid,
-                request.action,
-            )
-            .map_err(CommandError::from_typed_service_error)?;
-        write_emulation_edit_audit_log(
-            &app_state,
-            EmulationAuditEvent::Bypass,
-            &request.session_id,
-            &result.data_source_id,
-            serde_json::json!({
-                "partitionIndex": result.partition_index,
-                "rid": result.rid,
-                "username": result.username,
-                "action": format!("{:?}", request.action),
-                "passwordCleared": result.password_cleared,
-                "accountEnabled": result.account_enabled,
-                "alreadyPasswordless": result.already_passwordless,
-            }),
-        );
-        Ok(result)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = crate::commands::protobuf::decode::<wire::SessionPartitionRequest>(&request)
+        .and_then(|input| {
+            Ok((
+                support::session(&state, &input.case_id, &input.session_id)?,
+                input,
+            ))
+        });
+    let state = state.inner().clone();
+    support::run(
+        "cleanup-osdata",
+        move || {
+            let (active, input) = decoded?;
+            let connection = state
+                .get_connection()
+                .map_err(CommandError::from_service_error)?;
+            let result = state
+                .emulation_registry
+                .cleanup_osdata(
+                    &crate::emulation_registry::BypassCaseRef {
+                        case_conn: &connection,
+                        case_root: &active.case_root,
+                        case_id: &active.meta.id,
+                    },
+                    &input.session_id,
+                    input.partition_index,
+                )
+                .map_err(CommandError::from_typed_service_error)?;
+            write_emulation_edit_audit_log(
+                &state,
+                EmulationAuditEvent::OsdataCleanup,
+                &input.session_id,
+                &result.data_source_id,
+                serde_json::json!({
+                    "partitionIndex":result.partition_index, "state":format!("{:?}",result.state),
+                    "editsApplied":result.edits_applied,
+                }),
+            );
+            Ok(codec::osdata(result))
+        },
+        codec::osdata_response,
+    )
 }
 
-#[tauri::command]
-pub async fn cleanup_emulation_osdata(
+#[tauri::command(async)]
+pub fn apply_emulation_linux_bypass(
     state: State<'_, AppState>,
-    request: transport::dto::EmulationOsdataCleanupRequestDto,
-) -> Result<transport::dto::EmulationOsdataCleanupDto, CommandError> {
-    if request.session_id.trim().is_empty() {
-        return Err(CommandError::invalid_input("session id is required"));
-    }
-    let app_state = state.inner().clone();
-    run_emulation_blocking("cleanup-osdata", move || {
-        let active = require_active_case(&app_state)?;
-        let connection = get_case_connection(&app_state)?;
-        let result = app_state
-            .emulation_registry
-            .cleanup_osdata(
-                &crate::emulation_registry::BypassCaseRef {
-                    case_conn: &connection,
-                    case_root: &active.case_root,
-                    case_id: &active.meta.id,
-                },
-                &request.session_id,
-                request.partition_index,
-            )
-            .map_err(CommandError::from_typed_service_error)?;
-        write_emulation_edit_audit_log(
-            &app_state,
-            EmulationAuditEvent::OsdataCleanup,
-            &request.session_id,
-            &result.data_source_id,
-            serde_json::json!({
-                "partitionIndex": result.partition_index,
-                "state": format!("{:?}", result.state),
-                "editsApplied": result.edits_applied,
-            }),
-        );
-        Ok(result)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn apply_emulation_linux_bypass(
-    state: State<'_, AppState>,
-    request: transport::dto::EmulationLinuxBypassRequestDto,
-) -> Result<transport::dto::EmulationLinuxBypassResultDto, CommandError> {
-    if request.session_id.trim().is_empty() {
-        return Err(CommandError::invalid_input("session id is required"));
-    }
-    if request.username.trim().is_empty() {
-        return Err(CommandError::invalid_input("username is required"));
-    }
-    let app_state = state.inner().clone();
-    run_emulation_blocking("linux-bypass", move || {
-        let active = require_active_case(&app_state)?;
-        let connection = get_case_connection(&app_state)?;
-        let result = app_state
-            .emulation_registry
-            .apply_linux_bypass(
-                &crate::emulation_registry::BypassCaseRef {
-                    case_conn: &connection,
-                    case_root: &active.case_root,
-                    case_id: &active.meta.id,
-                },
-                &request.session_id,
-                request.partition_index,
-                &request.username,
-            )
-            .map_err(CommandError::from_typed_service_error)?;
-        write_emulation_edit_audit_log(
-            &app_state,
-            EmulationAuditEvent::LinuxBypass,
-            &request.session_id,
-            &result.data_source_id,
-            serde_json::json!({
-                "partitionIndex": result.partition_index,
-                "username": result.username,
-                "passwordSet": result.password_set,
-                "alreadyConfigured": result.already_configured,
-                "status": format!("{:?}", result.status),
-                "method": format!("{:?}", result.method),
-                "reason": result.reason.map(|reason| format!("{:?}", reason)),
-            }),
-        );
-        Ok(result)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded =
+        crate::commands::protobuf::decode::<wire::LinuxBypassRequest>(&request).and_then(|input| {
+            if input.username.trim().is_empty() {
+                return Err(CommandError::invalid_input("username is required"));
+            }
+            Ok((
+                support::session(&state, &input.case_id, &input.session_id)?,
+                input,
+            ))
+        });
+    let state = state.inner().clone();
+    support::run(
+        "linux-bypass",
+        move || {
+            let (active, input) = decoded?;
+            let connection = state
+                .get_connection()
+                .map_err(CommandError::from_service_error)?;
+            let result = state
+                .emulation_registry
+                .apply_linux_bypass(
+                    &crate::emulation_registry::BypassCaseRef {
+                        case_conn: &connection,
+                        case_root: &active.case_root,
+                        case_id: &active.meta.id,
+                    },
+                    &input.session_id,
+                    input.partition_index,
+                    &input.username,
+                )
+                .map_err(CommandError::from_typed_service_error)?;
+            write_emulation_edit_audit_log(
+                &state,
+                EmulationAuditEvent::LinuxBypass,
+                &input.session_id,
+                &result.data_source_id,
+                serde_json::json!({
+                    "partitionIndex":result.partition_index, "username":result.username,
+                    "passwordSet":result.password_set, "alreadyConfigured":result.already_configured,
+                    "status":format!("{:?}",result.status), "method":format!("{:?}",result.method),
+                    "reason":result.reason.map(|reason| format!("{reason:?}")),
+                }),
+            );
+            Ok(codec::linux_bypass(result))
+        },
+        codec::linux_bypass_response,
+    )
 }

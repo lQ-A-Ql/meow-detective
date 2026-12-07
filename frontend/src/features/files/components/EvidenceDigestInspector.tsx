@@ -36,17 +36,17 @@ export function EvidenceDigestInspector({ model }: { model: ReturnType<typeof us
         />
         <EvidenceTaskStatus model={model} />
         {model.historyError ? <div role="alert">{t('evidenceDigest.historyFailed')}</div> : null}
-        {model.results.map(({ digest, sourceRevision, stale }) => (
+        {model.results.map(({ digest, inputFingerprint, stale }) => (
           <div key={digest.algorithm} className="space-y-1 break-all font-mono text-[10px]">
             <div>
               {t('fileBrowser.inspector.hash.result', {
                 algorithm: digest.algorithm.toUpperCase(),
-                bytes: digest.byteLength,
+                bytes: digest.byteLength.toString(),
               })}
             </div>
             <div>{digest.value}</div>
             <div>
-              {t('evidenceDigest.revision')}: {sourceRevision}
+              {t('evidenceDigest.revision')}: {inputFingerprint}
             </div>
             {stale ? <div className="text-forensics-warning-text">{t('evidenceDigest.stale')}</div> : null}
           </div>

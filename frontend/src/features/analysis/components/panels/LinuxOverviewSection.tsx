@@ -70,7 +70,7 @@ export function LinuxOverviewSection({ info }: { info: LinuxArtifactSummary }) {
   }, [t]);
 
   if (!systemInfo) {
-    return info.totalCount === 0 ? (
+    return info.totalCount === 0n ? (
       <EmptyLine text={t('linuxArtifacts.empty.overview.description')} />
     ) : (
       <EmptyLine text={t('linuxArtifacts.overview.unavailable')} />

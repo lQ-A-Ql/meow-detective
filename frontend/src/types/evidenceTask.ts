@@ -1,47 +1,31 @@
-import type { EvidenceDigest } from './digest';
+import type { EvidenceTask as WireTask } from '@/gen/proto/meow/tasks/v1/tasks_pb';
+import type { EvidenceTaskRequest as WireRequest } from '@/gen/proto/meow/tasks/request/v1/request_pb';
+import type { EvidenceTaskResult as WireResult } from '@/gen/proto/meow/tasks/result/v1/result_pb';
 import type { NestedEvidenceMaterialized } from './dataSource';
-import type { CalculateEvidenceDigestRequest } from './digest';
-import type { RegistrySearchPage } from './registryBrowser';
-export interface ContentIndexSummary {
-  indexed: number;
-  binary: number;
-  oversized: number;
-  unreadable: number;
-  unsupportedEncoding: number;
-  notApplicable: number;
-  expected: number;
-  complete: boolean;
-}
-export interface ContentIndexCoverage {
+
+type RequestBranch = Exclude<WireRequest['task'], { case: undefined }>;
+type ResultBranch = Exclude<WireResult['result'], { case: undefined }>;
+export type EvidenceTaskRequest = RequestBranch extends infer Branch
+  ? Branch extends { case: infer Kind; value: infer Value }
+    ? { kind: Kind; request: Value }
+    : never
+  : never;
+export type EvidenceTaskResult = ResultBranch extends infer Branch
+  ? Branch extends { case: infer Kind; value: infer Value }
+    ? { kind: Kind; result: Kind extends 'nestedImport' ? NestedEvidenceMaterialized : Value }
+    : never
+  : never;
+export type RegistrySearchTaskRequest = Extract<EvidenceTaskRequest, { kind: 'registrySearch' }>;
+export type ContentIndexSummary = import('@/gen/proto/meow/content/index/v1/index_pb').ContentIndexSummary;
+export type ContentIndexCoverage = Omit<
+  import('@/gen/proto/meow/content/index/v1/index_pb').ContentIndexCoverage,
+  'summary'
+> & {
   summary: ContentIndexSummary;
-  stale: boolean;
-  sourceRevision?: string;
-}
-export type EvidenceTaskRequest =
-  | { kind: 'carvePng'; request: import('./carving').PngCarvingRequest }
-  | { kind: 'carveZip'; request: import('./carving').ZipCarvingRequest }
-  | { kind: 'digest'; request: CalculateEvidenceDigestRequest }
-  | { kind: 'nestedImport'; request: { parentDataSourceId: string; fileEntryId: string } }
-  | { kind: 'contentIndex'; request: { dataSourceId: string } }
-  | RegistrySearchTaskRequest;
-export type RegistrySearchTaskRequest = {
-  kind: 'registrySearch';
-  request: { fileId: string; sessionId: string; query: string };
 };
-export type EvidenceTaskResult =
-  | { kind: 'carvePng'; result: import('./carving').PngCarvingSummary }
-  | { kind: 'carveZip'; result: import('./carving').ZipCarvingSummary }
-  | { kind: 'digest'; result: EvidenceDigest }
-  | { kind: 'nestedImport'; result: NestedEvidenceMaterialized }
-  | { kind: 'contentIndex'; result: ContentIndexSummary }
-  | { kind: 'registrySearch'; result: RegistrySearchPage };
-export interface EvidenceTask {
-  taskId: string;
-  kind: string;
+export type EvidenceTask = Omit<WireTask, 'kind' | 'state' | 'result'> & {
+  wire: WireTask;
+  kind: EvidenceTaskRequest['kind'];
   state: 'queued' | 'running' | 'cancelling' | 'completed' | 'failed' | 'cancelled';
-  sourceRevision: string;
-  bytesProcessed: number;
-  totalBytes: number;
   result?: EvidenceTaskResult;
-  errorCode?: string;
-}
+};

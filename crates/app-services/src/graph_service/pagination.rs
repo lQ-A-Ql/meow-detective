@@ -4,14 +4,13 @@ use std::{
     path::Path,
 };
 
-use domain::DataSourceId;
+use domain::{graph::GraphNode, graph_query::ListGraphNodesRequest, DataSourceId};
 use persistence_sqlite::repositories::graph_repo::{GraphNodePageCursor, GraphRepo};
 use rusqlite::Connection;
-use transport::dto::{GraphNodeDto, ListGraphNodesRequest};
 
 use source_kernel::source_db;
 
-use super::{query::node_to_dto, source_aggregation::scope_graph_node, GraphServiceError};
+use super::{source_aggregation::scope_graph_node, GraphServiceError};
 
 const GRAPH_NODE_MERGE_BATCH_SIZE: u32 = 128;
 
@@ -20,7 +19,7 @@ pub fn list_graph_nodes_for_case(
     case_root: &Path,
     case_id: &str,
     request: ListGraphNodesRequest,
-) -> Result<Vec<GraphNodeDto>, GraphServiceError> {
+) -> Result<Vec<GraphNode>, GraphServiceError> {
     let sources = source_db::open_ready_source_connections_read_only(
         case_conn,
         case_root,
@@ -33,18 +32,18 @@ pub fn list_graph_nodes(
     conn: &Connection,
     case_id: &str,
     request: ListGraphNodesRequest,
-) -> Result<Vec<GraphNodeDto>, GraphServiceError> {
+) -> Result<Vec<GraphNode>, GraphServiceError> {
     let nodes = GraphRepo::new(conn)
         .list_nodes_for_case(case_id, request.limit.clamp(1, 500), request.offset)
         .map_err(|error| GraphServiceError::Other(format!("graph node list query: {error}")))?;
-    Ok(nodes.into_iter().map(node_to_dto).collect())
+    Ok(nodes)
 }
 
 struct GraphNodeSourceCursor {
     data_source_id: DataSourceId,
     connection: Connection,
     after: Option<GraphNodePageCursor>,
-    buffered: VecDeque<GraphNodeDto>,
+    buffered: VecDeque<GraphNode>,
     exhausted: bool,
 }
 
@@ -63,7 +62,7 @@ impl GraphNodeSourceCursor {
         &mut self,
         case_id: &str,
         batch_size: u32,
-    ) -> Result<Option<GraphNodeDto>, GraphServiceError> {
+    ) -> Result<Option<GraphNode>, GraphServiceError> {
         if self.buffered.is_empty() && !self.exhausted {
             self.refill(case_id, batch_size)?;
         }
@@ -81,14 +80,14 @@ impl GraphNodeSourceCursor {
             })?;
         self.exhausted = nodes.len() < batch_size as usize;
         self.after = nodes.last().map(GraphNodePageCursor::from);
-        self.buffered = nodes.into_iter().map(node_to_dto).collect();
+        self.buffered = nodes.into();
         Ok(())
     }
 }
 
 struct GraphNodeMergeEntry {
     cursor_index: usize,
-    node: GraphNodeDto,
+    node: GraphNode,
 }
 
 impl PartialEq for GraphNodeMergeEntry {
@@ -121,7 +120,7 @@ fn merge_graph_node_page(
     sources: Vec<(DataSourceId, Connection)>,
     case_id: &str,
     request: ListGraphNodesRequest,
-) -> Result<Vec<GraphNodeDto>, GraphServiceError> {
+) -> Result<Vec<GraphNode>, GraphServiceError> {
     let limit = request.limit.clamp(1, 500);
     let page_end = u64::from(request.offset)
         .checked_add(u64::from(limit))
@@ -164,7 +163,7 @@ fn drain_page(
     offset: u32,
     page_end: u64,
     batch_size: u32,
-) -> Result<Vec<GraphNodeDto>, GraphServiceError> {
+) -> Result<Vec<GraphNode>, GraphServiceError> {
     let mut position = 0_u64;
     let mut page = Vec::with_capacity((page_end - u64::from(offset)) as usize);
     while position < page_end {

@@ -1,12 +1,12 @@
 use std::sync::Mutex;
 
 use domain::analysis_query::{AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto};
+use domain::import::TimelineWork;
 use domain::DataSourcePlatform;
 use import_core::native_processing_service::{
     execute_native_processing, NativeProcessingKind, NativeProcessingProgress,
 };
 use persistence_source::repositories::timeline_repo::TimelineRepo;
-use transport::dto::TaskProgressWorkDto;
 
 use super::fixture::Fixture;
 
@@ -19,7 +19,7 @@ struct RecordedProgress {
 struct TimelineUpdate {
     case_id: String,
     source_id: String,
-    work: TaskProgressWorkDto,
+    work: TimelineWork,
     done: u64,
     total: Option<u64>,
 }
@@ -35,7 +35,7 @@ impl NativeProcessingProgress for RecordedProgress {
         &self,
         case_id: &str,
         source_id: &str,
-        work: TaskProgressWorkDto,
+        work: TimelineWork,
         done: u64,
         total: Option<u64>,
     ) {
@@ -96,16 +96,16 @@ fn actual_timeline_callbacks_report_native_identity_events_and_graph_work() {
         update.case_id == fixture.case_id.0 && update.source_id == fixture.source().id.0
     }));
     for work in [
-        TaskProgressWorkDto::TimelineIdentity,
-        TaskProgressWorkDto::TimelineWorkspace,
-        TaskProgressWorkDto::TimelineEvents,
-        TaskProgressWorkDto::TimelineGraphPrepare,
-        TaskProgressWorkDto::TimelineGraph,
+        TimelineWork::TimelineIdentity,
+        TimelineWork::TimelineWorkspace,
+        TimelineWork::TimelineEvents,
+        TimelineWork::TimelineGraphPrepare,
+        TimelineWork::TimelineGraph,
     ] {
         assert!(updates.iter().any(|update| update.work == work), "{work:?}");
     }
     assert!(updates.iter().any(|update| {
-        update.work == TaskProgressWorkDto::TimelineIdentity
+        update.work == TimelineWork::TimelineIdentity
             && update.done > 0
             && update.total == Some(update.done)
     }));

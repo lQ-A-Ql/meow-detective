@@ -182,9 +182,19 @@ impl Fixture {
         };
         let result = match name {
             "forensics.list_files" => {
-                let request =
-                    serde_json::from_value(args).map_err(|_| McpHostServiceError::InvalidInput)?;
-                let page = app_services::mcp_host_service::list_files(&context.query, &request)?;
+                let request: transport::proto::meow::mcp::v1::HostListFilesRequest =
+                    transport::proto_json::from_value("meow.mcp.v1.HostListFilesRequest", args)
+                        .map_err(|_| McpHostServiceError::InvalidInput)?;
+                let page = app_services::mcp_host_service::list_files(
+                    &context.query,
+                    &request.data_source_id,
+                    &domain::file_catalog::FileRowsRequest {
+                        parent_id: request.parent_id,
+                        offset: request.offset.unwrap_or(0),
+                        limit: request.limit.unwrap_or(100),
+                        ..Default::default()
+                    },
+                )?;
                 let page = transport::catalog::page(page)
                     .map_err(|error| McpHostServiceError::Invalid(error.message))?;
                 transport::proto_json::to_value("meow.evidence.v1.FileRowsPage", &page)

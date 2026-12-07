@@ -1,7 +1,12 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { subscribeToEvent } from '@/lib/events/subscribers';
-import type { ImportPhaseProgress, JobSnapshot } from '@/types/models';
-import type { CaseClosed, JobMessage, JobProgress, PartitionProgress } from '@/gen/proto/meow/events/lifecycle/v1/lifecycle_pb';
+import type { ImportPhaseProgress, JobSnapshot, JobActivity } from '@/types/models';
+import type {
+  CaseClosed,
+  JobMessage,
+  JobProgress,
+  PartitionProgress,
+} from '@/gen/proto/meow/events/lifecycle/v1/lifecycle_pb';
 
 const lastEvents = new WeakMap<QueryClient, Map<string, number>>();
 export const isActiveJob = (job: JobSnapshot) =>
@@ -12,9 +17,9 @@ export function jobsSnapshotPollInterval(client: QueryClient, caseId: string) {
   return timestamp !== undefined && Date.now() - timestamp < 15_000 ? 10_000 : 1500;
 }
 
-export function mergeJobSnapshots(previous: unknown, next: unknown): JobSnapshot[] {
-  const jobs = new Map((previous as JobSnapshot[] | undefined)?.map((job) => [job.id, job]));
-  return (next as JobSnapshot[]).map((job) => {
+export function mergeJobSnapshots(previous: unknown, next: unknown): JobActivity[] {
+  const jobs = new Map((previous as JobActivity[] | undefined)?.map((job) => [job.id, job]));
+  return (next as JobActivity[]).map((job) => {
     const before = jobs.get(job.id);
     if (!before || !isActiveJob(before) || !isActiveJob(job)) return job;
     return { ...job, progress: Math.max(before.progress, job.progress) };
@@ -59,12 +64,10 @@ export function subscribeToJobSnapshotEvents(client: QueryClient) {
       }));
     }),
     subscribeToEvent<ImportPhaseProgress>('import-phase-progress', ({ ts, payload }) => {
-      updateJob(
-        payload.caseId,
-        payload.jobId,
-        ts,
-        (job) => ({ ...job, progress: Math.max(job.progress, payload.percent) }),
-      );
+      updateJob(payload.caseId, payload.jobId, ts, (job) => ({
+        ...job,
+        progress: Math.max(job.progress, payload.percent),
+      }));
     }),
     subscribeToEvent<PartitionProgress>('partition-progress', ({ ts, payload }) => {
       updateJob(payload.caseId, payload.jobId, ts, (job) => ({

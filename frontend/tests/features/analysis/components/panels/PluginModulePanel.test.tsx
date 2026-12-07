@@ -35,8 +35,8 @@ function moduleFixture(overrides: Partial<PluginModule> = {}): PluginModule {
     displayName: 'Prefetch 插件',
     pluginVersion: '1.2.3',
     evidencePlatform: 'windows',
-    families: [{ family: 'ProgramExecution', count: 2 }],
-    totalCount: 2,
+    families: [{ family: 'ProgramExecution', count: 2n }],
+    totalCount: 2n,
     warnings: [],
     ...overrides,
   };
@@ -47,7 +47,7 @@ function queryState(entries: PluginArtifactEntry[], overrides: Record<string, un
     data: {
       pluginId: 'plugin-prefetch',
       family: 'ProgramExecution',
-      totalCount: entries.length,
+      totalCount: BigInt(entries.length),
       truncated: false,
       entries,
     },
@@ -125,8 +125,8 @@ describe('PluginModulePanel', () => {
         dataSourceId: 'ds-1',
         module: moduleFixture({
           families: [
-            { family: 'ProgramExecution', count: 2 },
-            { family: 'UserActivity', count: 1 },
+            { family: 'ProgramExecution', count: 2n },
+            { family: 'UserActivity', count: 1n },
           ],
         }),
       }),
@@ -217,7 +217,7 @@ describe('PluginModulePanel', () => {
         data: {
           pluginId: 'plugin-prefetch',
           family: 'ProgramExecution',
-          totalCount: 5,
+          totalCount: 5n,
           truncated: false,
           entries: [entry('a1')],
         },
@@ -260,8 +260,8 @@ describe('PluginModulePanel', () => {
         module: moduleFixture({
           pluginId: 'meow.plugin.wechat',
           displayName: '微信',
-          families: [{ family: 'WeChatMessage', count: 0 }],
-          totalCount: 0,
+          families: [{ family: 'WeChatMessage', count: 0n }],
+          totalCount: 0n,
         }),
       }),
     );

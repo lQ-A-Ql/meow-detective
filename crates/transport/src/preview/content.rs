@@ -1,17 +1,14 @@
 use domain::evidence_io::{BoundFilePreview, ImagePreview, MediaPreview};
+use domain::evidence_io::{DocumentPreview, TextPreview};
 use prost::Message;
 
-use crate::{
-    dto::{DocumentPreviewDto, TextPreviewDto},
-    proto::meow::preview::content::v1 as wire,
-    CommandError,
-};
+use crate::{proto::meow::preview::content::v1 as wire, CommandError};
 
 fn encode<T: Message>(value: T) -> Vec<u8> {
     value.encode_to_vec()
 }
 
-pub fn text_response(result: Result<BoundFilePreview<TextPreviewDto>, CommandError>) -> Vec<u8> {
+pub fn text_response(result: Result<BoundFilePreview<TextPreview>, CommandError>) -> Vec<u8> {
     use wire::text_preview_response::Result;
     encode(wire::TextPreviewResponse {
         result: Some(
@@ -64,7 +61,7 @@ pub fn image_response(result: Result<BoundFilePreview<ImagePreview>, CommandErro
 }
 
 pub fn document_response(
-    result: Result<BoundFilePreview<DocumentPreviewDto>, CommandError>,
+    result: Result<BoundFilePreview<DocumentPreview>, CommandError>,
 ) -> Vec<u8> {
     use wire::document_preview_response::Result;
     encode(wire::DocumentPreviewResponse {

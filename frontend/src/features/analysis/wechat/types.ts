@@ -30,7 +30,7 @@ export interface WeChatInlineMedia {
   mimeType: string;
   dataBase64: string;
   sha256?: string;
-  sizeBytes?: number;
+  sizeBytes?: bigint;
 }
 
 export type WeChatLocalMediaState = 'decoded' | 'encrypted' | 'unavailable';
@@ -40,7 +40,7 @@ export interface WeChatLocalMediaEvidence {
   storageKey?: string;
   cacheKey?: string;
   pathKind?: string;
-  encryptedSizeBytes?: number;
+  encryptedSizeBytes?: bigint;
   encryptedSha256?: string;
   plainMd5?: string;
   sourcePath: string;
@@ -64,8 +64,8 @@ export interface WeChatMessage {
   senderUsername?: string;
   senderDisplayName?: string;
   isSend?: boolean;
-  localId?: number;
-  serverId?: number;
+  localId?: bigint;
+  serverId?: bigint;
   talkerTable?: string;
   localType?: number;
   typeLabel: string;
@@ -107,7 +107,7 @@ export interface WeChatConversation {
   talker: string;
   displayName: string;
   summary: string;
-  unreadCount: number;
+  unreadCount: bigint;
   hidden: boolean;
   lastTimestampUtc?: string;
   messages: WeChatMessage[];
@@ -131,6 +131,7 @@ export interface WeChatSupplementalRecord {
   title: string;
   table: string;
   values: Record<string, unknown>;
+  valuesText: string;
   sourcePath: string;
   inlineMedia?: WeChatInlineMedia;
   localMedia?: WeChatLocalMediaEvidence;
@@ -138,7 +139,7 @@ export interface WeChatSupplementalRecord {
 
 export interface WeChatFavorite {
   artifactId: string;
-  localId?: number;
+  localId?: bigint;
   type?: number;
   fromUsername?: string;
   fromDisplayName: string;
@@ -151,7 +152,7 @@ export interface WeChatFavorite {
 
 export interface WeChatLoadState {
   loaded: number;
-  total: number;
+  total: bigint;
   hasMore: boolean;
   loadingMore: boolean;
   failed: boolean;

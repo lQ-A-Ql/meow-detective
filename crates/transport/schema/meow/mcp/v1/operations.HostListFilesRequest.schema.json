@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.mcp.v1.HostListFilesRequest",
+  "$defs": {
+    ".meow.mcp.v1.HostListFilesRequest": {
+      "properties": {
+        "dataSourceId": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostListFilesRequest.data_source_id"
+        },
+        "parentId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.mcp.v1.HostListFilesRequest.parent_id"
+            }
+          ]
+        },
+        "offset": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.mcp.v1.HostListFilesRequest.offset"
+            }
+          ]
+        },
+        "limit": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.mcp.v1.HostListFilesRequest.limit"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.mcp.v1.HostListFilesRequest.data_source_id": {
+      "type": "string"
+    },
+    ".meow.mcp.v1.HostListFilesRequest.limit": {
+      "type": "integer"
+    },
+    ".meow.mcp.v1.HostListFilesRequest.offset": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.mcp.v1.HostListFilesRequest.parent_id": {
+      "type": "string"
+    }
+  }
+}

@@ -305,7 +305,6 @@ fn input_limits_host_paths_and_case_source_ownership_are_enforced() {
     for extra in [
         json!({"limit":0}),
         json!({"limit":201}),
-        json!({"parentId":null}),
         json!({"offset":-1}),
     ] {
         let mut args = json!({"dataSourceId":"mcp-files"});
@@ -314,6 +313,17 @@ fn input_limits_host_paths_and_case_source_ownership_are_enforced() {
             .extend(extra.as_object().unwrap().clone());
         assert!(fixture.call("forensics.list_files", args).is_err());
     }
+    assert_eq!(
+        fixture
+            .call(
+                "forensics.list_files",
+                json!({"dataSourceId":"mcp-files", "parentId":null})
+            )
+            .unwrap(),
+        fixture
+            .call("forensics.list_files", json!({"dataSourceId":"mcp-files"}))
+            .unwrap(),
+    );
     for id in ["text.txt", "C:\\private.txt", "ds:outside-case:missing"] {
         assert!(fixture
             .call("forensics.get_file_metadata", json!({"fileId":id}))

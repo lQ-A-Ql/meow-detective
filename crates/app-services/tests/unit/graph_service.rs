@@ -1,10 +1,10 @@
 use super::*;
 use super::{query::provenance_chain as get_provenance_chain, snapshot::get_graph_snapshot};
 crate::native_source_test_support!();
+use domain::graph_query::ListGraphNodesRequest;
 use domain::{CaseId, CaseMeta, EdgeType, GraphEdge, GraphNode, NodeType};
 use persistence_sqlite::repositories::{case_repo::CaseRepo, graph_repo::GraphRepo};
 use rusqlite::Connection;
-use transport::dto::ListGraphNodesRequest;
 
 fn setup_case_db() -> Connection {
     let conn = Connection::open_in_memory().unwrap();

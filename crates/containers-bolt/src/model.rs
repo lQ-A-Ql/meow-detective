@@ -37,3 +37,19 @@ pub struct BoltReadReport {
     pub visited_buckets: u64,
     pub missing_bucket: Option<usize>,
 }
+
+#[derive(Debug, Clone)]
+pub struct BoltWorkerLimits {
+    pub memory_limit_bytes: u64,
+    pub max_runtime_millis: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct BoltWorkerInput {
+    pub request_id: String,
+    pub input_path: std::path::PathBuf,
+    pub input_size: u64,
+    pub input_sha256: [u8; 32],
+    pub options: BoltReadOptions,
+    pub limits: BoltWorkerLimits,
+}

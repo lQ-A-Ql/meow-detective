@@ -1,11 +1,11 @@
 use super::{DigestExecution, DigestServiceError, DigestTarget};
 use crate::file_service::{self, SourceReadContext};
 use crate::hash_service::{EvidenceHashError, HashService};
+use domain::evidence_task::{DigestAlgorithm, DigestScope, DigestStatus, EvidenceDigest};
 use domain::{CaseId, DataSourceKind};
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use domain::evidence_task::{DigestAlgorithm, DigestScope, DigestStatus, EvidenceDigest};
 
 pub(super) fn execute_scope(
     case_conn: &Connection,

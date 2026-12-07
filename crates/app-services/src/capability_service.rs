@@ -4,6 +4,7 @@ use crate::timeline_service;
 use domain::capability::{
     CapabilityKind, CapabilityMatrix, CapabilityProgress, CapabilityState, SourceCapability,
 };
+use domain::timeline::query::{TimelineProjectionSourceStatus, TimelineProjectionState};
 use domain::{CaseId, DataSourcePlatform};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::source_capability_repo::{
@@ -13,7 +14,6 @@ use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
-use domain::timeline::query::{TimelineProjectionSourceStatus, TimelineProjectionState};
 
 mod attempt;
 mod results;

@@ -93,6 +93,7 @@ export function scopeFields(scope: EvidenceLineageScope, t: TFunction): LineageF
   if (scope.targetSize !== undefined) fields.push(lineageField('targetSize', exactLineageInteger(scope.targetSize), t));
   if (scope.name !== undefined) fields.push(lineageField('scopeName', scope.name, t));
   if (scope.selectorSha256 !== undefined) fields.push(lineageField('selector', scope.selectorSha256, t));
+  if (scope.relationPredicate !== undefined) fields.push(lineageField('predicate', scope.relationPredicate, t));
   for (const range of scope.ranges) {
     fields.push(
       lineageField(

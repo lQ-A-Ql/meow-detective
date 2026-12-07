@@ -1,5 +1,5 @@
 use domain::analysis_query::AnalysisExtractionProgressDto;
-use transport::dto::TaskProgressWorkDto;
+use domain::import::TimelineWork;
 
 pub trait NativeProcessingProgress: Send + Sync {
     fn run_changed(&self, signal: &domain::structure_query::RunSignal);
@@ -10,7 +10,7 @@ pub trait NativeProcessingProgress: Send + Sync {
         &self,
         case_id: &str,
         source_id: &str,
-        work: TaskProgressWorkDto,
+        work: TimelineWork,
         done: u64,
         total: Option<u64>,
     );

@@ -8,12 +8,12 @@ use app_services::{
     registry_browser_service::*,
 };
 use artifacts_windows::registry::browser::HiveSnapshot;
+use domain::registry_browser::*;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
 use persistence_source::repositories::file_repo::FileRepo;
 use sha2::{Digest, Sha256};
 use std::{io::Read, path::PathBuf, sync::Arc, time::Instant};
-use transport::dto::*;
 
 #[test]
 #[ignore = "requires FORENSICS_E01_FIXTURE private Windows E01"]
@@ -115,17 +115,18 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
         .unwrap();
         let ctx=case.context(conn);let mut all=Vec::new();let mut cursor=None;
         loop {
-            let page=list_hives(&registry,&ctx,RegistryHiveListRequestDto {data_source_id:"sample-source".into(),limit:2,cursor}).unwrap();all.extend(page.hives);cursor=page.next_cursor;if cursor.is_none(){break;}
+            let page=list_hives(&registry,&ctx,RegistryHiveListRequest {source:case.source_revision(conn,"sample-source"),limit:2,cursor}).unwrap();all.extend(page.hives);cursor=page.next_cursor;if cursor.is_none(){break;}
         }
         assert_eq!(all.len(),present.len());
         let mut report=Vec::new();
         for (id,path,bytes) in present {
             let started=Instant::now();
-            let session=open_hive(&registry,&ctx,RegistryHiveOpenRequestDto {file_id:format!("ds:sample-source:{id}"),view:RegistryHiveViewDto::Base}).unwrap_or_else(|error|panic!("open {path}: {error:?}"));
+            let file_ref=all.iter().find(|hive|hive.file_id==format!("ds:sample-source:{id}")).unwrap().file_ref.clone();
+            let session=open_hive(&registry,&ctx,RegistryHiveOpenRequest {file_ref,view:RegistryHiveView::Base}).unwrap_or_else(|error|panic!("open {path}: {error:?}"));
             let cold_ms=started.elapsed().as_millis();
             let baseline=HiveSnapshot::open(Arc::new(bytes.clone())).unwrap();
             assert_eq!(session.root_key.name,baseline.root_key().unwrap().name);
-            let children=list_subkeys(&registry,&ctx,RegistrySubkeysRequestDto {session_id:session.session_id.clone(),key_id:session.root_key.key_id.clone(),limit:200,cursor:None}).unwrap();
+            let children=list_subkeys(&registry,&ctx,RegistrySubkeysRequest {session_id:session.session_id.clone(),key_id:session.root_key.key_id.clone(),limit:200,cursor:None}).unwrap();
             assert_eq!(children.coverage.declared_count,baseline.root_key().unwrap().subkey_count as u64);
             let target=if path.ends_with("/SOFTWARE") {"Microsoft\\Windows NT\\CurrentVersion"}
                 else if path.ends_with("/SYSTEM") {"ControlSet001\\Control\\Session Manager\\AppCompatCache"} else{""};
@@ -133,16 +134,16 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
             let mut compared=0;
             let mut oracle=Vec::new();
             for pass in 0..3 {
-                let key=resolve_key(&registry,&ctx,RegistryKeyResolveRequestDto {session_id:session.session_id.clone(),key_path:target.into()}).unwrap();
-                let values=list_values(&registry,&ctx,RegistryValuesRequestDto {session_id:session.session_id.clone(),key_id:key.key_id.clone(),limit:200,cursor:None}).unwrap();
+                let key=resolve_key(&registry,&ctx,RegistryKeyResolveRequest {session_id:session.session_id.clone(),key_path:target.into()}).unwrap();
+                let values=list_values(&registry,&ctx,RegistryValuesRequest {session_id:session.session_id.clone(),key_id:key.key_id.clone(),limit:200,cursor:None}).unwrap();
                 if path.ends_with("/SOFTWARE") {assert!(values.values.iter().any(|v|v.name=="ProductName"));}
-                for value in values.values.iter().filter(|v|v.read_state!=RegistryItemReadStateDto::Corrupt) {
-                    let raw=read_value_range(&registry,&ctx,RegistryValueRangeRequestDto {session_id:session.session_id.clone(),key_id:key.key_id.clone(),value_id:value.value_id.clone(),offset:0,length:65536}).unwrap();
+                for value in values.values.iter().filter(|v|v.read_state!=RegistryItemReadState::Corrupt) {
+                    let raw=read_value_range(&registry,&ctx,RegistryValueRangeRequest {session_id:session.session_id.clone(),key_id:key.key_id.clone(),value_id:value.value_id.clone(),offset:0,length:65536}).unwrap();
                     let expected=baseline.value_range(&baseline.value(value.cell_offset).unwrap(),0,65536).unwrap();assert_eq!(raw.bytes,expected.bytes);compared+=1;
                     if pass==0 {
                         let mut full=raw.bytes.clone();
                         while (full.len() as u64)<value.byte_length {
-                            let next=read_value_range(&registry,&ctx,RegistryValueRangeRequestDto {session_id:session.session_id.clone(),key_id:key.key_id.clone(),value_id:value.value_id.clone(),offset:full.len() as u64,length:65536}).unwrap();
+                            let next=read_value_range(&registry,&ctx,RegistryValueRangeRequest {session_id:session.session_id.clone(),key_id:key.key_id.clone(),value_id:value.value_id.clone(),offset:full.len() as u64,length:65536}).unwrap();
                             assert!(!next.bytes.is_empty());full.extend(next.bytes);compared+=1;
                         }
                         oracle.push(serde_json::json!({"name":value.name,"typeCode":value.type_code,"byteLength":value.byte_length,"rawHex":hex::encode(&raw.bytes),"payloadSha256":hex::encode(Sha256::digest(&full))}));
@@ -153,7 +154,7 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
             let file=format!("hive-{}.bin",report.len());
             if let Some(dir)=std::env::var_os("FORENSICS_REGISTRY_BROWSER_ORACLE_DIR") {std::fs::create_dir_all(&dir).unwrap();use std::io::Write;std::fs::OpenOptions::new().create_new(true).write(true).open(PathBuf::from(dir).join(&file)).unwrap().write_all(&bytes).unwrap();}
             report.push(serde_json::json!({"hive":path,"oracleFile":file,"targetKey":target,"values":oracle,"bytes":bytes.len(),"sha256":hex::encode(Sha256::digest(&bytes)),"rootName":session.root_key.name,"rootChildren":children.coverage.declared_count,"coldMs":cold_ms,"threeHotPassesMs":hot.elapsed().as_millis(),"rangeComparisons":compared,"diagnostics":session.diagnostics}));
-            close_hive(&registry,&case.active.meta.id.0,RegistryHiveCloseRequestDto {session_id:session.session_id}).unwrap();
+            close_hive(&registry,&case.active.meta.id.0,RegistryHiveCloseRequest {session_id:session.session_id}).unwrap();
         }
         assert_eq!(registry.stats().unwrap().session_count,0);
         let output=serde_json::to_string_pretty(&report).unwrap();eprintln!("{output}");

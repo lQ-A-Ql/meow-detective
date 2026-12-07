@@ -1,12 +1,13 @@
 //! Set up source storage and resources without changing their ownership scope.
 use super::{context::ImportJobContext, profile::measure_command};
 use chrono::Utc;
+use domain::import::benchmark::ImportBenchmarkPhase as Phase;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
     storage_control_repo::{StorageControlRepo, StorageOperationRecord, StorageOperationState},
 };
 use source_kernel::connection::command_error_from_db;
-use transport::{dto::import_benchmark::ImportBenchmarkPhaseDto as Phase, CommandError};
+use transport::CommandError;
 
 pub(crate) fn open_source(
     ctx: &ImportJobContext<'_>,

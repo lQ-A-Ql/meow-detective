@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.mcp.v1.HostJobRequest",
+  "$defs": {
+    ".meow.mcp.v1.HostJobRequest": {
+      "properties": {
+        "jobId": {
+          "$ref": "#/$defs/.meow.mcp.v1.HostJobRequest.job_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.mcp.v1.HostJobRequest.job_id": {
+      "type": "string"
+    }
+  }
+}

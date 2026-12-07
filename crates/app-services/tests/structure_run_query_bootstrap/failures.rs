@@ -3,10 +3,10 @@ use std::collections::BTreeSet;
 use domain::structure::{
     ConflictReason, RunState, StructureGoal, StructureGoalFailure, StructureInputRef, TargetFailure,
 };
+use domain::structure_query::RunEventPayload;
 use persistence_sqlite::repositories::{
     structure_run_input_repo::StructureRunInputRepo, structure_run_repo::StructureRunRepo,
 };
-use transport::dto::StructureRunEventPayloadDto;
 
 use super::{
     active, activity_request, prepare, run, submission, Fixture, StructureRunQueryService,
@@ -69,18 +69,22 @@ fn all_failed_bootstrap_inputs_keep_their_own_named_goal_failures() {
         }
     }
     let events = StructureRunQueryService::new()
-        .list_events(&active(&fixture), &activity_request(&owner))
+        .list_events(
+            &active(&fixture),
+            &activity_request(&owner),
+            transport::structure_runs::event_sizing(),
+        )
         .unwrap();
     let recorded = events
         .entries
         .iter()
         .filter_map(|event| match &event.event {
-            StructureRunEventPayloadDto::GoalResultRecorded { result } => Some(result),
+            RunEventPayload::GoalResultRecorded { result } => Some(result),
             _ => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(recorded.len(), 4);
-    assert!(recorded.iter().all(|result| result.error_json.is_some()));
+    assert!(recorded.iter().all(|result| result.error.is_some()));
     for result in recorded {
         let stored = goals
             .iter()
@@ -89,17 +93,7 @@ fn all_failed_bootstrap_inputs_keep_their_own_named_goal_failures() {
             })
             .unwrap();
         let failure = stored.error.as_ref().unwrap();
-        assert_eq!(
-            result.diagnostic,
-            Some(
-                structure_runtime::structure_run_query_service::goal_diagnostic::project(failure)
-                    .unwrap()
-            )
-        );
-        assert_eq!(
-            result.error_json.as_deref(),
-            Some(serde_json::to_string(failure).unwrap().as_str())
-        );
+        assert_eq!(result.error.as_ref(), Some(failure));
     }
     assert_eq!(
         repository.get(&owner.key).unwrap().unwrap().state,

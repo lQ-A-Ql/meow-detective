@@ -6,7 +6,7 @@ import type { LinuxSystemConfig } from '@/types/models';
 
 export interface LinuxServicesPanelProps {
   rows: LinuxSystemConfig[];
-  total: number;
+  total: bigint;
   hasMore?: boolean;
   loadingMore?: boolean;
   loadMoreFailed?: boolean;

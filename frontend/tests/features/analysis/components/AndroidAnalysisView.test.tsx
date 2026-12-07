@@ -23,8 +23,8 @@ const deviceInfo: AndroidDeviceInfo = {
 
 const packageSummary: AndroidPackageSummary = {
   status: 'parsed',
-  totalCount: 1,
-  pageTotal: 1,
+  totalCount: 1n,
+  pageTotal: 1n,
   packages: [
     {
       packageName: 'org.example.app',

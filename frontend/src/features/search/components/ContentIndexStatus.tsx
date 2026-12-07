@@ -60,7 +60,7 @@ export function ContentIndexStatus({
                 : model.coverage.summary.complete
                   ? 'contentIndex.complete'
                   : 'contentIndex.notBuilt',
-              { expected: model.coverage.summary.expected },
+              { expected: model.coverage.summary.expected.toString() },
             )}
           </span>
         ) : null}
@@ -69,7 +69,7 @@ export function ContentIndexStatus({
         <div className="flex flex-wrap gap-3">
           {STATUSES.map((status) => (
             <span key={status}>
-              {t(`contentIndex.statuses.${status}`)}: {model.coverage!.summary[status]}
+              {t(`contentIndex.statuses.${status}`)}: {model.coverage!.summary[status].toString()}
             </span>
           ))}
         </div>

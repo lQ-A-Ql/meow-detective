@@ -181,6 +181,7 @@ fn verify_manifests(
 
 pub fn repair_operation(
     connection: &Connection,
+    case_id: &str,
     operation_id: &str,
     reason: &str,
 ) -> Result<(), StorageRecoveryError> {
@@ -188,6 +189,11 @@ pub fn repair_operation(
     let operation = repo.find_operation(operation_id)?.ok_or_else(|| {
         StorageRecoveryError::Source("storage operation was not found".to_owned())
     })?;
+    if operation.case_id != case_id {
+        return Err(StorageRecoveryError::Source(
+            "storage operation belongs to another case".to_owned(),
+        ));
+    }
     repo.update_operation_state(
         operation_id,
         StorageOperationState::Failed,

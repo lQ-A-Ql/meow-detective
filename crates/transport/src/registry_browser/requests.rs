@@ -38,8 +38,8 @@ pub fn list_hives(
     {
         return Err(invalid("source revision is invalid"));
     }
-    if value.limit == 0 {
-        return Err(invalid("limit is required"));
+    if !(1..=200).contains(&value.limit) {
+        return Err(invalid("limit must be between 1 and 200"));
     }
     cursor(&value.cursor)?;
     Ok((
@@ -107,7 +107,7 @@ pub fn subkeys(
 ) -> Result<(String, model::RegistrySubkeysRequest), CommandError> {
     case_id(&value.case_id)?;
     session(&value.session_id)?;
-    if value.key_id.trim().is_empty() || value.limit == 0 {
+    if value.key_id.trim().is_empty() || !(1..=200).contains(&value.limit) {
         return Err(invalid("keyId and limit are required"));
     }
     cursor(&value.cursor)?;
@@ -127,7 +127,7 @@ pub fn values(
 ) -> Result<(String, model::RegistryValuesRequest), CommandError> {
     case_id(&value.case_id)?;
     session(&value.session_id)?;
-    if value.key_id.trim().is_empty() || value.limit == 0 {
+    if value.key_id.trim().is_empty() || !(1..=200).contains(&value.limit) {
         return Err(invalid("keyId and limit are required"));
     }
     cursor(&value.cursor)?;
@@ -147,7 +147,10 @@ pub fn range(
 ) -> Result<(String, model::RegistryValueRangeRequest), CommandError> {
     case_id(&value.case_id)?;
     session(&value.session_id)?;
-    if value.key_id.trim().is_empty() || value.value_id.trim().is_empty() || value.length == 0 {
+    if value.key_id.trim().is_empty()
+        || value.value_id.trim().is_empty()
+        || !(1..=65_536).contains(&value.length)
+    {
         return Err(invalid("value range input is invalid"));
     }
     Ok((

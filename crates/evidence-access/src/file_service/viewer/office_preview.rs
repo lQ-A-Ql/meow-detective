@@ -1,9 +1,9 @@
 //! Office Open XML (docx/xlsx/pptx) structured preview: bounded text
 //! extraction from zip container parts.
 
+use domain::evidence_io::{DocumentPreview, DocumentSection};
 use quick_xml::events::Event;
 use std::io::{Cursor, Read};
-use transport::dto::{DocumentPreviewDto, DocumentSectionDto};
 use zip::ZipArchive;
 
 use super::document::{bounded_line_with_status, DocumentKind, MAX_LINE_CHARS, MAX_SECTION_LINES};
@@ -24,7 +24,7 @@ pub(crate) fn preview_office_part(
     bytes: &[u8],
     kind: DocumentKind,
     extract: impl Fn(&mut XmlEvents<'_>) -> BoundedTextLines,
-) -> Result<DocumentPreviewDto, FileServiceError> {
+) -> Result<DocumentPreview, FileServiceError> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|error| {
         FileServiceError::invalid_input(format!("Office container parse failed: {error}"))
     })?;
@@ -46,10 +46,10 @@ pub(crate) fn preview_office_part(
             "{part_path}: paragraph text limited to {MAX_LINE_CHARS} characters per line"
         ));
     }
-    Ok(DocumentPreviewDto {
+    Ok(DocumentPreview {
         kind: kind.as_str().to_string(),
         summary: format!("{} paragraphs", text.lines.len()),
-        sections: vec![DocumentSectionDto {
+        sections: vec![DocumentSection {
             title: "Content".to_string(),
             lines: text.lines,
             table: None,

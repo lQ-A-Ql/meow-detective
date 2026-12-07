@@ -7,7 +7,9 @@ mod walk;
 mod worker;
 
 pub use error::BoltError;
-pub use model::{BoltEntry, BoltMetadata, BoltReadOptions, BoltReadReport};
-pub use read::read_bolt;
+pub use model::{
+    BoltEntry, BoltMetadata, BoltReadOptions, BoltReadReport, BoltWorkerInput, BoltWorkerLimits,
+};
+pub use read::{read_bolt, read_bolt_file};
 #[cfg(feature = "worker")]
 pub use worker::exit_code as worker_exit_code;

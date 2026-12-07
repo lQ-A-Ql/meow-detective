@@ -1,9 +1,9 @@
 use super::registry::{DiscoveryCursor, DiscoverySnapshot, MAX_RETAINED_BYTES};
 use super::{mapping, RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry};
+use domain::registry_browser::{RegistryHiveListRequest, RegistryHivePage};
 use domain::DataSourceId;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
 use std::sync::Arc;
-use domain::registry_browser::{RegistryHiveListRequest, RegistryHivePage};
 
 pub fn list_hives(
     registry: &RegistryBrowserRegistry,
@@ -15,7 +15,6 @@ pub fn list_hives(
     let source = DataSourceId(request.source.source_id.clone());
     let (snapshot, start) = if let Some(id) = request.cursor {
         ctx.validate_source(&source)?;
-        let fingerprint = ctx.fingerprint(&source)?;
         let state = registry.lock()?;
         let cursor = state
             .discovery_cursors
@@ -24,11 +23,15 @@ pub fn list_hives(
         if cursor.snapshot.case_id != ctx.case_id.0
             || cursor.snapshot.source_id != source.0
             || cursor.snapshot.scope.source() != &request.source
-            || cursor.snapshot.fingerprint != fingerprint
+            || cursor.snapshot.fingerprint != ctx.fingerprint(&cursor.snapshot.scope)?
         {
             return Err(RegistryBrowserError::InvalidRequest);
         }
-        cursor.snapshot.scope.validate_cached().map_err(|_| RegistryBrowserError::ExpiredSession)?;
+        cursor
+            .snapshot
+            .scope
+            .validate_cached()
+            .map_err(|_| RegistryBrowserError::ExpiredSession)?;
         (cursor.snapshot.clone(), cursor.start)
     } else {
         let conn = ctx.source(&source)?;
@@ -38,22 +41,23 @@ pub fn list_hives(
             &request.source,
         )
         .map_err(|_| RegistryBrowserError::ExpiredSession)?;
-        let generation = scope.generation_ref().map_err(|_| RegistryBrowserError::ExpiredSession)?;
-        let fingerprint = ctx.fingerprint(&source)?;
+        let generation = scope
+            .generation_ref()
+            .map_err(|_| RegistryBrowserError::ExpiredSession)?;
+        let fingerprint = ctx.fingerprint(&scope)?;
         let entries = hive_entries(&conn, &FileRepo::new(&conn), &source)?;
-        let hives = entries.iter()
+        let hives = entries
+            .iter()
             .map(|entry| mapping::descriptor(entry, &generation))
             .collect::<Result<Vec<_>, _>>()?;
-        scope.validate_full().map_err(|_| RegistryBrowserError::ExpiredSession)?;
-        if ctx.fingerprint(&source)? != fingerprint {
+        scope
+            .validate_full()
+            .map_err(|_| RegistryBrowserError::ExpiredSession)?;
+        if ctx.fingerprint(&scope)? != fingerprint {
             return Err(RegistryBrowserError::ExpiredSession);
         }
         (
-            Arc::new(DiscoverySnapshot::new(
-                scope,
-                fingerprint,
-                hives,
-            )),
+            Arc::new(DiscoverySnapshot::new(scope, fingerprint, hives)),
             0,
         )
     };

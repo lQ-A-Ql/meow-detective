@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use transport::dto::import_benchmark::{
-    ImportBenchmarkPhaseDto as Phase, ImportBenchmarkStateDto as State,
-};
+use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 
 use super::benchmark::{Counters, ImportProfiler, Measurement};
 

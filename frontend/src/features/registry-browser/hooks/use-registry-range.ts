@@ -2,26 +2,28 @@ import { useQuery } from '@tanstack/react-query';
 import type { RegistryBrowserClient } from '@/lib/api/registry-browser';
 import type { RegistryHiveSession, RegistryKeyMetadata, RegistryValueMetadata } from '@/types/registryBrowser';
 import { REGISTRY_BROWSER_LAYOUT } from '@/design/registry-browser';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 
 export function useRegistryValueRange(
   client: RegistryBrowserClient,
   session: RegistryHiveSession | undefined,
   key: RegistryKeyMetadata | undefined,
   value: RegistryValueMetadata | undefined,
-  offset: number,
+  offset: bigint,
 ) {
   return useQuery({
     queryKey: [
       'registry-browser',
       'range',
-      session?.source ?? null,
+      fileReferenceKey(session?.fileRef),
       session?.sessionId ?? null,
       key?.keyId ?? null,
       value?.valueId ?? null,
-      offset,
+      offset.toString(),
     ],
     queryFn: () =>
       client.readValueRange({
+        caseId: session!.source.caseId,
         sessionId: session!.sessionId,
         keyId: key!.keyId,
         valueId: value!.valueId,

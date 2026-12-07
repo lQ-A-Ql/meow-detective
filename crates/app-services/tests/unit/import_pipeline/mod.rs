@@ -6,6 +6,7 @@ use import_core::import_pipeline::{
 crate::native_source_test_support!();
 use crate::{case_service, import_analysis, import_precheck, search_service};
 use chrono::{DateTime, TimeZone, Utc};
+use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use persistence_source::fjall::{FileEntryRecord, ScanDirection};
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
@@ -19,9 +20,6 @@ use structure_runtime::{
     structure_run_service::{execute_structure_run, StructureRunExecution},
 };
 use tempfile::TempDir;
-use transport::dto::{
-    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
-};
 
 fn import_config_for_path(path: &std::path::Path) -> import_precheck::ImportSourceConfig {
     import_precheck::prepare_import_source_config_from_path(
@@ -81,13 +79,13 @@ fn filetime(dt: DateTime<Utc>) -> u64 {
 }
 
 fn assert_partial_result(
-    result: &transport::dto::PartialResultDto,
-    kind: transport::dto::PartialResultKindDto,
+    result: &domain::import::PartialResult,
+    kind: domain::import::PartialResultKind,
     scope_id: &str,
     ready_count: u64,
     total_estimate: Option<u64>,
     query_key: &str,
-    freshness: transport::dto::ResultFreshnessDto,
+    freshness: domain::import::ResultFreshness,
 ) {
     assert_eq!(result.kind, kind);
     assert_eq!(result.scope_id, scope_id);
@@ -98,7 +96,7 @@ fn assert_partial_result(
 }
 
 fn assert_cache_status(
-    status: &transport::dto::IndexCacheStatusDto,
+    status: &domain::import::IndexCacheStatus,
     cache_key: &str,
     state: &str,
     indexed_count: u64,
@@ -114,16 +112,16 @@ fn assert_cache_status(
 #[derive(Default)]
 struct RecordingImportEventSink {
     events: Mutex<Vec<String>>,
-    analysis: Mutex<Vec<transport::dto::AnalysisExtractionProgressDto>>,
+    analysis: Mutex<Vec<domain::analysis_query::AnalysisExtractionProgressDto>>,
     timeline: Mutex<Vec<TimelineUpdate>>,
-    signals: Mutex<Vec<transport::dto::StructureRunSignalDto>>,
+    signals: Mutex<Vec<domain::structure_query::RunSignal>>,
     cancel_on_attach: Option<Arc<AtomicBool>>,
 }
 
 struct TimelineUpdate {
     case_id: String,
     source_id: String,
-    work: transport::dto::TaskProgressWorkDto,
+    work: domain::import::TimelineWork,
     done: u64,
     total: Option<u64>,
 }
@@ -161,9 +159,9 @@ impl ImportEventSink for RecordingImportEventSink {
         self.record(format!("data-source:{case_id}:{}:{job_id}", data_source.id));
     }
 
-    fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {
-        if progress.phase == transport::dto::ImportPhaseDto::Attach
-            && progress.state == transport::dto::ImportPhaseStateDto::Running
+    fn import_phase_progress(&self, progress: &ImportPhaseProgress) {
+        if progress.phase == domain::import::ImportPhase::Attach
+            && progress.state == domain::import::ImportPhaseState::Running
         {
             if let Some(cancel) = &self.cancel_on_attach {
                 cancel.store(true, std::sync::atomic::Ordering::Release);
@@ -176,25 +174,25 @@ impl ImportEventSink for RecordingImportEventSink {
         ));
     }
 
-    fn import_partial_result(&self, result: &PartialResultDto) {
+    fn import_partial_result(&self, result: &PartialResult) {
         self.record(format!("partial:{}", result.scope_id));
     }
 
-    fn cache_index_status(&self, status: &IndexCacheStatusDto) {
+    fn cache_index_status(&self, status: &IndexCacheStatus) {
         self.record(format!("cache:{}", status.cache_key));
     }
 
-    fn job_cancellation(&self, cancellation: &JobCancellationDto) {
+    fn job_cancellation(&self, cancellation: &JobCancellation) {
         self.record(format!("cancel:{}", cancellation.job_id));
     }
 }
 
 impl crate::structure_run_capabilities::NativeProcessingProgress for RecordingImportEventSink {
-    fn run_changed(&self, signal: &transport::dto::StructureRunSignalDto) {
+    fn run_changed(&self, signal: &domain::structure_query::RunSignal) {
         self.signals.lock().unwrap().push(signal.clone());
     }
 
-    fn analysis(&self, progress: transport::dto::AnalysisExtractionProgressDto) {
+    fn analysis(&self, progress: domain::analysis_query::AnalysisExtractionProgressDto) {
         self.analysis.lock().unwrap().push(progress);
     }
 
@@ -202,7 +200,7 @@ impl crate::structure_run_capabilities::NativeProcessingProgress for RecordingIm
         &self,
         case_id: &str,
         source_id: &str,
-        work: transport::dto::TaskProgressWorkDto,
+        work: domain::import::TimelineWork,
         done: u64,
         total: Option<u64>,
     ) {
@@ -333,8 +331,8 @@ fn import_profile_progress_maps_enumeration_metrics_to_typed_dto() {
     assert_eq!(dto.job_id, "job-1");
     assert_eq!(dto.case_id, "case-1");
     assert_eq!(dto.data_source_id.as_deref(), Some("ds-1"));
-    assert_eq!(dto.phase, transport::dto::ImportPhaseDto::Enumerate);
-    assert_eq!(dto.state, transport::dto::ImportPhaseStateDto::Completed);
+    assert_eq!(dto.phase, domain::import::ImportPhase::Enumerate);
+    assert_eq!(dto.state, domain::import::ImportPhaseState::Completed);
     assert_eq!(dto.percent, 60);
     assert_eq!(dto.metrics.elapsed_ms, Some(125));
     assert_eq!(dto.metrics.rss_mb, 512);
@@ -359,26 +357,26 @@ fn enum_merge_progress_exposes_ready_file_results() {
         false,
     );
 
-    assert_eq!(dto.phase, transport::dto::ImportPhaseDto::MergeEnumeration);
-    assert_eq!(dto.state, transport::dto::ImportPhaseStateDto::Completed);
+    assert_eq!(dto.phase, domain::import::ImportPhase::MergeEnumeration);
+    assert_eq!(dto.state, domain::import::ImportPhaseState::Completed);
     assert_eq!(dto.partial_results.len(), 2);
     assert_partial_result(
         &dto.partial_results[0],
-        transport::dto::PartialResultKindDto::FileRows,
+        domain::import::PartialResultKind::FileRows,
         "ds-files",
         9,
         Some(9),
         "files:rows:ds-files",
-        transport::dto::ResultFreshnessDto::Ready,
+        domain::import::ResultFreshness::Ready,
     );
     assert_partial_result(
         &dto.partial_results[1],
-        transport::dto::PartialResultKindDto::FileTree,
+        domain::import::PartialResultKind::FileTree,
         "ds-files",
         9,
         Some(9),
         "files:tree:ds-files",
-        transport::dto::ResultFreshnessDto::Ready,
+        domain::import::ResultFreshness::Ready,
     );
 }
 
@@ -396,12 +394,12 @@ fn analysis_progress_exposes_partial_search_index_result() {
     assert_eq!(dto.partial_results.len(), 1);
     assert_partial_result(
         &dto.partial_results[0],
-        transport::dto::PartialResultKindDto::SearchIndex,
+        domain::import::PartialResultKind::SearchIndex,
         "ds-search",
         4,
         Some(10),
         "search:index:ds-search",
-        transport::dto::ResultFreshnessDto::Partial,
+        domain::import::ResultFreshness::Partial,
     );
 }
 
@@ -416,8 +414,8 @@ fn scheduling_profiles_expose_worker_budget_and_deferred_states() {
         false,
     );
 
-    assert_eq!(queued.phase, transport::dto::ImportPhaseDto::Analyze);
-    assert_eq!(queued.state, transport::dto::ImportPhaseStateDto::Running);
+    assert_eq!(queued.phase, domain::import::ImportPhase::Analyze);
+    assert_eq!(queued.state, domain::import::ImportPhaseState::Running);
     assert_eq!(queued.metrics.workers, 3);
     assert_eq!(queued.metrics.rows_total, Some(42));
     assert!(queued.detail.contains("scheduling=queued"));
@@ -433,8 +431,8 @@ fn scheduling_profiles_expose_worker_budget_and_deferred_states() {
         false,
     );
 
-    assert_eq!(deferred.phase, transport::dto::ImportPhaseDto::Finalize);
-    assert_eq!(deferred.state, transport::dto::ImportPhaseStateDto::Skipped);
+    assert_eq!(deferred.phase, domain::import::ImportPhase::Finalize);
+    assert_eq!(deferred.state, domain::import::ImportPhaseState::Skipped);
     assert_eq!(deferred.metrics.workers, 2);
     assert!(deferred.detail.contains("scheduling=deferred"));
     assert!(deferred.detail.contains("contentDeferred=true"));
@@ -443,7 +441,7 @@ fn scheduling_profiles_expose_worker_budget_and_deferred_states() {
     assert!(deferred
         .partial_results
         .iter()
-        .all(|result| result.freshness == transport::dto::ResultFreshnessDto::Deferred));
+        .all(|result| result.freshness == domain::import::ResultFreshness::Deferred));
 }
 
 #[test]
@@ -457,11 +455,8 @@ fn scheduling_profiles_expose_throttled_and_draining_states() {
         false,
     );
 
-    assert_eq!(throttled.phase, transport::dto::ImportPhaseDto::Analyze);
-    assert_eq!(
-        throttled.state,
-        transport::dto::ImportPhaseStateDto::Running
-    );
+    assert_eq!(throttled.phase, domain::import::ImportPhase::Analyze);
+    assert_eq!(throttled.state, domain::import::ImportPhaseState::Running);
     assert_eq!(throttled.metrics.workers, 4);
     assert_eq!(throttled.metrics.rows_processed, 75);
     assert_eq!(throttled.metrics.rows_total, Some(100));
@@ -477,11 +472,8 @@ fn scheduling_profiles_expose_throttled_and_draining_states() {
         true,
     );
 
-    assert_eq!(draining.phase, transport::dto::ImportPhaseDto::Analyze);
-    assert_eq!(
-        draining.state,
-        transport::dto::ImportPhaseStateDto::Cancelling
-    );
+    assert_eq!(draining.phase, domain::import::ImportPhase::Analyze);
+    assert_eq!(draining.state, domain::import::ImportPhaseState::Cancelling);
     assert_eq!(draining.metrics.workers, 4);
     assert!(draining.cancel_requested);
     assert!(draining.detail.contains("scheduling=draining"));
@@ -496,30 +488,30 @@ fn post_import_profiles_expose_deferred_ready_stale_and_invalidated_results() {
     assert_eq!(skipped.len(), 3);
     assert_partial_result(
         &skipped[0],
-        transport::dto::PartialResultKindDto::TimelineEvents,
+        domain::import::PartialResultKind::TimelineEvents,
         "ds-deferred",
         0,
         None,
         "timeline:events:ds-deferred",
-        transport::dto::ResultFreshnessDto::Deferred,
+        domain::import::ResultFreshness::Deferred,
     );
     assert_partial_result(
         &skipped[1],
-        transport::dto::PartialResultKindDto::ArtifactFamily,
+        domain::import::PartialResultKind::ArtifactFamily,
         "ds-deferred",
         0,
         None,
         "artifacts:family:ds-deferred",
-        transport::dto::ResultFreshnessDto::Deferred,
+        domain::import::ResultFreshness::Deferred,
     );
     assert_partial_result(
         &skipped[2],
-        transport::dto::PartialResultKindDto::SearchIndex,
+        domain::import::PartialResultKind::SearchIndex,
         "ds-deferred",
         0,
         None,
         "search:index:ds-deferred",
-        transport::dto::ResultFreshnessDto::Deferred,
+        domain::import::ResultFreshness::Deferred,
     );
 
     let ready = partial_results_from_profile(
@@ -528,30 +520,30 @@ fn post_import_profiles_expose_deferred_ready_stale_and_invalidated_results() {
     );
     assert_partial_result(
         &ready[0],
-        transport::dto::PartialResultKindDto::TimelineEvents,
+        domain::import::PartialResultKind::TimelineEvents,
         "ds-ready",
         8,
         Some(8),
         "timeline:events:ds-ready",
-        transport::dto::ResultFreshnessDto::Ready,
+        domain::import::ResultFreshness::Ready,
     );
     assert_partial_result(
         &ready[1],
-        transport::dto::PartialResultKindDto::ArtifactFamily,
+        domain::import::PartialResultKind::ArtifactFamily,
         "ds-ready",
         2,
         Some(2),
         "artifacts:family:ds-ready",
-        transport::dto::ResultFreshnessDto::Ready,
+        domain::import::ResultFreshness::Ready,
     );
     assert_partial_result(
         &ready[2],
-        transport::dto::PartialResultKindDto::SearchIndex,
+        domain::import::PartialResultKind::SearchIndex,
         "ds-ready",
         5,
         Some(5),
         "search:index:ds-ready",
-        transport::dto::ResultFreshnessDto::Ready,
+        domain::import::ResultFreshness::Ready,
     );
 
     let stale = partial_results_from_profile(
@@ -560,12 +552,12 @@ fn post_import_profiles_expose_deferred_ready_stale_and_invalidated_results() {
     );
     assert_partial_result(
         &stale[2],
-        transport::dto::PartialResultKindDto::SearchIndex,
+        domain::import::PartialResultKind::SearchIndex,
         "ds-stale",
         0,
         None,
         "search:index:ds-stale",
-        transport::dto::ResultFreshnessDto::Stale,
+        domain::import::ResultFreshness::Stale,
     );
 
     let invalidated = partial_results_from_profile(
@@ -574,12 +566,12 @@ fn post_import_profiles_expose_deferred_ready_stale_and_invalidated_results() {
     );
     assert_partial_result(
         &invalidated[2],
-        transport::dto::PartialResultKindDto::SearchIndex,
+        domain::import::PartialResultKind::SearchIndex,
         "ds-invalidated",
         0,
         None,
         "search:index:ds-invalidated",
-        transport::dto::ResultFreshnessDto::Invalidated,
+        domain::import::ResultFreshness::Invalidated,
     );
 }
 
@@ -647,8 +639,8 @@ fn import_profile_progress_maps_analysis_and_cancel_state() {
     );
 
     assert_eq!(dto.data_source_id, None);
-    assert_eq!(dto.phase, transport::dto::ImportPhaseDto::Analyze);
-    assert_eq!(dto.state, transport::dto::ImportPhaseStateDto::Cancelling);
+    assert_eq!(dto.phase, domain::import::ImportPhase::Analyze);
+    assert_eq!(dto.state, domain::import::ImportPhaseState::Cancelling);
     assert_eq!(dto.metrics.rss_mb, 256);
     assert_eq!(dto.metrics.workers, 2);
     assert_eq!(dto.metrics.rows_processed, 5);
@@ -681,14 +673,14 @@ fn import_profile_progress_serializes_as_phase_progress_payload() {
 fn job_cancellation_dto_maps_requested_and_draining_states() {
     let requested = job_cancellation_dto(
         "job-cancel-1",
-        transport::dto::CancellationStateDto::Requested,
+        domain::import::CancellationState::Requested,
         false,
         "Cancel requested by user",
     );
     assert_eq!(requested.job_id, "job-cancel-1");
     assert_eq!(
         requested.state,
-        transport::dto::CancellationStateDto::Requested
+        domain::import::CancellationState::Requested
     );
     assert!(!requested.safe_to_close);
     assert!(requested.requested_at.is_some());
@@ -696,14 +688,11 @@ fn job_cancellation_dto_maps_requested_and_draining_states() {
 
     let draining = job_cancellation_dto(
         "job-cancel-1",
-        transport::dto::CancellationStateDto::Draining,
+        domain::import::CancellationState::Draining,
         false,
         "Cancellation acknowledged; draining workers",
     );
-    assert_eq!(
-        draining.state,
-        transport::dto::CancellationStateDto::Draining
-    );
+    assert_eq!(draining.state, domain::import::CancellationState::Draining);
     assert!(!draining.safe_to_close);
     assert!(draining.requested_at.is_some());
     assert!(draining.acknowledged_at.is_some());
@@ -1134,7 +1123,8 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
                 .iter()
                 .find(|progress| {
                     progress.category == "ProgramExecution"
-                        && progress.phase == transport::dto::AnalysisExtractionPhaseDto::Completed
+                        && progress.phase
+                            == domain::analysis_query::AnalysisExtractionPhaseDto::Completed
                 })
                 .expect("actual Prefetch extraction completion");
             assert_eq!(prefetch.processed_candidates, 1);
@@ -1146,11 +1136,11 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
                 progress.case_id == active.meta.id.0 && progress.source_id == source.0
             }));
             for work in [
-                transport::dto::TaskProgressWorkDto::TimelineIdentity,
-                transport::dto::TaskProgressWorkDto::TimelineWorkspace,
-                transport::dto::TaskProgressWorkDto::TimelineEvents,
-                transport::dto::TaskProgressWorkDto::TimelineGraphPrepare,
-                transport::dto::TaskProgressWorkDto::TimelineGraph,
+                domain::import::TimelineWork::TimelineIdentity,
+                domain::import::TimelineWork::TimelineWorkspace,
+                domain::import::TimelineWork::TimelineEvents,
+                domain::import::TimelineWork::TimelineGraphPrepare,
+                domain::import::TimelineWork::TimelineGraph,
             ] {
                 assert!(
                     timeline.iter().any(|progress| progress.work == work),
@@ -1164,7 +1154,7 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
                     .count_by_data_source(&source)?;
             assert!(TimelineRepo::new(&source_connection).count()? > 0);
             assert!(timeline.iter().any(|progress| {
-                progress.work == transport::dto::TaskProgressWorkDto::TimelineEvents
+                progress.work == domain::import::TimelineWork::TimelineEvents
                     && progress.done == actual_catalog
                     && progress.total == Some(actual_catalog)
             }));
@@ -1589,13 +1579,13 @@ fn e01_full_import() {
             for warning in &system_info.warnings {
                 eprintln!("  System info warning: {warning}");
             }
-            if system_info.status == transport::dto::AnalysisParseStatusDto::NotParsed
-                || system_info.status == transport::dto::AnalysisParseStatusDto::Unavailable
+            if system_info.status == domain::analysis_query::AnalysisParseStatusDto::NotParsed
+                || system_info.status == domain::analysis_query::AnalysisParseStatusDto::Unavailable
             {
                 eprintln!(
                     "  System info not parsed for this sample; NTFS import is valid but artifact parsers need follow-up."
                 );
-            } else if system_info.status == transport::dto::AnalysisParseStatusDto::Partial {
+            } else if system_info.status == domain::analysis_query::AnalysisParseStatusDto::Partial {
                 eprintln!(
                     "  System info partially parsed; remaining parser warnings are listed above."
                 );
@@ -1637,18 +1627,18 @@ fn e01_full_import() {
             assert!(
                 matches!(
                     evidence_category("SystemInformation").status,
-                    transport::dto::AnalysisParseStatusDto::CandidateFound
-                        | transport::dto::AnalysisParseStatusDto::Parsed
-                        | transport::dto::AnalysisParseStatusDto::Partial
+                    domain::analysis_query::AnalysisParseStatusDto::CandidateFound
+                        | domain::analysis_query::AnalysisParseStatusDto::Parsed
+                        | domain::analysis_query::AnalysisParseStatusDto::Partial
                 ),
                 "SystemInformation should not be a fake empty category"
             );
             assert!(
                 matches!(
                     evidence_category("EventLogs").status,
-                    transport::dto::AnalysisParseStatusDto::CandidateFound
-                        | transport::dto::AnalysisParseStatusDto::Parsed
-                        | transport::dto::AnalysisParseStatusDto::Partial
+                    domain::analysis_query::AnalysisParseStatusDto::CandidateFound
+                        | domain::analysis_query::AnalysisParseStatusDto::Parsed
+                        | domain::analysis_query::AnalysisParseStatusDto::Partial
                 ),
                 "EventLogs should not be a fake empty category"
             );

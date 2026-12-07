@@ -12,7 +12,7 @@ export function useStructureRunActions(caseId: string | undefined, runId: string
     cache.invalidateQueries({ queryKey: ['jobs', 'snapshot', caseId] });
   };
   const cancellation = useMutation({
-    mutationFn: (scope: StructureRunScope) => cancelStructureRun({ runId, scope }),
+    mutationFn: (scope: StructureRunScope) => cancelStructureRun({ caseId, runId, scope }),
     onSettled: refresh,
     retry: false,
   });
@@ -25,16 +25,16 @@ export function useStructureRunActions(caseId: string | undefined, runId: string
         retryKeys.current.clear();
         retryKeys.current.set(selection, key);
       }
-      return retryStructureRun({ runId, scope, clientRequestKey: key });
+      return retryStructureRun({ caseId, runId, scope, clientRequestKey: key });
     },
     onSettled: refresh,
     retry: false,
   });
   const error = cancellation.error ?? retry.error;
   return {
-    cancel: () => cancellation.mutate({ kind: 'run' }),
-    retry: () => retry.mutate({ kind: 'run' }),
-    retryTarget: (targetId: string) => retry.mutate({ kind: 'targets', targetIds: [targetId] }),
+    cancel: () => cancellation.mutate({ scope: { case: 'run', value: {} } }),
+    retry: () => retry.mutate({ scope: { case: 'run', value: {} } }),
+    retryTarget: (targetId: string) => retry.mutate({ scope: { case: 'targets', value: { targetIds: [targetId] } } }),
     pending: cancellation.isPending || retry.isPending,
     errorText: error ? errorMessage(error) : undefined,
   };

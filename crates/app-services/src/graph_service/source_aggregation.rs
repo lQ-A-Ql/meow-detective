@@ -1,10 +1,8 @@
 use std::{collections::HashMap, path::Path, sync::atomic::AtomicBool};
 
-use domain::{CaseId, DataSourceId};
+use domain::graph_query::{GraphProvenanceEntry, GraphQuery, GraphQueryResult, GraphSnapshot};
+use domain::{CaseId, DataSourceId, GraphNode};
 use rusqlite::Connection;
-use transport::dto::{
-    GraphNodeDto, GraphProvenanceEntryDto, GraphQueryDto, GraphQueryResultDto, GraphSnapshotDto,
-};
 
 use source_kernel::source_db::{self, encode_source_scoped_id};
 
@@ -38,7 +36,7 @@ pub fn get_graph_snapshot_for_case(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &str,
-) -> Result<GraphSnapshotDto, GraphServiceError> {
+) -> Result<GraphSnapshot, GraphServiceError> {
     let case_graph = ensure_case_graph(case_conn, case_root, case_id)?;
     let mut merged = empty_snapshot();
     for (_, source_conn) in source_db::open_ready_source_connections_read_only(
@@ -77,7 +75,7 @@ pub fn get_graph_snapshot_for_case_read_only(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &str,
-) -> Result<GraphSnapshotDto, GraphServiceError> {
+) -> Result<GraphSnapshot, GraphServiceError> {
     let mut merged = empty_snapshot();
     for (_, source_conn) in source_db::open_ready_source_connections_read_only(
         case_conn,
@@ -125,8 +123,8 @@ pub fn query_graph_for_case(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &str,
-    query: GraphQueryDto,
-) -> Result<GraphQueryResultDto, GraphServiceError> {
+    query: GraphQuery,
+) -> Result<GraphQueryResult, GraphServiceError> {
     query_case_graph(case_conn, case_root, case_id, query)
 }
 
@@ -134,8 +132,8 @@ pub fn query_graph_for_case_read_only(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &str,
-    query: GraphQueryDto,
-) -> Result<GraphQueryResultDto, GraphServiceError> {
+    query: GraphQuery,
+) -> Result<GraphQueryResult, GraphServiceError> {
     super::case_graph::query_case_graph_read_only(case_conn, case_root, case_id, query)
 }
 
@@ -145,12 +143,12 @@ pub fn get_node_neighborhood_for_case(
     case_id: &str,
     node_id: &str,
     depth: u32,
-) -> Result<GraphQueryResultDto, GraphServiceError> {
+) -> Result<GraphQueryResult, GraphServiceError> {
     query_case_graph(
         case_conn,
         case_root,
         case_id,
-        GraphQueryDto {
+        GraphQuery {
             start_ids: vec![node_id.to_string()],
             edge_types: Vec::new(),
             max_depth: depth,
@@ -167,12 +165,12 @@ pub fn get_node_neighborhood_for_case_read_only(
     case_id: &str,
     node_id: &str,
     depth: u32,
-) -> Result<GraphQueryResultDto, GraphServiceError> {
+) -> Result<GraphQueryResult, GraphServiceError> {
     super::case_graph::query_case_graph_read_only(
         case_conn,
         case_root,
         case_id,
-        GraphQueryDto {
+        GraphQuery {
             start_ids: vec![node_id.to_string()],
             edge_types: Vec::new(),
             max_depth: depth,
@@ -188,7 +186,7 @@ pub fn get_provenance_chain_for_case(
     case_root: &Path,
     case_id: &str,
     edge_id: &str,
-) -> Result<Vec<GraphProvenanceEntryDto>, GraphServiceError> {
+) -> Result<Vec<GraphProvenanceEntry>, GraphServiceError> {
     if edge_id.starts_with("case:edge:") {
         let case_graph = ensure_case_graph(case_conn, case_root, case_id)?;
         return provenance_chain(&case_graph.connection, edge_id);
@@ -212,7 +210,7 @@ pub fn get_provenance_chain_for_case_read_only(
     case_root: &Path,
     case_id: &str,
     edge_id: &str,
-) -> Result<Vec<GraphProvenanceEntryDto>, GraphServiceError> {
+) -> Result<Vec<GraphProvenanceEntry>, GraphServiceError> {
     if edge_id.starts_with("case:edge:") {
         let Some(case_graph) =
             super::case_graph::open_case_graph_if_current(case_conn, case_root, case_id)?
@@ -237,10 +235,7 @@ pub fn get_provenance_chain_for_case_read_only(
     Ok(entries)
 }
 
-pub(crate) fn scope_graph_node(
-    mut node: GraphNodeDto,
-    data_source_id: &DataSourceId,
-) -> GraphNodeDto {
+pub(crate) fn scope_graph_node(mut node: GraphNode, data_source_id: &DataSourceId) -> GraphNode {
     node.id = encode_source_scoped_id(data_source_id, &node.id);
     node
 }
@@ -257,7 +252,7 @@ fn parse_scoped_id(
     })
 }
 
-fn merge_snapshot(target: &mut GraphSnapshotDto, source: GraphSnapshotDto) {
+fn merge_snapshot(target: &mut GraphSnapshot, source: GraphSnapshot) {
     merge_counts(&mut target.node_count_by_type, source.node_count_by_type);
     merge_counts(&mut target.edge_count_by_type, source.edge_count_by_type);
     target.total_nodes = target.total_nodes.saturating_add(source.total_nodes);
@@ -270,8 +265,8 @@ fn merge_counts(target: &mut HashMap<String, u64>, source: HashMap<String, u64>)
     }
 }
 
-fn empty_snapshot() -> GraphSnapshotDto {
-    GraphSnapshotDto {
+fn empty_snapshot() -> GraphSnapshot {
+    GraphSnapshot {
         node_count_by_type: HashMap::new(),
         edge_count_by_type: HashMap::new(),
         total_nodes: 0,

@@ -5,11 +5,11 @@ use super::{
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 use crate::parallel_enum::batch_sink::prepare_ntfs_index_insert;
 use crate::parallel_enum::error::ParallelEnumError;
+use domain::import::benchmark::ImportBenchmarkPhase as Phase;
 use evidence_core::EvidenceReader;
 use fs_ntfs::NtfsReader;
 use rusqlite::Connection;
 use std::collections::{HashSet, VecDeque};
-use transport::dto::import_benchmark::ImportBenchmarkPhaseDto as Phase;
 
 impl MftCatalog {
     #[allow(clippy::too_many_arguments)]

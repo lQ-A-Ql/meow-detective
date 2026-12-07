@@ -1,8 +1,8 @@
 use chrono::Utc;
+use domain::analysis_query::{CorrelationConfidence, CorrelationEdgeKind, CorrelationNode};
 use domain::artifact_query::ArtifactRow;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use transport::dto::{CorrelationConfidenceDto, CorrelationEdgeKindDto, CorrelationNodeDto};
 
 use super::rules;
 
@@ -35,12 +35,12 @@ pub(crate) const LINUX_RULE_FAMILIES: [(&str, &str); 10] = [
 
 // ── Helpers used across modules ──
 
-pub(crate) fn confidence_rank(confidence: &CorrelationConfidenceDto) -> u8 {
+pub(crate) fn confidence_rank(confidence: &CorrelationConfidence) -> u8 {
     match confidence {
-        CorrelationConfidenceDto::Direct => 4,
-        CorrelationConfidenceDto::Strong => 3,
-        CorrelationConfidenceDto::Weak => 2,
-        CorrelationConfidenceDto::Heuristic => 1,
+        CorrelationConfidence::Direct => 4,
+        CorrelationConfidence::Strong => 3,
+        CorrelationConfidence::Weak => 2,
+        CorrelationConfidence::Heuristic => 1,
     }
 }
 pub(crate) fn dedup_vec<T>(values: &mut Vec<T>)
@@ -56,14 +56,14 @@ where
     *values = deduped;
 }
 
-pub(crate) fn edge_kind_token(kind: &CorrelationEdgeKindDto) -> &'static str {
+pub(crate) fn edge_kind_token(kind: &CorrelationEdgeKind) -> &'static str {
     match kind {
-        CorrelationEdgeKindDto::SourceReference => "source",
-        CorrelationEdgeKindDto::SharedSourceObject => "shared",
-        CorrelationEdgeKindDto::TemporalContext => "temporal",
-        CorrelationEdgeKindDto::PathMatch => "path",
-        CorrelationEdgeKindDto::NameMatch => "name",
-        CorrelationEdgeKindDto::RecoveredOriginalPath => "recovered",
+        CorrelationEdgeKind::SourceReference => "source",
+        CorrelationEdgeKind::SharedSourceObject => "shared",
+        CorrelationEdgeKind::TemporalContext => "temporal",
+        CorrelationEdgeKind::PathMatch => "path",
+        CorrelationEdgeKind::NameMatch => "name",
+        CorrelationEdgeKind::RecoveredOriginalPath => "recovered",
     }
 }
 
@@ -107,10 +107,7 @@ fn linux_artifact_family(artifact: &ArtifactRow) -> Option<String> {
     Some(family.to_string())
 }
 
-pub(crate) fn insert_node(
-    map: &mut BTreeMap<String, CorrelationNodeDto>,
-    node: CorrelationNodeDto,
-) {
+pub(crate) fn insert_node(map: &mut BTreeMap<String, CorrelationNode>, node: CorrelationNode) {
     match map.get_mut(&node.id) {
         Some(existing) => {
             existing.related_count = existing.related_count.max(node.related_count);

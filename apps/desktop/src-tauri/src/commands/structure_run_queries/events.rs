@@ -1,17 +1,35 @@
-use crate::state::AppState;
-use tauri::State;
-use transport::{
-    dto::{StructureRunEventPageDto, StructureRunPageRequestDto},
-    CommandError,
+use crate::{
+    commands::{command_support::require_case, protobuf},
+    state::AppState,
 };
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::{proto::meow::structure::query::v1 as wire, structure_runs as codec};
 
-#[tauri::command]
-pub async fn list_structure_run_events(
+#[tauri::command(async)]
+pub fn list_structure_run_events(
     state: State<'_, AppState>,
-    request: StructureRunPageRequestDto,
-) -> Result<StructureRunEventPageDto, CommandError> {
-    super::support::query(state.inner().clone(), move |service, active| {
-        service.list_events(active, &request)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = protobuf::decode::<wire::RunPageRequest>(&request)
+        .and_then(codec::page_request)
+        .and_then(|input| {
+            let expected = require_case(&state, &input.case_id)?;
+            Ok((input, expected))
+        });
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok((input, expected)) => {
+                super::support::query(state, expected, move |service, active| {
+                    service.list_events(active, &input, codec::event_sizing())
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(codec::events_response(result))
+    }
 }

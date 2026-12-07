@@ -1,7 +1,7 @@
 use domain::file_search::{SearchFileResultPage, SearchFilesRequest};
+use domain::import::PerformanceReport;
 use rusqlite::Connection;
 use std::path::Path;
-use transport::dto::PerformanceReportDto;
 
 use source_kernel::performance::{measure_rows, metric, report, PerfSample};
 
@@ -10,7 +10,7 @@ use super::{search_files_for_case, search_files_for_case_cursor, SearchError};
 #[derive(Debug, Clone)]
 pub struct InstrumentedFileSearchResult {
     pub page: SearchFileResultPage,
-    pub performance_report: PerformanceReportDto,
+    pub performance_report: PerformanceReport,
 }
 
 pub fn search_files_for_case_instrumented(
@@ -55,7 +55,7 @@ pub fn search_files_for_case_cursor_instrumented(
     })
 }
 
-fn search_query_report(sample: PerfSample, total: u64) -> PerformanceReportDto {
+fn search_query_report(sample: PerfSample, total: u64) -> PerformanceReport {
     let mut metrics = vec![
         metric("search.query.elapsedMs", sample.elapsed_ms as f64, "ms"),
         metric("search.query.rows", sample.rows as f64, "rows"),

@@ -1,69 +1,78 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import ts from 'typescript';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { COMMANDS } from '@/lib/api/commands';
-import type { StorageRangePlan, StorageRangePlanRequest } from '@/types/models';
+import {
+  GetStorageRangePlanRequestSchema,
+  StorageRangePlanSchema,
+} from '@/gen/proto/meow/infrastructure/v1/storage_range_pb';
+import { AddressSpace } from '@/gen/proto/meow/structure/operations/v1/operations_pb';
+import { storageRangePlan } from '@/lib/api/storage-range-codec';
+import type { StorageRangePlanRequest } from '@/types/storageRange';
 
-const apiPath = path.resolve(process.cwd(), 'src/lib/api/infrastructure.ts');
-
-describe('storage range API', () => {
-  it('forwards decimal text in the request envelope and returns the IPC result directly', () => {
-    const source = ts.createSourceFile(apiPath, fs.readFileSync(apiPath, 'utf8'), ts.ScriptTarget.Latest, true);
-    const declaration = source.statements.find(
-      (statement): statement is ts.FunctionDeclaration =>
-        ts.isFunctionDeclaration(statement) && statement.name?.text === 'getStorageRangePlan',
+describe('storage range binary protocol', () => {
+  it('preserves range integers above the JavaScript safe integer limit', () => {
+    const request: StorageRangePlanRequest = {
+      caseId: 'case',
+      sourceId: 'registered-source',
+      start: 9_007_199_254_740_993n,
+      length: 4096n,
+    };
+    const decoded = fromBinary(
+      GetStorageRangePlanRequestSchema,
+      toBinary(GetStorageRangePlanRequestSchema, create(GetStorageRangePlanRequestSchema, request)),
     );
-    expect(declaration).toBeDefined();
-    expect(declaration?.parameters).toHaveLength(1);
-    expect(declaration?.parameters[0].name.getText(source)).toBe('request');
-    expect(declaration?.parameters[0].type?.getText(source)).toBe('StorageRangePlanRequest');
-    expect(declaration?.type?.getText(source)).toBe('Promise<StorageRangePlan>');
-    expect(declaration?.body?.statements).toHaveLength(1);
-    const statement = declaration?.body?.statements[0];
-    expect(statement && ts.isReturnStatement(statement)).toBe(true);
-    if (!statement || !ts.isReturnStatement(statement) || !statement.expression) {
-      throw new Error('Storage range API must return the IPC request');
-    }
-    expect(ts.isCallExpression(statement.expression)).toBe(true);
-    if (!ts.isCallExpression(statement.expression)) {
-      throw new Error('Storage range API must call apiClient.request');
-    }
-    const call = statement.expression;
-    expect(call.expression.getText(source)).toBe('apiClient.request');
-    expect(call.arguments).toHaveLength(2);
-    expect(call.arguments[0].getText(source)).toBe('COMMANDS.infrastructure.GET_STORAGE_RANGE_PLAN');
-    const payload = call.arguments[1];
-    expect(ts.isObjectLiteralExpression(payload)).toBe(true);
-    if (!ts.isObjectLiteralExpression(payload)) {
-      throw new Error('Storage range API must provide the request envelope');
-    }
-    expect(payload.properties).toHaveLength(1);
-    expect(ts.isShorthandPropertyAssignment(payload.properties[0])).toBe(true);
-    expect(payload.properties[0].name?.getText(source)).toBe('request');
-    expect(COMMANDS.infrastructure.GET_STORAGE_RANGE_PLAN).toBe('get_storage_range_plan');
+    expect(decoded.start).toBe(request.start);
+    expect(decoded.length).toBe(request.length);
+    expectTypeOf(decoded.start).toEqualTypeOf<bigint>();
   });
 
-  it('retains decimal u64 values and the complete plan JSON string across serialization', () => {
-    expectTypeOf<StorageRangePlanRequest['start']>().toEqualTypeOf<string>();
-    expectTypeOf<StorageRangePlanRequest['length']>().toEqualTypeOf<string>();
-    expectTypeOf<StorageRangePlan['sourceRevision']>().toEqualTypeOf<string>();
-    expectTypeOf<StorageRangePlan['planJson']>().toEqualTypeOf<string>();
-    const request: StorageRangePlanRequest = {
-      sourceId: 'registered-source',
-      start: '9007199254740993',
-      length: '18446744073709551615',
-    };
-    const response: StorageRangePlan = {
-      sourceId: request.sourceId,
-      sourceRevision: '18446744073709551615',
-      planJson:
-        '{"viewId":"view","targetId":"target","rootOperationId":"root","operations":[{"id":"root","viewId":"view","outputSpace":"physical_byte","outputRange":{"start":9007199254740993,"length":4096},"operation":{"kind":"read_backing_range","backing":{"capture":{"source":{"caseId":"case","sourceId":"registered-source","revision":18446744073709551615},"acquisitionId":"capture"},"instanceId":"instance","changeToken":"change"},"range":{"start":9007199254740993,"length":4096}}}]}',
-    };
-    expect(JSON.parse(JSON.stringify({ request }))).toEqual({ request });
-    const restored = JSON.parse(JSON.stringify(response)) as StorageRangePlan;
-    expect(restored).toEqual(response);
-    expect(restored.planJson).toBe(response.planJson);
-    expect(Object.keys(restored).sort()).toEqual(['planJson', 'sourceId', 'sourceRevision']);
+  it('decodes the complete structured plan and backing source identity', () => {
+    const source = { caseId: 'case', sourceId: 'source', revision: 18_446_744_073_709_551_615n };
+    const range = { start: 9_007_199_254_740_993n, length: 4096n };
+    const encoded = create(StorageRangePlanSchema, {
+      source,
+      plan: {
+        viewId: 'view',
+        targetId: 'target',
+        rootOperationId: 'root',
+        operations: [
+          {
+            id: 'root',
+            viewId: 'view',
+            outputSpace: AddressSpace.PHYSICAL_BYTE,
+            outputRange: range,
+            operation: {
+              case: 'readBackingRange',
+              value: {
+                backing: {
+                  capture: { source, acquisitionId: 'capture' },
+                  instanceId: 'instance',
+                  changeToken: 'change-token',
+                },
+                range,
+              },
+            },
+          },
+        ],
+      },
+    });
+    const decoded = storageRangePlan(fromBinary(StorageRangePlanSchema, toBinary(StorageRangePlanSchema, encoded)));
+    expect(decoded.source.revision).toBe(source.revision);
+    const operation = decoded.plan.operations[0];
+    expect(operation.outputRange?.start).toBe(range.start);
+    expect(operation.operation.case).toBe('readBackingRange');
+    if (operation.operation.case !== 'readBackingRange') throw new Error('Expected backing range operation');
+    expect(operation.operation.value.backing?.capture?.source?.revision).toBe(source.revision);
+    expect(operation.operation.value.backing?.changeToken).toBe('change-token');
+  });
+
+  it('rejects responses without the source or operation plan', () => {
+    expect(() => storageRangePlan(create(StorageRangePlanSchema))).toThrow();
+    expect(() =>
+      storageRangePlan(
+        create(StorageRangePlanSchema, {
+          source: { caseId: 'case', sourceId: 'source', revision: 1n },
+        }),
+      ),
+    ).toThrow();
   });
 });

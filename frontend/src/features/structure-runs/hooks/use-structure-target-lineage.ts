@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { toJson } from '@bufbuild/protobuf';
+import { EvidenceRefSchema } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import { useTranslation } from 'react-i18next';
 import type { StructureTarget } from '@/types/structureRun';
 import { getEvidenceLineage } from '@/lib/api/evidenceLineage';
@@ -35,16 +37,25 @@ export function useStructureTargetLineage(
   const selected = selection?.scope === scopeKey ? selection : undefined;
   const target = targets.find((target) => target.targetId === selected?.targetId);
   const subjects = target ? lineageSubjectChoices(target) : [];
-  const subjectJson = selected && subjects[selected.index]?.subjectJson;
+  const subject = selected && subjects[selected.index]?.subject;
   const querySelection =
-    selected && subjectJson
+    selected && subject
       ? {
-          subjectJson,
+          subject,
           direction: selected.direction,
           includeExecution: selected.includeExecution,
         }
       : undefined;
-  const identity = querySelection ? JSON.stringify([scopeKey, selected?.targetId, querySelection, generation]) : '';
+  const identity = querySelection
+    ? JSON.stringify([
+        scopeKey,
+        selected?.targetId,
+        toJson(EvidenceRefSchema, querySelection.subject),
+        querySelection.direction,
+        querySelection.includeExecution,
+        generation,
+      ])
+    : '';
   const history = navigation?.identity === identity ? navigation : { identity, positions: [{}], index: 0 };
   const position = history.positions[history.index];
   const query = useQuery({
@@ -77,7 +88,7 @@ export function useStructureTargetLineage(
       snapshot: query.data
         ? [
             { label: t('structureRun.lineage.manifest'), text: query.data.manifestSha256 },
-            { label: t('structureRun.lineage.highWater'), text: query.data.highWater },
+            { label: t('structureRun.lineage.highWater'), text: query.data.highWater.toString() },
           ]
         : [],
       limits: query.data?.stopReasons.map((reason) => t(`structureRun.lineage.limits.${reason}`)) ?? [],

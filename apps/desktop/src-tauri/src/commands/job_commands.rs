@@ -1,22 +1,31 @@
-use tauri::State;
-use transport::{dto::JobActivityDto, CommandError};
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::{proto::meow::jobs::v1 as wire, CommandError};
 
-use super::command_support::{get_case_read_connection, snapshot_active_case};
+use super::command_support::{require_case, run_bound_case_read_command};
 use crate::state::AppState;
 
-#[tauri::command]
-pub async fn get_jobs_snapshot(
+#[tauri::command(async)]
+pub fn get_jobs_snapshot(
     state: State<'_, AppState>,
-) -> Result<Vec<JobActivityDto>, CommandError> {
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = super::protobuf::decode::<wire::JobsSnapshotRequest>(&request)
+        .and_then(|input| require_case(&state, &input.case_id));
     let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if snapshot_active_case(&app_state)?.is_none() {
-            return Ok(vec![]);
-        }
-        let conn = get_case_read_connection(&app_state)?;
-        app_services::job_service::get_job_activity_from_db(&conn)
-            .map_err(CommandError::from_typed_service_error)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+    async move {
+        let result = match decoded {
+            Ok(expected) => {
+                run_bound_case_read_command(app_state, expected, |conn, _| {
+                    app_services::job_service::get_job_activity_from_db(conn)
+                        .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::jobs::snapshot_response(result))
+    }
 }

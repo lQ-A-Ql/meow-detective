@@ -1,18 +1,20 @@
 use crate::state::AppState;
 use app_services::registry_browser_service;
-use tauri::State;
-use transport::{
-    dto::{RegistryHiveOpenRequestDto, RegistryHiveSessionDto},
-    CommandError,
+use tauri::{
+    ipc::{Request, Response},
+    State,
 };
 
-#[tauri::command]
-pub async fn open_registry_hive(
+#[tauri::command(async)]
+pub fn open_registry_hive(
     state: State<'_, AppState>,
-    request: RegistryHiveOpenRequestDto,
-) -> Result<RegistryHiveSessionDto, CommandError> {
-    super::support::run(state.inner().clone(), move |registry, ctx| {
-        registry_browser_service::open_hive(registry, ctx, request)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    super::support::run_proto(
+        state.inner().clone(),
+        request,
+        transport::registry_browser::open_hive,
+        registry_browser_service::open_hive,
+        transport::registry_browser::session_response,
+    )
 }

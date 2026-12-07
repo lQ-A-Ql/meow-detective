@@ -33,20 +33,18 @@ describe('saved goal diagnostic projection', () => {
     expect(rows[1].diagnostic).toBeUndefined();
   });
 
-  it('keeps resource values exact while the original error JSON remains opaque', () => {
-    const errorJson = '{"message":"C:\\\\private\\\\evidence.raw token=private-secret"}';
+  it('keeps resource values exact while consumer identity stays out of display', () => {
     const metadata = {
       ...missingAnalysisGoal,
       consumerId: 'C:\\private\\consumer-secret',
-      errorJson,
       status: 'failed' as const,
       diagnostic: {
         kind: 'target' as const,
         failure: {
           kind: 'resource_limit' as const,
           resource: 'bytes' as const,
-          required: '18446744073709551615',
-          limit: '9007199254740993',
+          required: 18446744073709551615n,
+          limit: 9007199254740993n,
         },
       },
     };
@@ -55,7 +53,6 @@ describe('saved goal diagnostic projection', () => {
     const displayed = rows.map(({ key: _key, ...display }) => display);
     expect(JSON.stringify(displayed)).not.toContain('private-secret');
     expect(JSON.stringify(displayed)).not.toContain('private');
-    expect(metadata.errorJson).toBe(errorJson);
   });
 
   it('projects each closed failure kind using centralized copy in both languages', () => {
@@ -71,23 +68,23 @@ describe('saved goal diagnostic projection', () => {
       { kind: 'target', failure: { kind: 'corrupt_metadata', reason: 'truncated' } },
       { kind: 'target', failure: { kind: 'conflicted', reason: 'input_changed' } },
       { kind: 'target', failure: { kind: 'cancelled', scope: 'target' } },
-      { kind: 'target', failure: { kind: 'resource_limit', resource: 'cpu', required: '4', limit: '1' } },
+      { kind: 'target', failure: { kind: 'resource_limit', resource: 'cpu', required: 4n, limit: 1n } },
       {
         kind: 'target',
-        failure: { kind: 'resource_limit', resource: 'mapping_nodes', required: '4097', limit: '4096' },
+        failure: { kind: 'resource_limit', resource: 'mapping_nodes', required: 4097n, limit: 4096n },
       },
       {
         kind: 'target',
         failure: {
           kind: 'resource_limit',
           resource: 'read_operations',
-          required: '18446744073709551615',
-          limit: '4096',
+          required: 18446744073709551615n,
+          limit: 4096n,
         },
       },
       {
         kind: 'target',
-        failure: { kind: 'resource_limit', resource: 'dependency_edges', required: '4097', limit: '4096' },
+        failure: { kind: 'resource_limit', resource: 'dependency_edges', required: 4097n, limit: 4096n },
       },
       { kind: 'target', failure: { kind: 'io_unavailable' } },
       { kind: 'target', failure: { kind: 'deadline_exceeded' } },

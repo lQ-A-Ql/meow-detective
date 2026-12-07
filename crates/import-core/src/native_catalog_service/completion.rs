@@ -1,9 +1,7 @@
 use std::time::Instant;
 
-use transport::{
-    dto::import_benchmark::{ImportBenchmarkPhaseDto, ImportBenchmarkStateDto},
-    CommandError,
-};
+use domain::import::benchmark::{ImportBenchmarkPhase, ImportBenchmarkState};
+use transport::CommandError;
 
 use crate::import_pipeline::{
     context::ImportJobContext, profile::Counters, source_publication, source_revision,
@@ -25,15 +23,15 @@ pub(super) fn publish(
     let outcome = complete(ctx, source, catalog, input, validate_publication);
     if let Some(profiler) = &ctx.profiler {
         let state = match &outcome {
-            Ok(_) => ImportBenchmarkStateDto::Completed,
+            Ok(_) => ImportBenchmarkState::Completed,
             Err(NativeCatalogError::Operation(error)) if error.category == "cancelled" => {
-                ImportBenchmarkStateDto::Cancelled
+                ImportBenchmarkState::Cancelled
             }
-            Err(_) => ImportBenchmarkStateDto::Failed,
+            Err(_) => ImportBenchmarkState::Failed,
         };
         profiler.record(
             None,
-            ImportBenchmarkPhaseDto::PostReady,
+            ImportBenchmarkPhase::PostReady,
             Some(started.elapsed()),
             state,
             Counters::default(),

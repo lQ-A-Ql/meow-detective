@@ -1,5 +1,5 @@
 use super::*;
-use transport::dto::PluginFamilyCountDto;
+use domain::analysis_query::PluginFamilyCountDto;
 
 #[test]
 fn plugin_metadata_preserves_version_and_family_counts_without_raw_diagnostics() {

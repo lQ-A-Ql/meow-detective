@@ -2,8 +2,8 @@ mod input;
 mod limits;
 mod output;
 
-use crate::{read_bolt, BoltReadOptions, BoltReadReport};
-use transport::dto::bolt_reader::*;
+use crate::{read_bolt_file, BoltError, BoltReadReport, BoltWorkerInput};
+use transport::proto::meow::worker::bolt::v1 as wire;
 
 pub fn exit_code() -> i32 {
     match run() {
@@ -11,10 +11,8 @@ pub fn exit_code() -> i32 {
         Err(error) => {
             eprintln!("Bolt worker failed: {error}");
             if error
-                .downcast_ref::<serde_json::Error>()
-                .is_some_and(|error| {
-                    error.io_error_kind() == Some(std::io::ErrorKind::FileTooLarge)
-                })
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == std::io::ErrorKind::FileTooLarge)
             {
                 12
             } else {
@@ -26,54 +24,53 @@ pub fn exit_code() -> i32 {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let request = input::request()?;
-    input::validate(&request)?;
     limits::apply(&request.limits)?;
     let result = match execute(&request) {
-        Ok(report) => BoltReadResultDto::Complete { report },
-        Err(_) => BoltReadResultDto::Failed {
-            code: "boltReadFailed".into(),
-        },
+        Ok(report) => wire::read_response::Result::Complete(wire::VerifiedRead {
+            input_sha256: request.input_sha256.to_vec(),
+            report: Some(project(report)),
+        }),
+        Err(code) => wire::read_response::Result::Failed(wire::ReadFailure { code: code as i32 }),
     };
-    let response = BoltReadResponseDto {
-        protocol_version: BOLT_READER_PROTOCOL_VERSION,
+    let response = wire::ReadResponse {
+        protocol_version: wire::ProtocolVersion::V1 as i32,
         request_id: request.request_id,
-        result,
+        result: Some(result),
     };
-    output::write(&response, request.limits.max_output_bytes)?;
+    output::write(&response, request.options.max_output_bytes as u64)?;
     Ok(())
 }
 
-fn execute(request: &BoltReadRequestDto) -> Result<BoltReadReportDto, Box<dyn std::error::Error>> {
-    let _input = input::verify_file(request)?;
-    let options = BoltReadOptions {
-        prefix: request.prefix.clone(),
-        record_keys: request.record_keys.clone(),
-        value_keys: request.value_keys.clone(),
-        parent_depth: request.parent_depth.map(|depth| depth as usize),
-        include_buckets: request.include_buckets,
-        max_file_bytes: request.limits.max_file_bytes,
-        bucket_parent_depth: request.bucket_parent_depth.map(|depth| depth as usize),
-        parent_suffix: request.parent_suffix.clone(),
-        max_entries: request.limits.max_entries as usize,
-        max_depth: request.limits.max_depth as usize,
-        max_output_bytes: usize::try_from(request.limits.max_output_bytes)?,
-    };
-    let report = read_bolt(std::path::Path::new(&request.input_path), &options)?;
-    Ok(project(report))
+fn execute(request: &BoltWorkerInput) -> Result<BoltReadReport, wire::ReadFailureCode> {
+    let input = input::verify_file(request).map_err(|error| match error {
+        input::InputError::Changed => wire::ReadFailureCode::InputChanged,
+        input::InputError::Io(_) => wire::ReadFailureCode::Io,
+    })?;
+    read_bolt_file(input, &request.options).map_err(|error| match error {
+        BoltError::Io(_) => wire::ReadFailureCode::Io,
+        BoltError::Backend(_) | BoltError::InvalidBucket => wire::ReadFailureCode::Decode,
+        BoltError::InvalidOptions => wire::ReadFailureCode::InvalidOptions,
+        BoltError::FileLimit => wire::ReadFailureCode::InputLimit,
+        BoltError::EntryLimit => wire::ReadFailureCode::EntryLimit,
+        BoltError::DepthLimit => wire::ReadFailureCode::DepthLimit,
+        BoltError::OutputLimit => wire::ReadFailureCode::OutputLimit,
+    })
 }
 
-fn project(report: BoltReadReport) -> BoltReadReportDto {
-    BoltReadReportDto {
-        page_size: report.metadata.page_size,
-        txid: report.metadata.txid,
-        metadata_checksum_verified: report.metadata.metadata_checksum_verified,
+fn project(report: BoltReadReport) -> wire::ReadReport {
+    wire::ReadReport {
+        metadata: Some(wire::ReadMetadata {
+            page_size: report.metadata.page_size,
+            txid: report.metadata.txid,
+            metadata_checksum_verified: report.metadata.metadata_checksum_verified,
+        }),
         visited_entries: report.visited_entries,
         visited_buckets: report.visited_buckets,
         missing_bucket: report.missing_bucket.map(|index| index as u32),
         entries: report
             .entries
             .into_iter()
-            .map(|entry| BoltReadEntryDto {
+            .map(|entry| wire::ReadEntry {
                 bucket_path: entry.bucket_path,
                 key: entry.key,
                 value_length: entry.value_length,

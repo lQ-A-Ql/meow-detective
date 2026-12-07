@@ -6,7 +6,7 @@ use super::super::CorrelationError;
 use crate::artifact_service::result_identity::{
     native_from_connection, storage_generation, ResultReadIdentity,
 };
-use transport::dto::{CorrelationJumpTargetDto, CorrelationSnapshotDto};
+use domain::analysis_query::{CorrelationJumpTarget, CorrelationSnapshot};
 
 pub(super) struct CorrelationReadBinding {
     artifacts: ResultReadIdentity,
@@ -51,7 +51,7 @@ impl CorrelationReadBinding {
         &self,
         case: &Connection,
         source: &Connection,
-        snapshot: &mut CorrelationSnapshotDto,
+        snapshot: &mut CorrelationSnapshot,
     ) -> Result<(), CorrelationError> {
         for jump in snapshot
             .nodes
@@ -81,7 +81,7 @@ impl CorrelationReadBinding {
         Ok(())
     }
 
-    fn bind_jump(&self, jump: &mut CorrelationJumpTargetDto) -> Result<(), CorrelationError> {
+    fn bind_jump(&self, jump: &mut CorrelationJumpTarget) -> Result<(), CorrelationError> {
         let reference = match jump.route.as_str() {
             "/files" => self.artifacts.file_reference(&jump.target_id)?,
             "/artifacts" => EvidenceRef::artifact(

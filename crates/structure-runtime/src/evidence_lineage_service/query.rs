@@ -1,8 +1,7 @@
-use domain::evidence_lineage::LineageReadRequest;
+use domain::evidence_lineage::{LineageEntry, LineagePage, LineagePageSizing, LineageReadRequest};
 use domain::{evidence_lineage::EvidenceRef, structure::canonical_identity_digest};
 use persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo;
 use source_kernel::active_case::ActiveCase;
-use transport::dto::evidence_lineage::EvidenceLineagePageDto;
 
 use super::{
     cursor::Continuation, page, projection, EvidenceLineageQueryError as Error,
@@ -13,7 +12,8 @@ pub(super) fn get(
     service: &EvidenceLineageService,
     active: &ActiveCase,
     request: &LineageReadRequest,
-) -> Result<EvidenceLineagePageDto> {
+    sizing: LineagePageSizing,
+) -> Result<LineagePage> {
     request.validate().map_err(|_| Error::InvalidRequest)?;
     let subject = &request.subject;
     if subject.case_id() != active.meta.id.0 {
@@ -32,27 +32,22 @@ pub(super) fn get(
             let mut state = service.cursors.load(cursor, &binding)?;
             repo.validate_snapshot(&state.snapshot)?;
             for entry in &mut state.buffered {
-                if let transport::dto::evidence_lineage::EvidenceLineageEntryDto::Node {
-                    reference_json,
-                    depth,
-                    ..
+                if let LineageEntry::Node {
+                    reference, depth, ..
                 } = entry
                 {
-                    let reference: EvidenceRef = serde_json::from_str(reference_json)
-                        .map_err(|_| Error::InvalidStoredRecord)?;
-                    *entry = projection::node(&repo, &reference, *depth)?;
+                    *entry = projection::node(&repo, reference, *depth)?;
                 }
             }
             state
         }
         None => Continuation::new(binding, repo.snapshot(subject.case_id())?, subject.clone())?,
     };
-    let mut result = page::read(&repo, request, &subject, &mut state)?;
+    let mut result = page::read(&repo, request, &subject, &mut state, sizing)?;
     tx.commit()?;
     if state.has_more() {
         result.next_cursor = Some(service.cursors.issue(state)?);
     }
-    result.validate().map_err(|_| Error::InvalidStoredRecord)?;
     Ok(result)
 }
 

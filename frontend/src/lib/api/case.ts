@@ -11,6 +11,15 @@ import { apiClient } from './client';
 import type { EvidenceTask } from '@/types/evidenceTask';
 import { protobufValue } from './protobuf';
 import { sourceSummary } from './source-codec';
+import type { SourceRevisionRef } from '@/gen/proto/meow/common/v1/identity_pb';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import {
+  GetNestedLineageRequestSchema,
+  GetNestedLineageResponseSchema,
+  MaterializeNestedRequestSchema,
+} from '@/gen/proto/meow/nested/v1/nested_pb';
+import { EvidenceTaskResponseSchema } from '@/gen/proto/meow/tasks/v1/tasks_pb';
+import { evidenceTask } from './evidence-task-codec';
 import {
   GetCaseMetricsRequestSchema,
   GetCaseMetricsResponseSchema,
@@ -90,15 +99,27 @@ export async function getDataSources(caseId: string): Promise<DataSourceSummary[
   return protobufValue(response.result).items.map(sourceSummary);
 }
 
-export async function getNestedEvidenceLineage(parentDataSourceId: string): Promise<NestedEvidenceLineage[]> {
-  return apiClient.request(COMMANDS.case.GET_NESTED_EVIDENCE_LINEAGE, { request: { parentDataSourceId } });
+export async function getNestedEvidenceLineage(
+  caseId: string,
+  parentSource: SourceRevisionRef,
+): Promise<NestedEvidenceLineage[]> {
+  const response = await apiClient.requestProto(
+    COMMANDS.case.GET_NESTED_EVIDENCE_LINEAGE,
+    GetNestedLineageRequestSchema,
+    { caseId, parentSource },
+    GetNestedLineageResponseSchema,
+  );
+  return protobufValue(response.result).items;
 }
 
-export async function materializeNestedEvidence(
-  parentDataSourceId: string,
-  fileEntryId: string,
-): Promise<EvidenceTask> {
-  return apiClient.request(COMMANDS.case.MATERIALIZE_NESTED_EVIDENCE, { request: { parentDataSourceId, fileEntryId } });
+export async function materializeNestedEvidence(caseId: string, fileRef: EvidenceRef): Promise<EvidenceTask> {
+  const response = await apiClient.requestProto(
+    COMMANDS.case.MATERIALIZE_NESTED_EVIDENCE,
+    MaterializeNestedRequestSchema,
+    { caseId, fileRef },
+    EvidenceTaskResponseSchema,
+  );
+  return evidenceTask(protobufValue(response.result));
 }
 
 export async function createCase(caseRoot: string, name: string, examiner?: string): Promise<CaseSummary> {

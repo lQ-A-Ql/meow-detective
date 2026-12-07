@@ -6,17 +6,14 @@ import { EMULATION_SESSIONS_QUERY_KEY } from '@/features/emulation/query-keys';
 import { launchEmulation, listEmulationSessions, prepareEmulation, releaseEmulation } from '@/lib/api/emulation';
 import { listMounts, mountImage, mountPhysicalImage, unmountImage } from '@/lib/api/mount';
 import { errorMessage } from '@/lib/errors';
+import { MountMode, MountState, EmulationState } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { NetworkMode, OptionsSchema } from '@/gen/proto/meow/emulation/v1/emulation_pb';
 import { openDialog as openPlatformDialog, singleDialogPath } from '@/lib/platform/dialog';
-import type {
-  DataSourcePartition,
-  DataSourceSummary,
-  EmulationSessionStatus,
-  MountMode,
-  MountStatus,
-} from '@/types/models';
+import type { DataSourcePartition, DataSourceSummary, EmulationSessionStatus, MountStatus } from '@/types/models';
 
 const MOUNT_QUERY_KEY = ['mounts'] as const;
-type ImageAccessMode = MountMode | 'emulation';
+type ImageAccessMode = 'logicalPartition' | 'physicalDisk' | 'emulation';
 
 const MOUNT_POINT_OPTIONS: readonly string[] = [
   'A:',
@@ -48,11 +45,15 @@ const MOUNT_POINT_OPTIONS: readonly string[] = [
 ] as const;
 
 function isActiveMount(status: MountStatus) {
-  return status.state === 'preparing' || status.state === 'mounted' || status.state === 'unmounting';
+  return (
+    status.state === MountState.PREPARING ||
+    status.state === MountState.MOUNTED ||
+    status.state === MountState.UNMOUNTING
+  );
 }
 
 function isActiveEmulation(status: EmulationSessionStatus) {
-  return status.state !== 'released' && status.state !== 'failedCleanupPending';
+  return status.state !== EmulationState.RELEASED && status.state !== EmulationState.FAILED_CLEANUP_PENDING;
 }
 
 function findSelectedPartition(
@@ -68,6 +69,7 @@ function findSelectedPartition(
 export function useImageMountModel() {
   const { t } = useTranslation();
   const currentCase = useCurrentCase();
+  const caseId = currentCase.data?.id;
   const dataSourcesQuery = useDataSources();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -79,15 +81,15 @@ export function useImageMountModel() {
   const [directBootConfirmationOpen, setDirectBootConfirmationOpen] = useState(false);
 
   const mountsQuery = useQuery({
-    queryKey: MOUNT_QUERY_KEY,
-    queryFn: listMounts,
+    queryKey: [...MOUNT_QUERY_KEY, caseId],
+    queryFn: () => listMounts(caseId!),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
     refetchInterval: (query) => (query.state.data?.some(isActiveMount) ? 1500 : false),
     retry: false,
   });
   const emulationQuery = useQuery({
-    queryKey: EMULATION_SESSIONS_QUERY_KEY,
-    queryFn: listEmulationSessions,
+    queryKey: [...EMULATION_SESSIONS_QUERY_KEY, caseId],
+    queryFn: () => listEmulationSessions(caseId!),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
     refetchInterval: (query) => (query.state.data?.some(isActiveEmulation) ? 1500 : false),
     retry: false,
@@ -108,7 +110,8 @@ export function useImageMountModel() {
         if (mountMode === 'emulation') {
           return false;
         }
-        if (mount.target.dataSourceId !== selectedSourceId || mount.target.mode !== mountMode) {
+        const mode = mountMode === 'logicalPartition' ? MountMode.LOGICAL_PARTITION : MountMode.PHYSICAL_DISK;
+        if (mount.target.dataSourceId !== selectedSourceId || mount.target.mode !== mode) {
           return false;
         }
         return mountMode === 'physicalDisk' || String(mount.target.partitionIndex) === selectedPartitionIndex;
@@ -154,12 +157,13 @@ export function useImageMountModel() {
         throw new Error(t('fileBrowser.mount.selectSourceError'));
       }
       if (mountMode === 'physicalDisk') {
-        return mountPhysicalImage({ dataSourceId: selectedSourceId });
+        return mountPhysicalImage({ caseId, dataSourceId: selectedSourceId });
       }
       if (!selectedPartitionIndex) {
         throw new Error(t('fileBrowser.mount.selectPartitionError'));
       }
       return mountImage({
+        caseId,
         dataSourceId: selectedSourceId,
         partitionIndex: Number(selectedPartitionIndex),
         mountPoint: mountPoint === 'auto' ? undefined : mountPoint,
@@ -169,7 +173,7 @@ export function useImageMountModel() {
   });
 
   const unmountMutation = useMutation({
-    mutationFn: (mountId: string) => unmountImage(mountId),
+    mutationFn: (mountId: string) => unmountImage(caseId!, mountId),
     onSuccess: invalidateMounts,
   });
   const emulationMutation = useMutation({
@@ -178,16 +182,18 @@ export function useImageMountModel() {
         throw new Error(t('fileBrowser.mount.selectSourceError'));
       }
       const prepared = await prepareEmulation({
+        caseId,
         dataSourceId: selectedSourceId,
         recoveryIsoPath: recoveryIsoPath || undefined,
         allowDirectBoot,
+        options: create(OptionsSchema, { networkMode: NetworkMode.OFF, processorCount: 2, memoryMib: 4096 }),
       });
-      return launchEmulation(prepared.sessionId);
+      return launchEmulation(caseId!, prepared.sessionId);
     },
     onSuccess: invalidateEmulations,
   });
   const releaseEmulationMutation = useMutation({
-    mutationFn: (sessionId: string) => releaseEmulation(sessionId),
+    mutationFn: (sessionId: string) => releaseEmulation(caseId!, sessionId),
     onSuccess: invalidateEmulations,
   });
 

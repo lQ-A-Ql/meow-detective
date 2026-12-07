@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { errorMessage, isApiErrorDto } from '@/lib/errors';
-import { mergeTaskJobs, taskStageLabel } from './task-progress';
+import { jobHasPartialOutcome } from './job-progress';
 import {
   deriveEvidenceHashStatus,
   getImportPhaseLabel,
@@ -15,7 +15,6 @@ import type {
   JobSnapshot,
   TraceItem,
   WarningItem,
-  TaskProgress,
 } from '@/types/models';
 
 export type DrawerIssueSeverity = 'error' | 'warning';
@@ -41,7 +40,6 @@ export interface BottomDrawerModel {
   toggleDrawer: () => void;
   activeJob?: JobSnapshot;
   activePhase?: ImportPhaseProgress;
-  activeTask?: TaskProgress;
   runningJobs: JobSnapshot[];
   pendingJobs: JobSnapshot[];
   completedJobs: JobSnapshot[];
@@ -78,7 +76,11 @@ interface BottomDrawerModelInput {
 export function buildBottomDrawerModel(input: BottomDrawerModelInput): BottomDrawerModel {
   const storedJobIds = new Set(input.jobs?.map((job) => job.id));
   const dataSources = input.dataSources ?? [];
-  const jobs = mergeTaskJobs(input.jobs ?? [], input.importSignals.tasksByJob, dataSources, input.t);
+  const jobs = (input.jobs ?? []).map((job) =>
+    !job.structureRun && job.status === 'completed' && jobHasPartialOutcome(job)
+      ? { ...job, status: 'warning' as const, progress: Math.min(job.progress, 99) }
+      : job,
+  );
   const runningJobs = jobs.filter((job) => job.status === 'running');
   const pendingJobs = jobs.filter((job) => job.status === 'pending');
   const completedJobs = jobs.filter((job) => job.status === 'completed');
@@ -104,7 +106,6 @@ export function buildBottomDrawerModel(input: BottomDrawerModelInput): BottomDra
   ];
   const activeJob = runningJobs[0] ?? cancellingJobs[0] ?? pendingJobs[0];
   const activeRun = activeJob?.structureRun;
-  const activeTask = activeJob && !activeRun ? input.importSignals.tasksByJob[activeJob.id] : undefined;
   const phase = activeRun
     ? undefined
     : activeJob
@@ -133,7 +134,6 @@ export function buildBottomDrawerModel(input: BottomDrawerModelInput): BottomDra
     toggleDrawer: input.toggleDrawer,
     activeJob,
     activePhase: phase,
-    activeTask,
     runningJobs,
     pendingJobs,
     completedJobs,
@@ -150,7 +150,6 @@ export function buildBottomDrawerModel(input: BottomDrawerModelInput): BottomDra
     trace: input.trace ?? [],
     headline:
       (activeRun ? input.t(`structureRun.states.${activeRun.state}`) : undefined) ||
-      (activeTask ? taskStageLabel(activeTask, activeTask.stage, input.t) : undefined) ||
       typedHeadline ||
       activeJob?.detail ||
       warningJobs[0]?.detail ||

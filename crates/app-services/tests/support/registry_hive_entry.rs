@@ -29,4 +29,12 @@ pub fn hive_entry(
             source,
         )
         .unwrap();
+    let store = persistence_source::detail::require_source_store(conn).unwrap();
+    persistence_source::fjall::replace_source_generation(
+        &store,
+        source,
+        "registry-browser-fixture",
+        &"a".repeat(64),
+    )
+    .unwrap();
 }

@@ -19,7 +19,7 @@ type FamilyQuery = ReturnType<typeof usePluginFamilyEntries>;
 function familyLoadState(query: FamilyQuery): WeChatLoadState {
   return {
     loaded: query.data?.entries.length ?? 0,
-    total: query.data?.totalCount ?? 0,
+    total: query.data?.totalCount ?? 0n,
     hasMore: Boolean(query.hasNextPage),
     loadingMore: query.isFetchingNextPage,
     failed: query.isError || query.isFetchNextPageError,

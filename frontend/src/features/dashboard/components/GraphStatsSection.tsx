@@ -15,12 +15,26 @@ export function GraphStatsSection({ data }: { data: GraphSnapshot | undefined })
       >
         {data ? (
           <>
-            <MetricCard label={t('dashboard.graph.nodes')} value={data.totalNodes} icon={GitBranch} size="lg" />
-            <MetricCard label={t('dashboard.graph.edges')} value={data.totalEdges} icon={Activity} size="lg" />
+            <MetricCard
+              label={t('dashboard.graph.nodes')}
+              value={data.totalNodes.toString()}
+              icon={GitBranch}
+              size="lg"
+            />
+            <MetricCard
+              label={t('dashboard.graph.edges')}
+              value={data.totalEdges.toString()}
+              icon={Activity}
+              size="lg"
+            />
             <MetricCard label={t('dashboard.graph.density')} value={data.density} icon={Layers} size="lg" />
             <MetricCard
               label={t('dashboard.graph.largestComponent')}
-              value={data.largestComponentSize || t('dashboard.graph.notCalculated')}
+              value={
+                data.largestComponentSize === 0n
+                  ? t('dashboard.graph.notCalculated')
+                  : data.largestComponentSize.toString()
+              }
               icon={BarChart3}
               size="lg"
             />
@@ -51,7 +65,7 @@ export function GraphStatsSection({ data }: { data: GraphSnapshot | undefined })
               {Object.entries(data.nodeCountByType ?? {}).map(([type, count]) => (
                 <div key={type} className="rounded-none bg-transparent px-2 py-1 text-[11px]">
                   <span className="font-mono text-forensics-text">{type}</span>
-                  <span className="ml-1.5 font-mono text-forensics-muted-light">{count}</span>
+                  <span className="ml-1.5 font-mono text-forensics-muted-light">{count.toString()}</span>
                 </div>
               ))}
             </div>
@@ -64,7 +78,7 @@ export function GraphStatsSection({ data }: { data: GraphSnapshot | undefined })
               {Object.entries(data.edgeCountByType ?? {}).map(([type, count]) => (
                 <div key={type} className="rounded-none bg-transparent px-2 py-1 text-[11px]">
                   <span className="font-mono text-forensics-text">{type}</span>
-                  <span className="ml-1.5 font-mono text-forensics-muted-light">{count}</span>
+                  <span className="ml-1.5 font-mono text-forensics-muted-light">{count.toString()}</span>
                 </div>
               ))}
             </div>

@@ -684,7 +684,7 @@ fn assert_bitlocker_recovery_content(
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let candidate = page.recoveries.iter().find(|candidate| {
         candidate.entry_type.as_deref() == Some("file")
-            && candidate.completeness == transport::dto::RecoveryCompletenessDto::Complete
+            && candidate.completeness == domain::deleted_recovery::RecoveryCompleteness::Complete
             && candidate.declared_size > 0
             && candidate.declared_size <= 16 * 1024 * 1024
     });

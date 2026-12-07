@@ -1,32 +1,13 @@
-use domain::evidence_lineage::{AssertionIdentity, EvidenceRef, LineageRelationKind};
+use domain::evidence_lineage::{
+    AssertionIdentity, EvidenceRef, LineageEntry as Entry, LineageFact,
+};
 use persistence_sqlite::repositories::evidence_lineage_repo::{
     AssertionVersionRecord, EvidenceLineageRepo,
-};
-use serde::Serialize;
-use transport::dto::evidence_lineage::{
-    EvidenceLineageEntryDto as Entry, EvidenceLineageRelationDto as Relation,
 };
 
 use super::{
     cursor::Continuation, cursor::ExecutionPage, EvidenceLineageQueryError as Error, Result,
 };
-
-pub(super) fn json(value: &impl Serialize) -> Result<String> {
-    serde_json::to_string(value).map_err(|_| Error::InvalidStoredRecord)
-}
-
-pub(super) fn public_relation(value: LineageRelationKind) -> Relation {
-    match value {
-        LineageRelationKind::ContentDependency => Relation::ContentDependency,
-        LineageRelationKind::RequiredInput => Relation::RequiredInput,
-        LineageRelationKind::SelectedReplica => Relation::SelectedReplica,
-        LineageRelationKind::NativeRecovery => Relation::NativeRecovery,
-        LineageRelationKind::Observation => Relation::Observation,
-        LineageRelationKind::DeploymentControl => Relation::DeploymentControl,
-        LineageRelationKind::Corroboration => Relation::Corroboration,
-        LineageRelationKind::Conflict => Relation::Conflict,
-    }
-}
 
 pub(super) fn node(
     repo: &EvidenceLineageRepo<'_>,
@@ -39,11 +20,10 @@ pub(super) fn node(
     let linked = repo.reference(reference.case_id(), &id)?.is_some();
     let availability = repo.availability_with(reference, super::evaluator::unavailable)?;
     Ok(Entry::Node {
-        reference_json: json(reference)?,
+        reference: reference.clone(),
         depth,
-        availability_json: json(&availability)?,
+        availability,
         linked,
-        summary: super::display::node(reference, &availability)?,
     })
 }
 
@@ -64,28 +44,12 @@ pub(super) fn fact(
     }
     if state.facts.insert(identity.version_id().into()) {
         let definition = record.version.definition();
-        let public = serde_json::json!({
-            "caseId": definition.case_id,
-            "logicalKey": definition.logical_key,
-            "subject": definition.subject,
-            "predicate": definition.predicate,
-            "scope": definition.scope,
-            "nativeVersions": definition.native_versions,
-            "fixedInputs": definition.fixed_inputs,
-            "supportGroups": definition.support_groups,
-            "confidence": definition.confidence,
-            "assessmentRule": definition.assessment_rule,
-            "parserId": definition.parser_id,
-            "parserVersion": definition.parser_version,
-            "policyVersion": definition.policy_version,
-        });
         state.buffered.push_back(Entry::Fact {
-            identity_json: json(identity)?,
+            identity: identity.clone(),
             content_sha256: record.version.content_sha256().into(),
-            definition_json: json(&public)?,
-            relation: public_relation(record.relation),
-            ledger_sequence: record.ledger_sequence.to_string(),
-            summary: super::display::fact(&record)?,
+            definition: LineageFact::from(definition),
+            relation: record.relation,
+            ledger_sequence: record.ledger_sequence,
         });
     }
     if include_execution {

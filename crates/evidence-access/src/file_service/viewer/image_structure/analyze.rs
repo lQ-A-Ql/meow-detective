@@ -6,10 +6,10 @@ use crate::file_service::FileServiceError;
 
 use super::postprocess::{apply_hashes, finish_structure};
 use super::source::{ScanError, ScanReader};
-use super::types::{
+use super::{bmp, gif, ico, jpeg, limits, png, tiff, webp};
+use image_inspection::{
     ExifFields, ImageAnalysisReport, ImageAnalysisStatus, ImageFormat, ImageStructureReport,
 };
-use super::{bmp, gif, ico, jpeg, limits, png, tiff, webp};
 
 #[derive(Debug, Clone, Copy)]
 pub struct ImageAnalyzeOptions {

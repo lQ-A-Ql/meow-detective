@@ -8,6 +8,7 @@ use app_services::{
 use artifacts_windows::registry::log_replay::{
     prepare_log_replay, HiveLog, LogSlot, RecoveryState,
 };
+use domain::registry_browser::*;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
 use persistence_source::repositories::file_repo::FileRepo;
@@ -16,7 +17,6 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
 };
-use transport::dto::*;
 
 #[test]
 #[ignore = "requires FORENSICS_E01_FIXTURE private Windows E01"]
@@ -143,11 +143,11 @@ fn validates_original_clean_hives_and_controlled_real_log_recovery() {
         )
         .unwrap();
         for (index, id, bytes, logs) in present {
-            let ctx=case.context(conn);let opened=open_hive(&registry,&ctx,RegistryHiveOpenRequestDto {file_id:format!("ds:real-source:{id}"),view:RegistryHiveViewDto::Recovered}).unwrap();let details=opened.recovery.unwrap();
-            assert_eq!(details.status,RegistryRecoveryStatusDto::NotNeeded);assert_eq!(details.base_sha256,details.result_sha256);assert_eq!(details.applied_entries,0);
+            let ctx=case.context(conn);let opened=open_hive(&registry,&ctx,RegistryHiveOpenRequest {file_ref:case.file_reference(conn,"real-source",&id),view:RegistryHiveView::Recovered}).unwrap();let details=opened.recovery.unwrap();
+            assert_eq!(details.status,RegistryRecoveryStatus::NotNeeded);assert_eq!(details.base_sha256,details.result_sha256);assert_eq!(details.applied_entries,0);
             assert_eq!(details.base_sha256.as_deref(),Some(hex::encode(Sha256::digest(&bytes)).as_str()));
-            let reads=registry.stats().unwrap();list_subkeys(&registry,&ctx,RegistrySubkeysRequestDto {session_id:opened.session_id.clone(),key_id:opened.root_key.key_id,limit:100,cursor:None}).unwrap();assert_eq!(registry.stats().unwrap().hive_reads,reads.hive_reads);assert_eq!(registry.stats().unwrap().log_reads,reads.log_reads);
-            close_hive(&registry,&case.active.meta.id.0,RegistryHiveCloseRequestDto {session_id:opened.session_id}).unwrap();
+            let reads=registry.stats().unwrap();list_subkeys(&registry,&ctx,RegistrySubkeysRequest {session_id:opened.session_id.clone(),key_id:opened.root_key.key_id,limit:100,cursor:None}).unwrap();assert_eq!(registry.stats().unwrap().hive_reads,reads.hive_reads);assert_eq!(registry.stats().unwrap().log_reads,reads.log_reads);
+            close_hive(&registry,&case.active.meta.id.0,RegistryHiveCloseRequest {session_id:opened.session_id}).unwrap();
             let prefix=format!("hive-{index}");write_new(&output.join(format!("{prefix}.base.bin")),&bytes);
             for (slot,data) in &logs {write_new(&output.join(format!("{prefix}.{}.bin",if *slot==LogSlot::Log1 {"log1"}else{"log2"})),data);}
             let inputs: Vec<_>=logs.iter().map(|(slot,data)|HiveLog {slot:*slot,bytes:Some(data)}).collect();

@@ -39,11 +39,11 @@ const TABS: LinuxArtifactTabKey[] = [
 
 interface LinuxFamilyProgress {
   loaded: number;
-  total: number;
+  total: bigint;
 }
 
 /** "已加载 X / 共 Y" plus a truncation warning when the backend capped results. */
-function LoadProgressLine({ loaded, total, truncated }: { loaded: number; total: number; truncated: boolean }) {
+function LoadProgressLine({ loaded, total, truncated }: { loaded: number; total: bigint; truncated: boolean }) {
   const { t } = useTranslation();
   const showTruncated = truncated && total > 0;
   if (loaded >= total && !showTruncated) {
@@ -86,22 +86,22 @@ export function LinuxArtifactsPanel({
 
   const fallbackInfo: LinuxArtifactSummary = {
     status: 'unavailable',
-    journalCount: 0,
-    textLogCount: 0,
-    loginCount: 0,
-    bashCommandCount: 0,
-    aptEventCount: 0,
-    cronJobCount: 0,
-    sudoEventCount: 0,
-    systemConfigCount: 0,
-    webSiteCount: 0,
-    webAccessLogCount: 0,
-    webErrorLogCount: 0,
-    webFindingCount: 0,
-    mysqlConfigCount: 0,
-    mysqlLogCount: 0,
-    mysqlFindingCount: 0,
-    totalCount: 0,
+    journalCount: 0n,
+    textLogCount: 0n,
+    loginCount: 0n,
+    bashCommandCount: 0n,
+    aptEventCount: 0n,
+    cronJobCount: 0n,
+    sudoEventCount: 0n,
+    systemConfigCount: 0n,
+    webSiteCount: 0n,
+    webAccessLogCount: 0n,
+    webErrorLogCount: 0n,
+    webFindingCount: 0n,
+    mysqlConfigCount: 0n,
+    mysqlLogCount: 0n,
+    mysqlFindingCount: 0n,
+    totalCount: 0n,
     truncated: false,
     coverageRatio: 0,
     journalEntries: [],
@@ -119,6 +119,7 @@ export function LinuxArtifactsPanel({
     mysqlLogs: [],
     mysqlFindings: [],
     warnings: [t('linuxArtifacts.fallbackWarning')],
+    coverageNotes: [],
     generatedAt: '',
   };
   const info = summary

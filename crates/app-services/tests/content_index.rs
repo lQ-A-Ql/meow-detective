@@ -148,6 +148,37 @@ fn search(
     .unwrap()
     .items
 }
+
+fn reference(
+    connection: &rusqlite::Connection,
+    case: &domain::CaseId,
+) -> domain::structure::SourceRevisionRef {
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+        .current(&case.0, "source")
+        .unwrap()
+        .0
+}
+
+fn input(
+    connection: &rusqlite::Connection,
+    root: &std::path::Path,
+    case: &domain::CaseId,
+) -> app_services::evidence_tasks::PreparedTaskInput {
+    app_services::evidence_tasks::plan(
+        connection,
+        root,
+        case,
+        domain::evidence_task::EvidenceTaskRequest::ContentIndex(
+            domain::evidence_task::ContentIndexRequest {
+                source_revision: reference(connection, case),
+            },
+        ),
+        None,
+    )
+    .unwrap()
+    .input
+}
+
 #[test]
 fn complete_generation_reports_every_skip_reason_and_truthful_field_matches() {
     let case = setup();
@@ -157,7 +188,7 @@ fn complete_generation_reports_every_skip_reason_and_truthful_field_matches() {
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "source",
+                &input(conn, &case.active.case_root, &case.active.meta.id),
                 &AtomicBool::new(false),
                 &|_, _| {},
             )
@@ -198,7 +229,7 @@ fn complete_generation_reports_every_skip_reason_and_truthful_field_matches() {
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "source",
+                &reference(conn, &case.active.meta.id),
             )
             .unwrap();
             assert!(coverage.summary.complete);
@@ -225,7 +256,7 @@ fn cancellation_preserves_the_published_index_and_retries_from_checkpoint() {
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "source",
+                &input(conn, &case.active.case_root, &case.active.meta.id),
                 &cancel,
                 &|_, _| cancel.store(true, Ordering::Release),
             );
@@ -242,7 +273,7 @@ fn cancellation_preserves_the_published_index_and_retries_from_checkpoint() {
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "source",
+                &input(conn, &case.active.case_root, &case.active.meta.id),
                 &AtomicBool::new(false),
                 &|_, _| {},
             )
@@ -271,7 +302,7 @@ fn changed_input_marks_published_coverage_stale_and_rebuilds_without_old_text() 
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "source",
+                &input(conn, &case.active.case_root, &case.active.meta.id),
                 &AtomicBool::new(false),
                 &|_, _| {},
             )
@@ -286,7 +317,7 @@ fn changed_input_marks_published_coverage_stale_and_rebuilds_without_old_text() 
                     conn,
                     &case.active.case_root,
                     &case.active.meta.id,
-                    "source"
+                    &reference(conn, &case.active.meta.id)
                 )
                 .unwrap()
                 .stale
@@ -295,7 +326,7 @@ fn changed_input_marks_published_coverage_stale_and_rebuilds_without_old_text() 
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "source",
+                &input(conn, &case.active.case_root, &case.active.meta.id),
                 &AtomicBool::new(false),
                 &|_, _| {},
             )
@@ -317,7 +348,7 @@ fn directory_switch_without_completion_never_skips_the_remaining_files() {
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "source",
+                &input(conn, &case.active.case_root, &case.active.meta.id),
                 &cancel,
                 &|_, _| cancel.store(true, Ordering::Release),
             )
@@ -344,7 +375,7 @@ fn directory_switch_without_completion_never_skips_the_remaining_files() {
                     conn,
                     &case.active.case_root,
                     &case.active.meta.id,
-                    "source"
+                    &reference(conn, &case.active.meta.id)
                 )
                 .unwrap()
                 .stale
@@ -353,7 +384,7 @@ fn directory_switch_without_completion_never_skips_the_remaining_files() {
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "source",
+                &input(conn, &case.active.case_root, &case.active.meta.id),
                 &AtomicBool::new(false),
                 &|_, _| {},
             )
@@ -364,7 +395,7 @@ fn directory_switch_without_completion_never_skips_the_remaining_files() {
                     conn,
                     &case.active.case_root,
                     &case.active.meta.id,
-                    "source"
+                    &reference(conn, &case.active.meta.id)
                 )
                 .unwrap()
                 .stale
@@ -405,7 +436,7 @@ fn committed_directory_recovers_after_process_exit_without_reading_evidence_agai
                 connection,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "source",
+                &input(connection, &case.active.case_root, &case.active.meta.id),
                 &AtomicBool::new(false),
                 &|_, _| {
                     reads.fetch_add(1, Ordering::Relaxed);
@@ -453,7 +484,7 @@ fn content_index_publication_process_worker() {
         &connection,
         &root,
         &active.meta.id,
-        "source",
+        &input(&connection, &root, &active.meta.id),
         &AtomicBool::new(false),
         &|_, _| {},
     )

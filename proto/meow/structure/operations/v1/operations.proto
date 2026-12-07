@@ -1,0 +1,218 @@
+syntax = "proto3";
+
+package meow.structure.operations.v1;
+
+import "meow/common/v1/identity.proto";
+import "meow/structure/primitives/v1/primitives.proto";
+
+enum AddressSpace {
+  ADDRESS_SPACE_UNSPECIFIED = 0;
+  ADDRESS_SPACE_PHYSICAL_BYTE = 1;
+  ADDRESS_SPACE_LOGICAL_BLOCK = 2;
+  ADDRESS_SPACE_FILE = 3;
+  ADDRESS_SPACE_OBJECT = 4;
+  ADDRESS_SPACE_KEY = 5;
+  ADDRESS_SPACE_NAMESPACE = 6;
+  ADDRESS_SPACE_EVENT = 7;
+  ADDRESS_SPACE_RUNTIME_STATE = 8;
+}
+
+enum ReadVerification {
+  READ_VERIFICATION_UNSPECIFIED = 0;
+  READ_VERIFICATION_CONTENT_DIGEST = 1;
+  READ_VERIFICATION_NATIVE_CHECKSUM = 2;
+  READ_VERIFICATION_RANGE_COVERAGE = 3;
+}
+
+enum MdMetadataVersion {
+  MD_METADATA_VERSION_UNSPECIFIED = 0;
+  MD_METADATA_VERSION_V0_90 = 1;
+  MD_METADATA_VERSION_V1_0 = 2;
+  MD_METADATA_VERSION_V1_1 = 3;
+  MD_METADATA_VERSION_V1_2 = 4;
+}
+
+enum NativeZeroReason {
+  NATIVE_ZERO_REASON_UNSPECIFIED = 0;
+  NATIVE_ZERO_REASON_UNMAPPED_THIN_BLOCK = 1;
+}
+
+message BtrfsVersion {
+  string fsid = 1;
+  uint64 generation = 2;
+  uint64 device_count = 3;
+  string mapping_sha256 = 4;
+}
+
+message LvmCommittedVersion {
+  string vg_uuid = 1;
+  uint64 seqno = 2;
+}
+
+message MdVersion {
+  MdMetadataVersion metadata_version = 1;
+  uint64 events = 2;
+}
+
+message CephRbdVersion {
+  string image_id = 1;
+  int64 pool_id = 2;
+  optional uint64 snapshot_id = 3;
+  string lineage_sha256 = 4;
+}
+
+message CephFsVersion {
+  int64 filesystem_id = 1;
+  uint32 fsmap_epoch = 2;
+  uint32 mdsmap_epoch = 3;
+  string namespace_input_sha256 = 4;
+  optional string journal_boundary_sha256 = 5;
+}
+
+message NativeVersion {
+  oneof version {
+    BtrfsVersion btrfs = 1;
+    meow.structure.primitives.v1.Empty lvm_label = 2;
+    LvmCommittedVersion lvm_committed = 3;
+    MdVersion md = 4;
+    CephRbdVersion ceph_rbd = 5;
+    CephFsVersion ceph_fs = 6;
+  }
+}
+
+message NativeMapping {
+  string view_id = 1;
+  string adapter_id = 2;
+  string adapter_version = 3;
+  string mapping_sha256 = 4;
+  string version_witness_sha256 = 5;
+  string object_version = 6;
+  repeated NativeVersion native_versions = 7;
+}
+
+message NativeAlgorithm {
+  string id = 1;
+  string version = 2;
+  string parameters_sha256 = 3;
+  string version_witness_sha256 = 4;
+}
+
+message OperationInput {
+  string operation_id = 1;
+  string role = 2;
+  meow.structure.primitives.v1.ByteRange range = 3;
+}
+
+message BackingVersion {
+  meow.common.v1.SourceCaptureRef capture = 1;
+  string instance_id = 2;
+  optional string content_manifest_sha256 = 3;
+  string change_token = 4;
+}
+
+message ReadBackingRange {
+  BackingVersion backing = 1;
+  meow.structure.primitives.v1.ByteRange range = 2;
+}
+
+message NativeRange {
+  meow.common.v1.SourceCaptureRef capture = 1;
+  NativeMapping mapping = 2;
+  meow.structure.primitives.v1.ByteRange range = 3;
+  uint64 page_bytes = 4;
+}
+
+message Window {
+  OperationInput input = 1;
+  meow.structure.primitives.v1.ByteRange output_range = 2;
+  optional NativeMapping mapping = 3;
+}
+
+message MappedInputs {
+  NativeMapping mapping = 1;
+  repeated OperationInput inputs = 2;
+}
+
+message SelectReplica {
+  OperationInput selected = 1;
+  string witness_sha256 = 2;
+}
+
+message RecoverRange {
+  repeated OperationInput helpers = 1;
+  NativeAlgorithm algorithm = 2;
+}
+
+message NativeReplicaComparison {
+  NativeMapping mapping = 1;
+  repeated OperationInput copies = 2;
+  NativeAlgorithm algorithm = 3;
+}
+
+message NativeRecovery {
+  NativeMapping mapping = 1;
+  optional OperationInput direct = 2;
+  repeated OperationInput helpers = 3;
+  NativeAlgorithm algorithm = 4;
+}
+
+message NativeZero {
+  NativeMapping mapping = 1;
+  meow.structure.primitives.v1.ByteRange range = 2;
+  NativeZeroReason reason = 3;
+  string evidence_sha256 = 4;
+}
+
+message DecodeContent {
+  repeated OperationInput inputs = 1;
+  NativeAlgorithm codec = 2;
+  string transform_identity = 3;
+}
+
+message ApplyOverlay {
+  repeated OperationInput ordered_layers = 1;
+  NativeAlgorithm algorithm = 2;
+}
+
+message LookupNamespace {
+  string namespace_snapshot = 1;
+  string native_id = 2;
+  repeated OperationInput inputs = 3;
+}
+
+message VerifyUnit {
+  OperationInput input = 1;
+  ReadVerification method = 2;
+  optional string expected_sha256 = 3;
+}
+
+message ReadOperation {
+  string id = 1;
+  string view_id = 2;
+  AddressSpace output_space = 3;
+  meow.structure.primitives.v1.ByteRange output_range = 4;
+  oneof operation {
+    ReadBackingRange read_backing_range = 5;
+    NativeRange native_range = 6;
+    Window window = 7;
+    MappedInputs map_extents = 8;
+    MappedInputs interleave = 9;
+    SelectReplica select_replica = 10;
+    RecoverRange recover_range = 11;
+    NativeReplicaComparison native_replica_comparison = 12;
+    NativeRecovery native_recovery = 13;
+    NativeZero native_zero = 14;
+    MappedInputs resolve_reference = 15;
+    DecodeContent decode_content = 16;
+    ApplyOverlay apply_overlay = 17;
+    LookupNamespace lookup_namespace = 18;
+    VerifyUnit verify_unit = 19;
+  }
+}
+
+message ReadOperationPlan {
+  string view_id = 1;
+  string target_id = 2;
+  string root_operation_id = 3;
+  repeated ReadOperation operations = 4;
+}

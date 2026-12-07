@@ -4,6 +4,8 @@
 
 import type { GenEnum, GenFile, GenMessage } from '@bufbuild/protobuf/codegenv2';
 import { enumDesc, fileDesc, messageDesc } from '@bufbuild/protobuf/codegenv2';
+import type { AttributeValue } from './attributes_pb';
+import { file_meow_common_v1_attributes } from './attributes_pb';
 import type { Message } from '@bufbuild/protobuf';
 
 /**
@@ -12,7 +14,8 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_common_v1_error: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'ChptZW93L2NvbW1vbi92MS9lcnJvci5wcm90bxIObWVvdy5jb21tb24udjEibQoIUnBjRXJyb3ISLwoIY2F0ZWdvcnkYASABKA4yHS5tZW93LmNvbW1vbi52MS5FcnJvckNhdGVnb3J5EgwKBGNvZGUYAiABKAkSDwoHbWVzc2FnZRgDIAEoCRIRCglyZXRyeWFibGUYBCABKAgqsQIKDUVycm9yQ2F0ZWdvcnkSHgoaRVJST1JfQ0FURUdPUllfVU5TUEVDSUZJRUQQABIdChlFUlJPUl9DQVRFR09SWV9WQUxJREFUSU9OEAESHgoaRVJST1JfQ0FURUdPUllfVU5TVVBQT1JURUQQAhIVChFFUlJPUl9DQVRFR09SWV9JTxADEhkKFUVSUk9SX0NBVEVHT1JZX1BBUlNFUhAEEhsKF0VSUk9SX0NBVEVHT1JZX1NFQ1VSSVRZEAUSGwoXRVJST1JfQ0FURUdPUllfRVhURVJOQUwQBhIaChZFUlJPUl9DQVRFR09SWV9USU1FT1VUEAcSHAoYRVJST1JfQ0FURUdPUllfQ0FOQ0VMTEVEEAgSGwoXRVJST1JfQ0FURUdPUllfSU5URVJOQUwQCWIGcHJvdG8z',
+    'ChptZW93L2NvbW1vbi92MS9lcnJvci5wcm90bxIObWVvdy5jb21tb24udjEixgEKCFJwY0Vycm9yEi8KCGNhdGVnb3J5GAEgASgOMh0ubWVvdy5jb21tb24udjEuRXJyb3JDYXRlZ29yeRIMCgRjb2RlGAIgASgJEg8KB21lc3NhZ2UYAyABKAkSEQoJcmV0cnlhYmxlGAQgASgIEi8KB2RldGFpbHMYBSABKAsyHi5tZW93LmNvbW1vbi52MS5BdHRyaWJ1dGVWYWx1ZRIXCgpzdWdnZXN0aW9uGAYgASgJSACIAQFCDQoLX3N1Z2dlc3Rpb24qsQIKDUVycm9yQ2F0ZWdvcnkSHgoaRVJST1JfQ0FURUdPUllfVU5TUEVDSUZJRUQQABIdChlFUlJPUl9DQVRFR09SWV9WQUxJREFUSU9OEAESHgoaRVJST1JfQ0FURUdPUllfVU5TVVBQT1JURUQQAhIVChFFUlJPUl9DQVRFR09SWV9JTxADEhkKFUVSUk9SX0NBVEVHT1JZX1BBUlNFUhAEEhsKF0VSUk9SX0NBVEVHT1JZX1NFQ1VSSVRZEAUSGwoXRVJST1JfQ0FURUdPUllfRVhURVJOQUwQBhIaChZFUlJPUl9DQVRFR09SWV9USU1FT1VUEAcSHAoYRVJST1JfQ0FURUdPUllfQ0FOQ0VMTEVEEAgSGwoXRVJST1JfQ0FURUdPUllfSU5URVJOQUwQCWIGcHJvdG8z',
+    [file_meow_common_v1_attributes],
   );
 
 /**
@@ -38,6 +41,16 @@ export type RpcError = Message<'meow.common.v1.RpcError'> & {
    * @generated from field: bool retryable = 4;
    */
   retryable: boolean;
+
+  /**
+   * @generated from field: meow.common.v1.AttributeValue details = 5;
+   */
+  details?: AttributeValue | undefined;
+
+  /**
+   * @generated from field: optional string suggestion = 6;
+   */
+  suggestion?: string | undefined;
 };
 
 /**

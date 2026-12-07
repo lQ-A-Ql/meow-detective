@@ -1,12 +1,10 @@
 use super::*;
 use crate::import_pipeline::{build_partition_work, ImportProfiler};
 use crate::parallel_enum::partition_work::enumerate_single_partition_profiled;
+use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use domain::DataSourceKind;
 use evidence_access::datasource_service::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource,
-};
-use transport::dto::import_benchmark::{
-    ImportBenchmarkPhaseDto as Phase, ImportBenchmarkStateDto as State,
 };
 
 use super::ntfs_fixture as fixture;

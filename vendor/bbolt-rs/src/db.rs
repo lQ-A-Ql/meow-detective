@@ -482,12 +482,13 @@ fn mmap_size(page_size: usize, size: u64) -> crate::Result<u64> {
 pub enum DbPath {
   Memory,
   FilePath(PathBuf),
+  OpenFile,
 }
 
 impl DbPath {
   pub fn file_path(&self) -> Option<&Path> {
     match self {
-      DbPath::Memory => None,
+      DbPath::Memory | DbPath::OpenFile => None,
       DbPath::FilePath(p) => Some(p),
     }
   }
@@ -1453,6 +1454,13 @@ impl BoltOptions {
     Bolt::open_path(path, self)
   }
 
+  /// Opens an existing file as read-only without resolving a filesystem path.
+  pub fn open_ro_file(mut self, file: File) -> crate::Result<impl DbApi> {
+    self.read_only = true;
+    file.lock_shared()?;
+    Bolt::file_backend(file, DbPath::OpenFile, self)
+  }
+
   /// Opens an in-memory database
   pub fn open_mem(self) -> crate::Result<Bolt> {
     Bolt::new_mem_with_options(self)
@@ -1655,9 +1663,13 @@ impl Bolt {
     )
   }
 
+  /// Takes ownership of an existing file and retains its shared lock.
+  pub fn open_ro_file(file: File) -> crate::Result<impl DbApi> {
+    BoltOptions::default().open_ro_file(file)
+  }
+
   fn new_file_backend(path: &Path, bolt_options: BoltOptions) -> crate::Result<Bolt> {
-    let read_only = bolt_options.read_only();
-    let mut file = if bolt_options.read_only() {
+    let file = if bolt_options.read_only() {
       let file = fs::OpenOptions::new().read(true).open(path)?;
       file.lock_shared()?;
       file
@@ -1677,6 +1689,11 @@ impl Bolt {
       }
       file
     };
+    Self::file_backend(file, DbPath::FilePath(path.into()), bolt_options)
+  }
+
+  fn file_backend(mut file: File, path: DbPath, bolt_options: BoltOptions) -> crate::Result<Bolt> {
+    let read_only = bolt_options.read_only();
     let page_size = FileBackend::get_page_size(&mut file)?;
     assert!(page_size > 0, "invalid page size");
 
@@ -1717,7 +1734,7 @@ impl Bolt {
     };
     backend.file_size()?;
     let backend = Box::new(backend);
-    Self::new_db(DbPath::FilePath(path.into()), bolt_options, backend)
+    Self::new_db(path, bolt_options, backend)
   }
 
   fn new_mem_with_options(bolt_options: BoltOptions) -> crate::Result<Bolt> {
@@ -1853,7 +1870,7 @@ impl Bolt {
       let metadata = db.metadata()?;
       let mut permissions = metadata.permissions();
       permissions.set_mode(0o600);
-      fs::set_permissions(path, permissions)?;
+      fs::set_permissions(_path, permissions)?;
     }
     db.write_all(&buffer)?;
     db.flush()?;
@@ -2389,7 +2406,7 @@ mod test {
     let path = db.path().clone();
     db.must_close();
     let ro = match path {
-      DbPath::Memory => panic!("Path is DbPath::Memory"),
+      DbPath::Memory | DbPath::OpenFile => panic!("Database has no filesystem path"),
       DbPath::FilePath(path) => Bolt::open_ro(path)?,
     };
     ro.view(|tx| {

@@ -1,12 +1,16 @@
 /**
  * Single source of truth for Tauri command names used by the frontend API layer.
  *
- * Every command string passed to `apiClient.request(...)` must be imported from
+ * Every command string passed to `apiClient.requestProto(...)` must be imported from
  * this file. Do not use bare string literals in API modules.
  */
 export const COMMANDS = {
   events: { SUBSCRIBE: 'subscribe_events', UNSUBSCRIBE: 'unsubscribe_events' },
-  applicationLog: { READ: 'read_application_logs', GET: 'get_application_log', REOPEN: 'reopen_application_log_writer' },
+  applicationLog: {
+    READ: 'read_application_logs',
+    GET: 'get_application_log',
+    REOPEN: 'reopen_application_log_writer',
+  },
   appUpdate: { INFO: 'get_app_update_info', CHECK: 'check_app_update', INSTALL: 'install_app_update' },
   carving: { SEARCH: 'search_carved_artifacts', READ: 'read_carved_artifact_range', EXPORT: 'export_carved_artifact' },
   evidenceTasks: {

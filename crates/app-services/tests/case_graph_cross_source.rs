@@ -1,4 +1,5 @@
 use app_services::{case_service, graph_service};
+use domain::graph_query::GraphQuery;
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EdgeType, GraphEdge, GraphNode,
     NodeType,
@@ -9,7 +10,6 @@ use persistence_sqlite::repositories::{
 };
 use rusqlite::Connection;
 use source_kernel::source_db;
-use transport::dto::GraphQueryDto;
 
 fn node(id: &str, case_id: &str, node_type: NodeType, label: &str, tags: &[&str]) -> GraphNode {
     GraphNode {
@@ -70,8 +70,8 @@ fn register_source(
         .unwrap();
 }
 
-fn graph_query(start_ids: Vec<String>, edge_limit: u32) -> GraphQueryDto {
-    GraphQueryDto {
+fn graph_query(start_ids: Vec<String>, edge_limit: u32) -> GraphQuery {
+    GraphQuery {
         start_ids,
         edge_types: Vec::new(),
         max_depth: 2,
@@ -350,7 +350,7 @@ fn invalid_edge_type_is_rejected_instead_of_falling_back() {
                 case_conn,
                 &active.case_root,
                 &active.meta.id.0,
-                GraphQueryDto {
+                GraphQuery {
                     start_ids: Vec::new(),
                     edge_types: vec!["not-a-relation".to_string()],
                     max_depth: 1,

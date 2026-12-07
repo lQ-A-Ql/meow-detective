@@ -358,7 +358,7 @@ fn dashboard_graph_correlation_and_infrastructure_queries_do_not_build_or_replac
             &case,
             &active.case_root,
             &active.meta.id.0,
-            transport::dto::GraphQueryDto {
+            domain::graph_query::GraphQuery {
                 start_ids: Vec::new(),
                 edge_types: Vec::new(),
                 max_depth: 1,

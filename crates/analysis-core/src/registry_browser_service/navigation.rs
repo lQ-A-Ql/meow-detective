@@ -174,6 +174,7 @@ pub fn search_hive_with_cancel(
     })?;
     // Immutable bytes let navigation and case retirement proceed during search.
     let page = snapshot.search_with_cancel(&request.query, cancel, progress)?;
+    with_session(registry, ctx, &request.session_id, |_| Ok(()))?;
     Ok(RegistrySearchPage {
         hits: page
             .hits

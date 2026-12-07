@@ -5,8 +5,13 @@ import {
   GetInfrastructureGraphRequestSchema,
   GetInfrastructureGraphResponseSchema,
 } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
+import {
+  GetStorageRangePlanRequestSchema,
+  GetStorageRangePlanResponseSchema,
+} from '@/gen/proto/meow/infrastructure/v1/storage_range_pb';
 import { requireFileReference } from '@/lib/evidence-reference';
 import { protobufValue } from './protobuf';
+import { storageRangePlan } from './storage-range-codec';
 import type { InfrastructureEvidence, InfrastructureGraphNode } from '@/types/models';
 
 function evidence(value: InfrastructureEvidence): InfrastructureEvidence {
@@ -18,11 +23,11 @@ function domain(value: string): InfrastructureGraphNode['domain'] {
   throw new Error('Infrastructure graph domain is invalid');
 }
 
-export async function getInfrastructureGraph(): Promise<InfrastructureGraph> {
+export async function getInfrastructureGraph(caseId: string): Promise<InfrastructureGraph> {
   const response = await apiClient.requestProto(
     COMMANDS.infrastructure.GET_GRAPH,
     GetInfrastructureGraphRequestSchema,
-    {},
+    { caseId },
     GetInfrastructureGraphResponseSchema,
   );
   const graph = protobufValue(response.result);
@@ -35,5 +40,11 @@ export async function getInfrastructureGraph(): Promise<InfrastructureGraph> {
 }
 
 export async function getStorageRangePlan(request: StorageRangePlanRequest): Promise<StorageRangePlan> {
-  return apiClient.request(COMMANDS.infrastructure.GET_STORAGE_RANGE_PLAN, { request });
+  const response = await apiClient.requestProto(
+    COMMANDS.infrastructure.GET_STORAGE_RANGE_PLAN,
+    GetStorageRangePlanRequestSchema,
+    request,
+    GetStorageRangePlanResponseSchema,
+  );
+  return storageRangePlan(protobufValue(response.result));
 }

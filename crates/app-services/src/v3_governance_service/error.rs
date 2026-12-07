@@ -67,12 +67,12 @@ impl From<crate::graph_service::GraphServiceError> for V3GovernanceError {
     fn from(error: crate::graph_service::GraphServiceError) -> Self {
         match error {
             crate::graph_service::GraphServiceError::Db(error) => Self::Io(error.to_string()),
-            crate::graph_service::GraphServiceError::Storage(error) => {
-                match error {
-                    persistence_source::runtime::StorageRuntimeError::SourceNotReady(message) => Self::Validation(message),
-                    error => Self::Io(error.to_string()),
+            crate::graph_service::GraphServiceError::Storage(error) => match error {
+                persistence_source::runtime::StorageRuntimeError::SourceNotReady(message) => {
+                    Self::Validation(message)
                 }
-            }
+                error => Self::Io(error.to_string()),
+            },
             crate::graph_service::GraphServiceError::Json(error) => Self::Parser(error.to_string()),
             crate::graph_service::GraphServiceError::Provenance(error) => {
                 Self::Parser(error.to_string())

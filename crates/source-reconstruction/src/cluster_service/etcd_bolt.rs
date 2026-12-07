@@ -48,13 +48,13 @@ pub fn parse_etcd_bolt_metadata(
         })
         .collect();
     Ok(EtcdBoltSummary {
-        page_size: report.page_size,
-        txid: report.txid,
+        page_size: report.metadata.page_size,
+        txid: report.metadata.txid,
         root_page: None,
         bucket_count: report.visited_buckets as usize,
         key_count: entries.iter().filter(|entry| !entry.nested_bucket).count(),
         entries,
-        checksum_verified: report.metadata_checksum_verified,
+        checksum_verified: report.metadata.metadata_checksum_verified,
     })
 }
 

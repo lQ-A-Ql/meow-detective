@@ -5,7 +5,7 @@ import { WeChatWorkspace } from '@/features/analysis/components/panels/wechat/We
 
 const loadState = {
   loaded: 1,
-  total: 3,
+  total: 3n,
   hasMore: true,
   loadingMore: false,
   failed: false,
@@ -18,7 +18,7 @@ function modelFixture(overrides: Partial<WeChatWorkspaceModel> = {}): WeChatWork
     talker: 'wxid_friend',
     displayName: '案件联系人',
     summary: '最近一条消息',
-    unreadCount: 2,
+    unreadCount: 2n,
     hidden: false,
     lastTimestampUtc: '2026-08-01T10:02:00Z',
     messages: [
@@ -27,7 +27,7 @@ function modelFixture(overrides: Partial<WeChatWorkspaceModel> = {}): WeChatWork
         talker: 'wxid_friend',
         senderUsername: 'wxid_friend',
         isSend: false,
-        localId: 1,
+        localId: 1n,
         localType: 1,
         typeLabel: '文本',
         contentText: '测试聊天正文',
@@ -64,10 +64,10 @@ function modelFixture(overrides: Partial<WeChatWorkspaceModel> = {}): WeChatWork
     searchRecords: [],
     chatLoad: loadState,
     contactLoad: loadState,
-    momentLoad: { ...loadState, loaded: 0, total: 0, hasMore: false },
-    favoriteLoad: { ...loadState, loaded: 0, total: 0, hasMore: false },
-    mediaLoad: { ...loadState, loaded: 0, total: 0, hasMore: false },
-    searchRecordLoad: { ...loadState, loaded: 0, total: 0, hasMore: false },
+    momentLoad: { ...loadState, loaded: 0, total: 0n, hasMore: false },
+    favoriteLoad: { ...loadState, loaded: 0, total: 0n, hasMore: false },
+    mediaLoad: { ...loadState, loaded: 0, total: 0n, hasMore: false },
+    searchRecordLoad: { ...loadState, loaded: 0, total: 0n, hasMore: false },
     ...overrides,
   };
 }

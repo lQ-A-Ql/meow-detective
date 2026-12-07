@@ -10,11 +10,11 @@ export function registryValueRows(values: RegistryValueMetadata[], t: Translate)
       value.readState === 'corrupt'
         ? t('registryBrowser.unreadableValue')
         : value.typeCode === 3 || value.readState === 'unsupported'
-          ? t('registryBrowser.binaryBytes', { count: value.byteLength })
+          ? t('registryBrowser.binaryBytes', { count: value.byteLength.toString() })
           : value.preview ||
             ([1, 2, 6, 7].includes(value.typeCode)
               ? t('registryBrowser.emptyString')
-              : t('registryBrowser.binaryBytes', { count: value.byteLength })),
+              : t('registryBrowser.binaryBytes', { count: value.byteLength.toString() })),
     displayLength: value.byteLength.toLocaleString(),
   }));
 }

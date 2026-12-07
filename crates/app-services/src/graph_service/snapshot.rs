@@ -1,18 +1,18 @@
+use domain::graph_query::GraphSnapshot;
 use persistence_sqlite::repositories::graph_repo::GraphRepo;
 use rusqlite::Connection;
-use transport::dto::GraphSnapshotDto;
 
 use super::GraphServiceError;
 
 pub fn get_graph_snapshot(
     conn: &Connection,
     case_id: &str,
-) -> Result<GraphSnapshotDto, GraphServiceError> {
+) -> Result<GraphSnapshot, GraphServiceError> {
     let snapshot = GraphRepo::new(conn)
         .get_snapshot(case_id)
         .map_err(|error| GraphServiceError::Other(format!("graph snapshot query: {error}")))?;
     let density = graph_density(snapshot.total_nodes, snapshot.total_edges);
-    Ok(GraphSnapshotDto {
+    Ok(GraphSnapshot {
         node_count_by_type: snapshot.node_count_by_type,
         edge_count_by_type: snapshot.edge_count_by_type,
         total_nodes: snapshot.total_nodes,

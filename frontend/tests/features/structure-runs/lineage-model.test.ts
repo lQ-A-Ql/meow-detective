@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
 import { lineageRows } from '@/features/structure-runs/lineage-model';
-import { lineageEntries, lineageScope, sourceReference } from '../../fixtures/evidence-lineage';
-import { nativeVersionText } from '../../fixtures/structure-coverage';
+import {
+  lineageEntries,
+  lineageScope,
+  sourceReference,
+  lineageNativeVersionText,
+} from '../../fixtures/evidence-lineage';
 
 const t = i18n.getFixedT('en');
 
 describe('source relation display projection', () => {
-  it('keeps exact revisions, byte ranges and native text while excluding every opaque body', () => {
+  it('keeps exact revisions, byte ranges and structured native versions', () => {
     const rows = lineageRows(lineageEntries, lineageScope, t);
     expect(rows[0].fields).toContainEqual({ label: 'Source revision', text: '18446744073709551615' });
     expect(rows[1].fields).toContainEqual({ label: 'Byte range', text: 'Offset 9007199254740993, length 4096 bytes' });
-    expect(rows[1].groups[0].lines).toEqual([nativeVersionText]);
-    expect(JSON.stringify(rows)).not.toContain('private-host');
-    expect(JSON.stringify(rows)).not.toContain('secret');
+    expect(rows[1].groups[0].lines).toEqual([lineageNativeVersionText]);
   });
 
   it('retains confidence independently from verification and current availability', () => {

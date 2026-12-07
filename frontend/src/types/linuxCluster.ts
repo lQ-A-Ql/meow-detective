@@ -1,129 +1,16 @@
-export interface LinuxEvidenceSetSummary {
-  importSetId: string;
-  name: string;
-  state: string;
-  memberCount: number;
-  readyCount: number;
-  failedCount: number;
-  capabilityLevel: string;
-  manifestDigest?: string;
-  manifestSchemaVersion?: number;
-  collectedAt?: string;
-  members: LinuxEvidenceSetMemberSummary[];
-  scopes: LinuxTopologyScopeSummary[];
-  edges: LinuxTopologyEdgeSummary[];
-  derivedSources: LinuxDerivedSourceSummary[];
-  mdraidArrays?: LinuxMdRaidArray[];
-  diagnostics: string[];
-}
-
-export interface LinuxMdRaidArray {
-  arrayUuid: string;
-  name: string;
-  level: number;
-  layout: number;
-  chunkSectors: number;
-  raidDisks: number;
-  minDataSizeSectors: number;
-  capacityMismatch: boolean;
-  filesystem: string;
-  members: LinuxMdRaidMember[];
-}
-
-export interface LinuxMdRaidMember {
-  devNumber: number;
-  vgName: string;
-  lvName: string;
-  dataOffsetSectors: number;
-  dataSizeSectors: number;
-  superOffsetSectors: number;
-}
-
-export interface LinuxEvidenceSetListItem {
-  importSetId: string;
-  name: string;
-  state: string;
-  memberCount: number;
-  readyCount: number;
-  failedCount: number;
-}
-
-export interface LinuxEvidenceSetMemberSummary {
-  memberIndex: number;
-  dataSourceId?: string | null;
-  sourceName: string;
-  sourcePath: string;
-  sourceKind: string;
-  importState: string;
-  hashStatus: string;
-  provenanceStatus: string;
-  hostname?: string;
-  operatingSystem?: string;
-  osVersion?: string;
-  kernelVersion?: string;
-  addresses: string[];
-  roles: string[];
-  services: string[];
-  containers: string[];
-  diagnostics: string[];
-}
-
-export interface LinuxTopologyScopeSummary {
-  id: string;
-  kind: string;
-  name: string;
-  identityState: string;
-  status: string;
-  evidenceCompleteness: string;
-  memberCount: number;
-  memberSourceIds: string[];
-  memberRoles: LinuxTopologyMemberSummary[];
-  diagnostics: string[];
-}
-
-export interface LinuxTopologyMemberSummary {
-  dataSourceId: string;
-  role: string;
-  memberIndex?: number | null;
-  confidence: string;
-}
-
-export interface LinuxTopologyEdgeSummary {
-  sourceScopeId: string;
-  targetScopeId: string;
-  kind: string;
-  confidence: string;
-  provenance: string;
-}
-
-export interface LinuxDerivedSourceSummary {
-  dataSourceId: string;
-  kind: string;
-  importState: string;
-  provenanceStatus: string;
-  sourcePath: string;
-}
-
-export interface LinuxEvidenceEvent {
-  eventId: string;
-  dataSourceId: string;
-  sourceObjectId: string;
-  eventType: string;
-  eventTime: string;
-  observedTime?: string;
-  ingestTime?: string;
-  timezone?: string;
-  clockSkewSeconds?: number;
-  nativeSequence?: string;
-  actor?: string;
-  resource?: string;
-  action?: string;
-  outcome?: string;
-  parserId?: string;
-  parserVersion?: string;
-  rawDigest?: string;
-  confidence?: number;
-  completeness: string;
-  title: string;
-  description: string;
-}
+import type * as Wire from '@/gen/proto/meow/analysis/v1/cluster_pb';
+import type * as Events from '@/gen/proto/meow/analysis/v1/events_pb';
+import type { Projected } from '@/lib/api/analysis-projection';
+export type LinuxEvidenceSetSummary = Projected<Wire.LinuxEvidenceSetSummary>;
+export type LinuxMdRaidArray = Projected<Wire.LinuxMdRaidArray>;
+export type LinuxMdRaidMember = Projected<Wire.LinuxMdRaidMember>;
+export type LinuxEvidenceSetListItem = Projected<Wire.LinuxEvidenceSetListItem>;
+export type LinuxEvidenceSetMemberSummary = Projected<Wire.LinuxEvidenceSetMemberSummary>;
+export type LinuxTopologyScopeSummary = Projected<Wire.LinuxTopologyScopeSummary>;
+export type LinuxTopologyMemberSummary = Projected<Wire.LinuxTopologyMemberSummary>;
+export type LinuxTopologyEdgeSummary = Projected<Wire.LinuxTopologyEdgeSummary>;
+export type LinuxDerivedSourceSummary = Projected<Wire.LinuxDerivedSourceSummary>;
+export type LinuxEvidenceEvent = Projected<Events.LinuxEvidenceEvent>;
+export type KubernetesClusterSummary = Projected<Wire.KubernetesClusterSummary>;
+export type KubernetesClusterNode = Projected<Wire.KubernetesClusterNode>;
+export type KubernetesClusterArtifact = Projected<Wire.KubernetesClusterArtifact>;

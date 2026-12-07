@@ -214,6 +214,8 @@ fn viewer_error_envelopes_preserve_code_category_message_and_retryability() {
         code: "EVIDENCE_BINDING_CHANGED".into(),
         message: "The source revision changed".into(),
         retryable: true,
+        details: None,
+        suggestion: None,
     };
     let opened = transport::viewer::opened_response(Err(error()));
     let opened = wire::OpenFileHandleResponse::decode(opened.as_slice()).unwrap();

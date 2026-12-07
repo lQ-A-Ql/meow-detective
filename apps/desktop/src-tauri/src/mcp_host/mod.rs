@@ -8,6 +8,7 @@ mod invocation;
 pub(crate) mod recovery;
 mod result;
 mod runtime;
+mod settings;
 
 pub use execution::call_tool;
 pub use runtime::McpHostRuntime;
@@ -22,6 +23,8 @@ pub enum McpHostError {
     Io(#[from] std::io::Error),
     #[error("本机 MCP 配置格式无效")]
     Json(#[from] serde_json::Error),
+    #[error("本机 MCP 配置字段无效")]
+    ProtoJson(#[from] transport::proto_json::ProtoJsonError),
     #[error("本机 MCP 配置超过大小限制")]
     SettingsTooLarge,
     #[error("本机 MCP 工具配置无效")]
@@ -32,7 +35,7 @@ impl transport::ServiceErrorCategory for McpHostError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
             Self::Bind(_) | Self::Io(_) => transport::ErrorCategory::Io,
-            Self::Json(_) | Self::Policy(_) | Self::SettingsTooLarge => {
+            Self::Json(_) | Self::ProtoJson(_) | Self::Policy(_) | Self::SettingsTooLarge => {
                 transport::ErrorCategory::Validation
             }
             Self::State => transport::ErrorCategory::Internal,

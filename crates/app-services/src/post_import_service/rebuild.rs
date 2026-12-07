@@ -1,4 +1,5 @@
 use super::{ExecutableCapability, PostImportError, PostImportRuntime};
+use domain::timeline::query::{TimelineProjectionState, TimelineProjectionStatus};
 use domain::CaseId;
 use std::path::Path;
 use std::sync::{
@@ -6,7 +7,6 @@ use std::sync::{
     mpsc, Arc,
 };
 use std::time::Duration;
-use domain::timeline::query::{TimelineProjectionState, TimelineProjectionStatus};
 
 pub fn rebuild_timeline(
     runtime: &PostImportRuntime,

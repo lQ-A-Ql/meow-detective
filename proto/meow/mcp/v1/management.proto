@@ -22,7 +22,7 @@ message SetHostSettingsRequest {
 message HostStatus {
   HostSettings settings = 1;
   bool running = 2;
-  string endpoint = 3;
+  optional string endpoint = 3;
   optional string last_error = 4;
 }
 

@@ -6,7 +6,8 @@ pub(super) fn execute_search_tool(
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
     let request =
-        transport::proto_json::from_value("meow.search.v1.SearchFilesRequest", arguments.clone())?;
+        transport::proto_json::from_value("meow.search.v1.SearchFilesRequest", arguments.clone())
+            .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
     let request =
         transport::search::request(request).map_err(|_| McpHostServiceError::InvalidInput)?;
     let result = crate::search_service::search_files_request_for_case(

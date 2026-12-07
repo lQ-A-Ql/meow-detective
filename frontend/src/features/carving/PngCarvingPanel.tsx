@@ -86,7 +86,7 @@ export function PngCarvingPanel({
         {model.items.map((item) => (
           <div key={item.artifactId} className="flex flex-wrap items-center gap-2 text-[11px]">
             <span className="font-mono">
-              {item.offset} + {item.length}
+              {item.offset.toString()} + {item.length.toString()}
             </span>
             <span className="min-w-0 flex-1 truncate font-mono" title={item.sha256}>
               {item.sha256}

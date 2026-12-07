@@ -9,6 +9,7 @@ use app_services::analysis_service::{
     validate_analysis_categories, validate_data_source_analysis_categories, AnalysisServiceError,
     MAX_REGISTRY_ANALYSIS_BYTES,
 };
+use domain::analysis_query::AnalysisParseStatusDto;
 use domain::{
     Artifact, ArtifactId, CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind,
     DataSourcePlatform, DataSourceProvenance, FileEntryId, TimelineEvent, TimelineEventId,
@@ -18,7 +19,7 @@ use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
 };
-use transport::{dto::AnalysisParseStatusDto, ErrorCategory, ServiceErrorCategory};
+use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[path = "support/native_analysis_fixture.rs"]
 mod native_analysis_fixture;
@@ -35,7 +36,7 @@ fn empty_reader(_: &domain::FileEntryId) -> Result<Box<dyn Read>, std::io::Error
     Ok(Box::new(Cursor::new(Vec::<u8>::new())))
 }
 
-fn section_keys(run: &transport::dto::AnalysisExtractionRunDto) -> Vec<&str> {
+fn section_keys(run: &domain::analysis_query::AnalysisExtractionRunDto) -> Vec<&str> {
     run.sections
         .iter()
         .map(|section| section.key.as_str())

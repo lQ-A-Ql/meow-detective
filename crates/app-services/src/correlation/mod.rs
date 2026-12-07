@@ -7,7 +7,7 @@ pub mod rules;
 #[path = "../../tests/unit/correlation/mod.rs"]
 mod tests;
 
-use transport::dto::{CorrelationConfidenceDto, CorrelationEdgeKindDto};
+use domain::analysis_query::{CorrelationConfidence, CorrelationEdgeKind};
 
 pub use error::CorrelationError;
 
@@ -40,8 +40,8 @@ pub(crate) struct CorrelationSourceGroup {
 pub(crate) struct CorrelationRuleMatch {
     pub artifact: domain::artifact_query::ArtifactRow,
     pub file: domain::FileEntry,
-    pub kind: CorrelationEdgeKindDto,
-    pub confidence: CorrelationConfidenceDto,
+    pub kind: CorrelationEdgeKind,
+    pub confidence: CorrelationConfidence,
     pub summary: String,
     pub caveat: String,
 }

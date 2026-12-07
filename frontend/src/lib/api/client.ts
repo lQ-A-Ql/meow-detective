@@ -38,7 +38,7 @@ function toApiError(error: unknown, fallbackCode: string): ApiErrorDto {
   };
 }
 
-async function invokeTauriCommand<T>(command: string, payload?: Record<string, unknown> | Uint8Array): Promise<T> {
+async function invokeTauriCommand<T>(command: string, payload: Uint8Array): Promise<T> {
   return invoke<T>(command, payload);
 }
 
@@ -53,14 +53,6 @@ class ApiClient {
       const payload = encodeProto(inputSchema, input);
       const response = await invokeTauriCommand<ArrayBuffer>(command, payload);
       return decodeProto(outputSchema, new Uint8Array(response));
-    } catch (error) {
-      throw toApiError(error, `COMMAND_${command.toUpperCase()}_FAILED`);
-    }
-  }
-
-  async request<T>(command: string, payload?: Record<string, unknown>) {
-    try {
-      return await invokeTauriCommand<T>(command, payload);
     } catch (error) {
       throw toApiError(error, `COMMAND_${command.toUpperCase()}_FAILED`);
     }

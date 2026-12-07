@@ -1,10 +1,10 @@
 use super::super::error::ParallelEnumError;
 use super::super::partition_work::PartitionWork;
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
+use domain::import::benchmark::ImportBenchmarkPhase as Phase;
 use evidence_core::EvidenceReader;
 use fs_ntfs::mft_scanner::{MftRecord, MftScanner};
 use std::io::{Read, Seek, SeekFrom};
-use transport::dto::import_benchmark::ImportBenchmarkPhaseDto as Phase;
 
 pub(super) const MFT_READ_CHUNK_RECORDS: u64 = 10_000;
 

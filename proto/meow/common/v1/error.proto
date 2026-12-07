@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package meow.common.v1;
 
+import "meow/common/v1/attributes.proto";
+
 // Mirrors transport::ErrorCategory. Keep values stable; new categories append.
 enum ErrorCategory {
   ERROR_CATEGORY_UNSPECIFIED = 0;
@@ -21,4 +23,6 @@ message RpcError {
   string code = 2;
   string message = 3;
   bool retryable = 4;
+  AttributeValue details = 5;
+  optional string suggestion = 6;
 }

@@ -94,10 +94,10 @@ pub use preview_runtime::{PreviewRuntimeRegistry, PreviewRuntimeStats};
 pub mod session_preview;
 pub use source_read::{SourceReadContext, SourceReadFileHint, SourceReadSession};
 pub use viewer::image_structure::{
-    analyze_image, to_dto as image_analysis_to_dto, ExifBlockReport, ExifFields,
-    ImageAnalysisReport, ImageAnalysisStatus, ImageAnalyzeOptions, ImageByteSource, ImageFinding,
-    ImageFormat, ImageIssueSeverity, ImageSegmentReport, ImageStructureError, ImageStructureHashes,
-    ImageStructureReport, ImageWarning, SeekableSource, ANALYSIS_SCAN_LIMIT, BUFFER_FALLBACK_LIMIT,
+    analyze_image, ExifBlockReport, ExifFields, ImageAnalysisReport, ImageAnalysisStatus,
+    ImageAnalyzeOptions, ImageByteSource, ImageFinding, ImageFormat, ImageIssueSeverity,
+    ImageSegmentReport, ImageStructureError, ImageStructureHashes, ImageStructureReport,
+    ImageWarning, SeekableSource, ANALYSIS_SCAN_LIMIT, BUFFER_FALLBACK_LIMIT,
 };
 pub use viewer::{
     clear_e01_reader_cache, clear_e01_reader_cache_for_case, get_file_path_for_entry,

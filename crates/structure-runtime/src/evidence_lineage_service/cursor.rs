@@ -4,11 +4,10 @@ use std::{
     sync::Mutex,
 };
 
-use domain::evidence_lineage::{EvidenceRef, LineageSnapshot};
+use domain::evidence_lineage::{EvidenceRef, LineageEntry, LineageSnapshot, LineageStopReason};
 use lru::LruCache;
 use persistence_sqlite::repositories::evidence_lineage_repo::LineagePageCursor;
 use rand::{rngs::OsRng, RngCore};
-use transport::dto::evidence_lineage::{EvidenceLineageEntryDto, EvidenceLineageStopReasonDto};
 
 use super::{EvidenceLineageQueryError as Error, Result};
 
@@ -36,12 +35,12 @@ pub(super) struct Continuation {
     pub snapshot: LineageSnapshot,
     pub pending: VecDeque<Visit>,
     pub executions: VecDeque<ExecutionPage>,
-    pub buffered: VecDeque<EvidenceLineageEntryDto>,
+    pub buffered: VecDeque<LineageEntry>,
     pub nodes: BTreeSet<String>,
     pub edges: BTreeSet<String>,
     pub facts: BTreeSet<String>,
     pub execution_subjects: BTreeSet<String>,
-    pub reasons: BTreeSet<EvidenceLineageStopReasonDto>,
+    pub reasons: BTreeSet<LineageStopReason>,
     pub stopped: bool,
 }
 

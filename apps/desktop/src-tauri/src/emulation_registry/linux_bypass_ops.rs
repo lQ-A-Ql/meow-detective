@@ -1,7 +1,10 @@
 //! Client-side Linux bypass operations bound to the prepared session.
 
+use domain::emulation::{
+    EmulationLinuxBypassInspection as EmulationLinuxBypassInspectionDto,
+    EmulationLinuxBypassResult as EmulationLinuxBypassResultDto,
+};
 use domain::DataSourceId;
-use transport::dto::{EmulationLinuxBypassInspectionDto, EmulationLinuxBypassResultDto};
 
 use super::{BypassCaseRef, EmulationRegistry, EmulationRegistryError, EmulationState};
 

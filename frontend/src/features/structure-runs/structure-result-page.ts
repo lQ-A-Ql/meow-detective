@@ -1,9 +1,9 @@
 import type { StructureActivityPage, StructureTargetPage } from '@/types/structureRun';
-import { exactLineageInteger, LineagePageError } from './lineage-page';
+import { LineagePageError } from './lineage-page';
 
 export interface StructureResultPosition {
   cursor?: string;
-  snapshot?: { attemptId: string; queryVersion: string; highWater: string };
+  snapshot?: { attemptId: string; queryVersion: string; highWater: bigint };
 }
 
 export function structureResultPage<T extends StructureTargetPage | StructureActivityPage>(
@@ -16,7 +16,7 @@ export function structureResultPage<T extends StructureTargetPage | StructureAct
   const snapshot = {
     attemptId: page.attemptId,
     queryVersion: page.queryVersion,
-    highWater: exactLineageInteger(page.eventSequence),
+    highWater: page.eventSequence,
   };
   if (
     position.snapshot &&

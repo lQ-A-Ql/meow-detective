@@ -4,7 +4,13 @@ use app_services::{
         register_fixed_vhd_range, NestedEvidenceError, NestedEvidenceMaterialized,
     },
 };
-use domain::DataSourceId;
+use domain::{
+    evidence_task::{
+        EvidenceTaskRequest, EvidenceTaskResult, EvidenceTaskState, NestedImportRequest,
+        NestedMaterialized, TaskInputIdentity,
+    },
+    DataSourceId,
+};
 use import_core::native_catalog_service::{
     build_native_catalog, published_catalog_result, CatalogInputPolicy, NativeCatalogRequest,
 };
@@ -14,11 +20,7 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
 };
 use structure_runtime::structure_run_control_service::execute_and_publish;
-use transport::{
-    commands::MaterializeNestedEvidenceRequest,
-    dto::{EvidenceTaskRequestDto, EvidenceTaskResultDto, NestedEvidenceMaterializedDto},
-    CommandError,
-};
+use transport::CommandError;
 
 use super::*;
 
@@ -83,10 +85,17 @@ fn parent(fixture: &Fixture) -> EvidenceTaskPlan {
         &fixture.connection,
         fixture.root.path(),
         &fixture.case_id,
-        EvidenceTaskRequestDto::NestedImport(MaterializeNestedEvidenceRequest {
-            parent_data_source_id: source.id.0,
-            file_entry_id: entry.id.0,
+        EvidenceTaskRequest::NestedImport(NestedImportRequest {
+            file_ref: evidence_access::file_service::get_file_metadata_for_case(
+                &fixture.connection,
+                fixture.root.path(),
+                &fixture.case_id,
+                &source_kernel::source_db::encode_source_scoped_id(&source.id, &entry.id.0),
+            )
+            .unwrap()
+            .evidence_ref,
         }),
+        None,
     )
     .unwrap()
 }
@@ -96,16 +105,21 @@ fn register(
     plan: &EvidenceTaskPlan,
     cancelled: bool,
 ) -> Result<NestedEvidenceMaterialized, NestedEvidenceError> {
-    let EvidenceTaskRequestDto::NestedImport(request) = &plan.request else {
+    let EvidenceTaskRequest::NestedImport(request) = &plan.request else {
+        unreachable!()
+    };
+    let TaskInputIdentity::Source {
+        input_fingerprint, ..
+    } = &plan.task.input
+    else {
         unreachable!()
     };
     register_fixed_vhd_range(
         &fixture.connection,
         fixture.root.path(),
         &fixture.case_id,
-        &request.parent_data_source_id,
-        &request.file_entry_id,
-        &plan.task.source_revision,
+        &request.file_ref,
+        input_fingerprint,
         &AtomicBool::new(cancelled),
     )
 }
@@ -113,7 +127,7 @@ fn register(
 fn nested(
     fixture: &Fixture,
     registered: NestedEvidenceMaterialized,
-) -> (ImportSourceConfig, NestedEvidenceMaterializedDto) {
+) -> (ImportSourceConfig, NestedMaterialized) {
     let id = DataSourceId(registered.result.derived_data_source_id.clone());
     let child = DataSourceRepo::new(&fixture.connection)
         .find_by_case(&fixture.case_id)
@@ -231,17 +245,16 @@ fn registered_nested_range_without_a_revision_imports_through_its_first_authoriz
     );
     nested.import_state = "ready".into();
     nested.import_job_id = Some(job.0.clone());
-    let expected =
-        serde_json::to_value(EvidenceTaskResultDto::NestedImport(nested.clone())).unwrap();
+    let expected = serde_json::to_value(EvidenceTaskResult::NestedImport(nested.clone())).unwrap();
     evidence_tasks::finish(
         &fixture.connection,
         &fixture.case_id,
         &job.0,
-        Ok(EvidenceTaskResultDto::NestedImport(nested)),
+        Ok(EvidenceTaskResult::NestedImport(nested)),
     )
     .unwrap();
     let completed = evidence_tasks::get(&fixture.connection, &fixture.case_id, &job.0).unwrap();
-    assert_eq!(completed.state, "completed");
+    assert_eq!(completed.state, EvidenceTaskState::Completed);
     assert!(completed.error_code.is_none());
     assert_eq!(
         (completed.bytes_processed, completed.total_bytes),
@@ -289,7 +302,7 @@ fn nested_registration_failure_before_a_run_finishes_the_original_evidence_task_
         evidence_tasks::finish(&fixture.connection, &fixture.case_id, &job.0, Err(error)).unwrap();
         let task = evidence_tasks::get(&fixture.connection, &fixture.case_id, &job.0).unwrap();
         let state = if cancelled { "cancelled" } else { "failed" };
-        assert_eq!(task.state, state);
+        assert_eq!(task.state.as_str(), state);
         assert_eq!(task.error_code.as_deref(), Some(code.as_str()));
         assert!(task.result.is_none());
         let saved = jobs.find_by_id(&job).unwrap().unwrap();
@@ -341,7 +354,7 @@ fn published_nested_failure_and_cancellation_survive_outer_evidence_task_finish(
         let code = error.code.clone();
         evidence_tasks::finish(&fixture.connection, &fixture.case_id, &job.0, Err(error)).unwrap();
         let task = evidence_tasks::get(&fixture.connection, &fixture.case_id, &job.0).unwrap();
-        assert_eq!(task.state, state);
+        assert_eq!(task.state.as_str(), state);
         assert_eq!(task.error_code.as_deref(), Some(code.as_str()));
         assert!(task.result.is_none());
         assert_job_unchanged(&fixture, &published);

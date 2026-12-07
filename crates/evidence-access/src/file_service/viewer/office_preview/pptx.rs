@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
+use domain::evidence_io::{DocumentPreview, DocumentSection};
 use quick_xml::events::Event;
-use transport::dto::{DocumentPreviewDto, DocumentSectionDto};
 use zip::ZipArchive;
 
 use super::{office_pptx_lines, read_zip_text, resolve_zip_target, XmlEvents, MAX_OFFICE_PARTS};
 use crate::file_service::{viewer::document::DocumentKind, FileServiceError};
 
-pub(crate) fn preview_pptx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServiceError> {
+pub(crate) fn preview_pptx(bytes: &[u8]) -> Result<DocumentPreview, FileServiceError> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|error| {
         FileServiceError::invalid_input(format!("PPTX container parse failed: {error}"))
     })?;
@@ -70,7 +70,7 @@ pub(crate) fn preview_pptx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
                         crate::file_service::viewer::document::MAX_LINE_CHARS
                     ));
                 }
-                sections.push(DocumentSectionDto {
+                sections.push(DocumentSection {
                     title: format!("Slide {}", index + 1),
                     lines: text.lines,
                     table: None,
@@ -80,7 +80,7 @@ pub(crate) fn preview_pptx(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServi
         }
     }
 
-    Ok(DocumentPreviewDto {
+    Ok(DocumentPreview {
         kind: DocumentKind::Pptx.as_str().to_string(),
         summary: format!("{} slides", slide_relationships.len()),
         sections,

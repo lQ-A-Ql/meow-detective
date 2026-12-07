@@ -1,52 +1,62 @@
-import '@/i18n';
+import { create } from '@bufbuild/protobuf';
+import i18n from '@/i18n';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { MdRaidEvidencePanel } from '@/features/infrastructure/components/MdRaidEvidencePanel';
+import { LinuxMdRaidArraySchema } from '@/gen/proto/meow/analysis/v1/cluster_pb';
 
-const translate = ((key: string) => key) as never;
+const translate = i18n.getFixedT('zh-CN');
 
 describe('MdRaidEvidencePanel', () => {
   it('renders the empty state', () => {
     render(<MdRaidEvidencePanel arrays={[]} t={translate} onImport={() => undefined} />);
-    expect(screen.getByText('infrastructure.workspace.mdraid.empty')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'infrastructure.workspace.mdraid.import' })).toBeInTheDocument();
+    expect(screen.getByText(translate('infrastructure.workspace.mdraid.empty'))).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: translate('infrastructure.workspace.mdraid.import') }),
+    ).toBeInTheDocument();
   });
 
   it('opens the RAID import entry', () => {
-    const onImport = vi.fn();
+    let imported = 0;
+    const onImport = () => {
+      imported += 1;
+    };
     render(<MdRaidEvidencePanel arrays={[]} t={translate} onImport={onImport} />);
 
-    screen.getByRole('button', { name: 'infrastructure.workspace.mdraid.import' }).click();
+    screen.getByRole('button', { name: translate('infrastructure.workspace.mdraid.import') }).click();
 
-    expect(onImport).toHaveBeenCalledOnce();
+    expect(imported).toBe(1);
   });
 
   it('opens the persisted array file tree', () => {
-    const onOpenFiles = vi.fn();
+    let opened = 0;
+    const onOpenFiles = () => {
+      opened += 1;
+    };
     render(
       <MdRaidEvidencePanel
         arrays={[
-          {
+          create(LinuxMdRaidArraySchema, {
             arrayUuid: 'array-1',
             name: 'md0',
             level: 0,
             layout: 1,
             chunkSectors: 1024,
             raidDisks: 2,
-            minDataSizeSectors: 10,
+            minDataSizeSectors: 10n,
             capacityMismatch: false,
             filesystem: 'candidate',
             members: [],
-          },
+          }),
         ]}
         t={translate}
         onOpenFiles={onOpenFiles}
       />,
     );
 
-    screen.getByRole('button', { name: 'infrastructure.workspace.mdraid.openFiles' }).click();
+    screen.getByRole('button', { name: translate('infrastructure.workspace.mdraid.openFiles') }).click();
 
-    expect(onOpenFiles).toHaveBeenCalledOnce();
+    expect(opened).toBe(1);
   });
 
   it('renders array members and capacity mismatch', () => {
@@ -54,14 +64,14 @@ describe('MdRaidEvidencePanel', () => {
       <MdRaidEvidencePanel
         t={translate}
         arrays={[
-          {
+          create(LinuxMdRaidArraySchema, {
             arrayUuid: 'array-1',
             name: 'mac:0',
             level: 0,
             layout: 1,
             chunkSectors: 1024,
             raidDisks: 2,
-            minDataSizeSectors: 10,
+            minDataSizeSectors: 10n,
             capacityMismatch: true,
             filesystem: 'candidate',
             members: [
@@ -69,26 +79,60 @@ describe('MdRaidEvidencePanel', () => {
                 devNumber: 0,
                 vgName: 'root',
                 lvName: 'data',
-                dataOffsetSectors: 67584,
-                dataSizeSectors: 12,
-                superOffsetSectors: 8,
+                dataOffsetSectors: 67584n,
+                dataSizeSectors: 12n,
+                superOffsetSectors: 8n,
               },
               {
                 devNumber: 1,
                 vgName: 'volum',
                 lvName: 'root',
-                dataOffsetSectors: 67584,
-                dataSizeSectors: 10,
-                superOffsetSectors: 8,
+                dataOffsetSectors: 67584n,
+                dataSizeSectors: 10n,
+                superOffsetSectors: 8n,
               },
             ],
-          },
+          }),
         ]}
       />,
     );
     expect(screen.getByText('root/data')).toBeInTheDocument();
     expect(screen.getByText('volum/root')).toBeInTheDocument();
-    expect(screen.getByText('infrastructure.workspace.mdraid.capacityMismatch')).toBeInTheDocument();
-    expect(screen.getByText('infrastructure.workspace.mdraid.filesystemStatus.candidate')).toBeInTheDocument();
+    expect(screen.getByText(translate('infrastructure.workspace.mdraid.capacityMismatch'))).toBeInTheDocument();
+    expect(
+      screen.getByText(translate('infrastructure.workspace.mdraid.filesystemStatus.candidate')),
+    ).toBeInTheDocument();
+  });
+
+  it('renders sector offsets above the safe integer limit without rounding', () => {
+    const offset = 9_007_199_254_740_993n;
+    render(
+      <MdRaidEvidencePanel
+        t={translate}
+        arrays={[
+          create(LinuxMdRaidArraySchema, {
+            arrayUuid: 'array-large',
+            name: 'md-large',
+            chunkSectors: 1024,
+            raidDisks: 1,
+            filesystem: 'candidate',
+            members: [
+              {
+                devNumber: 0,
+                vgName: 'root',
+                lvName: 'data',
+                dataOffsetSectors: offset,
+                dataSizeSectors: 12n,
+                superOffsetSectors: 8n,
+              },
+            ],
+          }),
+        ]}
+      />,
+    );
+    expect(
+      screen.getByText(`${translate('infrastructure.workspace.mdraid.dataOffset')}: ${offset}`),
+    ).toBeInTheDocument();
+    expect(screen.getByText(`${translate('infrastructure.workspace.mdraid.dataSize')}: 6.0 KB`)).toBeInTheDocument();
   });
 });

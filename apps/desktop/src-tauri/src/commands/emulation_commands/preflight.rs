@@ -1,36 +1,41 @@
-use tauri::State;
-use transport::CommandError;
-
-use crate::commands::command_support::require_active_case;
-use crate::commands::emulation_commands::worker::run_emulation_blocking;
+use super::support;
 use crate::state::AppState;
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::{emulation as codec, proto::meow::emulation::v1 as wire, CommandError};
 
-#[tauri::command]
-pub async fn get_emulation_preflight(
+#[tauri::command(async)]
+pub fn get_emulation_preflight(
     state: State<'_, AppState>,
-    data_source_id: String,
-) -> Result<transport::dto::EmulationPreflightDto, CommandError> {
-    if data_source_id.trim().is_empty() {
-        return Err(CommandError::invalid_input("data source id is required"));
-    }
-    let app_state = state.inner().clone();
-    run_emulation_blocking("preflight", move || {
-        let _access = app_state.case_access()?;
-        let active = require_active_case(&app_state)?;
-        let connection = source_kernel::connection::open_existing_case_read_only(
-            &active.case_root.join("app.db"),
-        )
-        .map_err(CommandError::from_service_error)?;
-        let mut preflight = source_reconstruction::mount_service::emulation_preflight(
-            &connection,
-            &active.case_root,
-            &active.meta.id,
-            &domain::DataSourceId(data_source_id),
-        )
-        .map_err(CommandError::from_typed_service_error)?;
-        preflight.maintenance_tool_available =
-            crate::emulation_registry::maintenance_tool_available();
-        Ok(preflight)
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded =
+        crate::commands::protobuf::decode::<wire::SourceRequest>(&request).and_then(|input| {
+            if input.data_source_id.trim().is_empty() {
+                return Err(CommandError::invalid_input("data source is required"));
+            }
+            Ok((support::case(&state, &input.case_id)?, input))
+        });
+    support::run(
+        "preflight",
+        move || {
+            let (active, input) = decoded?;
+            let connection =
+                source_kernel::connection::open_existing_case_read_only(&active.db_path())
+                    .map_err(CommandError::from_service_error)?;
+            let mut facts = source_reconstruction::mount_service::EmulationService::new(
+                &connection,
+                &active.case_root,
+                &active.meta.id,
+            )
+            .preflight(&domain::DataSourceId(input.data_source_id))
+            .map_err(CommandError::from_typed_service_error)?;
+            facts.preflight.maintenance_tool_available =
+                crate::emulation_registry::maintenance_tool_available();
+            Ok(codec::preflight(facts.preflight))
+        },
+        codec::preflight_response,
+    )
 }

@@ -13,10 +13,13 @@ use std::sync::Arc;
 
 use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::emulation::{
+    EmulationBootRoute as EmulationBootRouteDto,
+    EmulationInstallPlatform as EmulationInstallPlatformDto,
+};
 use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
-use transport::dto::{EmulationBootRouteDto, EmulationInstallPlatformDto};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;

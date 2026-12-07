@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.graph.v1.GraphQueryResult",
+  "$defs": {
+    ".meow.graph.v1.GraphEdge": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphEdge.id"
+        },
+        "caseId": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphEdge.case_id"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphEdge.source_id"
+        },
+        "targetId": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphEdge.target_id"
+        },
+        "edgeType": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphEdge.edge_type"
+        },
+        "confidence": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.graph.v1.GraphEdge.confidence"
+            }
+          ]
+        },
+        "provenance": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.graph.v1.GraphEdge.provenance"
+            }
+          ]
+        },
+        "createdAt": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphEdge.created_at"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.graph.v1.GraphEdge.case_id": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphEdge.confidence": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    ".meow.graph.v1.GraphEdge.created_at": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphEdge.edge_type": {
+      "$ref": "#/$defs/.meow.graph.v1.GraphEdgeType"
+    },
+    ".meow.graph.v1.GraphEdge.id": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphEdge.provenance": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphEdge.source_id": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphEdge.target_id": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphEdgeType": {
+      "type": "string",
+      "enum": [
+        "GRAPH_EDGE_TYPE_UNSPECIFIED",
+        "GRAPH_EDGE_TYPE_CONTAINS",
+        "GRAPH_EDGE_TYPE_REFERENCES",
+        "GRAPH_EDGE_TYPE_CORRELATES_WITH",
+        "GRAPH_EDGE_TYPE_DERIVES_FROM",
+        "GRAPH_EDGE_TYPE_PRECEDES",
+        "GRAPH_EDGE_TYPE_CITES",
+        "GRAPH_EDGE_TYPE_ANNOTATES"
+      ]
+    },
+    ".meow.graph.v1.GraphNode": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphNode.id"
+        },
+        "caseId": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphNode.case_id"
+        },
+        "nodeType": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphNode.node_type"
+        },
+        "label": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphNode.label"
+        },
+        "summary": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphNode.summary"
+        },
+        "tags": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphNode.tags"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphNode.created_at"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.graph.v1.GraphNode.case_id": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphNode.created_at": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphNode.id": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphNode.label": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphNode.node_type": {
+      "$ref": "#/$defs/.meow.graph.v1.GraphNodeType"
+    },
+    ".meow.graph.v1.GraphNode.summary": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphNode.tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.graph.v1.GraphNodeType": {
+      "type": "string",
+      "enum": [
+        "GRAPH_NODE_TYPE_UNSPECIFIED",
+        "GRAPH_NODE_TYPE_FILE",
+        "GRAPH_NODE_TYPE_ARTIFACT",
+        "GRAPH_NODE_TYPE_TIMELINE_EVENT",
+        "GRAPH_NODE_TYPE_ENTITY",
+        "GRAPH_NODE_TYPE_LEAD",
+        "GRAPH_NODE_TYPE_NOTEBOOK_ENTRY"
+      ]
+    },
+    ".meow.graph.v1.GraphQueryResult": {
+      "properties": {
+        "nodes": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQueryResult.nodes"
+        },
+        "edges": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQueryResult.edges"
+        },
+        "nodeCount": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQueryResult.node_count"
+        },
+        "edgeCount": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQueryResult.edge_count"
+        },
+        "truncated": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQueryResult.truncated"
+        },
+        "maxDepthReached": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQueryResult.max_depth_reached"
+        },
+        "dataSourceIds": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQueryResult.data_source_ids"
+        },
+        "projectionStatus": {
+          "$ref": "#/$defs/.meow.graph.v1.GraphQueryResult.projection_status"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.graph.v1.GraphQueryResult.data_source_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.graph.v1.GraphQueryResult.edge_count": {
+      "type": "integer"
+    },
+    ".meow.graph.v1.GraphQueryResult.edges": {
+      "items": {
+        "$ref": "#/$defs/.meow.graph.v1.GraphEdge"
+      },
+      "type": "array"
+    },
+    ".meow.graph.v1.GraphQueryResult.max_depth_reached": {
+      "type": "integer"
+    },
+    ".meow.graph.v1.GraphQueryResult.node_count": {
+      "type": "integer"
+    },
+    ".meow.graph.v1.GraphQueryResult.nodes": {
+      "items": {
+        "$ref": "#/$defs/.meow.graph.v1.GraphNode"
+      },
+      "type": "array"
+    },
+    ".meow.graph.v1.GraphQueryResult.projection_status": {
+      "type": "string"
+    },
+    ".meow.graph.v1.GraphQueryResult.truncated": {
+      "type": "boolean"
+    }
+  }
+}

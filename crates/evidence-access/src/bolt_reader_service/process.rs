@@ -1,4 +1,5 @@
 use super::{job::Job, pipes, BoltReadError};
+use containers_bolt::{BoltReadReport, BoltWorkerInput};
 use std::{
     io::Write,
     path::PathBuf,
@@ -9,7 +10,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use transport::dto::bolt_reader::*;
+mod protocol;
 
 static HOST_WORKER: OnceLock<PathBuf> = OnceLock::new();
 
@@ -79,9 +80,10 @@ fn resolve_executable(
 }
 
 pub(super) fn execute(
-    request: &BoltReadRequestDto,
+    request: &BoltWorkerInput,
     cancel: &AtomicBool,
-) -> Result<BoltReadReportDto, BoltReadError> {
+) -> Result<BoltReadReport, BoltReadError> {
+    let input = protocol::request(request)?;
     let executable = executable()?;
     let mut command = Command::new(&executable);
     command
@@ -112,7 +114,7 @@ pub(super) fn execute(
         .stdin
         .take()
         .ok_or(BoltReadError::WorkerFailed)?;
-    serde_json::to_writer(&mut stdin, request)?;
+    stdin.write_all(&input)?;
     stdin.flush()?;
     drop(stdin);
     let overflow = Arc::new(AtomicBool::new(false));
@@ -122,7 +124,7 @@ pub(super) fn execute(
             .stdout
             .take()
             .ok_or(BoltReadError::WorkerFailed)?,
-        request.limits.max_output_bytes,
+        request.options.max_output_bytes as u64,
         overflow.clone(),
     );
     let stderr = pipes::capture(
@@ -152,19 +154,9 @@ pub(super) fn execute(
     if !status.success() {
         return Err(BoltReadError::WorkerFailed);
     }
-    let response: BoltReadResponseDto = serde_json::from_slice(&output)?;
-    if response.protocol_version != BOLT_READER_PROTOCOL_VERSION
-        || response.request_id != request.request_id
-    {
-        return Err(BoltReadError::InvalidResponse);
-    }
-    match response.result {
-        BoltReadResultDto::Complete { report } => {
-            super::validation::report(request, &report)?;
-            Ok(report)
-        }
-        BoltReadResultDto::Failed { .. } => Err(BoltReadError::Decode),
-    }
+    let report = protocol::report(request, &output)?;
+    super::validation::report(request, &report)?;
+    Ok(report)
 }
 
 fn wait(

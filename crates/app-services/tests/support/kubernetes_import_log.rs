@@ -1,8 +1,6 @@
+use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use import_core::import_pipeline::ImportEventSink;
-use transport::dto::{
-    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
-};
 
 pub fn init() {
     static INIT: std::sync::Once = std::sync::Once::new();
@@ -50,16 +48,16 @@ impl ImportEventSink for KubernetesImportLogSink {
             source.id, source.file_count
         );
     }
-    fn import_phase_progress(&self, value: &ImportPhaseProgressDto) {
+    fn import_phase_progress(&self, value: &ImportPhaseProgress) {
         log("phase", value);
     }
-    fn import_partial_result(&self, value: &PartialResultDto) {
+    fn import_partial_result(&self, value: &PartialResult) {
         log("partial", value);
     }
-    fn cache_index_status(&self, value: &IndexCacheStatusDto) {
+    fn cache_index_status(&self, value: &IndexCacheStatus) {
         log("cache", value);
     }
-    fn job_cancellation(&self, value: &JobCancellationDto) {
+    fn job_cancellation(&self, value: &JobCancellation) {
         log("cancellation", value);
     }
 }

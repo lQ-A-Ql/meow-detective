@@ -9,7 +9,6 @@ use structure_runtime::structure_intake_service::{
     execute_structure_intake, load_structure_intake_definition, StructureIntakeExecution,
 };
 use structure_runtime::structure_run_service::{STRUCTURE_ENGINE_VERSION, STRUCTURE_RUN_POLICY};
-use transport::dto::StructureActivityStateDto;
 
 use super::{
     active, activity_request, prepare, submission, submit_structure_run, Fixture,
@@ -76,7 +75,13 @@ fn bootstrap_snapshot_does_not_expose_input_result_after_its_event_high_water() 
     let service = StructureRunQueryService::new();
     let mut request = activity_request(&owner);
     request.limit = 1;
-    let first = service.list_activities(&active, &request).unwrap();
+    let first = service
+        .list_activities(
+            &active,
+            &request,
+            transport::structure_runs::activity_sizing(),
+        )
+        .unwrap();
     assert_eq!(first.entries.len(), 1);
     assert_eq!(first.entries[0].work_key, definitions[0].key().unwrap());
     request.cursor = Some(first.next_cursor.clone().unwrap());
@@ -113,27 +118,34 @@ fn bootstrap_snapshot_does_not_expose_input_result_after_its_event_high_water() 
         .insert_in_transaction(&owner, definition, &result)
         .unwrap();
     transaction.commit().unwrap();
-    let historical = service.list_activities(&active, &request).unwrap();
+    let historical = service
+        .list_activities(
+            &active,
+            &request,
+            transport::structure_runs::activity_sizing(),
+        )
+        .unwrap();
     assert_eq!(historical.event_sequence, first.event_sequence);
     assert_eq!(historical.entries.len(), 1);
     let dto = &historical.entries[0];
     assert_eq!(dto.work_key, key);
-    assert_eq!(dto.state, StructureActivityStateDto::Running);
+    assert_eq!(dto.state, ActivityState::Running);
     assert!(dto.output_receipt.is_none());
-    assert!(dto.result_json.is_none());
-    assert!(dto.error_json.is_none());
+    assert!(dto.result.is_none());
+    assert!(dto.error.is_none());
     let current = service
-        .list_activities(&active, &activity_request(&owner))
+        .list_activities(
+            &active,
+            &activity_request(&owner),
+            transport::structure_runs::activity_sizing(),
+        )
         .unwrap();
     let current = current
         .entries
         .iter()
         .find(|entry| entry.work_key == key)
         .unwrap();
-    assert_eq!(current.state, StructureActivityStateDto::Succeeded);
+    assert_eq!(current.state, ActivityState::Succeeded);
     assert_eq!(current.output_receipt.as_deref(), result.receipt_id());
-    assert_eq!(
-        current.result_json.as_deref(),
-        Some(serde_json::to_string(&result).unwrap().as_str())
-    );
+    assert_eq!(current.result, Some(result));
 }

@@ -3,9 +3,9 @@
 //! extraction, never a layout render or inlined binary payload.
 
 use domain::evidence_io::FilePreviewKind;
+use domain::evidence_io::{DocumentPreview, DocumentSection, DocumentTable};
 use rusqlite::{serialize::OwnedData, Connection};
 use std::ptr::NonNull;
-use transport::dto::{DocumentPreviewDto, DocumentSectionDto, DocumentTableDto};
 
 use super::office_preview::{office_docx_lines, preview_office_part, preview_pptx, preview_xlsx};
 use super::{
@@ -60,7 +60,7 @@ impl DocumentKind {
 pub fn document_preview_for_file<C>(
     mut context: C,
     file_id: &str,
-) -> Result<DocumentPreviewDto, FileServiceError>
+) -> Result<DocumentPreview, FileServiceError>
 where
     C: PreviewReadContext,
 {
@@ -92,21 +92,21 @@ where
     }
 }
 
-fn preview_pdf(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServiceError> {
+fn preview_pdf(bytes: &[u8]) -> Result<DocumentPreview, FileServiceError> {
     let doc = lopdf::Document::load_mem(bytes)
         .map_err(|error| FileServiceError::invalid_input(format!("PDF parse failed: {error}")))?;
     let page_numbers = doc.get_pages().keys().copied().collect::<Vec<_>>();
     let mut sections = Vec::new();
     for (index, page_number) in page_numbers.iter().take(MAX_PDF_PAGES).enumerate() {
         let text = doc.extract_text(&[*page_number]).unwrap_or_default();
-        sections.push(DocumentSectionDto {
+        sections.push(DocumentSection {
             title: format!("Page {}", index + 1),
             lines: bounded_lines(&text),
             table: None,
         });
     }
     let truncated = page_numbers.len() > MAX_PDF_PAGES;
-    Ok(DocumentPreviewDto {
+    Ok(DocumentPreview {
         kind: DocumentKind::Pdf.as_str().to_string(),
         summary: format!("{} pages", page_numbers.len()),
         sections,
@@ -115,7 +115,7 @@ fn preview_pdf(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServiceError> {
     })
 }
 
-fn preview_sqlite(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServiceError> {
+fn preview_sqlite(bytes: &[u8]) -> Result<DocumentPreview, FileServiceError> {
     let conn = open_sqlite_in_memory(bytes)?;
     let mut statement = conn
         .prepare(
@@ -149,7 +149,7 @@ fn preview_sqlite(bytes: &[u8]) -> Result<DocumentPreviewDto, FileServiceError> 
             Err(error) => warnings.push(format!("table {table}: {error}")),
         }
     }
-    Ok(DocumentPreviewDto {
+    Ok(DocumentPreview {
         kind: DocumentKind::Sqlite.as_str().to_string(),
         summary: format!("{} tables", tables.len()),
         sections,
@@ -189,7 +189,7 @@ fn open_sqlite_in_memory(bytes: &[u8]) -> Result<Connection, FileServiceError> {
 fn sqlite_table_section(
     conn: &Connection,
     table: &str,
-) -> Result<(DocumentSectionDto, bool), rusqlite::Error> {
+) -> Result<(DocumentSection, bool), rusqlite::Error> {
     let quoted = format!("\"{}\"", table.replace('"', "\"\""));
     let columns = conn
         .prepare(&format!("PRAGMA table_info({quoted})"))?
@@ -217,10 +217,10 @@ fn sqlite_table_section(
     grid.truncate(MAX_SQLITE_ROWS);
     lines.truncate(MAX_SQLITE_ROWS + 1);
     Ok((
-        DocumentSectionDto {
+        DocumentSection {
             title: format!("Table: {table}"),
             lines,
-            table: Some(DocumentTableDto {
+            table: Some(DocumentTable {
                 columns,
                 rows: grid,
             }),

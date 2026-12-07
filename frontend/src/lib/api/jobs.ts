@@ -1,7 +1,18 @@
-import type { JobActivity } from '@/types/models';
+import { JobsSnapshotRequestSchema, JobsSnapshotResponseSchema } from '@/gen/proto/meow/jobs/v1/jobs_pb';
+import { protobufValue } from './protobuf';
+import { jobActivity } from './jobs-codec';
 import { COMMANDS } from './commands';
 import { apiClient } from './client';
 
-export async function getJobsSnapshot(): Promise<JobActivity[]> {
-  return apiClient.request(COMMANDS.jobs.GET_JOBS_SNAPSHOT);
+export async function getJobsSnapshot(caseId: string) {
+  return protobufValue(
+    (
+      await apiClient.requestProto(
+        COMMANDS.jobs.GET_JOBS_SNAPSHOT,
+        JobsSnapshotRequestSchema,
+        { caseId },
+        JobsSnapshotResponseSchema,
+      )
+    ).result,
+  ).entries.map(jobActivity);
 }

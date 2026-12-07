@@ -31,7 +31,7 @@ pub(super) fn get_plugin_module(
 fn load_modules(
     context: &McpHostQueryContext<'_>,
     arguments: &Value,
-) -> Result<Vec<transport::dto::PluginModuleDto>, McpHostServiceError> {
+) -> Result<Vec<domain::analysis_query::PluginModuleDto>, McpHostServiceError> {
     let id = DataSourceId(required_string(arguments, "dataSourceId")?.into());
     crate::analysis_service::get_source_plugin_modules(
         context.connection,

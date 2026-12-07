@@ -155,8 +155,8 @@ pub struct HostStatus {
     pub settings: ::core::option::Option<HostSettings>,
     #[prost(bool, tag = "2")]
     pub running: bool,
-    #[prost(string, tag = "3")]
-    pub endpoint: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "3")]
+    pub endpoint: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "4")]
     pub last_error: ::core::option::Option<::prost::alloc::string::String>,
 }
@@ -285,5 +285,57 @@ pub mod call_host_tool_response {
         #[prost(message, tag = "2")]
         Error(super::super::super::common::v1::RpcError),
     }
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HostJobRequest {
+    #[prost(string, tag = "1")]
+    pub job_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HostTaskRequest {
+    #[prost(string, tag = "1")]
+    pub task_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StartContentIndexRequest {
+    #[prost(string, tag = "1")]
+    pub data_source_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "2")]
+    pub idempotency_key: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StartReportExportRequest {
+    #[prost(string, tag = "1")]
+    pub template_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub format: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "3")]
+    pub idempotency_key: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HostListFilesRequest {
+    #[prost(string, tag = "1")]
+    pub data_source_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "2")]
+    pub parent_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "3")]
+    pub offset: ::core::option::Option<u64>,
+    #[prost(uint32, optional, tag = "4")]
+    pub limit: ::core::option::Option<u32>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CancelHostJobResult {
+    #[prost(string, tag = "1")]
+    pub job_id: ::prost::alloc::string::String,
+    #[prost(bool, tag = "2")]
+    pub cancel_requested: bool,
+    #[prost(string, tag = "3")]
+    pub status: ::prost::alloc::string::String,
 }
 // @@protoc_insertion_point(module)

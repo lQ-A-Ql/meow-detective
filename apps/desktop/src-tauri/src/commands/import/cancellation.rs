@@ -1,7 +1,8 @@
 //! Import cancellation command and shared cancellation state helpers.
 
+use domain::import::{CancellationState, JobCancellation};
 use tauri::AppHandle;
-use transport::{dto::CancellationStateDto, dto::JobCancellationDto, CommandError};
+use transport::CommandError;
 
 use crate::events::event_bridge;
 use crate::state::AppState;
@@ -33,7 +34,7 @@ pub async fn cancel_import(
             &app,
             &job_cancellation_dto(
                 &job_id,
-                CancellationStateDto::Requested,
+                CancellationState::Requested,
                 false,
                 "Cancel requested by user",
             ),
@@ -46,20 +47,20 @@ pub async fn cancel_import(
 
 pub(crate) fn job_cancellation_dto(
     job_id: &str,
-    state: CancellationStateDto,
+    state: CancellationState,
     safe_to_close: bool,
     detail: &str,
-) -> JobCancellationDto {
+) -> JobCancellation {
     let now = chrono::Utc::now().to_rfc3339();
-    JobCancellationDto {
+    JobCancellation {
         job_id: job_id.to_string(),
         requested_at: Some(now.clone()),
         acknowledged_at: matches!(
             state,
-            CancellationStateDto::Acknowledged
-                | CancellationStateDto::Draining
-                | CancellationStateDto::Cancelled
-                | CancellationStateDto::TimedOut
+            CancellationState::Acknowledged
+                | CancellationState::Draining
+                | CancellationState::Cancelled
+                | CancellationState::TimedOut
         )
         .then_some(now),
         state,

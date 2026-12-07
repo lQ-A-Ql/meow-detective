@@ -208,13 +208,13 @@ describe('GraphVisualizationSectionView', () => {
     const snapshot: GraphSnapshot = {
       nodeCountByType: {},
       edgeCountByType: {},
-      totalNodes: 12,
-      totalEdges: 20,
+      totalNodes: 12n,
+      totalEdges: 20n,
       density: 0.3,
-      largestComponentSize: 5,
+      largestComponentSize: 5n,
       dataSourceCount: 2,
-      crossSourceEntityCount: 3,
-      crossSourceEdgeCount: 4,
+      crossSourceEntityCount: 3n,
+      crossSourceEdgeCount: 4n,
       seedIds: [],
     };
     const model = makeModel({ snapshot, truncated: true });

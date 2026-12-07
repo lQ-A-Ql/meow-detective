@@ -2,6 +2,7 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { IconButton } from '@/components/controls/IconButton';
 import type { JobSnapshot } from '@/types/jobs';
 import type { McpHostMetrics } from '@/types/mcpHost';
+import { displayCount } from '@/lib/api/attributes-codec';
 import type { TFunction } from 'i18next';
 
 interface Props {
@@ -32,10 +33,12 @@ export function McpHostActivityView({ t, enabled, loading, error, metrics, jobs,
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-forensics-muted">
           <span>{t('mcpUi.activity.active', { count: metrics.activeRequests })}</span>
           <span>{t('mcpUi.activity.queued', { count: metrics.queuedRequests })}</span>
-          <span>{t('mcpUi.activity.calls', { count: metrics.totalCalls })}</span>
-          <span>{t('mcpUi.activity.failed', { count: metrics.failedCalls })}</span>
-          <span>{t('mcpUi.activity.average', { value: metrics.averageDurationMs })}</span>
-          <span>{t('mcpUi.activity.rss', { current: metrics.currentRssMb, peak: metrics.peakRssMb })}</span>
+          <span>{t('mcpUi.activity.calls', { count: displayCount(metrics.totalCalls) })}</span>
+          <span>{t('mcpUi.activity.failed', { count: displayCount(metrics.failedCalls) })}</span>
+          <span>{t('mcpUi.activity.average', { value: metrics.averageDurationMs.toString() })}</span>
+          <span>
+            {t('mcpUi.activity.rss', { current: metrics.currentRssMb.toString(), peak: metrics.peakRssMb.toString() })}
+          </span>
         </div>
       ) : null}
       {jobs && jobs.length > 0 ? (

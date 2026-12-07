@@ -1,6 +1,5 @@
 use super::*;
 use crate::file_service;
-use base64::Engine;
 use evidence_core::LogicalFsReader;
 use tempfile::TempDir;
 
@@ -10,7 +9,10 @@ fn with_logical_case_file(
     content: &[u8],
     test: impl FnOnce(&rusqlite::Connection, String) -> Result<(), persistence_sqlite::DbError>,
 ) {
-    let tmp = TempDir::new().unwrap();
+    let workspace =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/preview-tests");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let tmp = TempDir::new_in(workspace).unwrap();
     let evidence_dir = tmp.path().join("evidence");
     std::fs::create_dir_all(&evidence_dir).unwrap();
     std::fs::write(evidence_dir.join(file_name), content).unwrap();
@@ -63,13 +65,7 @@ fn image_preview_uses_direct_logical_path_without_range_fallback() {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         assert_eq!(image.mime_type, "image/png");
         assert_eq!((image.width, image.height), (2, 3));
-        let (_, encoded) = image.data_url.split_once(',').expect("data URL payload");
-        assert_eq!(
-            base64::engine::general_purpose::STANDARD
-                .decode(encoded.as_bytes())
-                .unwrap(),
-            content
-        );
+        assert_eq!(image.data, content);
         Ok(())
     });
 }

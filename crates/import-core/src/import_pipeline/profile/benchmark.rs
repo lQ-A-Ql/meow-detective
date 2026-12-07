@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use transport::dto::import_benchmark::{
-    ImportBenchmarkPhaseDto as Phase, ImportBenchmarkProcessUsageDto, ImportBenchmarkReportDto,
-    ImportBenchmarkSampleDto, ImportBenchmarkStateDto as State,
+use domain::import::benchmark::{
+    ImportBenchmarkPhase as Phase, ImportBenchmarkProcessUsage, ImportBenchmarkReport,
+    ImportBenchmarkSample, ImportBenchmarkState as State,
 };
 
 type SampleKey = (Option<usize>, Phase);
@@ -20,7 +20,7 @@ pub struct ImportProfiler {
 #[derive(Debug, Default)]
 struct ProcessUsageState {
     windows: u64,
-    usage: Option<ImportBenchmarkProcessUsageDto>,
+    usage: Option<ImportBenchmarkProcessUsage>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -133,7 +133,7 @@ impl ImportProfiler {
         }
     }
 
-    pub(crate) fn record_process_usage(&self, usage: ImportBenchmarkProcessUsageDto) {
+    pub(crate) fn record_process_usage(&self, usage: ImportBenchmarkProcessUsage) {
         let mut state = self
             .process_usage
             .lock()
@@ -205,7 +205,7 @@ impl ImportProfiler {
         self.persist_report();
     }
 
-    pub fn report(&self) -> ImportBenchmarkReportDto {
+    pub fn report(&self) -> ImportBenchmarkReport {
         let samples = self
             .samples
             .lock()
@@ -220,7 +220,7 @@ impl ImportProfiler {
                 }
             }
         }
-        ImportBenchmarkReportDto {
+        ImportBenchmarkReport {
             schema_version: 1,
             samples: samples
                 .iter()
@@ -239,11 +239,11 @@ impl ImportProfiler {
                 .usage
                 .clone(),
             observation_limits: vec![
-                transport::dto::import_benchmark::ImportBenchmarkObservationLimitDto::ProcessCountersSharedAcrossConcurrentJobs,
-                transport::dto::import_benchmark::ImportBenchmarkObservationLimitDto::DevicePhysicalIoNotMeasured,
-                transport::dto::import_benchmark::ImportBenchmarkObservationLimitDto::SqliteWalSizeSampledAtBatchBoundaries,
-                transport::dto::import_benchmark::ImportBenchmarkObservationLimitDto::AnonymousSortFilePeakNotMeasured,
-                transport::dto::import_benchmark::ImportBenchmarkObservationLimitDto::ChannelQueueDelayNotApplicableToWavePipeline,
+                domain::import::benchmark::ImportBenchmarkObservationLimit::ProcessCountersSharedAcrossConcurrentJobs,
+                domain::import::benchmark::ImportBenchmarkObservationLimit::DevicePhysicalIoNotMeasured,
+                domain::import::benchmark::ImportBenchmarkObservationLimit::SqliteWalSizeSampledAtBatchBoundaries,
+                domain::import::benchmark::ImportBenchmarkObservationLimit::AnonymousSortFilePeakNotMeasured,
+                domain::import::benchmark::ImportBenchmarkObservationLimit::ChannelQueueDelayNotApplicableToWavePipeline,
             ],
         }
     }
@@ -260,12 +260,12 @@ impl Measurement {
         self.failures = self.failures.saturating_add(other.failures);
     }
 
-    fn dto(&self, partition_index: Option<usize>, phase: Phase) -> ImportBenchmarkSampleDto {
+    fn dto(&self, partition_index: Option<usize>, phase: Phase) -> ImportBenchmarkSample {
         let seconds = self
             .duration
             .map(|duration| duration.as_secs_f64())
             .filter(|s| *s > 0.0);
-        ImportBenchmarkSampleDto {
+        ImportBenchmarkSample {
             phase,
             partition_index,
             state: self.state,

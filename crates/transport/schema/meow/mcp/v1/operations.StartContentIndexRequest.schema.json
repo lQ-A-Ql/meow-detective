@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.mcp.v1.StartContentIndexRequest",
+  "$defs": {
+    ".meow.mcp.v1.StartContentIndexRequest": {
+      "properties": {
+        "dataSourceId": {
+          "$ref": "#/$defs/.meow.mcp.v1.StartContentIndexRequest.data_source_id"
+        },
+        "idempotencyKey": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.mcp.v1.StartContentIndexRequest.idempotency_key"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.mcp.v1.StartContentIndexRequest.data_source_id": {
+      "type": "string"
+    },
+    ".meow.mcp.v1.StartContentIndexRequest.idempotency_key": {
+      "type": "string"
+    }
+  }
+}

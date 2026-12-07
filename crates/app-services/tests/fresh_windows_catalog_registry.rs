@@ -6,6 +6,7 @@ use app_services::{
     registry_browser_service::{self, RegistryBrowserContext, RegistryBrowserRegistry},
 };
 use domain::file_catalog::FileRowsRequest;
+use domain::registry_browser::RegistryHiveListRequest;
 use evidence_access::file_service::{self, PreviewRuntimeRegistry};
 use persistence_source::{
     fjall::instrumentation::ProcessMeasurement, repositories::file_repo::FileRepo,
@@ -18,7 +19,6 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
     time::{Instant, UNIX_EPOCH},
 };
-use transport::dto::RegistryHiveListRequestDto;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
@@ -320,8 +320,14 @@ fn verify_pages(case_root: &Path, report_path: &Path) {
     let hives = registry_browser_service::list_hives(
         &registry,
         &context,
-        RegistryHiveListRequestDto {
-            data_source_id: source_id.0.clone(),
+        RegistryHiveListRequest {
+            source:
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    &connection,
+                )
+                .current(&meta.id.0, &source_id.0)
+                .unwrap()
+                .0,
             limit: 100,
             cursor: None,
         },
@@ -333,10 +339,17 @@ fn verify_pages(case_root: &Path, report_path: &Path) {
     let raw_hidden = FileRepo::new(&source)
         .find_by_id(&domain::FileEntryId("mft:1:626812".into()))
         .unwrap();
+    let registry_projection: transport::proto::meow::analysis::v1::RegistryStructuredSummary =
+        summary.clone().try_into().unwrap();
+    let registry_json = transport::proto_json::to_value(
+        "meow.analysis.v1.RegistryStructuredSummary",
+        &registry_projection,
+    )
+    .unwrap();
     let report = json!({
         "caseRoot": case_root, "sourceId": source_id.0,
         "roots": roots, "children": children, "visibleChildren": visible_children,
-        "rows": rows, "orphanChildren": orphan_children, "registry": summary,
+        "rows": rows, "orphanChildren": orphan_children, "registry": registry_json,
         "hives": hives, "referenceRecord": raw_hidden,
         "catalogQueryReads": {
             "tree": {"pointReads": tree_reads.point_reads, "scanEntries": tree_reads.scan_entries},

@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package meow.worker.bolt.v1;
+
+enum ProtocolVersion {
+  PROTOCOL_VERSION_UNSPECIFIED = 0;
+  PROTOCOL_VERSION_V1 = 1;
+}
+
+enum ReadFailureCode {
+  READ_FAILURE_CODE_UNSPECIFIED = 0;
+  READ_FAILURE_CODE_INPUT_CHANGED = 1;
+  READ_FAILURE_CODE_IO = 2;
+  READ_FAILURE_CODE_INVALID_OPTIONS = 3;
+  READ_FAILURE_CODE_INPUT_LIMIT = 4;
+  READ_FAILURE_CODE_ENTRY_LIMIT = 5;
+  READ_FAILURE_CODE_DEPTH_LIMIT = 6;
+  READ_FAILURE_CODE_OUTPUT_LIMIT = 7;
+  READ_FAILURE_CODE_DECODE = 8;
+}
+
+message ReadOptions {
+  repeated bytes prefix = 1;
+  repeated bytes record_keys = 2;
+  repeated bytes value_keys = 3;
+  optional uint32 parent_depth = 4;
+  optional uint32 bucket_parent_depth = 5;
+  repeated bytes parent_suffix = 6;
+  bool include_buckets = 7;
+  uint64 max_file_bytes = 8;
+  uint32 max_entries = 9;
+  uint32 max_depth = 10;
+  uint64 max_output_bytes = 11;
+}
+
+message ResourceLimits {
+  uint64 memory_limit_bytes = 1;
+  uint64 max_runtime_millis = 2;
+}
+
+message ReadRequest {
+  ProtocolVersion protocol_version = 1;
+  string request_id = 2;
+  string input_path = 3;
+  uint64 input_size = 4;
+  bytes input_sha256 = 5;
+  ReadOptions options = 6;
+  ResourceLimits limits = 7;
+}
+
+message ReadMetadata {
+  uint32 page_size = 1;
+  uint64 txid = 2;
+  bool metadata_checksum_verified = 3;
+}
+
+message ReadEntry {
+  repeated bytes bucket_path = 1;
+  bytes key = 2;
+  optional uint64 value_length = 3;
+  optional bytes value = 4;
+  bool is_bucket = 5;
+}
+
+message ReadReport {
+  ReadMetadata metadata = 1;
+  repeated ReadEntry entries = 2;
+  uint64 visited_entries = 3;
+  uint64 visited_buckets = 4;
+  optional uint32 missing_bucket = 5;
+}
+
+message VerifiedRead {
+  bytes input_sha256 = 1;
+  ReadReport report = 2;
+}
+
+message ReadFailure {
+  ReadFailureCode code = 1;
+}
+
+message ReadResponse {
+  ProtocolVersion protocol_version = 1;
+  string request_id = 2;
+  oneof result {
+    VerifiedRead complete = 3;
+    ReadFailure failed = 4;
+  }
+}

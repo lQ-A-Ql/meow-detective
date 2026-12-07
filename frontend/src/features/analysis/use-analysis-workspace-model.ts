@@ -113,9 +113,9 @@ export function useAnalysisWorkspaceModel() {
         : {},
     [selectedPlatform, registrySummary.data, browserSummary.data, emailSummary.data, eventLogSummary.data],
   );
-  const linuxNodeCounts = useMemo<Partial<Record<LinuxAnalysisTabKey, number>>>(() => {
+  const linuxNodeCounts = useMemo<Partial<Record<LinuxAnalysisTabKey, bigint>>>(() => {
     const summary = selectedPlatform === 'linux' ? linuxSummary.data : undefined;
-    const counts: Partial<Record<LinuxAnalysisTabKey, number>> = {};
+    const counts: Partial<Record<LinuxAnalysisTabKey, bigint>> = {};
     if (summary) {
       Object.assign(counts, {
         overview: summary.totalCount,
@@ -129,12 +129,16 @@ export function useAnalysisWorkspaceModel() {
         webServices:
           summary.webSiteCount + summary.webAccessLogCount + summary.webErrorLogCount + summary.webFindingCount,
         mysqlServices: summary.mysqlConfigCount + summary.mysqlLogCount + summary.mysqlFindingCount,
-        services: summary.systemConfigs.filter(
-          (row) => row.configKind === 'systemdServiceUnit' && (row.name ?? row.line).endsWith('.service'),
-        ).length,
-        docker: summary.systemConfigs.filter(
-          (row) => row.configKind === 'dockerContainer' || row.configKind === 'dockerImage',
-        ).length,
+        services: BigInt(
+          summary.systemConfigs.filter(
+            (row) => row.configKind === 'systemdServiceUnit' && (row.name ?? row.line).endsWith('.service'),
+          ).length,
+        ),
+        docker: BigInt(
+          summary.systemConfigs.filter(
+            (row) => row.configKind === 'dockerContainer' || row.configKind === 'dockerImage',
+          ).length,
+        ),
       });
     }
     if (deletedRecovery.state === 'ready') {

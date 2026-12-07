@@ -1,9 +1,9 @@
+use domain::evidence_io::{DocumentPreview, TextPreview};
+use domain::registry_browser::RegistryBrowserKey;
 use domain::{evidence_io::BoundFilePreview, CaseId};
 use evidence_access::file_service;
-use transport::dto::{
-    DocumentPreviewDto, ImageMetadataDto, ImageStegDto, NtfsTechnicalFileDto,
-    RegistryBrowserKeyDto, TextPreviewDto,
-};
+use fs_ntfs::NtfsTechnicalFile;
+use image_inspection::{ImageAnalysisReport, StegReport};
 
 use super::EvidenceService;
 
@@ -15,7 +15,7 @@ impl EvidenceService {
         case_id: &CaseId,
         handle_id: &str,
         max_bytes: Option<usize>,
-    ) -> Result<BoundFilePreview<TextPreviewDto>, file_service::FileServiceError> {
+    ) -> Result<BoundFilePreview<TextPreview>, file_service::FileServiceError> {
         file_service::session_preview::text_preview_for_session(
             &self.preview,
             &self.bitlocker,
@@ -51,7 +51,7 @@ impl EvidenceService {
         case_root: &std::path::Path,
         case_id: &CaseId,
         handle_id: &str,
-    ) -> Result<BoundFilePreview<DocumentPreviewDto>, file_service::FileServiceError> {
+    ) -> Result<BoundFilePreview<DocumentPreview>, file_service::FileServiceError> {
         file_service::session_preview::document_preview_for_session(
             &self.preview,
             &self.bitlocker,
@@ -68,7 +68,7 @@ impl EvidenceService {
         case_root: &std::path::Path,
         case_id: &CaseId,
         handle_id: &str,
-    ) -> Result<BoundFilePreview<ImageMetadataDto>, file_service::FileServiceError> {
+    ) -> Result<BoundFilePreview<ImageAnalysisReport>, file_service::FileServiceError> {
         file_service::session_preview::image_metadata_for_session(
             &self.preview,
             &self.bitlocker,
@@ -85,7 +85,7 @@ impl EvidenceService {
         case_root: &std::path::Path,
         case_id: &CaseId,
         handle_id: &str,
-    ) -> Result<BoundFilePreview<ImageStegDto>, file_service::FileServiceError> {
+    ) -> Result<BoundFilePreview<StegReport>, file_service::FileServiceError> {
         file_service::session_preview::image_steg_for_session(
             &self.preview,
             &self.bitlocker,
@@ -102,7 +102,7 @@ impl EvidenceService {
         case_root: &std::path::Path,
         case_id: &CaseId,
         handle_id: &str,
-    ) -> Result<BoundFilePreview<NtfsTechnicalFileDto>, file_service::FileServiceError> {
+    ) -> Result<BoundFilePreview<NtfsTechnicalFile>, file_service::FileServiceError> {
         file_service::session_preview::ntfs_for_session(
             &self.preview,
             &self.bitlocker,
@@ -120,7 +120,7 @@ impl EvidenceService {
         case_id: &CaseId,
         handle_id: &str,
         key_path: &str,
-    ) -> Result<BoundFilePreview<RegistryBrowserKeyDto>, file_service::FileServiceError> {
+    ) -> Result<BoundFilePreview<RegistryBrowserKey>, file_service::FileServiceError> {
         file_service::session_preview::registry_for_session(
             &self.preview,
             &self.bitlocker,

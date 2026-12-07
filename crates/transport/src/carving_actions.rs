@@ -5,8 +5,8 @@ use crate::{
     CommandError,
 };
 use domain::carving::{
-    CarvedArtifactPage, CarvedExport, CarvedExportRequest,
-    CarvedRange, CarvedRangeRequest, CarvedSearchRequest,
+    CarvedArtifactPage, CarvedExport, CarvedExportRequest, CarvedRange, CarvedRangeRequest,
+    CarvedSearchRequest,
 };
 
 pub fn range_request(
@@ -65,7 +65,9 @@ pub(crate) fn artifact(
     let sha256 = hex::decode(&value.sha256)
         .map_err(|_| CommandError::internal("Carved artifact digest is invalid"))?;
     if sha256.len() != 32 {
-        return Err(CommandError::internal("Carved artifact digest is incomplete"));
+        return Err(CommandError::internal(
+            "Carved artifact digest is incomplete",
+        ));
     }
     Ok(task_wire::CarvedArtifact {
         artifact_id: value.artifact_id,
@@ -93,10 +95,10 @@ fn page(value: CarvedArtifactPage) -> Result<wire::CarvedArtifactPage, CommandEr
 pub fn range_response(result: Result<CarvedRange, CommandError>) -> Vec<u8> {
     use wire::read_carved_artifact_range_response::Result;
     let result = result.map(|value| wire::CarvedRange {
-            artifact_id: value.artifact_id,
-            offset: value.offset,
-            bytes: value.bytes,
-            eof: value.eof,
+        artifact_id: value.artifact_id,
+        offset: value.offset,
+        bytes: value.bytes,
+        eof: value.eof,
     });
     wire::ReadCarvedArtifactRangeResponse {
         result: Some(match result {
@@ -110,9 +112,9 @@ pub fn range_response(result: Result<CarvedRange, CommandError>) -> Vec<u8> {
 pub fn export_response(result: Result<CarvedExport, CommandError>) -> Vec<u8> {
     use wire::export_carved_artifact_response::Result;
     let result = result.map(|value| wire::CarvedExport {
-            artifact_id: value.artifact_id,
-            bytes_written: value.bytes_written,
-            sha256: value.sha256,
+        artifact_id: value.artifact_id,
+        bytes_written: value.bytes_written,
+        sha256: value.sha256,
     });
     wire::ExportCarvedArtifactResponse {
         result: Some(match result {

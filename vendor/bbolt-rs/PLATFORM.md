@@ -16,5 +16,11 @@ read transactions traverse only live bucket pages. Writable opening and explicit
 freelist preloading reject the absent-freelist sentinel before dereferencing it.
 This follows upstream bbolt's read-only opening path in db.go.
 
+`Bolt::open_ro_file` and `BoltOptions::open_ro_file` accept an owned `File`,
+retain a shared file lock, and initialize the existing `FileBackend` directly.
+Path opening and handle opening use the same mmap, metadata validation and
+transaction implementation. `DbPath::OpenFile` records that the database has no
+retained filesystem path; `file_path()` returns `None` for that variant.
+
 Upstream: https://github.com/ambaxter/bbolt-rs
 License: MIT, retained in LICENSE.

@@ -28,27 +28,6 @@ pub(super) use crate::commands::command_support::{
     run_optional_case_read_command as run_optional_read_case_command,
 };
 
-pub(super) fn write_file_extract_audit(
-    state: &AppState,
-    file_id: &str,
-    details: serde_json::Value,
-) {
-    let result = state
-        .get_connection()
-        .map_err(CommandError::from_service_error)
-        .and_then(|connection| {
-            let case_id = crate::commands::command_support::current_case_id(state);
-            persist_file_extract_audit(&connection, case_id.as_deref(), file_id, details)
-        });
-    if let Err(error) = result {
-        tracing::error!(
-            file_id,
-            error_code = %error.code,
-            "Failed to persist file extraction audit record"
-        );
-    }
-}
-
 pub(super) fn persist_file_extract_audit(
     connection: &rusqlite::Connection,
     case_id: Option<&str>,

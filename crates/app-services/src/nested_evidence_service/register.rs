@@ -16,8 +16,6 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
 };
 use rusqlite::Connection;
-use sha2::{Digest, Sha256};
-use transport::dto::NestedEvidenceMaterializedDto;
 
 use super::{NestedEvidenceError, NestedEvidenceMaterialized};
 
@@ -25,13 +23,17 @@ pub fn register_fixed_vhd_range(
     conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
-    parent_id: &str,
-    file_id: &str,
-    revision: &str,
+    reference: &domain::evidence_lineage::EvidenceRef,
+    input_fingerprint: &str,
     cancel: &AtomicBool,
 ) -> Result<NestedEvidenceMaterialized, NestedEvidenceError> {
     check_cancel(cancel)?;
-    let parent_id = DataSourceId(parent_id.into());
+    let (global, expected_scope) = evidence_access::file_service::resolve_catalog_file_reference(
+        conn, case_root, case_id, reference,
+    )
+    .map_err(std::io::Error::other)?;
+    let parent_id = global.data_source_id;
+    let file_id = &global.local_id.0;
     let parent = source_kernel::source_db::open_ready_source_read_only_by_id(
         conn, case_root, case_id, &parent_id,
     )
@@ -40,25 +42,20 @@ pub fn register_fixed_vhd_range(
         .find_by_id(&FileEntryId(file_id.into()))?
         .filter(|entry| entry.is_file() && entry.data_source_id == parent_id)
         .ok_or(NestedEvidenceError::UnsupportedFormat)?;
-    let length = entry
-        .size
-        .and_then(|size| size.checked_sub(512))
-        .filter(|length| *length > 0 && *length <= 512 * 1024 * 1024 * 1024 && *length % 512 == 0)
-        .ok_or(NestedEvidenceError::UnsupportedFormat)?;
+    let length = fixed_vhd_payload_length(entry.size)?;
     let locator = NestedRangeLocator {
         parent_id,
         file_id: entry.id,
-        revision: revision.into(),
+        revision: input_fingerprint.into(),
         length,
     };
     let factory = NestedRangeFactory::from_locator(case_root, case_id, &locator);
-    let source_id = DataSourceId(format!(
-        "nested-range-{}",
-        &hex::encode(Sha256::digest(format!(
-            "{}:{file_id}:{revision}",
-            locator.parent_id.0
-        )))[..32]
-    ));
+    let identity = domain::structure::canonical_identity_digest(
+        "nested-range",
+        &(reference, input_fingerprint),
+    )
+    .map_err(std::io::Error::other)?;
+    let source_id = DataSourceId(format!("nested-range-{}", &identity[..32]));
     let lineage = NestedEvidenceLineage {
         parent_data_source_id: locator.parent_id.clone(),
         nested_file_path: entry.path,
@@ -77,15 +74,22 @@ pub fn register_fixed_vhd_range(
         return Err(NestedEvidenceError::WrongCase);
     }
     let (mut reader, parent_scope) = factory.open_bound_reader()?;
+    if parent_scope.source() != expected_scope.source() {
+        return Err(NestedEvidenceError::WrongCase);
+    }
     let detected = if existing.is_some() {
         None
     } else {
         Some(super::platform::detect(reader.as_mut())?)
     };
     factory.validate_snapshot()?;
+    expected_scope.validate_full()?;
     parent_scope.validate_full()?;
     check_cancel(cancel)?;
-    let _fence = parent_scope.fence_connection(conn);
+    let _fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+        conn,
+        vec![expected_scope.into(), parent_scope.clone().into()],
+    )?;
     let tx = conn
         .unchecked_transaction()
         .map_err(persistence_sqlite::DbError::from)?;
@@ -101,17 +105,25 @@ pub fn register_fixed_vhd_range(
     } else {
         bind_nested_parent(&tx, &source_id, parent_scope.source())?;
     }
+    NestedEvidenceRepo::new(&tx).bind_parent_reference(&source_id, reference)?;
     parent_scope.validate_full()?;
     tx.commit().map_err(persistence_sqlite::DbError::from)?;
     Ok(NestedEvidenceMaterialized {
-        result: NestedEvidenceMaterializedDto {
-            lineage: super::to_dto(lineage),
+        result: domain::evidence_task::NestedMaterialized {
+            lineage: super::lineage(lineage, reference.clone()),
             derived_data_source_id: source_id.0,
             import_state: "pending".into(),
             import_job_id: None,
         },
         probe: detected.map(|detected| detected.probe),
     })
+}
+
+fn fixed_vhd_payload_length(file_length: Option<u64>) -> Result<u64, NestedEvidenceError> {
+    file_length
+        .and_then(|size| size.checked_sub(512))
+        .filter(|length| *length > 0 && *length <= 512 * 1024 * 1024 * 1024 && *length % 512 == 0)
+        .ok_or(NestedEvidenceError::UnsupportedFormat)
 }
 
 fn persist_range(

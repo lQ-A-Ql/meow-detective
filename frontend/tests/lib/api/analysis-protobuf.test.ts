@@ -1,0 +1,73 @@
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { describe, expect, it } from 'vitest';
+import { ParseStatus, EvidenceTimeSchema } from '@/gen/proto/meow/analysis/v1/common_pb';
+import {
+  AndroidPackageSummarySchema,
+  SystemInfoSchema,
+  EvidenceClassificationSummarySchema,
+} from '@/gen/proto/meow/analysis/v1/system_pb';
+import { PluginFamilyEntriesSchema } from '@/gen/proto/meow/analysis/v1/plugin_pb';
+import { analysisProjection } from '@/lib/api/analysis-projection';
+
+describe('analysis Protobuf projections', () => {
+  it('retains counts beyond the numeric precision limit', () => {
+    const count = 9_007_199_254_740_993n;
+    const message = create(AndroidPackageSummarySchema, {
+      status: ParseStatus.PARSED,
+      totalCount: count,
+      pageTotal: count,
+    });
+    const decoded = fromBinary(AndroidPackageSummarySchema, toBinary(AndroidPackageSummarySchema, message));
+    const projected = analysisProjection(AndroidPackageSummarySchema, decoded);
+    expect(projected.totalCount).toBe(count);
+    expect(projected.pageTotal).toBe(count);
+    expect(projected.status).toBe('parsed');
+  });
+
+  it('preserves source time text independently of an optional normalized timestamp', () => {
+    const message = create(SystemInfoSchema, {
+      status: ParseStatus.PARTIAL,
+      installDate: create(EvidenceTimeSchema, { text: '2026-12-07', unixMillis: undefined }),
+      shutdownTime: create(EvidenceTimeSchema, {
+        text: '2026-12-07T10:00:00Z',
+        unixMillis: BigInt(Date.parse('2026-12-07T10:00:00Z')),
+      }),
+    });
+    const projected = analysisProjection(SystemInfoSchema, message);
+    expect(projected.installDate).toBe('2026-12-07');
+    expect(projected.shutdownTime).toBe('2026-12-07T10:00:00Z');
+    expect(projected.computerName).toBeUndefined();
+  });
+
+  it('uses shared typed attributes without converting their integers to numbers', () => {
+    const value = create(PluginFamilyEntriesSchema, {
+      entries: [
+        {
+          artifactId: 'artifact',
+          fileId: 'file',
+          createdAt: {
+            text: '2026-12-07T10:00:00Z',
+            unixMillis: BigInt(Date.parse('2026-12-07T10:00:00Z')),
+          },
+          attrs: {
+            fields: { offset: { value: { case: 'unsignedInteger', value: 9_007_199_254_740_993n } } },
+          },
+        },
+      ],
+    });
+    const projected = analysisProjection(PluginFamilyEntriesSchema, value);
+    expect(projected.entries[0].attrs.offset).toBe(9_007_199_254_740_993n);
+  });
+
+  it('rejects unspecified parse status', () => {
+    expect(() => analysisProjection(SystemInfoSchema, create(SystemInfoSchema))).toThrow();
+  });
+
+  it('requires summary totals supplied by the producer', () => {
+    const value = create(EvidenceClassificationSummarySchema, {
+      status: ParseStatus.PARSED,
+      generatedAt: { text: '2026-12-07T10:00:00Z' },
+    });
+    expect(() => analysisProjection(EvidenceClassificationSummarySchema, value)).toThrow('.totals is required');
+  });
+});

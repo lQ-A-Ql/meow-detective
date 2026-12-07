@@ -21,6 +21,8 @@ import { errorMessage } from '@/lib/errors';
 import { readLocalSettings } from '@/lib/settings';
 import type { ImportDataSourceRequest } from '@/types/models';
 import type { DataSourceSummary, RecentCase } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { DigestRequestSchema, DigestAlgorithm as WireDigestAlgorithm } from '@/gen/proto/meow/digest/v1/digest_pb';
 
 function mutationError(error: unknown): string | null {
   return error == null ? null : errorMessage(error);
@@ -133,9 +135,23 @@ export function useCaseHomeModel() {
   );
   const calculateLogicalDiskDigest = useCallback(
     (dataSourceId: string, algorithm: DigestAlgorithm) => {
-      logicalDiskDigestTask.start({ kind: 'digest', request: { scope: 'logicalDisk', dataSourceId, algorithm } });
+      const source = dataSourcesQuery.data?.find((source) => source.id === dataSourceId)?.capture?.source;
+      if (!source) throw new Error('Source capture is required for digest calculation');
+      const algorithms = {
+        md5: WireDigestAlgorithm.MD5,
+        sha1: WireDigestAlgorithm.SHA1,
+        sha256: WireDigestAlgorithm.SHA256,
+        sm3: WireDigestAlgorithm.SM3,
+      };
+      logicalDiskDigestTask.start({
+        kind: 'digest',
+        request: create(DigestRequestSchema, {
+          target: { case: 'logicalDisk', value: source },
+          algorithm: algorithms[algorithm],
+        }),
+      });
     },
-    [logicalDiskDigestTask],
+    [dataSourcesQuery.data, logicalDiskDigestTask],
   );
 
   return {
@@ -144,7 +160,10 @@ export function useCaseHomeModel() {
     logicalDiskDigest:
       logicalDiskDigestTask.task?.result?.kind === 'digest' ? logicalDiskDigestTask.task.result.result : undefined,
     logicalDiskDigestSourceId:
-      logicalDiskDigestTask.request?.kind === 'digest' ? logicalDiskDigestTask.request.request.dataSourceId : undefined,
+      logicalDiskDigestTask.request?.kind === 'digest' &&
+      logicalDiskDigestTask.request.request.target.case === 'logicalDisk'
+        ? logicalDiskDigestTask.request.request.target.value.sourceId
+        : undefined,
     logicalDiskDigestLoading: logicalDiskDigestTask.loading,
     logicalDiskDigestErrorText: logicalDiskDigestTask.errorText,
     logicalDiskDigestTask,

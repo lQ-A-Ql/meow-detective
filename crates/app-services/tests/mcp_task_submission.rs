@@ -2,21 +2,17 @@ use app_services::{
     case_service, job_service,
     mcp_host_service::task_submission::{self, TaskSubmission},
 };
+use domain::report::ReportFormat;
 use persistence_sqlite::repositories::{
     job_repo::JobRepo, mcp_task_binding_repo::McpTaskBindingRepo,
 };
 use std::process::Command;
-use transport::dto::mcp_host::McpHostStartReportExportRequestDto;
 
 #[path = "support/evidence_case.rs"]
 mod fixture;
 
-fn input() -> McpHostStartReportExportRequestDto {
-    McpHostStartReportExportRequestDto {
-        template_id: "report-summary".into(),
-        format: "json".into(),
-        idempotency_key: Some("report-1".into()),
-    }
+fn input() -> ReportFormat {
+    ReportFormat::Json
 }
 
 #[test]
@@ -52,7 +48,7 @@ fn process_exit_before_binding_rolls_back_job_and_after_commit_reuses_it() {
                     principal_id: "http",
                     idempotency_key: Some("report-1"),
                 },
-                &input(),
+                input(),
             )
             .unwrap()
         };
@@ -98,7 +94,7 @@ fn conflicting_report_parameters_do_not_allocate_another_job() {
     let root = tempfile::tempdir().unwrap();
     let active = case_service::create_case(root.path(), "MCP request conflict", None).unwrap();
     let connection = active.connection().unwrap();
-    let reserve = |request: &McpHostStartReportExportRequestDto| {
+    let reserve = |format: ReportFormat| {
         task_submission::report(
             TaskSubmission {
                 connection: &connection,
@@ -108,13 +104,11 @@ fn conflicting_report_parameters_do_not_allocate_another_job() {
                 principal_id: "http",
                 idempotency_key: Some("report-1"),
             },
-            request,
+            format,
         )
     };
-    reserve(&input()).unwrap();
-    let mut changed = input();
-    changed.format = "html".into();
-    assert!(reserve(&changed).is_err());
+    reserve(input()).unwrap();
+    assert!(reserve(ReportFormat::Html).is_err());
     assert_eq!(JobRepo::new(&connection).list_recent(10).unwrap().len(), 1);
 }
 
@@ -175,7 +169,7 @@ fn content_binding_and_task_commit_together_and_reuse_the_original_dispatch() {
         &connection,
         &case.active.case_root,
         &case.active.meta.id,
-        "source",
+        &replay.input,
         &std::sync::atomic::AtomicBool::new(false),
         &|_, _| {},
     )
@@ -185,12 +179,17 @@ fn content_binding_and_task_commit_together_and_reuse_the_original_dispatch() {
         &connection,
         &case.active.meta.id,
         &id.0,
-        Ok(transport::dto::EvidenceTaskResultDto::ContentIndex(summary)),
+        Ok(domain::evidence_task::EvidenceTaskResult::ContentIndex(
+            summary,
+        )),
     )
     .unwrap();
     let completed = submit().unwrap();
     assert_eq!(completed.task.task_id, id.0);
-    assert_eq!(completed.task.state, "completed");
+    assert_eq!(
+        completed.task.state,
+        domain::evidence_task::EvidenceTaskState::Completed
+    );
     assert!(!completed.launch);
 }
 
@@ -230,7 +229,10 @@ fn cancelled_pending_content_is_terminal_after_restart_and_cannot_be_dispatched(
     let replay = submit();
     assert_eq!(replay.task.task_id, id.0);
     assert!(!replay.launch);
-    assert_eq!(replay.task.state, "failed");
+    assert_eq!(
+        replay.task.state,
+        domain::evidence_task::EvidenceTaskState::Failed
+    );
     assert!(McpTaskBindingRepo::new(&connection)
         .pending_dispatches(&case.active.meta.id.0)
         .unwrap()
@@ -275,7 +277,7 @@ fn mcp_submission_process_worker() {
             principal_id: "http",
             idempotency_key: Some("report-1"),
         },
-        &input(),
+        input(),
     )
     .unwrap();
     std::process::exit(73);

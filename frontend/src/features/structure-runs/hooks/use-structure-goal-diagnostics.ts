@@ -31,6 +31,7 @@ export function useStructureGoalDiagnostics(scope: GoalQueryScope | undefined, e
     queryFn: async ({ pageParam, signal }) => {
       if (!scope) throw new Error('goal query scope is absent');
       const page = await listStructureRunEvents({
+        caseId: scope.caseId,
         runId: scope.runId,
         cursor: pageParam.cursor,
         limit: GOAL_EVENT_PAGE_LIMIT,

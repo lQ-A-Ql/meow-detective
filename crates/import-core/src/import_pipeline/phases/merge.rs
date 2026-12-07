@@ -41,7 +41,7 @@ pub(super) fn merge_enumeration_results(
         .map_err(|error| CommandError::internal(error.to_string()))?;
     let merged = super::super::profile::measure_optional(
         ctx.profiler.as_ref(),
-        transport::dto::import_benchmark::ImportBenchmarkPhaseDto::StagingMerge,
+        domain::import::benchmark::ImportBenchmarkPhase::StagingMerge,
         || {
             staging::merge_all_staging_to_main_with_catalog(
                 source_connection,

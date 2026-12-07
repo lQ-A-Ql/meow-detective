@@ -14,7 +14,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_evidence_v1_reference: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'CiBtZW93L2V2aWRlbmNlL3YxL3JlZmVyZW5jZS5wcm90bxIQbWVvdy5ldmlkZW5jZS52MSJfCg1HZW5lcmF0aW9uUmVmEjoKD3NvdXJjZV9yZXZpc2lvbhgBIAEoCzIhLm1lb3cuY29tbW9uLnYxLlNvdXJjZVJldmlzaW9uUmVmEhIKCmdlbmVyYXRpb24YAiABKAkiegoKUmVjZWlwdFJlZhIrCgRraW5kGAEgASgOMh0ubWVvdy5ldmlkZW5jZS52MS5SZWNlaXB0S2luZBIzCgpnZW5lcmF0aW9uGAIgASgLMh8ubWVvdy5ldmlkZW5jZS52MS5HZW5lcmF0aW9uUmVmEgoKAmlkGAMgASgJIl0KD0ZpbGVFdmlkZW5jZVJlZhIzCgpnZW5lcmF0aW9uGAEgASgLMh8ubWVvdy5ldmlkZW5jZS52MS5HZW5lcmF0aW9uUmVmEhUKDWZpbGVfZW50cnlfaWQYAiABKAkiXwoTQXJ0aWZhY3RFdmlkZW5jZVJlZhIzCgpnZW5lcmF0aW9uGAEgASgLMh8ubWVvdy5ldmlkZW5jZS52MS5HZW5lcmF0aW9uUmVmEhMKC2FydGlmYWN0X2lkGAIgASgJImUKE1RpbWVsaW5lRXZpZGVuY2VSZWYSMwoKZ2VuZXJhdGlvbhgBIAEoCzIfLm1lb3cuZXZpZGVuY2UudjEuR2VuZXJhdGlvblJlZhIZChF0aW1lbGluZV9ldmVudF9pZBgCIAEoCSLAAQoLRXZpZGVuY2VSZWYSMQoEZmlsZRgBIAEoCzIhLm1lb3cuZXZpZGVuY2UudjEuRmlsZUV2aWRlbmNlUmVmSAASOQoIYXJ0aWZhY3QYAiABKAsyJS5tZW93LmV2aWRlbmNlLnYxLkFydGlmYWN0RXZpZGVuY2VSZWZIABI5Cgh0aW1lbGluZRgDIAEoCzIlLm1lb3cuZXZpZGVuY2UudjEuVGltZWxpbmVFdmlkZW5jZVJlZkgAQggKBnRhcmdldCrCAQoLUmVjZWlwdEtpbmQSHAoYUkVDRUlQVF9LSU5EX1VOU1BFQ0lGSUVEEAASIgoeUkVDRUlQVF9LSU5EX1JFQURfVkVSSUZJQ0FUSU9OEAESIgoeUkVDRUlQVF9LSU5EX1NOQVBTSE9UX0FOQUxZU0lTEAISIwofUkVDRUlQVF9LSU5EX1NPVVJDRV9QVUJMSUNBVElPThADEigKJFJFQ0VJUFRfS0lORF9PQlNFUlZBVElPTl9QVUJMSUNBVElPThAEYgZwcm90bzM',
+    'CiBtZW93L2V2aWRlbmNlL3YxL3JlZmVyZW5jZS5wcm90bxIQbWVvdy5ldmlkZW5jZS52MSJfCg1HZW5lcmF0aW9uUmVmEjoKD3NvdXJjZV9yZXZpc2lvbhgBIAEoCzIhLm1lb3cuY29tbW9uLnYxLlNvdXJjZVJldmlzaW9uUmVmEhIKCmdlbmVyYXRpb24YAiABKAkiegoKUmVjZWlwdFJlZhIrCgRraW5kGAEgASgOMh0ubWVvdy5ldmlkZW5jZS52MS5SZWNlaXB0S2luZBIzCgpnZW5lcmF0aW9uGAIgASgLMh8ubWVvdy5ldmlkZW5jZS52MS5HZW5lcmF0aW9uUmVmEgoKAmlkGAMgASgJIl0KD0ZpbGVFdmlkZW5jZVJlZhIzCgpnZW5lcmF0aW9uGAEgASgLMh8ubWVvdy5ldmlkZW5jZS52MS5HZW5lcmF0aW9uUmVmEhUKDWZpbGVfZW50cnlfaWQYAiABKAkiXwoTQXJ0aWZhY3RFdmlkZW5jZVJlZhIzCgpnZW5lcmF0aW9uGAEgASgLMh8ubWVvdy5ldmlkZW5jZS52MS5HZW5lcmF0aW9uUmVmEhMKC2FydGlmYWN0X2lkGAIgASgJImUKE1RpbWVsaW5lRXZpZGVuY2VSZWYSMwoKZ2VuZXJhdGlvbhgBIAEoCzIfLm1lb3cuZXZpZGVuY2UudjEuR2VuZXJhdGlvblJlZhIZChF0aW1lbGluZV9ldmVudF9pZBgCIAEoCSJcChJTdHJ1Y3R1cmVUYXJnZXRSZWYSMwoKZ2VuZXJhdGlvbhgBIAEoCzIfLm1lb3cuZXZpZGVuY2UudjEuR2VuZXJhdGlvblJlZhIRCgl0YXJnZXRfaWQYAiABKAkiZAoOT2JzZXJ2YXRpb25SZWYSOgoPc291cmNlX3JldmlzaW9uGAEgASgLMiEubWVvdy5jb21tb24udjEuU291cmNlUmV2aXNpb25SZWYSFgoOb2JzZXJ2YXRpb25faWQYAiABKAkiPgoQT2JqZWN0VmVyc2lvblJlZhIPCgdjYXNlX2lkGAEgASgJEhkKEW9iamVjdF92ZXJzaW9uX2lkGAIgASgJIkgKDEFzc2VydGlvblJlZhIPCgdjYXNlX2lkGAEgASgJEhMKC2xvZ2ljYWxfa2V5GAIgASgJEhIKCnZlcnNpb25faWQYAyABKAkiVQoKRmluZGluZ1JlZhIzCgpnZW5lcmF0aW9uGAEgASgLMh8ubWVvdy5ldmlkZW5jZS52MS5HZW5lcmF0aW9uUmVmEhIKCmZpbmRpbmdfaWQYAiABKAkiUwoJUmVwb3J0UmVmEjMKCmdlbmVyYXRpb24YASABKAsyHy5tZW93LmV2aWRlbmNlLnYxLkdlbmVyYXRpb25SZWYSEQoJcmVwb3J0X2lkGAIgASgJIv0ECgtFdmlkZW5jZVJlZhIxCgRmaWxlGAEgASgLMiEubWVvdy5ldmlkZW5jZS52MS5GaWxlRXZpZGVuY2VSZWZIABI5CghhcnRpZmFjdBgCIAEoCzIlLm1lb3cuZXZpZGVuY2UudjEuQXJ0aWZhY3RFdmlkZW5jZVJlZkgAEjkKCHRpbWVsaW5lGAMgASgLMiUubWVvdy5ldmlkZW5jZS52MS5UaW1lbGluZUV2aWRlbmNlUmVmSAASPAoPc291cmNlX3JldmlzaW9uGAQgASgLMiEubWVvdy5jb21tb24udjEuU291cmNlUmV2aXNpb25SZWZIABJAChBzdHJ1Y3R1cmVfdGFyZ2V0GAUgASgLMiQubWVvdy5ldmlkZW5jZS52MS5TdHJ1Y3R1cmVUYXJnZXRSZWZIABI3CgtvYnNlcnZhdGlvbhgGIAEoCzIgLm1lb3cuZXZpZGVuY2UudjEuT2JzZXJ2YXRpb25SZWZIABI8Cg5vYmplY3RfdmVyc2lvbhgHIAEoCzIiLm1lb3cuZXZpZGVuY2UudjEuT2JqZWN0VmVyc2lvblJlZkgAEjMKCWFzc2VydGlvbhgIIAEoCzIeLm1lb3cuZXZpZGVuY2UudjEuQXNzZXJ0aW9uUmVmSAASLwoHcmVjZWlwdBgJIAEoCzIcLm1lb3cuZXZpZGVuY2UudjEuUmVjZWlwdFJlZkgAEi8KB2ZpbmRpbmcYCiABKAsyHC5tZW93LmV2aWRlbmNlLnYxLkZpbmRpbmdSZWZIABItCgZyZXBvcnQYCyABKAsyGy5tZW93LmV2aWRlbmNlLnYxLlJlcG9ydFJlZkgAQggKBnRhcmdldCrCAQoLUmVjZWlwdEtpbmQSHAoYUkVDRUlQVF9LSU5EX1VOU1BFQ0lGSUVEEAASIgoeUkVDRUlQVF9LSU5EX1JFQURfVkVSSUZJQ0FUSU9OEAESIgoeUkVDRUlQVF9LSU5EX1NOQVBTSE9UX0FOQUxZU0lTEAISIwofUkVDRUlQVF9LSU5EX1NPVVJDRV9QVUJMSUNBVElPThADEigKJFJFQ0VJUFRfS0lORF9PQlNFUlZBVElPTl9QVUJMSUNBVElPThAEYgZwcm90bzM',
     [file_meow_common_v1_identity],
   );
 
@@ -137,6 +137,145 @@ export const TimelineEvidenceRefSchema: GenMessage<TimelineEvidenceRef> =
   messageDesc(file_meow_evidence_v1_reference, 4);
 
 /**
+ * @generated from message meow.evidence.v1.StructureTargetRef
+ */
+export type StructureTargetRef = Message<'meow.evidence.v1.StructureTargetRef'> & {
+  /**
+   * @generated from field: meow.evidence.v1.GenerationRef generation = 1;
+   */
+  generation?: GenerationRef | undefined;
+
+  /**
+   * @generated from field: string target_id = 2;
+   */
+  targetId: string;
+};
+
+/**
+ * Describes the message meow.evidence.v1.StructureTargetRef.
+ * Use `create(StructureTargetRefSchema)` to create a new message.
+ */
+export const StructureTargetRefSchema: GenMessage<StructureTargetRef> =
+  /*@__PURE__*/
+  messageDesc(file_meow_evidence_v1_reference, 5);
+
+/**
+ * @generated from message meow.evidence.v1.ObservationRef
+ */
+export type ObservationRef = Message<'meow.evidence.v1.ObservationRef'> & {
+  /**
+   * @generated from field: meow.common.v1.SourceRevisionRef source_revision = 1;
+   */
+  sourceRevision?: SourceRevisionRef | undefined;
+
+  /**
+   * @generated from field: string observation_id = 2;
+   */
+  observationId: string;
+};
+
+/**
+ * Describes the message meow.evidence.v1.ObservationRef.
+ * Use `create(ObservationRefSchema)` to create a new message.
+ */
+export const ObservationRefSchema: GenMessage<ObservationRef> =
+  /*@__PURE__*/
+  messageDesc(file_meow_evidence_v1_reference, 6);
+
+/**
+ * @generated from message meow.evidence.v1.ObjectVersionRef
+ */
+export type ObjectVersionRef = Message<'meow.evidence.v1.ObjectVersionRef'> & {
+  /**
+   * @generated from field: string case_id = 1;
+   */
+  caseId: string;
+
+  /**
+   * @generated from field: string object_version_id = 2;
+   */
+  objectVersionId: string;
+};
+
+/**
+ * Describes the message meow.evidence.v1.ObjectVersionRef.
+ * Use `create(ObjectVersionRefSchema)` to create a new message.
+ */
+export const ObjectVersionRefSchema: GenMessage<ObjectVersionRef> =
+  /*@__PURE__*/
+  messageDesc(file_meow_evidence_v1_reference, 7);
+
+/**
+ * @generated from message meow.evidence.v1.AssertionRef
+ */
+export type AssertionRef = Message<'meow.evidence.v1.AssertionRef'> & {
+  /**
+   * @generated from field: string case_id = 1;
+   */
+  caseId: string;
+
+  /**
+   * @generated from field: string logical_key = 2;
+   */
+  logicalKey: string;
+
+  /**
+   * @generated from field: string version_id = 3;
+   */
+  versionId: string;
+};
+
+/**
+ * Describes the message meow.evidence.v1.AssertionRef.
+ * Use `create(AssertionRefSchema)` to create a new message.
+ */
+export const AssertionRefSchema: GenMessage<AssertionRef> =
+  /*@__PURE__*/
+  messageDesc(file_meow_evidence_v1_reference, 8);
+
+/**
+ * @generated from message meow.evidence.v1.FindingRef
+ */
+export type FindingRef = Message<'meow.evidence.v1.FindingRef'> & {
+  /**
+   * @generated from field: meow.evidence.v1.GenerationRef generation = 1;
+   */
+  generation?: GenerationRef | undefined;
+
+  /**
+   * @generated from field: string finding_id = 2;
+   */
+  findingId: string;
+};
+
+/**
+ * Describes the message meow.evidence.v1.FindingRef.
+ * Use `create(FindingRefSchema)` to create a new message.
+ */
+export const FindingRefSchema: GenMessage<FindingRef> = /*@__PURE__*/ messageDesc(file_meow_evidence_v1_reference, 9);
+
+/**
+ * @generated from message meow.evidence.v1.ReportRef
+ */
+export type ReportRef = Message<'meow.evidence.v1.ReportRef'> & {
+  /**
+   * @generated from field: meow.evidence.v1.GenerationRef generation = 1;
+   */
+  generation?: GenerationRef | undefined;
+
+  /**
+   * @generated from field: string report_id = 2;
+   */
+  reportId: string;
+};
+
+/**
+ * Describes the message meow.evidence.v1.ReportRef.
+ * Use `create(ReportRefSchema)` to create a new message.
+ */
+export const ReportRefSchema: GenMessage<ReportRef> = /*@__PURE__*/ messageDesc(file_meow_evidence_v1_reference, 10);
+
+/**
  * @generated from message meow.evidence.v1.EvidenceRef
  */
 export type EvidenceRef = Message<'meow.evidence.v1.EvidenceRef'> & {
@@ -165,6 +304,62 @@ export type EvidenceRef = Message<'meow.evidence.v1.EvidenceRef'> & {
         value: TimelineEvidenceRef;
         case: 'timeline';
       }
+    | {
+        /**
+         * @generated from field: meow.common.v1.SourceRevisionRef source_revision = 4;
+         */
+        value: SourceRevisionRef;
+        case: 'sourceRevision';
+      }
+    | {
+        /**
+         * @generated from field: meow.evidence.v1.StructureTargetRef structure_target = 5;
+         */
+        value: StructureTargetRef;
+        case: 'structureTarget';
+      }
+    | {
+        /**
+         * @generated from field: meow.evidence.v1.ObservationRef observation = 6;
+         */
+        value: ObservationRef;
+        case: 'observation';
+      }
+    | {
+        /**
+         * @generated from field: meow.evidence.v1.ObjectVersionRef object_version = 7;
+         */
+        value: ObjectVersionRef;
+        case: 'objectVersion';
+      }
+    | {
+        /**
+         * @generated from field: meow.evidence.v1.AssertionRef assertion = 8;
+         */
+        value: AssertionRef;
+        case: 'assertion';
+      }
+    | {
+        /**
+         * @generated from field: meow.evidence.v1.ReceiptRef receipt = 9;
+         */
+        value: ReceiptRef;
+        case: 'receipt';
+      }
+    | {
+        /**
+         * @generated from field: meow.evidence.v1.FindingRef finding = 10;
+         */
+        value: FindingRef;
+        case: 'finding';
+      }
+    | {
+        /**
+         * @generated from field: meow.evidence.v1.ReportRef report = 11;
+         */
+        value: ReportRef;
+        case: 'report';
+      }
     | { case: undefined; value?: undefined };
 };
 
@@ -172,7 +367,9 @@ export type EvidenceRef = Message<'meow.evidence.v1.EvidenceRef'> & {
  * Describes the message meow.evidence.v1.EvidenceRef.
  * Use `create(EvidenceRefSchema)` to create a new message.
  */
-export const EvidenceRefSchema: GenMessage<EvidenceRef> = /*@__PURE__*/ messageDesc(file_meow_evidence_v1_reference, 5);
+export const EvidenceRefSchema: GenMessage<EvidenceRef> =
+  /*@__PURE__*/
+  messageDesc(file_meow_evidence_v1_reference, 11);
 
 /**
  * @generated from enum meow.evidence.v1.ReceiptKind

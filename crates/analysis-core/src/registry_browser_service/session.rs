@@ -2,8 +2,8 @@ use super::{
     registry::touch, RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry,
 };
 use artifacts_windows::registry::browser::{BrowserKey, HiveSnapshot};
-use std::{collections::HashMap, time::Instant};
 use domain::registry_browser::{RegistryBrowserSource, RegistryHiveCloseRequest};
+use std::{collections::HashMap, time::Instant};
 
 pub(super) struct Session {
     pub file_ref: domain::evidence_lineage::EvidenceRef,
@@ -106,36 +106,47 @@ pub(super) fn with_session<T>(
     operation: impl FnOnce(&mut Session) -> Result<T, RegistryBrowserError>,
 ) -> Result<T, RegistryBrowserError> {
     let mut state = registry.lock()?;
-    let session = state
+    if state
         .sessions
-        .get_mut(id)
-        .ok_or(RegistryBrowserError::ExpiredSession)?;
-    if session.source.case_id != ctx.case_id.0 {
+        .get(id)
+        .is_some_and(|session| session.source.case_id != ctx.case_id.0)
+    {
         return Err(RegistryBrowserError::ExpiredSession);
     }
+    let result = (|| {
+        let session = state
+            .sessions
+            .get_mut(id)
+            .ok_or(RegistryBrowserError::ExpiredSession)?;
+        validate(session, ctx)?;
+        touch(session);
+        let result = operation(session)?;
+        validate(session, ctx)?;
+        Ok(result)
+    })();
+    if matches!(
+        result,
+        Err(RegistryBrowserError::ExpiredSession | RegistryBrowserError::SourceUnavailable)
+    ) {
+        state.sessions.remove(id);
+    }
+    result
+}
+
+fn validate(
+    session: &Session,
+    ctx: &RegistryBrowserContext<'_>,
+) -> Result<(), RegistryBrowserError> {
     session
         .read_scope
         .validate_cached()
         .map_err(|_| RegistryBrowserError::ExpiredSession)?;
     let source = domain::DataSourceId(session.source.data_source_id.clone());
     ctx.validate_source(&source)?;
-    ctx.validate_revision(&session.source.source_revision)?;
-    if ctx.fingerprint(&source)? != session.source.input_fingerprint {
-        state.sessions.remove(id);
+    if ctx.fingerprint(&session.read_scope)? != session.source.input_fingerprint {
         return Err(RegistryBrowserError::ExpiredSession);
     }
-    touch(session);
-    let fingerprint = session.source.input_fingerprint.clone();
-    let result = operation(session)?;
-    session
-        .read_scope
-        .validate_cached()
-        .map_err(|_| RegistryBrowserError::ExpiredSession)?;
-    if ctx.fingerprint(&source)? != fingerprint {
-        state.sessions.remove(id);
-        return Err(RegistryBrowserError::ExpiredSession);
-    }
-    Ok(result)
+    Ok(())
 }
 pub fn close_hive(
     registry: &RegistryBrowserRegistry,

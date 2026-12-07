@@ -1,11 +1,9 @@
 //! Desktop adapter for import pipeline events.
 
 use app_services::import::ImportEventSink;
+use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use tauri::AppHandle;
-use transport::dto::{
-    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
-};
 
 use crate::events::event_bridge;
 
@@ -62,19 +60,19 @@ impl ImportEventSink for TauriImportEventSink {
         event_bridge::emit_data_source_imported(&self.app, case_id, data_source, job_id);
     }
 
-    fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {
+    fn import_phase_progress(&self, progress: &ImportPhaseProgress) {
         event_bridge::emit_import_phase_progress(&self.app, progress);
     }
 
-    fn import_partial_result(&self, result: &PartialResultDto) {
+    fn import_partial_result(&self, result: &PartialResult) {
         event_bridge::emit_import_partial_result(&self.app, result);
     }
 
-    fn cache_index_status(&self, status: &IndexCacheStatusDto) {
+    fn cache_index_status(&self, status: &IndexCacheStatus) {
         event_bridge::emit_cache_index_status(&self.app, status);
     }
 
-    fn job_cancellation(&self, cancellation: &JobCancellationDto) {
+    fn job_cancellation(&self, cancellation: &JobCancellation) {
         event_bridge::emit_job_cancellation(&self.app, cancellation);
     }
 }

@@ -1,12 +1,10 @@
 use domain::evidence_lineage::LineageReadRequest as Request;
 use domain::evidence_lineage::{
-    EvidenceKind, LineageDirection, MAX_LINEAGE_EDGES, MAX_LINEAGE_NODES,
+    EvidenceKind, LineageDirection, LineageEntry as Entry, LineageStopReason as Reason,
+    MAX_LINEAGE_EDGES, MAX_LINEAGE_NODES,
 };
 use persistence_sqlite::repositories::evidence_lineage_repo::{
     AdjacencyQuery, EvidenceLineageRepo, LineagePageRequest, MAX_LINEAGE_PAGE_BYTES,
-};
-use transport::dto::evidence_lineage::{
-    EvidenceLineageEntryDto as Entry, EvidenceLineageStopReasonDto as Reason,
 };
 
 use super::{
@@ -61,10 +59,7 @@ fn execution(repo: &EvidenceLineageRepo<'_>, state: &mut Continuation) -> Result
         },
     )?;
     for link in page.items {
-        state.buffered.push_back(Entry::Execution {
-            link_json: projection::json(&link)?,
-            summary: super::display::execution(&link)?,
-        });
+        state.buffered.push_back(Entry::Execution { link });
     }
     if let Some(after) = page.next {
         current.after = Some(after);
@@ -133,8 +128,7 @@ fn adjacent(
             let record = projection::fact(repo, state, &link.assertion, request.include_execution)?
                 .ok_or(Error::InvalidStoredRecord)?;
             state.buffered.push_back(Entry::Support {
-                link_json: projection::json(&link)?,
-                summary: super::display::support(&record, &link)?,
+                link: super::support::project(&record, &link)?,
             });
         }
         if new_node {

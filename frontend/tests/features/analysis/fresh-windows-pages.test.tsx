@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { fromJson, type JsonValue } from '@bufbuild/protobuf';
+import { RegistryStructuredSummarySchema } from '@/gen/proto/meow/analysis/v1/registry_pb';
+import { analysisProjection } from '@/lib/api/analysis-projection';
 import { RegistryExtractionPanel } from '@/features/analysis/components/panels/RegistryExtractionPanel';
 import { FileListPanel } from '@/features/files/components/FileListPanel';
 import { VirtualFileTree } from '@/features/files/components/VirtualFileTree';
@@ -18,7 +21,16 @@ const reportPath = process.env.FORENSICS_FRESH_WINDOWS_PAGE_REPORT;
 
 function report(): FreshWindowsPageReport {
   if (!reportPath) throw new Error('Set FORENSICS_FRESH_WINDOWS_PAGE_REPORT');
-  return JSON.parse(readFileSync(reportPath, 'utf8')) as FreshWindowsPageReport;
+  const data = JSON.parse(readFileSync(reportPath, 'utf8')) as Omit<FreshWindowsPageReport, 'registry'> & {
+    registry: JsonValue;
+  };
+  return {
+    ...data,
+    registry: analysisProjection(
+      RegistryStructuredSummarySchema,
+      fromJson(RegistryStructuredSummarySchema, data.registry),
+    ),
+  };
 }
 
 function ignoreAction() {}

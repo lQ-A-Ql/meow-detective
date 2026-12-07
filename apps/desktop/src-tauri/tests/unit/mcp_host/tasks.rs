@@ -8,7 +8,7 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
         app_services::case_service::create_case(temporary.path(), "Report recovery", None).unwrap();
     let case_root = active.case_root.clone();
     let connection = active.connection().unwrap();
-    let input = transport::dto::mcp_host::McpHostStartReportExportRequestDto {
+    let input = transport::proto::meow::mcp::v1::StartReportExportRequest {
         template_id: "report-summary".into(),
         format: "json".into(),
         idempotency_key: Some("pending-report".into()),
@@ -22,7 +22,7 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
             principal_id: "http",
             idempotency_key: input.idempotency_key.as_deref(),
         },
-        &input,
+        domain::report::ReportFormat::Json,
     )
     .unwrap();
     drop(connection);
@@ -38,7 +38,8 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
     {
         result.unwrap();
     }
-    let arguments = serde_json::to_value(input).unwrap();
+    let arguments =
+        transport::proto_json::to_value("meow.mcp.v1.StartReportExportRequest", &input).unwrap();
     let replay = call(&endpoint, "forensics.start_report_export", arguments).await;
     assert_eq!(replay["isError"], false, "{replay}");
     assert_eq!(replay["structuredContent"]["id"], admitted.job_id.0);

@@ -4,6 +4,7 @@ package meow.lineage.v1;
 import "meow/common/v1/error.proto";
 import "meow/evidence/v1/reference.proto";
 import "meow/structure/coverage/v1/coverage.proto";
+import "meow/structure/operations/v1/operations.proto";
 
 enum Direction {
   DIRECTION_UNSPECIFIED = 0;
@@ -25,20 +26,6 @@ message ReadLineageRequest {
   optional string cursor = 11;
 }
 
-message ReferenceSummary {
-  string reference_json = 1;
-  string kind = 2;
-  string case_id = 3;
-  optional string source_id = 4;
-  optional uint64 revision = 5;
-  optional string generation = 6;
-  optional string local_id = 7;
-  optional string observation_id = 8;
-  optional string object_version_id = 9;
-  optional string assertion_version_id = 10;
-  optional string receipt_id = 11;
-}
-
 message Range {
   uint64 start = 1;
   uint64 length = 2;
@@ -50,10 +37,11 @@ message Scope {
   repeated Range ranges = 3;
   optional string name = 4;
   optional string selector_sha256 = 5;
+  optional string relation_predicate = 6;
 }
 
 message Gap {
-  ReferenceSummary subject = 1;
+  meow.evidence.v1.EvidenceRef subject = 1;
   string reason = 2;
 }
 
@@ -63,24 +51,26 @@ message Availability {
 }
 
 message NodeSummary {
-  ReferenceSummary reference = 1;
+  meow.evidence.v1.EvidenceRef reference = 1;
   Availability availability = 2;
 }
 
 message FactSummary {
-  ReferenceSummary subject = 1;
+  meow.evidence.v1.EvidenceRef subject = 1;
   string predicate = 2;
   string confidence = 3;
   Scope scope = 4;
-  repeated string native_versions = 5;
+  repeated meow.structure.operations.v1.NativeVersion native_versions = 5;
   string assessment_rule = 6;
   string parser_id = 7;
   string parser_version = 8;
   string policy_version = 9;
+  repeated meow.evidence.v1.EvidenceRef fixed_inputs = 10;
+  repeated SupportDefinition support_groups = 11;
 }
 
 message SelectedReplica {
-  ReferenceSummary selected = 1;
+  meow.evidence.v1.EvidenceRef selected = 1;
   string selection_witness_sha256 = 2;
 }
 
@@ -111,56 +101,71 @@ message SupportMember {
   string role = 1;
   Scope scope = 2;
   optional uint32 slot = 3;
+  meow.evidence.v1.EvidenceRef evidence = 4;
+}
+
+message SupportDefinition {
+  Scope scope = 1;
+  SupportSemantics semantics = 2;
+  repeated SupportMember members = 3;
 }
 
 message SupportSummary {
+  reserved 2;
+  reserved "assertion_version_id";
   string link_id = 1;
-  string assertion_version_id = 2;
   string relation = 3;
-  ReferenceSummary subject = 4;
-  ReferenceSummary input = 5;
+  meow.evidence.v1.EvidenceRef subject = 4;
+  meow.evidence.v1.EvidenceRef input = 5;
   bool required = 6;
   SupportGroup group = 7;
   SupportMember member = 8;
+  meow.evidence.v1.AssertionRef assertion = 9;
 }
 
 message ExecutionSummary {
+  reserved 6;
+  reserved "receipt_id";
   string link_id = 1;
-  ReferenceSummary subject = 2;
+  meow.evidence.v1.EvidenceRef subject = 2;
   string run_id = 3;
   string work_key = 4;
   string attempt_id = 5;
-  string receipt_id = 6;
   string verification_kind = 7;
   Scope scope = 8;
   meow.structure.coverage.v1.TargetCoverage coverage = 9;
   optional bool coverage_complete = 10;
+  meow.evidence.v1.ReceiptRef receipt = 11;
+  string owner = 12;
 }
 
 message NodeEntry {
-  string reference_json = 1;
+  reserved 1, 3;
+  reserved "reference_json", "availability_json";
   uint32 depth = 2;
-  string availability_json = 3;
   bool linked = 4;
   NodeSummary summary = 5;
 }
 
 message FactEntry {
-  string identity_json = 1;
+  reserved 1, 3;
+  reserved "identity_json", "definition_json";
   string content_sha256 = 2;
-  string definition_json = 3;
   string relation = 4;
   uint64 ledger_sequence = 5;
   FactSummary summary = 6;
+  meow.evidence.v1.AssertionRef identity = 7;
 }
 
 message SupportEntry {
-  string link_json = 1;
+  reserved 1;
+  reserved "link_json";
   SupportSummary summary = 2;
 }
 
 message ExecutionEntry {
-  string link_json = 1;
+  reserved 1;
+  reserved "link_json";
   ExecutionSummary summary = 2;
 }
 

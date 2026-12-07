@@ -18,9 +18,21 @@ function textAttr(entry: PluginArtifactEntry, key: string): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
-function numberAttr(entry: PluginArtifactEntry, key: string): number | undefined {
-  const value = entry.attrs[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+function integerValue(value: unknown): bigint | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'bigint') throw new TypeError('An integer artifact attribute is required');
+  return value;
+}
+
+function integerAttr(entry: PluginArtifactEntry, key: string): bigint | undefined {
+  return integerValue(entry.attrs[key]);
+}
+
+function tagAttr(entry: PluginArtifactEntry, key: string): number | undefined {
+  const value = integerAttr(entry, key);
+  if (value === undefined) return undefined;
+  if (value < 0n || value > 0xffff_ffffn) throw new RangeError('An artifact tag exceeds the uint32 range');
+  return Number(value);
 }
 
 function booleanAttr(entry: PluginArtifactEntry, key: string): boolean | undefined {
@@ -40,10 +52,6 @@ function stringValue(value: unknown): string | undefined {
 
 function booleanValue(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined;
-}
-
-function finiteNumberValue(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
 function opaqueLocator(value: string | undefined): string | undefined {
@@ -135,10 +143,10 @@ export function mapWeChatMessages(entries: readonly PluginArtifactEntry[]): WeCh
       talker: textAttr(entry, 'talker') ?? textAttr(entry, 'talkerTable') ?? entry.artifactId,
       senderUsername: textAttr(entry, 'senderUsername'),
       isSend: booleanAttr(entry, 'isSend'),
-      localId: numberAttr(entry, 'localId'),
-      serverId: numberAttr(entry, 'serverId'),
+      localId: integerAttr(entry, 'localId'),
+      serverId: integerAttr(entry, 'serverId'),
       talkerTable: textAttr(entry, 'talkerTable'),
-      localType: numberAttr(entry, 'localType'),
+      localType: tagAttr(entry, 'localType'),
       typeLabel: textAttr(entry, 'localTypeLabel') ?? i18n.t('analysisPanels.wechat.unknownType'),
       contentText: textAttr(entry, 'contentText'),
       contentTruncated: booleanAttr(entry, 'contentTruncated') ?? false,
@@ -187,7 +195,7 @@ export function buildWeChatConversations(
       talker,
       displayName: contactsByUsername.get(talker)?.displayName ?? talker,
       summary: textAttr(entry, 'summary') ?? '',
-      unreadCount: numberAttr(entry, 'unreadCount') ?? 0,
+      unreadCount: integerAttr(entry, 'unreadCount') ?? 0n,
       hidden: booleanAttr(entry, 'isHidden') ?? false,
       lastTimestampUtc: textAttr(entry, 'lastTimestampUtc'),
       messages: [],
@@ -204,7 +212,7 @@ export function buildWeChatConversations(
       talker: message.talker,
       displayName: contactsByUsername.get(message.talker)?.displayName ?? message.talker,
       summary: '',
-      unreadCount: 0,
+      unreadCount: 0n,
       hidden: false,
       messages: [],
     };
@@ -217,7 +225,10 @@ export function buildWeChatConversations(
   for (const conversation of conversations.values()) {
     conversation.messages.sort((left, right) => {
       const timeOrder = timestampValue(left.createTimeUtc) - timestampValue(right.createTimeUtc);
-      return timeOrder || (left.localId ?? 0) - (right.localId ?? 0);
+      if (timeOrder) return timeOrder;
+      const leftId = left.localId ?? 0n;
+      const rightId = right.localId ?? 0n;
+      return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
     });
     const lastMessage = conversation.messages.at(-1);
     if (!conversation.summary && lastMessage) {
@@ -263,6 +274,11 @@ export function mapWeChatSupplemental(entries: readonly PluginArtifactEntry[]): 
       title: entry.title,
       table: textAttr(entry, 'table') ?? '',
       values,
+      valuesText: JSON.stringify(
+        values,
+        (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value),
+        2,
+      ),
       sourcePath: entry.sourcePath,
       inlineMedia,
       localMedia: localMediaEvidence(values, textAttr(entry, 'table') ?? '', entry.sourcePath, inlineMedia),
@@ -287,7 +303,7 @@ function localMediaEvidence(
     storageKey,
     cacheKey,
     pathKind,
-    encryptedSizeBytes: finiteNumberValue(values.encryptedSizeBytes),
+    encryptedSizeBytes: integerValue(values.encryptedSizeBytes),
     encryptedSha256: stringValue(values.encryptedSha256),
     plainMd5: stringValue(values.plainMd5)?.toLocaleLowerCase(),
     sourcePath,
@@ -305,7 +321,7 @@ function findInlineMedia(value: unknown, depth = 0): WeChatSupplementalRecord['i
         mimeType,
         dataBase64,
         sha256: stringValue(object.sha256),
-        sizeBytes: typeof object.sizeBytes === 'number' ? object.sizeBytes : undefined,
+        sizeBytes: integerValue(object.sizeBytes),
       };
     }
     for (const nested of Object.values(object)) {
@@ -344,11 +360,8 @@ function nestedField(value: unknown, names: readonly string[], depth = 0): unkno
   return undefined;
 }
 
-function numericNestedField(value: unknown, names: readonly string[]): number | undefined {
-  const found = nestedField(value, names);
-  if (typeof found === 'number' && Number.isFinite(found)) return found;
-  if (typeof found === 'string' && /^\d+$/.test(found.trim())) return Number(found);
-  return undefined;
+function numericNestedField(value: unknown, names: readonly string[]): bigint | undefined {
+  return integerValue(nestedField(value, names));
 }
 
 function stringNestedField(value: unknown, names: readonly string[]): string | undefined {
@@ -399,8 +412,8 @@ export function linkWeChatMessageMedia(
   records: readonly WeChatSupplementalRecord[],
 ): WeChatMessage[] {
   const linkedRecords = linkLocalMediaRecords(records);
-  const byServerId = new Map<number, WeChatSupplementalRecord | null>();
-  const byLocalId = new Map<number, WeChatSupplementalRecord | null>();
+  const byServerId = new Map<bigint, WeChatSupplementalRecord | null>();
+  const byLocalId = new Map<bigint, WeChatSupplementalRecord | null>();
   const byLocalAndTable = new Map<string, WeChatSupplementalRecord | null>();
   const byLocalAndTalker = new Map<string, WeChatSupplementalRecord | null>();
   const byMd5 = new Map<string, WeChatSupplementalRecord | null>();
@@ -476,8 +489,8 @@ export function mapWeChatFavorites(
       const fromUsername = textAttr(entry, 'fromUsr');
       return {
         artifactId: entry.artifactId,
-        localId: numberAttr(entry, 'localId'),
-        type: numberAttr(entry, 'type'),
+        localId: integerAttr(entry, 'localId'),
+        type: tagAttr(entry, 'type'),
         fromUsername,
         fromDisplayName: (fromUsername && names.get(fromUsername)) ?? fromUsername ?? '',
         realChatName: textAttr(entry, 'realChatName'),

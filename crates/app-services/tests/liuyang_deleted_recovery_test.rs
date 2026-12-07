@@ -158,7 +158,8 @@ fn liuyang_ntfs_deleted_recovery_scans_reads_and_exports_verified_candidates() {
         .find(|candidate| {
             candidate.entry_type.as_deref() == Some("file")
                 && candidate.recoverable_bytes > 0
-                && candidate.completeness != transport::dto::RecoveryCompletenessDto::MetadataOnly
+                && candidate.completeness
+                    != domain::deleted_recovery::RecoveryCompleteness::MetadataOnly
         })
         .cloned()
         .expect("Liu Yang fixture should expose a content-capable deleted NTFS candidate");

@@ -1,3 +1,4 @@
+use domain::evidence_task::{CarvingRejection, CarvingSummary};
 use domain::{CaseId, DataSourceId};
 use evidence_core::carving::{
     CarveCandidate, CarveError, CarveLimits, CarveScope, CarveStatus, ScanRequest,
@@ -8,36 +9,10 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
-use transport::{
-    dto::{CarvingRejectionDto, CarvingSummaryDto, PngCarvingRequestDto},
-    CommandError,
-};
-
-pub fn run_png_carving(
-    conn: &Connection,
-    root: &Path,
-    case: &CaseId,
-    request: &PngCarvingRequestDto,
-    cancel: &AtomicBool,
-    progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<CarvingSummaryDto, CommandError> {
-    execute(
-        conn,
-        root,
-        case,
-        super::access::CarvingRange {
-            source_id: &request.data_source_id,
-            offset: request.offset.as_deref(),
-            length: request.length.as_deref(),
-        },
-        Format::Png,
-        cancel,
-        progress,
-    )
-}
+use transport::CommandError;
 
 #[derive(Clone, Copy)]
-pub(super) enum Format {
+pub(crate) enum Format {
     Png,
     Zip,
 }
@@ -51,15 +26,19 @@ impl Format {
     }
 }
 
-pub(super) fn execute(
+pub(crate) fn execute(
     conn: &Connection,
     root: &Path,
     case: &CaseId,
     range: super::access::CarvingRange<'_>,
     format: Format,
+    read_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<CarvingSummaryDto, CommandError> {
+) -> Result<CarvingSummary, CommandError> {
+    read_scope
+        .validate_full()
+        .map_err(CommandError::from_service_error)?;
     let (factory, scope) = super::access::prepare(conn, root, case, range, format.validator())?;
     let _permit = source_kernel::resource_budget::global_pool()
         .acquire(
@@ -82,14 +61,18 @@ pub(super) fn execute(
         .connection
         .busy_timeout(Duration::from_millis(200))
         .map_err(CommandError::from_service_error)?;
+    let _fence = read_scope.fence_connection(&source.connection);
     let reader = factory
         .open_reader_with_cancel(cancel)
         .map_err(|_| CommandError::internal("Cannot acquire carving reader"))?;
+    let reader = read_scope
+        .wrap(reader)
+        .map_err(CommandError::from_service_error)?;
     let stop = AtomicBool::new(false);
     let (sender, receiver) = crossbeam_channel::bounded(128);
-    let mut summary = CarvingSummaryDto {
-        range_offset: scope.offset.to_string(),
-        range_length: scope.length.to_string(),
+    let mut summary = CarvingSummary {
+        range_offset: scope.offset,
+        range_length: scope.length,
         ..Default::default()
     };
     let result = std::thread::scope(|threads| {
@@ -103,6 +86,7 @@ pub(super) fn execute(
                 root,
                 case,
                 source: &DataSourceId(scope.source_id.clone()),
+                source_revision: read_scope.source(),
                 cancel,
                 stop: &stop,
             },
@@ -124,7 +108,10 @@ pub(super) fn execute(
     {
         return Err(CommandError::security("Carving evidence changed"));
     }
-    summary.scanned_bytes = result.scanned_bytes.to_string();
+    read_scope
+        .validate_full()
+        .map_err(CommandError::from_service_error)?;
+    summary.scanned_bytes = result.scanned_bytes;
     summary.candidates = result.candidates;
     summary.complete = result.complete;
     summary.partial = result.partial;
@@ -169,6 +156,7 @@ struct ConsumerContext<'a> {
     root: &'a Path,
     case: &'a CaseId,
     source: &'a DataSourceId,
+    source_revision: &'a domain::structure::SourceRevisionRef,
     cancel: &'a AtomicBool,
     stop: &'a AtomicBool,
 }
@@ -176,7 +164,7 @@ struct ConsumerContext<'a> {
 fn consume(
     context: ConsumerContext<'_>,
     receiver: crossbeam_channel::Receiver<CarveCandidate>,
-    summary: &mut CarvingSummaryDto,
+    summary: &mut CarvingSummary,
 ) -> Result<(), CommandError> {
     let mut batch = Vec::with_capacity(128);
     loop {
@@ -188,8 +176,8 @@ fn consume(
             Ok(candidate) if candidate.status == CarveStatus::Complete => batch.push(candidate),
             Ok(candidate) => {
                 if summary.rejections.len() < 64 {
-                    summary.rejections.push(CarvingRejectionDto {
-                        offset: candidate.offset.to_string(),
+                    summary.rejections.push(CarvingRejection {
+                        offset: candidate.offset,
                         status: format!("{:?}", candidate.status).to_ascii_lowercase(),
                         reason: candidate.reason.into(),
                     });
@@ -204,6 +192,7 @@ fn consume(
                 context.root,
                 context.case,
                 context.source,
+                context.source_revision,
                 &mut batch,
                 summary,
                 context.cancel,
@@ -215,6 +204,7 @@ fn consume(
         context.root,
         context.case,
         context.source,
+        context.source_revision,
         &mut batch,
         summary,
         context.cancel,
@@ -225,11 +215,13 @@ fn flush(
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
+    source_revision: &domain::structure::SourceRevisionRef,
     batch: &mut Vec<CarveCandidate>,
-    summary: &mut CarvingSummaryDto,
+    summary: &mut CarvingSummary,
     cancel: &AtomicBool,
 ) -> Result<(), CommandError> {
-    let artifacts = super::persistence::persist(conn, root, case, source, batch, cancel)?;
+    let artifacts =
+        super::persistence::persist(conn, root, case, source, source_revision, batch, cancel)?;
     for artifact in artifacts {
         if summary.artifacts.len() < 128 {
             summary.artifacts.push(artifact);

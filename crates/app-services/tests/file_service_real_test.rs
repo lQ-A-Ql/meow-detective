@@ -1,11 +1,27 @@
 use app_services::case_service;
+use app_services::evidence::EvidenceService;
 use domain::evidence_io::FileRangeRequest;
 use domain::file_catalog::FileRowsRequest;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::fjall::{PersistMode, ScanDirection};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use std::sync::Arc;
 use tempfile::TempDir;
+
+fn temporary_directory() -> TempDir {
+    let workspace =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/file-service-real");
+    std::fs::create_dir_all(&workspace).unwrap();
+    tempfile::tempdir_in(std::fs::canonicalize(workspace).unwrap()).unwrap()
+}
+
+fn evidence_service() -> EvidenceService {
+    EvidenceService::new(
+        Arc::new(app_services::evidence::PreviewRuntimeRegistry::default()),
+        Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+    )
+}
 
 fn publish_source(source_conn: &rusqlite::Connection, source_id: &domain::DataSourceId) {
     let store = persistence_source::detail::open_store_for_write(source_conn)
@@ -140,7 +156,7 @@ fn import_visibility_fixture_directory(tmp: &TempDir) -> source_kernel::active_c
 
 #[test]
 fn directory_tree_and_children_return_only_directories() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = temporary_directory();
     let active = import_fixture_directory(&tmp);
 
     active
@@ -211,7 +227,7 @@ fn directory_tree_and_children_return_only_directories() {
 
 #[test]
 fn file_tree_real_contains_nested_directories_for_navigation() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = temporary_directory();
     let active = import_fixture_directory(&tmp);
 
     active
@@ -258,7 +274,7 @@ fn file_tree_real_contains_nested_directories_for_navigation() {
 
 #[test]
 fn file_rows_request_returns_direct_children_for_parent() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = temporary_directory();
     let active = import_fixture_directory(&tmp);
 
     active
@@ -311,7 +327,7 @@ fn file_rows_request_returns_direct_children_for_parent() {
 
 #[test]
 fn file_rows_and_children_are_limited_for_lazy_loading() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = temporary_directory();
     let active = import_fixture_directory(&tmp);
 
     active
@@ -338,7 +354,7 @@ fn file_rows_and_children_are_limited_for_lazy_loading() {
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert_eq!(first_dir.children.len(), 1);
             assert_eq!(first_dir.total_count, 2);
-            assert_eq!(first_dir.truncated, Some(true));
+            assert!(first_dir.truncated);
 
             let first_rows = file_service::get_file_rows_for_case(
                 conn,
@@ -364,7 +380,7 @@ fn file_rows_and_children_are_limited_for_lazy_loading() {
 
 #[test]
 fn file_browser_visibility_respects_show_hidden_for_rows_and_tree() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = temporary_directory();
     let active = import_visibility_fixture_directory(&tmp);
 
     active
@@ -480,9 +496,10 @@ fn file_browser_visibility_respects_show_hidden_for_rows_and_tree() {
 }
 
 #[test]
-fn deterministic_handle_reads_real_logical_file_bytes_as_hex() {
-    let tmp = TempDir::new().unwrap();
+fn opened_session_reads_real_logical_file_bytes_with_bound_identity() {
+    let tmp = temporary_directory();
     let active = import_fixture_directory(&tmp);
+    let service = evidence_service();
 
     active
         .with_conn(|conn| {
@@ -505,40 +522,47 @@ fn deterministic_handle_reads_real_logical_file_bytes_as_hex() {
                 },
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            let file_id = rows
-                .rows
-                .iter()
-                .find(|row| row.name == "root.txt")
-                .map(|row| row.id.clone())
-                .unwrap();
+            let file = rows.rows.iter().find(|row| row.name == "root.txt").unwrap();
 
-            let handle = file_service::open_file_handle_for_case(
-                conn,
-                &active.case_root,
-                &active.meta.id,
-                &file_id,
-            )
-            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            assert_eq!(handle.handle_id, format!("file:{file_id}"));
-            assert_eq!(handle.size, 16);
-            assert_eq!(handle.mime.as_deref(), Some("text/plain"));
+            let opened = service
+                .open(
+                    conn,
+                    &active.case_root,
+                    &active.meta.id,
+                    &file.evidence_ref,
+                    None,
+                )
+                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            assert_eq!(opened.info.size, 16);
+            assert_eq!(opened.info.mime.as_deref(), Some("text/plain"));
+            assert_eq!(
+                &opened.binding.capture().source,
+                file.evidence_ref.source().unwrap()
+            );
 
-            let range = file_service::read_file_range_for_source_case(
-                conn,
-                &active.case_root,
-                &active.meta.id,
-                &FileRangeRequest {
-                    handle_id: handle.handle_id,
-                    offset: 1,
-                    length: 5,
-                },
-            )
-            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            let request = FileRangeRequest {
+                handle_id: opened.info.handle_id.clone(),
+                offset: 1,
+                length: 5,
+            };
+            let range = service
+                .read(&active.meta.id, &request)
+                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
-            assert_eq!(range.offset, 1);
-            assert_eq!(range.bytes_read, 5);
-            assert!(!range.eof);
-            assert_eq!(range.raw_bytes, b"12345");
+            assert_eq!(range.range.offset, 1);
+            assert_eq!(range.range.bytes_read, 5);
+            assert!(!range.range.eof);
+            assert_eq!(range.range.raw_bytes, b"12345");
+            assert_eq!(&range.source_revision, file.evidence_ref.source().unwrap());
+            assert_eq!(range.file_id, file.id);
+            assert_eq!(range.size, 16);
+            assert!(service
+                .close(&active.meta.id, &opened.info.handle_id)
+                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?);
+            assert!(matches!(
+                service.read(&active.meta.id, &request).unwrap_err(),
+                file_service::FileServiceError::Session(file_service::EvidenceSessionError::Closed)
+            ));
 
             Ok(())
         })
@@ -546,31 +570,32 @@ fn deterministic_handle_reads_real_logical_file_bytes_as_hex() {
 }
 
 #[test]
-fn read_file_range_rejects_invalid_handles_instead_of_faking_bytes() {
-    let tmp = TempDir::new().unwrap();
+fn read_file_range_rejects_invalid_sessions() {
+    let tmp = temporary_directory();
     let active = import_fixture_directory(&tmp);
+    let service = evidence_service();
 
-    active
-        .with_conn(|conn| {
-            let err = file_service::read_file_range_for_case(
-                conn,
-                &FileRangeRequest {
-                    handle_id: "handle-random".to_string(),
-                    offset: 0,
-                    length: 16,
-                },
-            )
-            .unwrap_err();
-            assert!(err.to_string().contains("Invalid file handle"));
-            Ok(())
-        })
-        .unwrap();
+    let error = service
+        .read(
+            &active.meta.id,
+            &FileRangeRequest {
+                handle_id: "handle-random".to_string(),
+                offset: 0,
+                length: 16,
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        file_service::FileServiceError::Session(file_service::EvidenceSessionError::Invalid)
+    ));
 }
 
 #[test]
-fn open_file_content_by_id_reads_uuid_backed_logical_file() {
-    let tmp = TempDir::new().unwrap();
+fn complete_file_reference_reads_real_logical_file_prefix() {
+    let tmp = temporary_directory();
     let active = import_fixture_directory(&tmp);
+    let service = evidence_service();
 
     active
         .with_conn(|conn| {
@@ -593,32 +618,33 @@ fn open_file_content_by_id_reads_uuid_backed_logical_file() {
                 },
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            let file_id = rows
-                .rows
-                .iter()
-                .find(|row| row.name == "root.txt")
-                .map(|row| domain::FileEntryId(row.id.clone()))
-                .unwrap();
+            let file = rows.rows.iter().find(|row| row.name == "root.txt").unwrap();
 
-            let handle = file_service::open_file_handle_for_case(
-                conn,
-                &active.case_root,
-                &active.meta.id,
-                &file_id.0,
-            )
-            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            let range = file_service::read_file_range_for_source_case(
-                conn,
-                &active.case_root,
-                &active.meta.id,
-                &FileRangeRequest {
-                    handle_id: handle.handle_id,
-                    offset: 0,
-                    length: 4,
-                },
-            )
-            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            assert_eq!(range.raw_bytes, b"0123");
+            let opened = service
+                .open(
+                    conn,
+                    &active.case_root,
+                    &active.meta.id,
+                    &file.evidence_ref,
+                    None,
+                )
+                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            let range = service
+                .read(
+                    &active.meta.id,
+                    &FileRangeRequest {
+                        handle_id: opened.info.handle_id.clone(),
+                        offset: 0,
+                        length: 4,
+                    },
+                )
+                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            assert_eq!(range.range.raw_bytes, b"0123");
+            assert_eq!(&range.source_revision, file.evidence_ref.source().unwrap());
+            assert_eq!(range.file_id, file.id);
+            assert!(service
+                .close(&active.meta.id, &opened.info.handle_id)
+                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?);
 
             Ok(())
         })
@@ -627,8 +653,9 @@ fn open_file_content_by_id_reads_uuid_backed_logical_file() {
 
 #[test]
 fn catalog_traversal_is_rejected_before_opening_file_handle() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = temporary_directory();
     let active = import_fixture_directory(&tmp);
+    let service = evidence_service();
 
     active
         .with_conn(|conn| {
@@ -674,13 +701,22 @@ fn catalog_traversal_is_rejected_before_opening_file_handle() {
                 &global_file_id.data_source_id.0,
             )?;
             publish_source(&source_conn, &source_id);
-            let error = file_service::open_file_handle_for_case(
+            let file = file_service::get_file_metadata_for_case(
                 conn,
                 &active.case_root,
                 &active.meta.id,
                 &file_id,
             )
-            .unwrap_err();
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let error = service
+                .open(
+                    conn,
+                    &active.case_root,
+                    &active.meta.id,
+                    &file.evidence_ref,
+                    None,
+                )
+                .unwrap_err();
             assert!(matches!(
                 error,
                 file_service::FileServiceError::PathTraversal(_)
@@ -693,7 +729,7 @@ fn catalog_traversal_is_rejected_before_opening_file_handle() {
 
 #[test]
 fn encrypted_file_export_fails_before_creating_destination() {
-    let tmp = TempDir::new().unwrap();
+    let tmp = temporary_directory();
     let active = import_fixture_directory(&tmp);
     let destination = tmp.path().join("exported.bin");
 

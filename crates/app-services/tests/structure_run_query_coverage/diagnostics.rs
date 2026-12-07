@@ -8,15 +8,12 @@ use domain::structure::{
     ByteRange, RunState, StructureGoal, StructureGoalFailure, StructureSubmission, TargetSelector,
     TargetStatus,
 };
+use domain::structure_query::{RunEventPayload, RunPageRequest};
 use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
 use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution,
 };
 use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
-use transport::dto::{
-    StructureGoalDiagnosticDto, StructureRunEventPayloadDto, StructureRunPageRequestDto,
-    StructureTargetStatusDto,
-};
 
 use super::{active_case, query, Fixture, StructureRunQueryService, INPUT};
 
@@ -65,29 +62,28 @@ fn actual_mixed_range_and_analysis_query_keeps_the_verified_range_and_named_anal
     );
     let targets = query(&fixture, &owner);
     assert_eq!(targets.entries.len(), 1);
-    assert_eq!(targets.entries[0].target_id, target_id);
-    assert_eq!(
-        targets.entries[0].status,
-        StructureTargetStatusDto::Verified
-    );
-    assert!(targets.entries[0].coverage_summary.complete);
+    assert_eq!(targets.entries[0].result.target_id, target_id);
+    assert_eq!(targets.entries[0].result.status, TargetStatus::Verified);
+    assert!(targets.entries[0].result.coverage.is_complete().unwrap());
     let events = StructureRunQueryService::new()
         .list_events(
             &active_case(&fixture),
-            &StructureRunPageRequestDto {
+            &RunPageRequest {
+                case_id: owner.key.case_id.clone(),
                 run_id: owner.key.run_id.clone(),
                 cursor: None,
                 limit: 128,
                 page_bytes: 1024 * 1024,
             },
+            transport::structure_runs::event_sizing(),
         )
         .unwrap();
     let analysis = events
         .entries
         .iter()
         .find_map(|event| match &event.event {
-            StructureRunEventPayloadDto::GoalResultRecorded { result }
-                if result.goal == "analyze" =>
+            RunEventPayload::GoalResultRecorded { result }
+                if result.goal == StructureGoal::Analyze =>
             {
                 Some(result)
             }
@@ -96,22 +92,8 @@ fn actual_mixed_range_and_analysis_query_keeps_the_verified_range_and_named_anal
         .unwrap();
     assert_eq!(analysis.consumer_id, target_id);
     assert_eq!(analysis.profile_id.as_deref(), Some("native-artifacts"));
-    assert_eq!(
-        analysis.status,
-        StructureTargetStatusDto::UnsupportedFeature
-    );
-    assert_eq!(
-        analysis.diagnostic,
-        Some(StructureGoalDiagnosticDto::UnsupportedScope)
-    );
-    assert_eq!(
-        analysis.error_json.as_deref(),
-        Some(
-            serde_json::to_string(&StructureGoalFailure::UnsupportedScope)
-                .unwrap()
-                .as_str()
-        )
-    );
+    assert_eq!(analysis.status, TargetStatus::UnsupportedFeature);
+    assert_eq!(analysis.error, Some(StructureGoalFailure::UnsupportedScope));
     let repository = StructureRunRepo::new(&fixture.connection);
     let saved = repository
         .goal_results(&owner.key, &owner.attempt_id)
@@ -128,8 +110,8 @@ fn actual_mixed_range_and_analysis_query_keeps_the_verified_range_and_named_anal
         .entries
         .iter()
         .filter_map(|event| match &event.event {
-            StructureRunEventPayloadDto::GoalSupportRecorded { support }
-                if support.goal == "range_read" =>
+            RunEventPayload::GoalSupportRecorded { support }
+                if support.goal == StructureGoal::RangeRead =>
             {
                 Some(support)
             }

@@ -5,18 +5,45 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useFileDigest } from '@/features/files/hooks/use-file-digest';
 import { calculateEvidenceDigest } from '@/lib/api/digest';
-import type { DigestAlgorithm, EvidenceDigest } from '@/types/digest';
+import type { DigestAlgorithm } from '@/types/digest';
+import { create } from '@bufbuild/protobuf';
+import { EvidenceRefSchema } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import {
+  DigestAlgorithm as WireDigestAlgorithm,
+  DigestScope,
+  DigestStatus,
+  EvidenceDigestSchema,
+  type EvidenceDigest,
+} from '@/gen/proto/meow/digest/v1/digest_pb';
 
 vi.mock('@/lib/api/digest', () => ({ calculateEvidenceDigest: vi.fn() }));
 const clients: QueryClient[] = [];
-const target = { caseId: 'case-a', fileId: 'ds:source-a:mft:0:42', available: true };
-const digest: EvidenceDigest = {
-  scope: 'file',
-  algorithm: 'sha256',
-  value: 'a'.repeat(64),
-  byteLength: 3,
-  status: 'completed',
+const fileRef = create(EvidenceRefSchema, {
+  target: {
+    case: 'file',
+    value: {
+      generation: {
+        sourceRevision: { caseId: 'case-a', sourceId: 'source-a', revision: 1n },
+        generation: 'catalog',
+      },
+      fileEntryId: 'mft:0:42',
+    },
+  },
+});
+const target = { caseId: 'case-a', fileId: 'ds:source-a:mft:0:42', fileRef, available: true };
+const algorithms: Record<DigestAlgorithm, WireDigestAlgorithm> = {
+  md5: WireDigestAlgorithm.MD5,
+  sha1: WireDigestAlgorithm.SHA1,
+  sha256: WireDigestAlgorithm.SHA256,
+  sm3: WireDigestAlgorithm.SM3,
 };
+const digest = create(EvidenceDigestSchema, {
+  scope: DigestScope.FILE,
+  algorithm: WireDigestAlgorithm.SHA256,
+  value: 'a'.repeat(64),
+  byteLength: 3n,
+  status: DigestStatus.COMPLETED,
+});
 
 function Wrapper({ children }: { children: ReactNode }) {
   const [client] = useState(() => {
@@ -53,11 +80,17 @@ describe('file digest identity', () => {
   it.each<DigestAlgorithm>(['md5', 'sha1', 'sha256', 'sm3'])(
     'keeps the %s request bound to the clicked file',
     async (algorithm) => {
-      vi.mocked(calculateEvidenceDigest).mockResolvedValue({ ...digest, algorithm });
+      vi.mocked(calculateEvidenceDigest).mockResolvedValue({ ...digest, algorithm: algorithms[algorithm] });
       const hook = renderHook((props) => useFileDigest(props), { initialProps: target, wrapper: Wrapper });
       act(() => hook.result.current.mutate(algorithm));
-      await waitFor(() => expect(hook.result.current.data?.algorithm).toBe(algorithm));
-      expect(calculateEvidenceDigest).toHaveBeenCalledWith({ scope: 'file', algorithm, fileId: target.fileId });
+      await waitFor(() => expect(hook.result.current.data?.algorithm).toBe(algorithms[algorithm]));
+      expect(calculateEvidenceDigest).toHaveBeenCalledWith(
+        target.caseId,
+        expect.objectContaining({
+          target: { case: 'file', value: fileRef },
+          algorithm: algorithms[algorithm],
+        }),
+      );
     },
   );
 
@@ -115,7 +148,7 @@ describe('file digest identity', () => {
     const hook = renderHook((props) => useFileDigest(props), { initialProps: target, wrapper: Wrapper });
     act(() => hook.result.current.mutate('sha256'));
     act(() => hook.result.current.mutate('sha1'));
-    const latest = { ...digest, algorithm: 'sha1' as const, value: 'b'.repeat(40) };
+    const latest = { ...digest, algorithm: WireDigestAlgorithm.SHA1, value: 'b'.repeat(40) };
     await act(async () => fresh.resolve(latest));
     await waitFor(() => expect(hook.result.current.data).toEqual(latest));
     await act(async () => old.resolve(digest));

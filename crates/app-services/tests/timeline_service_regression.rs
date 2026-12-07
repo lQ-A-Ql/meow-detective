@@ -5,13 +5,13 @@ use app_services::timeline_service::{
     query_timeline_for_case, query_timeline_instrumented, TimelineQuery, TimelineServiceError,
 };
 use chrono::{TimeZone, Utc};
+use domain::import::PerformanceReport;
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
 use persistence_source::repositories::{file_repo::FileRepo, timeline_repo::TimelineRepo};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use transport::dto::PerformanceReportDto;
 #[path = "support/query_identity.rs"]
 mod query_identity;
 #[path = "support/source_generation.rs"]
@@ -117,7 +117,7 @@ fn insert_events(conn: &rusqlite::Connection, rows: &[(&str, &str, &str, &str)])
     TimelineRepo::new(conn).insert_batch(&events).unwrap();
 }
 
-fn metric_value(report: &PerformanceReportDto, key: &str) -> Option<f64> {
+fn metric_value(report: &PerformanceReport, key: &str) -> Option<f64> {
     report
         .metrics
         .iter()

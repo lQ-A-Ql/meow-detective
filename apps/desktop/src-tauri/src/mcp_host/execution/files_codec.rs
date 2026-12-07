@@ -19,9 +19,21 @@ pub(super) fn execute(
         "forensics.read_file" => read_file(context, arguments, invocation),
         "forensics.close_file" => close_file(context, arguments),
         "forensics.list_files" => {
-            let request = serde_json::from_value(arguments.clone())
-                .map_err(|_| McpHostServiceError::InvalidInput)?;
-            let page = app_services::mcp_host_service::list_files(&context.query, &request)?;
+            let request: wire::HostListFilesRequest = transport::proto_json::from_value(
+                "meow.mcp.v1.HostListFilesRequest",
+                arguments.clone(),
+            )
+            .map_err(|_| McpHostServiceError::InvalidInput)?;
+            let page = app_services::mcp_host_service::list_files(
+                &context.query,
+                &request.data_source_id,
+                &domain::file_catalog::FileRowsRequest {
+                    parent_id: request.parent_id,
+                    offset: request.offset.unwrap_or(0),
+                    limit: request.limit.unwrap_or(100),
+                    ..Default::default()
+                },
+            )?;
             let response = transport::catalog::page(page)
                 .map_err(|error| McpHostServiceError::Invalid(error.message))?;
             Ok(transport::proto_json::to_value(
@@ -42,37 +54,6 @@ pub(super) fn execute(
                 .map_err(|error| McpHostServiceError::Invalid(error.message))?;
             Ok(transport::proto_json::to_value(
                 "meow.evidence.v1.FileEntryRow",
-                &response,
-            )?)
-        }
-        "forensics.get_file_classification_board" => {
-            let request: transport::commands::ClassifyFilesRequest =
-                serde_json::from_value(arguments.clone())
-                    .map_err(|_| McpHostServiceError::InvalidInput)?;
-            request.validate().map_err(McpHostServiceError::Invalid)?;
-            if request
-                .sample_size
-                .is_some_and(|value| value == 0 || value > 5000)
-            {
-                return Err(McpHostServiceError::InvalidInput);
-            }
-            let runtime =
-                app_services::analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-                    context.bitlocker_runtime.clone(),
-                );
-            let board = app_services::analysis_service::get_file_classification_board(
-                context.query.connection,
-                context.query.case_root,
-                &context.query.case_meta.id,
-                &domain::DataSourceId(request.data_source_id),
-                request.sample_size.unwrap_or(300),
-                &runtime,
-            )
-            .map_err(McpHostServiceError::Analysis)?;
-            let response = transport::classification::board(board)
-                .map_err(|error| McpHostServiceError::Invalid(error.message))?;
-            Ok(transport::proto_json::to_value(
-                "meow.analysis.classification.v1.FileClassificationBoard",
                 &response,
             )?)
         }

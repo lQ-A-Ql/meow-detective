@@ -357,7 +357,7 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
                 },
                 install.partition_index,
                 target.rid,
-                transport::dto::EmulationBypassActionDto::EnableAndClearPassword,
+                domain::emulation::EmulationBypassAction::EnableAndClearPassword,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
@@ -384,7 +384,7 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
                     },
                     install.partition_index,
                     second.rid,
-                    transport::dto::EmulationBypassActionDto::ClearPassword,
+                    domain::emulation::EmulationBypassAction::ClearPassword,
                 )
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
             })
@@ -544,7 +544,7 @@ fn osdata_cleanup_removes_the_entry_through_the_overlay() {
     eprintln!("cleanup result: {result:?}");
     assert_eq!(
         result.state,
-        transport::dto::EmulationOsdataCleanupStateDto::Removed,
+        domain::emulation::EmulationOsdataCleanupState::Removed,
         "OSDATA must be removed through the overlay"
     );
     assert!(

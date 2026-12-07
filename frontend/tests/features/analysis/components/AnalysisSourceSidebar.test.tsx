@@ -51,8 +51,8 @@ function pluginModule(overrides: Partial<PluginModule> = {}): PluginModule {
     displayName: '微信',
     pluginVersion: '1.0.0',
     evidencePlatform: 'windows',
-    families: [{ family: 'ChatMessages', count: 12 }],
-    totalCount: 12,
+    families: [{ family: 'ChatMessages', count: 12n }],
+    totalCount: 12n,
     warnings: [],
     ...overrides,
   };
@@ -94,7 +94,7 @@ function renderSidebar(overrides: Partial<Parameters<typeof AnalysisSourceSideba
 
 describe('AnalysisSourceSidebar plugin group', () => {
   it('uses published Windows counts when extraction progress is absent', () => {
-    renderSidebar({ windowsNodeCounts: { registry: 71, browser: 103, email: 2, eventlogs: 17 } });
+    renderSidebar({ windowsNodeCounts: { registry: 71n, browser: 103n, email: 2n, eventlogs: 17n } });
     expect(screen.getByText(/注册表\(71\)/)).toBeInTheDocument();
     expect(screen.getByText(/浏览器.*\(103\)/)).toBeInTheDocument();
     expect(screen.getByText(/邮件.*\(2\)/)).toBeInTheDocument();
@@ -104,13 +104,13 @@ describe('AnalysisSourceSidebar plugin group', () => {
   it('uses published results after an extraction completes with zero session counters', () => {
     const progress = idleProgress();
     progress.Registry = { ...progress.Registry, status: 'success', artifactCount: 0n };
-    renderSidebar({ progress, windowsNodeCounts: { registry: 71 } });
+    renderSidebar({ progress, windowsNodeCounts: { registry: 71n } });
     expect(screen.getByText(/注册表\(71\)/)).toBeInTheDocument();
   });
 
   it('renders the plugin group with module nodes and total-count badges', () => {
     renderSidebar({
-      pluginModules: [pluginModule(), pluginModule({ pluginId: 'plugin-qq', displayName: 'QQ', totalCount: 3 })],
+      pluginModules: [pluginModule(), pluginModule({ pluginId: 'plugin-qq', displayName: 'QQ', totalCount: 3n })],
     });
 
     expect(screen.getByText('应用插件')).toBeDefined();

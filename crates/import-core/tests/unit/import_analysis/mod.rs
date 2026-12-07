@@ -248,10 +248,10 @@ fn content_index(fixture: &Fixture) -> search::SearchIndex {
 #[test]
 fn current_index_and_summary_phase_labels_ignore_percent_fallback() {
     for (label, expected) in [
-        ("source-index", transport::dto::ImportPhaseDto::BuildIndexes),
+        ("source-index", domain::import::ImportPhase::BuildIndexes),
         (
             "analysis-summary",
-            transport::dto::ImportPhaseDto::MergeAnalysis,
+            domain::import::ImportPhase::MergeAnalysis,
         ),
     ] {
         let progress = crate::import_pipeline::import_phase_progress_from_profile(

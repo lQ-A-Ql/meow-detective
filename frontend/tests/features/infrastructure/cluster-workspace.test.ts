@@ -87,6 +87,7 @@ describe('cluster workspace projections', () => {
           sourcePath: 'lv',
         },
       ],
+      mdraidArrays: [],
       diagnostics: [],
       members: ['a', 'b'].map((id, index) => ({
         memberIndex: index,

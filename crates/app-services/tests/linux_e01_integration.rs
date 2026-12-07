@@ -24,8 +24,10 @@ use app_services::{
         detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemCandidate,
         ImageFilesystemKind, ImageFilesystemSource, PartitionRecord,
     },
+    evidence::EvidenceService,
     structure_run_capabilities::StructureRunCapabilityPort,
 };
+use domain::analysis_query::{AnalysisExtractionRunDto, AnalysisParseStatusDto};
 use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, FileEntryId};
 use evidence_access::file_service;
@@ -41,7 +43,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use transport::dto::{AnalysisExtractionRunDto, AnalysisParseStatusDto};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
@@ -2121,7 +2122,7 @@ fn linux_e01_analysis_summary_reports_candidate_coverage_and_unsupported_sources
     assert_eq!(pre_summary.total_count, 0);
     assert_eq!(
         pre_summary.status,
-        transport::dto::AnalysisParseStatusDto::CandidateFound
+        domain::analysis_query::AnalysisParseStatusDto::CandidateFound
     );
     assert_eq!(pre_summary.coverage_ratio, 0.0);
     assert!(
@@ -3877,6 +3878,10 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                     candidates.iter().filter(|item| item.path.contains("hostname") || item.path.contains("debian_version") || item.path.contains("os-release")).map(|item| item.path.as_str()).collect::<Vec<_>>()
                 );
             }
+            let evidence = EvidenceService::new(
+                Arc::new(file_service::PreviewRuntimeRegistry::default()),
+                Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+            );
             for path in [
                 "/etc/passwd",
                 "/etc/os-release",
@@ -3899,39 +3904,51 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                 let global_id =
                     source_kernel::source_db::GlobalFileId::new(ds_id.clone(), entry.file_id)
                         .encode();
-                let handle = file_service::open_file_handle_for_case(
+                let file_ref = file_service::get_file_metadata_for_case(
                     case_conn,
                     &active.case_root,
                     &active.meta.id,
                     &global_id.0,
                 )
+                .unwrap()
+                .evidence_ref;
+                let opened = evidence
+                    .open(
+                        case_conn,
+                        &active.case_root,
+                        &active.meta.id,
+                        &file_ref,
+                        None,
+                    )
                 .unwrap_or_else(|error| {
                     panic!(
-                        "PVE host file {} should open through the global file-id route: {error}",
+                        "PVE host file {} should open a bound evidence session: {error}",
                         path
                     )
                 });
-                let response = file_service::read_file_range_for_source_case(
-                    case_conn,
-                    &active.case_root,
-                    &active.meta.id,
-                    &FileRangeRequest {
-                        handle_id: handle.handle_id,
-                        offset: 0,
-                        length: 512,
-                    },
-                )
+                let response = evidence
+                    .read(
+                        &active.meta.id,
+                        &FileRangeRequest {
+                            handle_id: opened.info.handle_id.clone(),
+                            offset: 0,
+                            length: 512,
+                        },
+                    )
                 .unwrap_or_else(|error| {
                     panic!(
-                        "PVE host file {} should preview through the global file-id route: {error}",
+                        "PVE host file {} should preview through its bound evidence session: {error}",
                         path
                     )
                 });
                 assert!(
-                    !response.raw_bytes.is_empty(),
+                    !response.range.raw_bytes.is_empty(),
                     "PVE host file {} should return preview bytes",
                     path
                 );
+                assert!(evidence
+                    .close(&active.meta.id, &opened.info.handle_id)
+                    .unwrap());
             }
             Ok((file_count, dir_count, total_size))
         })

@@ -1,11 +1,12 @@
 use std::{path::Path, sync::Arc};
 
+use domain::evidence_io::{DocumentPreview, TextPreview};
 use domain::{
     evidence_io::{BoundFilePreview, ImagePreview},
     CaseId,
 };
+use image_inspection::{ImageAnalysisReport, StegReport};
 use rusqlite::Connection;
-use transport::dto::{DocumentPreviewDto, ImageMetadataDto, ImageStegDto, TextPreviewDto};
 
 use super::context::with_session_file;
 use crate::{
@@ -21,7 +22,7 @@ pub fn text_preview_for_session(
     case_id: &CaseId,
     handle_id: &str,
     max_bytes: Option<usize>,
-) -> Result<BoundFilePreview<TextPreviewDto>, FileServiceError> {
+) -> Result<BoundFilePreview<TextPreview>, FileServiceError> {
     with_session_file(
         registry,
         bitlocker,
@@ -59,7 +60,7 @@ pub fn document_preview_for_session(
     root: &Path,
     case_id: &CaseId,
     handle_id: &str,
-) -> Result<BoundFilePreview<DocumentPreviewDto>, FileServiceError> {
+) -> Result<BoundFilePreview<DocumentPreview>, FileServiceError> {
     with_session_file(
         registry,
         bitlocker,
@@ -78,7 +79,7 @@ pub fn image_metadata_for_session(
     root: &Path,
     case_id: &CaseId,
     handle_id: &str,
-) -> Result<BoundFilePreview<ImageMetadataDto>, FileServiceError> {
+) -> Result<BoundFilePreview<ImageAnalysisReport>, FileServiceError> {
     with_session_file(
         registry,
         bitlocker,
@@ -97,7 +98,7 @@ pub fn image_steg_for_session(
     root: &Path,
     case_id: &CaseId,
     handle_id: &str,
-) -> Result<BoundFilePreview<ImageStegDto>, FileServiceError> {
+) -> Result<BoundFilePreview<StegReport>, FileServiceError> {
     with_session_file(
         registry,
         bitlocker,

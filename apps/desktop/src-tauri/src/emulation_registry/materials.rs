@@ -45,7 +45,7 @@ pub(super) struct MaintenancePayload {
 }
 
 pub(super) fn build_maintenance_payload(
-    preflight: &transport::dto::EmulationPreflightDto,
+    preflight: &domain::emulation::EmulationPreflight,
     include_without_tool: bool,
 ) -> Result<Option<MaintenancePayload>, EmulationRegistryError> {
     let tool = resolve_maintenance_tool()
@@ -107,7 +107,7 @@ pub(super) struct MachineSpec<'a> {
     pub disk_adapter: VmdkAdapter,
     pub disk_adapter_reason: &'a str,
     pub network_pci_slot: u16,
-    pub derived_ntfs: Option<&'a transport::dto::case::DerivedNtfsDiskDto>,
+    pub derived_ntfs: Option<&'a domain::emulation::DerivedNtfsDisk>,
 }
 
 pub(super) fn prepare_machine_materials(
@@ -182,7 +182,7 @@ pub(super) fn detect_firmware(
 fn write_guest_maintenance(
     workspace: &SessionWorkspace,
     payload: &MaintenancePayload,
-    derived: Option<&transport::dto::case::DerivedNtfsDiskDto>,
+    derived: Option<&domain::emulation::DerivedNtfsDisk>,
 ) -> Result<PathBuf, EmulationRegistryError> {
     let derived_json = derived
         .map(serde_json::to_vec_pretty)

@@ -27,32 +27,6 @@ pub struct ReadLineageRequest {
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ReferenceSummary {
-    #[prost(string, tag = "1")]
-    pub reference_json: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub kind: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub case_id: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "4")]
-    pub source_id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(uint64, optional, tag = "5")]
-    pub revision: ::core::option::Option<u64>,
-    #[prost(string, optional, tag = "6")]
-    pub generation: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "7")]
-    pub local_id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "8")]
-    pub observation_id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "9")]
-    pub object_version_id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "10")]
-    pub assertion_version_id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "11")]
-    pub receipt_id: ::core::option::Option<::prost::alloc::string::String>,
-}
-#[allow(clippy::derive_partial_eq_without_eq)]
-#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Range {
     #[prost(uint64, tag = "1")]
     pub start: u64,
@@ -72,12 +46,14 @@ pub struct Scope {
     pub name: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "5")]
     pub selector_sha256: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "6")]
+    pub relation_predicate: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Gap {
     #[prost(message, optional, tag = "1")]
-    pub subject: ::core::option::Option<ReferenceSummary>,
+    pub subject: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
     #[prost(string, tag = "2")]
     pub reason: ::prost::alloc::string::String,
 }
@@ -93,7 +69,7 @@ pub struct Availability {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct NodeSummary {
     #[prost(message, optional, tag = "1")]
-    pub reference: ::core::option::Option<ReferenceSummary>,
+    pub reference: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
     #[prost(message, optional, tag = "2")]
     pub availability: ::core::option::Option<Availability>,
 }
@@ -101,15 +77,16 @@ pub struct NodeSummary {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct FactSummary {
     #[prost(message, optional, tag = "1")]
-    pub subject: ::core::option::Option<ReferenceSummary>,
+    pub subject: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
     #[prost(string, tag = "2")]
     pub predicate: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub confidence: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "4")]
     pub scope: ::core::option::Option<Scope>,
-    #[prost(string, repeated, tag = "5")]
-    pub native_versions: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "5")]
+    pub native_versions:
+        ::prost::alloc::vec::Vec<super::super::structure::operations::v1::NativeVersion>,
     #[prost(string, tag = "6")]
     pub assessment_rule: ::prost::alloc::string::String,
     #[prost(string, tag = "7")]
@@ -118,12 +95,16 @@ pub struct FactSummary {
     pub parser_version: ::prost::alloc::string::String,
     #[prost(string, tag = "9")]
     pub policy_version: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "10")]
+    pub fixed_inputs: ::prost::alloc::vec::Vec<super::super::evidence::v1::EvidenceRef>,
+    #[prost(message, repeated, tag = "11")]
+    pub support_groups: ::prost::alloc::vec::Vec<SupportDefinition>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SelectedReplica {
     #[prost(message, optional, tag = "1")]
-    pub selected: ::core::option::Option<ReferenceSummary>,
+    pub selected: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
     #[prost(string, tag = "2")]
     pub selection_witness_sha256: ::prost::alloc::string::String,
 }
@@ -181,26 +162,38 @@ pub struct SupportMember {
     pub scope: ::core::option::Option<Scope>,
     #[prost(uint32, optional, tag = "3")]
     pub slot: ::core::option::Option<u32>,
+    #[prost(message, optional, tag = "4")]
+    pub evidence: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SupportDefinition {
+    #[prost(message, optional, tag = "1")]
+    pub scope: ::core::option::Option<Scope>,
+    #[prost(message, optional, tag = "2")]
+    pub semantics: ::core::option::Option<SupportSemantics>,
+    #[prost(message, repeated, tag = "3")]
+    pub members: ::prost::alloc::vec::Vec<SupportMember>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SupportSummary {
     #[prost(string, tag = "1")]
     pub link_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub assertion_version_id: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub relation: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "4")]
-    pub subject: ::core::option::Option<ReferenceSummary>,
+    pub subject: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
     #[prost(message, optional, tag = "5")]
-    pub input: ::core::option::Option<ReferenceSummary>,
+    pub input: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
     #[prost(bool, tag = "6")]
     pub required: bool,
     #[prost(message, optional, tag = "7")]
     pub group: ::core::option::Option<SupportGroup>,
     #[prost(message, optional, tag = "8")]
     pub member: ::core::option::Option<SupportMember>,
+    #[prost(message, optional, tag = "9")]
+    pub assertion: ::core::option::Option<super::super::evidence::v1::AssertionRef>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -208,15 +201,13 @@ pub struct ExecutionSummary {
     #[prost(string, tag = "1")]
     pub link_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
-    pub subject: ::core::option::Option<ReferenceSummary>,
+    pub subject: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
     #[prost(string, tag = "3")]
     pub run_id: ::prost::alloc::string::String,
     #[prost(string, tag = "4")]
     pub work_key: ::prost::alloc::string::String,
     #[prost(string, tag = "5")]
     pub attempt_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "6")]
-    pub receipt_id: ::prost::alloc::string::String,
     #[prost(string, tag = "7")]
     pub verification_kind: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "8")]
@@ -225,16 +216,16 @@ pub struct ExecutionSummary {
     pub coverage: ::core::option::Option<super::super::structure::coverage::v1::TargetCoverage>,
     #[prost(bool, optional, tag = "10")]
     pub coverage_complete: ::core::option::Option<bool>,
+    #[prost(message, optional, tag = "11")]
+    pub receipt: ::core::option::Option<super::super::evidence::v1::ReceiptRef>,
+    #[prost(string, tag = "12")]
+    pub owner: ::prost::alloc::string::String,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct NodeEntry {
-    #[prost(string, tag = "1")]
-    pub reference_json: ::prost::alloc::string::String,
     #[prost(uint32, tag = "2")]
     pub depth: u32,
-    #[prost(string, tag = "3")]
-    pub availability_json: ::prost::alloc::string::String,
     #[prost(bool, tag = "4")]
     pub linked: bool,
     #[prost(message, optional, tag = "5")]
@@ -243,32 +234,26 @@ pub struct NodeEntry {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct FactEntry {
-    #[prost(string, tag = "1")]
-    pub identity_json: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub content_sha256: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub definition_json: ::prost::alloc::string::String,
     #[prost(string, tag = "4")]
     pub relation: ::prost::alloc::string::String,
     #[prost(uint64, tag = "5")]
     pub ledger_sequence: u64,
     #[prost(message, optional, tag = "6")]
     pub summary: ::core::option::Option<FactSummary>,
+    #[prost(message, optional, tag = "7")]
+    pub identity: ::core::option::Option<super::super::evidence::v1::AssertionRef>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SupportEntry {
-    #[prost(string, tag = "1")]
-    pub link_json: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub summary: ::core::option::Option<SupportSummary>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ExecutionEntry {
-    #[prost(string, tag = "1")]
-    pub link_json: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub summary: ::core::option::Option<ExecutionSummary>,
 }

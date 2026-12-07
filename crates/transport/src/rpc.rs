@@ -17,5 +17,9 @@ pub fn error(error: CommandError) -> common::RpcError {
         code: error.code,
         message: error.message,
         retryable: error.recoverable == Some(true),
+        details: error.details.map(|value| {
+            crate::attributes::attribute(*value).expect("safe error details contain valid JSON")
+        }),
+        suggestion: error.suggestion,
     }
 }

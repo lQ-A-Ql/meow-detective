@@ -1,11 +1,9 @@
 use crate::import_pipeline::{profile::Counters, ImportProfiler};
+use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use std::{
     fs,
     process::{Child, Command},
     time::{Duration, Instant},
-};
-use transport::dto::import_benchmark::{
-    ImportBenchmarkPhaseDto as Phase, ImportBenchmarkStateDto as State,
 };
 
 fn scratch() -> std::path::PathBuf {
@@ -72,7 +70,7 @@ fn completed_profile_survives_process_termination() {
         .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect::<Vec<_>>();
     profiles.sort();
-    let report: transport::dto::import_benchmark::ImportBenchmarkReportDto =
+    let report: domain::import::benchmark::ImportBenchmarkReport =
         serde_json::from_slice(&fs::read(profiles.last().unwrap()).unwrap()).unwrap();
     let sample = report
         .samples

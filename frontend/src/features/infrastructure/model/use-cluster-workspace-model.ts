@@ -31,19 +31,19 @@ export function useClusterWorkspaceModel() {
   const fileNavigation = useFileNavigation(caseId);
   const sets = useQuery({
     queryKey: ['linux-evidence-sets', caseId ?? null],
-    queryFn: listLinuxEvidenceSets,
+    queryFn: () => listLinuxEvidenceSets(caseId!),
     enabled: Boolean(caseId),
   });
   const selectedSetId =
     sets.data?.find((item) => item.importSetId === setId)?.importSetId ?? sets.data?.[0]?.importSetId;
   const summary = useQuery({
     queryKey: ['linux-evidence-set-summary', caseId ?? null, selectedSetId ?? null],
-    queryFn: () => getLinuxEvidenceSetSummary(selectedSetId!),
+    queryFn: () => getLinuxEvidenceSetSummary(caseId!, selectedSetId!),
     enabled: Boolean(caseId && selectedSetId),
   });
   const graph = useQuery({
     queryKey: ['infrastructure', 'graph', caseId ?? null],
-    queryFn: getInfrastructureGraph,
+    queryFn: () => getInfrastructureGraph(caseId!),
     enabled: Boolean(caseId),
   });
   const allSources = useMemo(() => sources.data ?? [], [sources.data]);

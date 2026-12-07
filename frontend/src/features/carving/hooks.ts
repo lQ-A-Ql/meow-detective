@@ -5,10 +5,15 @@ import { exportCarvedArtifact, readCarvedArtifactRange, searchCarvedArtifacts } 
 import { saveDialog } from '@/lib/platform/dialog';
 import { errorMessage } from '@/lib/errors';
 import type { CarvedArtifact, CarvedExport } from '@/types/carving';
+import { useDataSources } from '@/features/case/hooks';
+import { create } from '@bufbuild/protobuf';
+import { CarvingRequestSchema } from '@/gen/proto/meow/carving/tasks/v1/tasks_pb';
 
 const validDecimal = (value: string) => /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 18446744073709551615n;
 export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId?: string, enabled = true) {
-  const key = JSON.stringify([caseId, sourceId]);
+  const sources = useDataSources();
+  const sourceRevision = sources.data?.find((source) => source.id === sourceId)?.capture?.source;
+  const key = JSON.stringify([caseId, sourceId, sourceRevision?.revision.toString()]);
   const live = useRef(key);
   live.current = key;
   const attempt = useRef(0);
@@ -35,7 +40,7 @@ export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId
     setRequested(false);
     attempt.current++;
   }
-  const task = useEvidenceTask(caseId, `${format}:${sourceId ?? ''}`);
+  const task = useEvidenceTask(caseId, `${format}:${key}`);
   const cache = useQueryClient();
   const refreshed = useRef<string>();
   useEffect(() => {
@@ -46,7 +51,7 @@ export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId
   }, [cache, caseId, task.task]);
   const results = useQuery({
     queryKey: ['carving', caseId, sourceId, query, cursor],
-    queryFn: () => searchCarvedArtifacts(sourceId!, query, cursor),
+    queryFn: () => searchCarvedArtifacts(caseId!, sourceId!, query, cursor),
     enabled: enabled && requested && !!caseId && !!sourceId,
     retry: false,
   });
@@ -69,9 +74,9 @@ export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId
     const selected = key;
     const generation = attempt.current + 1;
     void perform(async () => {
-      const response = await readCarvedArtifactRange(artifact.artifactId);
+      const response = await readCarvedArtifactRange(caseId!, artifact.artifactId);
       if (live.current === selected && generation === attempt.current)
-        setPreview({ id: artifact.artifactId, bytes: Uint8Array.from(atob(response.base64), (c) => c.charCodeAt(0)) });
+        setPreview({ id: artifact.artifactId, bytes: response.bytes });
     });
   };
   const extract = (artifact: CarvedArtifact) => {
@@ -80,14 +85,14 @@ export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId
     void perform(async () => {
       const path = await saveDialog({ defaultPath: `carved-${artifact.offset}.png` });
       if (!path || live.current !== selected || generation !== attempt.current) return;
-      const result = await exportCarvedArtifact(artifact.artifactId, path);
+      const result = await exportCarvedArtifact(caseId!, artifact.artifactId, path);
       if (live.current === selected && generation === attempt.current) setExported(result);
     });
   };
   const resultKind = format === 'png' ? 'carvePng' : 'carveZip';
   const summary = task.task?.result?.kind === resultKind ? task.task.result.result : undefined;
   return {
-    supported: !!caseId && !!sourceId,
+    supported: !!caseId && !!sourceId && !!sourceRevision,
     offset,
     setOffset,
     length,
@@ -106,11 +111,15 @@ export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId
     hasNext: !!results.data?.nextCursor,
     hasPrevious: !!cursor,
     start: () => {
-      if (enabled && caseId && sourceId && valid) {
+      if (enabled && caseId && sourceId && sourceRevision && valid) {
         setRequested(true);
         task.start({
           kind: format === 'png' ? 'carvePng' : 'carveZip',
-          request: { dataSourceId: sourceId, offset, length: length || undefined },
+          request: create(CarvingRequestSchema, {
+            sourceRevision,
+            offset: BigInt(offset),
+            length: length ? BigInt(length) : undefined,
+          }),
         });
       }
     },

@@ -1,18 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::Path;
 
-use domain::{DataSourceId, EdgeType, GraphEdge, GraphNode};
+use domain::{
+    graph_query::{GraphQuery, GraphQueryResult},
+    DataSourceId, EdgeType, GraphEdge, GraphNode,
+};
 use persistence_sqlite::repositories::graph_repo::{Direction, GraphNeighborPage, GraphRepo};
 use rusqlite::Connection;
-use transport::dto::{GraphQueryDto, GraphQueryResultDto};
 
 use source_kernel::source_db;
 
 use super::projection::ensure_case_graph;
-use crate::graph_service::{
-    query::{edge_to_dto, node_to_dto},
-    GraphServiceError,
-};
+use crate::graph_service::GraphServiceError;
 
 const MAX_START_IDS: usize = 64;
 const MAX_DEPTH: u32 = 5;
@@ -23,8 +22,8 @@ pub(crate) fn query_case_graph(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &str,
-    query: GraphQueryDto,
-) -> Result<GraphQueryResultDto, GraphServiceError> {
+    query: GraphQuery,
+) -> Result<GraphQueryResult, GraphServiceError> {
     let settings = QuerySettings::validate(query)?;
     let overlay = ensure_case_graph(case_conn, case_root, case_id)?;
     query_with_overlay(case_conn, case_root, case_id, settings, overlay)
@@ -34,13 +33,13 @@ pub(crate) fn query_case_graph_read_only(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &str,
-    query: GraphQueryDto,
-) -> Result<GraphQueryResultDto, GraphServiceError> {
+    query: GraphQuery,
+) -> Result<GraphQueryResult, GraphServiceError> {
     let settings = QuerySettings::validate(query)?;
     let Some(overlay) =
         super::projection::open_case_graph_if_current(case_conn, case_root, case_id)?
     else {
-        return Ok(GraphQueryResultDto {
+        return Ok(GraphQueryResult {
             nodes: Vec::new(),
             edges: Vec::new(),
             node_count: 0,
@@ -64,7 +63,7 @@ fn query_with_overlay(
     case_id: &str,
     settings: QuerySettings,
     overlay: super::projection::CaseGraphHandle,
-) -> Result<GraphQueryResultDto, GraphServiceError> {
+) -> Result<GraphQueryResult, GraphServiceError> {
     let source_connections = source_db::open_ready_source_connections_read_only(
         case_conn,
         case_root,
@@ -90,7 +89,7 @@ struct QuerySettings {
 }
 
 impl QuerySettings {
-    fn validate(query: GraphQueryDto) -> Result<Self, GraphServiceError> {
+    fn validate(query: GraphQuery) -> Result<Self, GraphServiceError> {
         if query.start_ids.is_empty() {
             return Ok(Self {
                 start_ids: Vec::new(),
@@ -228,7 +227,7 @@ impl HybridGraphReader<'_> {
 fn traverse(
     reader: &HybridGraphReader<'_>,
     settings: QuerySettings,
-) -> Result<GraphQueryResultDto, GraphServiceError> {
+) -> Result<GraphQueryResult, GraphServiceError> {
     let mut state = TraversalState::default();
     for start_id in &settings.start_ids {
         let Some(node) = reader.get_node(start_id)? else {
@@ -292,19 +291,11 @@ struct TraversalState {
 }
 
 impl TraversalState {
-    fn into_result(self) -> GraphQueryResultDto {
+    fn into_result(self) -> GraphQueryResult {
         let data_source_ids = represented_sources(self.nodes.keys());
-        let nodes = self
-            .nodes
-            .into_values()
-            .map(node_to_dto)
-            .collect::<Vec<_>>();
-        let edges = self
-            .edges
-            .into_values()
-            .map(edge_to_dto)
-            .collect::<Vec<_>>();
-        GraphQueryResultDto {
+        let nodes = self.nodes.into_values().collect::<Vec<_>>();
+        let edges = self.edges.into_values().collect::<Vec<_>>();
+        GraphQueryResult {
             node_count: nodes.len() as u32,
             edge_count: edges.len() as u32,
             nodes,

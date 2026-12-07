@@ -293,7 +293,7 @@ export function WeChatChatsView({
                         </span>
                         {conversation.unreadCount > 0 ? (
                           <span className="min-w-4 border border-forensics-border-strong px-1 text-center font-mono text-[9px] text-forensics-text-secondary">
-                            {conversation.unreadCount}
+                            {conversation.unreadCount.toString()}
                           </span>
                         ) : null}
                       </span>

@@ -3,8 +3,8 @@ use crate::{
     mcp_host::{context::CaseContext, execution::call_tool_as, invocation::Invocation},
     state::AppState,
 };
+use domain::mcp::ToolCallRequest;
 use serde_json::json;
-use transport::dto::mcp_host::McpHostToolCallRequestDto;
 
 async fn wait_pending(admission: &Admission, expected: u32) {
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
@@ -37,7 +37,7 @@ async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
         .acquire_many_owned(2)
         .await
         .unwrap();
-    let request = McpHostToolCallRequestDto {
+    let request = ToolCallRequest {
         name: "forensics.get_current_case".into(),
         arguments: json!({}),
     };
@@ -47,7 +47,7 @@ async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
         waiting.push(tokio::spawn(async move {
             call_tool_as(state, request, Some(case), CancellationToken::new())
                 .await
-                .unwrap()
+                .unwrap_err()
         }));
     }
     wait_pending(&state.mcp_host.admission, 16).await;
@@ -58,18 +58,18 @@ async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
         CancellationToken::new(),
     )
     .await
-    .unwrap();
-    let error = full.error_details.unwrap();
+    .unwrap_err();
+    let error = full;
     assert_eq!(error.code, "MCP_QUEUE_FULL");
-    assert!(error.recoverable);
+    assert_eq!(error.recoverable, Some(true));
     for waiter in waiting {
-        let error = waiter.await.unwrap().error_details.unwrap();
+        let error = waiter.await.unwrap();
         assert_eq!(error.code, "MCP_QUEUE_TIMEOUT");
-        assert_eq!(error.category.as_deref(), Some("timeout"));
+        assert_eq!(error.category, "timeout");
     }
     let unknown = call_tool_as(
         state.clone(),
-        McpHostToolCallRequestDto {
+        ToolCallRequest {
             name: "private-input-must-not-enter-audit".into(),
             arguments: json!({"secret":"hidden"}),
         },
@@ -77,16 +77,14 @@ async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
         CancellationToken::new(),
     )
     .await
-    .unwrap();
-    assert_eq!(unknown.error_details.unwrap().code, "MCP_UNKNOWN_TOOL");
+    .unwrap_err();
+    assert_eq!(unknown.code, "MCP_UNKNOWN_TOOL");
     let cancel = CancellationToken::new();
     cancel.cancel();
     assert_eq!(
         call_tool_as(state.clone(), request, Some(case), cancel)
             .await
-            .unwrap()
-            .error_details
-            .unwrap()
+            .unwrap_err()
             .code,
         "CANCELLED"
     );
@@ -113,7 +111,7 @@ async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
         .unwrap();
     let overloaded = call_tool_as(
         state.clone(),
-        McpHostToolCallRequestDto {
+        ToolCallRequest {
             name: "unknown".into(),
             arguments: json!({}),
         },
@@ -121,8 +119,8 @@ async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
         CancellationToken::new(),
     )
     .await
-    .unwrap();
-    assert_eq!(overloaded.error_details.unwrap().code, "MCP_AUDIT_BUSY");
+    .unwrap_err();
+    assert_eq!(overloaded.code, "MCP_AUDIT_BUSY");
     drop(audit_waiters);
     drop(occupied);
 }
@@ -180,7 +178,7 @@ async fn queued_calls_cannot_follow_a_case_switch() {
     let task = tokio::spawn(async move {
         call_tool_as(
             queued_state,
-            McpHostToolCallRequestDto {
+            ToolCallRequest {
                 name: "forensics.get_current_case".into(),
                 arguments: json!({}),
             },
@@ -188,7 +186,7 @@ async fn queued_calls_cannot_follow_a_case_switch() {
             CancellationToken::new(),
         )
         .await
-        .unwrap()
+        .unwrap_err()
     });
     wait_pending(&state.mcp_host.admission, 1).await;
     *state.active_case.lock().unwrap() = Some(
@@ -196,8 +194,7 @@ async fn queued_calls_cannot_follow_a_case_switch() {
     );
     drop(occupied);
     let result = task.await.unwrap();
-    assert!(!result.success);
-    assert_eq!(result.error_details.unwrap().code, "MCP_CASE_CHANGED");
+    assert_eq!(result.code, "MCP_CASE_CHANGED");
     assert_eq!(state.mcp_host.admission.pending_total(), 0);
 }
 

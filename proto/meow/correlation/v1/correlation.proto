@@ -1,0 +1,118 @@
+syntax = "proto3";
+
+package meow.correlation.v1;
+
+import "meow/analysis/v1/governance.proto";
+import "meow/evidence/v1/reference.proto";
+
+enum Confidence {
+  CONFIDENCE_UNSPECIFIED = 0;
+  CONFIDENCE_DIRECT = 1;
+  CONFIDENCE_STRONG = 2;
+  CONFIDENCE_WEAK = 3;
+  CONFIDENCE_HEURISTIC = 4;
+}
+
+enum NodeKind {
+  NODE_KIND_UNSPECIFIED = 0;
+  NODE_KIND_FILE = 1;
+  NODE_KIND_ARTIFACT = 2;
+  NODE_KIND_TIMELINE_EVENT = 3;
+}
+
+enum EdgeKind {
+  EDGE_KIND_UNSPECIFIED = 0;
+  EDGE_KIND_SOURCE_REFERENCE = 1;
+  EDGE_KIND_SHARED_SOURCE_OBJECT = 2;
+  EDGE_KIND_TEMPORAL_CONTEXT = 3;
+  EDGE_KIND_PATH_MATCH = 4;
+  EDGE_KIND_NAME_MATCH = 5;
+  EDGE_KIND_RECOVERED_ORIGINAL_PATH = 6;
+}
+
+message JumpTarget {
+  string route = 1;
+  string target_id = 2;
+  string label = 3;
+  meow.evidence.v1.EvidenceRef evidence_ref = 4;
+}
+
+message Provenance {
+  string source_kind = 1;
+  string source_record_id = 2;
+  string source_label = 3;
+  optional string producer = 4;
+  optional string producer_version = 5;
+  meow.analysis.v1.GuaranteeLevel guarantee_level = 6;
+  repeated string warning_summary = 7;
+}
+
+message Node {
+  string id = 1;
+  NodeKind kind = 2;
+  string title = 3;
+  optional string subtitle = 4;
+  optional string source_object_id = 5;
+  uint32 related_count = 6;
+  repeated string badges = 7;
+  repeated JumpTarget jumps = 8;
+}
+
+message Edge {
+  string id = 1;
+  EdgeKind kind = 2;
+  string from_node_id = 3;
+  string to_node_id = 4;
+  string summary = 5;
+  Confidence confidence = 6;
+}
+
+message Cluster {
+  string id = 1;
+  string title = 2;
+  string summary = 3;
+  Confidence confidence = 4;
+  repeated string families = 5;
+  string primary_file_id = 6;
+  uint32 artifact_count = 7;
+  uint32 timeline_count = 8;
+  repeated string node_ids = 9;
+  repeated string edge_ids = 10;
+  repeated Provenance provenance = 11;
+}
+
+message Lead {
+  string id = 1;
+  string title = 2;
+  string summary = 3;
+  Confidence confidence = 4;
+  repeated string families = 5;
+  string primary_file_id = 6;
+  repeated string supporting_node_ids = 7;
+  repeated string match_signals = 8;
+  repeated JumpTarget jumps = 9;
+  repeated Provenance provenance = 10;
+  repeated string caveats = 11;
+}
+
+message CorrelationSnapshotRequest {
+  optional uint64 offset = 1;
+  optional uint32 limit = 2;
+}
+
+message CorrelationSnapshotPage {
+  string generated_at = 1;
+  uint32 node_count = 2;
+  uint32 edge_count = 3;
+  uint32 cluster_count = 4;
+  uint32 lead_count = 5;
+  repeated meow.analysis.v1.CorrelationFamilyCoverage family_coverage = 6;
+  uint64 offset = 7;
+  uint32 limit = 8;
+  bool has_more = 9;
+  optional uint64 next_offset = 10;
+  repeated Node nodes = 11;
+  repeated Edge edges = 12;
+  repeated Cluster clusters = 13;
+  repeated Lead leads = 14;
+}

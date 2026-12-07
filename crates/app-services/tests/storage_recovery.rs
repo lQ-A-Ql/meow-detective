@@ -61,7 +61,15 @@ fn repair_operation_persists_failure_state_and_repair_event() {
             updated_at: Utc::now().to_rfc3339(),
             last_error_code: None,
         })?;
-        repair_operation(connection, "op-repair", "manual-repair")
+        assert!(repair_operation(connection, "other-case", "op-repair", "manual-repair").is_err());
+        assert_eq!(
+            StorageControlRepo::new(connection)
+                .find_operation("op-repair")?
+                .unwrap()
+                .state,
+            StorageOperationState::Running
+        );
+        repair_operation(connection, &case.meta.id.0, "op-repair", "manual-repair")
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         let state = StorageControlRepo::new(connection)
             .find_operation("op-repair")?

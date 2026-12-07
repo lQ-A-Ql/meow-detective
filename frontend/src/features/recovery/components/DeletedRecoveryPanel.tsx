@@ -13,6 +13,7 @@ import { EmptyState, KeyValueField } from '@/components/data-display';
 import { DenseDataTable, type DenseColumn } from '@/components/tables/DenseDataTable';
 import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
 import { HexViewer } from '@/components/viewers/HexViewer';
+import { formatBytes } from '@/lib/format-bytes';
 import type { DeletedFileRecovery, RecoveryProvenanceRange } from '@/types/models';
 import type { DeletedRecoveryViewModel } from '../types';
 import { PngCarvingPanel } from '@/features/carving/PngCarvingPanel';
@@ -23,18 +24,11 @@ const HASH_ALGORITHM_LABELS = {
   sha256: 'SHA-256',
 } as const;
 
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
 function rangeLabel(range: RecoveryProvenanceRange) {
   const end = range.logicalOffset + range.length;
-  return `#${range.ordinal} 0x${range.logicalOffset.toString(16).toUpperCase()}-0x${Math.max(
-    range.logicalOffset,
-    end - 1,
+  return `#${range.ordinal} 0x${range.logicalOffset.toString(16).toUpperCase()}-0x${(range.length > 0n
+    ? end - 1n
+    : range.logicalOffset
   )
     .toString(16)
     .toUpperCase()}`;
@@ -260,8 +254,8 @@ export function DeletedRecoveryPanel({ model }: { model: DeletedRecoveryViewMode
           {model.page ? (
             <div className="ml-auto flex items-center gap-2 text-[11px] text-forensics-muted">
               <Badge variant="outline">{model.page.scan.filesystemType.toUpperCase()}</Badge>
-              <span>{t('recovery.transactions', { count: model.page.scan.transactionCount })}</span>
-              <span>{t('recovery.candidates', { count: model.total })}</span>
+              <span>{t('recovery.transactions', { total: model.page.scan.transactionCount.toString() })}</span>
+              <span>{t('recovery.candidates', { total: model.total.toString() })}</span>
             </div>
           ) : null}
         </div>
@@ -371,8 +365,8 @@ export function DeletedRecoveryPanel({ model }: { model: DeletedRecoveryViewMode
                 {model.hashSearch
                   ? t('recovery.pagination.hashMatches', { shown: model.recoveries.length, total: model.total })
                   : t('recovery.pagination.range', {
-                      start: model.page?.offset ?? 0,
-                      end: (model.page?.offset ?? 0) + model.recoveries.length,
+                      start: model.page?.offset ?? 0n,
+                      end: (model.page?.offset ?? 0n) + BigInt(model.recoveries.length),
                       total: model.total,
                     })}
               </span>

@@ -1,44 +1,7 @@
-// Plugin analysis module contract — mirrors
-// crates/transport/src/dto/analysis_plugin.rs (camelCase on the wire).
-
-export interface PluginFamilyCount {
-  family: string;
-  count: number;
-}
-
-export interface PluginModule {
-  pluginId: string;
-  displayName: string;
-  pluginVersion: string;
-  evidencePlatform: string;
-  families: PluginFamilyCount[];
-  totalCount: number;
-  warnings: string[];
-}
-
-export interface PluginArtifactEntry {
-  artifactId: string;
-  fileId: string;
-  sourcePath: string;
-  title: string;
-  summary: string;
-  confidence?: number;
-  attrs: Record<string, unknown>;
-  createdAt: string;
-}
-
-export interface PluginFamilyEntries {
-  pluginId: string;
-  family: string;
-  totalCount: number;
-  truncated: boolean;
-  entries: PluginArtifactEntry[];
-}
-
-export interface PluginFamilyEntriesRequest {
-  dataSourceId: string;
-  pluginId: string;
-  family: string;
-  offset: number;
-  limit: number;
-}
+import type * as Wire from '@/gen/proto/meow/analysis/v1/plugin_pb';
+import type { Projected } from '@/lib/api/analysis-projection';
+export type PluginFamilyCount = Projected<Wire.PluginFamilyCount>;
+export type PluginModule = Projected<Wire.PluginModule>;
+export type PluginArtifactEntry = Projected<Wire.PluginArtifactEntry>;
+export type PluginFamilyEntries = Projected<Wire.PluginFamilyEntries>;
+export type PluginFamilyEntriesRequest = Omit<Wire.PluginFamilyRequest, '$typeName' | '$unknown'>;

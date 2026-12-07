@@ -1,3 +1,4 @@
+use domain::{evidence_task::CarvedArtifact, structure::SourceRevisionRef};
 use domain::{Artifact, ArtifactId, CaseId, DataSourceId, GraphNode, NodeType};
 use evidence_core::carving::CarveCandidate;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
@@ -9,27 +10,32 @@ use persistence_sqlite::repositories::{
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
-use transport::{dto::CarvedArtifactDto, CommandError};
+use transport::CommandError;
 
 pub(super) fn persist(
     conn: &Connection,
     case_root: &std::path::Path,
     case: &CaseId,
     source: &DataSourceId,
+    source_revision: &SourceRevisionRef,
     candidates: &[CarveCandidate],
     cancel: &AtomicBool,
-) -> Result<Vec<CarvedArtifactDto>, CommandError> {
+) -> Result<Vec<CarvedArtifact>, CommandError> {
     let repo = ArtifactRepo::new(conn);
     let mut output = Vec::with_capacity(candidates.len());
     let mut nodes = Vec::new();
     let mut artifacts = Vec::new();
     for candidate in candidates {
-        let artifact = artifact(candidate)?;
+        let artifact = artifact(candidate, source_revision)?;
         if let Some(previous) = repo
             .find_by_id(&artifact.id.0)
             .map_err(CommandError::from_service_error)?
         {
-            output.push(super::access::dto(&previous, source)?);
+            output.push(super::access::from_artifact(
+                &previous,
+                source,
+                source_revision,
+            )?);
         } else {
             nodes.push(GraphNode {
                 id: artifact.id.0.clone(),
@@ -37,10 +43,17 @@ pub(super) fn persist(
                 node_type: NodeType::Artifact,
                 label: artifact.title.clone(),
                 summary: artifact.summary.clone(),
-                tags: vec!["carving".into(), "png".into()],
+                tags: vec![
+                    "carving".into(),
+                    artifact.family.trim_start_matches("carving.").into(),
+                ],
                 created_at: artifact.created_at.to_rfc3339(),
             });
-            output.push(super::access::dto(&artifact, source)?);
+            output.push(super::access::from_artifact(
+                &artifact,
+                source,
+                source_revision,
+            )?);
             artifacts.push(artifact);
         }
     }
@@ -97,7 +110,10 @@ fn persist_artifact_fingerprints(
     }
     Ok(())
 }
-fn artifact(candidate: &CarveCandidate) -> Result<Artifact, CommandError> {
+fn artifact(
+    candidate: &CarveCandidate,
+    source_revision: &SourceRevisionRef,
+) -> Result<Artifact, CommandError> {
     let length = candidate
         .length
         .ok_or_else(|| CommandError::internal("Unverified carving length"))?;
@@ -123,8 +139,9 @@ fn artifact(candidate: &CarveCandidate) -> Result<Artifact, CommandError> {
         format_name.to_ascii_lowercase(),
         hex::encode(Sha256::digest(identity))
     );
-    let attrs = serde_json::json!({"dataSourceId":candidate.source_id,"sourceRevision":candidate.revision,"view":candidate.view,
-        "addressSpace":"logicalDisk","offset":candidate.offset.to_string(),"length":length.to_string(),"sha256":digest,
+    let attrs = serde_json::json!({"dataSourceId":candidate.source_id,"sourceRevision":source_revision,
+        "inputFingerprint":candidate.revision,"view":candidate.view,
+        "addressSpace":"logicalDisk","offset":candidate.offset,"length":length,"sha256":digest,
         "hashScope":"carvedBytes","validatorVersion":candidate.validator_version,"validation":candidate.reason,"originalFileIdentity":"unknown"});
     Ok(Artifact {
         id: ArtifactId(id),

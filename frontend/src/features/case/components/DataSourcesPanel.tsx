@@ -9,12 +9,15 @@ import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { formatPartitionDisplayName, partitionDisplayLabel } from '@/lib/partition-display';
 import { DIGEST_ALGORITHMS } from '@/lib/digest-algorithms';
 import type { DataSourceSummary, DataSourcePartition } from '@/types/models';
-import type { DigestAlgorithm, EvidenceDigest } from '@/types/digest';
+import type { DigestAlgorithm } from '@/types/digest';
+import { DigestAlgorithm as TaskDigestAlgorithm, type EvidenceDigest } from '@/gen/proto/meow/digest/v1/digest_pb';
 import { orderDataSourcesByLineage } from '../data-source-lineage-model';
 import { LinuxRootMounts } from './LinuxRootMounts';
 import { createLinuxRootMountViewModel } from '../linux-root-mount-view-model';
 import { sourceKindLabel } from '@/lib/data-source-utils';
 import { StructureRunStatusContainer } from '@/features/structure-runs/StructureRunStatusContainer';
+import type { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
+import { EvidenceTaskStatus } from '@/features/jobs/components/EvidenceTaskStatus';
 
 export interface DataSourcesPanelProps {
   dataSources: DataSourceSummary[] | undefined;
@@ -223,7 +226,8 @@ export function DataSourcesPanel({
                         {logicalDiskDigest && logicalDiskDigestSourceId === source.id ? (
                           <div className="mt-1.5 space-y-1 font-mono text-[10px]">
                             <div>
-                              {logicalDiskDigest.algorithm.toUpperCase()} · {logicalDiskDigest.byteLength} bytes
+                              {TaskDigestAlgorithm[logicalDiskDigest.algorithm]} ·{' '}
+                              {logicalDiskDigest.byteLength.toString()} bytes
                             </div>
                             <div
                               className="break-all text-forensics-text"
@@ -331,6 +335,4 @@ export function DataSourcesPanel({
     </>
   );
 }
-import type { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
-import { EvidenceTaskStatus } from '@/features/jobs/components/EvidenceTaskStatus';
 import { partitionLengthLabel } from '@/features/case/partition-length';

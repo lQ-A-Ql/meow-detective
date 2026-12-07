@@ -1,47 +1,47 @@
 use domain::evidence_io::BoundFilePreview;
+use image_inspection::{
+    ExifBlockReport, ImageAnalysisReport, ImageAnalysisStatus, ImageFinding, ImageIssueSeverity,
+    ImageSegmentReport, ImageStructureHashes, ImageStructureReport, ImageWarning,
+};
 use prost::Message;
 
-use crate::{
-    dto::{
-        ImageExifBlockDto, ImageIssueSeverityDto, ImageMetadataDto, ImageMetadataStatusDto,
-        ImageMetadataWarningDto, ImageSegmentDto, ImageStructureDto, ImageStructureFindingDto,
-        ImageStructureHashesDto,
-    },
-    proto::meow::preview::image::v1 as wire,
-    CommandError,
-};
+use crate::{proto::meow::preview::image::v1 as wire, CommandError};
 
-pub fn response(result: Result<BoundFilePreview<ImageMetadataDto>, CommandError>) -> Vec<u8> {
+pub fn response(result: Result<BoundFilePreview<ImageAnalysisReport>, CommandError>) -> Vec<u8> {
     use wire::image_metadata_response::Result;
     wire::ImageMetadataResponse {
         result: Some(
             match result.and_then(|value| {
+                let report = value.value;
+                let (width, height) = report
+                    .dimensions
+                    .map_or((None, None), |(width, height)| (Some(width), Some(height)));
                 Ok(wire::ImageMetadata {
-                    status: match value.value.status {
-                        ImageMetadataStatusDto::Present => wire::MetadataStatus::Present,
-                        ImageMetadataStatusDto::Absent => wire::MetadataStatus::Absent,
-                        ImageMetadataStatusDto::Unsupported => wire::MetadataStatus::Unsupported,
-                        ImageMetadataStatusDto::Corrupt => wire::MetadataStatus::Corrupt,
-                        ImageMetadataStatusDto::Oversized => wire::MetadataStatus::Oversized,
+                    status: match report.status {
+                        ImageAnalysisStatus::Present => wire::MetadataStatus::Present,
+                        ImageAnalysisStatus::Absent => wire::MetadataStatus::Absent,
+                        ImageAnalysisStatus::Unsupported => wire::MetadataStatus::Unsupported,
+                        ImageAnalysisStatus::Corrupt => wire::MetadataStatus::Corrupt,
+                        ImageAnalysisStatus::Oversized => wire::MetadataStatus::Oversized,
                     } as i32,
-                    format: value.value.format,
-                    width: value.value.width,
-                    height: value.value.height,
-                    orientation: value.value.orientation.map(Into::into),
-                    make: value.value.make,
-                    model: value.value.model,
-                    software: value.value.software,
-                    date_time_original: value.value.date_time_original,
-                    create_date: value.value.create_date,
-                    modify_date: value.value.modify_date,
-                    lens_model: value.value.lens_model,
-                    latitude: value.value.latitude,
-                    longitude: value.value.longitude,
-                    altitude: value.value.altitude,
-                    gps_date_time: value.value.gps_date_time,
-                    warnings: value.value.warnings.into_iter().map(warning).collect(),
-                    exif_blocks: value.value.exif_blocks.into_iter().map(block).collect(),
-                    structure: value.value.structure.map(structure),
+                    format: report.format.map(|format| format.as_str().into()),
+                    width,
+                    height,
+                    orientation: report.exif.orientation.map(Into::into),
+                    make: report.exif.make,
+                    model: report.exif.model,
+                    software: report.exif.software,
+                    date_time_original: report.exif.date_time_original,
+                    create_date: report.exif.create_date,
+                    modify_date: report.exif.modify_date,
+                    lens_model: report.exif.lens_model,
+                    latitude: report.exif.latitude,
+                    longitude: report.exif.longitude,
+                    altitude: report.exif.altitude,
+                    gps_date_time: report.exif.gps_date_time,
+                    warnings: report.warnings.into_iter().map(warning).collect(),
+                    exif_blocks: report.exif_blocks.into_iter().map(block).collect(),
+                    structure: report.structure.map(structure),
                     binding: Some(
                         crate::binding::to_proto(&value.binding)
                             .map_err(CommandError::from_service_error)?,
@@ -56,26 +56,26 @@ pub fn response(result: Result<BoundFilePreview<ImageMetadataDto>, CommandError>
     .encode_to_vec()
 }
 
-pub fn severity(value: ImageIssueSeverityDto) -> wire::IssueSeverity {
+pub fn severity(value: ImageIssueSeverity) -> wire::IssueSeverity {
     match value {
-        ImageIssueSeverityDto::Info => wire::IssueSeverity::Info,
-        ImageIssueSeverityDto::Warning => wire::IssueSeverity::Warning,
-        ImageIssueSeverityDto::Error => wire::IssueSeverity::Error,
+        ImageIssueSeverity::Info => wire::IssueSeverity::Info,
+        ImageIssueSeverity::Warning => wire::IssueSeverity::Warning,
+        ImageIssueSeverity::Error => wire::IssueSeverity::Error,
     }
 }
 
-fn warning(value: ImageMetadataWarningDto) -> wire::MetadataWarning {
+fn warning(value: ImageWarning) -> wire::MetadataWarning {
     wire::MetadataWarning {
-        code: value.code,
+        code: value.code.into(),
         severity: severity(value.severity) as i32,
-        message: value.message,
+        message: value.message.into(),
         offset: value.offset,
     }
 }
 
-fn block(value: ImageExifBlockDto) -> wire::ExifBlock {
+fn block(value: ExifBlockReport) -> wire::ExifBlock {
     wire::ExifBlock {
-        source: value.source,
+        source: value.source.into(),
         offset: value.offset,
         length: value.length,
         decoded: value.decoded,
@@ -84,7 +84,7 @@ fn block(value: ImageExifBlockDto) -> wire::ExifBlock {
     }
 }
 
-fn structure(value: ImageStructureDto) -> wire::ImageStructure {
+fn structure(value: ImageStructureReport) -> wire::ImageStructure {
     wire::ImageStructure {
         declared_end: value.declared_end,
         trailing_bytes: value.trailing_bytes,
@@ -97,7 +97,7 @@ fn structure(value: ImageStructureDto) -> wire::ImageStructure {
     }
 }
 
-fn segment(value: ImageSegmentDto) -> wire::Segment {
+fn segment(value: ImageSegmentReport) -> wire::Segment {
     wire::Segment {
         kind: value.kind,
         offset: value.offset,
@@ -106,16 +106,16 @@ fn segment(value: ImageSegmentDto) -> wire::Segment {
     }
 }
 
-fn finding(value: ImageStructureFindingDto) -> wire::StructureFinding {
+fn finding(value: ImageFinding) -> wire::StructureFinding {
     wire::StructureFinding {
-        code: value.code,
+        code: value.code.into(),
         severity: severity(value.severity) as i32,
         offset: value.offset,
         detail: value.detail,
     }
 }
 
-fn hashes(value: ImageStructureHashesDto) -> wire::StructureHashes {
+fn hashes(value: ImageStructureHashes) -> wire::StructureHashes {
     wire::StructureHashes {
         whole_file_sha256: value.whole_file_sha256,
         trailing_sha256: value.trailing_sha256,

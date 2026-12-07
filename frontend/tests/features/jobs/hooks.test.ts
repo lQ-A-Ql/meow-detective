@@ -1,15 +1,17 @@
+import { create } from '@bufbuild/protobuf';
 import { createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { useJobsSnapshot, useTraceItems, useWarnings } from '@/features/jobs/hooks';
 import type { JobActivity } from '@/types/models';
+import { TraceItemSchema, WarningItemSchema } from '@/gen/proto/meow/jobs/v1/jobs_pb';
 
 describe('jobs hooks', () => {
   it('projects warnings and trace from one shared job snapshot', () => {
     const client = new QueryClient();
-    const warning = { id: 'job-1', title: 'Import warning', detail: 'One unavailable file' };
-    const trace = { id: 'job-1', ts: '2026-12-03T00:00:00Z', message: 'Import completed' };
+    const warning = create(WarningItemSchema, { id: 'job-1', title: 'Import warning', detail: 'One unavailable file' });
+    const trace = create(TraceItemSchema, { id: 'job-1', ts: '2026-12-03T00:00:00Z', message: 'Import completed' });
     const jobs: JobActivity[] = [
       {
         id: 'job-1',

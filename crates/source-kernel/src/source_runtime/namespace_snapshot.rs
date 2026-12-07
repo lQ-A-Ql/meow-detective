@@ -157,7 +157,9 @@ impl FileNamespaceSnapshot {
         &self,
     ) -> Result<domain::evidence_lineage::GenerationRef, NamespaceSnapshotError> {
         self.validate()?;
-        self.scope.generation_ref().map_err(NamespaceSnapshotError::Scope)
+        self.scope
+            .generation_ref()
+            .map_err(NamespaceSnapshotError::Scope)
     }
 
     pub fn verified_catalog_identity(

@@ -75,7 +75,7 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
                   </Button>
                 ) : null}
               </div>
-              <StructureCoverageView model={coverageSummaryModel(target.coverageSummary, t)} />
+              <StructureCoverageView model={coverageSummaryModel(target.coverage, target.complete, t)} />
               {target.lineageSubjects.length || target.sourceLineageSubjects.length ? (
                 <Disclosure
                   open={model.lineage.targetId === target.targetId}

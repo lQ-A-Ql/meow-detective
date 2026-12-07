@@ -42,7 +42,7 @@ export function useEvidenceTask(caseId?: string, contextKey = '') {
   });
   const start = useMutation({
     mutationFn: async (operation: StartOperation) => {
-      const task = await startEvidenceTask(operation.request);
+      const task = await startEvidenceTask(operation.caseId, operation.request);
       const owner: StoredDigestTaskOwner = {
         caseId: operation.caseId,
         contextKey: operation.contextKey,
@@ -70,7 +70,7 @@ export function useEvidenceTask(caseId?: string, contextKey = '') {
       : undefined;
   const status = useQuery({
     queryKey: ['evidence-task', caseId ?? null, initialTaskId ?? null],
-    queryFn: () => getEvidenceTask(initialTaskId!),
+    queryFn: () => getEvidenceTask(caseId!, initialTaskId!),
     enabled: !!caseId && !!initialTaskId,
     retry: false,
     staleTime: 0,
@@ -95,7 +95,7 @@ export function useEvidenceTask(caseId?: string, contextKey = '') {
   const cancel = useMutation({
     mutationFn: async (owner: { caseId: string; taskId: string }) => ({
       owner,
-      task: await cancelEvidenceTask(owner.taskId),
+      task: await cancelEvidenceTask(owner.caseId, owner.taskId),
     }),
     onSuccess: ({ owner, task }) => cache.setQueryData(['evidence-task', owner.caseId, task.taskId], task),
   });

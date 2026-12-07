@@ -1,5 +1,5 @@
-use std::{collections::BTreeSet, path::PathBuf};
 use super::kernel;
+use std::{collections::BTreeSet, path::PathBuf};
 
 use chrono::Utc;
 use domain::{
@@ -9,6 +9,9 @@ use domain::{
     CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType,
     FileEntry, FileEntryId,
 };
+use kernel::source_runtime::namespace_snapshot::{
+    FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
+};
 use persistence_source::{fjall, repositories::file_repo::FileRepo};
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
@@ -16,9 +19,6 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
 };
 use sha2::{Digest, Sha256};
-use kernel::source_runtime::namespace_snapshot::{
-    FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
-};
 
 pub struct Fixture {
     pub root: tempfile::TempDir,

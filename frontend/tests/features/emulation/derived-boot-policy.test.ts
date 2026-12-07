@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { derivedBootPolicy } from '@/features/emulation/derived-boot-policy';
-import type { EmulationPreflight } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { BootRoute, PreflightSchema } from '@/gen/proto/meow/emulation/v1/emulation_pb';
 
-const direct: EmulationPreflight = {
+const direct = create(PreflightSchema, {
   dataSourceId: 'source-1',
   installs: [],
-  recommendedBootRoute: 'recoveryMedia',
+  recommendedBootRoute: BootRoute.RECOVERY_MEDIA,
   directVolume: {
     bytesPerSector: 512,
-    logicalMediaBytes: 2_000_396_321_280,
-    declaredVolumeBytes: 275_402_194_432,
-    verifiedExtentBytes: 275_402_194_944,
+    logicalMediaBytes: 2_000_396_321_280n,
+    declaredVolumeBytes: 275_402_194_432n,
+    verifiedExtentBytes: 275_402_194_944n,
     volumeSerial: '4482D035A65A1162',
   },
-};
+});
 
 describe('derived boot policy', () => {
   it('requires recovery media for a direct volume and admits a verified selection', () => {
@@ -26,7 +27,7 @@ describe('derived boot policy', () => {
     for (const change of [
       { verifiedExtentBytes: undefined },
       { bytesPerSector: 4096 },
-      { verifiedExtentBytes: 0xffff_ffff * 512 },
+      { verifiedExtentBytes: 0xffff_ffffn * 512n },
     ]) {
       expect(derivedBootPolicy({ ...direct, directVolume: { ...volume, ...change } }, true).allowed).toBe(false);
     }

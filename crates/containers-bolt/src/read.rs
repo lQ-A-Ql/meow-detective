@@ -1,9 +1,13 @@
 use bbolt_rs::{Bolt, DbApi, TxApi};
-use std::path::Path;
+use std::{fs::File, path::Path};
 
 use crate::{walk::Walker, BoltError, BoltMetadata, BoltReadOptions, BoltReadReport};
 
 pub fn read_bolt(path: &Path, options: &BoltReadOptions) -> Result<BoltReadReport, BoltError> {
+    read_bolt_file(File::open(path)?, options)
+}
+
+pub fn read_bolt_file(file: File, options: &BoltReadOptions) -> Result<BoltReadReport, BoltError> {
     if options.max_entries == 0
         || options.max_output_bytes == 0
         || options.max_depth == 0
@@ -12,11 +16,11 @@ pub fn read_bolt(path: &Path, options: &BoltReadOptions) -> Result<BoltReadRepor
     {
         return Err(BoltError::InvalidOptions);
     }
-    let file = std::fs::metadata(path)?;
-    if !file.is_file() || file.len() > options.max_file_bytes {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > options.max_file_bytes {
         return Err(BoltError::FileLimit);
     }
-    let db = Bolt::open_ro(path)?;
+    let db = Bolt::open_ro_file(file)?;
     let tx = db.begin()?;
     let metadata = BoltMetadata {
         page_size: u32::try_from(db.info().page_size).map_err(|_| BoltError::InvalidOptions)?,

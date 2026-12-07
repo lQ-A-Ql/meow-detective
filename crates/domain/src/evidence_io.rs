@@ -1,5 +1,8 @@
 pub const MAX_FILE_RANGE_LENGTH: u32 = 1024 * 1024;
 
+mod content;
+pub use content::{DocumentPreview, DocumentSection, DocumentTable, TextPreview};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilePreviewKind {
     Image,

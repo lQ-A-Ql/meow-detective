@@ -169,12 +169,12 @@ function GraphSummary({ model }: { model: GraphVisualizationModel }) {
       {model.snapshot ? (
         <div className="space-y-1 rounded-none bg-transparent p-2">
           {[
-            [t('graph.stats.dataSources'), model.snapshot.dataSourceCount],
-            [t('graph.stats.crossSourceEntities'), model.snapshot.crossSourceEntityCount],
-            [t('graph.stats.crossSourceRelations'), model.snapshot.crossSourceEdgeCount],
-            [t('graph.stats.nodes'), model.snapshot.totalNodes],
-            [t('graph.stats.edges'), model.snapshot.totalEdges],
-            [t('graph.stats.density'), model.snapshot.density],
+            [t('graph.stats.dataSources'), model.snapshot.dataSourceCount.toString()],
+            [t('graph.stats.crossSourceEntities'), model.snapshot.crossSourceEntityCount.toString()],
+            [t('graph.stats.crossSourceRelations'), model.snapshot.crossSourceEdgeCount.toString()],
+            [t('graph.stats.nodes'), model.snapshot.totalNodes.toString()],
+            [t('graph.stats.edges'), model.snapshot.totalEdges.toString()],
+            [t('graph.stats.density'), model.snapshot.density.toString()],
           ].map(([label, value]) => (
             <div key={label} className="flex justify-between">
               <span>{label}</span>

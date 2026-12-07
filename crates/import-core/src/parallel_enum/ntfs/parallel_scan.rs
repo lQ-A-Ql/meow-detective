@@ -3,13 +3,11 @@ use super::batch_pipeline::{MftBatch, OrderedMftWindow};
 use super::mft_scan::{MftScan, MFT_READ_CHUNK_RECORDS};
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 use crate::parallel_enum::error::ParallelEnumError;
+use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use evidence_core::EvidenceReaderFactory;
 use rayon::prelude::*;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
-use transport::dto::import_benchmark::{
-    ImportBenchmarkPhaseDto as Phase, ImportBenchmarkStateDto as State,
-};
 
 pub(super) fn collect_batches(
     scan: &mut MftScan,

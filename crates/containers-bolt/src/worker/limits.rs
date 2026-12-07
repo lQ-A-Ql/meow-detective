@@ -1,8 +1,8 @@
+use crate::BoltWorkerLimits;
 use std::io;
-use transport::dto::bolt_reader::BoltReadLimitsDto;
 
 #[cfg(unix)]
-pub(super) fn apply(limits: &BoltReadLimitsDto) -> io::Result<()> {
+pub(super) fn apply(limits: &BoltWorkerLimits) -> io::Result<()> {
     let memory = libc::rlimit {
         rlim_cur: limits.memory_limit_bytes,
         rlim_max: limits.memory_limit_bytes,
@@ -26,7 +26,7 @@ pub(super) fn apply(limits: &BoltReadLimitsDto) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-pub(super) fn apply(limits: &BoltReadLimitsDto) -> io::Result<()> {
+pub(super) fn apply(limits: &BoltWorkerLimits) -> io::Result<()> {
     use windows_sys::Win32::System::JobObjects::*;
     // SAFETY: The Windows POD information structure permits zero initialization.
     let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };

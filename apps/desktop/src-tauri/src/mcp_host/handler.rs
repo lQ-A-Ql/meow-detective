@@ -24,9 +24,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 mod task_monitor;
+use domain::mcp::{ToolAccess, ToolCallRequest};
 use task_monitor::wait_for_background_task;
 use tokio_util::sync::CancellationToken;
-use transport::dto::mcp_host::McpHostToolCallRequestDto;
+use transport::CommandError;
 
 #[derive(Clone)]
 struct HostHandler {
@@ -74,9 +75,9 @@ impl ServerHandler for HostHandler {
                 .with_raw_output_schema(output_schema)
                 .with_annotations(ToolAnnotations::from_raw(
                     None,
-                    Some(tool.read_only),
-                    Some(tool.destructive),
-                    Some(tool.read_only),
+                    Some(tool.access == ToolAccess::Read),
+                    Some(tool.access == ToolAccess::Write),
+                    Some(tool.access == ToolAccess::Read),
                     Some(false),
                 ))
             })
@@ -93,7 +94,7 @@ impl ServerHandler for HostHandler {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let case = current_case(&context)?;
-        let request = McpHostToolCallRequestDto {
+        let request = ToolCallRequest {
             name: request.name.into_owned(),
             arguments: serde_json::Value::Object(request.arguments.unwrap_or_default()),
         };
@@ -123,7 +124,7 @@ impl ServerHandler for HostHandler {
                             }
                         };
                         match result {
-                            Ok(result) if result.success => {
+                            Ok(result) => {
                                 let result = wait_for_background_task(
                                     &state,
                                     &case_for_monitor,
@@ -131,12 +132,9 @@ impl ServerHandler for HostHandler {
                                     &task_context,
                                 )
                                 .await?;
-                                Ok(CallToolResult::structured(result.data.expect(
-                                    "successful MCP calls must provide structured data",
-                                )))
+                                Ok(CallToolResult::structured(result))
                             }
-                            Ok(result) => Ok(error_response(result)),
-                            Err(error) => Ok(error_response(super::result::failure(error))),
+                            Err(error) => Ok(error_response(error)),
                         }
                     })
                 });
@@ -151,13 +149,8 @@ impl ServerHandler for HostHandler {
         }
         let result = call_tool_as(self.state.clone(), request, Some(case), context.ct).await;
         let result = match result {
-            Ok(result) if result.success => CallToolResult::structured(
-                result
-                    .data
-                    .expect("successful MCP calls must provide structured data"),
-            ),
-            Ok(result) => error_response(result),
-            Err(error) => error_response(super::result::failure(error)),
+            Ok(result) => CallToolResult::structured(result),
+            Err(error) => error_response(error),
         };
         Ok(result.into())
     }
@@ -261,28 +254,15 @@ impl ServerHandler for HostHandler {
                 super::audit::record_protocol(&state, &case, "mcp.resources.read", false);
                 return Err(ErrorData::resource_not_found("资源不存在", None));
             }
-            let request = McpHostToolCallRequestDto {
+            let request = ToolCallRequest {
                 name: "forensics.get_case_overview".into(),
                 arguments: serde_json::json!({}),
             };
-            let result = call_tool_as(state.clone(), request, Some(case.clone()), cancel)
-                .await
-                .map_err(|error| ErrorData::internal_error(error.message, None))?;
-            super::audit::record_protocol(&state, &case, "mcp.resources.read", result.success);
-            if !result.success {
-                return Err(ErrorData::invalid_request(
-                    result
-                        .error
-                        .expect("failed MCP calls must provide a message"),
-                    None,
-                ));
-            }
-            let text = serde_json::to_string(
-                &result
-                    .data
-                    .expect("successful MCP calls must provide structured data"),
-            )
-            .map_err(|_| ErrorData::internal_error("资源编码失败", None))?;
+            let result = call_tool_as(state.clone(), request, Some(case.clone()), cancel).await;
+            super::audit::record_protocol(&state, &case, "mcp.resources.read", result.is_ok());
+            let result = result.map_err(|error| ErrorData::invalid_request(error.message, None))?;
+            let text = serde_json::to_string(&result)
+                .map_err(|_| ErrorData::internal_error("资源编码失败", None))?;
             Ok(ReadResourceResponse::from(
                 rmcp::model::ReadResourceResult::new(vec![
                     ResourceContents::TextResourceContents {
@@ -411,14 +391,17 @@ fn supports_tasks(name: &str, context: &RequestContext<RoleServer>) -> bool {
         .is_some_and(|capabilities| capabilities.supports_tasks())
 }
 
-fn error_response(result: transport::dto::mcp_host::McpHostToolCallResultDto) -> CallToolResult {
-    let mut response = CallToolResult::error(vec![ContentBlock::text(
-        result
-            .error
-            .expect("failed MCP calls must provide a message"),
-    )]);
+fn error_response(error: CommandError) -> CallToolResult {
+    let mut response = CallToolResult::error(vec![ContentBlock::text(error.message.clone())]);
     response.structured_content = Some(serde_json::json!({
-        "error":result.error_details.expect("failed MCP calls must provide typed error details")
+        "error":transport::ApiErrorDto {
+            code: error.code,
+            message: error.message,
+            category: Some(error.category),
+            details: error.details.map(|value| *value),
+            recoverable: error.recoverable.unwrap_or(false),
+            suggestion: error.suggestion,
+        }
     }));
     response
 }

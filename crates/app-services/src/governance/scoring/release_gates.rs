@@ -1,4 +1,4 @@
-use transport::dto::{
+use domain::analysis_query::{
     BenchmarkSummaryDto, GovernanceRuntimeSignalsDto, ParserSupportMatrixSummaryDto,
     ReleaseGateEntryDto, ReleaseGateStatusDto, SecurityAuditSummaryDto, VerificationChainStatusDto,
 };

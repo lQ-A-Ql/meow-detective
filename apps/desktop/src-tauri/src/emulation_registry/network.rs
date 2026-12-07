@@ -21,7 +21,7 @@ pub(super) fn build_maintenance_for_guest(
     requested: bool,
     linux: bool,
     derived_ntfs: bool,
-    preflight: &transport::dto::EmulationPreflightDto,
+    preflight: &domain::emulation::EmulationPreflight,
 ) -> Result<Option<super::materials::MaintenancePayload>, EmulationRegistryError> {
     if !requested || linux {
         return Ok(None);

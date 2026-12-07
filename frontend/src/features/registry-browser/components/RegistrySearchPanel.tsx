@@ -45,7 +45,7 @@ export function RegistrySearchPanel({
             {t('registryBrowser.search.summary', {
               keys: model.page.scannedKeys,
               values: model.page.scannedValues,
-              hits: model.page.totalMatches ?? model.page.hits.length,
+              hits: model.page.totalMatches.toString(),
               skipped: model.page.skippedCount,
             })}
           </div>

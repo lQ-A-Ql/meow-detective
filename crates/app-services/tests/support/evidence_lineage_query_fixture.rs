@@ -7,11 +7,12 @@ use std::{
 };
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::evidence_lineage::{LineageDirection, LineageReadRequest};
 use domain::{
     evidence_lineage::{
         AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceKind, EvidenceRef,
-        EvidenceScope, ExecutionEvidenceLink, LineageDirection, LineageRelationKind, ReceiptRef,
-        SupportGroup, SupportMember, SupportSemantics, VerificationClaim, VerificationKind,
+        EvidenceScope, ExecutionEvidenceLink, LineageRelationKind, ReceiptRef, SupportGroup,
+        SupportMember, SupportSemantics, VerificationClaim, VerificationKind,
     },
     structure::{ByteRange, SourceCaptureRef, StructureGoal, StructureSubmission, TargetSelector},
 };
@@ -34,7 +35,6 @@ use structure_runtime::structure_run_service::{
 use structure_runtime::structure_runtime::{
     registered_source_seed, source_scope_id, ActivityDefinition,
 };
-use transport::dto::evidence_lineage::{EvidenceLineageDirectionDto, EvidenceLineageRequestDto};
 
 pub struct Fixture {
     pub runtime: runtime::Fixture,
@@ -125,6 +125,13 @@ impl Fixture {
             let StoredStructureReceipt::Range(receipt) = &stored else {
                 panic!("real RAW range execution must produce a range receipt");
             };
+            assert_eq!(definition.work.adapter_id, "registered-source");
+            assert_eq!(receipt.adapter_version, definition.work.adapter_version);
+            assert_eq!(
+                receipt.policy_version,
+                evidence_access::structure_access::REGISTERED_READ_POLICY,
+            );
+            assert_ne!(receipt.policy_version, definition.work.policy_version);
             let range = receipt.ranges.ranges()[0];
             assert_eq!(
                 receipt.output_sha256,
@@ -142,7 +149,7 @@ impl Fixture {
                 subject,
                 vec![EvidenceRef::source_revision(capture.source.clone()).unwrap()],
                 scope.clone(),
-                &receipt.adapter_version,
+                &definition.work.adapter_version,
                 &receipt.policy_version,
                 serde_json::json!({"outputSha256":receipt.output_sha256}),
             );
@@ -203,9 +210,7 @@ impl Fixture {
         let mut result = PublishedIds::default();
         let mut execution_subjects = Vec::new();
         for reference in &references {
-            result
-                .nodes
-                .insert(serde_json::to_string(reference).unwrap());
+            result.nodes.insert(reference.canonical_id().unwrap());
             if reference.kind() == EvidenceKind::Target {
                 execution_subjects.push(reference.clone());
             }
@@ -222,10 +227,7 @@ impl Fixture {
             for link in page.items {
                 assert!(references.contains(&link.subject));
                 result.supports.insert(link.id);
-                if result
-                    .facts
-                    .insert(serde_json::to_string(&link.assertion).unwrap())
-                {
+                if result.facts.insert(link.assertion.version_id().to_owned()) {
                     execution_subjects.push(EvidenceRef::assertion(link.assertion).unwrap());
                 }
             }
@@ -277,19 +279,21 @@ impl Fixture {
     }
 }
 
-pub fn request(subject: &EvidenceRef) -> EvidenceLineageRequestDto {
-    EvidenceLineageRequestDto {
-        subject_json: serde_json::to_string(subject).unwrap(),
-        direction: EvidenceLineageDirectionDto::Reverse,
+pub fn request(subject: &EvidenceRef) -> LineageReadRequest {
+    let request = LineageReadRequest {
+        subject: subject.clone(),
+        direction: LineageDirection::Reverse,
         relations: vec![],
         max_depth: 8,
-        max_nodes: 32,
+        max_nodes: 64,
         max_edges: 64,
         page_size: 64,
         page_bytes: 1024 * 1024,
         include_execution: true,
         cursor: None,
-    }
+    };
+    request.validate().unwrap();
+    request
 }
 
 fn definition_for(

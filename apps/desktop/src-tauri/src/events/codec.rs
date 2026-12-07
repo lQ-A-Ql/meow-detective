@@ -1,8 +1,6 @@
+use domain::structure_query::{RunSignal, RunSignalScope};
 use import_core::application_events::{ApplicationEvent, JobChange};
-use transport::{
-    dto::{StructureRunSignalDto, StructureRunSignalScopeDto},
-    proto::meow::events::{lifecycle::v1 as life, v1::event_frame::Payload},
-};
+use transport::proto::meow::events::{lifecycle::v1 as life, v1::event_frame::Payload};
 
 pub(crate) fn application(event: &ApplicationEvent) -> Payload {
     match event {
@@ -79,20 +77,17 @@ pub(crate) fn application(event: &ApplicationEvent) -> Payload {
     }
 }
 
-pub(crate) fn structure(value: &StructureRunSignalDto) -> life::StructureRunChanged {
+pub(crate) fn structure(value: &RunSignal) -> life::StructureRunChanged {
     use life::structure_run_changed::Scope;
     life::StructureRunChanged {
         case_id: value.case_id.clone(),
         run_id: value.run_id.clone(),
         attempt_id: value.attempt_id.clone(),
         attempt_number: value.attempt_number,
-        sequence: value
-            .sequence
-            .parse()
-            .expect("persisted structure event sequence"),
+        sequence: value.sequence,
         scope: Some(match &value.scope {
-            StructureRunSignalScopeDto::Run => Scope::Run(life::StructureRunRoot {}),
-            StructureRunSignalScopeDto::Activity {
+            RunSignalScope::Run => Scope::Run(life::StructureRunRoot {}),
+            RunSignalScope::Activity {
                 work_key,
                 subject_id,
                 target_id,
@@ -101,11 +96,9 @@ pub(crate) fn structure(value: &StructureRunSignalDto) -> life::StructureRunChan
                 subject_id: subject_id.clone(),
                 target_id: target_id.clone(),
             }),
-            StructureRunSignalScopeDto::Target { target_id } => {
-                Scope::Target(life::StructureRunTarget {
-                    target_id: target_id.clone(),
-                })
-            }
+            RunSignalScope::Target { target_id } => Scope::Target(life::StructureRunTarget {
+                target_id: target_id.clone(),
+            }),
         }),
     }
 }

@@ -1,61 +1,113 @@
-use crate::state::AppState;
-use tauri::{AppHandle, State};
+use crate::{
+    commands::command_support::{require_case, run_bound_case_read_command},
+    state::AppState,
+};
+use tauri::{
+    ipc::{Request, Response},
+    AppHandle, State,
+};
 use transport::{
-    dto::{EvidenceTaskDto, EvidenceTaskRequestDto},
+    proto::meow::{content::index::v1 as index, tasks::request::v1 as wire},
     CommandError,
 };
 
-use super::command_support::run_case_read_command;
-
-#[tauri::command]
-pub async fn get_content_index_coverage(
+#[tauri::command(async)]
+pub fn get_content_index_coverage(
     state: State<'_, AppState>,
-    data_source_id: String,
-) -> Result<transport::dto::ContentIndexCoverageDto, CommandError> {
-    let app_state = state.inner().clone();
-    run_case_read_command(app_state, move |conn, active| {
-        app_services::content_index_service::coverage::get(
-            conn,
-            &active.case_root,
-            &active.meta.id,
-            &data_source_id,
-        )
-    })
-    .await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = crate::commands::protobuf::decode::<index::ContentIndexCoverageRequest>(&request)
+        .and_then(transport::evidence_tasks::coverage_request)
+        .and_then(|source| {
+            let expected = require_case(state.inner(), &source.case_id)?;
+            Ok((source, expected))
+        });
+    let state = state.inner().clone();
+    async move {
+        let result = match input {
+            Ok((source, expected)) => {
+                run_bound_case_read_command(state, expected, move |connection, active| {
+                    app_services::content_index_service::coverage::get(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &source,
+                    )
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::evidence_tasks::coverage_response(result))
+    }
 }
-#[tauri::command]
-pub async fn start_evidence_task(
+
+#[tauri::command(async)]
+pub fn start_evidence_task(
     state: State<'_, AppState>,
     app: AppHandle,
-    request: EvidenceTaskRequestDto,
-) -> Result<EvidenceTaskDto, CommandError> {
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = crate::commands::protobuf::decode::<wire::StartEvidenceTaskRequest>(&request)
+        .and_then(transport::evidence_tasks::start_request)
+        .and_then(|(case_id, request)| Ok((require_case(state.inner(), &case_id)?, request)));
     let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::evidence_task_jobs::start(state, app, request)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+    async move {
+        let result = match input {
+            Ok((expected, request)) => tauri::async_runtime::spawn_blocking(move || {
+                crate::evidence_task_jobs::start(state, app, expected, request)
+            })
+            .await
+            .map_err(CommandError::from_join_error)
+            .and_then(|result| result),
+            Err(error) => Err(error),
+        };
+        Response::new(transport::evidence_tasks::response(result))
+    }
 }
-#[tauri::command]
-pub async fn get_evidence_task(
+
+#[tauri::command(async)]
+pub fn get_evidence_task(
     state: State<'_, AppState>,
-    task_id: String,
-) -> Result<EvidenceTaskDto, CommandError> {
-    let app_state = state.inner().clone();
-    run_case_read_command(app_state, move |conn, active| {
-        app_services::evidence_tasks::get(conn, &active.meta.id, &task_id)
-    })
-    .await
-}
-#[tauri::command]
-pub async fn cancel_evidence_task(
-    state: State<'_, AppState>,
-    task_id: String,
-) -> Result<EvidenceTaskDto, CommandError> {
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = crate::commands::protobuf::decode::<wire::EvidenceTaskRequestById>(&request)
+        .and_then(transport::evidence_tasks::task_request)
+        .and_then(|(case_id, task)| Ok((require_case(state.inner(), &case_id)?, task)));
     let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::evidence_task_jobs::cancel(&state, &task_id)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+    async move {
+        let result = match input {
+            Ok((expected, task)) => {
+                run_bound_case_read_command(state, expected, move |connection, active| {
+                    app_services::evidence_tasks::get(connection, &active.meta.id, &task)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::evidence_tasks::response(result))
+    }
+}
+
+#[tauri::command(async)]
+pub fn cancel_evidence_task(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = crate::commands::protobuf::decode::<wire::EvidenceTaskRequestById>(&request)
+        .and_then(transport::evidence_tasks::task_request)
+        .and_then(|(case_id, task)| Ok((require_case(state.inner(), &case_id)?, task)));
+    let state = state.inner().clone();
+    async move {
+        let result = match input {
+            Ok((expected, task)) => tauri::async_runtime::spawn_blocking(move || {
+                crate::evidence_task_jobs::cancel(&state, expected, &task)
+            })
+            .await
+            .map_err(CommandError::from_join_error)
+            .and_then(|result| result),
+            Err(error) => Err(error),
+        };
+        Response::new(transport::evidence_tasks::response(result))
+    }
 }

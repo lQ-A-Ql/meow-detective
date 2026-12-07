@@ -418,7 +418,7 @@ fn reject_cancelled_after_enumeration(ctx: &mut ImportJobContext<'_>) -> Result<
     emit_import_cancellation_state(
         ctx.event_sink(),
         ctx.job_id,
-        transport::dto::CancellationStateDto::Acknowledged,
+        domain::import::CancellationState::Acknowledged,
         false,
         "Import cancellation acknowledged after enumeration",
     );
@@ -434,7 +434,7 @@ fn mark_draining_enumeration(ctx: &ImportJobContext<'_>) {
     emit_import_cancellation_state(
         ctx.event_sink(),
         ctx.job_id,
-        transport::dto::CancellationStateDto::Draining,
+        domain::import::CancellationState::Draining,
         false,
         "Cancellation acknowledged; draining enumeration workers",
     );

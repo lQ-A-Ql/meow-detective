@@ -3,16 +3,16 @@
 use std::sync::atomic::AtomicBool;
 
 use super::image_structure::{
-    analyze_image, to_dto, ImageAnalyzeOptions, ImageByteSource, ImageStructureError,
+    analyze_image, ImageAnalyzeOptions, ImageByteSource, ImageStructureError,
 };
 use super::{open_file_handle_real, read_preview_bytes_for_file, PreviewReadContext};
 use crate::file_service::FileServiceError;
-use transport::dto::ImageMetadataDto;
+use image_inspection::ImageAnalysisReport;
 
 pub fn image_metadata_for_file<C>(
     mut context: C,
     file_id: &str,
-) -> Result<ImageMetadataDto, FileServiceError>
+) -> Result<ImageAnalysisReport, FileServiceError>
 where
     C: PreviewReadContext,
 {
@@ -22,13 +22,12 @@ where
         file_id,
         size: handle.size,
     };
-    let report = analyze_image(
+    analyze_image(
         &mut source,
         &ImageAnalyzeOptions::viewer(),
         &AtomicBool::new(false),
     )
-    .map_err(ImageStructureError::into_file_service_error)?;
-    Ok(to_dto(report))
+    .map_err(ImageStructureError::into_file_service_error)
 }
 
 struct PreviewImageSource<'a, C> {
