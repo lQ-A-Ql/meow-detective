@@ -11,9 +11,7 @@ use evidence_emulation::{
 };
 
 use super::recovery_media::RecoveryMedia;
-use super::workspace::{
-    EmulationProvenance, ProvenanceGuest, ProvenanceIds, RecoveryMediaProvenance, SessionWorkspace,
-};
+use super::workspace::SessionWorkspace;
 use super::EmulationRegistryError;
 
 /// The helper executable is delivered read-only inside the guest; anything
@@ -116,7 +114,6 @@ pub(super) fn prepare_machine_materials(
     workspace: &SessionWorkspace,
     identity: &ParentIdentity,
     spec: MachineSpec<'_>,
-    ids: ProvenanceIds<'_>,
     recovery_media: Option<&RecoveryMedia>,
     options: VmOptions,
     maintenance: Option<&MaintenancePayload>,
@@ -162,25 +159,7 @@ pub(super) fn prepare_machine_materials(
     workspace
         .write_vmx(&rendered_vmx)
         .map_err(|error| EmulationRegistryError::Workspace(error.to_string()))?;
-    workspace
-        .write_provenance(&EmulationProvenance::new(
-            ids,
-            identity,
-            ProvenanceGuest {
-                firmware: spec.firmware,
-                options,
-                disk_adapter,
-                disk_adapter_reason: spec.disk_adapter_reason,
-                maintenance_media: maintenance.is_some(),
-                derived_ntfs: spec.derived_ntfs,
-            },
-            recovery_media.map(|media| RecoveryMediaProvenance {
-                file_name: media.file_name(),
-                length: media.length(),
-                sha256: media.sha256(),
-            }),
-        ))
-        .map_err(|error| EmulationRegistryError::Workspace(error.to_string()))
+    Ok(())
 }
 
 pub(super) fn detect_firmware(

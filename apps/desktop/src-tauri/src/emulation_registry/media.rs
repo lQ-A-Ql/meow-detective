@@ -74,15 +74,7 @@ impl EmulationRegistry {
             case_id: &case.0,
             data_source_id: &source.0,
         };
-        super::media_materials::write_machine(
-            workspace,
-            &media,
-            plan,
-            &guest,
-            options,
-            ids,
-            resources.dependencies(),
-        )?;
+        super::media_materials::write_machine(workspace, &media, &resources, &guest, options, ids)?;
         resources.validate()?;
         let status = EmulationSessionStatus {
             session_id: session_id.clone(),
@@ -102,11 +94,7 @@ impl EmulationRegistry {
                 disk: Some(selected),
                 media,
                 media_plan: Some(plan.clone()),
-                dependency_ids: resources
-                    .dependencies()
-                    .iter()
-                    .map(|item| item.source_id.clone())
-                    .collect(),
+                dependencies: resources.dependencies().to_vec(),
                 source_resources: Some(resources),
                 backend: None,
                 vmware: None,

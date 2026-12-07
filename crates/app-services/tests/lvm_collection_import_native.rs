@@ -154,6 +154,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     assert_eq!(logical.kind, domain::DataSourceKind::LvmLogicalVolume);
     let media = source_reconstruction::mount_service::plan_emulation_media(
         &connection,
+        &case.case_root,
         &case.meta.id,
         &logical.id,
     )
@@ -512,11 +513,23 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     assert_eq!(processing.len(), 1);
     assert!(processing.iter().all(|phase| phase.state
         == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready));
+    let content = app_services::evidence_tasks::plan(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+        domain::evidence_task::EvidenceTaskRequest::ContentIndex(
+            domain::evidence_task::ContentIndexRequest {
+                source_revision: logical_revision.clone(),
+            },
+        ),
+        None,
+    )
+    .unwrap();
     let index_summary = content_index_service::build(
         &connection,
         &case.case_root,
         &case.meta.id,
-        &logical.id.0,
+        &content.input,
         &cancel,
         &|_, _| {},
     )

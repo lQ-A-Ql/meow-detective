@@ -14,24 +14,43 @@ pub const MAX_EMULATION_MEDIA: usize = 15;
 
 pub struct EmulationMediaPlan {
     pub selected: DataSource,
-    pub media: Vec<(DataSource, SourceRevisionRef)>,
+    pub media: Vec<EmulationMedium>,
     pub dependencies: Vec<SourceRevisionRef>,
+}
+
+pub struct EmulationMedium {
+    pub(super) source: DataSource,
+    pub(super) scope: source_kernel::source_runtime::read_scope::SourceReadScope,
 }
 
 pub fn plan_emulation_media(
     conn: &Connection,
+    root: &Path,
     case: &CaseId,
     source: &DataSourceId,
 ) -> Result<EmulationMediaPlan, MountServiceError> {
-    let selected = DataSourceRepo::new(conn)
+    let transaction = conn
+        .unchecked_transaction()
+        .map_err(persistence_sqlite::DbError::from)?;
+    let selected = DataSourceRepo::new(&transaction)
         .find_by_id(case, source)?
         .ok_or_else(|| MountServiceError::NotFound(source.0.clone()))?;
-    let reference = SourceRevisionRepo::new(conn).current(&case.0, &source.0)?.0;
-    resolve_media(conn, case, selected, reference)
+    let reference = SourceRevisionRepo::new(&transaction)
+        .current(&case.0, &source.0)?
+        .0;
+    let plan = resolve_media(&transaction, root, case, selected, reference)?;
+    transaction
+        .commit()
+        .map_err(persistence_sqlite::DbError::from)?;
+    for medium in &plan.media {
+        medium.scope.validate_full()?;
+    }
+    Ok(plan)
 }
 
 pub(super) fn resolve_media(
     conn: &Connection,
+    root: &Path,
     case: &CaseId,
     selected: DataSource,
     reference: SourceRevisionRef,
@@ -81,7 +100,14 @@ pub(super) fn resolve_media(
                 | DataSourceKind::CephRbd
                 | DataSourceKind::NestedRange
         ) {
-            media.insert(item.id.0.clone(), (item.clone(), reference));
+            let scope = media_source_scope(conn, root, &reference)?;
+            media.insert(
+                item.id.0.clone(),
+                EmulationMedium {
+                    source: item.clone(),
+                    scope,
+                },
+            );
         } else {
             return Err(MountServiceError::Unsupported(
                 "source does not provide block media".into(),

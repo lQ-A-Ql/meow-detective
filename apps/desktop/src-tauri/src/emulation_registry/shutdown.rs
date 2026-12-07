@@ -25,7 +25,9 @@ impl EmulationRegistry {
         self.cleanup_matching(|entry| {
             entry.case_id == case_id
                 && (entry.status.data_source_id == data_source_id
-                    || entry.dependency_ids.iter().any(|id| id == data_source_id))
+                    || entry.dependencies.iter().any(|reference| {
+                        reference.case_id == case_id && reference.source_id == data_source_id
+                    }))
         })
     }
 

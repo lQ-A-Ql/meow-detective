@@ -13,10 +13,13 @@ fn physical_provider_reads_the_prepared_source_and_rejects_a_new_revision() {
     let prepared = MountService::new(&fixture.connection, fixture.root.path(), &fixture.case)
         .physical(&domain::DataSourceId(fixture.reference.source_id.clone()))
         .unwrap();
+    assert_eq!(prepared.binding().capture().source, fixture.reference);
     let mut bytes = [0; 512];
     prepared.provider.read_exact_at(0, &mut bytes).unwrap();
     assert_eq!(bytes, [0x35; 512]);
     fixture.replace_revision();
+    assert!(prepared.validate().is_err());
+    assert!(prepared.device().is_err());
     assert!(prepared.provider.read_exact_at(0, &mut bytes).is_err());
 }
 
@@ -26,7 +29,7 @@ fn physical_device_uses_the_prepared_geometry() {
     let device = MountService::new(&fixture.connection, fixture.root.path(), &fixture.case)
         .physical(&fixture.source.id)
         .unwrap()
-        .into_device()
+        .device()
         .unwrap();
     assert_eq!(device.geometry().block_count(), 2);
 }

@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use physical_mount::{PhysicalMount, PhysicalMountError};
-use source_reconstruction::mount_service::{MountService, MountServiceError};
+use source_reconstruction::mount_service::{
+    MountService, MountServiceError, PreparedPhysicalMount,
+};
 use thiserror::Error;
 use transport::dto::{MountModeDto, MountStateDto, MountStatusDto, MountTargetDto};
 
@@ -15,6 +17,7 @@ struct PhysicalMountEntry {
     case_id: String,
     status: MountStatusDto,
     mount: PhysicalMount,
+    source: PreparedPhysicalMount,
 }
 
 #[derive(Debug, Error)]
@@ -65,13 +68,17 @@ impl PhysicalMountRegistry {
         case_id: &domain::CaseId,
         data_source_id: &domain::DataSourceId,
     ) -> Result<MountStatusDto, PhysicalMountRegistryError> {
-        self.reject_duplicate(data_source_id)?;
+        self.reject_duplicate(case_id, data_source_id)?;
         let prepared = MountService::new(case_conn, case_root, case_id).physical(data_source_id)?;
+        let binding = prepared.binding();
         tracing::info!(
             data_source_id = %data_source_id.0,
+            source_revision = binding.capture().source.revision,
+            scope_fingerprint = binding.scope_fingerprint(),
             "Starting read-only physical-disk mount"
         );
-        let mount = PhysicalMount::start(prepared.into_device()?)?;
+        let mount = PhysicalMount::start(prepared.device()?)?;
+        prepared.validate()?;
         let mount_id = mount.mount_id().to_string();
         let device_path = mount.physical_device_path().map(str::to_string);
         let status = MountStatusDto {
@@ -101,6 +108,7 @@ impl PhysicalMountRegistry {
                     case_id: case_id.0.clone(),
                     status: status.clone(),
                     mount,
+                    source: prepared,
                 },
             );
         Ok(status)
@@ -125,8 +133,26 @@ impl PhysicalMountRegistry {
             .lock()
             .map_err(|_| PhysicalMountRegistryError::LockPoisoned)?
             .get(mount_id)
-            .map(|entry| entry.status.clone())
             .ok_or_else(|| PhysicalMountRegistryError::NotFound(mount_id.to_string()))
+            .and_then(|entry| {
+                entry.source.validate()?;
+                Ok(entry.status.clone())
+            })
+    }
+
+    pub(crate) fn binding(
+        &self,
+        mount_id: &str,
+    ) -> Result<domain::structure::SourceBinding, PhysicalMountRegistryError> {
+        let entries = self
+            .entries
+            .lock()
+            .map_err(|_| PhysicalMountRegistryError::LockPoisoned)?;
+        let entry = entries
+            .get(mount_id)
+            .ok_or_else(|| PhysicalMountRegistryError::NotFound(mount_id.into()))?;
+        entry.source.validate()?;
+        Ok(entry.source.binding())
     }
 
     pub(crate) fn list(&self) -> Result<Vec<MountStatusDto>, PhysicalMountRegistryError> {
@@ -135,8 +161,11 @@ impl PhysicalMountRegistry {
             .lock()
             .map_err(|_| PhysicalMountRegistryError::LockPoisoned)?
             .values()
-            .map(|entry| entry.status.clone())
-            .collect::<Vec<_>>();
+            .map(|entry| {
+                entry.source.validate()?;
+                Ok(entry.status.clone())
+            })
+            .collect::<Result<Vec<_>, PhysicalMountRegistryError>>()?;
         mounts.sort_by(|left, right| left.target.mount_id.cmp(&right.target.mount_id));
         Ok(mounts)
     }
@@ -157,6 +186,7 @@ impl PhysicalMountRegistry {
 
     fn reject_duplicate(
         &self,
+        case_id: &domain::CaseId,
         data_source_id: &domain::DataSourceId,
     ) -> Result<(), PhysicalMountRegistryError> {
         let duplicate = self
@@ -164,7 +194,9 @@ impl PhysicalMountRegistry {
             .lock()
             .map_err(|_| PhysicalMountRegistryError::LockPoisoned)?
             .values()
-            .any(|entry| entry.status.target.data_source_id == data_source_id.0);
+            .any(|entry| {
+                entry.case_id == case_id.0 && entry.status.target.data_source_id == data_source_id.0
+            });
         if duplicate {
             return Err(PhysicalMountRegistryError::AlreadyMounted);
         }

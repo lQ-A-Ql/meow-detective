@@ -18,16 +18,10 @@ pub(super) enum PreparedPhysicalImageKind {
     MdRaid,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PreparedPhysicalMountSource {
-    pub source_path: PathBuf,
-    pub image_kind: PreparedPhysicalImageKind,
-}
-
 pub(super) fn prepare_physical_mount_source(
     case_conn: &Connection,
     data_source_id: &DataSourceId,
-) -> Result<PreparedPhysicalMountSource, MountServiceError> {
+) -> Result<PreparedPhysicalImageKind, MountServiceError> {
     let repo = DataSourceRepo::new(case_conn);
     let storage = repo
         .find_storage(data_source_id)?
@@ -41,17 +35,22 @@ pub(super) fn prepare_physical_mount_source(
     if source_kind != DataSourceKind::MdRaid {
         validate_source_identity(&source_path, repo.source_evidence_size(data_source_id)?)?;
     }
-    Ok(PreparedPhysicalMountSource {
-        source_path,
-        image_kind: prepared_kind(&source_kind)?,
-    })
+    prepared_kind(&source_kind)
 }
 
 pub fn record_physical_mount_audit(
     case_conn: &Connection,
     case_id: &domain::CaseId,
     status: &MountStatusDto,
+    binding: &domain::structure::SourceBinding,
 ) -> Result<(), MountServiceError> {
+    if binding.capture().source.case_id != case_id.0
+        || binding.capture().source.source_id != status.target.data_source_id
+    {
+        return Err(MountServiceError::SourceNotReady(
+            "physical mount binding does not match its audit record".into(),
+        ));
+    }
     let details = serde_json::json!({
         "status": "mounted",
         "mode": "physicalDisk",
@@ -59,6 +58,7 @@ pub fn record_physical_mount_audit(
         "physicalDevicePath": status.target.physical_device_path,
         "targetAddress": status.target.target_address,
         "readOnly": true,
+        "sourceBinding": binding,
     });
     AuditRepo::new(case_conn).log(
         Some(&case_id.0),

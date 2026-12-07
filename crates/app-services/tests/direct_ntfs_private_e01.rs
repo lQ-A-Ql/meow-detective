@@ -48,9 +48,8 @@ fn existing_case_direct_volume_preflight_is_read_only_and_explicit() {
     assert!(geometry.declared_volume_bytes > 0);
     assert!(geometry.verified_extent_bytes.is_some());
     assert!(matches!(
-        source_reconstruction::mount_service::prepare_emulation_disk_layout(
-            &conn, &case, &source, false
-        ),
+        source_reconstruction::mount_service::EmulationService::new(&conn, &root, &case)
+            .prepare(&source, false),
         Err(source_reconstruction::mount_service::MountServiceError::DirectVolumeRecoveryRequired)
     ));
     println!(

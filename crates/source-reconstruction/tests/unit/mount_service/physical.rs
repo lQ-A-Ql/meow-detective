@@ -1,10 +1,13 @@
-use domain::{CaseId, DataSourceKind};
+use domain::DataSourceKind;
 use persistence_sqlite::repositories::audit_repo::AuditRepo;
 use transport::dto::{MountModeDto, MountStateDto, MountStatusDto, MountTargetDto};
 
 use super::{
     prepared_kind, record_physical_mount_audit, MountServiceError, PreparedPhysicalImageKind,
 };
+
+#[path = "registered_case.rs"]
+mod registered_case;
 
 #[test]
 fn physical_mount_kind_accepts_only_e01_and_raw_images() {
@@ -21,18 +24,33 @@ fn physical_mount_kind_accepts_only_e01_and_raw_images() {
 
 #[test]
 fn physical_mount_audit_preserves_mount_identity_and_read_only_target() {
-    let connection = persistence_sqlite::open_in_memory().expect("open audit database");
-    persistence_sqlite::runner::run_all(&connection).expect("run audit schema migrations");
-    let status = physical_mount_status();
+    let fixture = registered_case::RegisteredCase::new(&vec![0x61; 4096]);
+    let prepared = crate::mount_service::MountService::new(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case,
+    )
+    .physical(&fixture.source.id)
+    .unwrap();
+    let mut status = physical_mount_status();
+    status.target.data_source_id = fixture.source.id.0.clone();
 
-    record_physical_mount_audit(&connection, &CaseId("case-physical".to_string()), &status)
-        .expect("persist physical mount audit");
+    record_physical_mount_audit(
+        &fixture.connection,
+        &fixture.case,
+        &status,
+        &prepared.binding(),
+    )
+    .expect("persist physical mount audit");
 
-    let entries = AuditRepo::new(&connection)
-        .query(Some("case-physical"), Some("image.mount"), 10, 0)
+    let entries = AuditRepo::new(&fixture.connection)
+        .query(Some(&fixture.case.0), Some("image.mount"), 10, 0)
         .expect("query physical mount audit");
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].resource_id.as_deref(), Some("source-physical"));
+    assert_eq!(
+        entries[0].resource_id.as_deref(),
+        Some(fixture.source.id.0.as_str())
+    );
     let details: serde_json::Value =
         serde_json::from_str(&entries[0].details).expect("parse audit details");
     assert_eq!(details["mountId"], "physical-1");
@@ -40,18 +58,29 @@ fn physical_mount_audit_preserves_mount_identity_and_read_only_target() {
     assert_eq!(details["readOnly"], true);
     assert_eq!(details["physicalDevicePath"], r"\\.\PhysicalDrive42");
     assert_eq!(details["targetAddress"], "127.0.0.1:3260");
+    assert_eq!(
+        details["sourceBinding"]["capture"]["source"],
+        serde_json::to_value(&fixture.reference).unwrap()
+    );
 }
 
 #[test]
 fn physical_mount_audit_reports_database_failure_for_command_rollback() {
     let connection = rusqlite::Connection::open_in_memory().expect("open unmigrated database");
-
-    let error = record_physical_mount_audit(
-        &connection,
-        &CaseId("case-physical".to_string()),
-        &physical_mount_status(),
+    let fixture = registered_case::RegisteredCase::new(&vec![0x61; 4096]);
+    let prepared = crate::mount_service::MountService::new(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case,
     )
-    .expect_err("missing audit schema must fail");
+    .physical(&fixture.source.id)
+    .unwrap();
+    let mut status = physical_mount_status();
+    status.target.data_source_id = fixture.source.id.0.clone();
+
+    let error =
+        record_physical_mount_audit(&connection, &fixture.case, &status, &prepared.binding())
+            .expect_err("missing audit schema must fail");
 
     assert!(matches!(error, MountServiceError::Database(_)));
 }

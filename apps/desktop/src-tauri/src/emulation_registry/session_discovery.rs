@@ -23,8 +23,9 @@ pub(super) enum SessionDiscoveryError {
 #[serde(rename_all = "camelCase")]
 struct ProvenanceRecord {
     session_id: String,
+    case_id: String,
     data_source_id: String,
-    dependency_ids: Vec<String>,
+    source_binding: domain::structure::SourceBinding,
 }
 
 /// Finds a VM belonging to `data_source_id` that is currently listed by
@@ -32,10 +33,12 @@ struct ProvenanceRecord {
 /// release/cleanup; discovery must not affect another investigator's VM.
 pub(super) fn find_active_session(
     case_root: &Path,
+    case_id: &str,
     data_source_id: &str,
 ) -> Result<Option<String>, SessionDiscoveryError> {
     find_active_session_with(
         case_root,
+        case_id,
         data_source_id,
         |vmx| match vmware::is_vmx_running(vmx) {
             Ok(running) => Ok(running),
@@ -47,6 +50,7 @@ pub(super) fn find_active_session(
 
 pub(super) fn find_active_session_with<F>(
     case_root: &Path,
+    case_id: &str,
     data_source_id: &str,
     mut is_running: F,
 ) -> Result<Option<String>, SessionDiscoveryError>
@@ -75,8 +79,17 @@ where
         let Some(record) = read_provenance(&root)? else {
             continue;
         };
-        if (record.data_source_id != data_source_id
-            && !record.dependency_ids.iter().any(|id| id == data_source_id))
+        if record.case_id != case_id
+            || record.source_binding.capture().source.case_id != record.case_id
+            || record.source_binding.capture().source.source_id != record.data_source_id
+            || (record.data_source_id != data_source_id
+                && !record
+                    .source_binding
+                    .dependencies()
+                    .iter()
+                    .any(|reference| {
+                        reference.case_id == record.case_id && reference.source_id == data_source_id
+                    }))
             || !valid_session_id(&record.session_id)
         {
             continue;

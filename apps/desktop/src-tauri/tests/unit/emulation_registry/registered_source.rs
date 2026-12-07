@@ -1,0 +1,141 @@
+use std::{path::PathBuf, sync::atomic::AtomicBool};
+
+use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use persistence_sqlite::repositories::{
+    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    source_revision_repo::SourceRevisionRepo,
+};
+use sha2::{Digest, Sha256};
+
+pub struct RegisteredSource {
+    pub active: source_kernel::active_case::ActiveCase,
+    pub source: DataSource,
+    pub reference: domain::structure::SourceRevisionRef,
+    pub _root: tempfile::TempDir,
+}
+
+impl RegisteredSource {
+    pub fn new(bytes: &[u8]) -> Self {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.codex-tmp/emulation-provenance");
+        std::fs::create_dir_all(&directory).unwrap();
+        let root = tempfile::tempdir_in(directory).unwrap();
+        let active = app_services::case_service::create_case(
+            &root.path().join("cases"),
+            "Emulation binding",
+            None,
+        )
+        .unwrap();
+        let path = root.path().join("source.raw");
+        std::fs::write(&path, bytes).unwrap();
+        let source = DataSource {
+            id: DataSourceId(uuid::Uuid::new_v4().to_string()),
+            name: "Registered media".into(),
+            kind: DataSourceKind::Raw,
+            source_path: path,
+            imported_at: chrono::Utc::now(),
+            provenance: DataSourceProvenance::unknown(),
+        };
+        let connection = active.connection().unwrap();
+        let mut storage = DataSourceStorage::source_db(&source.id.0, Some("windows"), None);
+        storage.import_state = "ready".into();
+        DataSourceRepo::new(&connection)
+            .insert_with_storage(&active.meta.id, &source, &storage)
+            .unwrap();
+        let control =
+            source_kernel::source_db::open_source_db(&active.case_root, &source.id).unwrap();
+        DataSourceRepo::new(&control)
+            .upsert_source_local_metadata(&active.meta.id, &source)
+            .unwrap();
+        let content = evidence_access::source_runtime::content::capture(
+            &source.source_path,
+            &source.kind,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let digest = hex::encode(Sha256::digest(bytes));
+        let reference = SourceRevisionRepo::new(&connection)
+            .bind(
+                &active.meta.id.0,
+                &source.id.0,
+                &domain::structure::SourceRevisionContent::captured(
+                    domain::structure::AcquisitionId(format!("capture:{}", source.id.0)),
+                    bytes.len() as u64,
+                    Some(content.metadata_identity()),
+                    digest.clone(),
+                ),
+                true,
+            )
+            .unwrap();
+        evidence_access::source_runtime::content::persist_registered_content(
+            &control, &reference, &content,
+        )
+        .unwrap();
+        let store = persistence_source::detail::open_store_for_write(&control)
+            .unwrap()
+            .unwrap();
+        let runtime =
+            source_kernel::source_db::open_fjall_source_for_build(&control, &source.id).unwrap();
+        runtime
+            .partition_replace_by_source(
+                &source.id.0,
+                &[],
+                persistence_source::fjall::PersistMode::SyncAll,
+            )
+            .unwrap();
+        runtime.partition_projection_publish(&source.id.0).unwrap();
+        persistence_source::fjall::replace_source_generation(
+            &store,
+            &source.id.0,
+            "emulation-provenance",
+            &digest,
+        )
+        .unwrap();
+        let key = persistence_source::fjall::encode_key(
+            "projection",
+            &[persistence_source::fjall::KeyPart::Text(
+                source.id.0.clone(),
+            )],
+        )
+        .unwrap();
+        store
+            .write_envelope(
+                persistence_source::fjall::KeyspaceName::Meta,
+                key,
+                &persistence_source::fjall::VersionedEnvelope::new(
+                    "source_projection_complete",
+                    1,
+                    format!("projection:{}", source.id.0),
+                    &source.id.0,
+                    1,
+                    source.id.0.as_bytes().to_vec(),
+                ),
+                persistence_source::fjall::PersistMode::SyncAll,
+            )
+            .unwrap();
+        drop(runtime);
+        drop(store);
+        drop(control);
+        drop(connection);
+        Self {
+            active,
+            source,
+            reference,
+            _root: root,
+        }
+    }
+
+    pub fn resources(
+        &self,
+        recovery: bool,
+    ) -> source_reconstruction::mount_service::PreparedEmulationResources {
+        let connection = self.active.connection().unwrap();
+        source_reconstruction::mount_service::EmulationService::new(
+            &connection,
+            &self.active.case_root,
+            &self.active.meta.id,
+        )
+        .prepare(&self.source.id, recovery)
+        .unwrap()
+    }
+}

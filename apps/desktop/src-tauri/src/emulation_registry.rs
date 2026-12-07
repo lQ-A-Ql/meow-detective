@@ -129,7 +129,7 @@ struct EmulationEntry {
     media: Vec<media::SessionMedia>,
     media_plan: Option<transport::dto::EmulationMediaPlanDto>,
     source_resources: Option<source_reconstruction::mount_service::PreparedEmulationResources>,
-    dependency_ids: Vec<String>,
+    dependencies: Vec<domain::structure::SourceRevisionRef>,
     backend: Option<EmulationBackendHandle>,
     vmware: Option<VmwareControl>,
     boot_started_at: Option<Instant>,

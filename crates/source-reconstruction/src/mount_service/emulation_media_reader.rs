@@ -1,18 +1,7 @@
 use super::MountServiceError;
-use domain::{structure::SourceRevisionRef, CaseId, DataSource, DataSourceKind};
+use domain::{CaseId, DataSource, DataSourceKind};
 use evidence_core::{EvidenceReader, EvidenceReaderFactory};
 use std::path::Path;
-
-pub(super) fn open(
-    conn: &rusqlite::Connection,
-    root: &Path,
-    case: &CaseId,
-    source: &DataSource,
-    reference: &SourceRevisionRef,
-) -> Result<Box<dyn EvidenceReader>, MountServiceError> {
-    let scope = super::emulation_media::media_source_scope(conn, root, reference)?;
-    open_for_scope(conn, root, case, source, &scope)
-}
 
 pub(super) fn open_for_scope(
     conn: &rusqlite::Connection,
@@ -48,14 +37,12 @@ pub(super) fn prepare_media_parent(
     root: &Path,
     case: &CaseId,
     source: &DataSource,
-    reference: &SourceRevisionRef,
+    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<super::PreparedEmulationParent, MountServiceError> {
-    let reader = open(conn, root, case, source, reference)?;
+    let reader = open_for_scope(conn, root, case, source, scope)?;
     let length = reader.info().size;
-    let identity = domain::structure::canonical_identity_digest("emulation-media-v1", reference)
+    let digest = hex::decode(scope.fingerprint())
         .map_err(|error| MountServiceError::Catalog(error.to_string()))?;
-    let digest =
-        hex::decode(identity).map_err(|error| MountServiceError::Catalog(error.to_string()))?;
     let digest: [u8; 32] = digest
         .try_into()
         .map_err(|_| MountServiceError::Catalog("invalid media identity".into()))?;

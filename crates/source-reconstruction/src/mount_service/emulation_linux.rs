@@ -271,9 +271,10 @@ fn open_lvm_lv_reader(
                 .unwrap_or_else(|| context.kind.to_string());
             evidence_access::file_service::open_host_evidence_reader(&kind, path, &context.case_id)
                 .map_err(std::io::Error::other)
+                .and_then(|reader| context.scope.wrap(reader))
         })
         .map_err(|error| MountServiceError::Reader(error.to_string()))?;
-    Ok(reader)
+    Ok(context.scope.wrap(reader)?)
 }
 
 fn open_fs_by_label(

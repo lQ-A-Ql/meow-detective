@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use evidence_emulation::{ParentIdentity, VmOptions, VmwareFirmware};
+use evidence_emulation::{VmOptions, VmwareFirmware};
 use serde::Serialize;
+use source_reconstruction::mount_service::PreparedEmulationResources;
 use thiserror::Error;
 
 const EXTENT_READY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -139,14 +140,20 @@ impl SessionWorkspace {
     pub(super) fn write_media_provenance(
         &self,
         ids: ProvenanceIds<'_>,
-        plan: &transport::dto::EmulationMediaPlanDto,
-        dependencies: &[String],
+        resources: &PreparedEmulationResources,
         options: VmOptions,
     ) -> Result<(), WorkspaceError> {
         let value = serde_json::json!({
-            "schemaVersion": 4, "sessionId": ids.session_id,
+            "schemaVersion": 5, "sessionId": ids.session_id,
             "caseId": ids.case_id, "dataSourceId": ids.data_source_id,
-            "mediaPlan": plan, "dependencyIds": dependencies,
+            "sourceBinding": resources.binding(),
+            "mediaPlan": resources.facts().preflight.media_plan,
+            "media": resources.media().iter().map(|medium| serde_json::json!({
+                "sourceBinding": medium.binding(),
+                "sourceLogicalLength": medium.source_logical_length(),
+                "logicalLength": medium.parent().identity.logical_length(),
+                "parentIdentitySha256": encode_hex(medium.parent().identity.sha256()),
+            })).collect::<Vec<_>>(),
             "options": {
                 "processorCount": options.processor_count,
                 "memoryMib": options.memory_mib,
@@ -193,10 +200,10 @@ pub(super) struct EmulationProvenance<'a> {
     session_id: &'a str,
     case_id: &'a str,
     data_source_id: &'a str,
-    dependency_ids: Vec<String>,
+    source_binding: domain::structure::SourceBinding,
+    source_logical_length: u64,
     source_identity_sha256: String,
     source_identity_scope: &'static str,
-    source_trust_policy: &'static str,
     logical_length: u64,
     firmware: &'static str,
     created_at: String,
@@ -243,19 +250,20 @@ pub(super) struct ProvenanceGuest<'a> {
 impl<'a> EmulationProvenance<'a> {
     pub(super) fn new(
         ids: ProvenanceIds<'a>,
-        identity: &ParentIdentity,
+        resources: &PreparedEmulationResources,
         guest: ProvenanceGuest<'a>,
         recovery_media: Option<RecoveryMediaProvenance<'a>>,
-    ) -> Self {
-        Self {
-            schema_version: 3,
+    ) -> Result<Self, source_reconstruction::mount_service::MountServiceError> {
+        let identity = &resources.single_parent()?.identity;
+        Ok(Self {
+            schema_version: 5,
             session_id: ids.session_id,
             case_id: ids.case_id,
             data_source_id: ids.data_source_id,
-            dependency_ids: vec![ids.data_source_id.into()],
+            source_binding: resources.binding(),
+            source_logical_length: resources.media()[0].source_logical_length(),
             source_identity_sha256: encode_hex(identity.sha256()),
-            source_identity_scope: "caseDataSourceIdentity",
-            source_trust_policy: "importTrusted",
+            source_identity_scope: "sourceReadScope",
             logical_length: identity.logical_length(),
             firmware: match guest.firmware {
                 VmwareFirmware::Bios => "bios",
@@ -273,7 +281,7 @@ impl<'a> EmulationProvenance<'a> {
             maintenance_media: guest.maintenance_media,
             recovery_media,
             derived_ntfs: guest.derived_ntfs,
-        }
+        })
     }
 }
 

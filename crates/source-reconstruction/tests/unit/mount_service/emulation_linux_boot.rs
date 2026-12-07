@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "registered_case.rs"]
+mod registered_case;
+
 fn install() -> EmulationInstallDto {
     super::super::emulation_linux::linux_install_skeleton(2)
 }
@@ -189,10 +192,19 @@ fn gpt_disk_image(esp: Option<&[u8]>, bios_boot: bool) -> Vec<u8> {
 fn assess_disk(
     image: &[u8],
 ) -> Result<Option<BootPathAssessment>, super::super::MountServiceError> {
-    let temp = tempfile::TempDir::new().unwrap();
-    let path = temp.path().join("source.raw");
-    std::fs::write(&path, image).unwrap();
-    let context = EvidenceContext::new("boot-test", &path, &domain::DataSourceKind::Raw);
+    let source = registered_case::RegisteredCase::new(image);
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        &source.connection,
+        source.root.path(),
+        &source.reference,
+    )
+    .unwrap();
+    let context = EvidenceContext::new(
+        &source.case.0,
+        &source.source.source_path,
+        &source.source.kind,
+        scope,
+    );
     assess_gpt_disk_boot_path(&context)
 }
 

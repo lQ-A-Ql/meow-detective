@@ -22,7 +22,7 @@ impl EmulationRegistry {
         recovery_iso: Option<&Path>,
         options: VmOptions,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
-        self.reject_duplicate(case_root, data_source_id)?;
+        self.reject_duplicate(case_root, case_id, data_source_id)?;
         let resources = source_reconstruction::mount_service::EmulationService::new(
             case_conn, case_root, case_id,
         )
@@ -105,9 +105,9 @@ impl EmulationRegistry {
             let _ = backend.stop();
             workspace.remove_best_effort();
         })?;
-        let materials = prepare_machine_materials(
+        let materials = prepare_single_materials(
             &workspace,
-            &parent.identity,
+            &resources,
             materials::MachineSpec {
                 firmware,
                 guest_os: &guest.guest_os,
@@ -172,11 +172,7 @@ impl EmulationRegistry {
                 disk: Some(disk),
                 media: Vec::new(),
                 media_plan: None,
-                dependency_ids: resources
-                    .dependencies()
-                    .iter()
-                    .map(|reference| reference.source_id.clone())
-                    .collect(),
+                dependencies: resources.dependencies().to_vec(),
                 source_resources: Some(resources),
                 backend: Some(backend),
                 vmware: None,
@@ -186,6 +182,46 @@ impl EmulationRegistry {
         )?;
         Ok(status)
     }
+}
+
+fn prepare_single_materials(
+    workspace: &SessionWorkspace,
+    resources: &source_reconstruction::mount_service::PreparedEmulationResources,
+    spec: materials::MachineSpec<'_>,
+    ids: ProvenanceIds<'_>,
+    recovery: Option<&RecoveryMedia>,
+    options: VmOptions,
+    maintenance: Option<&materials::MaintenancePayload>,
+) -> Result<(), EmulationRegistryError> {
+    let guest = workspace::ProvenanceGuest {
+        firmware: spec.firmware,
+        options,
+        disk_adapter: spec.disk_adapter,
+        disk_adapter_reason: spec.disk_adapter_reason,
+        maintenance_media: maintenance.is_some(),
+        derived_ntfs: spec.derived_ntfs,
+    };
+    prepare_machine_materials(
+        workspace,
+        &resources.single_parent()?.identity,
+        spec,
+        recovery,
+        options,
+        maintenance,
+    )?;
+    let provenance = workspace::EmulationProvenance::new(
+        ids,
+        resources,
+        guest,
+        recovery.map(|media| workspace::RecoveryMediaProvenance {
+            file_name: media.file_name(),
+            length: media.length(),
+            sha256: media.sha256(),
+        }),
+    )?;
+    workspace
+        .write_provenance(&provenance)
+        .map_err(|error| EmulationRegistryError::Workspace(error.to_string()))
 }
 
 fn open_recovery_media(

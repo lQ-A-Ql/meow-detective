@@ -26,7 +26,14 @@ pub async fn mount_physical_image(
                 &data_source_id,
             )
             .map_err(CommandError::from_typed_service_error)?;
-        if let Err(error) = record_physical_mount_audit(&connection, &active.meta.id, &status) {
+        let audit = registry
+            .binding(&status.target.mount_id)
+            .map_err(CommandError::from_typed_service_error)
+            .and_then(|binding| {
+                record_physical_mount_audit(&connection, &active.meta.id, &status, &binding)
+                    .map_err(CommandError::from_typed_service_error)
+            });
+        if let Err(error) = audit {
             if let Err(cleanup_error) = registry.unmount(&status.target.mount_id) {
                 tracing::error!(
                     error = %cleanup_error,
@@ -34,7 +41,7 @@ pub async fn mount_physical_image(
                     "Failed to roll back an unaudited physical image mount"
                 );
             }
-            return Err(CommandError::from_typed_service_error(error));
+            return Err(error);
         }
         Ok(status)
     })

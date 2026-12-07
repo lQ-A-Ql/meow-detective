@@ -5,7 +5,7 @@ use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
 use transport::dto::{EmulationBootRouteDto, EmulationInstallDto, EmulationPreflightDto};
 
-use super::{prepare_physical_mount_source, MountServiceError};
+use super::MountServiceError;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use source_kernel::source_db::{self, ReadySourceError};
 
@@ -28,19 +28,25 @@ pub(super) fn inspect_preflight(
     case_conn: &Connection,
     case_root: &std::path::Path,
     case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    plan: Option<&super::emulation_media::EmulationMediaPlan>,
+    input: &super::emulation_resources::ResolvedInput,
 ) -> Result<super::preflight_cache::Facts, MountServiceError> {
-    if let Some(plan) = plan {
+    let data_source_id = &input.source.id;
+    if let Some(plan) = &input.plan {
         return super::emulation_media_preflight::inspect(
             case_conn,
             case_root,
             case_id,
             data_source_id,
             plan,
+            &input.scope,
         );
     }
-    prepare_physical_mount_source(case_conn, data_source_id)?;
+    let context = EvidenceContext::new(
+        &case_id.0,
+        &input.source.source_path,
+        &input.source.kind,
+        input.scope.clone(),
+    );
     let source =
         source_db::open_ready_source_read_only_by_id(case_conn, case_root, case_id, data_source_id)
             .map_err(preflight_source_error)?;
@@ -50,35 +56,45 @@ pub(super) fn inspect_preflight(
         .unwrap_or_default();
     let repo = FileRepo::new(&source.connection);
     let _store = persistence_source::detail::require_source_store(&source.connection)?;
-    let direct_volume = super::emulation_layout::direct_volume(case_conn, case_id, data_source_id)?;
-    let mut preflight =
-        match platform.as_str() {
-            "linux" => linux_preflight(case_conn, case_id, &source, &repo, data_source_id),
-            "windows" => windows_preflight(case_conn, case_id, &source, &repo, data_source_id).map(
-                |preflight| super::preflight_cache::Facts {
-                    preflight,
-                    guest: None,
-                },
-            ),
-            _ => {
-                let dto = windows_preflight(case_conn, case_id, &source, &repo, data_source_id)?;
-                if dto.installs.is_empty() {
-                    return linux_preflight(case_conn, case_id, &source, &repo, data_source_id)
-                        .map(|mut facts| {
-                            if direct_volume.is_some() {
-                                facts.preflight.recommended_boot_route =
-                                    EmulationBootRouteDto::RecoveryMedia;
-                            }
-                            facts.preflight.direct_volume = direct_volume;
-                            facts
-                        });
-                }
-                Ok(super::preflight_cache::Facts {
-                    preflight: dto,
-                    guest: None,
-                })
+    let mut reader = super::emulation_media_reader::open_for_scope(
+        case_conn,
+        case_root,
+        case_id,
+        &input.source,
+        &input.scope,
+    )?;
+    let direct_volume =
+        evidence_access::datasource_service::direct_ntfs_volume::probe(&mut reader)?;
+    let mut preflight = match platform.as_str() {
+        "linux" => linux_preflight(&context, &source, &repo, data_source_id),
+        "windows" => windows_preflight(&context, &source, &repo, data_source_id).map(|preflight| {
+            super::preflight_cache::Facts {
+                preflight,
+                guest: None,
+                media: Vec::new(),
             }
-        }?;
+        }),
+        _ => {
+            let dto = windows_preflight(&context, &source, &repo, data_source_id)?;
+            if dto.installs.is_empty() {
+                return linux_preflight(&context, &source, &repo, data_source_id).map(
+                    |mut facts| {
+                        if direct_volume.is_some() {
+                            facts.preflight.recommended_boot_route =
+                                EmulationBootRouteDto::RecoveryMedia;
+                        }
+                        facts.preflight.direct_volume = direct_volume;
+                        facts
+                    },
+                );
+            }
+            Ok(super::preflight_cache::Facts {
+                preflight: dto,
+                guest: None,
+                media: Vec::new(),
+            })
+        }
+    }?;
     if direct_volume.is_some() {
         preflight.preflight.recommended_boot_route = EmulationBootRouteDto::RecoveryMedia;
     }
@@ -87,8 +103,7 @@ pub(super) fn inspect_preflight(
 }
 
 fn windows_preflight(
-    case_conn: &Connection,
-    case_id: &CaseId,
+    context: &EvidenceContext,
     source: &source_kernel::source_db::ReadySourceConnection,
     repo: &FileRepo<'_>,
     data_source_id: &DataSourceId,
@@ -141,7 +156,7 @@ fn windows_preflight(
             boot_risk_notes: Vec::new(),
         });
     }
-    enrich_installs_from_fs(case_conn, case_id, data_source_id, source, &mut installs)?;
+    enrich_installs_from_fs(context, data_source_id, source, &mut installs)?;
     let recommended_boot_route = if installs.iter().any(|install| install.osdata_present) {
         EmulationBootRouteDto::RecoveryMedia
     } else {
@@ -162,8 +177,7 @@ fn windows_preflight(
 /// the recommended route — no OSDATA-style blocker exists and the
 /// maintenance CD is a Windows PE concept.
 pub(super) fn linux_preflight(
-    case_conn: &Connection,
-    case_id: &CaseId,
+    context: &EvidenceContext,
     source: &source_kernel::source_db::ReadySourceConnection,
     repo: &FileRepo<'_>,
     data_source_id: &DataSourceId,
@@ -172,40 +186,37 @@ pub(super) fn linux_preflight(
     let records = partitions.find_by_data_source(&data_source_id.0)?;
     let mut installs =
         super::emulation_linux::linux_installs_from_catalog(repo, data_source_id, &records)?;
-    let ds_repo = DataSourceRepo::new(case_conn);
-    let path = ds_repo.source_path(data_source_id)?;
-    let kind = ds_repo.source_kind(data_source_id)?;
-    let context = EvidenceContext::new(&case_id.0, std::path::Path::new(&path), &kind);
     let controllers = super::emulation_linux::enrich_linux_installs_from_fs(
-        &context,
+        context,
         &partitions,
         data_source_id,
         &mut installs,
     )?;
-    super::emulation_linux_boot::annotate_boot_path_risk(&context, &mut installs)?;
+    super::emulation_linux_boot::annotate_boot_path_risk(context, &mut installs)?;
     super::emulation_linux_boot::annotate_xfs_log_risk(
-        &context,
+        context,
         &partitions,
         data_source_id,
         &mut installs,
     )?;
     super::emulation_linux_boot::annotate_ext4_journal_risk(
-        &context,
+        context,
         &partitions,
         data_source_id,
         &mut installs,
     )?;
-    let guest = if matches!(kind, domain::DataSourceKind::LvmLogicalVolume) {
+    let guest = if matches!(context.kind, domain::DataSourceKind::LvmLogicalVolume) {
         None
     } else {
         Some(super::emulation_linux::inspect_guest_profile(
-            &context,
+            context,
             &records,
             controllers,
         )?)
     };
     Ok(super::preflight_cache::Facts {
         guest,
+        media: Vec::new(),
         preflight: EmulationPreflightDto {
             data_source_id: data_source_id.0.clone(),
             media_plan: None,
@@ -231,8 +242,7 @@ fn path_present(
 /// Resolve hard-linked binaries through the NTFS directory index and inspect
 /// OSDATA contents for the preflight capability report.
 fn enrich_installs_from_fs(
-    case_conn: &Connection,
-    case_id: &CaseId,
+    context: &EvidenceContext,
     data_source_id: &DataSourceId,
     source: &source_kernel::source_db::ReadySourceConnection,
     installs: &mut [EmulationInstallDto],
@@ -240,16 +250,10 @@ fn enrich_installs_from_fs(
     if installs.is_empty() {
         return Ok(());
     }
-    let repo = DataSourceRepo::new(case_conn);
-    let source_path = repo.source_path(data_source_id)?;
-    let source_kind = repo.source_kind(data_source_id)?;
-    let context =
-        EvidenceContext::new(&case_id.0, std::path::Path::new(&source_path), &source_kind);
     let partitions = PartitionRepo::new(&source.connection);
     for install in installs.iter_mut() {
         let probe = probe_install_from_fs(
-            &context,
-            &case_id.0,
+            context,
             &partitions,
             data_source_id,
             install.partition_index,
@@ -268,6 +272,7 @@ pub(crate) struct EvidenceContext {
     pub(crate) source_path: std::path::PathBuf,
     pub(crate) kind: domain::DataSourceKind,
     pub(crate) case_id: String,
+    pub(super) scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     pub(crate) lvm: std::cell::RefCell<evidence_access::file_service::LvmPoolRequestCache>,
     pub(crate) filesystems:
         std::cell::RefCell<lru::LruCache<u32, std::rc::Rc<dyn FileSystemReader>>>,
@@ -278,11 +283,13 @@ impl EvidenceContext {
         case_id: &str,
         path: &std::path::Path,
         kind: &domain::DataSourceKind,
+        scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     ) -> Self {
         Self {
             source_path: path.to_path_buf(),
             kind: kind.clone(),
             case_id: case_id.into(),
+            scope,
             lvm: Default::default(),
             filesystems: std::cell::RefCell::new(lru::LruCache::new(
                 std::num::NonZeroUsize::new(2).unwrap(),
@@ -290,12 +297,13 @@ impl EvidenceContext {
         }
     }
     pub(crate) fn reader(&self) -> std::io::Result<Box<dyn evidence_core::EvidenceReader>> {
-        evidence_access::file_service::open_host_evidence_reader(
+        let reader = evidence_access::file_service::open_host_evidence_reader(
             &self.kind.to_string(),
             &self.source_path,
             &self.case_id,
         )
-        .map_err(std::io::Error::other)
+        .map_err(std::io::Error::other)?;
+        self.scope.wrap(reader)
     }
 }
 
@@ -311,7 +319,6 @@ struct FsInstallProbe {
 
 fn probe_install_from_fs(
     context: &EvidenceContext,
-    case_id: &str,
     partitions: &PartitionRepo<'_>,
     data_source_id: &DataSourceId,
     partition_index: u32,
@@ -319,12 +326,7 @@ fn probe_install_from_fs(
     let record = partitions
         .find_by_data_source_and_index(&data_source_id.0, partition_index as usize)?
         .ok_or_else(|| MountServiceError::NotFound("Windows system partition".into()))?;
-    let reader = evidence_access::file_service::open_host_evidence_reader(
-        &context.kind.to_string(),
-        &context.source_path,
-        case_id,
-    )
-    .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+    let reader = context.reader()?;
     let length = (record.length > 0).then_some(record.length);
     let window = evidence_core::PartitionWindowReader::new(reader, record.offset, length)?;
     let fs = fs_ntfs::NtfsReader::open(Box::new(window), 0)?;

@@ -25,7 +25,8 @@ pub struct EmulationService<'a> {
 
 pub struct PreparedEmulationMedium {
     source: DataSource,
-    reference: SourceRevisionRef,
+    scope: SourceReadScope,
+    source_logical_length: u64,
     parent: PreparedEmulationParent,
 }
 
@@ -52,7 +53,15 @@ impl PreparedEmulationMedium {
     }
 
     pub fn revision(&self) -> &SourceRevisionRef {
-        &self.reference
+        self.scope.source()
+    }
+
+    pub fn binding(&self) -> SourceBinding {
+        binding_for_scope(&self.scope)
+    }
+
+    pub fn source_logical_length(&self) -> u64 {
+        self.source_logical_length
     }
 
     pub fn parent(&self) -> &PreparedEmulationParent {
@@ -62,7 +71,11 @@ impl PreparedEmulationMedium {
 
 impl PreparedEmulationResources {
     pub fn validate(&self) -> Result<(), MountServiceError> {
-        self.scope.validate_full().map_err(Into::into)
+        self.scope.validate_full()?;
+        for medium in &self.media {
+            medium.scope.validate_full()?;
+        }
+        Ok(())
     }
 
     pub fn facts(&self) -> &EmulationPreflightFacts {
@@ -142,6 +155,7 @@ impl<'a> EmulationService<'a> {
                     source_volume: None,
                     derived_ntfs: None,
                 };
+                let source_logical_length = parent.identity.logical_length();
                 let parent = super::emulation_parent::prepare_parent_layout(
                     parent,
                     facts.preflight.direct_volume.as_ref(),
@@ -149,18 +163,20 @@ impl<'a> EmulationService<'a> {
                 )?;
                 vec![PreparedEmulationMedium {
                     source: input.source.clone(),
-                    reference: input.scope.source().clone(),
+                    scope: input.scope.clone(),
+                    source_logical_length,
                     parent,
                 }]
             }
         };
-        input.scope.validate_full()?;
-        Ok(PreparedEmulationResources {
+        let resources = PreparedEmulationResources {
             scope: input.scope,
             facts,
             selected: input.source,
             media,
-        })
+        };
+        resources.validate()?;
+        Ok(resources)
     }
 
     fn inspect(&self, input: &ResolvedInput) -> Result<EmulationPreflightFacts, MountServiceError> {
@@ -182,6 +198,7 @@ impl<'a> EmulationService<'a> {
             .then(|| {
                 super::emulation_media::resolve_media(
                     &transaction,
+                    self.root,
                     self.case,
                     source.clone(),
                     reference.clone(),
@@ -189,6 +206,14 @@ impl<'a> EmulationService<'a> {
             })
             .transpose()?;
         let scope = super::service::catalog_scope(&transaction, self.root, &reference)?;
+        if plan
+            .as_ref()
+            .is_some_and(|plan| plan.dependencies != scope.dependencies())
+        {
+            return Err(MountServiceError::SourceNotReady(
+                "emulation media dependencies changed".into(),
+            ));
+        }
         transaction
             .commit()
             .map_err(persistence_sqlite::DbError::from)?;
@@ -214,30 +239,48 @@ impl<'a> EmulationService<'a> {
                 expected.blockers.join(", ")
             )));
         }
-        if expected.media.len() != plan.media.len() {
+        if expected.media.len() != plan.media.len()
+            || facts.media.len() != plan.media.len()
+            || facts.preflight.data_source_id != plan.selected.id.0
+            || !matches!(expected.firmware.as_str(), "bios" | "efi")
+            || expected
+                .boot_data_source_id
+                .as_ref()
+                .is_none_or(|boot| !plan.media.iter().any(|medium| medium.source.id.0 == *boot))
+        {
             return Err(MountServiceError::SourceNotReady(
                 "preflight media changed".into(),
             ));
         }
-        let mut media = Vec::with_capacity(plan.media.len());
-        for (source, reference) in &plan.media {
+        let mut ordered = plan.media.iter().collect::<Vec<_>>();
+        ordered.sort_by_key(|medium| {
+            (
+                Some(&medium.source.id.0) != expected.boot_data_source_id.as_ref(),
+                medium.source.id.0.clone(),
+            )
+        });
+        let mut media = Vec::with_capacity(ordered.len());
+        for (index, medium) in ordered.into_iter().enumerate() {
+            let source = &medium.source;
+            let reference = medium.scope.source();
             let parent = super::emulation_media_reader::prepare_media_parent(
                 self.connection,
                 self.root,
                 self.case,
                 source,
-                reference,
+                &medium.scope,
             )?;
-            let expected = expected
-                .media
-                .iter()
-                .find(|item| item.data_source_id == source.id.0)
-                .ok_or_else(|| {
-                    MountServiceError::SourceNotReady("preflight media changed".into())
-                })?;
-            if expected.source_revision != reference.revision
-                || expected.logical_bytes != parent.identity.logical_length()
-                || expected.kind != source.kind.to_string()
+            let actual = &expected.media[index];
+            if actual.data_source_id != source.id.0
+                || actual.name != source.name
+                || actual.source_revision != reference.revision
+                || actual.logical_bytes != parent.identity.logical_length()
+                || actual.kind != source.kind.to_string()
+                || facts.media[index]
+                    != (
+                        binding_for_scope(&medium.scope),
+                        parent.identity.logical_length(),
+                    )
             {
                 return Err(MountServiceError::SourceNotReady(
                     "preflight media changed".into(),
@@ -245,16 +288,11 @@ impl<'a> EmulationService<'a> {
             }
             media.push(PreparedEmulationMedium {
                 source: source.clone(),
-                reference: reference.clone(),
+                scope: medium.scope.clone(),
+                source_logical_length: parent.identity.logical_length(),
                 parent,
             });
         }
-        media.sort_by_key(|item| {
-            (
-                Some(&item.source.id.0) != expected.boot_data_source_id.as_ref(),
-                item.source.id.0.clone(),
-            )
-        });
         Ok(media)
     }
 }

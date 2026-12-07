@@ -17,6 +17,9 @@ fn prepared_emulation_retains_capture_and_scoped_reader() {
         .unwrap();
     assert_eq!(resources.binding().capture().source, fixture.reference);
     assert_eq!(resources.media().len(), 1);
+    assert_eq!(resources.media()[0].revision(), &fixture.reference);
+    assert_eq!(resources.media()[0].source_logical_length(), 1024);
+    assert_eq!(resources.media()[0].binding(), resources.binding());
     let parent = resources.single_parent().unwrap();
     let identity = hex::decode(resources.binding().scope_fingerprint()).unwrap();
     assert_eq!(parent.identity.sha256().as_slice(), identity);
@@ -37,6 +40,26 @@ fn preflight_cache_checks_the_registered_backing_identity() {
     std::fs::write(&fixture.source.source_path, vec![0x17; 1024]).unwrap();
     assert!(service.preflight(&fixture.source.id).is_err());
     assert!(service.prepare(&fixture.source.id, false).is_err());
+}
+
+#[test]
+fn preflight_reader_rejects_a_revision_change_after_resolving_the_input() {
+    let fixture = RegisteredCase::new(&vec![0x71; 1024]);
+    let scope = super::super::service::catalog_scope(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.reference,
+    )
+    .unwrap();
+    let context = super::EvidenceContext::new(
+        &fixture.case.0,
+        &fixture.source.source_path,
+        &fixture.source.kind,
+        scope,
+    );
+    assert!(context.reader().is_ok());
+    fixture.replace_revision();
+    assert!(context.reader().is_err());
 }
 
 #[test]

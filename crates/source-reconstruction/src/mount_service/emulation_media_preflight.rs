@@ -1,5 +1,5 @@
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
 use std::{collections::BTreeSet, path::Path};
 use transport::dto::{EmulationMediaDto, EmulationMediaPlanDto, EmulationPreflightDto};
 
@@ -11,41 +11,25 @@ pub(super) fn inspect(
     case: &CaseId,
     source: &DataSourceId,
     plan: &EmulationMediaPlan,
+    scope: &SourceReadScope,
 ) -> Result<super::preflight_cache::Facts, MountServiceError> {
     let ready =
         source_kernel::source_db::open_ready_source_read_only_by_id(conn, root, case, source)
             .map_err(|error| MountServiceError::SourceNotReady(error.to_string()))?;
     let repo = persistence_source::repositories::file_repo::FileRepo::new(&ready.connection);
-    let mut facts = super::emulation::linux_preflight(conn, case, &ready, &repo, source)?;
+    let context = super::emulation::EvidenceContext::new(
+        &case.0,
+        &plan.selected.source_path,
+        &plan.selected.kind,
+        scope.clone(),
+    );
+    let mut facts = super::emulation::linux_preflight(&context, &ready, &repo, source)?;
     let mut inventory = super::emulation_boot_inventory::BootInventory::default();
-    let mut media = Vec::new();
-    for (item, reference) in &plan.media {
-        let firmware = inventory.inspect_disk(|| {
-            super::emulation_media_reader::open(conn, root, case, item, reference)
-        })?;
-        let content = SourceRevisionRepo::new(conn)
-            .find_revision(reference)?
-            .ok_or_else(|| MountServiceError::SourceNotReady("media revision is missing".into()))?;
-        media.push(EmulationMediaDto {
-            data_source_id: item.id.0.clone(),
-            name: item.name.clone(),
-            kind: item.kind.to_string(),
-            source_revision: reference.revision,
-            logical_bytes: content.logical_size,
-        });
-        if let Some(firmware) = firmware {
-            inventory
-                .boot_candidates
-                .push((item.id.0.clone(), firmware));
-        }
-    }
+    let (mut media, bindings) = inspect_media(conn, root, case, plan, &mut inventory)?;
+    facts.media = bindings;
     // The selected LV may hold /boot inside its own filesystem.
     inventory.inspect_filesystems(|| {
-        evidence_access::datasource_service::open_evidence_reader(
-            &plan.selected.source_path,
-            &plan.selected.kind,
-        )
-        .map_err(Into::into)
+        super::emulation_media_reader::open_for_scope(conn, root, case, &plan.selected, scope)
     })?;
     let mut blockers = BTreeSet::new();
     if !super::emulation_root_binding::matches(&plan.selected)? {
@@ -57,11 +41,11 @@ pub(super) fn inspect(
         &mut blockers,
         &ready.connection,
         &plan.selected,
-        &case.0,
+        &context,
     )?;
     let guest = media_guest_profile(
         &ready.connection,
-        &case.0,
+        &context,
         &plan.selected,
         controllers,
         plan.media.len(),
@@ -88,6 +72,17 @@ pub(super) fn inspect(
             }
         }
     }
+    let boot_id = boot.map(|(id, _)| id.as_str());
+    media.sort_by_key(|item| {
+        (
+            Some(item.data_source_id.as_str()) != boot_id,
+            item.data_source_id.clone(),
+        )
+    });
+    facts.media.sort_by_key(|(binding, _)| {
+        let source = &binding.capture().source.source_id;
+        (Some(source.as_str()) != boot_id, source.clone())
+    });
     facts.preflight.media_plan = Some(EmulationMediaPlanDto {
         media,
         boot_data_source_id: boot.map(|(id, _)| id.clone()),
@@ -99,19 +94,64 @@ pub(super) fn inspect(
     Ok(facts)
 }
 
+fn inspect_media(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    case: &CaseId,
+    plan: &EmulationMediaPlan,
+    inventory: &mut super::emulation_boot_inventory::BootInventory,
+) -> Result<
+    (
+        Vec<EmulationMediaDto>,
+        Vec<(domain::structure::SourceBinding, u64)>,
+    ),
+    MountServiceError,
+> {
+    let mut media = Vec::with_capacity(plan.media.len());
+    let mut bindings = Vec::with_capacity(plan.media.len());
+    for medium in &plan.media {
+        let item = &medium.source;
+        let mut logical_bytes = None;
+        let firmware = inventory.inspect_disk(|| {
+            let reader = super::emulation_media_reader::open_for_scope(
+                conn,
+                root,
+                case,
+                item,
+                &medium.scope,
+            )?;
+            logical_bytes = Some(reader.info().size);
+            Ok(reader)
+        })?;
+        let logical_bytes = logical_bytes.expect("disk inspection opens the selected medium");
+        bindings.push((binding_for_scope(&medium.scope), logical_bytes));
+        media.push(EmulationMediaDto {
+            data_source_id: item.id.0.clone(),
+            name: item.name.clone(),
+            kind: item.kind.to_string(),
+            source_revision: medium.scope.source().revision,
+            logical_bytes,
+        });
+        if let Some(firmware) = firmware {
+            inventory
+                .boot_candidates
+                .push((item.id.0.clone(), firmware));
+        }
+    }
+    Ok((media, bindings))
+}
+
 fn media_guest_profile(
     connection: &rusqlite::Connection,
-    case_id: &str,
+    context: &super::emulation::EvidenceContext,
     source: &domain::DataSource,
     controllers: super::emulation_linux_controller::LinuxControllerEvidence,
     media_count: usize,
 ) -> Result<super::emulation_linux::LinuxGuestProfile, MountServiceError> {
     let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(connection)
         .find_by_data_source(&source.id.0)?;
-    let context =
-        super::emulation::EvidenceContext::new(case_id, &source.source_path, &source.kind);
     let mut guest =
-        super::emulation_linux::inspect_guest_profile(&context, &partitions, controllers)?;
+        super::emulation_linux::inspect_guest_profile(context, &partitions, controllers)?;
     let decision = controllers.decision_for_media(media_count)?;
     guest.disk_adapter = decision.adapter;
     guest.disk_adapter_reason = decision.reason.into();
@@ -124,20 +164,18 @@ fn annotate_installs(
     blockers: &mut BTreeSet<String>,
     source_conn: &rusqlite::Connection,
     source: &domain::DataSource,
-    case_id: &str,
+    context: &super::emulation::EvidenceContext,
 ) -> Result<super::emulation_linux_controller::LinuxControllerEvidence, MountServiceError> {
     if preflight.installs.is_empty() {
         blockers.insert("no-linux-install".into());
     }
     let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(source_conn);
-    let context =
-        super::emulation::EvidenceContext::new(case_id, &source.source_path, &source.kind);
     let mut controllers = super::emulation_linux_controller::LinuxControllerEvidence::default();
     for install in &mut preflight.installs {
         let record = partitions
             .find_by_data_source_and_index(&source.id.0, install.partition_index as usize)?
             .ok_or_else(|| MountServiceError::NotFound("Linux system partition".into()))?;
-        let fs = super::emulation_linux::open_linux_fs(&context, &record)?;
+        let fs = super::emulation_linux::open_linux_fs(context, &record)?;
         let assets = super::emulation_boot_binding::inspect_bound_boot(fs.as_ref(), |spec| {
             super::emulation_boot_binding::lookup_assets(&inventory.volumes, spec)
         })?;
