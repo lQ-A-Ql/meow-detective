@@ -1085,7 +1085,7 @@ flowchart LR
 
 ```bash
 cargo fmt --all -- --check
-pnpm --dir frontend typecheck 
+pnpm --dir frontend typecheck
 pnpm --dir frontend lint
 pnpm --dir frontend format:check
 git diff --check
@@ -1480,6 +1480,17 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 
 并行代理可以修改所属 Schema，禁止修改生成输出、公共登记和 Git 暂存区。所有 Cargo 编译、Nextest、生成器及全局格式化由主代理调度；本组无 mock 的纯 codec 前端测试可以独立执行。先完成的区块先接受审查；其依赖稳定后安排必要测试。
 
+同一代理完成区块后可以领取下一组。当前任务如下：
+
+| 负责人 | 当前区块 | 已交付并等待集成验证 |
+|---|---|---|
+| `evidence_revision` | 注册表真实日志测试与恢复详情 | 注册表完整引用、会话与范围；旧 TaskProgress 发送者缺失分支删除 |
+| `carving_digest_acceptance` | 图谱、Bolt 与存储范围的独立静态审查 | 雕刻与摘要；结构化谱系查询与实际 Protobuf 分页预算 |
+| `graph_acceptance` | MCP Host 普通业务模型、工具输入与结果及旧 DTO 删除 | 图谱、Bolt 子进程协议、前端整数与枚举使用 |
+| 主代理 | 公共模块登记、Schema 生成、错误详情传递、受影响回归、提交 | 存储范围的结构化读取计划；跨区块调用点与文档 |
+
+每次 Rust 编译前，主代理取得相关区块的稳定文件清单。编译使用的公共模块、Schema、生成目录及依赖业务类型在该次编译结束前停止编辑；没有完成稳定确认的区块继续开发，暂不进入构建队列。
+
 #### 当前验收记录
 
 | 项目 | 状态与依据 |
@@ -1487,7 +1498,9 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 | 阶段六协议提交 | `fb5840914`、`08204b37a`、`057707a6a`、`e4c9ed810` 已存在 |
 | 八组内部 DTO 清理 | import、import benchmark、files、task progress、NTFS、viewer、viewer steg、correlation 已删除；业务模型和调用方已修改，等待主代理独立审查及受影响测试 |
 | 注册表、雕刻、摘要与图谱 | 按 A、B、C 区块执行语义审查与收尾 |
-| 剩余 transport DTO | `bolt_reader`、`evidence_lineage`、`mcp_host`、`storage_range` 仍需完成边界设计及删除；MCP 外部 JSON-RPC、动态 JSON 数据和用户指定的前端摘要 ProtoJSON 持久化功能继续保留 |
+| transport DTO 删除 | 旧 `dto` 模块声明和模块文件已经删除；Bolt、谱系和存储范围的业务调用方已修改；MCP 调用方正在修改。MCP 外部 JSON-RPC、动态 JSON 数据和用户指定的前端摘要 ProtoJSON 持久化功能继续保留 |
+| 首批 Rust 协议验证 | `transport` 的 `graph_protocol`、`carving_digest_protocol`、`storage_range_protocol`、`preview_protocol` 共 10 项 Nextest 通过；后续公共错误和谱系 Schema 修改后，需要按影响范围重新验证 |
+| 首批前端协议验证 | 图谱、雕刻与摘要、完整引用匹配共 12 项定向用例通过；存储范围结构化二进制用例 3 项通过；相关文件 ESLint 通过 |
 | Schema 生成 | 依据各区块最终 Schema 统一生成；当前工作区尚未完成最终一致性验收 |
 | Rust 与前端回归 | 按下列验收顺序执行；既有检查点结果仅证明其执行时的代码 |
 | 阶段六整体 | 待验收 |
@@ -1507,6 +1520,19 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 控制构建并发；同一时间只有一个 Cargo 编译进程。Nextest 使用默认测试并发，构建并发与测试并发分别控制。选择测试目标时显式提供 `--lib` 或 `--test <target>`；仅使用测试名称过滤不能限制需要编译的集成测试目标。
 
 测试范围按本次改变的行为确定。已经通过的检查仅在后续修改影响其证明范围时重跑。禁止全工作区测试、减少断言以通过测试、引入 mock 代替真实能力、恢复旧包装入口及静默选择当前来源。生成一致性检查安排在 Schema 稳定后执行。
+
+协议清理完成后的能力验收队列：
+
+| 次序 | 完整调用链 | 必须补充的验证 |
+|---|---|---|
+| C1 | 目录／搜索到 Viewer／提取 | 多来源同号、修订与代次变化拒绝；每页固定输入与验证次数有界；实际文件字节一致 |
+| C2 | 注册表、雕刻、摘要、Nested 与谱系 | 已验证引用进入读取会话和持久化；原始字节与整数精度；日志及派生父来源版本；取消、失效与实际二进制分页预算 |
+| C3 | StructureRuns、Jobs、导入与任务事件 | 案件访问在排队前取得；运行引用与 attempt 一致；正式进度输入具有真实发送者；任务持久化及取消完成 |
+| C4 | 挂载、物理挂载与单盘／组合仿真 | 已解析计划、reader、会话、持久化记录的版本一致；来源失效后拒绝读取；真实 Bolt worker 可用 |
+| C5 | 分析发布、制品／时间线、报告与 GC | 已确认与暂存代次明确区分；报告选择已发布回执和对应代次；确认事务及回收保留；查询只读且在既定预算内完成 |
+| C6 | 前端、MCP 与公共错误 | 类型检查、受影响功能用例、生产构建；MCP 标准输出及会话；业务错误保留安全详情、恢复建议和分类 |
+
+当前 C5 尚缺当前工作区的通过记录。需要重点复核 `report::tests::confirmed::confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payloads` 的确认状态与所选代次，以及 `timeline_projection_gate` 三项来源未就绪查询的事务与完成条件。在静态审查确认其执行路径和资源所有权后，再运行对应单个测试目标，禁止直接重复耗时调用。
 
 每个批次按照 R0—R6 提供证据。存在功能未完成、验证未执行或执行失败时，准确记录对应状态，阶段六保持待验收。阶段七的压缩实验和阶段八的治理工作分别遵循各自范围。
 
