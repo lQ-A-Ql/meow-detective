@@ -4,13 +4,10 @@ use std::sync::{
 };
 
 use import_core::{
-    application_events::{publish_application_event, ApplicationEventSink},
+    application_events::{publish_application_event, ApplicationEvent, ApplicationEventSink},
     native_processing_service::NativeProcessingProgress,
 };
-use transport::{
-    dto::{AnalysisExtractionProgressDto, TaskProgressWorkDto as Step},
-    events::EventTopic,
-};
+use transport::dto::{AnalysisExtractionProgressDto, TaskProgressWorkDto as Step};
 
 use super::worker::Work;
 
@@ -19,7 +16,7 @@ pub(super) struct CapabilityProgress {
     events: Option<Arc<dyn ApplicationEventSink>>,
     case_id: String,
     source_id: String,
-    capability: String,
+    capability: domain::capability::CapabilityKind,
     cancel: Arc<AtomicBool>,
     error: Mutex<Option<std::io::Error>>,
 }
@@ -31,7 +28,15 @@ impl CapabilityProgress {
             events: work.runtime.events.clone(),
             case_id: work.owner.key.case_id.clone(),
             source_id: work.source.clone(),
-            capability: work.kind.wire().into(),
+            capability: match work.kind {
+                super::ExecutableCapability::Timeline => {
+                    domain::capability::CapabilityKind::Timeline
+                }
+                super::ExecutableCapability::Artifacts => {
+                    domain::capability::CapabilityKind::Artifacts
+                }
+                super::ExecutableCapability::Search => domain::capability::CapabilityKind::Search,
+            },
             cancel,
             error: Mutex::new(None),
         }
@@ -42,25 +47,23 @@ impl CapabilityProgress {
     }
 
     fn capability(&self, done: u64, total: Option<u64>, phase: &str) {
-        let mut payload = serde_json::json!({
-            "caseId": self.case_id,
-            "dataSourceId": self.source_id,
-            "capability": self.capability,
-            "done": done,
-            "phase": phase,
+        self.emit(ApplicationEvent::CapabilityProgress {
+            case_id: self.case_id.clone(),
+            data_source_id: self.source_id.clone(),
+            capability: self.capability,
+            attempt_id: self.work.owner.attempt_id.clone(),
+            done,
+            total,
+            phase: phase.into(),
         });
-        if let Some(total) = total {
-            payload["total"] = total.into();
-        }
-        self.emit(EventTopic::CapabilityProgress, payload);
     }
 
-    fn emit(&self, topic: EventTopic, payload: serde_json::Value) {
+    fn emit(&self, event: ApplicationEvent) {
         let mut error = self.error.lock().unwrap();
         if error.is_some() {
             return;
         }
-        if let Err(cause) = publish_application_event(self.events.as_deref(), topic, payload) {
+        if let Err(cause) = publish_application_event(self.events.as_deref(), event) {
             *error = Some(cause);
             self.cancel.store(true, Ordering::Release);
         }
@@ -86,10 +89,7 @@ impl NativeProcessingProgress for CapabilityProgress {
         if signal.scope == transport::dto::StructureRunSignalScopeDto::Run {
             self.active();
         }
-        self.emit(
-            EventTopic::StructureRunChanged,
-            serde_json::to_value(signal).expect("run signal serialization"),
-        );
+        self.emit(ApplicationEvent::StructureRunChanged(signal.clone()));
     }
 
     fn analysis(&self, progress: AnalysisExtractionProgressDto) {
@@ -98,10 +98,7 @@ impl NativeProcessingProgress for CapabilityProgress {
             Some(progress.total_candidates),
             &progress.label,
         );
-        self.emit(
-            EventTopic::AnalysisExtractionProgress,
-            serde_json::to_value(progress).expect("analysis progress serialization"),
-        );
+        self.emit(ApplicationEvent::AnalysisExtractionProgress(progress));
     }
 
     fn timeline(

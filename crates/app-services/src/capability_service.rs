@@ -1,6 +1,9 @@
 //! Source capability read model derived from confirmed work and publication markers.
 
 use crate::timeline_service;
+use domain::capability::{
+    CapabilityKind, CapabilityMatrix, CapabilityProgress, CapabilityState, SourceCapability,
+};
 use domain::{CaseId, DataSourcePlatform};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::source_capability_repo::{
@@ -10,10 +13,10 @@ use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
-use transport::dto::{
-    CapabilityKindDto, CapabilityMatrixDto, CapabilityProgressDto, CapabilityStateDto,
-    SourceCapabilityDto, TimelineProjectionSourceStatusDto, TimelineProjectionStateDto,
-};
+use transport::dto::{TimelineProjectionSourceStatusDto, TimelineProjectionStateDto};
+
+mod attempt;
+mod results;
 
 #[derive(Debug, Error)]
 pub enum CapabilityServiceError {
@@ -21,8 +24,30 @@ pub enum CapabilityServiceError {
     Database(#[from] persistence_sqlite::DbError),
     #[error("timeline projection status failed: {0}")]
     Timeline(#[from] timeline_service::TimelineServiceError),
+    #[error("processing run query failed: {0}")]
+    Run(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    #[error("search publication query failed: {0}")]
+    Search(#[from] crate::search_service::SearchError),
+    #[error("confirmed processing receipt query failed: {0}")]
+    Receipt(
+        #[from] persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError,
+    ),
+    #[error("processing receipt reference is invalid: {0}")]
+    Reference(#[from] domain::evidence_lineage::EvidenceLineageError),
     #[error("data source not found in case: {0}")]
     SourceNotFound(String),
+}
+
+impl transport::ServiceErrorCategory for CapabilityServiceError {
+    fn category(&self) -> transport::ErrorCategory {
+        match self {
+            Self::SourceNotFound(_) | Self::Reference(_) => transport::ErrorCategory::Validation,
+            Self::Database(_) => transport::ErrorCategory::Io,
+            Self::Timeline(_) | Self::Run(_) | Self::Search(_) | Self::Receipt(_) => {
+                transport::ErrorCategory::Internal
+            }
+        }
+    }
 }
 
 /// Validate that a data source belongs to the active case before a retry or
@@ -50,7 +75,7 @@ pub fn derive_capability_matrix(
     conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
-) -> Result<CapabilityMatrixDto, CapabilityServiceError> {
+) -> Result<CapabilityMatrix, CapabilityServiceError> {
     let repo = DataSourceRepo::new(conn);
     let sources = repo.find_by_case(case_id)?;
     let mut capabilities = HashMap::<String, HashMap<String, SourceCapabilityRow>>::new();
@@ -77,6 +102,8 @@ pub fn derive_capability_matrix(
         );
         let timeline = timeline_service::read_source_status(case_root, &source.id)?;
         let mut confirmed = capabilities.remove(&source.id.0).unwrap_or_default();
+        let mut results = results::confirmed(conn, &confirmed)?;
+        let first_row = out.len();
         push_source_rows(
             &mut out,
             source.id.0.as_str(),
@@ -84,13 +111,26 @@ pub fn derive_capability_matrix(
             &timeline,
             &mut confirmed,
         )?;
+        for row in &mut out[first_row..] {
+            if let Some((receipt, digest)) = results.remove(row.capability.as_str()) {
+                row.result_receipt = Some(receipt);
+                row.result_sha256 = Some(digest);
+            }
+            if row.capability == CapabilityKind::Search
+                && matches!(row.state, CapabilityState::Ready | CapabilityState::Partial)
+                && !crate::search_service::publication::is_current(conn, case_root, &source.id)?
+            {
+                row.state = CapabilityState::Stale;
+            }
+            attempt::attach(conn, &case_id.0, row)?;
+        }
     }
-    Ok(CapabilityMatrixDto { sources: out })
+    Ok(CapabilityMatrix { sources: out })
 }
 
 /// Append the six capability rows for one source.
 fn push_source_rows(
-    out: &mut Vec<SourceCapabilityDto>,
+    out: &mut Vec<SourceCapability>,
     source_id: &str,
     facts: (bool, bool, bool),
     timeline: &TimelineProjectionSourceStatusDto,
@@ -99,13 +139,13 @@ fn push_source_rows(
     let (import_ready, metadata_only, supported) = facts;
     let now = &chrono::Utc::now().to_rfc3339();
     let catalog_state = if import_ready {
-        CapabilityStateDto::Ready
+        CapabilityState::Ready
     } else {
-        CapabilityStateDto::Pending
+        CapabilityState::Pending
     };
     out.push(base_dto(
         source_id,
-        CapabilityKindDto::Catalog,
+        CapabilityKind::Catalog,
         catalog_state,
         now,
         DerivedRowMeta {
@@ -114,12 +154,12 @@ fn push_source_rows(
         },
     ));
     for kind in [
-        CapabilityKindDto::Search,
-        CapabilityKindDto::Graph,
-        CapabilityKindDto::PlatformFacts,
+        CapabilityKind::Search,
+        CapabilityKind::Graph,
+        CapabilityKind::PlatformFacts,
     ] {
         out.push(processing_dto(
-            confirmed.remove(kind_wire(kind)),
+            confirmed.remove(kind.as_str()),
             source_id,
             kind,
             now,
@@ -146,16 +186,16 @@ fn push_source_rows(
 fn processing_dto(
     confirmed: Option<SourceCapabilityRow>,
     source: &str,
-    kind: CapabilityKindDto,
+    kind: CapabilityKind,
     now: &str,
-) -> Result<SourceCapabilityDto, CapabilityServiceError> {
+) -> Result<SourceCapability, CapabilityServiceError> {
     if let Some(row) = confirmed {
         return row_dto(kind, row);
     }
     Ok(base_dto(
         source,
         kind,
-        CapabilityStateDto::Pending,
+        CapabilityState::Pending,
         now,
         DerivedRowMeta {
             derived: true,
@@ -169,14 +209,14 @@ fn timeline_dto(
     source: &str,
     marker: &TimelineProjectionSourceStatusDto,
     now: &str,
-) -> Result<SourceCapabilityDto, CapabilityServiceError> {
+) -> Result<SourceCapability, CapabilityServiceError> {
     Ok(if let Some(row) = confirmed {
-        row_dto(CapabilityKindDto::Timeline, row)?
+        row_dto(CapabilityKind::Timeline, row)?
     } else {
         let (state, detail, derived) = timeline_mapping(marker);
         base_dto(
             source,
-            CapabilityKindDto::Timeline,
+            CapabilityKind::Timeline,
             state,
             now,
             DerivedRowMeta {
@@ -190,18 +230,18 @@ fn timeline_dto(
 
 fn timeline_mapping(
     entry: &TimelineProjectionSourceStatusDto,
-) -> (CapabilityStateDto, Option<String>, bool) {
+) -> (CapabilityState, Option<String>, bool) {
     if entry.updated_at.is_some() {
         match entry.state {
-            TimelineProjectionStateDto::Complete => (CapabilityStateDto::Ready, None, false),
-            TimelineProjectionStateDto::Building => (CapabilityStateDto::Running, None, false),
+            TimelineProjectionStateDto::Complete => (CapabilityState::Ready, None, false),
+            TimelineProjectionStateDto::Building => (CapabilityState::Running, None, false),
             TimelineProjectionStateDto::Deferred => {
-                (CapabilityStateDto::Deferred, entry.reason.clone(), false)
+                (CapabilityState::Deferred, entry.reason.clone(), false)
             }
         }
     } else {
         (
-            CapabilityStateDto::Pending,
+            CapabilityState::Pending,
             Some("timeline projection state is missing".to_string()),
             true,
         )
@@ -214,18 +254,18 @@ fn artifact_dto(
     supported: bool,
     metadata_only: bool,
     now: &str,
-) -> Result<SourceCapabilityDto, CapabilityServiceError> {
+) -> Result<SourceCapability, CapabilityServiceError> {
     if let Some(row) = confirmed {
-        return row_dto(CapabilityKindDto::Artifacts, row);
+        return row_dto(CapabilityKind::Artifacts, row);
     }
     let state = if metadata_only || !supported {
-        CapabilityStateDto::NotApplicable
+        CapabilityState::NotApplicable
     } else {
-        CapabilityStateDto::Pending
+        CapabilityState::Pending
     };
     Ok(base_dto(
         source_id,
-        CapabilityKindDto::Artifacts,
+        CapabilityKind::Artifacts,
         state,
         now,
         DerivedRowMeta {
@@ -247,18 +287,18 @@ struct DerivedRowMeta {
 
 fn base_dto(
     source_id: &str,
-    capability: CapabilityKindDto,
-    state: CapabilityStateDto,
+    capability: CapabilityKind,
+    state: CapabilityState,
     updated_at: &str,
     meta: DerivedRowMeta,
-) -> SourceCapabilityDto {
+) -> SourceCapability {
     let DerivedRowMeta {
         revision,
         detail,
         error_code,
         derived,
     } = meta;
-    SourceCapabilityDto {
+    SourceCapability {
         data_source_id: source_id.to_string(),
         capability,
         state,
@@ -268,35 +308,27 @@ fn base_dto(
         error_code,
         derived,
         updated_at: updated_at.to_string(),
-    }
-}
-
-fn kind_wire(kind: CapabilityKindDto) -> &'static str {
-    match kind {
-        CapabilityKindDto::Catalog => "catalog",
-        CapabilityKindDto::Search => "search",
-        CapabilityKindDto::Timeline => "timeline",
-        CapabilityKindDto::Graph => "graph",
-        CapabilityKindDto::PlatformFacts => "platformFacts",
-        CapabilityKindDto::Artifacts => "artifacts",
+        active_attempt: None,
+        result_receipt: None,
+        result_sha256: None,
     }
 }
 
 fn row_dto(
-    kind: CapabilityKindDto,
+    kind: CapabilityKind,
     row: SourceCapabilityRow,
-) -> Result<SourceCapabilityDto, CapabilityServiceError> {
+) -> Result<SourceCapability, CapabilityServiceError> {
     let invalid = |error: String| {
         CapabilityServiceError::Database(persistence_sqlite::DbError::System(error))
     };
-    let state = serde_json::from_value(serde_json::Value::String(row.state))
+    let state = CapabilityState::from_storage_str(&row.state)
         .map_err(|error| invalid(error.to_string()))?;
-    Ok(SourceCapabilityDto {
+    Ok(SourceCapability {
         data_source_id: row.data_source_id,
         capability: kind,
         state,
         revision: row.revision,
-        progress: Some(CapabilityProgressDto {
+        progress: Some(CapabilityProgress {
             done: u64::try_from(row.progress_done).map_err(|error| invalid(error.to_string()))?,
             total: row
                 .progress_total
@@ -309,5 +341,8 @@ fn row_dto(
         error_code: row.error_code,
         derived: row.derived != 0,
         updated_at: row.updated_at,
+        active_attempt: None,
+        result_receipt: None,
+        result_sha256: None,
     })
 }

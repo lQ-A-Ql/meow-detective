@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { create } from '@bufbuild/protobuf';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -15,6 +16,8 @@ import {
   AnalysisLoadingPanel,
   AnalysisHeader,
 } from '@/features/analysis/components/panels';
+import { FileClassificationBoardSchema } from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
+import { fileReferenceMessage } from '../../../support/file-reference-message';
 
 describe('AnalysisPanels sub-components', () => {
   describe('SystemInfoPanel', () => {
@@ -131,32 +134,33 @@ describe('AnalysisPanels sub-components', () => {
       render(
         createElement(FileClassificationBoard, {
           onSelect: vi.fn(),
-          board: {
+          board: create(FileClassificationBoardSchema, {
             status: 'parsed',
             generatedAt: '2026-07-24T00:00:00Z',
-            totalFiles: 1,
-            totalSize: 4,
-            magicClassifiedCount: 1,
-            metadataClassifiedCount: 0,
+            totalFiles: 1n,
+            totalSize: 4n,
+            magicClassifiedCount: 1n,
+            metadataClassifiedCount: 0n,
             warnings: [],
             groups: [
               {
                 category: 'documents',
                 displayName: '文档',
-                fileCount: 1,
-                totalSize: 4,
+                fileCount: 1n,
+                totalSize: 4n,
                 subcategories: [
                   {
                     name: 'PDF 文档',
-                    fileCount: 1,
-                    totalSize: 4,
+                    fileCount: 1n,
+                    totalSize: 4n,
                     truncated: false,
                     files: [
                       {
                         fileId: 'f1',
                         name: 'doc.pdf',
                         path: '[P3]/x/doc.pdf',
-                        size: 4,
+                        size: 4n,
+                        evidenceRef: fileReferenceMessage('f1'),
                         magicType: 'PDF',
                         classificationSource: 'magic',
                       },
@@ -165,7 +169,7 @@ describe('AnalysisPanels sub-components', () => {
                 ],
               },
             ],
-          },
+          }),
         }),
       );
       expect(screen.getByText('文档')).toBeDefined();
@@ -192,9 +196,9 @@ describe('AnalysisPanels sub-components', () => {
       const progress = {
         label: 'Registry',
         status: 'success' as const,
-        scannedCount: 10,
-        artifactCount: 5,
-        timelineEventCount: 3,
+        scannedCount: 10n,
+        artifactCount: 5n,
+        timelineEventCount: 3n,
         warnings: [],
       };
       render(createElement(AnalysisExtractionProgress, { progress }));
@@ -210,12 +214,12 @@ describe('AnalysisPanels sub-components', () => {
           progress: {
             label: 'Linux journal',
             status: 'running',
-            scannedCount: 414,
-            artifactCount: 120,
-            timelineEventCount: 42,
+            scannedCount: 414n,
+            artifactCount: 120n,
+            timelineEventCount: 42n,
             warnings: [],
-            totalCandidateCount: 749,
-            processedCandidateCount: 414,
+            totalCandidateCount: 749n,
+            processedCandidateCount: 414n,
           },
         }),
       );

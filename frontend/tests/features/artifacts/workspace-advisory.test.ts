@@ -1,62 +1,94 @@
 import { describe, expect, it } from 'vitest';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { selectCapabilityProgressRows } from '@/features/capability/capability-progress-model';
-import type { SourceCapability } from '@/types/models';
+import {
+  CapabilityKind,
+  CapabilityState,
+  CapabilityMatrixSchema,
+  SourceCapabilitySchema,
+} from '@/gen/proto/meow/capability/v1/capability_pb';
 
-function row(state: SourceCapability['state'], extra: Partial<SourceCapability> = {}): SourceCapability {
-  return {
+function row(state: CapabilityState, extra: MessageInitShape<typeof SourceCapabilitySchema> = {}) {
+  return create(SourceCapabilitySchema, {
     dataSourceId: 'source-1',
-    capability: 'artifacts',
+    capability: CapabilityKind.ARTIFACTS,
     state,
-    revision: 1,
+    revision: 1n,
     derived: false,
     updatedAt: '2026-11-20T00:00:00Z',
     ...extra,
-  };
+  });
 }
 
 describe('selectCapabilityProgressRows', () => {
   it('keeps every non-ready source so parallel derivations remain distinguishable', () => {
     const rows = selectCapabilityProgressRows(
-      {
+      create(CapabilityMatrixSchema, {
         sources: [
-          row('running', { dataSourceId: 'source-a', progress: { done: 4, total: 10 } }),
-          row('running', { dataSourceId: 'source-b', progress: { done: 2 } }),
-          row('ready', { dataSourceId: 'source-c' }),
+          row(CapabilityState.RUNNING, { dataSourceId: 'source-a', progress: { done: 4n, total: 10n } }),
+          row(CapabilityState.RUNNING, { dataSourceId: 'source-b', progress: { done: 2n } }),
+          row(CapabilityState.READY, { dataSourceId: 'source-c' }),
         ],
-      },
-      'artifacts',
+      }),
+      CapabilityKind.ARTIFACTS,
     );
     expect(rows.map((entry) => entry.dataSourceId)).toEqual(['source-a', 'source-b']);
   });
 
   it('ignores a ready row so complete results render no progress row', () => {
-    expect(selectCapabilityProgressRows({ sources: [row('ready')] }, 'artifacts')).toEqual([]);
+    expect(
+      selectCapabilityProgressRows(
+        create(CapabilityMatrixSchema, { sources: [row(CapabilityState.READY)] }),
+        CapabilityKind.ARTIFACTS,
+      ),
+    ).toEqual([]);
+  });
+
+  it('shows an active rebuild while retaining the previous ready result', () => {
+    expect(
+      selectCapabilityProgressRows(
+        create(CapabilityMatrixSchema, {
+          sources: [
+            row(CapabilityState.READY, {
+              activeAttempt: { runId: 'run', attemptId: 'attempt', state: CapabilityState.RUNNING },
+            }),
+          ],
+        }),
+        CapabilityKind.ARTIFACTS,
+      )[0].state,
+    ).toBe(CapabilityState.RUNNING);
   });
 
   it('sorts active work before partial and deferred work', () => {
     const rows = selectCapabilityProgressRows(
-      {
+      create(CapabilityMatrixSchema, {
         sources: [
-          row('deferred', { dataSourceId: 'deferred' }),
-          row('partial', { dataSourceId: 'partial' }),
-          row('running', { dataSourceId: 'running' }),
+          row(CapabilityState.DEFERRED, { dataSourceId: 'deferred' }),
+          row(CapabilityState.PARTIAL, { dataSourceId: 'partial' }),
+          row(CapabilityState.RUNNING, { dataSourceId: 'running' }),
         ],
-      },
-      'artifacts',
+      }),
+      CapabilityKind.ARTIFACTS,
     );
-    expect(rows.map((entry) => entry.state)).toEqual(['running', 'partial', 'deferred']);
+    expect(rows.map((entry) => entry.state)).toEqual([
+      CapabilityState.RUNNING,
+      CapabilityState.PARTIAL,
+      CapabilityState.DEFERRED,
+    ]);
   });
 
   it('only considers the artifacts capability kind', () => {
     expect(
       selectCapabilityProgressRows(
-        { sources: [{ ...row('partial'), capability: 'timeline' }, row('ready')] },
-        'artifacts',
+        create(CapabilityMatrixSchema, {
+          sources: [row(CapabilityState.PARTIAL, { capability: CapabilityKind.TIMELINE }), row(CapabilityState.READY)],
+        }),
+        CapabilityKind.ARTIFACTS,
       ),
     ).toEqual([]);
   });
 
   it('returns no rows when the matrix is absent', () => {
-    expect(selectCapabilityProgressRows(undefined, 'artifacts')).toEqual([]);
+    expect(selectCapabilityProgressRows(undefined, CapabilityKind.ARTIFACTS)).toEqual([]);
   });
 });

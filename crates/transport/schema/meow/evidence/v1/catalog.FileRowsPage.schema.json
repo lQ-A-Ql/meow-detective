@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.evidence.v1.FileRowsPage",
+  "$defs": {
+    ".meow.common.v1.SourceRevisionRef": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.case_id"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.source_id"
+        },
+        "revision": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.revision"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Case-scoped source revision. This is the wire form of domain SourceRevisionRef."
+    },
+    ".meow.common.v1.SourceRevisionRef.case_id": {
+      "type": "string"
+    },
+    ".meow.common.v1.SourceRevisionRef.revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.SourceRevisionRef.source_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.EvidenceRef": {
+      "properties": {
+        "file": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.file"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.EvidenceRef.file": {
+      "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef"
+    },
+    ".meow.evidence.v1.FileEntryRow": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.id"
+        },
+        "parentId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.parent_id"
+            }
+          ]
+        },
+        "path": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.path"
+        },
+        "name": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.name"
+        },
+        "entryType": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.entry_type"
+        },
+        "size": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.size"
+            }
+          ]
+        },
+        "ext": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.ext"
+            }
+          ]
+        },
+        "deleted": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.deleted"
+        },
+        "hidden": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.hidden"
+        },
+        "system": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.system"
+        },
+        "readOnly": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.read_only"
+        },
+        "archive": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.archive"
+        },
+        "unixMode": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.unix_mode"
+            }
+          ]
+        },
+        "encrypted": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.encrypted"
+        },
+        "createdAt": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.created_at"
+            }
+          ]
+        },
+        "modifiedAt": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.modified_at"
+            }
+          ]
+        },
+        "accessedAt": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.accessed_at"
+            }
+          ]
+        },
+        "changedAt": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.changed_at"
+            }
+          ]
+        },
+        "hashSha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.hash_sha256"
+            }
+          ]
+        },
+        "evidenceRef": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow.evidence_ref"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.FileEntryRow.accessed_at": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.archive": {
+      "type": "boolean"
+    },
+    ".meow.evidence.v1.FileEntryRow.changed_at": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.created_at": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.deleted": {
+      "type": "boolean"
+    },
+    ".meow.evidence.v1.FileEntryRow.encrypted": {
+      "type": "boolean"
+    },
+    ".meow.evidence.v1.FileEntryRow.entry_type": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.evidence_ref": {
+      "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef"
+    },
+    ".meow.evidence.v1.FileEntryRow.ext": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.hash_sha256": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.hidden": {
+      "type": "boolean"
+    },
+    ".meow.evidence.v1.FileEntryRow.id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.modified_at": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.name": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.parent_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.path": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEntryRow.read_only": {
+      "type": "boolean"
+    },
+    ".meow.evidence.v1.FileEntryRow.size": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.evidence.v1.FileEntryRow.system": {
+      "type": "boolean"
+    },
+    ".meow.evidence.v1.FileEntryRow.unix_mode": {
+      "type": "integer"
+    },
+    ".meow.evidence.v1.FileEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef.generation"
+        },
+        "fileEntryId": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef.file_entry_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.FileEvidenceRef.file_entry_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.FileRowsPage": {
+      "properties": {
+        "rows": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileRowsPage.rows"
+        },
+        "totalCount": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileRowsPage.total_count"
+        },
+        "offset": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileRowsPage.offset"
+        },
+        "limit": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileRowsPage.limit"
+        },
+        "truncated": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileRowsPage.truncated"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.FileRowsPage.limit": {
+      "type": "integer"
+    },
+    ".meow.evidence.v1.FileRowsPage.offset": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.evidence.v1.FileRowsPage.rows": {
+      "items": {
+        "$ref": "#/$defs/.meow.evidence.v1.FileEntryRow"
+      },
+      "type": "array"
+    },
+    ".meow.evidence.v1.FileRowsPage.total_count": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.evidence.v1.FileRowsPage.truncated": {
+      "type": "boolean"
+    },
+    ".meow.evidence.v1.GenerationRef": {
+      "properties": {
+        "sourceRevision": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.source_revision"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.generation"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.GenerationRef.generation": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.GenerationRef.source_revision": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    }
+  }
+}

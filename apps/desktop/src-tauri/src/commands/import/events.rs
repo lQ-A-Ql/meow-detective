@@ -14,23 +14,29 @@ mod processing;
 #[derive(Clone)]
 pub(crate) struct TauriImportEventSink {
     app: AppHandle,
+    case_id: String,
+    attempt: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl TauriImportEventSink {
-    pub(crate) fn new(app: &AppHandle) -> Self {
-        Self { app: app.clone() }
+    pub(crate) fn new(app: &AppHandle, case_id: &str) -> Self {
+        Self {
+            app: app.clone(),
+            case_id: case_id.into(),
+            attempt: std::sync::Arc::default(),
+        }
     }
 }
 
 impl app_services::import_job_coordinator::ImportSubmissionEvents for TauriImportEventSink {
     fn created(&self, job: &domain::JobId, kind: &str) {
-        event_bridge::emit_job_created(&self.app, &job.0, kind);
+        event_bridge::emit_job_created(&self.app, &self.case_id, &job.0, kind);
     }
 }
 
 impl ImportEventSink for TauriImportEventSink {
     fn job_progress(&self, job_id: &str, progress: u32, detail: &str) {
-        event_bridge::emit_job_progress(&self.app, job_id, progress, detail);
+        event_bridge::emit_job_progress(&self.app, &self.case_id, job_id, progress, detail);
     }
 
     fn partition_progress(
@@ -43,6 +49,7 @@ impl ImportEventSink for TauriImportEventSink {
     ) {
         event_bridge::emit_partition_progress(
             &self.app,
+            &self.case_id,
             job_id,
             current_partition,
             completed,

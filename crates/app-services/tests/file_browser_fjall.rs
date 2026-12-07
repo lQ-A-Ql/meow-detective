@@ -1,5 +1,6 @@
 use app_services::case_service;
 use chrono::Utc;
+use domain::file_catalog::FileRowsRequest;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, FileEntryId};
 use evidence_access::file_service;
 use persistence_source::fjall::{
@@ -7,7 +8,6 @@ use persistence_source::fjall::{
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use source_kernel::{source_db, storage_runtime::ReadWriteSourceStorageHandle};
-use transport::commands::GetFileRowsRequest;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
@@ -255,7 +255,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
                 connection,
                 &case.case_root,
                 &case.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(scoped("root")),
                     limit: 20,
                     ..Default::default()
@@ -275,7 +275,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
                 connection,
                 &case.case_root,
                 &case.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(scoped("root")),
                     offset: 8_192,
                     limit: 1,

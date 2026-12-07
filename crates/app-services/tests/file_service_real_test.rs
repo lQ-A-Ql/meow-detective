@@ -1,11 +1,11 @@
 use app_services::case_service;
 use domain::evidence_io::FileRangeRequest;
+use domain::file_catalog::FileRowsRequest;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::fjall::{PersistMode, ScanDirection};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use tempfile::TempDir;
-use transport::commands::GetFileRowsRequest;
 
 fn publish_source(source_conn: &rusqlite::Connection, source_id: &domain::DataSourceId) {
     let store = persistence_source::detail::open_store_for_write(source_conn)
@@ -177,7 +177,7 @@ fn directory_tree_and_children_return_only_directories() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(tree[0].id.clone()),
                     ..Default::default()
                 },
@@ -276,7 +276,7 @@ fn file_rows_request_returns_direct_children_for_parent() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(root.id),
                     ..Default::default()
                 },
@@ -293,7 +293,7 @@ fn file_rows_request_returns_direct_children_for_parent() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(subdir),
                     ..Default::default()
                 },
@@ -344,7 +344,7 @@ fn file_rows_and_children_are_limited_for_lazy_loading() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(root.id),
                     offset: 0,
                     limit: 2,
@@ -400,7 +400,7 @@ fn file_browser_visibility_respects_show_hidden_for_rows_and_tree() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(root.id.clone()),
                     offset: 0,
                     limit: 50,
@@ -447,7 +447,7 @@ fn file_browser_visibility_respects_show_hidden_for_rows_and_tree() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(root.id),
                     offset: 0,
                     limit: 50,
@@ -499,7 +499,7 @@ fn deterministic_handle_reads_real_logical_file_bytes_as_hex() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(root.id),
                     ..Default::default()
                 },
@@ -587,7 +587,7 @@ fn open_file_content_by_id_reads_uuid_backed_logical_file() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(root.id),
                     ..Default::default()
                 },
@@ -645,7 +645,7 @@ fn catalog_traversal_is_rejected_before_opening_file_handle() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(root.id),
                     ..Default::default()
                 },
@@ -739,7 +739,14 @@ fn encrypted_file_export_fails_before_creating_destination() {
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &global_file_id,
+                &file_service::get_file_metadata_for_case(
+                    conn,
+                    &active.case_root,
+                    &active.meta.id,
+                    &global_file_id,
+                )
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
+                .evidence_ref,
                 &destination,
                 false,
             )

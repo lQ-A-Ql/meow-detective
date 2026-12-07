@@ -1,0 +1,221 @@
+#[path = "support/evidence_case.rs"]
+mod fixture;
+
+use app_services::evidence::EvidenceService;
+use domain::{
+    evidence_io::FileRangeRequest, evidence_lineage::EvidenceRef, DataSourceId, DataSourceKind,
+};
+use evidence_access::file_service;
+use std::sync::Arc;
+
+fn service() -> (EvidenceService, Arc<file_service::PreviewRuntimeRegistry>) {
+    let registry = Arc::new(file_service::PreviewRuntimeRegistry::default());
+    (
+        EvidenceService::new(
+            registry.clone(),
+            Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        ),
+        registry,
+    )
+}
+
+#[test]
+fn catalog_reference_opens_and_extracts_the_browsed_file() {
+    let case = fixture::EvidenceCase::new();
+    let directory = case.temp.path().join("evidence");
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join("first.txt"), b"first version").unwrap();
+    let connection = case.active.connection().unwrap();
+    let source = case.source(
+        &connection,
+        "source",
+        &directory,
+        DataSourceKind::LogicalDirectory,
+    );
+    fixture::entry(&source, "source", "file", "first.txt", 13);
+    let page = file_service::list_file_entries_page_for_case(
+        &connection,
+        &case.active.case_root,
+        &case.active.meta.id,
+        &DataSourceId("source".into()),
+        None,
+        0,
+        10,
+    )
+    .unwrap();
+    assert_eq!(page.total_count, 1);
+    let reference = &page.rows[0].evidence_ref;
+    assert_eq!(reference.local_id(), Some("file"));
+    let (service, registry) = service();
+    let opened = service
+        .open(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            reference,
+            None,
+        )
+        .unwrap();
+    let range = service
+        .read(
+            &case.active.meta.id,
+            &FileRangeRequest {
+                handle_id: opened.info.handle_id.clone(),
+                offset: 0,
+                length: 13,
+            },
+        )
+        .unwrap();
+    assert_eq!(range.range.raw_bytes, b"first version");
+    service
+        .close(&case.active.meta.id, &opened.info.handle_id)
+        .unwrap();
+    let destination = case.temp.path().join("export.txt");
+    let extracted = service
+        .extract(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            reference,
+            &destination,
+            false,
+            &mut |_| {},
+        )
+        .unwrap();
+    assert_eq!(std::fs::read(destination).unwrap(), b"first version");
+    assert_eq!(extracted.bytes_written, 13);
+    assert!(extracted.size_verified);
+    assert_eq!(registry.stats().unwrap().session_count, 0);
+}
+
+#[test]
+fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
+    let case = fixture::EvidenceCase::new();
+    let directory = case.temp.path().join("evidence");
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join("first.txt"), b"first version").unwrap();
+    std::fs::write(directory.join("second.txt"), b"newer version").unwrap();
+    let connection = case.active.connection().unwrap();
+    let source = case.source(
+        &connection,
+        "source",
+        &directory,
+        DataSourceKind::LogicalDirectory,
+    );
+    fixture::entry(&source, "source", "file", "first.txt", 13);
+    let old = case.file_reference(&connection, "ds:source:file");
+    let old_revision = old.source().unwrap().clone();
+    let count = persistence_source::repositories::file_repo::FileRepo::new(&source)
+        .count_all()
+        .unwrap();
+    fixture::entry(&source, "source", "file", "second.txt", 13);
+    assert_eq!(
+        persistence_source::repositories::file_repo::FileRepo::new(&source)
+            .count_all()
+            .unwrap(),
+        count
+    );
+    let current = case.file_reference(&connection, "ds:source:file");
+    assert_eq!(current.source(), Some(&old_revision));
+    assert_ne!(old.generation(), current.generation());
+    let (service, registry) = service();
+    let error = service
+        .open(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &old,
+            None,
+        )
+        .unwrap_err();
+    assert_eq!(
+        transport::ServiceErrorCategory::code(&error),
+        Some("EVIDENCE_BINDING_CHANGED")
+    );
+    assert_eq!(registry.stats().unwrap().session_count, 0);
+    let destination = case.temp.path().join("rejected.txt");
+    let error = service
+        .extract(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &old,
+            &destination,
+            false,
+            &mut |_| {},
+        )
+        .unwrap_err();
+    assert_eq!(error.code, "EVIDENCE_BINDING_CHANGED");
+    assert!(!destination.exists());
+    let opened = service
+        .open(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &current,
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        service
+            .read(
+                &case.active.meta.id,
+                &FileRangeRequest {
+                    handle_id: opened.info.handle_id.clone(),
+                    offset: 0,
+                    length: 13,
+                }
+            )
+            .unwrap()
+            .range
+            .raw_bytes,
+        b"newer version"
+    );
+    service
+        .close(&case.active.meta.id, &opened.info.handle_id)
+        .unwrap();
+}
+
+#[test]
+fn file_open_rejects_another_case_and_a_non_file_reference() {
+    let case = fixture::EvidenceCase::new();
+    let directory = case.temp.path().join("evidence");
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join("note.txt"), b"evidence").unwrap();
+    let connection = case.active.connection().unwrap();
+    let source = case.source(
+        &connection,
+        "source",
+        &directory,
+        DataSourceKind::LogicalDirectory,
+    );
+    fixture::entry(&source, "source", "file", "note.txt", 8);
+    let reference = case.file_reference(&connection, "ds:source:file");
+    let (service, registry) = service();
+    let error = service
+        .open(
+            &connection,
+            &case.active.case_root,
+            &domain::CaseId("another-case".into()),
+            &reference,
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(error, file_service::FileServiceError::Security(_)));
+    let source_reference =
+        EvidenceRef::source_revision(reference.source().unwrap().clone()).unwrap();
+    let error = service
+        .open(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &source_reference,
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        file_service::FileServiceError::InvalidInput(_)
+    ));
+    assert_eq!(registry.stats().unwrap().session_count, 0);
+}

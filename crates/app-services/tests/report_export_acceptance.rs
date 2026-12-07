@@ -1,16 +1,15 @@
 use app_services::{
-    analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck, report,
-    timeline_service,
+    case_service, import_analysis::ImportAnalysisMode, import_precheck, report, timeline_service,
+};
+use domain::report::{
+    ExportReportRequest, ReportFormat as ReportFormatDto, ReportScope as ReportScopeDto,
+    ReportStatus as ReportStatusDto, SaveReportRequest,
 };
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
-};
-use transport::{
-    commands::{ExportReportRequest, ReportScopeDto, SaveReportRequest},
-    dto::{ReportFormatDto, ReportStatusDto},
 };
 
 #[path = "support/unified_import_fixture.rs"]
@@ -60,16 +59,14 @@ fn import_source(
         .unwrap()
         .remove(0)
         .id;
-    let execution = analysis_service::run_source_analysis_extraction_execution_with_cancel(
+    let row = persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
         &connection,
-        &active.case_root,
-        &active.meta.id,
-        &source,
-        &["Registry", "BrowserHistory", "Email"],
-        Arc::new(AtomicBool::new(false)),
     )
+    .get(&active.meta.id.0, &source.0, "artifacts")
+    .unwrap()
     .unwrap();
-    println!("extracted {} artifacts", execution.dto.artifact_count);
+    assert!(row.result_receipt_id.is_some());
+    assert!(row.result_generation_name.is_some());
     drop(connection);
     (active, source)
 }
@@ -94,6 +91,7 @@ fn verify_reports(
             format,
             scope: ReportScopeDto::default(),
             data_source_id: None,
+            analysis_receipts: Vec::new(),
         };
         let context = report::ReportExportContext {
             connection: &connection,
@@ -131,6 +129,7 @@ fn verify_reports(
         format: ReportFormatDto::Json,
         scope: ReportScopeDto::default(),
         data_source_id: Some(source.0.clone()),
+        analysis_receipts: Vec::new(),
     };
     let document = report::read_report_document_for_case(&report::ReportExportContext {
         connection: &connection,

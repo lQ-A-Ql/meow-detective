@@ -294,7 +294,12 @@ fn unsupported_placeholder_stays_persisted_and_is_labeled_in_tree() {
     )
     .unwrap();
 
-    let tree = get_file_tree_real_with_visibility(&fixture.connection, false).unwrap();
+    let tree = get_file_tree_real_with_visibility(
+        &fixture.connection,
+        false,
+        &fixture.catalog_generation(),
+    )
+    .unwrap();
     assert_eq!(tree.len(), 2);
     let unsupported_node = tree
         .iter()

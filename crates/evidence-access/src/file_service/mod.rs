@@ -74,14 +74,14 @@ pub use metadata::source_bitlocker::{
 };
 pub use metadata::source_extraction::extract_file_to_managed_destination_for_case;
 pub use metadata::source_routing::open_source_for_file_id;
+pub use metadata::source_routing::resolve_catalog_file_reference;
 pub use metadata::source_routing::{
     browse_registry_key_for_case, document_preview_for_source_case, get_data_source_for_case,
     get_data_sources_for_case, get_file_children_for_case, get_file_jump_context_for_case,
     get_file_metadata_for_case, get_file_rows_for_case, get_file_tree_for_case,
     image_metadata_for_source_case, image_preview_for_source_case, inspect_ntfs_file_for_case,
-    list_file_entries_page_for_case, media_preview_plan_for_source_case, open_file_handle_for_case,
-    read_file_range_for_source_case, read_preview_bytes_for_source_case,
-    text_preview_for_source_case,
+    list_file_entries_page_for_case, media_preview_plan_for_source_case,
+    read_preview_bytes_for_source_case, text_preview_for_source_case,
 };
 pub use native_filesystem::open_source_filesystem;
 pub use parallel_enumeration::enumerate_partition_parallel_with_readers;
@@ -91,6 +91,7 @@ pub use partition_roots::{
     replace_placeholder_root_with_real, replace_placeholder_root_with_real_and_cancel,
 };
 pub use preview_runtime::{PreviewRuntimeRegistry, PreviewRuntimeStats};
+pub mod session_preview;
 pub use source_read::{SourceReadContext, SourceReadFileHint, SourceReadSession};
 pub use viewer::image_structure::{
     analyze_image, to_dto as image_analysis_to_dto, ExifBlockReport, ExifFields,

@@ -167,7 +167,7 @@ $crateCount = ([regex]::Matches(
     '"crates/[^"\r\n]+"'
   ) | Measure-Object).Count
 $commandFiles = Get-ChildItem -LiteralPath (Join-Path $repoRoot 'apps/desktop/src-tauri/src/commands') -Recurse -File -Filter '*.rs'
-$commandCount = ($commandFiles | Select-String -Pattern '#\[tauri::command\]' | Measure-Object).Count
+$commandCount = ($commandFiles | Select-String -Pattern '#\[tauri::command' | Measure-Object).Count
 # Source-scoped detail repositories live in persistence-source after S4b; the
 # logical repository count spans both repositories roots.
 $repositoryRoots = @(
@@ -192,8 +192,8 @@ $frontendTestCount = (
 ).Count
 $serviceModuleCount = (Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/app-services/src') -Filter '*.rs' | Where-Object { $_.Name -ne 'lib.rs' } | Measure-Object).Count
 $eventTopicCount = ([regex]::Matches(
-    (Read-Text 'crates/transport/src/events/mod.rs'),
-    '(?m)^pub const TOPIC_[A-Z0-9_]+:'
+    (Read-Text 'proto/meow/events/v1/events.proto'),
+    '(?m)^    meow\.events\.[a-z]+\.v1\.[A-Za-z]+ [a-z_]+ = [0-9]+;'
   ) | Measure-Object).Count
 $dtoModuleCount = (
   Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/transport/src/dto') -File -Filter '*.rs' |

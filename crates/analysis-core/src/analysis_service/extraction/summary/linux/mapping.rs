@@ -243,9 +243,11 @@ pub(super) fn map_system_configs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxSys
     rows.into_iter()
         .map(|row| {
             let file_id = source_scoped_file_id(&row);
+            let evidence_ref = reference(&row);
             LinuxSystemConfigDto {
                 artifact_id: row.id,
                 file_id,
+                evidence_ref,
                 source_path: string_attr(&row.attrs, "sourcePath"),
                 config_kind: string_attr(&row.attrs, "configKind"),
                 line: string_attr(&row.attrs, "line"),
@@ -276,6 +278,11 @@ pub(super) fn map_system_configs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxSys
             }
         })
         .collect()
+}
+
+fn reference(row: &AnalysisArtifactRow) -> domain::evidence_lineage::EvidenceRef {
+    serde_json::from_value(row.attrs["evidenceRef"].clone())
+        .expect("analysis record carries a verified file reference")
 }
 
 fn source_scoped_file_id(row: &AnalysisArtifactRow) -> String {

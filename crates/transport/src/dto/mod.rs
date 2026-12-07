@@ -1,9 +1,4 @@
 pub mod analysis;
-pub mod application_log;
-pub use application_log::*;
-mod app_update;
-pub mod bolt_reader;
-pub use app_update::*;
 mod analysis_android;
 mod analysis_base;
 mod analysis_browser;
@@ -21,7 +16,7 @@ mod analysis_system;
 pub mod artifacts;
 pub mod bitlocker;
 pub mod bitlocker_dictionary;
-pub mod capability;
+pub mod bolt_reader;
 pub mod carving;
 pub mod case;
 pub mod correlation;
@@ -38,7 +33,6 @@ mod governance;
 pub mod graph;
 pub mod import;
 pub mod import_benchmark;
-pub mod infrastructure_graph;
 pub mod jobs;
 pub mod task_progress;
 pub use task_progress::*;
@@ -50,8 +44,6 @@ pub mod ntfs;
 pub mod recovery;
 pub mod registry;
 pub mod registry_browser;
-pub mod reports;
-pub mod search;
 pub mod storage_range;
 pub mod storage_recovery;
 mod structure_run;
@@ -71,7 +63,6 @@ pub use bitlocker::{
     RecoveryPasswordReconstructionDto,
 };
 pub use bitlocker_dictionary::{BitLockerDictionaryAttackDto, BitLockerDictionaryBackendDto};
-pub use capability::*;
 pub use case::{
     CaseMetricsDto, CaseSummaryDto, DataSourceDerivationDto, DataSourceDerivationLocatorDto,
     DataSourceDerivationParentDto, DataSourcePartitionDto, DataSourceSummaryDto,
@@ -99,10 +90,7 @@ pub use emulation::{
     EmulationSessionStatusDto, EmulationStateDto, PrepareEmulationRequestDto,
 };
 pub use evidence_task::*;
-pub use files::{
-    FileChildrenDto, FileEntryRowDto, FileExtractionPhaseDto, FileExtractionProgressDto,
-    FileExtractionResultDto, FileJumpContextDto, FileRowsPageDto, FileTreeNodeDto, LocalDiskDto,
-};
+pub use files::{FileExtractionPhaseDto, FileExtractionProgressDto, LocalDiskDto};
 pub use graph::{
     GetNodeNeighborhoodRequest, GetProvenanceChainRequest, GraphEdgeDto, GraphEdgeTypeDto,
     GraphNodeDto, GraphNodeTypeDto, GraphProvenanceEntryDto, GraphQueryDto, GraphQueryResultDto,
@@ -114,7 +102,6 @@ pub use import::{
     PartialResultDto, PartialResultKindDto, PerformanceMetricDto, PerformanceReportDto,
     PerformanceReportSummaryDto, ResultFreshnessDto,
 };
-pub use infrastructure_graph::*;
 pub use jobs::{JobActivityDto, JobSnapshotDto, TraceItemDto, WarningItemDto};
 pub use ledger::{
     GetLedgerProofRequest, GetLedgerRequest, LedgerBatchDto, LedgerBatchVerificationDto,
@@ -142,17 +129,6 @@ pub use recovery::{
 };
 pub use registry::RegistryRunKeyDto;
 pub use registry_browser::*;
-pub mod report_document;
-pub mod report_export;
-pub use report_document::{
-    ReportDocumentDto, ReportEntityDto, ReportSectionDto, ReportSourceDto, ReportSourceSummaryDto,
-};
-pub use report_export::{ReportFormatDto, ReportStatusDto};
-pub use reports::ReportHistoryItemDto;
-pub use search::{
-    SearchCoverageDto, SearchFileHitDto, SearchFileResultPageDto, SearchHighlightDto, SearchHitDto,
-    SearchResultPageDto, SearchSnippetDto,
-};
 pub use storage_range::{StorageRangePlanDto, StorageRangePlanRequestDto};
 pub use storage_recovery::{
     RepairStorageOperationRequestDto, StorageRecoveryDispositionDto, StorageRecoveryItemDto,

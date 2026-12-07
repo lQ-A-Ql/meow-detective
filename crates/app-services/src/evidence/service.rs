@@ -27,7 +27,7 @@ impl EvidenceService {
         connection: &rusqlite::Connection,
         case_root: &std::path::Path,
         case_id: &CaseId,
-        file_id: &str,
+        file_ref: &domain::evidence_lineage::EvidenceRef,
         expected: Option<&domain::structure::SourceBinding>,
     ) -> Result<OpenedFile, FileServiceError> {
         let info = open_preview_session_for_case_with_bitlocker(
@@ -36,7 +36,7 @@ impl EvidenceService {
             connection,
             case_root,
             case_id,
-            file_id,
+            file_ref,
         )?;
         let binding =
             match preview_session_binding(&self.preview, case_id, &info.handle_id, expected) {

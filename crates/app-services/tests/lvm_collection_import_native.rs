@@ -526,7 +526,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         &connection,
         &case.case_root,
         &case.meta.id,
-        &transport::commands::SearchFilesRequest {
+        &domain::file_search::SearchFilesRequest {
             query: "evidence.bin".into(),
             match_path: true,
             entry_type: Default::default(),

@@ -4,8 +4,9 @@ use super::{
     native_fixture::NativeFixture,
     native_records::{seed_artifacts, seed_timeline, ARTIFACT_TYPE, TIMELINE_TYPE},
 };
-use transport::commands::{
-    FileSortDirectionDto, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
+use domain::{
+    file_catalog::FileSortDirection,
+    file_search::{SearchEntryType, SearchFilesRequest, SearchSortKey},
 };
 
 pub(super) fn run(config: &RunConfig, scenario: &str) -> serde_json::Value {
@@ -16,11 +17,12 @@ pub(super) fn run(config: &RunConfig, scenario: &str) -> serde_json::Value {
     if scenario == "timeline_filter" {
         seed_timeline(&fixture, 64);
     }
-    let request = transport::commands::ExportReportRequest {
+    let request = domain::report::ExportReportRequest {
         case_id: fixture.active.meta.id.0.clone(),
-        format: transport::dto::ReportFormatDto::Html,
-        scope: transport::commands::ReportScopeDto::default(),
+        format: domain::report::ReportFormat::Html,
+        scope: domain::report::ReportScope::default(),
         data_source_id: None,
+        analysis_receipts: Vec::new(),
     };
     let workload =
         serde_json::json!({"files": config.scale.core_files, "sources": 1, "requests": 1});
@@ -29,9 +31,9 @@ pub(super) fn run(config: &RunConfig, scenario: &str) -> serde_json::Value {
             let rows = match scenario {
                 "search_query" => {
                     let request = SearchFilesRequest {
-                        query: "item".into(), match_path: false, entry_type: SearchEntryTypeDto::File,
+                        query: "item".into(), match_path: false, entry_type: SearchEntryType::File,
                         extensions: Vec::new(), data_source_ids: Vec::new(),
-                        sort_key: SearchSortKeyDto::Name, sort_direction: FileSortDirectionDto::Asc,
+                        sort_key: SearchSortKey::Name, sort_direction: FileSortDirection::Asc,
                         offset: 0, limit: 10, cursor: None,
                     };
                     let page = app_services::search_service::search_files_for_case_cursor(

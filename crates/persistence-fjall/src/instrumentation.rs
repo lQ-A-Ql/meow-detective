@@ -38,6 +38,8 @@ pub struct StorageCounters {
     pub path_normalizations: u64,
     pub ranked_hits: u64,
     pub merge_comparisons: u64,
+    pub search_input_resolutions: u64,
+    pub search_input_validations: u64,
 }
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -135,4 +137,12 @@ pub fn record_ranked_hits(count: u64) {
 
 pub fn record_merge_comparison() {
     apply(|counters| counters.merge_comparisons += 1);
+}
+
+pub fn record_search_input_resolution() {
+    apply(|counters| counters.search_input_resolutions += 1);
+}
+
+pub fn record_search_input_validation() {
+    apply(|counters| counters.search_input_validations += 1);
 }

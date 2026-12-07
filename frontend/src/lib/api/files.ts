@@ -36,6 +36,47 @@ import { apiClient } from './client';
 import { jsonByteOffset } from '@/lib/byte-offset';
 import { protobufValue } from './protobuf';
 import type { EvidenceBinding } from '@/gen/proto/meow/evidence/v1/binding_pb';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import {
+  PreviewSessionRequestSchema,
+  TextPreviewRequestSchema,
+  TextPreviewResponseSchema,
+  ImagePreviewResponseSchema,
+  DocumentPreviewResponseSchema,
+  MediaUrlResponseSchema,
+} from '@/gen/proto/meow/preview/content/v1/content_pb';
+import { ImageMetadataResponseSchema } from '@/gen/proto/meow/preview/image/v1/image_pb';
+import { ImageStegResponseSchema } from '@/gen/proto/meow/preview/steg/v1/steg_pb';
+import { TechnicalFileResponseSchema } from '@/gen/proto/meow/preview/ntfs/v1/ntfs_pb';
+import {
+  RegistryPreviewRequestSchema,
+  RegistryPreviewResponseSchema,
+} from '@/gen/proto/meow/preview/registry/v1/registry_pb';
+import * as previewCodec from './preview-codec';
+import { requireFileReference } from '@/lib/evidence-reference';
+import {
+  GetFileTreeRequestSchema,
+  GetFileTreeResponseSchema,
+  GetFileChildrenRequestSchema,
+  GetFileChildrenResponseSchema,
+  GetFileRowsRequestSchema,
+  GetFileRowsResponseSchema,
+  GetFileMetadataRequestSchema,
+  GetFileMetadataResponseSchema,
+  GetFileJumpContextRequestSchema,
+  GetFileJumpContextResponseSchema,
+  ExtractFileRequestSchema,
+  ExtractFileResponseSchema,
+} from '@/gen/proto/meow/evidence/v1/catalog_pb';
+import {
+  catalogRow,
+  catalogNode,
+  catalogChildren,
+  catalogPage,
+  catalogJump,
+  catalogSortKey,
+  catalogSortDirection,
+} from './catalog';
 import {
   OpenFileHandleRequestSchema,
   OpenFileHandleResponseSchema,
@@ -46,24 +87,64 @@ import {
 } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 
 export async function getFileTree(showHidden = false) {
-  return apiClient.request<FileTreeNode[]>(COMMANDS.files.GET_FILE_TREE_REQUEST, { request: { showHidden } });
+  const response = await apiClient.requestProto(
+    COMMANDS.files.GET_FILE_TREE_REQUEST,
+    GetFileTreeRequestSchema,
+    { showHidden },
+    GetFileTreeResponseSchema,
+  );
+  return protobufValue(response.result).nodes.map(catalogNode);
 }
 
-export async function inspectNtfsFile(fileId: string): Promise<NtfsTechnicalFile> {
-  return apiClient.request<NtfsTechnicalFile>(COMMANDS.files.INSPECT_NTFS_FILE, { fileId });
+export async function getFileMetadata(fileId: string): Promise<import('@/types/models').FileEntryRow> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.GET_FILE_METADATA,
+    GetFileMetadataRequestSchema,
+    { fileId },
+    GetFileMetadataResponseSchema,
+  );
+  return catalogRow(protobufValue(response.result));
 }
 
-export async function getImageMetadata(fileId: string): Promise<ImageMetadata> {
-  return apiClient.request<ImageMetadata>(COMMANDS.files.GET_IMAGE_METADATA, { fileId });
+export async function inspectNtfsFile(handleId: string): Promise<NtfsTechnicalFile> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.INSPECT_NTFS_FILE,
+    PreviewSessionRequestSchema,
+    { handleId },
+    TechnicalFileResponseSchema,
+  );
+  return previewCodec.ntfsPreview(protobufValue(response.result));
+}
+
+export async function getImageMetadata(handleId: string): Promise<ImageMetadata> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.GET_IMAGE_METADATA,
+    PreviewSessionRequestSchema,
+    { handleId },
+    ImageMetadataResponseSchema,
+  );
+  return previewCodec.imageMetadata(protobufValue(response.result));
 }
 
 /** Read-only statistical steganalysis triage for one PNG/BMP file. */
-export async function analyzeImageSteg(fileId: string): Promise<ImageStegReport> {
-  return apiClient.request<ImageStegReport>(COMMANDS.files.ANALYZE_IMAGE_STEG, { fileId });
+export async function analyzeImageSteg(handleId: string): Promise<ImageStegReport> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.ANALYZE_IMAGE_STEG,
+    PreviewSessionRequestSchema,
+    { handleId },
+    ImageStegResponseSchema,
+  );
+  return previewCodec.imageSteg(protobufValue(response.result));
 }
 
-export async function browseRegistryKey(fileId: string, keyPath = ''): Promise<RegistryBrowserKey> {
-  return apiClient.request<RegistryBrowserKey>(COMMANDS.files.BROWSE_REGISTRY_KEY, { fileId, keyPath });
+export async function browseRegistryKey(handleId: string, keyPath = ''): Promise<RegistryBrowserKey> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.BROWSE_REGISTRY_KEY,
+    RegistryPreviewRequestSchema,
+    { handleId, keyPath },
+    RegistryPreviewResponseSchema,
+  );
+  return previewCodec.registryPreview(protobufValue(response.result));
 }
 
 export async function getFileRows(parentId?: string, showHidden = false) {
@@ -79,16 +160,20 @@ export async function getFileRowsPage(
   sortKey: FileSortKey = 'name',
   sortDirection: FileSortDirection = 'asc',
 ): Promise<FileRowsPage> {
-  return apiClient.request<FileRowsPage>(COMMANDS.files.GET_FILE_ROWS_REQUEST, {
-    request: {
-      parentId: parentId ?? null,
-      offset,
+  const response = await apiClient.requestProto(
+    COMMANDS.files.GET_FILE_ROWS_REQUEST,
+    GetFileRowsRequestSchema,
+    {
+      parentId,
+      offset: jsonByteOffset(offset),
       limit,
       showHidden,
-      sortKey,
-      sortDirection,
+      sortKey: catalogSortKey(sortKey),
+      sortDirection: catalogSortDirection(sortDirection),
     },
-  });
+    GetFileRowsResponseSchema,
+  );
+  return catalogPage(protobufValue(response.result));
 }
 
 export async function importDataSource(
@@ -112,16 +197,23 @@ export async function getFileChildrenPage(
   limit = 500,
   showHidden = false,
 ): Promise<FileChildrenPage> {
-  return apiClient.request<FileChildrenPage>(COMMANDS.files.GET_FILE_CHILDREN_REQUEST, {
-    request: { parentId, offset, limit, showHidden },
-  });
+  const response = await apiClient.requestProto(
+    COMMANDS.files.GET_FILE_CHILDREN_REQUEST,
+    GetFileChildrenRequestSchema,
+    { parentId, offset: jsonByteOffset(offset), limit, showHidden },
+    GetFileChildrenResponseSchema,
+  );
+  return catalogChildren(protobufValue(response.result));
 }
 
-export async function openFileHandle(fileId: string, expectedBinding?: EvidenceBinding): Promise<ViewerHandle> {
+export async function openFileHandle(
+  fileRef: EvidenceRef,
+  expectedSessionBinding?: EvidenceBinding,
+): Promise<ViewerHandle> {
   const response = await apiClient.requestProto(
     COMMANDS.files.OPEN_FILE_HANDLE_REQUEST,
     OpenFileHandleRequestSchema,
-    { fileId, expectedBinding },
+    { fileRef: requireFileReference(fileRef), expectedSessionBinding },
     OpenFileHandleResponseSchema,
   );
   return protobufValue(response.result);
@@ -286,43 +378,75 @@ export async function cancelHexSearch(request: HexSearchFileRequest): Promise<bo
  * Get text preview for a file.
  * Returns text content with encoding detection.
  */
-export async function getTextPreview(fileId: string, maxBytes?: number): Promise<TextPreviewResponse> {
-  return apiClient.request(COMMANDS.files.GET_TEXT_PREVIEW, { fileId, maxBytes: maxBytes ?? 1024 * 1024 });
+export async function getTextPreview(handleId: string, maxBytes?: number): Promise<TextPreviewResponse> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.GET_TEXT_PREVIEW,
+    TextPreviewRequestSchema,
+    { handleId, maxBytes: maxBytes ?? 1024 * 1024 },
+    TextPreviewResponseSchema,
+  );
+  return previewCodec.textPreview(protobufValue(response.result));
 }
 
 /**
  * Get image preview for a file.
  * Returns base64-encoded image data.
  */
-export async function getImagePreview(fileId: string): Promise<ImagePreviewResponse> {
-  return apiClient.request(COMMANDS.files.GET_IMAGE_PREVIEW, { fileId });
+export async function getImagePreview(handleId: string): Promise<ImagePreviewResponse> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.GET_IMAGE_PREVIEW,
+    PreviewSessionRequestSchema,
+    { handleId },
+    ImagePreviewResponseSchema,
+  );
+  return previewCodec.imagePreview(protobufValue(response.result));
 }
 
 /**
  * Get a structured document preview (PDF, Office Open XML, SQLite).
  * Returns bounded text sections extracted from the document.
  */
-export async function getDocumentPreview(fileId: string): Promise<DocumentPreviewResponse> {
-  return apiClient.request(COMMANDS.files.GET_DOCUMENT_PREVIEW, { fileId });
+export async function getDocumentPreview(handleId: string): Promise<DocumentPreviewResponse> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.GET_DOCUMENT_PREVIEW,
+    PreviewSessionRequestSchema,
+    { handleId },
+    DocumentPreviewResponseSchema,
+  );
+  return previewCodec.documentPreview(protobufValue(response.result));
 }
 
 /**
  * Get media URL for video/audio playback.
  * Returns an opaque media handle and, for small media only, an inline data URL.
  */
-export async function getMediaUrl(fileId: string): Promise<MediaUrl> {
-  const media = await apiClient.request<Omit<MediaUrl, 'size'> & { size: number }>(COMMANDS.files.GET_MEDIA_URL, {
-    fileId,
-  });
-  return { ...media, size: jsonByteOffset(media.size) };
+export async function getMediaUrl(handleId: string): Promise<MediaUrl> {
+  const response = await apiClient.requestProto(
+    COMMANDS.files.GET_MEDIA_URL,
+    PreviewSessionRequestSchema,
+    { handleId },
+    MediaUrlResponseSchema,
+  );
+  return previewCodec.mediaPreview(protobufValue(response.result));
 }
 
 export async function extractFileToPath(request: ExtractFileRequest): Promise<FileExtractionResult> {
-  return apiClient.request<FileExtractionResult>(COMMANDS.files.EXTRACT_FILE, { request });
+  const response = await apiClient.requestProto(
+    COMMANDS.files.EXTRACT_FILE,
+    ExtractFileRequestSchema,
+    {
+      operationId: request.operationId,
+      fileRef: requireFileReference(request.fileRef),
+      destinationPath: request.destinationPath,
+      overwrite: request.overwrite,
+    },
+    ExtractFileResponseSchema,
+  );
+  return protobufValue(response.result);
 }
 
 export async function getFileJumpContext(
-  fileId: string,
+  fileRef: EvidenceRef,
   options: {
     showHidden?: boolean;
     pageLimit?: number;
@@ -331,9 +455,19 @@ export async function getFileJumpContext(
   } = {},
 ): Promise<FileJumpContext> {
   const { showHidden = false, pageLimit = 500, sortKey = 'name', sortDirection = 'asc' } = options;
-  return apiClient.request<FileJumpContext>(COMMANDS.files.GET_FILE_JUMP_CONTEXT, {
-    request: { fileId, showHidden, pageLimit, sortKey, sortDirection },
-  });
+  const response = await apiClient.requestProto(
+    COMMANDS.files.GET_FILE_JUMP_CONTEXT,
+    GetFileJumpContextRequestSchema,
+    {
+      fileRef: requireFileReference(fileRef),
+      showHidden,
+      pageLimit,
+      sortKey: catalogSortKey(sortKey),
+      sortDirection: catalogSortDirection(sortDirection),
+    },
+    GetFileJumpContextResponseSchema,
+  );
+  return catalogJump(protobufValue(response.result));
 }
 
 export async function listDeletedRecoveries(

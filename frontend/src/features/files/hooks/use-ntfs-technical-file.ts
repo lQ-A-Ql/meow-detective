@@ -1,26 +1,29 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { inspectNtfsFile } from '@/lib/api/files';
+import { ntfsForReference } from '@/lib/api/reference-preview';
 import { errorMessage, isApiErrorDto } from '@/lib/errors';
 import type { NtfsTechnicalFile } from '@/types/files';
 import { isSourceScopedMftId } from '../source-scoped-file-id';
 import { ntfsInspectorRuns } from '../ntfs-inspector-runs';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 
-export function useNtfsTechnicalFile(caseId?: string, fileId?: string, isFile = false) {
-  const key = JSON.stringify([caseId, fileId]);
+export function useNtfsTechnicalFile(caseId?: string, fileId?: string, isFile = false, fileRef?: EvidenceRef) {
+  const referenceKey = fileReferenceKey(fileRef);
+  const key = `${caseId ?? ''}:${referenceKey}`;
   const [display, setDisplay] = useState<{
     key: string;
     page: number;
     range?: { offset: number; length: number };
     decoded: boolean;
   }>({ key, page: 0, decoded: false });
-  const eligible = Boolean(caseId && isFile && isSourceScopedMftId(fileId));
+  const eligible = Boolean(caseId && isFile && isSourceScopedMftId(fileId) && fileRef);
   const query = useQuery<NtfsTechnicalFile>({
-    queryKey: ['files', 'ntfs-technical', caseId, fileId],
+    queryKey: ['files', 'ntfs-technical', caseId, referenceKey],
     enabled: eligible,
     retry: false,
     staleTime: Infinity,
-    queryFn: () => inspectNtfsFile(fileId!),
+    queryFn: () => ntfsForReference(fileRef!),
   });
   const technical = eligible && !query.isError ? query.data : undefined;
   const currentDisplay = display.key === key ? display : { key, page: 0, decoded: false, range: undefined };

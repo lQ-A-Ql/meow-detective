@@ -1,11 +1,31 @@
 import { AppSettings } from '@/types/models';
 import { COMMANDS } from './commands';
 import { apiClient } from './client';
+import { protobufValue } from './protobuf';
+import { analysisModes, settingsValue } from './settings-codec';
+import {
+  GetSettingsRequestSchema,
+  GetSettingsResponseSchema,
+  SaveSettingsRequestSchema,
+  SaveSettingsResponseSchema,
+} from '@/gen/proto/meow/application/settings/v1/settings_pb';
 
 export async function getAppSettings(): Promise<AppSettings> {
-  return apiClient.request(COMMANDS.settings.GET_APP_SETTINGS);
+  const response = await apiClient.requestProto(
+    COMMANDS.settings.GET_APP_SETTINGS,
+    GetSettingsRequestSchema,
+    {},
+    GetSettingsResponseSchema,
+  );
+  return settingsValue(protobufValue(response.result));
 }
 
 export async function saveAppSettings(settings: AppSettings): Promise<AppSettings> {
-  return apiClient.request(COMMANDS.settings.SAVE_APP_SETTINGS, { settings });
+  const response = await apiClient.requestProto(
+    COMMANDS.settings.SAVE_APP_SETTINGS,
+    SaveSettingsRequestSchema,
+    { settings: { ...settings, importAnalysisMode: analysisModes[settings.importAnalysisMode] } },
+    SaveSettingsResponseSchema,
+  );
+  return settingsValue(protobufValue(response.result));
 }

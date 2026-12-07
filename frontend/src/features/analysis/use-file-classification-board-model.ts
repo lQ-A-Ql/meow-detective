@@ -4,6 +4,7 @@ import { useCurrentCase } from '@/features/case/hooks';
 import { useFilePreview } from '@/features/files/hooks/use-file-preview';
 import { getDefaultFilePreviewTab } from '@/features/files/preview-file-kind';
 import type { ClassifiedFileRow, FileEntryRow } from '@/types/models';
+import { requireFileReference } from '@/lib/evidence-reference';
 
 const IMAGE_MAGIC_TYPES = new Set(['JPEG', 'PNG', 'GIF', 'BMP', 'WEBP', 'ICO']);
 
@@ -21,6 +22,8 @@ function toFileEntryRow(row: ClassifiedFileRow): FileEntryRow {
     system: false,
     readOnly: false,
     archive: false,
+    encrypted: false,
+    evidenceRef: requireFileReference(row.evidenceRef),
   };
 }
 

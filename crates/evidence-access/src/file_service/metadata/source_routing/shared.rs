@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use domain::evidence_lineage::{EvidenceKind, EvidenceRef};
 use domain::{CaseId, DataSourceId, FileEntryId};
 use rusqlite::Connection;
 
@@ -34,6 +35,103 @@ pub fn open_source_for_file_id(
             &FileEntryId(file_id.to_string()),
         )?,
     )
+}
+
+pub fn resolve_catalog_file_reference(
+    case_conn: &Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    reference: &EvidenceRef,
+) -> Result<
+    (
+        GlobalFileId,
+        source_kernel::source_runtime::read_scope::SourceReadScope,
+    ),
+    FileServiceError,
+> {
+    use source_kernel::source_runtime::read_scope::{require_generation, BindingError};
+    if reference.kind() != EvidenceKind::File {
+        return Err(FileServiceError::invalid_input(
+            "evidence reference must identify a file",
+        ));
+    }
+    if reference.case_id() != case_id.0 {
+        return Err(FileServiceError::security(
+            "file evidence belongs to another case",
+        ));
+    }
+    let generation = reference
+        .generation()
+        .ok_or_else(|| FileServiceError::invalid_input("file generation is missing"))?;
+    let source = generation.source_revision();
+    let current =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+            .current(&case_id.0, &source.source_id)?
+            .0;
+    if current != *source {
+        return Err(BindingError::Changed.into());
+    }
+    let scope =
+        crate::source_runtime::content::acquire_catalog_scope(case_conn, case_root, source)?;
+    require_generation(&scope, generation)?;
+    let local = reference
+        .local_id()
+        .ok_or_else(|| FileServiceError::invalid_input("file entry is missing"))?;
+    Ok((
+        GlobalFileId::new(
+            DataSourceId(source.source_id.clone()),
+            FileEntryId(local.to_owned()),
+        ),
+        scope,
+    ))
+}
+
+pub(super) fn catalog_scope(
+    case_conn: &Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    source: &DataSourceId,
+) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, FileServiceError> {
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+            .current(&case_id.0, &source.0)?
+            .0;
+    Ok(crate::source_runtime::content::acquire_catalog_scope(
+        case_conn, case_root, &reference,
+    )?)
+}
+
+pub(crate) fn bind_catalog_file_scope(
+    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    source_conn: &Connection,
+    case_conn: &Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    global: &GlobalFileId,
+    descriptor: &crate::file_service::viewer::PreviewDescriptor,
+) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, FileServiceError> {
+    let path = match descriptor.source_kind.as_str() {
+        "logical_directory" => {
+            let context = SourceReadContext::new(
+                source_conn,
+                case_conn,
+                case_root,
+                case_id,
+                &global.data_source_id,
+            )
+            .with_read_scope(scope.clone())?;
+            Some(crate::file_service::get_file_path_for_entry(
+                context,
+                &global.local_id.0,
+            )?)
+        }
+        "logical_archive" => Some(std::path::PathBuf::from(&descriptor.source_path)),
+        _ => None,
+    };
+    match path {
+        Some(path) => scope.with_backing_files(&[path]).map_err(Into::into),
+        None => Ok(scope),
+    }
 }
 
 pub(super) fn scoped_context<'a>(

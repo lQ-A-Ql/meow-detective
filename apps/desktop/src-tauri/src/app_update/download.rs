@@ -1,12 +1,11 @@
-use super::failure;
+use super::{failure, UpdatePhase, UpdateProgress};
 use std::{io::Write, path::Path, time::Duration};
-use tauri::ipc::Channel;
-use transport::{dto::AppUpdateProgressDto, CommandError};
+use transport::CommandError;
 
 pub(super) async fn download(
     update: &tauri_plugin_updater::Update,
     path: &Path,
-    progress: &Channel<AppUpdateProgressDto>,
+    progress: &(impl Fn(UpdateProgress) + Send + Sync),
 ) -> Result<(), CommandError> {
     let client = reqwest::Client::builder()
         .https_only(true)
@@ -42,8 +41,8 @@ pub(super) async fn download(
         file.write_all(&chunk)
             .map_err(|_| failure("UPDATE_STORAGE"))?;
         if last_progress.elapsed() >= Duration::from_millis(100) {
-            let _ = progress.send(AppUpdateProgressDto {
-                phase: "downloading".into(),
+            progress(UpdateProgress {
+                phase: UpdatePhase::Downloading,
                 downloaded_bytes: downloaded,
                 total_bytes: total,
             });
@@ -51,8 +50,8 @@ pub(super) async fn download(
         }
     }
     file.sync_all().map_err(|_| failure("UPDATE_STORAGE"))?;
-    let _ = progress.send(AppUpdateProgressDto {
-        phase: "verifying".into(),
+    progress(UpdateProgress {
+        phase: UpdatePhase::Verifying,
         downloaded_bytes: downloaded,
         total_bytes: total,
     });

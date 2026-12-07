@@ -1,6 +1,8 @@
 macro_rules! desktop_command_handler {
     () => {
         tauri::generate_handler![
+            subscribe_events,
+            unsubscribe_events,
             read_application_logs,
             get_application_log,
             reopen_application_log_writer,
@@ -48,6 +50,7 @@ macro_rules! desktop_command_handler {
             list_local_disks,
             get_file_rows_request,
             get_file_jump_context,
+            get_file_metadata,
             list_deleted_recoveries,
             search_deleted_recoveries_by_hash,
             run_deleted_recovery,

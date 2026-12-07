@@ -205,7 +205,14 @@ fn measure_candidate(
             case_conn: context.case_conn,
             case_root: context.case_root,
             case_id: context.case_id,
-            file_id: global_id,
+            file_ref: &file_service::get_file_metadata_for_case(
+                context.case_conn,
+                context.case_root,
+                context.case_id,
+                global_id,
+            )
+            .expect("read export reference")
+            .evidence_ref,
             destination_path: destination,
             overwrite: false,
             destination_scope: file_service::FileExtractionDestinationScope::External,

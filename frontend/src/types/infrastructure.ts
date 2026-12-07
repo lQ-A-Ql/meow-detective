@@ -1,52 +1,27 @@
-export interface InfrastructureGraphNode {
-  id: string;
+import type {
+  InfrastructureGraphNode as Node,
+  InfrastructureGraphEdge as Edge,
+  InfrastructureEvidence as Evidence,
+  InfrastructureGraph as Graph,
+  InfrastructureNetworkFact as Fact,
+} from '@/gen/proto/meow/infrastructure/v1/graph_pb';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+
+export type InfrastructureGraphNode = Omit<Node, '$typeName' | 'domain' | 'evidence'> & {
   domain: 'environment' | 'storage' | 'analysis' | 'network';
-  kind: string;
-  name: string;
-  status: string;
-  confidence: string;
-  provenanceJson: string;
-  sourceIds: string[];
   evidence: InfrastructureEvidence[];
-  version?: string;
-}
+};
 
-export interface InfrastructureGraphEdge {
-  sourceId: string;
-  targetId: string;
-  relationKind: string;
-  confidence: string;
-  provenanceJson: string;
+export type InfrastructureGraphEdge = Omit<Edge, '$typeName' | 'evidence'> & {
   evidence: InfrastructureEvidence[];
-}
+};
 
-export interface InfrastructureEvidence {
-  dataSourceId: string;
-  fileId?: string;
-  sourcePath?: string;
-  lineNumber?: number;
-  parser: string;
-  assertionKind: string;
-}
+export type InfrastructureEvidence = Omit<Evidence, '$typeName'>;
 
-export interface InfrastructureGraph {
+export type InfrastructureGraph = Omit<Graph, '$typeName' | 'nodes' | 'edges' | 'networkFacts'> & {
   nodes: InfrastructureGraphNode[];
   edges: InfrastructureGraphEdge[];
   networkFacts: InfrastructureNetworkFact[];
-  networkDiagnostics: string[];
-}
+};
 
-export interface InfrastructureNetworkFact {
-  id: string;
-  dataSourceId: string;
-  environmentObjectId: string;
-  fileId: string;
-  sourcePath: string;
-  lineNumber: number;
-  factKind: string;
-  subject: string;
-  value: string;
-  assertionKind: string;
-  confidence: string;
-  parser: string;
-}
+export type InfrastructureNetworkFact = Omit<Fact, '$typeName' | 'evidenceRef'> & { evidenceRef: EvidenceRef };

@@ -13,10 +13,10 @@ export interface RegistryBrowserKey {
   overlaySource: 'base' | 'recovered' | 'merged';
   overlayWarning?: string;
   cellOffset: number;
-  lastWriteTime?: number | null;
+  lastWriteTime?: bigint;
   subkeyCount: number;
   valueCount: number;
-  values: RegistryBrowserValue[];
+  values: import('@/gen/proto/meow/preview/registry/v1/registry_pb').RegistryValue[];
   subkeys: string[];
 }
 

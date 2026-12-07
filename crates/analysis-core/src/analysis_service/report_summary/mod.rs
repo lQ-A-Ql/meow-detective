@@ -2,12 +2,12 @@ mod aggregation;
 mod fields;
 
 use crate::analysis_service::AnalysisServiceError;
+use domain::report::ReportSourceSummary;
 use persistence_source::fjall::{
     encode_key, ArtifactRecordStore, KeyPart, KeyspaceName, PersistMode, ScanDirection,
     SourceStore, VersionedEnvelope,
 };
 use std::sync::atomic::AtomicBool;
-use transport::dto::ReportSourceSummaryDto;
 
 pub use aggregation::Summary as ReportSummaryAccumulator;
 
@@ -73,7 +73,7 @@ pub(crate) fn rebuild(
             }
         }
     }
-    let data: ReportSourceSummaryDto = summary.finish();
+    let data: ReportSourceSummary = summary.finish();
     let envelope =
         VersionedEnvelope::from_serializable("report_summary", 1, source_id, source_id, 1, &data)
             .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;

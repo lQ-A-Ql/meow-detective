@@ -16,14 +16,16 @@ pub(super) fn execute(
     let mut output = project(
         request.case_conn,
         request.case_root,
-        request.case_id,
-        request.source_id,
+        &input.case_id,
+        &input.source_id,
+        &input.scope,
         input.platform,
         &request.cancel,
         Some(input.publication.clone()),
     )?;
     if request.analysis_mode.allows_content() {
         let content = super::search_content::execute(request, input)?;
+        output.details["generation"] = content["generation"].clone();
         output.details["content"] = content;
     }
     Ok(output)
@@ -34,6 +36,7 @@ pub(crate) fn project(
     case_root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,
+    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
     platform: DataSourcePlatform,
     cancel: &Arc<AtomicBool>,
     publication: Option<source_kernel::source_runtime::SourcePublicationLease>,
@@ -45,6 +48,7 @@ pub(crate) fn project(
         return Err(NativeProcessingError::SourceScope);
     }
     let stats = run_search_index_phase(SearchIndexPhaseOptions {
+        scope: scope.clone(),
         publication_lease: publication,
         case_root: case_root.to_owned(),
         db_path: source_db::registered_source_db_path(case_conn, case_root, source_id)?,
@@ -63,6 +67,7 @@ pub(crate) fn project(
         "eligibleCount": stats.eligible_count, "indexedCount": stats.indexed_count,
         "skippedCount": stats.skipped_count, "failedCount": stats.failed_count,
         "generation": marker.generation, "schemaVersion": marker.schema_version,
+        "catalogGeneration": marker.catalog_generation,
         "inputRevision": marker.input_revision,
     }));
     output.counts.indexed_documents = stats.indexed_count;

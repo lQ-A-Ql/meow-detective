@@ -222,7 +222,7 @@ fn write_exfat_raw_fixture(path: &std::path::Path) -> std::io::Result<()> {
 
 #[test]
 fn protocol_url_encodes_opaque_handle() {
-    let url = media_protocol_url("opaque-handle-123");
+    let url = format!("evidence-media://handle/{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode("opaque-handle-123"));
     assert_eq!(url, "evidence-media://handle/b3BhcXVlLWhhbmRsZS0xMjM");
 }
 
@@ -234,17 +234,15 @@ fn protocol_mid_raw_image_range_reads_expected_bytes() {
             conn,
             case_root,
             &case_id,
-            &file_id,
+            &evidence_access::file_service::get_file_metadata_for_case(
+                conn, case_root, &case_id, &file_id,
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
+            .evidence_ref,
         )
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        let bytes = read_media_protocol_bytes(
-            state,
-            &case_id,
-            &handle.handle_id,
-            512 + 7,
-            9,
-        )
-        .map_err(|(_, message)| persistence_sqlite::DbError::System(message))?;
+        let bytes = read_media_protocol_bytes(state, &case_id, &handle.handle_id, 512 + 7, 9)
+            .map_err(|(_, message)| persistence_sqlite::DbError::System(message))?;
 
         assert_eq!(bytes, vec![b'B'; 9]);
         Ok(())

@@ -27,6 +27,7 @@ import {
   writeFileTreeExpansion,
 } from '@/features/files/file-tree-expansion-store';
 import type { DataSourcePartition, DataSourceSummary, FileTreeNode } from '@/types/models';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
 const MAX_TREE_CACHE_SIZE = 100;
 
@@ -53,8 +54,8 @@ interface UseFileTreeOptions {
   showHidden: boolean;
   pageLimit: number;
   selectedDirectoryId?: string;
-  setSelectedDirectoryId: (id?: string) => void;
-  setSelectedFileId: (id?: string) => void;
+  setSelectedDirectoryId: (id?: string, evidenceRef?: EvidenceRef) => void;
+  setSelectedFileId: (id?: string, evidenceRef?: EvidenceRef) => void;
   partitions: DataSourcePartition[];
   dataSources?: DataSourceSummary[];
   /** Case that owns the expansion state, so switching cases starts from a clean tree. */
@@ -298,7 +299,7 @@ export function useFileTree({
 
   useEffect(() => {
     if (!selectedDirectoryId && !deferInitialSelection && rootNodes[0]?.id) {
-      setSelectedDirectoryId(rootNodes[0].id);
+      setSelectedDirectoryId(rootNodes[0].id, rootNodes[0].evidenceRef);
       setExpandedDirectoryIds((current) =>
         current.includes(rootNodes[0].id) ? current : [...current, rootNodes[0].id],
       );
@@ -323,7 +324,7 @@ export function useFileTree({
   }, [currentDirectory, flatTree]);
   const goToParentDirectory = useCallback(() => {
     if (!parentDirectory) return;
-    setSelectedDirectoryId(parentDirectory.id);
+    setSelectedDirectoryId(parentDirectory.id, parentDirectory.evidenceRef);
     setSelectedFileId(undefined);
   }, [parentDirectory, setSelectedDirectoryId, setSelectedFileId]);
 
@@ -354,7 +355,7 @@ export function useFileTree({
 
   const toggleDirectory = useCallback(
     (node: FileTreeNode) => {
-      setSelectedDirectoryId(node.id);
+      setSelectedDirectoryId(node.id, node.evidenceRef);
       setSelectedFileId(undefined);
       setExpandedDirectoryIds((current) =>
         current.includes(node.id) ? current.filter((id) => id !== node.id) : [...current, node.id],
@@ -365,10 +366,10 @@ export function useFileTree({
   const handleNodeOpen = useCallback(
     (nodeId: string) => {
       const node = flatTree.find((n) => n.id === nodeId);
-      if (node?.entryType === 'file') setSelectedFileId(node.id);
+      if (node?.entryType === 'file') setSelectedFileId(node.id, node.evidenceRef);
       else if (node?.hasChildren) toggleDirectory(node);
       else if (node) {
-        setSelectedDirectoryId(node.id);
+        setSelectedDirectoryId(node.id, node.evidenceRef);
         setSelectedFileId(undefined);
       }
     },
@@ -387,7 +388,7 @@ export function useFileTree({
     nodes: keyboardNodes,
     activeNodeId: activeDirectoryId,
     onNodeSelect: (id) => {
-      setSelectedDirectoryId(id);
+      setSelectedDirectoryId(id, keyboardNodes.find((node) => node.id === id)?.evidenceRef);
       setSelectedFileId(undefined);
     },
     onNodeToggle: (id) =>

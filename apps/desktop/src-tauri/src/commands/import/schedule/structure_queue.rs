@@ -31,7 +31,10 @@ pub(super) fn schedule(
         state: serde_json::from_value(serde_json::json!(state.as_str()))
             .map_err(CommandError::from_service_error)?,
     };
-    let events = request.app.as_ref().map(TauriImportEventSink::new);
+    let events = request
+        .app
+        .as_ref()
+        .map(|app| TauriImportEventSink::new(app, &request.active.meta.id.0));
     if !request.task.replayed {
         if let Some(events) = &events {
             events.created(&job_id, "Import data source");

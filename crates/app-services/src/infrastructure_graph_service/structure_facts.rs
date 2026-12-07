@@ -1,15 +1,15 @@
+use domain::infrastructure_graph::{InfrastructureGraphEdge, InfrastructureGraphNode};
 use domain::{
     structure::{StructureNodeKind, StructureRelationKind},
     CaseId,
 };
-use transport::dto::{InfrastructureGraphEdgeDto, InfrastructureGraphNodeDto};
 
 pub(super) fn append(
     conn: &rusqlite::Connection,
     root: &std::path::Path,
     case_id: &CaseId,
-    nodes: &mut Vec<InfrastructureGraphNodeDto>,
-    edges: &mut Vec<InfrastructureGraphEdgeDto>,
+    nodes: &mut Vec<InfrastructureGraphNode>,
+    edges: &mut Vec<InfrastructureGraphEdge>,
 ) -> persistence_sqlite::DbResult<()> {
     let graph =
         source_reconstruction::structure_facts::get_structure_fact_graph(conn, root, case_id, &[])
@@ -33,19 +33,8 @@ pub(super) fn append(
             StructureNodeKind::Partition => "partition",
             StructureNodeKind::FileSystem => "filesystem",
         };
-        let mut provenance = node.details.clone();
-        if let Some(evidence) = node.details.get("evidence") {
-            if let Some(object) = provenance.as_object_mut() {
-                object.insert(
-                    "dataSourceId".into(),
-                    evidence["sourceRevision"]["sourceId"].clone(),
-                );
-                object.insert("fileId".into(), evidence["fileId"].clone());
-                object.insert("parser".into(), evidence["parser"].clone());
-            }
-        }
         let version = (node.kind == StructureNodeKind::ObjectVersion).then(|| node.id.0.clone());
-        nodes.push(InfrastructureGraphNodeDto {
+        nodes.push(InfrastructureGraphNode {
             id: node.id.0,
             domain: domain.into(),
             kind: node
@@ -72,7 +61,7 @@ pub(super) fn append(
                 })
                 .unwrap_or("candidate")
                 .into(),
-            provenance_json: provenance.to_string(),
+            provenance_json: node.details.to_string(),
             source_ids: Vec::new(),
             evidence: Vec::new(),
             version,
@@ -83,7 +72,7 @@ pub(super) fn append(
 
 fn append_edges(
     graph: &domain::structure::StructureGraph,
-    edges: &mut Vec<InfrastructureGraphEdgeDto>,
+    edges: &mut Vec<InfrastructureGraphEdge>,
 ) {
     let by_id = graph
         .nodes
@@ -108,7 +97,7 @@ fn append_edges(
             .get("relationKind")
             .and_then(serde_json::Value::as_str);
         if let (Some(subject), Some(target), Some(relation)) = (subject, target, relation) {
-            edges.push(InfrastructureGraphEdgeDto {
+            edges.push(InfrastructureGraphEdge {
                 source_id: subject.into(),
                 target_id: target.into(),
                 relation_kind: relation.into(),
@@ -131,7 +120,7 @@ fn append_edges(
             StructureRelationKind::RecoveryGroup => "recovery_group",
             StructureRelationKind::Observation => "observation",
         };
-        edges.push(InfrastructureGraphEdgeDto {
+        edges.push(InfrastructureGraphEdge {
             source_id: edge.from.0.clone(),
             target_id: edge.to.0.clone(),
             relation_kind: relation.into(),

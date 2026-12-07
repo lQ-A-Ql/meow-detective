@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package meow.infrastructure.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
+
+message InfrastructureEvidence {
+  string data_source_id = 1;
+  meow.evidence.v1.EvidenceRef evidence_ref = 2;
+  optional string source_path = 3;
+  optional uint64 line_number = 4;
+  string parser = 5;
+  string assertion_kind = 6;
+}
+
+message InfrastructureGraphNode {
+  reserved 7;
+  reserved "provenance_json";
+  string id = 1;
+  string domain = 2;
+  string kind = 3;
+  string name = 4;
+  string status = 5;
+  string confidence = 6;
+  repeated string source_ids = 8;
+  repeated InfrastructureEvidence evidence = 9;
+  optional string version = 10;
+}
+
+message InfrastructureGraphEdge {
+  reserved 5;
+  reserved "provenance_json";
+  string source_id = 1;
+  string target_id = 2;
+  string relation_kind = 3;
+  string confidence = 4;
+  repeated InfrastructureEvidence evidence = 6;
+}
+
+message InfrastructureNetworkFact {
+  string id = 1;
+  string data_source_id = 2;
+  string environment_object_id = 3;
+  string file_id = 4;
+  meow.evidence.v1.EvidenceRef evidence_ref = 5;
+  string source_path = 6;
+  uint64 line_number = 7;
+  string fact_kind = 8;
+  string subject = 9;
+  string value = 10;
+  string assertion_kind = 11;
+  string confidence = 12;
+  string parser = 13;
+}
+
+message InfrastructureGraph {
+  repeated InfrastructureGraphNode nodes = 1;
+  repeated InfrastructureGraphEdge edges = 2;
+  repeated InfrastructureNetworkFact network_facts = 3;
+  repeated string network_diagnostics = 4;
+}
+
+message GetInfrastructureGraphRequest {}
+
+message GetInfrastructureGraphResponse {
+  oneof result {
+    InfrastructureGraph value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

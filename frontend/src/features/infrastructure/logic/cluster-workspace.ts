@@ -2,8 +2,10 @@ import type {
   DataSourceSummary,
   InfrastructureGraph,
   InfrastructureGraphNode,
+  InfrastructureNetworkFact,
   LinuxEvidenceSetSummary,
 } from '@/types/models';
+import { sameFileReference } from '@/lib/evidence-reference';
 
 export type ClusterGraphView = 'structure' | 'network';
 
@@ -50,7 +52,20 @@ export function selectedClusterNode(graph: InfrastructureGraph | undefined, sele
   const evidence = node ? [...node.evidence] : [];
   for (const edge of edges) {
     for (const item of edge.evidence) {
-      if (!evidence.some((previous) => JSON.stringify(previous) === JSON.stringify(item))) evidence.push(item);
+      if (
+        !evidence.some(
+          (previous) =>
+            previous.dataSourceId === item.dataSourceId &&
+            previous.sourcePath === item.sourcePath &&
+            previous.lineNumber === item.lineNumber &&
+            previous.parser === item.parser &&
+            previous.assertionKind === item.assertionKind &&
+            (previous.evidenceRef && item.evidenceRef
+              ? sameFileReference(previous.evidenceRef, item.evidenceRef)
+              : previous.evidenceRef === item.evidenceRef),
+        )
+      )
+        evidence.push(item);
     }
   }
   return { node, edges, evidence };
@@ -58,4 +73,18 @@ export function selectedClusterNode(graph: InfrastructureGraph | undefined, sele
 
 export function clusterNodeForSource(nodes: InfrastructureGraphNode[], id: string) {
   return nodes.find((node) => node.id === `data-source:${id}`) ?? nodes.find((node) => node.sourceIds.includes(id));
+}
+
+export function networkFactsForNode(node: InfrastructureGraphNode | undefined, facts: InfrastructureNetworkFact[]) {
+  if (!node) return [];
+  return facts.filter(
+    (fact) =>
+      node.sourceIds.includes(fact.dataSourceId) &&
+      (fact.subject === node.name ||
+        fact.environmentObjectId === node.id ||
+        (node.kind === 'cni_network' &&
+          node.evidence.some(
+            (evidence) => evidence.evidenceRef && sameFileReference(evidence.evidenceRef, fact.evidenceRef),
+          ))),
+  );
 }

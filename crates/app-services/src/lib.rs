@@ -61,6 +61,7 @@ pub mod registry_browser_service;
 pub mod report;
 mod search_metadata_projection;
 pub mod search_service;
+pub mod settings_service;
 pub mod staging;
 pub mod step_recorder;
 pub mod storage_range_service;

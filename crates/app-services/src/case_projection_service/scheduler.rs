@@ -1,4 +1,6 @@
-use import_core::application_events::{publish_application_event, ApplicationEventSink};
+use import_core::application_events::{
+    publish_application_event, ApplicationEvent, ApplicationEventSink, JobChange,
+};
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use source_kernel::task_runtime::{TaskManager, TaskRegistrationError, TaskScope};
 use std::{
@@ -6,7 +8,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc, Mutex, OnceLock, Weak},
 };
-use transport::events::EventTopic;
 
 const JOB_KIND: &str = "Case projections";
 
@@ -127,8 +128,7 @@ pub fn schedule_case_projection(
         runtime,
         case_id,
         &job.0,
-        EventTopic::JobCreated,
-        serde_json::json!({"name": JOB_KIND}),
+        JobChange::Created(JOB_KIND.into()),
     )?;
     Ok(Some(job.0))
 }
@@ -163,10 +163,14 @@ pub(super) fn emit(
     runtime: &CaseProjectionRuntime,
     case_id: &str,
     job_id: &str,
-    topic: EventTopic,
-    mut payload: serde_json::Value,
+    change: JobChange,
 ) -> std::io::Result<()> {
-    payload["caseId"] = case_id.into();
-    payload["jobId"] = job_id.into();
-    publish_application_event(runtime.events.as_deref(), topic, payload)
+    publish_application_event(
+        runtime.events.as_deref(),
+        ApplicationEvent::Job {
+            case_id: case_id.into(),
+            job_id: job_id.into(),
+            change,
+        },
+    )
 }

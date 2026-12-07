@@ -1034,14 +1034,14 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
                 conn,
                 &active.case_root,
                 &active.meta.id,
-                &transport::commands::SearchFilesRequest {
+                &domain::file_search::SearchFilesRequest {
                     query: "notes".to_string(),
                     match_path: false,
-                    entry_type: transport::commands::SearchEntryTypeDto::Any,
+                    entry_type: domain::file_search::SearchEntryType::Any,
                     extensions: Vec::new(),
                     data_source_ids: vec![data_source_id.0.clone()],
-                    sort_key: transport::commands::SearchSortKeyDto::Name,
-                    sort_direction: transport::commands::FileSortDirectionDto::Asc,
+                    sort_key: domain::file_search::SearchSortKey::Name,
+                    sort_direction: domain::file_catalog::FileSortDirection::Asc,
                     offset: 0,
                     limit: 10,
                     cursor: None,
@@ -1245,6 +1245,17 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             storage.import_state = "ready".to_string();
             persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
                 .insert_with_storage(&active.meta.id, &data_source, &storage)?;
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+                .bind(
+                    &active.meta.id.0,
+                    &data_source_id.0,
+                    &domain::structure::SourceRevisionContent::observed(
+                        domain::structure::AcquisitionId(data_source_id.0.clone()),
+                        image_path.metadata().unwrap().len(),
+                        None,
+                    ),
+                    false,
+                )?;
             let source_db_path =
                 source_kernel::source_db::source_db_path(&active.case_root, &data_source_id);
             let source_conn =
@@ -1288,6 +1299,13 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             let index_dir = active.case_root.join("indexes").join("tantivy");
             let counts =
                 import_analysis::run_search_index_phase(import_analysis::SearchIndexPhaseOptions {
+                    scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+                        &active.case_root,
+                        &persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+                            .current(&active.meta.id.0, &data_source_id.0)?
+                            .0,
+                    )
+                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?,
                     publication_lease: None,
                     case_root: active.case_root.clone(),
                     db_path: source_db_path.clone(),

@@ -1,19 +1,18 @@
 use domain::DataSourceId;
 use serde_json::Value;
 use transport::commands::{
-    ClassifyFilesRequest, GetAnalysisExtractionRequest, GetAnalysisSourceRequest,
-    GetAndroidPackagesRequest, GetEvtxEventSummaryRequest, GetPluginFamilyEntriesRequest,
+    GetAnalysisExtractionRequest, GetAnalysisSourceRequest, GetAndroidPackagesRequest,
+    GetEvtxEventSummaryRequest, GetPluginFamilyEntriesRequest,
 };
 
 use super::arguments::{parse_arguments, validate_arguments};
 use super::{McpHostQueryContext, McpHostServiceError};
-use crate::analysis_service::{AnalysisSourceReadRuntime, MAX_SAMPLE_SIZE};
+use crate::analysis_service::AnalysisSourceReadRuntime;
 mod case;
 mod report;
+pub use report::read_analysis_report;
 
 use case::{case_overview, correlation_snapshot, provenance_chain, query_graph};
-
-const MCP_CLASSIFICATION_SAMPLE_SIZE: u32 = 300;
 
 pub struct McpHostAnalysisQueryContext<'a> {
     pub query: McpHostQueryContext<'a>,
@@ -29,7 +28,6 @@ pub fn execute_analysis_tool(
     match name {
         "forensics.get_analysis_system_info"
         | "forensics.get_evidence_classification_summary"
-        | "forensics.get_file_classification_board"
         | "forensics.get_registry_summary"
         | "forensics.get_registry_structured_summary"
         | "forensics.get_browser_history_summary"
@@ -41,8 +39,7 @@ pub fn execute_analysis_tool(
         | "forensics.list_docker_images"
         | "forensics.get_android_device_info"
         | "forensics.get_android_package_summary"
-        | "forensics.get_plugin_family_entries"
-        | "forensics.get_analysis_report" => execute_source_tool(&context, name, arguments)
+        | "forensics.get_plugin_family_entries" => execute_source_tool(&context, name, arguments)
             .map_err(|error| add_source_context(arguments, error)),
         "forensics.get_case_overview" => case_overview(&context),
         "forensics.get_correlation_snapshot" => correlation_snapshot(&context, arguments),
@@ -60,9 +57,9 @@ fn execute_source_tool(
     match name {
         "forensics.get_analysis_system_info"
         | "forensics.get_evidence_classification_summary"
-        | "forensics.get_file_classification_board"
-        | "forensics.get_registry_structured_summary"
-        | "forensics.get_analysis_report" => execute_summary_tool(context, name, arguments),
+        | "forensics.get_registry_structured_summary" => {
+            execute_summary_tool(context, name, arguments)
+        }
         "forensics.get_registry_summary"
         | "forensics.get_browser_history_summary"
         | "forensics.get_email_summary"
@@ -109,22 +106,6 @@ fn execute_summary_tool(
             );
             to_value(result)
         }
-        "forensics.get_file_classification_board" => {
-            let request = classification_request(arguments)?;
-            let source_id = DataSourceId(request.data_source_id);
-            let sample_size = request
-                .sample_size
-                .unwrap_or(MCP_CLASSIFICATION_SAMPLE_SIZE);
-            let result = crate::analysis_service::get_file_classification_board(
-                context.query.connection,
-                context.query.case_root,
-                &context.query.case_meta.id,
-                &source_id,
-                sample_size,
-                context.runtime,
-            );
-            to_value(result)
-        }
         "forensics.get_registry_structured_summary" => {
             let request = source_request(arguments)?;
             let source_id = DataSourceId(request.data_source_id);
@@ -136,7 +117,6 @@ fn execute_summary_tool(
             );
             to_value(result)
         }
-        "forensics.get_analysis_report" => report::execute(context, arguments),
         _ => Err(McpHostServiceError::InvalidInput),
     }
 }
@@ -332,20 +312,6 @@ fn plugin_family_request(
     request
         .validate()
         .map_err(|_| McpHostServiceError::InvalidInput)?;
-    Ok(request)
-}
-
-fn classification_request(arguments: &Value) -> Result<ClassifyFilesRequest, McpHostServiceError> {
-    let request: ClassifyFilesRequest = parse_arguments(arguments)?;
-    request
-        .validate()
-        .map_err(|_| McpHostServiceError::InvalidInput)?;
-    let sample_size = request
-        .sample_size
-        .unwrap_or(MCP_CLASSIFICATION_SAMPLE_SIZE);
-    if sample_size == 0 || sample_size > MAX_SAMPLE_SIZE {
-        return Err(McpHostServiceError::InvalidInput);
-    }
     Ok(request)
 }
 

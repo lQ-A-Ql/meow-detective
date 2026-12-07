@@ -1,5 +1,6 @@
 import { isSourceCapabilityEligible } from '@/features/capability/gating';
 import type { CapabilityMatrix, DataSourceSummary } from '@/types/models';
+import { CapabilityKind } from '@/types/models';
 
 const SUPPORTED_PLATFORMS = new Set(['windows', 'linux', 'android']);
 
@@ -17,6 +18,6 @@ export function selectAnalysisCandidates(
     if (!SUPPORTED_PLATFORMS.has(source.platform)) {
       return false;
     }
-    return isSourceCapabilityEligible(matrix, source.id, 'catalog');
+    return isSourceCapabilityEligible(matrix, source.id, CapabilityKind.CATALOG);
   });
 }

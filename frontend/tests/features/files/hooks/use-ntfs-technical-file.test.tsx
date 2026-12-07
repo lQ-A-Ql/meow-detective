@@ -1,107 +1,42 @@
-import type { ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useNtfsTechnicalFile } from '@/features/files/hooks/use-ntfs-technical-file';
-import { inspectNtfsFile } from '@/lib/api/files';
+import { describe, expect, it } from 'vitest';
+import { create, toBinary, fromBinary } from '@bufbuild/protobuf';
+import { TechnicalFileResponseSchema, TechnicalFileSchema } from '@/gen/proto/meow/preview/ntfs/v1/ntfs_pb';
+import { ntfsPreview } from '@/lib/api/preview-codec';
+import { fileReferenceMessage } from '../../../support/file-reference-message';
 import { ntfsTechnicalFile } from '../support/ntfs-technical';
+import { EvidenceBindingSchema } from '@/gen/proto/meow/evidence/v1/binding_pb';
 
-vi.mock('@/lib/api/files', () => ({ inspectNtfsFile: vi.fn() }));
-const clients: QueryClient[] = [];
-function wrapper() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  clients.push(client);
-  return ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  );
-}
-beforeEach(() => {
-  vi.mocked(inspectNtfsFile).mockReset();
-});
-afterEach(() => {
-  cleanup();
-  clients.splice(0).forEach((client) => client.clear());
-});
-
-describe('NTFS source-bound query', () => {
-  it('requests a globally scoped MFT file without changing its ID', async () => {
-    const technical = ntfsTechnicalFile();
-    vi.mocked(inspectNtfsFile).mockResolvedValue(technical);
-    const hook = renderHook(() => useNtfsTechnicalFile('case-a', 'ds:sample-source:mft:0:42', true), {
-      wrapper: wrapper(),
+describe('NTFS technical file binary response', () => {
+  it('keeps record identity and raw bytes above JavaScript integer precision', () => {
+    const technical = create(TechnicalFileSchema, {
+      ...ntfsTechnicalFile(2),
+      inode: 9_007_199_254_740_993n,
+      recordOffset: 18_446_744_073_709_551_615n,
+      recordRaw: new Uint8Array([0, 255, 7]),
+      binding: create(EvidenceBindingSchema, {
+        capture: { source: { caseId: 'case', sourceId: 'source', revision: 1n }, acquisitionId: 'capture' },
+        scopeFingerprint: new Uint8Array(32),
+        generationIdentity: 'generation',
+      }),
     });
-    expect(hook.result.current.eligible).toBe(true);
-    await waitFor(() => expect(hook.result.current.technical).toEqual(technical));
-    expect(inspectNtfsFile).toHaveBeenCalledWith('ds:sample-source:mft:0:42');
+    const input = create(TechnicalFileResponseSchema, { result: { case: 'value', value: technical } });
+    const decoded = fromBinary(TechnicalFileResponseSchema, toBinary(TechnicalFileResponseSchema, input));
+    const value = ntfsPreview(
+      decoded.result.case === 'value'
+        ? decoded.result.value
+        : (() => {
+            throw new Error('missing value');
+          })(),
+    );
+    expect(value.inode).toBe(9_007_199_254_740_993n);
+    expect(value.recordOffset).toBe(18_446_744_073_709_551_615n);
+    expect(value.recordRaw).toEqual(new Uint8Array([0, 255, 7]));
+    expect(value.attributes[0].dataRuns[0].clusterCount).toBe(1n);
   });
 
-  it.each([
-    ['case-a', 'ds:sample-source:inode:42', true],
-    ['case-a', 'ds:sample-source:mft:0:42', false],
-    [undefined, 'ds:sample-source:mft:0:42', true],
-    ['case-a', 'mft:42', true],
-  ] as const)('does not query ineligible selection %s / %s', (caseId, fileId, isFile) => {
-    const hook = renderHook(() => useNtfsTechnicalFile(caseId, fileId, isFile), { wrapper: wrapper() });
-    expect(hook.result.current.eligible).toBe(false);
-    expect(hook.result.current.loading).toBe(false);
-    expect(inspectNtfsFile).not.toHaveBeenCalled();
-  });
-
-  it('isolates the same file ID in different cases', async () => {
-    const first = ntfsTechnicalFile();
-    const second = { ...first, inode: 84 };
-    vi.mocked(inspectNtfsFile).mockResolvedValueOnce(first).mockResolvedValueOnce(second);
-    const hook = renderHook(({ caseId }) => useNtfsTechnicalFile(caseId, 'ds:sample-source:mft:0:42', true), {
-      initialProps: { caseId: 'case-a' },
-      wrapper: wrapper(),
-    });
-    await waitFor(() => expect(hook.result.current.technical?.inode).toBe(42));
-    hook.rerender({ caseId: 'case-b' });
-    expect(hook.result.current.technical).toBeUndefined();
-    await waitFor(() => expect(hook.result.current.technical?.inode).toBe(84));
-    expect(inspectNtfsFile).toHaveBeenCalledTimes(2);
-  });
-
-  it('exposes typed Unsupported separately from read failures', async () => {
-    vi.mocked(inspectNtfsFile).mockRejectedValue({
-      code: 'unsupported',
-      message: 'Not an image-backed NTFS file',
-      category: 'unsupported',
-    });
-    const hook = renderHook(() => useNtfsTechnicalFile('case-a', 'ds:sample-source:mft:42', true), {
-      wrapper: wrapper(),
-    });
-    await waitFor(() => expect(hook.result.current.unsupported).toBe(true));
-    expect(hook.result.current.errorText).toBe('Not an image-backed NTFS file');
-    expect(hook.result.current.technical).toBeUndefined();
-  });
-
-  it('retries transient read errors and projects a bounded run list', async () => {
-    vi.mocked(inspectNtfsFile)
-      .mockRejectedValueOnce({ code: 'read', message: '读取失败', category: 'io' })
-      .mockResolvedValueOnce(ntfsTechnicalFile(33));
-    const hook = renderHook(() => useNtfsTechnicalFile('case-a', 'ds:sample-source:mft:42', true), {
-      wrapper: wrapper(),
-    });
-    await waitFor(() => expect(hook.result.current.errorText).toBe('读取失败'));
-    act(() => hook.result.current.retry());
-    await waitFor(() => expect(hook.result.current.technical).toBeDefined());
-    expect(hook.result.current.errorText).toBeUndefined();
-    expect(hook.result.current.runs.rows).toHaveLength(32);
-    expect(hook.result.current.runs.total).toBe(33);
-  });
-
-  it('hides previous technical data when a refresh fails closed', async () => {
-    vi.mocked(inspectNtfsFile)
-      .mockResolvedValueOnce(ntfsTechnicalFile())
-      .mockRejectedValueOnce({ code: 'corrupt', message: '结构损坏', category: 'parser' });
-    const hook = renderHook(() => useNtfsTechnicalFile('case-a', 'ds:sample-source:mft:42', true), {
-      wrapper: wrapper(),
-    });
-    await waitFor(() => expect(hook.result.current.technical).toBeDefined());
-    act(() => hook.result.current.retry());
-    await waitFor(() => expect(hook.result.current.errorText).toBe('结构损坏'));
-    expect(hook.result.current.technical).toBeUndefined();
-    expect(hook.result.current.runs.total).toBe(0);
+  it('constructs distinct complete file references for identical local identifiers', () => {
+    const first = fileReferenceMessage('mft:0:42', 'case-a', 'source-a');
+    const second = fileReferenceMessage('mft:0:42', 'case-b', 'source-b');
+    expect(first).not.toEqual(second);
   });
 });

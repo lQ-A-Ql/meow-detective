@@ -9,6 +9,7 @@ import {
 import { useTimelineSelectionModel } from '@/features/timeline/use-timeline-page-model';
 import { useCapabilityMatrix } from '@/features/capability/hooks';
 import { selectCapabilityProgressRows } from '@/features/capability/capability-progress-model';
+import { CapabilityKind } from '@/types/models';
 import { useDataSources } from '@/features/case/hooks';
 import type { TimelineEvent } from '@/types/models';
 
@@ -88,7 +89,7 @@ export function useTimelineWorkspaceModel() {
   const { data: capabilityMatrix } = useCapabilityMatrix();
   const { data: dataSources } = useDataSources();
   const timelineCapabilities = useMemo(
-    () => selectCapabilityProgressRows(capabilityMatrix, 'timeline'),
+    () => selectCapabilityProgressRows(capabilityMatrix, CapabilityKind.TIMELINE),
     [capabilityMatrix],
   );
   const rebuildProjectionMutation = useRebuildTimelineProjection();

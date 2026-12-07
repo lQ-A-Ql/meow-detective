@@ -1,9 +1,9 @@
 use super::fields::{category, selected, system_fields, text};
 use crate::analysis_service::AnalysisServiceError;
+use domain::report::{ReportEntity, ReportSection, ReportSourceSummary};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use transport::dto::{ReportEntityDto, ReportSectionDto, ReportSourceSummaryDto};
 
 const MAX_ENTITIES: usize = 256;
 
@@ -16,7 +16,7 @@ pub struct Summary {
 struct Section {
     records: u64,
     partial: bool,
-    entities: BTreeMap<String, ReportEntityDto>,
+    entities: BTreeMap<String, ReportEntity>,
     counts: BTreeMap<String, u64>,
 }
 
@@ -56,7 +56,7 @@ impl Summary {
         let entity = section
             .entities
             .entry(identity.clone())
-            .or_insert_with(|| ReportEntityDto {
+            .or_insert_with(|| ReportEntity {
                 identity,
                 ..Default::default()
             });
@@ -81,9 +81,9 @@ impl Summary {
         Ok(true)
     }
 
-    pub fn finish(self) -> ReportSourceSummaryDto {
+    pub fn finish(self) -> ReportSourceSummary {
         let [operating_system, hardware, browsers, email] = self.sections.map(Section::finish);
-        ReportSourceSummaryDto {
+        ReportSourceSummary {
             operating_system,
             hardware,
             browsers,
@@ -93,8 +93,8 @@ impl Summary {
 }
 
 impl Section {
-    fn finish(self) -> ReportSectionDto {
-        ReportSectionDto {
+    fn finish(self) -> ReportSection {
+        ReportSection {
             record_count: self.records,
             partial: self.partial,
             entities: self.entities.into_values().collect(),

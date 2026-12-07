@@ -41,10 +41,25 @@ pub(super) fn collect_source(
     let ready =
         source_kernel::source_db::open_reconstruction_source_by_id(conn, root, case_id, &source.id)
             .map_err(|error| error.into_db_error())?;
+    let scope = if state == "ready" {
+        Some(
+            evidence_access::source_runtime::content::acquire_catalog_scope(
+                conn, root, &reference,
+            )?,
+        )
+    } else {
+        None
+    };
     let evidence = Evidence {
         source_revision: reference.clone(),
         acquisition_id: revision.acquisition_id.0,
         file_id: None,
+        evidence_ref: None,
+        catalog_generation: scope
+            .as_ref()
+            .map(|scope| scope.generation_ref())
+            .transpose()
+            .map_err(|error| StructureFactError::Graph(error.to_string()))?,
         artifact_id: None,
         parser: "structure.source".into(),
         parser_version: "1".into(),
@@ -64,33 +79,43 @@ pub(super) fn collect_source(
     super::backend::project(conn, root, case_id, source, state, graph)?;
     project_ceph(&ready.connection, source, &evidence, graph)?;
     if state == "ready" {
-        let artifacts = ArtifactRepo::new(&ready.connection);
-        let cursor_revision = artifacts.cursor_revision()?;
-        artifacts.visit_by_family(Some("LinuxSystemConfig"), |artifact| {
-            super::pve::project(&artifact, &evidence, graph)
-                .map_err(|error| DbError::System(error.to_string()))
-        })?;
-        let mut journal = super::journal::JournalIdentities::default();
-        artifacts.visit_by_family(Some("LinuxJournal"), |artifact| {
-            journal.observe(&artifact, &evidence)
-        })?;
-        journal.project(&evidence, graph)?;
-        if artifacts.cursor_revision()? != cursor_revision {
-            return Err(StructureFactError::Graph(
-                "source artifacts changed during projection".into(),
-            ));
-        }
-        project_files(
-            conn,
-            root,
-            case_id,
-            source,
-            &ready.connection,
-            &evidence,
-            graph,
-        )?;
+        project_artifacts(&ready.connection, &evidence, graph)?;
+        let mut context =
+            SourceReadContext::new(&ready.connection, conn, root, case_id, &source.id)
+                .with_read_scope(scope.as_ref().expect("ready source scope").clone())
+                .map_err(|error| StructureFactError::Graph(error.to_string()))?;
+        project_files(&mut context, source, &ready.connection, &evidence, graph)?;
+    }
+    if let Some(scope) = scope {
+        scope
+            .validate_full()
+            .map_err(|error| StructureFactError::Graph(error.to_string()))?;
     }
     revisions.require_current(&reference)?;
+    Ok(())
+}
+
+fn project_artifacts(
+    connection: &rusqlite::Connection,
+    evidence: &Evidence,
+    graph: &mut FactProjection,
+) -> Result<(), StructureFactError> {
+    let artifacts = ArtifactRepo::new(connection);
+    let cursor_revision = artifacts.cursor_revision()?;
+    artifacts.visit_by_family(Some("LinuxSystemConfig"), |artifact| {
+        super::pve::project(&artifact, evidence, graph)
+            .map_err(|error| DbError::System(error.to_string()))
+    })?;
+    let mut journal = super::journal::JournalIdentities::default();
+    artifacts.visit_by_family(Some("LinuxJournal"), |artifact| {
+        journal.observe(&artifact, evidence)
+    })?;
+    journal.project(evidence, graph)?;
+    if artifacts.cursor_revision()? != cursor_revision {
+        return Err(StructureFactError::Graph(
+            "source artifacts changed during projection".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -131,9 +156,7 @@ fn project_ceph(
 }
 
 fn project_files(
-    conn: &rusqlite::Connection,
-    root: &std::path::Path,
-    case_id: &CaseId,
+    context: &mut SourceReadContext<'_>,
     source: &DataSource,
     source_conn: &rusqlite::Connection,
     evidence: &Evidence,
@@ -152,16 +175,17 @@ fn project_files(
         Ok(())
     })?;
     files.sort_by(|left, right| left.path.cmp(&right.path).then(left.id.0.cmp(&right.id.0)));
-    let mut context = SourceReadContext::new(source_conn, conn, root, case_id, &source.id);
     let mut total = 0;
     let mut host_files = Vec::new();
     for entry in files {
         if entry.size == Some(0) {
             continue;
         }
-        let bytes = read_entry(&mut context, &entry, &mut total)?;
+        let bytes = read_entry(context, &entry, &mut total)?;
         let mut evidence = evidence.clone();
-        evidence.file_id = Some(entry.id.0.clone());
+        evidence
+            .bind_file(Some(entry.id.clone()))
+            .map_err(|error| StructureFactError::Graph(error.to_string()))?;
         evidence.content_sha256 = Some(hex::encode(Sha256::digest(&bytes)));
         evidence.locator = Some(entry.path.clone());
         evidence.parser = "structure.json".into();

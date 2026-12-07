@@ -2,14 +2,15 @@ use app_services::import_analysis::ImportAnalysisMode;
 use app_services::timeline_service::{
     get_timeline_projection_status, rebuild_timeline_projection, TimelineProjectionPolicy,
 };
-use app_services::{
-    capability_service, case_service, post_import_service,
+use app_services::{capability_service, case_service, post_import_service};
+use domain::capability::{
+    CapabilityKind as CapabilityKindDto, CapabilityState as CapabilityStateDto,
 };
-use source_kernel::{source_db, task_runtime::{TaskManager, TaskPriority, TaskScope}};
 use domain::{
     structure::{ActivityState, RunState},
     DataSourceId, DataSourcePlatform,
 };
+use import_core::application_events::ApplicationEvent;
 use import_core::native_processing_service::{NativeProcessingKind, NativeProcessingResult};
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
@@ -20,10 +21,14 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
     structure_run_repo::{RunPageRequest, RunRecord, StructureRunRepo},
 };
+use source_kernel::{
+    source_db,
+    task_runtime::{TaskManager, TaskPriority, TaskScope},
+};
 use std::collections::BTreeSet;
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 use std::time::Duration;
-use transport::dto::{CapabilityKindDto, CapabilityStateDto, TimelineProjectionStateDto};
+use transport::dto::TimelineProjectionStateDto;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
@@ -36,13 +41,10 @@ struct ImportedCase {
 }
 
 #[derive(Default)]
-struct ProgressEvents(Mutex<Vec<transport::events::EventEnvelope<serde_json::Value>>>);
+struct ProgressEvents(Mutex<Vec<ApplicationEvent>>);
 
 impl post_import_service::ApplicationEventSink for ProgressEvents {
-    fn emit(
-        &self,
-        event: &transport::events::EventEnvelope<serde_json::Value>,
-    ) -> std::io::Result<()> {
+    fn emit(&self, event: &ApplicationEvent) -> std::io::Result<()> {
         self.0.lock().unwrap().push(event.clone());
         Ok(())
     }
@@ -136,6 +138,7 @@ fn processing_run(
     let profile = match kind {
         post_import_service::ExecutableCapability::Artifacts => "native-artifacts",
         post_import_service::ExecutableCapability::Timeline => "native-timeline",
+        post_import_service::ExecutableCapability::Search => "native-search",
     };
     StructureRunRepo::new(&conn)
         .find_processing_run(&fixture.case.meta.id.0, &fixture.source.0, profile, false)
@@ -362,12 +365,9 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
         .lock()
         .unwrap()
         .iter()
-        .filter(|event| event.topic == transport::events::EventTopic::AnalysisExtractionProgress)
-        .map(|event| {
-            serde_json::from_value::<transport::dto::AnalysisExtractionProgressDto>(
-                event.payload.clone(),
-            )
-            .unwrap()
+        .filter_map(|event| match event {
+            ApplicationEvent::AnalysisExtractionProgress(progress) => Some(progress.clone()),
+            _ => None,
         })
         .collect::<Vec<_>>();
     assert!(!analysis_progress.is_empty());
@@ -391,32 +391,46 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
         .lock()
         .unwrap()
         .iter()
-        .filter(|event| event.topic == transport::events::EventTopic::CapabilityProgress)
-        .map(|event| event.payload.clone())
+        .filter(|event| matches!(event, ApplicationEvent::CapabilityProgress { .. }))
+        .cloned()
         .collect::<Vec<_>>();
     assert!(capability_progress.iter().any(|event| {
-        event["capability"] == "timeline"
-            && event["dataSourceId"].as_str() == Some(fixture.source.0.as_str())
-            && event["phase"] == "identity"
-            && event["done"].as_u64().is_some_and(|done| done > 0)
-            && event["total"] == event["done"]
+        matches!(event, ApplicationEvent::CapabilityProgress {
+            capability: domain::capability::CapabilityKind::Timeline,
+            data_source_id, phase, done, total, ..
+        } if data_source_id == &fixture.source.0
+            && phase == "identity" && *done > 0 && *total == Some(*done))
     }));
     assert!(capability_progress.iter().any(|event| {
-        event["capability"] == "artifacts"
-            && event["dataSourceId"].as_str() == Some(fixture.source.0.as_str())
+        matches!(event, ApplicationEvent::CapabilityProgress {
+            capability: domain::capability::CapabilityKind::Artifacts,
+            data_source_id, ..
+        } if data_source_id == &fixture.source.0)
     }));
-    for capability in ["artifacts", "timeline"] {
+    for capability in [
+        domain::capability::CapabilityKind::Artifacts,
+        domain::capability::CapabilityKind::Timeline,
+    ] {
         let events = events.0.lock().unwrap();
         let states = events
             .iter()
-            .filter(|event| {
-                event.topic == transport::events::EventTopic::CapabilityStatusChanged
-                    && event.payload["capability"] == capability
+            .filter_map(|event| match event {
+                ApplicationEvent::CapabilityStatusChanged {
+                    capability: kind,
+                    state,
+                    ..
+                } if *kind == capability => Some(*state),
+                _ => None,
             })
-            .map(|event| event.payload["state"].as_str().unwrap())
             .collect::<Vec<_>>();
-        assert_eq!(states.first(), Some(&"queued"));
-        assert_eq!(states.last(), Some(&"ready"));
+        assert_eq!(
+            states.first(),
+            Some(&domain::capability::CapabilityState::Queued)
+        );
+        assert_eq!(
+            states.last(),
+            Some(&domain::capability::CapabilityState::Ready)
+        );
     }
     let timeline_result = persisted_timeline_result(&fixture, timeline_run.as_ref().unwrap());
     assert_eq!(timeline_result.kind, NativeProcessingKind::Timeline);
@@ -482,10 +496,10 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
     assert_eq!(summary.bash_command_count, 2);
     assert_eq!(summary.bash_commands.len(), 2);
     assert!(events.0.lock().unwrap().iter().any(|event| {
-        event.topic == transport::events::EventTopic::AnalysisExtractionProgress
-            && event.payload["category"] == "LinuxCommands"
-            && event.payload["phase"] == "completed"
-            && event.payload["artifactCount"] == 2
+        matches!(event, ApplicationEvent::AnalysisExtractionProgress(progress)
+            if progress.category == "LinuxCommands"
+                && progress.phase == transport::dto::AnalysisExtractionPhaseDto::Completed
+                && progress.artifact_count == 2)
     }));
 }
 
@@ -1020,12 +1034,183 @@ fn queued_processing_runs_are_cancelled_before_source_retirement() {
     );
     assert_eq!(
         state(&fixture, CapabilityKindDto::Timeline),
-        CapabilityStateDto::Cancelled
+        CapabilityStateDto::Ready
     );
     assert_eq!(
         state(&fixture, CapabilityKindDto::Artifacts),
-        CapabilityStateDto::Cancelled
+        CapabilityStateDto::Ready
     );
+}
+
+#[test]
+fn closing_queued_rebuilds_preserves_results_and_exposes_each_attempt() {
+    use persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo;
+    use structure_runtime::structure_import_service::NativeProcessingSelection;
+    let fixture = import_directory();
+    let artifacts = prepare_processing(&fixture, NativeProcessingSelection::Artifacts);
+    let timeline = prepare_processing(&fixture, NativeProcessingSelection::Timeline);
+    let conn = fixture.case.connection().unwrap();
+    let before = SourceCapabilityRepo::new(&conn)
+        .list_for_case(&fixture.case.meta.id.0)
+        .unwrap();
+    for (run, progress) in [(&artifacts, 11), (&timeline, 77)] {
+        JobRepo::new(&conn)
+            .update_progress(
+                &domain::JobId(run.registration.job_id.clone().unwrap()),
+                progress,
+                "Queued rebuild",
+            )
+            .unwrap();
+    }
+    let matrix = capability_service::derive_capability_matrix(
+        &conn,
+        &fixture.case.case_root,
+        &fixture.case.meta.id,
+    )
+    .unwrap();
+    for (kind, run, progress) in [
+        (CapabilityKindDto::Artifacts, &artifacts, 11),
+        (CapabilityKindDto::Timeline, &timeline, 77),
+    ] {
+        let row = matrix
+            .sources
+            .iter()
+            .find(|row| row.capability == kind)
+            .unwrap();
+        assert_eq!(row.state, CapabilityStateDto::Ready);
+        let attempt = row.active_attempt.as_ref().unwrap();
+        assert_eq!(attempt.run_id, run.key().run_id);
+        assert_eq!(attempt.attempt_id, run.registration.owner.attempt_id);
+        assert_eq!(attempt.progress.as_ref().unwrap().done, progress);
+    }
+    assert_eq!(
+        case_service::mark_open_capabilities_cancelled(&conn, &fixture.case.meta.id.0).unwrap(),
+        2
+    );
+    assert_eq!(
+        SourceCapabilityRepo::new(&conn)
+            .list_for_case(&fixture.case.meta.id.0)
+            .unwrap(),
+        before
+    );
+    let matrix = capability_service::derive_capability_matrix(
+        &conn,
+        &fixture.case.case_root,
+        &fixture.case.meta.id,
+    )
+    .unwrap();
+    for row in matrix.sources {
+        if matches!(
+            row.capability,
+            CapabilityKindDto::Artifacts | CapabilityKindDto::Timeline
+        ) {
+            assert_eq!(row.state, CapabilityStateDto::Ready);
+            assert!(row.active_attempt.is_none());
+        }
+    }
+}
+
+#[test]
+fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
+    for fault in ["missing-index", "missing-marker", "wrong-generation"] {
+        let fixture = import_directory();
+        let connection = fixture.case.connection().unwrap();
+        let search_state = || {
+            capability_service::derive_capability_matrix(
+                &connection,
+                &fixture.case.case_root,
+                &fixture.case.meta.id,
+            )
+            .unwrap()
+            .sources
+            .into_iter()
+            .find(|row| row.capability == CapabilityKindDto::Search)
+            .unwrap()
+            .state
+        };
+        let path = source_db::registered_source_index_dir(
+            &connection,
+            &fixture.case.case_root,
+            &fixture.source,
+        )
+        .unwrap();
+        app_services::search_service::clear_source_file_search_cache(
+            &fixture.case.case_root,
+            &fixture.source.0,
+        )
+        .unwrap();
+        match fault {
+            "missing-index" => std::fs::rename(&path, path.with_extension("unavailable")).unwrap(),
+            "wrong-generation" => {
+                let next = path.with_extension("replacement");
+                let index = search::SearchIndex::create(&next).unwrap();
+                index.metadata_writer().unwrap().commit().unwrap();
+                drop(index);
+                import_core::import_analysis::replace_index_generation(&next, &path).unwrap();
+            }
+            "missing-marker" => {
+                let handle = source_db::open_registered_fjall_source_read_write(
+                    &fixture.case.case_root,
+                    &fixture.source,
+                )
+                .unwrap();
+                handle
+                    .source_store()
+                    .database()
+                    .write_batch(
+                        &[persistence_source::fjall::WriteAction::Delete {
+                            keyspace: persistence_source::fjall::KeyspaceName::Meta,
+                            key: persistence_source::fjall::encode_key(
+                                "search",
+                                &[persistence_source::fjall::KeyPart::Text(
+                                    fixture.source.0.clone(),
+                                )],
+                            )
+                            .unwrap(),
+                        }],
+                        persistence_source::fjall::PersistMode::SyncAll,
+                    )
+                    .unwrap();
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            case_service::open_case(&fixture.case.case_root).is_ok(),
+            "{fault}"
+        );
+        assert!(!app_services::search_service::publication::is_current(
+            &connection,
+            &fixture.case.case_root,
+            &fixture.source
+        )
+        .unwrap());
+        assert_eq!(search_state(), CapabilityStateDto::Stale, "{fault}");
+        let runtime = runtime();
+        post_import_service::rebuild_invalid_search_indexes(
+            &runtime,
+            &fixture.case.case_root,
+            &fixture.case.meta.id,
+        )
+        .unwrap();
+        loop {
+            for (_, result) in runtime.tasks.wait_all(Duration::from_secs(30)) {
+                result.unwrap();
+            }
+            if runtime.tasks.task_count_for_case(&fixture.case.meta.id.0) == 0 {
+                break;
+            }
+        }
+        assert!(
+            app_services::search_service::publication::is_current(
+                &connection,
+                &fixture.case.case_root,
+                &fixture.source
+            )
+            .unwrap(),
+            "{fault}"
+        );
+        assert_eq!(search_state(), CapabilityStateDto::Ready, "{fault}");
+    }
 }
 
 #[test]

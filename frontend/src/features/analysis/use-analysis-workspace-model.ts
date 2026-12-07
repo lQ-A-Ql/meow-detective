@@ -25,6 +25,7 @@ import {
 } from '@/features/analysis/types';
 import { useCurrentCase, useDataSources } from '@/features/case/hooks';
 import { useCapabilityMatrix, useSourceCapability } from '@/features/capability/hooks';
+import { CapabilityKind, ReportFormat } from '@/types/models';
 import { useExportReport, useSaveReport } from '@/features/reports/hooks';
 import { DEFAULT_REPORT_SCOPE } from '@/features/reports/report-config';
 import { selectAnalysisCandidates } from '@/features/analysis/capability-filter';
@@ -50,8 +51,8 @@ export function useAnalysisWorkspaceModel() {
   );
   // Advisory only: artifacts/platformFacts rows never block entry; running/partial
   // states surface "抽取中/部分" hints while existing results stay visible.
-  const artifactsCapability = useSourceCapability(selectedDataSource?.id, 'artifacts');
-  const platformFactsCapability = useSourceCapability(selectedDataSource?.id, 'platformFacts');
+  const artifactsCapability = useSourceCapability(selectedDataSource?.id, CapabilityKind.ARTIFACTS);
+  const platformFactsCapability = useSourceCapability(selectedDataSource?.id, CapabilityKind.PLATFORM_FACTS);
   const selectedPlatform = selectedDataSource?.platform;
   const selectedSourceContextKey = analysisSourceContextKey(currentCase.data?.id, selectedDataSource);
   const sourceEpoch = useRef(new AnalysisSourceEpoch(selectedSourceContextKey)).current;
@@ -341,7 +342,7 @@ export function useAnalysisWorkspaceModel() {
     try {
       const report = await summaryMutation.mutateAsync({
         caseId: currentCase.data.id,
-        format: 'html',
+        format: ReportFormat.HTML,
         scope: DEFAULT_REPORT_SCOPE,
         dataSourceId: selectedDataSource.id,
       });

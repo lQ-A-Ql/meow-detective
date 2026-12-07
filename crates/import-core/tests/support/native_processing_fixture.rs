@@ -112,11 +112,26 @@ impl Fixture {
     }
 
     pub fn request(&self, kind: NativeProcessingKind) -> NativeProcessingRequest<'_> {
+        let reference =
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                &self.conn,
+            )
+            .current(&self.case_id.0, &self.source().id.0)
+            .unwrap()
+            .0;
+        let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+            &self.case_root,
+            &reference,
+        )
+        .unwrap();
+        let capture = source_kernel::source_runtime::read_scope::binding_for_scope(&scope)
+            .capture()
+            .clone();
         NativeProcessingRequest {
             case_conn: &self.conn,
             case_root: &self.case_root,
-            case_id: &self.case_id,
-            source_id: &self.source().id,
+            capture,
+            scope,
             cancel: self.cancel.clone(),
             run_budget: source_kernel::resource_budget::current_pool(),
             kind,

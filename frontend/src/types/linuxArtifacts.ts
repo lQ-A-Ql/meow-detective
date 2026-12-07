@@ -95,6 +95,7 @@ export interface LinuxSudoEvent {
 export interface LinuxSystemConfig {
   artifactId: string;
   fileId: string;
+  evidenceRef: import('@/gen/proto/meow/evidence/v1/reference_pb').EvidenceRef;
   sourcePath: string;
   configKind: string;
   line: string;

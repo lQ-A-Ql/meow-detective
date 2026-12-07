@@ -13,7 +13,7 @@ impl LayerAnalysisResult {
             import_core::native_processing_service::publish_processing_capability(
                 transaction,
                 &result,
-                Some(&self.receipt),
+                &self.receipt,
             )
             .map_err(RuntimeError::ProcessingPublication)?;
             if result.kind != import_core::native_processing_service::NativeProcessingKind::Search {

@@ -22,8 +22,28 @@ static CLOSE_RESPONSE: LazyLock<Value> = LazyLock::new(|| {
         "../schema/meow/mcp/v1/files.CloseFileResponse.schema.json"
     ))
 });
+static LIST_RESPONSE: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/evidence/v1/catalog.FileRowsPage.schema.json"
+    ))
+});
+static METADATA_RESPONSE: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/evidence/v1/catalog.FileEntryRow.schema.json"
+    ))
+});
+static EXTRACT_REQUEST: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/mcp/v1/files.ExtractEvidenceFileRequest.schema.json"
+    ))
+});
+static EXTRACT_RESPONSE: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/evidence/v1/catalog.FileExtractionResult.schema.json"
+    ))
+});
 
-fn schema(json: &str) -> Value {
+pub(crate) fn schema(json: &str) -> Value {
     let document: Value = serde_json::from_str(json).expect("generated MCP Schema is valid JSON");
     let name = document["$ref"]
         .as_str()
@@ -49,4 +69,20 @@ pub fn close_request_schema() -> Value {
 
 pub fn close_response_schema() -> Value {
     CLOSE_RESPONSE.clone()
+}
+
+pub fn list_response_schema() -> Value {
+    LIST_RESPONSE.clone()
+}
+
+pub fn metadata_response_schema() -> Value {
+    METADATA_RESPONSE.clone()
+}
+
+pub fn extraction_request_schema() -> Value {
+    EXTRACT_REQUEST.clone()
+}
+
+pub fn extraction_response_schema() -> Value {
+    EXTRACT_RESPONSE.clone()
 }

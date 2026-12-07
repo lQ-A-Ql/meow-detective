@@ -140,7 +140,9 @@ export function ImportStatusPanel({ importSignals, evidenceHashStatus }: ImportS
             <span className="text-[10px] font-light uppercase tracking-wider text-forensics-muted">
               {t('bottomDrawer.performance.title')}
             </span>
-            <span className="font-mono text-forensics-text">{importSignals.latestReport.summary.elapsedMs}ms</span>
+            <span className="font-mono text-forensics-text">
+              {importSignals.latestReport.summary.elapsedMs.toString()}ms
+            </span>
           </div>
           <div className="mt-1 text-forensics-muted">{importSignals.latestReport.summary.summary}</div>
         </div>

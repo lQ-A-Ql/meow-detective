@@ -1,0 +1,128 @@
+use std::{io::Write, path::Path};
+
+use import_core::import_analysis::ImportAnalysisMode;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppSettings {
+    pub case_root: String,
+    pub image_search_paths: Vec<String>,
+    pub dev_event_trace: bool,
+    pub max_import_workers: Option<u32>,
+    pub max_analysis_workers: Option<u32>,
+    pub import_analysis_mode: ImportAnalysisMode,
+    pub hex_chunk_bytes: u32,
+    pub max_viewer_range_length: u32,
+    pub max_inline_image_preview_bytes: u64,
+    pub max_inline_media_preview_bytes: u64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    #[error("invalid application settings: {0}")]
+    Invalid(&'static str),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+}
+
+impl transport::ServiceErrorCategory for SettingsError {
+    fn category(&self) -> transport::ErrorCategory {
+        match self {
+            Self::Invalid(_) => transport::ErrorCategory::Validation,
+            Self::Io(_) => transport::ErrorCategory::Io,
+            Self::Json(_) => transport::ErrorCategory::Parser,
+        }
+    }
+}
+
+impl AppSettings {
+    pub fn defaults(case_root: &Path) -> Result<Self, SettingsError> {
+        let case_root = case_root
+            .to_str()
+            .ok_or(SettingsError::Invalid("case root encoding"))?;
+        Ok(Self {
+            case_root: case_root.into(),
+            image_search_paths: Vec::new(),
+            dev_event_trace: false,
+            max_import_workers: None,
+            max_analysis_workers: None,
+            import_analysis_mode: ImportAnalysisMode::MetadataOnly,
+            hex_chunk_bytes: 64 * 1024,
+            max_viewer_range_length: 1024 * 1024,
+            max_inline_image_preview_bytes: 5 * 1024 * 1024,
+            max_inline_media_preview_bytes: 20 * 1024 * 1024,
+        })
+    }
+
+    pub fn validate(&self) -> Result<(), SettingsError> {
+        directory(&self.case_root)?;
+        for path in &self.image_search_paths {
+            directory(path)?;
+        }
+        if self.max_import_workers == Some(0) || self.max_analysis_workers == Some(0) {
+            return Err(SettingsError::Invalid(
+                "worker count must be greater than zero",
+            ));
+        }
+        if self.hex_chunk_bytes < 1024
+            || self.max_viewer_range_length < 4096
+            || self.hex_chunk_bytes > self.max_viewer_range_length
+            || self.max_viewer_range_length > domain::evidence_io::MAX_FILE_RANGE_LENGTH
+            || self.max_inline_image_preview_bytes == 0
+            || self.max_inline_media_preview_bytes == 0
+        {
+            return Err(SettingsError::Invalid("preview limits are invalid"));
+        }
+        Ok(())
+    }
+}
+
+fn directory(path: &str) -> Result<(), SettingsError> {
+    let path = Path::new(path);
+    if !path.is_absolute() || !path.metadata()?.is_dir() {
+        return Err(SettingsError::Invalid(
+            "a readable absolute directory is required",
+        ));
+    }
+    std::fs::read_dir(path)?;
+    Ok(())
+}
+
+fn parent(path: &Path) -> Result<&Path, SettingsError> {
+    if !path.is_absolute() {
+        return Err(SettingsError::Invalid("settings path must be absolute"));
+    }
+    path.parent()
+        .ok_or(SettingsError::Invalid("settings path has no parent"))
+}
+
+pub fn load(path: &Path) -> Result<AppSettings, SettingsError> {
+    let root = parent(path)?;
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let cases = root.join("cases");
+            std::fs::create_dir_all(&cases)?;
+            return AppSettings::defaults(&cases);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let settings: AppSettings = serde_json::from_slice(&bytes)?;
+    settings.validate()?;
+    Ok(settings)
+}
+
+pub fn save(path: &Path, settings: AppSettings) -> Result<AppSettings, SettingsError> {
+    settings.validate()?;
+    let root = parent(path)?;
+    std::fs::create_dir_all(root)?;
+    let mut output = tempfile::NamedTempFile::new_in(root)?;
+    serde_json::to_writer_pretty(output.as_file_mut(), &settings)?;
+    output.flush()?;
+    output.as_file().sync_all()?;
+    output.persist(path).map_err(|error| error.error)?;
+    Ok(settings)
+}

@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package meow.preview.hex.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
+
+enum SearchMode {
+  SEARCH_MODE_UNSPECIFIED = 0;
+  SEARCH_MODE_HEX = 1;
+  SEARCH_MODE_ASCII = 2;
+}
+
+enum SearchPhase {
+  SEARCH_PHASE_UNSPECIFIED = 0;
+  SEARCH_PHASE_QUEUED = 1;
+  SEARCH_PHASE_RUNNING = 2;
+  SEARCH_PHASE_CANCELLING = 3;
+  SEARCH_PHASE_COMPLETED = 4;
+  SEARCH_PHASE_CANCELLED = 5;
+  SEARCH_PHASE_FAILED = 6;
+}
+
+message StartSearchRequest {
+  meow.evidence.v1.EvidenceRef file_ref = 1;
+  SearchMode mode = 2;
+  string pattern = 3;
+  optional uint32 max_matches = 4;
+}
+
+message SearchFileRequest {
+  meow.evidence.v1.EvidenceRef file_ref = 1;
+}
+
+message SearchStatus {
+  string task_id = 1;
+  string file_id = 2;
+  SearchPhase phase = 3;
+  uint64 scanned_bytes = 4;
+  uint64 total_bytes = 5;
+  repeated uint64 matches = 6;
+  bool truncated = 7;
+  optional string error = 8;
+  meow.evidence.v1.EvidenceRef file_ref = 9;
+}
+
+message StartSearchResponse {
+  oneof result {
+    SearchStatus value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message SearchStatusResult {
+  optional SearchStatus status = 1;
+}
+
+message SearchStatusResponse {
+  oneof result {
+    SearchStatusResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message CancelSearchResult {
+  bool cancelled = 1;
+}
+
+message CancelSearchResponse {
+  oneof result {
+    CancelSearchResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

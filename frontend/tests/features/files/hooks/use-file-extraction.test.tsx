@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EventEnvelope, FileEntryRow, FileExtractionProgress, FileExtractionResult } from '@/types/models';
+import { fileReferenceMessage } from '../../../support/file-reference-message';
 
 const mocks = vi.hoisted(() => ({
   extractFileToPath: vi.fn(),
@@ -28,12 +29,14 @@ const FILE: FileEntryRow = {
   name: 'evidence.bin',
   path: '/evidence.bin',
   entryType: 'file',
-  size: 4096,
+  size: 4096n,
   deleted: false,
   hidden: false,
   system: false,
   readOnly: false,
   archive: false,
+  encrypted: false,
+  evidenceRef: fileReferenceMessage('file-1', 'case-1', 'source-1'),
 };
 
 function createWrapper() {
@@ -104,7 +107,7 @@ describe('useFileExtractionModel', () => {
     await waitFor(() =>
       expect(mocks.extractFileToPath).toHaveBeenCalledWith({
         operationId: 'extract-operation-1',
-        fileId: FILE.id,
+        fileRef: FILE.evidenceRef,
         destinationPath: 'D:/exports/evidence.bin',
         overwrite: false,
       }),
@@ -119,8 +122,8 @@ describe('useFileExtractionModel', () => {
           operationId: 'another-operation',
           fileId: FILE.id,
           phase: 'copying',
-          bytesWritten: 2048,
-          totalBytes: 4096,
+          bytesWritten: 2048n,
+          totalBytes: 4096n,
           percent: 50,
         },
       }),
@@ -136,13 +139,13 @@ describe('useFileExtractionModel', () => {
           operationId: 'extract-operation-1',
           fileId: FILE.id,
           phase: 'copying',
-          bytesWritten: 2048,
-          totalBytes: 4096,
+          bytesWritten: 2048n,
+          totalBytes: 4096n,
           percent: 50,
         },
       }),
     );
-    expect(result.current.progress?.bytesWritten).toBe(2048);
+    expect(result.current.progress?.bytesWritten).toBe(2048n);
     expect(result.current.progress?.percent).toBe(50);
 
     act(() =>
@@ -154,8 +157,8 @@ describe('useFileExtractionModel', () => {
           operationId: 'extract-operation-1',
           fileId: FILE.id,
           phase: 'finalizing',
-          bytesWritten: 4096,
-          totalBytes: 4096,
+          bytesWritten: 4096n,
+          totalBytes: 4096n,
           percent: 100,
         },
       }),
@@ -165,8 +168,8 @@ describe('useFileExtractionModel', () => {
     await act(async () => {
       extraction.resolve({
         fileId: FILE.id,
-        bytesWritten: 4096,
-        sourceSize: 4096,
+        bytesWritten: 4096n,
+        sourceSize: 4096n,
         sha256: 'a'.repeat(64),
         destinationFileName: 'evidence.bin',
         sizeVerified: true,
@@ -201,8 +204,8 @@ describe('useFileExtractionModel', () => {
     await act(async () => {
       extraction.resolve({
         fileId: FILE.id,
-        bytesWritten: 4096,
-        sourceSize: 4096,
+        bytesWritten: 4096n,
+        sourceSize: 4096n,
         sha256: 'c'.repeat(64),
         destinationFileName: 'evidence.bin',
         sizeVerified: true,

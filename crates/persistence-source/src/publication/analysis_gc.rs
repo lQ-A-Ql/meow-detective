@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 mod identity;
 mod intent;
+mod published;
 mod retired;
 
 const MAX_DIRECTORY_ENTRIES: usize = 4_096;
@@ -30,6 +31,7 @@ pub fn reclaim_analysis_generations(
         return Ok(None);
     };
     let current = guard.current_generation_root(&source)?;
+    let published = published::generations(&directory, &source)?;
     let (intents, pending) = intent::pending(&directory, &source)?;
     let mut reserved = intents
         .iter()
@@ -40,6 +42,7 @@ pub fn reclaim_analysis_generations(
     {
         reserved.insert(catalog);
     }
+    reserved.extend(published.iter().cloned());
     let mut outcome = AnalysisGenerationGcOutcome {
         pending,
         ..Default::default()
@@ -47,7 +50,7 @@ pub fn reclaim_analysis_generations(
     let mut attempts = 0;
     for intent in intents {
         attempts += 1;
-        if retired::resume(&guard, &directory, &current, intent)? {
+        if retired::resume(&guard, &directory, &current, intent, &published)? {
             outcome.removed += 1;
         } else {
             outcome.pending = true;
@@ -65,7 +68,7 @@ pub fn reclaim_analysis_generations(
     )?;
     outcome.pending |= more;
     for path in candidates {
-        if retired::start(&guard, &directory, &current, &path, &source)? {
+        if retired::start(&guard, &directory, &current, &path, &source, &published)? {
             outcome.removed += 1;
         } else {
             outcome.pending = true;
@@ -151,11 +154,15 @@ pub fn has_pending_analysis_gc(source_directory: &Path) -> DbResult<bool> {
         .and_then(Path::parent)
         .ok_or_else(|| DbError::System("source directory has no case root".into()))?;
     let current = crate::control::current_source_generation_root(case_root, &source)?;
-    Ok(
-        !candidates(&directory, &current, &source, &HashSet::new(), 1)?
-            .0
-            .is_empty(),
-    )
+    let mut reserved = published::generations(&directory, &source)?;
+    if let Some(catalog) = persistence_fjall::source_generation_catalog_path(&current)
+        .map_err(|error| DbError::System(error.to_string()))?
+    {
+        reserved.insert(catalog);
+    }
+    Ok(!candidates(&directory, &current, &source, &reserved, 1)?
+        .0
+        .is_empty())
 }
 
 #[cfg(test)]

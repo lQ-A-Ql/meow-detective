@@ -1,6 +1,60 @@
 use super::*;
 crate::native_source_test_support!();
 
+fn catalog_generation(fixture: &test_support::NativeSourceFixture) -> GenerationRef {
+    use persistence_sqlite::repositories::{
+        case_repo::CaseRepo,
+        datasource_repo::{DataSourceRepo, DataSourceStorage},
+        source_revision_repo::SourceRevisionRepo,
+    };
+    let root = persistence_sqlite::connection::case_root_from_connection(&fixture.connection)
+        .unwrap()
+        .unwrap();
+    let sources = DataSourceRepo::new(&fixture.connection);
+    let source_id = domain::DataSourceId(fixture.source_id.clone());
+    let case_id = sources.case_id(&source_id).unwrap();
+    let source = sources
+        .find_by_case(&case_id)
+        .unwrap()
+        .into_iter()
+        .find(|source| source.id == source_id)
+        .unwrap();
+    let connection = persistence_sqlite::open_or_create(&root.join("app.db")).unwrap();
+    persistence_sqlite::runner::run_all(&connection).unwrap();
+    CaseRepo::new(&connection)
+        .create(&domain::CaseMeta {
+            id: case_id.clone(),
+            name: "Classification catalog".into(),
+            number: None,
+            examiner: None,
+            notes: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        })
+        .unwrap();
+    let mut storage = DataSourceStorage::source_db(&source_id.0, Some("windows"), None);
+    storage.import_state = "ready".into();
+    DataSourceRepo::new(&connection)
+        .insert_with_storage(&case_id, &source, &storage)
+        .unwrap();
+    let reference = SourceRevisionRepo::new(&connection)
+        .bind(
+            &case_id.0,
+            &source_id.0,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId::new("classification-catalog").unwrap(),
+                0,
+                None,
+            ),
+            true,
+        )
+        .unwrap();
+    source_kernel::source_runtime::read_scope::SourceReadScope::acquire(&root, &reference)
+        .unwrap()
+        .generation_ref()
+        .unwrap()
+}
+
 fn native_source(entries: &[FileEntry]) -> test_support::NativeSourceFixture {
     let source_id = entries
         .first()
@@ -204,9 +258,12 @@ fn classification_board_surfaces_header_read_failures() {
     evidence.data_source_id = domain::DataSourceId("ds-1".into());
     let fixture = native_source(&[evidence]);
 
-    let board = build_file_classification_board(&fixture.connection, 1, |_file_id| {
-        Err::<Vec<u8>, _>("evidence read unavailable")
-    })
+    let board = build_file_classification_board(
+        &fixture.connection,
+        1,
+        &catalog_generation(&fixture),
+        |_file_id| Err::<Vec<u8>, _>("evidence read unavailable"),
+    )
     .expect("classification board");
 
     assert_eq!(board.magic_classified_count, 0);
@@ -225,10 +282,15 @@ fn encrypted_files_are_classified_without_reading_content_or_leaking_paths() {
     let fixture = native_source(&[encrypted]);
     let mut read_calls = 0usize;
 
-    let board = build_file_classification_board(&fixture.connection, 1, |_file_id| {
-        read_calls += 1;
-        Ok::<Vec<u8>, &str>(b"ciphertext".to_vec())
-    })
+    let board = build_file_classification_board(
+        &fixture.connection,
+        1,
+        &catalog_generation(&fixture),
+        |_file_id| {
+            read_calls += 1;
+            Ok::<Vec<u8>, &str>(b"ciphertext".to_vec())
+        },
+    )
     .expect("classify encrypted metadata");
 
     assert_eq!(read_calls, 0, "encrypted content must not reach the reader");
@@ -256,10 +318,15 @@ fn unknown_encryption_status_is_not_reported_as_efs() {
     persistence_source::fjall::instrumentation::enable();
     persistence_source::fjall::instrumentation::reset();
 
-    let board = build_file_classification_board(&fixture.connection, 1, |_file_id| {
-        read_calls += 1;
-        Ok::<Vec<u8>, &str>(b"plaintext".to_vec())
-    })
+    let board = build_file_classification_board(
+        &fixture.connection,
+        1,
+        &catalog_generation(&fixture),
+        |_file_id| {
+            read_calls += 1;
+            Ok::<Vec<u8>, &str>(b"plaintext".to_vec())
+        },
+    )
     .expect("classify unknown-encryption metadata");
 
     let counters = persistence_source::fjall::instrumentation::snapshot();

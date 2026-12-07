@@ -1,20 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { subscribeToEvent } from '@/lib/events/subscribers';
-import type { ImportPhaseProgress, JobSnapshot, TaskProgress } from '@/types/models';
-
-interface JobProgressPayload {
-  jobId: string;
-  progress: number;
-  detail?: string;
-}
-
-interface PartitionProgressPayload {
-  jobId: string;
-  currentPartition: string;
-  completedPartitions: number;
-  totalPartitions: number;
-  partitionProgress: number;
-}
+import type { ImportPhaseProgress, JobSnapshot } from '@/types/models';
+import type { CaseClosed, JobMessage, JobProgress, PartitionProgress } from '@/gen/proto/meow/events/lifecycle/v1/lifecycle_pb';
 
 const lastEvents = new WeakMap<QueryClient, Map<string, number>>();
 export const isActiveJob = (job: JobSnapshot) =>
@@ -37,51 +24,66 @@ export function mergeJobSnapshots(previous: unknown, next: unknown): JobSnapshot
 export function subscribeToJobSnapshotEvents(client: QueryClient) {
   const seen = new Map<string, number>();
   lastEvents.set(client, seen);
-  const timestamps = new Map<string, number>();
+  const timestamps = new Map<string, Map<string, number>>();
 
-  function updateJob(jobId: string, ts: string, update: (job: JobSnapshot) => JobSnapshot, caseId?: string) {
+  function acceptTimestamp(caseId: string, jobId: string, ts: string) {
     const timestamp = Date.parse(ts);
-    if (!Number.isFinite(timestamp) || timestamp < (timestamps.get(jobId) ?? -Infinity)) return;
-    timestamps.set(jobId, timestamp);
-    for (const [key, jobs] of client.getQueriesData<JobSnapshot[]>({ queryKey: ['jobs', 'snapshot'] })) {
-      if (caseId && key[2] !== caseId) continue;
-      if (!jobs?.some((job) => job.id === jobId && isActiveJob(job))) continue;
-      seen.set(String(key[2]), Date.now());
-      client.setQueryData(
-        key,
-        jobs.map((job) => (job.id === jobId && isActiveJob(job) ? update(job) : job)),
-      );
+    let jobs = timestamps.get(caseId);
+    if (!Number.isFinite(timestamp) || timestamp < (jobs?.get(jobId) ?? -Infinity)) return false;
+    if (!jobs) {
+      jobs = new Map();
+      timestamps.set(caseId, jobs);
     }
+    jobs.set(jobId, timestamp);
+    return true;
+  }
+
+  function updateJob(caseId: string, jobId: string, ts: string, update: (job: JobSnapshot) => JobSnapshot) {
+    if (!acceptTimestamp(caseId, jobId, ts)) return;
+    const key = ['jobs', 'snapshot', caseId];
+    const jobs = client.getQueryData<JobSnapshot[]>(key);
+    if (!jobs?.some((job) => job.id === jobId && isActiveJob(job))) return;
+    seen.set(caseId, Date.now());
+    client.setQueryData(
+      key,
+      jobs.map((job) => (job.id === jobId && isActiveJob(job) ? update(job) : job)),
+    );
   }
 
   const unsubs = [
-    subscribeToEvent<JobProgressPayload | TaskProgress>('job-progress', ({ ts, payload }) => {
-      if ('seq' in payload) return;
-      updateJob(payload.jobId, ts, (job) => ({
+    subscribeToEvent<JobProgress>('job-progress', ({ ts, payload }) => {
+      updateJob(payload.caseId, payload.jobId, ts, (job) => ({
         ...job,
         progress: Math.max(job.progress, payload.progress),
-        detail: payload.detail ?? job.detail,
+        detail: payload.detail,
       }));
     }),
     subscribeToEvent<ImportPhaseProgress>('import-phase-progress', ({ ts, payload }) => {
       updateJob(
+        payload.caseId,
         payload.jobId,
         ts,
         (job) => ({ ...job, progress: Math.max(job.progress, payload.percent) }),
-        payload.caseId,
       );
     }),
-    subscribeToEvent<PartitionProgressPayload>('partition-progress', ({ ts, payload }) => {
-      updateJob(payload.jobId, ts, (job) => ({ ...job, ...payload }));
+    subscribeToEvent<PartitionProgress>('partition-progress', ({ ts, payload }) => {
+      updateJob(payload.caseId, payload.jobId, ts, (job) => ({
+        ...job,
+        currentPartition: payload.currentPartition,
+        completedPartitions: payload.completedPartitions,
+        totalPartitions: payload.totalPartitions,
+        partitionProgress: payload.partitionProgress,
+      }));
     }),
     ...(['job-created', 'job-started', 'job-completed', 'job-failed', 'job-cancelled'] as const).map((topic) =>
-      subscribeToEvent(topic, () => {
-        void client.invalidateQueries({ queryKey: ['jobs', 'snapshot'] });
+      subscribeToEvent<JobMessage>(topic, ({ ts, payload }) => {
+        if (!acceptTimestamp(payload.caseId, payload.jobId, ts)) return;
+        void client.invalidateQueries({ queryKey: ['jobs', 'snapshot', payload.caseId] });
       }),
     ),
-    subscribeToEvent('case-closed', () => {
-      timestamps.clear();
-      seen.clear();
+    subscribeToEvent<CaseClosed>('case-closed', ({ payload }) => {
+      timestamps.delete(payload.caseId);
+      seen.delete(payload.caseId);
     }),
   ];
   return () => {

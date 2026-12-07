@@ -44,7 +44,10 @@ fn binding_proto_round_trips_scope_identity() {
             let scope = SourceReadScope::acquire(&case.active.case_root, &reference).unwrap();
             let _ = source;
             let binding = binding_for_scope(&scope);
-            assert_eq!(binding.capture().acquisition_id.as_str(), "evidence-fixture");
+            assert_eq!(
+                binding.capture().acquisition_id.as_str(),
+                "evidence-fixture"
+            );
             Ok(binding)
         })
         .unwrap();

@@ -1,6 +1,6 @@
 use super::network_projection::{key, NetworkProjection};
+use domain::infrastructure_graph::InfrastructureNetworkFact as Fact;
 use std::{collections::BTreeMap, net::IpAddr};
-use transport::dto::InfrastructureNetworkFactDto as Fact;
 
 pub(super) fn append(graph: &mut NetworkProjection, facts: &[Fact], diagnostics: &mut Vec<String>) {
     let mut owners = BTreeMap::<IpAddr, Vec<&Fact>>::new();

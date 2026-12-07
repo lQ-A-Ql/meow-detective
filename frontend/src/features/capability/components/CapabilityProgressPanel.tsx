@@ -3,7 +3,8 @@ import { Button } from '@/app/components/ui/button';
 import { Progress } from '@/app/components/ui/progress';
 import { StatusNotice } from '@/app/components/ui/status-notice';
 import { dataSourceParentLabel } from '@/lib/data-source-utils';
-import type { DataSourceSummary, SourceCapability } from '@/types/models';
+import { CapabilityState, type DataSourceSummary, type SourceCapability } from '@/types/models';
+import { CAPABILITY_NAMES, CAPABILITY_STATE_NAMES } from '../capability-labels';
 import { useTranslation } from 'react-i18next';
 
 export function CapabilityProgressPanel({
@@ -33,20 +34,21 @@ export function CapabilityProgressPanel({
       {rows.map((row) => {
         const source = byId.get(row.dataSourceId);
         const parentLabel = source ? dataSourceParentLabel(source) : undefined;
-        const active = row.state === 'running' || row.state === 'queued';
-        const failed = row.state === 'failed';
+        const active = row.state === CapabilityState.RUNNING || row.state === CapabilityState.QUEUED;
+        const failed = row.state === CapabilityState.FAILED;
         const pending = pendingSourceId === row.dataSourceId;
-        const total = row.progress?.total ?? 0;
-        const done = row.progress?.done ?? 0;
-        const determinate = total > 0;
-        const value = determinate ? Math.min(100, Math.round((done / total) * 100)) : undefined;
-        const tone = failed ? 'error' : active || row.state === 'deferred' ? 'warning' : 'neutral';
+        const total = row.progress?.total ?? 0n;
+        const done = row.progress?.done ?? 0n;
+        const determinate = total > 0n;
+        const ratio = determinate ? (done * 100n + total / 2n) / total : 0n;
+        const value = determinate ? Number(ratio > 100n ? 100n : ratio) : undefined;
+        const tone = failed ? 'error' : active || row.state === CapabilityState.DEFERRED ? 'warning' : 'neutral';
         return (
           <StatusNotice
             key={`${row.dataSourceId}:${row.capability}`}
             tone={tone}
             className="py-2"
-            data-testid={`capability-progress-${row.capability}-${row.dataSourceId}`}
+            data-testid={`capability-progress-${CAPABILITY_NAMES[row.capability]}-${row.dataSourceId}`}
           >
             <div className="flex min-w-0 items-start gap-2">
               {active ? (
@@ -60,7 +62,7 @@ export function CapabilityProgressPanel({
                     {source?.name ?? row.dataSourceId}
                   </span>
                   <span className="text-[10px] text-forensics-muted">
-                    {t(`capabilityProgress.states.${row.state}`)}
+                    {t(`capabilityProgress.states.${CAPABILITY_STATE_NAMES[row.state]}`)}
                   </span>
                   {row.progress?.phase ? (
                     <span className="font-mono text-[10px] text-forensics-muted-light">
@@ -78,18 +80,18 @@ export function CapabilityProgressPanel({
                 <Progress
                   value={value}
                   indeterminate={!determinate}
-                  aria-label={t(`capabilityProgress.labels.${row.capability}`)}
+                  aria-label={t(`capabilityProgress.labels.${CAPABILITY_NAMES[row.capability]}`)}
                   aria-valuetext={
                     determinate
-                      ? t('capabilityProgress.count', { done, total })
-                      : t('capabilityProgress.processed', { done })
+                      ? t('capabilityProgress.count', { done: done.toString(), total: total.toString() })
+                      : t('capabilityProgress.processed', { done: done.toString() })
                   }
                 />
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
                   <span>
                     {determinate
-                      ? t('capabilityProgress.count', { done, total })
-                      : t('capabilityProgress.processed', { done })}
+                      ? t('capabilityProgress.count', { done: done.toString(), total: total.toString() })
+                      : t('capabilityProgress.processed', { done: done.toString() })}
                   </span>
                   {onAction && !active ? (
                     <Button

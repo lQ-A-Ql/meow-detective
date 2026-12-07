@@ -5,12 +5,14 @@ use persistence_source::{
 use sha2::{Digest, Sha256};
 
 use super::{
-    admission::check_cancel, NativeProcessingError, NativeProcessingKind,
-    NativeProcessingRecordSet, NativeProcessingRequest,
+    admission::{check_cancel, ProcessingInput},
+    NativeProcessingError, NativeProcessingKind, NativeProcessingRecordSet,
+    NativeProcessingRequest,
 };
 
 pub(super) fn collect(
     request: &NativeProcessingRequest<'_>,
+    input: &ProcessingInput,
     native: &ReadOnlySourceStorageHandle,
     snapshot: &SourceReadSnapshot,
 ) -> Result<Vec<NativeProcessingRecordSet>, NativeProcessingError> {
@@ -23,7 +25,7 @@ pub(super) fn collect(
         output.push(digest_pages("artifacts", policy, request, |cursor| {
             let page = native.artifact_list_by_source(
                 snapshot,
-                &request.source_id.0,
+                &input.source_id.0,
                 cursor,
                 ScanDirection::Forward,
                 512,
@@ -44,7 +46,7 @@ pub(super) fn collect(
             |cursor| {
                 let page = native.timeline_scan_by_source_bounded(
                     snapshot,
-                    &request.source_id.0,
+                    &input.source_id.0,
                     cursor,
                     512,
                     4 * 1024 * 1024,
@@ -66,7 +68,7 @@ pub(super) fn collect(
             |cursor| {
                 let page = native.parser_list_by_family(
                     snapshot,
-                    &request.source_id.0,
+                    &input.source_id.0,
                     "android",
                     cursor,
                     ScanDirection::Forward,

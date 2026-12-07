@@ -1,3 +1,7 @@
+use domain::infrastructure_graph::{
+    InfrastructureEvidence as Evidence, InfrastructureGraphEdge as Edge,
+    InfrastructureGraphNode as Node, InfrastructureNetworkFact as Fact,
+};
 use domain::CaseId;
 use persistence_sqlite::{
     repositories::{
@@ -7,10 +11,6 @@ use persistence_sqlite::{
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use transport::dto::{
-    InfrastructureEvidenceDto as Evidence, InfrastructureGraphEdgeDto as Edge,
-    InfrastructureGraphNodeDto as Node, InfrastructureNetworkFactDto as Fact,
-};
 
 pub(super) struct NetworkProjection {
     pub nodes: BTreeMap<String, Node>,
@@ -235,7 +235,7 @@ pub(super) fn key(scope: &str, kind: &str, identity: &str) -> String {
 pub(super) fn evidence(fact: &Fact) -> Evidence {
     Evidence {
         data_source_id: fact.data_source_id.clone(),
-        file_id: Some(fact.file_id.clone()),
+        evidence_ref: Some(fact.evidence_ref.clone()),
         source_path: Some(fact.source_path.clone()),
         line_number: Some(fact.line_number),
         parser: fact.parser.clone(),

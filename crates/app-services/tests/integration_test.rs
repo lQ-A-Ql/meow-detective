@@ -1,10 +1,9 @@
 use app_services::{case_service, timeline_service};
+use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
-use tempfile::TempDir;
-use transport::commands::{ExportReportRequest, ReportScopeDto};
 #[path = "support/source_generation.rs"]
 mod source_generation;
 
@@ -20,7 +19,10 @@ fn open_source_connection(
 
 #[test]
 fn full_case_lifecycle() {
-    let tmp = TempDir::new().unwrap();
+    let workspace =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/case-lifecycle");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let tmp = tempfile::tempdir_in(workspace).unwrap();
     let evidence_dir = tmp.path().join("evidence");
     std::fs::create_dir_all(&evidence_dir).unwrap();
     std::fs::write(
@@ -86,9 +88,10 @@ fn full_case_lifecycle() {
             let output_dir = active.case_root.join("reports");
             let request = ExportReportRequest {
                 case_id: active.meta.id.0.clone(),
-                format: transport::dto::ReportFormatDto::Html,
+                format: domain::report::ReportFormat::Html,
                 scope: ReportScopeDto::default(),
                 data_source_id: None,
+                analysis_receipts: Vec::new(),
             };
             let report_file = app_services::report::export_report_for_case(
                 app_services::report::ReportExportContext {

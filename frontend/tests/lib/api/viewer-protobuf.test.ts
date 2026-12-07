@@ -13,6 +13,7 @@ import { ErrorCategory } from '@/gen/proto/meow/common/v1/error_pb';
 import { EvidenceBindingSchema } from '@/gen/proto/meow/evidence/v1/binding_pb';
 import { decodeProto, encodeProto, protobufValue } from '@/lib/api/protobuf';
 import { jsonByteOffset } from '@/lib/byte-offset';
+import { fileReferenceMessage } from '../../support/file-reference-message';
 
 describe('Viewer Protobuf codec', () => {
   it('preserves binding messages and uint64 precision', () => {
@@ -24,7 +25,10 @@ describe('Viewer Protobuf codec', () => {
       generationIdentity: 'generation-1',
       dependencies: [source],
     });
-    const request = { fileId: 'ds:source-1:file-1', expectedBinding: binding };
+    const request = {
+      fileRef: fileReferenceMessage('file-1', 'case-1', 'source-1', 7n),
+      expectedSessionBinding: binding,
+    };
     expect(decodeProto(OpenFileHandleRequestSchema, encodeProto(OpenFileHandleRequestSchema, request))).toEqual(
       create(OpenFileHandleRequestSchema, request),
     );

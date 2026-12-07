@@ -24,6 +24,7 @@ import { dataSourceQualifiedName } from '@/lib/data-source-utils';
 import { shouldReleaseOnBypassError } from '@/features/emulation/linux-bypass-policy';
 import { useCapabilityMatrix } from '@/features/capability/hooks';
 import { isSourceCapabilityEligible } from '@/features/capability/gating';
+import { CapabilityKind } from '@/types/models';
 import type { CapabilityMatrix } from '@/types/models';
 import type {
   DataSourceSummary,
@@ -138,7 +139,7 @@ function isEmulationSource(source: DataSourceSummary, matrix: CapabilityMatrix |
   if (!kindOk) {
     return false;
   }
-  return isSourceCapabilityEligible(matrix, source.id, 'catalog');
+  return isSourceCapabilityEligible(matrix, source.id, CapabilityKind.CATALOG);
 }
 
 function toSourceView(source: DataSourceSummary): EmulationSourceView {

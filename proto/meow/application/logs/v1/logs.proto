@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package meow.application.logs.v1;
+
+import "meow/common/v1/error.proto";
+
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_INFO = 1;
+  LOG_LEVEL_WARNING = 2;
+  LOG_LEVEL_ERROR = 3;
+}
+
+enum LogDirection {
+  LOG_DIRECTION_UNSPECIFIED = 0;
+  LOG_DIRECTION_LATEST = 1;
+  LOG_DIRECTION_FORWARD = 2;
+  LOG_DIRECTION_BACKWARD = 3;
+}
+
+message LogFilter {
+  string text = 1;
+  string target = 2;
+  string case_id = 3;
+  string data_source_id = 4;
+  string job_id = 5;
+}
+
+message ReadLogsRequest {
+  LogDirection direction = 1;
+  repeated string cursors = 2;
+  LogFilter filter = 3;
+  uint32 limit_per_level = 4;
+}
+
+message LogRecord {
+  string session_id = 1;
+  uint64 sequence = 2;
+  string timestamp = 3;
+  LogLevel level = 4;
+  string target = 5;
+  string message = 6;
+  map<string, string> fields = 7;
+  string thread_id = 8;
+  optional string thread_name = 9;
+  bool truncated = 10;
+}
+
+message LogPage {
+  LogLevel level = 1;
+  repeated LogRecord records = 2;
+  string forward_cursor = 3;
+  string backward_cursor = 4;
+  bool has_more = 5;
+  bool gap = 6;
+  uint64 emitted = 7;
+  uint64 evicted = 8;
+  uint64 truncated = 9;
+  uint64 file_dropped = 10;
+}
+
+message LogWriter {
+  optional string failure = 1;
+  uint64 failed_records = 2;
+  uint64 queued_records = 3;
+  uint64 queued_bytes = 4;
+  uint64 written_sequence = 5;
+}
+
+message LogSnapshot {
+  string session_id = 1;
+  uint64 upper_sequence = 2;
+  repeated LogPage pages = 3;
+  LogWriter writer = 4;
+}
+
+message ReadLogsResponse {
+  oneof result {
+    LogSnapshot value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetLogRequest {
+  string session_id = 1;
+  uint64 sequence = 2;
+}
+
+message GetLogResponse {
+  oneof result {
+    LogRecord value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ReopenLogWriterRequest {}
+
+message ReopenLogWriterResponse {
+  oneof result {
+    LogWriter value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

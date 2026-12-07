@@ -87,11 +87,10 @@ fn report_scope_freezes_only_actual_selected_artifacts_and_their_parent_files() 
         .find(|fact| fact.definition().predicate == "report-source-inputs")
         .unwrap();
     assert_eq!(group.definition().payload["inputRecords"], 0);
-    assert!(group
-        .definition()
-        .fixed_inputs
-        .iter()
-        .all(|input| input.kind() == EvidenceKind::SourceRevision));
+    assert!(group.definition().fixed_inputs.iter().all(|input| matches!(
+        input.kind(),
+        EvidenceKind::SourceRevision | EvidenceKind::Receipt
+    )));
 }
 
 #[test]

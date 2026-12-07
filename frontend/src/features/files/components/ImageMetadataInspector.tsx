@@ -9,7 +9,7 @@ import type { ApiErrorDto, ImageMetadata } from '@/types/models';
 
 interface ImageMetadataInspectorProps {
   metadata?: ImageMetadata | null;
-  fileSize?: number;
+  fileSize?: number | bigint;
   metadataOnly?: boolean;
   loading: boolean;
   error?: ApiErrorDto | null;

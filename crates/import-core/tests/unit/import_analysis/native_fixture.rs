@@ -174,11 +174,23 @@ impl Fixture {
         kind: NativeProcessingKind,
         analysis_mode: ImportAnalysisMode,
     ) -> NativeProcessingRequest<'_> {
+        let reference = SourceRevisionRepo::new(&self.connection)
+            .current(&self.case_id.0, &self.source.id.0)
+            .unwrap()
+            .0;
+        let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+            &self.case_root,
+            &reference,
+        )
+        .unwrap();
+        let capture = source_kernel::source_runtime::read_scope::binding_for_scope(&scope)
+            .capture()
+            .clone();
         NativeProcessingRequest {
             case_conn: &self.connection,
             case_root: &self.case_root,
-            case_id: &self.case_id,
-            source_id: &self.source.id,
+            capture,
+            scope,
             cancel: self.cancel.clone(),
             run_budget: source_kernel::resource_budget::current_pool(),
             kind,

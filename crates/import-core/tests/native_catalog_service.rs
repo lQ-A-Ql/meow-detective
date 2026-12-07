@@ -870,8 +870,12 @@ fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
         execute_native_processing(NativeProcessingRequest {
             case_conn: &fixture.connection,
             case_root: fixture.root.path(),
-            case_id: &fixture.case_id,
-            source_id: &fixture.source.id,
+            capture: capture.clone(),
+            scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+                fixture.root.path(),
+                &capture.source,
+            )
+            .unwrap(),
             cancel: Arc::clone(&fixture.cancel),
             run_budget: source_kernel::resource_budget::current_pool(),
             kind,

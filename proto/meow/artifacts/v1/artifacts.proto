@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package meow.artifacts.v1;
+
+import "meow/common/v1/attributes.proto";
+import "meow/common/v1/error.proto";
+
+message ArtifactRow {
+  string id = 1;
+  string artifact_type = 2;
+  string title = 3;
+  string summary = 4;
+  optional string source_object_id = 5;
+  optional string extractor_id = 6;
+  optional string extractor_version = 7;
+  optional float confidence = 8;
+  optional string source_attribution = 9;
+  string created_at = 10;
+  map<string, meow.common.v1.AttributeValue> attrs = 11;
+}
+
+message FamilyCount {
+  string family = 1;
+  uint64 count = 2;
+}
+
+message ArtifactFamilies {
+  repeated string families = 1;
+}
+
+message ArtifactFamilyCounts {
+  repeated FamilyCount counts = 1;
+}
+
+message ArtifactPage {
+  uint64 total = 1;
+  repeated ArtifactRow items = 2;
+  optional string next_cursor = 3;
+}
+
+message GetArtifactFamiliesRequest {}
+
+message GetArtifactRowsRequest {
+  optional string family = 1;
+  uint64 offset = 2;
+  optional uint32 limit = 3;
+  optional string cursor = 4;
+}
+
+message GetArtifactByIdRequest {
+  string artifact_id = 1;
+}
+
+message GetArtifactFamilyCountsRequest {}
+
+message GetArtifactFamiliesResponse {
+  oneof result {
+    ArtifactFamilies value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetArtifactRowsResponse {
+  oneof result {
+    ArtifactPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetArtifactByIdResponse {
+  oneof result {
+    ArtifactRow value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetArtifactFamilyCountsResponse {
+  oneof result {
+    ArtifactFamilyCounts value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

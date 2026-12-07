@@ -4,19 +4,19 @@ import { ImageMetadataPanel } from '@/components/preview/ImageMetadataPanel';
 import type { ImageMetadata } from '@/types/viewer';
 
 const structure = {
-  declaredEnd: 0x200,
-  trailingBytes: 64,
+  declaredEnd: 0x200n,
+  trailingBytes: 64n,
   truncated: true,
   segmentCount: 3,
   segments: [
-    { kind: 'png.ihdr', offset: 0, length: 13 },
-    { kind: 'png.idat', offset: 33, length: 128 },
-    { kind: 'png.iend', offset: 161, length: 12 },
+    { kind: 'png.ihdr', offset: 0n, length: 13n },
+    { kind: 'png.idat', offset: 33n, length: 128n },
+    { kind: 'png.iend', offset: 161n, length: 12n },
   ],
   segmentsTruncated: true,
   findings: [
-    { code: 'image.truncated', severity: 'error' as const, offset: 0x200 },
-    { code: 'image.trailing-data', severity: 'warning' as const, offset: 0x240 },
+    { code: 'image.truncated', severity: 'error' as const, offset: 0x200n },
+    { code: 'image.trailing-data', severity: 'warning' as const, offset: 0x240n },
     { code: 'image.segment-limit', severity: 'info' as const },
   ],
   hashes: {
@@ -39,7 +39,7 @@ describe('ImageMetadataPanel', () => {
           format: 'png',
           width: 640,
           height: 480,
-          warnings: [{ code: 'image.truncated', severity: 'error', message: 'truncated container', offset: 0x200 }],
+          warnings: [{ code: 'image.truncated', severity: 'error', message: 'truncated container', offset: 0x200n }],
           structure,
         })}
       />,
@@ -60,11 +60,11 @@ describe('ImageMetadataPanel', () => {
       <ImageMetadataPanel
         metadata={metadata({
           exifBlocks: [
-            { source: 'exif.app1', offset: 12, length: 128, decoded: true, fieldCount: 4, warnings: [] },
+            { source: 'exif.app1', offset: 12n, length: 128n, decoded: true, fieldCount: 4, warnings: [] },
             {
               source: 'xmp',
-              offset: 200,
-              length: 64,
+              offset: 200n,
+              length: 64n,
               decoded: false,
               fieldCount: 0,
               warnings: [{ code: 'image.exif.decode-failed', severity: 'warning', message: 'decode failed' }],
@@ -103,14 +103,14 @@ describe('ImageMetadataPanel', () => {
         metadata={{
           status: 'present',
           structure: {
-            declaredEnd: 0x200,
-            trailingBytes: 0,
+            declaredEnd: 0x200n,
+            trailingBytes: 0n,
             truncated: false,
             segmentCount: 0,
             segmentsTruncated: false,
             hashes: {},
           },
-          exifBlocks: [{ source: 'exif.app1', offset: 12, length: 4, decoded: true, fieldCount: 1 }],
+          exifBlocks: [{ source: 'exif.app1', offset: 12n, length: 4n, decoded: true, fieldCount: 1 }],
         }}
       />,
     );

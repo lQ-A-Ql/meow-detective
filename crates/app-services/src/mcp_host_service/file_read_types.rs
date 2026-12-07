@@ -4,7 +4,7 @@ pub const MCP_FILE_READ_MAX_BYTES: u32 = 64 * 1024;
 
 #[derive(Debug, Clone)]
 pub enum McpFileReadTarget {
-    FileId(String),
+    FileRef(domain::evidence_lineage::EvidenceRef),
     HandleId(String),
 }
 
@@ -21,7 +21,14 @@ pub struct McpFileReadRequest {
     pub offset: u64,
     pub length: u32,
     pub encoding: McpFileReadEncoding,
-    pub expected_binding: Option<SourceBinding>,
+    pub expected_session_binding: Option<SourceBinding>,
+}
+
+pub struct McpFileExtractionRequest {
+    pub file_ref: domain::evidence_lineage::EvidenceRef,
+    pub destination_path: Option<std::path::PathBuf>,
+    pub relative_path: Option<String>,
+    pub overwrite: bool,
 }
 
 #[derive(Debug)]

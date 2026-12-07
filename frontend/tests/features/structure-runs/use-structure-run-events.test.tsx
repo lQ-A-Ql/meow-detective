@@ -31,27 +31,27 @@ describe('structure run notifications', () => {
       runId: 'run',
       attemptId: 'attempt',
       attemptNumber: 1,
-      sequence: '5',
+      sequence: 5n,
       scope: { kind: 'target', targetId: 'target' },
     };
     const publish = (payload: StructureRunSignal) =>
       eventBus.publishEvent({
-        eventId: payload.sequence,
+        eventId: payload.sequence.toString(),
         topic: 'structure-run-changed',
         ts: '2026-12-02T00:00:00Z',
         payload,
       });
     publish(signal);
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
-    publish({ ...signal, caseId: 'foreign', sequence: '6' });
+    publish({ ...signal, caseId: 'foreign', sequence: 6n });
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
-    publish({ ...signal, sequence: '6' });
+    publish({ ...signal, sequence: 6n });
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
     client.setQueryData(key, { ...summary, eventSequence: '6' });
-    publish({ ...signal, sequence: '6' });
+    publish({ ...signal, sequence: 6n });
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
     hook.unmount();
-    publish({ ...signal, sequence: '7' });
+    publish({ ...signal, sequence: 7n });
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
     client.clear();
   });

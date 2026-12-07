@@ -22,7 +22,7 @@ pub fn open_file_handle_request(
     let app_state = state.inner().clone();
     async move {
         let result = match decoded {
-            Ok((file_id, expected)) => {
+            Ok((file_ref, expected)) => {
                 let evidence = EvidenceService::new(
                     app_state.preview_runtime.clone(),
                     app_state.bitlocker_runtime.clone(),
@@ -33,7 +33,7 @@ pub fn open_file_handle_request(
                             connection,
                             &active.case_root,
                             &active.meta.id,
-                            &file_id,
+                            &file_ref,
                             expected.as_ref(),
                         )
                         .map_err(CommandError::from_typed_service_error)

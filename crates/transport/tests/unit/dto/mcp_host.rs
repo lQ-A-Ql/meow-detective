@@ -99,17 +99,4 @@ fn file_listing_and_extraction_requests_round_trip() {
     let value = serde_json::to_value(list).unwrap();
     assert!(value.get("parentId").is_none());
     let _: McpHostListFilesRequestDto = serde_json::from_value(value).unwrap();
-    let metadata: McpHostFileRequestDto =
-        serde_json::from_value(json!({"fileId":"ds:source:file"})).unwrap();
-    let _: McpHostFileRequestDto =
-        serde_json::from_value(serde_json::to_value(metadata).unwrap()).unwrap();
-    let extract: McpHostExtractFileRequestDto = serde_json::from_value(json!({
-        "fileId":"ds:source:file",
-        "destinationPath":"C:\\Exports\\file.bin"
-    }))
-    .unwrap();
-    assert!(!extract.overwrite);
-    extract.validate().unwrap();
-    let _: McpHostExtractFileRequestDto =
-        serde_json::from_value(serde_json::to_value(extract).unwrap()).unwrap();
 }

@@ -82,4 +82,48 @@ pub struct SourceCaptureRef {
     #[prost(string, tag = "2")]
     pub acquisition_id: ::prost::alloc::string::String,
 }
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AttributeNull {}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AttributeList {
+    #[prost(message, repeated, tag = "1")]
+    pub values: ::prost::alloc::vec::Vec<AttributeValue>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AttributeObject {
+    #[prost(map = "string, message", tag = "1")]
+    pub fields: ::std::collections::HashMap<::prost::alloc::string::String, AttributeValue>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AttributeValue {
+    #[prost(oneof = "attribute_value::Value", tags = "1, 2, 3, 4, 5, 6, 7, 8")]
+    pub value: ::core::option::Option<attribute_value::Value>,
+}
+/// Nested message and enum types in `AttributeValue`.
+pub mod attribute_value {
+    #[allow(clippy::derive_partial_eq_without_eq)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Value {
+        #[prost(message, tag = "1")]
+        NullValue(super::AttributeNull),
+        #[prost(string, tag = "2")]
+        Text(::prost::alloc::string::String),
+        #[prost(bool, tag = "3")]
+        Boolean(bool),
+        #[prost(uint64, tag = "4")]
+        UnsignedInteger(u64),
+        #[prost(sint64, tag = "5")]
+        SignedInteger(i64),
+        #[prost(double, tag = "6")]
+        Real(f64),
+        #[prost(message, tag = "7")]
+        List(super::AttributeList),
+        #[prost(message, tag = "8")]
+        Object(super::AttributeObject),
+    }
+}
 // @@protoc_insertion_point(module)

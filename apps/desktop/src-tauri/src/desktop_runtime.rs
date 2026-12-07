@@ -1,10 +1,11 @@
-use crate::{cache_invalidation, media_protocol, state::AppState};
+use crate::{events::streams::EventStreams, media_protocol, state::AppState};
 use std::time::Duration;
 use tauri::Manager;
 
 pub(crate) fn run_app(app: tauri::App, logs: infrastructure::logging::LogRuntime) {
     app.run(move |app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
+            app.state::<EventStreams>().close();
             let state = app.state::<AppState>();
             let active = state.active_case.lock().ok().and_then(|guard| {
                 guard.as_ref().map(|active| {
@@ -57,7 +58,6 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
                 tracing::warn!(%error, "Embedded maintenance tool unavailable");
             }
             crate::app_update::startup::acknowledge_boot();
-            cache_invalidation::register(app.handle().clone());
             let state = app.state::<AppState>().inner().clone();
             state
                 .set_app_handle(app.handle().clone())
@@ -68,4 +68,5 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
             Ok(())
         })
         .manage(AppState::default())
+        .manage(EventStreams::default())
 }

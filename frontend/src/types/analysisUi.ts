@@ -3,18 +3,18 @@ export type AnalysisExtractionProgressState = 'idle' | 'running' | 'success' | '
 export interface AnalysisExtractionProgressInfo {
   label: string;
   status: AnalysisExtractionProgressState;
-  scannedCount: number;
-  artifactCount: number;
-  timelineEventCount: number;
+  scannedCount: bigint;
+  artifactCount: bigint;
+  timelineEventCount: bigint;
   warnings: string[];
   error?: string;
-  totalCandidateCount?: number;
-  processedCandidateCount?: number;
-  structuredCandidateCount?: number;
-  unsupportedCandidateCount?: number;
-  textFallbackCandidateCount?: number;
-  warningCandidateCount?: number;
-  checkpointHitCount?: number;
+  totalCandidateCount?: bigint;
+  processedCandidateCount?: bigint;
+  structuredCandidateCount?: bigint;
+  unsupportedCandidateCount?: bigint;
+  textFallbackCandidateCount?: bigint;
+  warningCandidateCount?: bigint;
+  checkpointHitCount?: bigint;
   phase?: string;
   currentPath?: string;
   detail?: string;

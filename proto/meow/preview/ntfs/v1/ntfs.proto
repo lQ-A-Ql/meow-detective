@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package meow.preview.ntfs.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/binding.proto";
+
+message DataRun {
+  uint32 header = 1;
+  uint32 length_field_size = 2;
+  uint32 offset_field_size = 3;
+  uint64 cluster_count = 4;
+  optional sint64 relative_lcn = 5;
+  optional sint64 absolute_lcn = 6;
+  uint64 logical_offset = 7;
+  bytes raw = 8;
+  optional uint64 physical_offset = 9;
+}
+
+message Attribute {
+  uint32 record_offset = 1;
+  uint32 attribute_type = 2;
+  optional string name = 3;
+  uint32 instance = 4;
+  bool non_resident = 5;
+  optional uint64 allocated_size = 6;
+  optional uint64 real_size = 7;
+  optional uint64 initialized_size = 8;
+  bytes raw = 9;
+  repeated DataRun data_runs = 10;
+}
+
+message SourceRange {
+  uint32 record_offset = 1;
+  uint64 source_offset = 2;
+  uint32 length = 3;
+}
+
+message TechnicalFile {
+  uint64 inode = 1;
+  uint32 sequence_number = 2;
+  uint32 flags = 3;
+  optional uint64 parent_reference = 4;
+  uint64 record_offset = 5;
+  uint32 record_size = 6;
+  bytes record_raw = 7;
+  bytes record_decoded = 8;
+  repeated SourceRange source_ranges = 9;
+  repeated Attribute attributes = 10;
+  meow.evidence.v1.EvidenceBinding binding = 11;
+}
+
+message TechnicalFileResponse {
+  oneof result {
+    TechnicalFile value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

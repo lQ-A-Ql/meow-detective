@@ -5,6 +5,7 @@ package meow.viewer.v1;
 import "meow/common/v1/error.proto";
 import "meow/common/v1/identity.proto";
 import "meow/evidence/v1/binding.proto";
+import "meow/evidence/v1/reference.proto";
 
 enum FilePreviewKind {
   FILE_PREVIEW_KIND_UNSPECIFIED = 0;
@@ -16,8 +17,10 @@ enum FilePreviewKind {
 }
 
 message OpenFileHandleRequest {
-  string file_id = 1;
-  optional meow.evidence.v1.EvidenceBinding expected_binding = 2;
+  reserved 1;
+  reserved "file_id";
+  optional meow.evidence.v1.EvidenceBinding expected_session_binding = 2;
+  meow.evidence.v1.EvidenceRef file_ref = 3;
 }
 
 message FileHandle {

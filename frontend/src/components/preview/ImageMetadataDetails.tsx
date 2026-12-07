@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Button } from '@/app/components/ui/button';
 import { Tooltip } from '@/app/components/ui/tooltip';
+import { formatBytes as formatByteSize } from '@/lib/format-bytes';
 import type { ImageIssueSeverity, ImageMetadata, ImageMetadataWarning, ImageStructureFinding } from '@/types/viewer';
 
 interface ImageMetadataDetailsProps {
   metadata?: ImageMetadata | null;
-  fileSize?: number;
+  fileSize?: number | bigint;
   metadataOnly?: boolean;
 }
 
@@ -26,20 +27,12 @@ const exifFields = [
   ['gpsDateTime', 'gpsDateTime'],
 ] as const;
 
-function formatBytes(bytes?: number) {
+function formatBytes(bytes?: number | bigint) {
   if (bytes === undefined || bytes === null) return '-';
-  if (bytes === 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value >= 10 || unitIndex === 0 ? Math.round(value) : value.toFixed(1)} ${units[unitIndex]}`;
+  return formatByteSize(bytes);
 }
 
-function formatOffset(offset?: number) {
+function formatOffset(offset?: bigint) {
   return offset === undefined ? undefined : `0x${offset.toString(16)}`;
 }
 
@@ -58,7 +51,7 @@ function IssueLine({
   code: string;
   severity: ImageIssueSeverity;
   message: string;
-  offset?: number;
+  offset?: bigint;
 }) {
   const { t } = useTranslation();
   const text = t(`fileBrowser.preview.imageMetadata.warningCodes.${code}`, { defaultValue: message });
@@ -210,7 +203,7 @@ export function ImageMetadataDetails({ metadata, fileSize, metadataOnly = false 
           {exifBlocks.map((block, index) => (
             <details key={`${block.source}-${block.offset}-${index}`} className="font-mono text-[10px]">
               <summary className="cursor-pointer text-forensics-text-secondary">
-                {block.source} · {formatOffset(block.offset)} · {block.length} B
+                {block.source} · {formatOffset(block.offset)} · {block.length.toString()} B
               </summary>
               <div className="mt-1 space-y-1 border-l border-forensics-border pl-2">
                 <div className="grid grid-cols-[92px_1fr] gap-2">
@@ -221,7 +214,7 @@ export function ImageMetadataDetails({ metadata, fileSize, metadataOnly = false 
                   <span className="text-forensics-muted-light">
                     {t('fileBrowser.preview.imageMetadata.fields.length')}
                   </span>
-                  <span>{block.length}</span>
+                  <span>{block.length.toString()}</span>
                   <span className="text-forensics-muted-light">
                     {t('fileBrowser.preview.imageMetadata.fields.decoded')}
                   </span>
@@ -276,7 +269,7 @@ export function ImageMetadataDetails({ metadata, fileSize, metadataOnly = false 
                   <span className="truncate">{segment.kind}</span>
                   <span>{formatOffset(segment.offset)}</span>
                   <span className="break-all">
-                    {segment.length} B{segment.detail ? ` · ${segment.detail}` : ''}
+                    {segment.length.toString()} B{segment.detail ? ` · ${segment.detail}` : ''}
                   </span>
                 </div>
               ))}

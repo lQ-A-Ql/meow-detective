@@ -7,6 +7,7 @@ use app_services::{
     artifact_service, case_service, correlation, datasource_service, import_analysis,
     timeline_service, v2_governance_service,
 };
+use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
 use evidence_access::file_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
@@ -16,7 +17,6 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tempfile::TempDir;
-use transport::commands::{ExportReportRequest, ReportScopeDto};
 #[path = "support/ntfs_catalog.rs"]
 mod ntfs_catalog;
 #[path = "support/source_connection.rs"]
@@ -343,7 +343,7 @@ fn jc2_full_pipeline() {
                     created_at: chrono::Utc::now(),
                     updated_at: chrono::Utc::now(),
                 };
-            let request = ExportReportRequest { case_id: case_id.0.clone(), format: transport::dto::ReportFormatDto::Html, scope: ReportScopeDto::default(), data_source_id: None };
+            let request = ExportReportRequest { case_id: case_id.0.clone(), format: domain::report::ReportFormat::Html, scope: ReportScopeDto::default(), data_source_id: None, analysis_receipts: Vec::new() };
             let report = app_services::report::export_report_for_case(app_services::report::ReportExportContext { connection: conn, case: &report_case, case_root: &active.case_root, request: &request, cancel: &std::sync::atomic::AtomicBool::new(false) });
             let report_ms = t_report.elapsed().as_millis();
             let rss_final = import_analysis::current_rss_mb();

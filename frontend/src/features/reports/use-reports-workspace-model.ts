@@ -4,7 +4,13 @@ import i18n from '@/i18n';
 import { useCurrentCase } from '@/features/case/hooks';
 import { useExportReport, useReportHistory, useSaveReport } from './hooks';
 import { DEFAULT_REPORT_SCOPE, REPORT_FORMATS } from './report-config';
-import type { ExportReportRequest, ReportFormat, ReportHistoryItem, ReportScope } from '@/types/models';
+import {
+  ReportFormat,
+  ReportStatus,
+  type ExportReportRequest,
+  type ReportHistoryItem,
+  type ReportScope,
+} from '@/types/models';
 
 export function useReportsWorkspaceModel() {
   const currentCase = useCurrentCase();
@@ -12,11 +18,11 @@ export function useReportsWorkspaceModel() {
   const historyQuery = useReportHistory(caseId);
   const exportMutation = useExportReport();
   const saveMutation = useSaveReport();
-  const [selectedFormat, setSelectedFormat] = useState<ReportFormat>('html');
+  const [selectedFormat, setSelectedFormat] = useState<ReportFormat>(ReportFormat.HTML);
   const [exportScope, setExportScope] = useState<ReportScope>(DEFAULT_REPORT_SCOPE);
   const history = historyQuery.data ?? [];
-  const runningCount = history.filter((item) => item.status === 'running').length;
-  const completedCount = history.filter((item) => item.status === 'completed').length;
+  const runningCount = history.filter((item) => item.status === ReportStatus.RUNNING).length;
+  const completedCount = history.filter((item) => item.status === ReportStatus.COMPLETED).length;
   const downloadReport = useCallback(
     (report: ReportHistoryItem) => {
       if (caseId) saveMutation.mutate({ caseId, report });
@@ -33,20 +39,24 @@ export function useReportsWorkspaceModel() {
     [downloadReport, exportMutation],
   );
   const runExport = useCallback(() => {
-    if (caseId) generate({ caseId, format: selectedFormat, scope: exportScope });
+    if (caseId) generate({ caseId, format: selectedFormat, scope: exportScope, analysisReceipts: [] });
   }, [caseId, exportScope, generate, selectedFormat]);
   const retryReport = useCallback(
     (report: ReportHistoryItem) => {
-      if (caseId) generate({ ...report.request, caseId });
+      if (caseId && report.request) generate({ ...report.request, caseId });
     },
     [caseId, generate],
   );
   const selectFormat = useCallback((value: string) => {
-    if (REPORT_FORMATS.includes(value as ReportFormat)) setSelectedFormat(value as ReportFormat);
+    const format = REPORT_FORMATS.find((format) => format.value.toString() === value);
+    if (format) setSelectedFormat(format.value);
   }, []);
-  const setScopeOption = useCallback((option: keyof ReportScope, checked: boolean) => {
-    setExportScope((current) => ({ ...current, [option]: checked }));
-  }, []);
+  const setScopeOption = useCallback(
+    (option: (typeof import('./report-config').REPORT_SECTIONS)[number], checked: boolean) => {
+      setExportScope((current) => ({ ...current, [option]: checked }));
+    },
+    [],
+  );
   return {
     completedCount,
     runningCount,

@@ -1,9 +1,7 @@
 use app_services::import::{ImportRequest, ImportSettings, ImportSourceKind};
 use domain::DataSourcePlatform;
 use transport::{
-    commands::{
-        AppSettingsDto, ImportDataSourceRequest, ImportSourceKindDto, ImportTargetPlatformDto,
-    },
+    commands::{ImportDataSourceRequest, ImportSourceKindDto, ImportTargetPlatformDto},
     CommandError,
 };
 
@@ -38,51 +36,5 @@ pub(super) fn import_platform_from_dto(
         ImportTargetPlatformDto::Unsupported => Err(CommandError::unsupported(
             "unsupported data source platform",
         )),
-    }
-}
-
-pub(super) fn load_import_settings(path: &std::path::Path) -> AppSettingsDto {
-    match std::fs::read_to_string(path) {
-        Ok(raw) => match serde_json::from_str::<AppSettingsDto>(&raw) {
-            Ok(settings) => {
-                if let Err(error) = settings.validate() {
-                    tracing::warn!(
-                        "Ignoring invalid app settings at {}: {}",
-                        path.display(),
-                        error
-                    );
-                    AppSettingsDto::default()
-                } else {
-                    settings
-                }
-            }
-            Err(error) => {
-                tracing::warn!(
-                    "Ignoring unreadable app settings at {}: {}",
-                    path.display(),
-                    error
-                );
-                AppSettingsDto::default()
-            }
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => AppSettingsDto::default(),
-        Err(error) => {
-            tracing::warn!(
-                "Ignoring app settings read error at {}: {}",
-                path.display(),
-                error
-            );
-            AppSettingsDto::default()
-        }
-    }
-}
-
-pub(super) fn import_analysis_mode_from_settings(
-    value: &str,
-) -> app_services::import::ImportAnalysisMode {
-    match value {
-        "budgetedContent" => app_services::import::ImportAnalysisMode::BudgetedContent,
-        "fullContent" => app_services::import::ImportAnalysisMode::FullContent,
-        _ => app_services::import::ImportAnalysisMode::MetadataOnly,
     }
 }

@@ -10,15 +10,7 @@ export interface ApiErrorDto {
 export type ErrorCategory =
   'validation' | 'unsupported' | 'io' | 'parser' | 'security' | 'external' | 'timeout' | 'cancelled' | 'internal';
 
-export interface AppSettings {
-  caseRoot: string;
-  imageSearchPaths: string[];
-  devEventTrace: boolean;
-  maxImportWorkers?: number;
-  maxAnalysisWorkers?: number;
-  importAnalysisMode?: 'metadataOnly' | 'budgetedContent' | 'fullContent';
-  hexChunkBytes?: number;
-  maxViewerRangeLength?: number;
-  maxInlineImagePreviewBytes?: number;
-  maxInlineMediaPreviewBytes?: number;
-}
+export type AppSettings = Omit<
+  import('@/gen/proto/meow/application/settings/v1/settings_pb').AppSettings,
+  '$typeName' | 'importAnalysisMode'
+> & { importAnalysisMode: import('@/lib/settings').ImportAnalysisMode };

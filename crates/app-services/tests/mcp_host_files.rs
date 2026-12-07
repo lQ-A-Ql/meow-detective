@@ -19,12 +19,12 @@ fn file_listing_pages_roots_and_children_and_preserves_scoped_metadata() {
         .call("forensics.list_files", json!({"dataSourceId":"mcp-files"}))
         .unwrap();
     assert_eq!(root["rows"][0]["id"], fixture.id("evidence"));
-    assert_eq!(root["totalCount"], 1);
+    assert_eq!(root["totalCount"], "1");
     let mut names = Vec::new();
     for offset in 0..5 {
         let page = fixture.call("forensics.list_files", json!({"dataSourceId":"mcp-files", "parentId":fixture.id("evidence"), "limit":1, "offset":offset})).unwrap();
-        assert_eq!(page["totalCount"], 5);
-        assert_eq!(page["truncated"], offset < 4);
+        assert_eq!(page["totalCount"], "5");
+        assert_eq!(page["truncated"].as_bool().unwrap_or(false), offset < 4);
         let row = &page["rows"][0];
         assert_eq!(row["parentId"], fixture.id("evidence"));
         let metadata = fixture
@@ -52,8 +52,8 @@ fn file_listing_pages_roots_and_children_and_preserves_scoped_metadata() {
             json!({"dataSourceId":"mcp-files", "parentId":fixture.id("evidence"), "offset":99}),
         )
         .unwrap();
-    assert_eq!(past["rows"], json!([]));
-    assert_eq!(past["truncated"], false);
+    assert!(past["rows"].as_array().is_none_or(Vec::is_empty));
+    assert_ne!(past["truncated"], true);
     assert!(fixture
         .call(
             "forensics.list_files",
@@ -62,7 +62,7 @@ fn file_listing_pages_roots_and_children_and_preserves_scoped_metadata() {
         .is_err());
     assert!(fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("nested").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("nested")),
             0,
             65_536,
             McpFileReadEncoding::Auto,
@@ -81,7 +81,7 @@ fn real_reader_reassembles_binary_chunks_and_returns_exact_text_and_hashes() {
         let chunk = fixture
             .read_file(
                 if offset == 0 {
-                    McpFileReadTarget::FileId(fixture.id("binary.bin").into())
+                    McpFileReadTarget::FileRef(fixture.file_reference("binary.bin"))
                 } else {
                     McpFileReadTarget::HandleId(handle_id.clone())
                 },
@@ -113,7 +113,7 @@ fn real_reader_reassembles_binary_chunks_and_returns_exact_text_and_hashes() {
     );
     let text = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
             0,
             65_536,
             McpFileReadEncoding::Auto,
@@ -126,7 +126,7 @@ fn real_reader_reassembles_binary_chunks_and_returns_exact_text_and_hashes() {
     assert!(fixture.close_file(&text.handle_id).unwrap());
     let explicit = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
             13,
             5,
             McpFileReadEncoding::Utf8,
@@ -136,7 +136,7 @@ fn real_reader_reassembles_binary_chunks_and_returns_exact_text_and_hashes() {
     assert!(fixture.close_file(&explicit.handle_id).unwrap());
     let encoded = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
             0,
             65_536,
             McpFileReadEncoding::Base64,
@@ -157,7 +157,7 @@ fn eof_empty_files_and_split_utf8_have_lossless_behavior_and_no_leaked_handles()
     ] {
         let result = fixture
             .read_file(
-                McpFileReadTarget::FileId(fixture.id(name).into()),
+                McpFileReadTarget::FileRef(fixture.file_reference(name)),
                 offset,
                 65_536,
                 McpFileReadEncoding::Auto,
@@ -171,7 +171,7 @@ fn eof_empty_files_and_split_utf8_have_lossless_behavior_and_no_leaked_handles()
     }
     let beyond = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
             fixture.binary.len() as u64 + 1,
             65_536,
             McpFileReadEncoding::Auto,
@@ -183,7 +183,7 @@ fn eof_empty_files_and_split_utf8_have_lossless_behavior_and_no_leaked_handles()
     assert!(fixture.close_file(&beyond.handle_id).unwrap());
     assert!(matches!(
         fixture.read_file(
-            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
             0,
             2,
             McpFileReadEncoding::Utf8,
@@ -192,7 +192,7 @@ fn eof_empty_files_and_split_utf8_have_lossless_behavior_and_no_leaked_handles()
     ));
     let split = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
             0,
             2,
             McpFileReadEncoding::Auto,
@@ -205,7 +205,7 @@ fn eof_empty_files_and_split_utf8_have_lossless_behavior_and_no_leaked_handles()
     std::fs::write(fixture.temporary.path().join("evidence/text.txt"), b"short").unwrap();
     assert!(matches!(
         fixture.read_file(
-            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
             0,
             65_536,
             McpFileReadEncoding::Auto,
@@ -215,7 +215,7 @@ fn eof_empty_files_and_split_utf8_have_lossless_behavior_and_no_leaked_handles()
     std::fs::remove_file(fixture.temporary.path().join("evidence/text.txt")).unwrap();
     assert!(fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
             0,
             65_536,
             McpFileReadEncoding::Auto,
@@ -231,13 +231,13 @@ fn extract_file_writes_only_to_an_external_absolute_path_and_audits_the_result()
         .call(
             "forensics.extract_file",
             json!({
-                "fileId":fixture.id("text.txt"),
+                "fileRef":fixture.file_reference_json("text.txt"),
                 "destinationPath":destination
             }),
         )
         .unwrap();
 
-    assert_eq!(result["bytesWritten"], 23);
+    assert_eq!(result["bytesWritten"], "23");
     assert_eq!(result["sizeVerified"], true);
     assert_eq!(result["auditPersisted"], true);
     assert_eq!(
@@ -252,7 +252,7 @@ fn extract_file_writes_only_to_an_external_absolute_path_and_audits_the_result()
         .call(
             "forensics.extract_file",
             json!({
-                "fileId":fixture.id("text.txt"),
+                "fileRef":fixture.file_reference_json("text.txt"),
                 "destinationPath":destination
             }),
         )
@@ -262,7 +262,7 @@ fn extract_file_writes_only_to_an_external_absolute_path_and_audits_the_result()
         .call(
             "forensics.extract_file",
             json!({
-                "fileId":fixture.id("text.txt"),
+                "fileRef":fixture.file_reference_json("text.txt"),
                 "destinationPath":destination,
                 "overwrite":true
             }),
@@ -281,7 +281,7 @@ fn input_limits_host_paths_and_case_source_ownership_are_enforced() {
     for length in [0, 65_537] {
         assert!(matches!(
             fixture.read_file(
-                McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+                McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
                 0,
                 length,
                 McpFileReadEncoding::Auto,
@@ -291,7 +291,7 @@ fn input_limits_host_paths_and_case_source_ownership_are_enforced() {
     }
     let beyond = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
             9_007_199_254_740_992,
             1,
             McpFileReadEncoding::Auto,
@@ -318,9 +318,15 @@ fn input_limits_host_paths_and_case_source_ownership_are_enforced() {
         assert!(fixture
             .call("forensics.get_file_metadata", json!({"fileId":id}))
             .is_err());
+        let current = fixture.file_reference("text.txt");
+        let reference = domain::evidence_lineage::EvidenceRef::file(
+            current.generation().unwrap().clone(),
+            domain::FileEntryId(id.to_owned()),
+        )
+        .unwrap();
         assert!(fixture
             .read_file(
-                McpFileReadTarget::FileId(id.into()),
+                McpFileReadTarget::FileRef(reference),
                 0,
                 65_536,
                 McpFileReadEncoding::Auto,

@@ -8,6 +8,8 @@ import { errorMessage } from '@/lib/errors';
 import { maxByteOffset, minByteOffset } from '@/lib/byte-offset';
 import i18n from '@/i18n';
 import type { EvidenceBinding } from '@/gen/proto/meow/evidence/v1/binding_pb';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 import {
   adoptPreviewHandle,
   ensurePreviewRequestActive,
@@ -25,9 +27,9 @@ import {
   changedViewerSource,
 } from './viewer-range';
 
-export function useFileViewer(fileId?: string, enabled = true, caseId?: string) {
+export function useFileViewer(fileRef?: EvidenceRef, enabled = true, caseId?: string) {
   const preview = useMemo(() => getPreviewSettings(), []);
-  const fileKey = `${caseId ?? ''}:${fileId ?? ''}`;
+  const fileKey = `${caseId ?? ''}:${fileReferenceKey(fileRef)}`;
   const [sessionVersion, setSessionVersion] = useState(0);
   const owner = usePreviewHandleOwner(`${fileKey}:viewer:${sessionVersion}`);
   const session = useMemo(
@@ -70,13 +72,13 @@ export function useFileViewer(fileId?: string, enabled = true, caseId?: string) 
   };
 
   const baseQuery = useQuery({
-    queryKey: ['files', 'viewer', caseId ?? null, fileId ?? null, session.key],
-    enabled: Boolean(fileId) && enabled,
+    queryKey: ['files', 'viewer', caseId ?? null, fileKey, session.key],
+    enabled: Boolean(fileRef) && enabled,
     retry: false,
     staleTime: PREVIEW_STALE_TIME,
     gcTime: 0,
     queryFn: async ({ signal }) => {
-      const handle = await openFileHandle(fileId!, session.binding);
+      const handle = await openFileHandle(fileRef!, session.binding);
       await adoptPreviewHandle(session.owner, handle.handleId, signal);
       try {
         if (activeSession.current !== session) throw changedViewerSource();
@@ -222,6 +224,7 @@ export function useFileViewer(fileId?: string, enabled = true, caseId?: string) 
     isError: baseQuery.isError || rangeError !== undefined,
     refetch: () => setSessionVersion((current) => current + 1),
     data,
+    clearRanges: () => setCache({ session, chunks: {} }),
     setJumpOffsetInput,
     loadRange,
     loadNextRange: () => {

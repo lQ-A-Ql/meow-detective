@@ -18,17 +18,17 @@ pub async fn retry_structure_run(
         .inner()
         .app_handle()
         .ok_or_else(|| CommandError::internal("Application handle is unavailable"))?;
-    let events = Arc::new(crate::commands::import::events::TauriImportEventSink::new(
-        &app,
-    ));
-    let capabilities: Arc<dyn RuntimeCapabilityPort> = Arc::new(
-        state
-            .inner()
-            .structure_run_capabilities
-            .with_import_events(events.clone())
-            .with_processing_progress(events),
-    );
+    let base_capabilities = Arc::clone(&state.structure_run_capabilities);
     super::support::execute(state.inner().clone(), move |service, active| {
+        let events = Arc::new(crate::commands::import::events::TauriImportEventSink::new(
+            &app,
+            &active.meta.id.0,
+        ));
+        let capabilities: Arc<dyn RuntimeCapabilityPort> = Arc::new(
+            base_capabilities
+                .with_import_events(events.clone())
+                .with_processing_progress(events),
+        );
         service
             .retry_with_capabilities(active, &request, capabilities)
             .map_err(CommandError::from_typed_service_error)

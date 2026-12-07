@@ -31,12 +31,12 @@ const phase: ImportPhaseProgress = {
   percent: 40,
   detail: 'phase=enumeration rows=100',
   metrics: {
-    rowsProcessed: 100,
-    rowsTotal: 200,
+    rowsProcessed: 100n,
+    rowsTotal: 200n,
     rowsPerSec: 10,
-    rssMb: 32,
+    rssMb: 32n,
     workers: 1,
-    bytesProcessed: 0,
+    bytesProcessed: 0n,
     warnings: 0,
     skipped: 0,
     failed: 0,
@@ -90,7 +90,7 @@ describe('task progress ownership', () => {
       scopeId: 'old-source',
       queryKey: 'search:index:old-source',
       kind: 'searchIndex',
-      readyCount: 10,
+      readyCount: 10n,
       freshness: 'ready',
     });
     expect(store.getSnapshot().partialResults).toEqual([]);
@@ -108,7 +108,7 @@ describe('task progress ownership', () => {
 
   it('renders stage metrics and keeps diagnostic counters behind disclosure', () => {
     render(
-      <JobStatusCard tone="running" job={job} phase={{ ...phase, metrics: { ...phase.metrics, elapsedMs: 5000 } }} />,
+      <JobStatusCard tone="running" job={job} phase={{ ...phase, metrics: { ...phase.metrics, elapsedMs: 5000n } }} />,
     );
     const progress = screen.getByRole('progressbar', { name: job.name });
     expect(progress.getAttribute('aria-valuetext')).toContain('40%');
@@ -122,7 +122,7 @@ describe('task progress ownership', () => {
   });
 
   it('distinguishes zero totals from unknown totals and omits unavailable rates', () => {
-    const empty = { ...phase.metrics, rowsProcessed: 0, rowsTotal: 0, rowsPerSec: undefined };
+    const empty = { ...phase.metrics, rowsProcessed: 0n, rowsTotal: 0n, rowsPerSec: undefined };
     expect(importProgressMetrics(empty, i18n.t, 'zh-CN')).toEqual([{ label: '已处理条目', value: '0 / 0' }]);
     expect(importProgressMetrics({ ...empty, rowsTotal: undefined }, i18n.t, 'zh-CN')).toEqual([]);
   });

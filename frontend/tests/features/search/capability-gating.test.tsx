@@ -3,6 +3,8 @@ import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CapabilityMatrix } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { CapabilityKind, CapabilityState, CapabilityMatrixSchema } from '@/gen/proto/meow/capability/v1/capability_pb';
 
 const mocks = vi.hoisted(() => ({
   matrix: vi.fn<() => CapabilityMatrix | undefined>(),
@@ -73,9 +75,9 @@ function wrapper() {
 
 const row = (dataSourceId: string, state: CapabilityMatrix['sources'][number]['state']) => ({
   dataSourceId,
-  capability: 'catalog' as const,
+  capability: CapabilityKind.CATALOG,
   state,
-  revision: 1,
+  revision: 1n,
   derived: false,
   updatedAt: '2026-11-19T00:00:00Z',
 });
@@ -86,9 +88,9 @@ describe('useSearchWorkspaceModel capability gating', () => {
   });
 
   it('admits catalog-ready sources and excludes pending or missing capability rows', () => {
-    mocks.matrix.mockReturnValue({
-      sources: [row('source-pending', 'pending'), row('source-ready', 'ready')],
-    });
+    mocks.matrix.mockReturnValue(create(CapabilityMatrixSchema, {
+      sources: [row('source-pending', CapabilityState.PENDING), row('source-ready', CapabilityState.READY)],
+    }));
     const { result } = renderHook(() => useSearchWorkspaceModel(), { wrapper: wrapper() });
     expect(result.current.indexSources.map((s) => s.id)).toEqual(['source-ready']);
   });

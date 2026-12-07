@@ -140,10 +140,21 @@ fn native_reader_adapters_use_source_catalog_and_native_details() {
     assert!(text.contains("title hosts-artifact"));
     assert!(text.contains("127.0.0.1 local"));
 
-    let rows = InfrastructureNetworkFactRepo::list_source_config_rows(&connection, 8).unwrap();
+    let generation = domain::evidence_lineage::GenerationRef::new(
+        domain::structure::SourceRevisionRef {
+            case_id: "case-1".into(),
+            source_id: SOURCE.into(),
+            revision: 1,
+        },
+        "native-reader-catalog",
+    )
+    .unwrap();
+    let rows = InfrastructureNetworkFactRepo::list_source_config_rows(&connection, &generation, 8)
+        .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].artifact_id, "hosts-artifact");
     assert_eq!(rows[0].file_id, "hosts");
+    assert_eq!(rows[0].evidence_ref.generation(), Some(&generation));
     assert_eq!(rows[0].source_path, "/etc/hosts");
     assert_eq!(rows[0].line_number, 7);
     assert_eq!(rows[0].line, "127.0.0.1 local");

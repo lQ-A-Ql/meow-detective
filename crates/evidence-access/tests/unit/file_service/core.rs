@@ -20,8 +20,8 @@ use crate::file_service::{
         looks_like_raw_fs_root_name, mft_entry_partition_index, partition_placeholder_status,
     },
 };
+use domain::file_catalog::{FileRowsRequest, FileSortDirection, FileSortKey};
 use evidence_core::FileSystemReader;
-use transport::commands::{FileSortDirectionDto, FileSortKeyDto, GetFileRowsRequest};
 
 fn standalone_file_entries_connection(source_id: &str) -> (tempfile::TempDir, Connection) {
     let root = tempfile::tempdir().unwrap();
@@ -357,8 +357,8 @@ fn sort_entry(
 
 fn names_after_sort(
     mut entries: Vec<FileEntry>,
-    key: FileSortKeyDto,
-    dir: FileSortDirectionDto,
+    key: FileSortKey,
+    dir: FileSortDirection,
 ) -> Vec<String> {
     sort_entries(&mut entries, key, dir).unwrap();
     entries.into_iter().map(|e| e.name).collect()
@@ -366,8 +366,8 @@ fn names_after_sort(
 
 fn sort_entries(
     entries: &mut Vec<FileEntry>,
-    key: FileSortKeyDto,
-    direction: FileSortDirectionDto,
+    key: FileSortKey,
+    direction: FileSortDirection,
 ) -> persistence_sqlite::DbResult<()> {
     persistence_source::repositories::file_repo::sort_entries(
         entries,
@@ -385,7 +385,7 @@ fn natural_sort_orders_numeric_suffixes_like_explorer() {
             sort_entry(left, EntryType::File, false, false, false, None),
         ];
         assert_eq!(
-            names_after_sort(entries, FileSortKeyDto::Name, FileSortDirectionDto::Asc),
+            names_after_sort(entries, FileSortKey::Name, FileSortDirection::Asc),
             [left, right],
         );
     }
@@ -393,7 +393,8 @@ fn natural_sort_orders_numeric_suffixes_like_explorer() {
 
 #[test]
 fn indexed_pages_match_service_sorting_for_all_keys_and_visibility_modes() {
-    let (_root, connection) = standalone_file_entries_connection("ds");
+    let fixture = NativeSourceFixture::new("ds", "case-sorting");
+    let connection = &fixture.connection;
     let names = [
         "file2.x1",
         "file02.x01",
@@ -429,13 +430,15 @@ fn indexed_pages_match_service_sorting_for_all_keys_and_visibility_modes() {
         })
         .collect::<Vec<_>>();
     FileRepo::new(&connection).insert_batch(&entries).unwrap();
+    fixture.seal();
+    let generation = fixture.catalog_generation();
     for key in [
-        FileSortKeyDto::Name,
-        FileSortKeyDto::Size,
-        FileSortKeyDto::ModifiedAt,
-        FileSortKeyDto::Ext,
+        FileSortKey::Name,
+        FileSortKey::Size,
+        FileSortKey::ModifiedAt,
+        FileSortKey::Ext,
     ] {
-        for direction in [FileSortDirectionDto::Asc, FileSortDirectionDto::Desc] {
+        for direction in [FileSortDirection::Asc, FileSortDirection::Desc] {
             for show_hidden in [false, true] {
                 let mut expected = entries
                     .iter()
@@ -443,7 +446,7 @@ fn indexed_pages_match_service_sorting_for_all_keys_and_visibility_modes() {
                     .cloned()
                     .collect::<Vec<_>>();
                 sort_entries(&mut expected, key, direction).unwrap();
-                let request = transport::commands::GetFileRowsRequest {
+                let request = FileRowsRequest {
                     offset: 3,
                     limit: 7,
                     show_hidden,
@@ -451,7 +454,7 @@ fn indexed_pages_match_service_sorting_for_all_keys_and_visibility_modes() {
                     sort_direction: direction,
                     ..Default::default()
                 };
-                let page = get_file_rows_for_request(&connection, &request).unwrap();
+                let page = get_file_rows_for_request(&connection, &request, &generation).unwrap();
                 assert_eq!(page.total_count, expected.len() as u64);
                 assert_eq!(
                     page.rows
@@ -476,7 +479,7 @@ fn sort_keeps_directories_before_files_even_when_descending() {
         sort_entry("alpha", EntryType::Directory, false, false, false, None),
         sort_entry("beta", EntryType::Directory, false, false, false, None),
     ];
-    let ordered = names_after_sort(entries, FileSortKeyDto::Name, FileSortDirectionDto::Desc);
+    let ordered = names_after_sort(entries, FileSortKey::Name, FileSortDirection::Desc);
     // Directories first (fixed), files after — even under descending name sort.
     assert_eq!(ordered, vec!["beta", "alpha", "zeta.txt"]);
 }
@@ -488,7 +491,7 @@ fn sort_uses_natural_name_order_for_files() {
         sort_entry("file2.log", EntryType::File, false, false, false, Some(1)),
         sort_entry("file1.log", EntryType::File, false, false, false, Some(1)),
     ];
-    let ordered = names_after_sort(entries, FileSortKeyDto::Name, FileSortDirectionDto::Asc);
+    let ordered = names_after_sort(entries, FileSortKey::Name, FileSortDirection::Asc);
     assert_eq!(ordered, vec!["file1.log", "file2.log", "file10.log"]);
 }
 
@@ -500,7 +503,7 @@ fn sort_sinks_hidden_system_deleted_after_normal() {
         sort_entry("hidden.txt", EntryType::File, true, false, false, Some(1)),
         sort_entry("both.txt", EntryType::File, true, false, true, Some(1)),
     ];
-    let ordered = names_after_sort(entries, FileSortKeyDto::Name, FileSortDirectionDto::Asc);
+    let ordered = names_after_sort(entries, FileSortKey::Name, FileSortDirection::Asc);
     // Buckets: normal(0) < hidden/system(1) < deleted(2) < hidden+deleted(3).
     assert_eq!(
         ordered,
@@ -514,7 +517,7 @@ fn sort_status_buckets_are_fixed_under_descending_name() {
         sort_entry("aaa.txt", EntryType::File, true, false, false, Some(1)), // hidden
         sort_entry("zzz.txt", EntryType::File, false, false, false, Some(1)), // normal
     ];
-    let ordered = names_after_sort(entries, FileSortKeyDto::Name, FileSortDirectionDto::Desc);
+    let ordered = names_after_sort(entries, FileSortKey::Name, FileSortDirection::Desc);
     // Normal bucket still precedes hidden bucket regardless of direction.
     assert_eq!(ordered, vec!["zzz.txt", "aaa.txt"]);
 }
@@ -526,7 +529,7 @@ fn sort_by_size_descending_within_files() {
         sort_entry("big.bin", EntryType::File, false, false, false, Some(9000)),
         sort_entry("mid.bin", EntryType::File, false, false, false, Some(500)),
     ];
-    let ordered = names_after_sort(entries, FileSortKeyDto::Size, FileSortDirectionDto::Desc);
+    let ordered = names_after_sort(entries, FileSortKey::Size, FileSortDirection::Desc);
     assert_eq!(ordered, vec!["big.bin", "mid.bin", "small.bin"]);
 }
 
@@ -566,26 +569,27 @@ fn get_file_rows_sorts_full_set_then_paginates() {
     repo.insert_batch(&children).unwrap();
     fixture.seal();
 
-    let request = GetFileRowsRequest {
+    let request = FileRowsRequest {
         parent_id: Some(parent.0.clone()),
         offset: 0,
         limit: 2,
         show_hidden: false,
-        sort_key: FileSortKeyDto::Name,
-        sort_direction: FileSortDirectionDto::Asc,
+        sort_key: FileSortKey::Name,
+        sort_direction: FileSortDirection::Asc,
     };
-    let page = get_file_rows_for_request(&fixture.connection, &request).unwrap();
+    let generation = fixture.catalog_generation();
+    let page = get_file_rows_for_request(&fixture.connection, &request, &generation).unwrap();
     assert_eq!(page.total_count, 4);
     assert!(page.truncated);
     // Page 1: directory first, then natural-sorted file1.
     let names: Vec<_> = page.rows.iter().map(|r| r.name.clone()).collect();
     assert_eq!(names, vec!["sub", "file1.txt"]);
 
-    let request2 = GetFileRowsRequest {
+    let request2 = FileRowsRequest {
         offset: 2,
         ..request
     };
-    let page2 = get_file_rows_for_request(&fixture.connection, &request2).unwrap();
+    let page2 = get_file_rows_for_request(&fixture.connection, &request2, &generation).unwrap();
     let names2: Vec<_> = page2.rows.iter().map(|r| r.name.clone()).collect();
     assert_eq!(names2, vec!["file2.txt", "file10.txt"]);
 }
@@ -771,7 +775,12 @@ fn tree_builder_normalizes_residual_bare_root() {
         .unwrap();
     fixture.seal();
 
-    let tree = get_file_tree_real_with_visibility(&fixture.connection, false).unwrap();
+    let tree = get_file_tree_real_with_visibility(
+        &fixture.connection,
+        false,
+        &fixture.catalog_generation(),
+    )
+    .unwrap();
     assert_eq!(tree.len(), 1);
     assert_eq!(tree[0].name, "Partition 2 (NTFS)");
     assert_eq!(tree[0].node_type.as_deref(), Some("partition"));
@@ -792,7 +801,12 @@ fn tree_builder_marks_named_lvm_root_as_partition() {
         .unwrap();
     fixture.seal();
 
-    let tree = get_file_tree_real_with_visibility(&fixture.connection, false).unwrap();
+    let tree = get_file_tree_real_with_visibility(
+        &fixture.connection,
+        false,
+        &fixture.catalog_generation(),
+    )
+    .unwrap();
     assert_eq!(tree.len(), 1);
     assert_eq!(tree[0].name, "cl/root");
     assert_eq!(tree[0].node_type.as_deref(), Some("partition"));

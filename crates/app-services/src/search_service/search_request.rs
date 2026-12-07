@@ -2,10 +2,10 @@
 //! offset search path and report the performance sample. Investigation-step
 //! persistence is an explicit best-effort audit operation.
 
+use domain::file_search::{SearchFileResultPage, SearchFilesRequest};
 use rusqlite::Connection;
 use std::path::Path;
-use transport::commands::SearchFilesRequest;
-use transport::dto::{PerformanceReportDto, SearchFileResultPageDto};
+use transport::dto::PerformanceReportDto;
 
 use super::instrumented::{
     search_files_for_case_cursor_instrumented, search_files_for_case_instrumented,
@@ -25,7 +25,7 @@ pub fn search_files_request_for_case(
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
     on_performance_report: impl FnOnce(&PerformanceReportDto),
-) -> Result<SearchFileResultPageDto, SearchError> {
+) -> Result<SearchFileResultPage, SearchError> {
     let result = if request.cursor.is_some() || request.offset == 0 {
         search_files_for_case_cursor_instrumented(case_conn, case_root, case_id, request)
     } else {

@@ -6,6 +6,7 @@ mod artifact_root;
 mod catalog_browse;
 mod catalog_identity;
 mod extensions;
+mod generation;
 mod open;
 pub mod partition_marker;
 mod read_metadata;
@@ -13,9 +14,11 @@ mod registry;
 pub mod search_marker;
 mod source_counts;
 mod storage;
+mod timeline_extensions;
 mod timeline_gate;
 mod timeline_pages;
 
+pub use generation::open_source_generation_read_only;
 use std::path::{Path, PathBuf};
 pub use timeline_gate::require_timeline_projection_complete;
 

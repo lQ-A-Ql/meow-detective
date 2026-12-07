@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { errorMessage } from '@/lib/errors';
 import {
-  defaultSettings,
   formatPathList,
   parsePathList,
+  parsePositiveByteLimit,
   readLocalSettings,
   validatePathList,
   writeLocalSettings,
@@ -16,7 +17,7 @@ function parseOptionalPositiveInt(value: string): number | undefined {
     return undefined;
   }
   const parsed = Number(trimmed);
-  if (!Number.isInteger(parsed) || parsed <= 0) {
+  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > 4_294_967_295) {
     return 0;
   }
   return parsed;
@@ -28,7 +29,7 @@ function parseRequiredPositiveInt(value: string): number {
     return 0;
   }
   const parsed = Number(trimmed);
-  if (!Number.isInteger(parsed) || parsed <= 0) {
+  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > 4_294_967_295) {
     return 0;
   }
   return parsed;
@@ -53,13 +54,11 @@ export function useSettingsPageModel() {
       devEventTrace: remote.devEventTrace,
       maxImportWorkers: remote.maxImportWorkers?.toString() ?? '',
       maxAnalysisWorkers: remote.maxAnalysisWorkers?.toString() ?? '',
-      importAnalysisMode: remote.importAnalysisMode ?? 'metadataOnly',
-      hexChunkBytes: remote.hexChunkBytes?.toString() ?? defaultSettings.hexChunkBytes,
-      maxViewerRangeLength: remote.maxViewerRangeLength?.toString() ?? defaultSettings.maxViewerRangeLength,
-      maxInlineImagePreviewBytes:
-        remote.maxInlineImagePreviewBytes?.toString() ?? defaultSettings.maxInlineImagePreviewBytes,
-      maxInlineMediaPreviewBytes:
-        remote.maxInlineMediaPreviewBytes?.toString() ?? defaultSettings.maxInlineMediaPreviewBytes,
+      importAnalysisMode: remote.importAnalysisMode,
+      hexChunkBytes: remote.hexChunkBytes.toString(),
+      maxViewerRangeLength: remote.maxViewerRangeLength.toString(),
+      maxInlineImagePreviewBytes: remote.maxInlineImagePreviewBytes.toString(),
+      maxInlineMediaPreviewBytes: remote.maxInlineMediaPreviewBytes.toString(),
     }));
   }, [appSettings.data]);
 
@@ -80,13 +79,13 @@ export function useSettingsPageModel() {
     }
     const hexChunkBytes = parseRequiredPositiveInt(settings.hexChunkBytes);
     const maxViewerRangeLength = parseRequiredPositiveInt(settings.maxViewerRangeLength);
-    const maxInlineImagePreviewBytes = parseRequiredPositiveInt(settings.maxInlineImagePreviewBytes);
-    const maxInlineMediaPreviewBytes = parseRequiredPositiveInt(settings.maxInlineMediaPreviewBytes);
+    const maxInlineImagePreviewBytes = parsePositiveByteLimit(settings.maxInlineImagePreviewBytes);
+    const maxInlineMediaPreviewBytes = parsePositiveByteLimit(settings.maxInlineMediaPreviewBytes);
     if (
       hexChunkBytes === 0 ||
       maxViewerRangeLength === 0 ||
-      maxInlineImagePreviewBytes === 0 ||
-      maxInlineMediaPreviewBytes === 0
+      maxInlineImagePreviewBytes === null ||
+      maxInlineMediaPreviewBytes === null
     ) {
       setSettingsMessage(t('settings.validation.previewPositive'));
       return;
@@ -111,19 +110,16 @@ export function useSettingsPageModel() {
         devEventTrace: saved.devEventTrace,
         maxImportWorkers: saved.maxImportWorkers?.toString() ?? '',
         maxAnalysisWorkers: saved.maxAnalysisWorkers?.toString() ?? '',
-        importAnalysisMode: saved.importAnalysisMode ?? 'metadataOnly',
-        hexChunkBytes: saved.hexChunkBytes?.toString() ?? defaultSettings.hexChunkBytes,
-        maxViewerRangeLength: saved.maxViewerRangeLength?.toString() ?? defaultSettings.maxViewerRangeLength,
-        maxInlineImagePreviewBytes:
-          saved.maxInlineImagePreviewBytes?.toString() ?? defaultSettings.maxInlineImagePreviewBytes,
-        maxInlineMediaPreviewBytes:
-          saved.maxInlineMediaPreviewBytes?.toString() ?? defaultSettings.maxInlineMediaPreviewBytes,
+        importAnalysisMode: saved.importAnalysisMode,
+        hexChunkBytes: saved.hexChunkBytes.toString(),
+        maxViewerRangeLength: saved.maxViewerRangeLength.toString(),
+        maxInlineImagePreviewBytes: saved.maxInlineImagePreviewBytes.toString(),
+        maxInlineMediaPreviewBytes: saved.maxInlineMediaPreviewBytes.toString(),
       });
       setSettings(normalized);
       setSettingsMessage(t('settings.saved'));
     } catch (error) {
-      const message = error instanceof Error ? error.message : t('settings.saveFailed');
-      setSettingsMessage(message);
+      setSettingsMessage(errorMessage(error, t('settings.saveFailed')));
     }
   }
 

@@ -3,15 +3,12 @@ use std::path::Path;
 use domain::CaseId;
 use rusqlite::Connection;
 
-use crate::{
-    file_service::{
-        viewer::{
-            image_metadata_for_file, image_preview_for_file, media_preview_plan_for_file,
-            read_preview_bytes_for_file, text_preview_for_file, MediaPreviewPlan,
-        },
-        FileServiceError,
+use crate::file_service::{
+    viewer::{
+        image_metadata_for_file, image_preview_for_file, media_preview_plan_for_file,
+        read_preview_bytes_for_file, text_preview_for_file, MediaPreviewPlan,
     },
-    source_db::GlobalFileId,
+    FileServiceError,
 };
 
 pub fn image_metadata_for_source_case(
@@ -61,7 +58,7 @@ pub fn image_preview_for_source_case(
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<transport::dto::ImagePreviewDto, FileServiceError> {
+) -> Result<domain::evidence_io::ImagePreview, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     image_preview_for_file(
         scoped_context(
@@ -102,12 +99,7 @@ pub fn media_preview_plan_for_source_case(
     file_id: &str,
 ) -> Result<MediaPreviewPlan, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
-    let local_file_id = global_id.local_id.0.clone();
-    let global_file_id =
-        GlobalFileId::new(global_id.data_source_id.clone(), global_id.local_id.clone())
-            .encode()
-            .0;
-    let mut plan = media_preview_plan_for_file(
+    media_preview_plan_for_file(
         scoped_context(
             &source_conn,
             case_conn,
@@ -115,12 +107,8 @@ pub fn media_preview_plan_for_source_case(
             case_id,
             &global_id.data_source_id,
         ),
-        &local_file_id,
-    )?;
-    if let MediaPreviewPlan::Inline(dto) = &mut plan {
-        dto.handle_id = Some(format!("file:{global_file_id}"));
-    }
-    Ok(plan)
+        &global_id.local_id.0,
+    )
 }
 
 pub fn read_preview_bytes_for_source_case(

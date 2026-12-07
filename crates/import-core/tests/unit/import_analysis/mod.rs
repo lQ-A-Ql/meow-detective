@@ -41,15 +41,26 @@ fn setup_source_db(root: &TempDir) -> (PathBuf, DataSourceId) {
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
+    let mut storage =
+        persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
+            &source.id.0,
+            Some("windows"),
+            None,
+        );
+    storage.import_state = "ready".into();
     DataSourceRepo::new(&case)
-        .insert_with_storage(
-            &CaseId("case-1".into()),
-            &source,
-            &persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
-                &source.id.0,
-                Some("windows"),
+        .insert_with_storage(&CaseId("case-1".into()), &source, &storage)
+        .unwrap();
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
+        .bind(
+            "case-1",
+            &source.id.0,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId(source.id.0.clone()),
+                0,
                 None,
             ),
+            false,
         )
         .unwrap();
     let path = root.path().join("sources/ds-1/source.db");
@@ -95,6 +106,26 @@ fn seal_source_fixture(path: &std::path::Path, source: &DataSourceId) {
         |_, _| {},
     )
     .unwrap();
+    persistence_source::fjall::pin_verified_immutable_catalog(
+        &store,
+        &source.0,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+}
+
+fn source_scope(
+    root: &std::path::Path,
+    source: &DataSourceId,
+) -> source_kernel::source_runtime::read_scope::SourceReadScope {
+    let case = persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap();
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
+            .current("case-1", &source.0)
+            .unwrap()
+            .0;
+    source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(root, &reference)
+        .unwrap()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -421,6 +452,55 @@ fn native_search_accepts_a_published_non_rbd_source_without_derived_setup() {
 }
 
 #[test]
+fn content_search_preserves_catalog_metadata_and_publishes_its_exact_index() {
+    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    fixture.write("text.txt", b"searchable text");
+    fixture.write("binary.bin", &[0, 255, 0, 255]);
+    fixture.publish();
+    let request = fixture.request(
+        NativeProcessingKind::Search,
+        ImportAnalysisMode::BudgetedContent,
+    );
+    let generation = request.scope.generation_ref().unwrap();
+    let result = execute_native_processing(request).unwrap();
+    let path = source_kernel::source_db::registered_source_index_dir(
+        &fixture.connection,
+        &fixture.case_root,
+        &fixture.source.id,
+    )
+    .unwrap();
+    let index = search::SearchIndex::open(&path).unwrap();
+    assert_eq!(
+        index.document_count().unwrap(),
+        result.counts.indexed_documents
+    );
+    let native = persistence_source::runtime::open_source_read_only(
+        &fixture.case_root,
+        &fixture.source.id.0,
+    )
+    .unwrap();
+    let marker = native
+        .search_projection_marker(&native.snapshot(), &fixture.source.id.0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(marker.catalog_generation, generation);
+    assert_eq!(marker.generation, index.generation());
+    assert_eq!(result.details["generation"], index.generation());
+    assert_eq!(
+        index
+            .file_query_session(&search::FileSearchOptions {
+                query: "binary".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .rank_after(None, 10)
+            .unwrap()
+            .total_count,
+        1
+    );
+}
+
+#[test]
 fn an_unregistered_rbd_revision_is_rejected_before_any_host_reader_is_used() {
     let fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture
@@ -530,6 +610,7 @@ fn typed_file_catalog_entries_reach_the_native_metadata_index() {
     drop(control);
     seal_source_fixture(&database, &source);
     let stats = run_search_index_phase(SearchIndexPhaseOptions {
+        scope: source_scope(root.path(), &source),
         publication_lease: None,
         case_root: root.path().into(),
         db_path: database,

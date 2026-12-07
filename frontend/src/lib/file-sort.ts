@@ -31,7 +31,7 @@ interface SortKeys {
   /** 名称 (原始，用于自然排序) */
   name: string;
   /** 文件大小 */
-  size: number;
+  size: bigint;
   /** 修改时间 */
   modifiedAt: string;
   /** 扩展名小写 */
@@ -56,7 +56,7 @@ function computeSortKeys(row: FileEntryRow): SortKeys {
     typeRank: row.entryType === 'directory' ? 0 : 1,
     statusBucket: statusBucket(row),
     name: row.name,
-    size: row.size ?? 0,
+    size: row.size ?? 0n,
     modifiedAt: row.modifiedAt ?? '',
     extLower: ext.toLowerCase(),
   };
@@ -144,7 +144,7 @@ export function sortFileEntries(
         cmp = naturalCompare(ka.name, kb.name);
         break;
       case 'size':
-        cmp = ka.size - kb.size;
+        cmp = ka.size < kb.size ? -1 : ka.size > kb.size ? 1 : 0;
         break;
       case 'modifiedAt':
         cmp = ka.modifiedAt < kb.modifiedAt ? -1 : ka.modifiedAt > kb.modifiedAt ? 1 : 0;

@@ -3,8 +3,9 @@ use super::{
     metrics::{measure, ScenarioCounters},
     native_fixture::NativeFixture,
 };
-use transport::commands::{
-    FileSortDirectionDto, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
+use domain::{
+    file_catalog::FileSortDirection,
+    file_search::{SearchEntryType, SearchFilesRequest, SearchSortKey},
 };
 
 pub(super) fn run(config: &RunConfig, scenario: &str, offset: bool) -> serde_json::Value {
@@ -18,9 +19,9 @@ pub(super) fn run(config: &RunConfig, scenario: &str, offset: bool) -> serde_jso
                 "pageSize": 50, "pages": if offset {1} else {2}, "scanEnd": if offset {1000} else {50}}),
             || {
                 let request = SearchFilesRequest {
-                    query: String::new(), match_path: false, entry_type: SearchEntryTypeDto::File,
-                    extensions: Vec::new(), data_source_ids: Vec::new(), sort_key: SearchSortKeyDto::Name,
-                    sort_direction: FileSortDirectionDto::Asc, offset: if offset {950} else {0},
+                    query: String::new(), match_path: false, entry_type: SearchEntryType::File,
+                    extensions: Vec::new(), data_source_ids: Vec::new(), sort_key: SearchSortKey::Name,
+                    sort_direction: FileSortDirection::Asc, offset: if offset {950} else {0},
                     limit: 50, cursor: None,
                 };
                 let page = if offset {

@@ -26,16 +26,34 @@ fn binding() -> SourceBinding {
     .unwrap()
 }
 
+fn file_reference() -> evidence::EvidenceRef {
+    transport::evidence_reference::to_proto(
+        &domain::evidence_lineage::EvidenceRef::file(
+            domain::evidence_lineage::GenerationRef::new(
+                binding().capture().source.clone(),
+                "catalog-generation",
+            )
+            .unwrap(),
+            domain::FileEntryId("file-1".into()),
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
+
 #[test]
 fn viewer_open_round_trip_retains_binding_and_optional_metadata() {
     let expected = binding();
     let request = wire::OpenFileHandleRequest {
-        file_id: "ds:viewer-source:file-1".into(),
-        expected_binding: Some(transport::binding::to_proto(&expected).unwrap()),
+        file_ref: Some(file_reference()),
+        expected_session_binding: Some(transport::binding::to_proto(&expected).unwrap()),
     };
     let decoded = wire::OpenFileHandleRequest::decode(request.encode_to_vec().as_slice()).unwrap();
-    let (file_id, expected_binding) = transport::viewer::open_request(decoded).unwrap();
-    assert_eq!(file_id, request.file_id);
+    let (file_ref, expected_binding) = transport::viewer::open_request(decoded).unwrap();
+    assert_eq!(
+        transport::evidence_reference::to_proto(&file_ref).unwrap(),
+        request.file_ref.unwrap()
+    );
     assert_eq!(expected_binding, Some(expected.clone()));
     let encoded = transport::viewer::opened_response(Ok(OpenedFile {
         info: FileHandleInfo {
@@ -66,8 +84,8 @@ fn viewer_open_round_trip_retains_binding_and_optional_metadata() {
 #[test]
 fn viewer_open_round_trip_preserves_absent_optional_values() {
     let request = wire::OpenFileHandleRequest {
-        file_id: "ds:viewer-source:file-1".into(),
-        expected_binding: None,
+        file_ref: Some(file_reference()),
+        expected_session_binding: None,
     };
     let decoded = wire::OpenFileHandleRequest::decode(request.encode_to_vec().as_slice()).unwrap();
     assert!(transport::viewer::open_request(decoded)
@@ -136,12 +154,12 @@ fn viewer_range_round_trip_preserves_all_offset_and_revision_bits() {
 fn viewer_open_rejects_missing_file_or_binding_identity() {
     for request in [
         wire::OpenFileHandleRequest {
-            file_id: " \t".into(),
-            expected_binding: None,
+            file_ref: None,
+            expected_session_binding: None,
         },
         wire::OpenFileHandleRequest {
-            file_id: "ds:viewer-source:file-1".into(),
-            expected_binding: Some(evidence::EvidenceBinding::default()),
+            file_ref: Some(file_reference()),
+            expected_session_binding: Some(evidence::EvidenceBinding::default()),
         },
     ] {
         let decoded =

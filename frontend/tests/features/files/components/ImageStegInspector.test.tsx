@@ -20,15 +20,15 @@ function completedReport(overrides: Partial<ImageStegReport> = {}): ImageStegRep
       band: 'high',
       methodsUsed: 3,
       methods: [
-        { method: 'chiSquare', estimate: 0.9, score: 86, samples: 6 },
-        { method: 'rs', estimate: 0.78, score: 80, samples: 6 },
-        { method: 'spa', score: 79, samples: 6 },
+        { method: 'chiSquare', estimate: 0.9, score: 86, samples: 6n },
+        { method: 'rs', estimate: 0.78, score: 80, samples: 6n },
+        { method: 'spa', score: 79, samples: 6n },
       ],
     },
     planes: [
       {
         plane: 'r',
-        samples: 6,
+        samples: 6n,
         uniqueValues: 4,
         assessment: { score: 82, band: 'high', methodsUsed: 3, methods: [] },
       },

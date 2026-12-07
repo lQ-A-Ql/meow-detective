@@ -74,7 +74,7 @@ fn linux_logical_import_auto_extracts_identity_and_service_artifacts() {
             assert!(outcome.job.partial);
             managed_capabilities::assert_states(
                 &active,
-                transport::dto::CapabilityStateDto::Partial,
+                domain::capability::CapabilityState::Partial,
             );
             let source_id = conn.query_row(
                 "SELECT id FROM data_sources WHERE case_id = ?1",

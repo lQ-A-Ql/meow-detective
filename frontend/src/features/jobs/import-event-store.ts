@@ -42,7 +42,7 @@ function mergePartials(existing: PartialResult[], incoming: PartialResult[]) {
   return Array.from(results.values()).sort(
     (left, right) =>
       freshnessPriority[left.freshness] - freshnessPriority[right.freshness] ||
-      right.readyCount - left.readyCount ||
+      (left.readyCount === right.readyCount ? 0 : left.readyCount < right.readyCount ? 1 : -1) ||
       left.kind.localeCompare(right.kind),
   );
 }

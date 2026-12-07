@@ -36,22 +36,7 @@ fn topology_contract_uses_stable_snake_case_values() {
 }
 
 #[test]
-fn graph_evidence_and_emulation_media_preserve_source_ownership_in_camel_case() {
-    let evidence = transport::dto::InfrastructureEvidenceDto {
-        data_source_id: "source".into(),
-        file_id: Some("file".into()),
-        source_path: Some("/etc/network/interfaces".into()),
-        line_number: Some(12),
-        parser: "linux.network.config.v1".into(),
-        assertion_kind: "configured".into(),
-    };
-    let value = serde_json::to_value(&evidence).unwrap();
-    assert_eq!(value["dataSourceId"], "source");
-    assert_eq!(value["lineNumber"], 12);
-    assert_eq!(
-        serde_json::from_value::<transport::dto::InfrastructureEvidenceDto>(value).unwrap(),
-        evidence
-    );
+fn emulation_media_preserves_source_ownership_in_camel_case() {
     let plan = transport::dto::EmulationMediaPlanDto {
         media: vec![transport::dto::EmulationMediaDto {
             data_source_id: "source".into(),

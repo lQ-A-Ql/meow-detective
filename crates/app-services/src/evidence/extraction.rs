@@ -1,6 +1,6 @@
 use domain::CaseId;
+use domain::{evidence_lineage::EvidenceRef, file_catalog::FileExtractionResult};
 use evidence_access::file_service;
-use transport::dto::FileExtractionResultDto;
 
 use super::EvidenceService;
 
@@ -10,18 +10,18 @@ impl EvidenceService {
         connection: &rusqlite::Connection,
         case_root: &std::path::Path,
         case_id: &CaseId,
-        file_id: &str,
+        file_ref: &EvidenceRef,
         destination: &std::path::Path,
         overwrite: bool,
         progress: &mut dyn FnMut(file_service::FileExtractionProgressUpdate),
-    ) -> Result<FileExtractionResultDto, transport::CommandError> {
+    ) -> Result<FileExtractionResult, transport::CommandError> {
         file_service::extract_file_for_case_with_audit(
             &self.bitlocker,
             file_service::CaseFileExtractionRequest {
                 case_conn: connection,
                 case_root,
                 case_id,
-                file_id,
+                file_ref,
                 destination_path: destination,
                 overwrite,
                 destination_scope: file_service::FileExtractionDestinationScope::External,

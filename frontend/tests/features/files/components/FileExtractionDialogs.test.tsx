@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FileExtractionModel } from '@/features/files/hooks/use-file-extraction';
 import { FileExtractionDialogs } from '@/features/files/components/FileExtractionDialogs';
+import { fileReferenceMessage } from '../../../support/file-reference-message';
 
 function createModel(overrides: Partial<FileExtractionModel> = {}): FileExtractionModel {
   return {
@@ -10,12 +11,14 @@ function createModel(overrides: Partial<FileExtractionModel> = {}): FileExtracti
       name: 'evidence.bin',
       path: '/evidence.bin',
       entryType: 'file',
-      size: 4096,
+      size: 4096n,
       deleted: false,
       hidden: false,
       system: false,
       readOnly: false,
       archive: false,
+      encrypted: false,
+      evidenceRef: fileReferenceMessage('file-1'),
     },
     formOpen: false,
     resultOpen: false,
@@ -44,8 +47,8 @@ describe('FileExtractionDialogs', () => {
         operationId: 'operation-1',
         fileId: 'file-1',
         phase: 'copying',
-        bytesWritten: 2048,
-        totalBytes: 4096,
+        bytesWritten: 2048n,
+        totalBytes: 4096n,
         percent: 50,
       },
     });
@@ -63,8 +66,8 @@ describe('FileExtractionDialogs', () => {
       resultOpen: true,
       result: {
         fileId: 'file-1',
-        bytesWritten: 4096,
-        sourceSize: 4096,
+        bytesWritten: 4096n,
+        sourceSize: 4096n,
         sha256: 'b'.repeat(64),
         destinationFileName: 'evidence.bin',
         sizeVerified: true,
@@ -91,8 +94,8 @@ describe('FileExtractionDialogs', () => {
         operationId: 'operation-1',
         fileId: 'file-1',
         phase: 'finalizing',
-        bytesWritten: 4096,
-        totalBytes: 4096,
+        bytesWritten: 4096n,
+        totalBytes: 4096n,
         percent: 100,
       },
     });
@@ -100,8 +103,8 @@ describe('FileExtractionDialogs', () => {
       resultOpen: true,
       result: {
         fileId: 'file-1',
-        bytesWritten: 4096,
-        sourceSize: 4096,
+        bytesWritten: 4096n,
+        sourceSize: 4096n,
         sha256: 'd'.repeat(64),
         destinationFileName: 'evidence.bin',
         sizeVerified: true,

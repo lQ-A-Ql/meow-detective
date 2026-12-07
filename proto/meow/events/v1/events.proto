@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package meow.events.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/events/analysis/v1/analysis.proto";
+import "meow/events/imports/v1/import.proto";
+import "meow/events/lifecycle/v1/lifecycle.proto";
+
+message EventFrame {
+  string event_id = 1;
+  string timestamp = 2;
+  oneof payload {
+    meow.events.lifecycle.v1.CaseOpened case_opened = 3;
+    meow.events.lifecycle.v1.CaseClosed case_closed = 4;
+    meow.events.lifecycle.v1.JobMessage job_created = 5;
+    meow.events.lifecycle.v1.JobMessage job_started = 6;
+    meow.events.lifecycle.v1.JobProgress job_progress = 7;
+    meow.events.lifecycle.v1.JobMessage job_completed = 8;
+    meow.events.lifecycle.v1.JobMessage job_failed = 9;
+    meow.events.lifecycle.v1.JobMessage job_cancelled = 10;
+    meow.events.lifecycle.v1.SourceImported data_source_imported = 11;
+    meow.events.lifecycle.v1.ArtifactAdded artifact_added = 12;
+    meow.events.lifecycle.v1.SourceProjection timeline_updated = 13;
+    meow.events.lifecycle.v1.SearchIndexProgress search_index_progress = 14;
+    meow.events.lifecycle.v1.PartitionProgress partition_progress = 15;
+    meow.events.imports.v1.ImportPhaseProgress import_phase_progress = 16;
+    meow.events.imports.v1.PartialResult import_partial_result = 17;
+    meow.events.imports.v1.JobCancellation job_cancellation = 18;
+    meow.events.imports.v1.IndexCacheStatus cache_index_status = 19;
+    meow.events.imports.v1.PerformanceReport performance_report_ready = 20;
+    meow.events.analysis.v1.AnalysisExtractionProgress analysis_extraction_progress = 21;
+    meow.events.analysis.v1.FileExtractionProgress file_extract_progress = 22;
+    meow.events.lifecycle.v1.CapabilityStatusChanged capability_status_changed = 23;
+    meow.events.lifecycle.v1.CapabilityProgress capability_progress = 24;
+    meow.events.lifecycle.v1.StructureRunChanged structure_run_changed = 25;
+  }
+}
+
+message SubscribeEventsRequest {
+  uint32 channel_id = 1;
+}
+
+message EventSubscription {
+  string subscription_id = 1;
+}
+
+message SubscribeEventsResponse {
+  oneof result {
+    EventSubscription value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message UnsubscribeEventsRequest {
+  string subscription_id = 1;
+}
+
+message UnsubscribeEventsResponse {
+  oneof result {
+    bool value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

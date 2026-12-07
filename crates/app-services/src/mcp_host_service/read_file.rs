@@ -16,19 +16,16 @@ pub fn read_file(
             "length must be between 1 and 65536".into(),
         ));
     }
-    let identifier = match &request.target {
-        McpFileReadTarget::FileId(value) | McpFileReadTarget::HandleId(value) => value,
-    };
-    if identifier.trim().is_empty() || identifier.len() > 256 {
-        return Err(McpHostServiceError::Invalid(
-            "file target is invalid".into(),
-        ));
+    if let McpFileReadTarget::HandleId(value) = &request.target {
+        if value.trim().is_empty() || value.len() > 256 {
+            return Err(McpHostServiceError::Invalid("handleId is invalid".into()));
+        }
     }
     if matches!(&request.target, McpFileReadTarget::HandleId(_))
-        && request.expected_binding.is_some()
+        && request.expected_session_binding.is_some()
     {
         return Err(McpHostServiceError::Invalid(
-            "expectedBinding is only valid when opening a file".into(),
+            "expectedSessionBinding is only valid when opening a file".into(),
         ));
     }
     let query = &context.query;
@@ -37,14 +34,14 @@ pub fn read_file(
         context.bitlocker_runtime.clone(),
     );
     let (handle_id, binding) = match request.target {
-        McpFileReadTarget::FileId(file_id) => {
+        McpFileReadTarget::FileRef(file_ref) => {
             let opened = evidence
                 .open(
                     query.connection,
                     query.case_root,
                     &query.case_meta.id,
-                    &file_id,
-                    request.expected_binding.as_ref(),
+                    &file_ref,
+                    request.expected_session_binding.as_ref(),
                 )
                 .map_err(McpHostServiceError::File)?;
             (opened.info.handle_id, Some(opened.binding))

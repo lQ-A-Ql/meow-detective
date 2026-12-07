@@ -6,6 +6,8 @@ import { CAPABILITY_MATRIX_QUERY_KEY } from '@/features/capability/hooks';
 import { resetFileTreeExpansion } from '@/features/files/file-tree-expansion-store';
 import { useFileNavigationStore } from '@/stores/file-navigation-store';
 import type { CapabilityMatrix, DataSourceSummary } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { CapabilityKind, CapabilityState, CapabilityMatrixSchema } from '@/gen/proto/meow/capability/v1/capability_pb';
 
 const mocks = vi.hoisted(() => ({
   currentCase: vi.fn(),
@@ -256,16 +258,16 @@ function renderPage() {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const sources: DataSourceSummary[] = mocks.dataSources().data;
-  queryClient.setQueryData<CapabilityMatrix>([...CAPABILITY_MATRIX_QUERY_KEY, 'case-1'], {
+  queryClient.setQueryData<CapabilityMatrix>([...CAPABILITY_MATRIX_QUERY_KEY, 'case-1'], create(CapabilityMatrixSchema, {
     sources: sources.map((source) => ({
       dataSourceId: source.id,
-      capability: 'catalog',
-      state: 'ready',
-      revision: 1,
+      capability: CapabilityKind.CATALOG,
+      state: CapabilityState.READY,
+      revision: 1n,
       derived: false,
       updatedAt: source.importedAt,
     })),
-  });
+  }));
   return render(
     <QueryClientProvider client={queryClient}>
       <FileBrowser />

@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest",
+  "$defs": {
+    ".meow.evidence.v1.FileSortDirection": {
+      "type": "string",
+      "enum": [
+        "FILE_SORT_DIRECTION_UNSPECIFIED",
+        "FILE_SORT_DIRECTION_ASC",
+        "FILE_SORT_DIRECTION_DESC"
+      ]
+    },
+    ".meow.search.v1.SearchEntryType": {
+      "type": "string",
+      "enum": [
+        "SEARCH_ENTRY_TYPE_UNSPECIFIED",
+        "SEARCH_ENTRY_TYPE_ANY",
+        "SEARCH_ENTRY_TYPE_FILE",
+        "SEARCH_ENTRY_TYPE_DIRECTORY"
+      ]
+    },
+    ".meow.search.v1.SearchFilesRequest": {
+      "properties": {
+        "query": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest.query"
+        },
+        "matchPath": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest.match_path"
+        },
+        "entryType": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest.entry_type"
+        },
+        "extensions": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest.extensions"
+        },
+        "dataSourceIds": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest.data_source_ids"
+        },
+        "sortKey": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest.sort_key"
+        },
+        "sortDirection": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest.sort_direction"
+        },
+        "offset": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest.offset"
+        },
+        "limit": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest.limit"
+            }
+          ]
+        },
+        "cursor": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.search.v1.SearchFilesRequest.cursor"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.search.v1.SearchFilesRequest.cursor": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFilesRequest.data_source_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.search.v1.SearchFilesRequest.entry_type": {
+      "$ref": "#/$defs/.meow.search.v1.SearchEntryType"
+    },
+    ".meow.search.v1.SearchFilesRequest.extensions": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.search.v1.SearchFilesRequest.limit": {
+      "type": "integer"
+    },
+    ".meow.search.v1.SearchFilesRequest.match_path": {
+      "type": "boolean"
+    },
+    ".meow.search.v1.SearchFilesRequest.offset": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.search.v1.SearchFilesRequest.query": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFilesRequest.sort_direction": {
+      "$ref": "#/$defs/.meow.evidence.v1.FileSortDirection"
+    },
+    ".meow.search.v1.SearchFilesRequest.sort_key": {
+      "$ref": "#/$defs/.meow.search.v1.SearchSortKey"
+    },
+    ".meow.search.v1.SearchSortKey": {
+      "type": "string",
+      "enum": [
+        "SEARCH_SORT_KEY_UNSPECIFIED",
+        "SEARCH_SORT_KEY_NAME",
+        "SEARCH_SORT_KEY_PATH",
+        "SEARCH_SORT_KEY_SIZE",
+        "SEARCH_SORT_KEY_MODIFIED_AT"
+      ]
+    }
+  }
+}

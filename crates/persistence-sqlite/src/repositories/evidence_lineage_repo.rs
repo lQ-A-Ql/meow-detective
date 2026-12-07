@@ -40,7 +40,7 @@ pub use sealed_pages::{
     SealedLineageCursor, SealedLineageFact, SealedLineagePage, SnapshotProjectionEvidence,
     SnapshotProjectionPage,
 };
-pub use snapshot_evidence::SnapshotExecutionEvidence;
+pub use snapshot_evidence::{AnalysisRecordSetVerifier, SnapshotExecutionEvidence};
 
 use domain::evidence_lineage::EvidenceLineageError;
 use rusqlite::Connection;

@@ -4,7 +4,7 @@ import type { ImageMetadata } from '@/types/models';
 
 interface ImageMetadataPanelProps {
   metadata: ImageMetadata | null | undefined;
-  fileSize?: number;
+  fileSize?: number | bigint;
   metadataOnly?: boolean;
 }
 

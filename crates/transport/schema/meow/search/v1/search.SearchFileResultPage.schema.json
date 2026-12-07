@@ -1,0 +1,349 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.search.v1.SearchFileResultPage",
+  "$defs": {
+    ".meow.common.v1.SourceRevisionRef": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.case_id"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.source_id"
+        },
+        "revision": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.revision"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Case-scoped source revision. This is the wire form of domain SourceRevisionRef."
+    },
+    ".meow.common.v1.SourceRevisionRef.case_id": {
+      "type": "string"
+    },
+    ".meow.common.v1.SourceRevisionRef.revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.SourceRevisionRef.source_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.EvidenceRef": {
+      "properties": {
+        "file": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.file"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.EvidenceRef.file": {
+      "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef"
+    },
+    ".meow.evidence.v1.FileEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef.generation"
+        },
+        "fileEntryId": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef.file_entry_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.FileEvidenceRef.file_entry_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.GenerationRef": {
+      "properties": {
+        "sourceRevision": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.source_revision"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.generation"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.GenerationRef.generation": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.GenerationRef.source_revision": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
+    ".meow.search.v1.SearchCoverage": {
+      "properties": {
+        "readySourceCount": {
+          "$ref": "#/$defs/.meow.search.v1.SearchCoverage.ready_source_count"
+        },
+        "indexedSourceCount": {
+          "$ref": "#/$defs/.meow.search.v1.SearchCoverage.indexed_source_count"
+        },
+        "expectedEntryCount": {
+          "$ref": "#/$defs/.meow.search.v1.SearchCoverage.expected_entry_count"
+        },
+        "indexedEntryCount": {
+          "$ref": "#/$defs/.meow.search.v1.SearchCoverage.indexed_entry_count"
+        },
+        "missingSourceIds": {
+          "$ref": "#/$defs/.meow.search.v1.SearchCoverage.missing_source_ids"
+        },
+        "complete": {
+          "$ref": "#/$defs/.meow.search.v1.SearchCoverage.complete"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.search.v1.SearchCoverage.complete": {
+      "type": "boolean"
+    },
+    ".meow.search.v1.SearchCoverage.expected_entry_count": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.search.v1.SearchCoverage.indexed_entry_count": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.search.v1.SearchCoverage.indexed_source_count": {
+      "type": "integer"
+    },
+    ".meow.search.v1.SearchCoverage.missing_source_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.search.v1.SearchCoverage.ready_source_count": {
+      "type": "integer"
+    },
+    ".meow.search.v1.SearchFileHit": {
+      "properties": {
+        "fileId": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.file_id"
+        },
+        "dataSourceId": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.data_source_id"
+        },
+        "dataSourceName": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.data_source_name"
+        },
+        "name": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.name"
+        },
+        "path": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.path"
+        },
+        "entryType": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.entry_type"
+        },
+        "extension": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.search.v1.SearchFileHit.extension"
+            }
+          ]
+        },
+        "size": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.search.v1.SearchFileHit.size"
+            }
+          ]
+        },
+        "modifiedAt": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.search.v1.SearchFileHit.modified_at"
+            }
+          ]
+        },
+        "deleted": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.deleted"
+        },
+        "hidden": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.hidden"
+        },
+        "system": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.system"
+        },
+        "encrypted": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.encrypted"
+        },
+        "matchSource": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.match_source"
+        },
+        "matchedSources": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.matched_sources"
+        },
+        "snippet": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.search.v1.SearchFileHit.snippet"
+            }
+          ]
+        },
+        "evidenceRef": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.evidence_ref"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.search.v1.SearchFileHit.data_source_id": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileHit.data_source_name": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileHit.deleted": {
+      "type": "boolean"
+    },
+    ".meow.search.v1.SearchFileHit.encrypted": {
+      "type": "boolean"
+    },
+    ".meow.search.v1.SearchFileHit.entry_type": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileHit.evidence_ref": {
+      "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef"
+    },
+    ".meow.search.v1.SearchFileHit.extension": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileHit.file_id": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileHit.hidden": {
+      "type": "boolean"
+    },
+    ".meow.search.v1.SearchFileHit.match_source": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileHit.matched_sources": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    ".meow.search.v1.SearchFileHit.modified_at": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileHit.name": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileHit.path": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileHit.size": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.search.v1.SearchFileHit.snippet": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileHit.system": {
+      "type": "boolean"
+    },
+    ".meow.search.v1.SearchFileResultPage": {
+      "properties": {
+        "total": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileResultPage.total"
+        },
+        "available": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileResultPage.available"
+        },
+        "truncated": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileResultPage.truncated"
+        },
+        "tookMs": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileResultPage.took_ms"
+        },
+        "items": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileResultPage.items"
+        },
+        "coverage": {
+          "$ref": "#/$defs/.meow.search.v1.SearchFileResultPage.coverage"
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.search.v1.SearchFileResultPage.next_cursor"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.search.v1.SearchFileResultPage.available": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.search.v1.SearchFileResultPage.coverage": {
+      "$ref": "#/$defs/.meow.search.v1.SearchCoverage"
+    },
+    ".meow.search.v1.SearchFileResultPage.items": {
+      "items": {
+        "$ref": "#/$defs/.meow.search.v1.SearchFileHit"
+      },
+      "type": "array"
+    },
+    ".meow.search.v1.SearchFileResultPage.next_cursor": {
+      "type": "string"
+    },
+    ".meow.search.v1.SearchFileResultPage.took_ms": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.search.v1.SearchFileResultPage.total": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.search.v1.SearchFileResultPage.truncated": {
+      "type": "boolean"
+    }
+  }
+}

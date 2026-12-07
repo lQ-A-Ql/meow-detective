@@ -94,6 +94,22 @@ macro_rules! native_source_test_support {
                     self.refresh_generation();
                 }
 
+                pub(crate) fn catalog_generation(&self) -> domain::evidence_lineage::GenerationRef {
+                    let root = persistence_sqlite::connection::case_root_from_connection(&self.connection)
+                        .unwrap().unwrap();
+                    let connection = if root.join("app.db").exists() {
+                        persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap()
+                    } else {
+                        crate::tests::support::publish_source(&self.connection, 0)
+                    };
+                    let case = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&self.connection)
+                        .case_id(&domain::DataSourceId(self.source_id.clone())).unwrap();
+                    let reference = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&connection)
+                        .current(&case.0, &self.source_id).unwrap().0;
+                    source_kernel::source_runtime::read_scope::SourceReadScope::acquire(&root, &reference)
+                        .unwrap().generation_ref().unwrap()
+                }
+
                 fn refresh_generation(&self) {
                     mark_source_projection_complete(&self.connection, &self.source_id);
                 }

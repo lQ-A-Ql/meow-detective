@@ -20,7 +20,8 @@ pub(crate) mod timeline;
 
 use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
 
-use domain::{CaseId, DataSourceId};
+use domain::structure::SourceCaptureRef;
+use source_kernel::source_runtime::read_scope::SourceReadScope;
 
 use crate::import_analysis::ImportAnalysisMode;
 
@@ -76,8 +77,8 @@ impl NativeProcessingKind {
 pub struct NativeProcessingRequest<'a> {
     pub case_conn: &'a rusqlite::Connection,
     pub case_root: &'a Path,
-    pub case_id: &'a CaseId,
-    pub source_id: &'a DataSourceId,
+    pub capture: SourceCaptureRef,
+    pub scope: SourceReadScope,
     pub cancel: Arc<AtomicBool>,
     pub run_budget: source_kernel::resource_budget::ResourcePool,
     pub kind: NativeProcessingKind,

@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package meow.evidence.v1;
+
+import "meow/common/v1/identity.proto";
+
+message GenerationRef {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+  string generation = 2;
+}
+
+enum ReceiptKind {
+  RECEIPT_KIND_UNSPECIFIED = 0;
+  RECEIPT_KIND_READ_VERIFICATION = 1;
+  RECEIPT_KIND_SNAPSHOT_ANALYSIS = 2;
+  RECEIPT_KIND_SOURCE_PUBLICATION = 3;
+  RECEIPT_KIND_OBSERVATION_PUBLICATION = 4;
+}
+
+message ReceiptRef {
+  ReceiptKind kind = 1;
+  GenerationRef generation = 2;
+  string id = 3;
+}
+
+message FileEvidenceRef {
+  GenerationRef generation = 1;
+  string file_entry_id = 2;
+}
+
+message EvidenceRef {
+  oneof target {
+    FileEvidenceRef file = 1;
+  }
+}

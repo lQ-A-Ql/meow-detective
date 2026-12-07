@@ -10,12 +10,14 @@ mod progress;
 mod queue;
 mod rebuild;
 mod result;
+mod search_recovery;
 mod submission;
 mod waiting;
 mod worker;
 
 pub use import_core::application_events::ApplicationEventSink;
 pub use rebuild::rebuild_timeline;
+pub use search_recovery::enqueue_invalid as rebuild_invalid_search_indexes;
 
 pub const CAPABILITY_TASK_GROUP_PREFIX: &str = "structure-processing|";
 
@@ -30,6 +32,7 @@ pub struct PostImportRuntime {
 pub enum ExecutableCapability {
     Timeline,
     Artifacts,
+    Search,
 }
 
 impl ExecutableCapability {
@@ -37,12 +40,14 @@ impl ExecutableCapability {
         match self {
             Self::Timeline => "timeline",
             Self::Artifacts => "artifacts",
+            Self::Search => "search",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "timeline" => Some(Self::Timeline),
             "artifacts" => Some(Self::Artifacts),
+            "search" => Some(Self::Search),
             _ => None,
         }
     }
@@ -50,10 +55,12 @@ impl ExecutableCapability {
         match self {
             Self::Timeline => NativeProcessingSelection::Timeline,
             Self::Artifacts => NativeProcessingSelection::Artifacts,
+            Self::Search => NativeProcessingSelection::Search,
         }
     }
 }
 
+#[derive(PartialEq, Eq)]
 pub enum RetryOutcome {
     Accepted,
     AlreadyActive,
@@ -88,6 +95,8 @@ pub enum PostImportError {
     ProcessingOutput(#[from] persistence_source::analysis_results::AnalysisResultError),
     #[error(transparent)]
     CaseProjection(#[from] crate::case_projection_service::CaseProjectionScheduleError),
+    #[error(transparent)]
+    Search(#[from] crate::search_service::SearchError),
     #[error("source processing cancelled")]
     Cancelled,
     #[error("source processing is already active")]

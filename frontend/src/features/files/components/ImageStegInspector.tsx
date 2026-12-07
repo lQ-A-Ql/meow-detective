@@ -44,7 +44,7 @@ function AssessmentBlock({ assessment }: { assessment: ImageStegAssessment }) {
                 {t(`fileBrowser.inspector.imageSteg.methods.${method.method}`)}
               </span>
               <span>
-                {formatStegRatio(method.estimate)} · {formatStegScore(method.score)} · {method.samples}
+                {formatStegRatio(method.estimate)} · {formatStegScore(method.score)} · {method.samples.toString()}
               </span>
             </div>
           ))}

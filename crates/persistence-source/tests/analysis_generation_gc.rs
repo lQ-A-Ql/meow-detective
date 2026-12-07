@@ -21,6 +21,7 @@ fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
     std::fs::create_dir_all(&scratch).unwrap();
     let root = tempfile::tempdir_in(scratch).unwrap();
     let case = root.path().join("case");
+    register_case(&case);
     let connection = control::open_source_db(&case, &DataSourceId("source".into())).unwrap();
     let source = detail::open_store_for_write(&connection).unwrap().unwrap();
     let receipt = source
@@ -41,6 +42,22 @@ fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
     )
     .unwrap();
     (root, case, (*source).clone())
+}
+
+fn register_case(root: &Path) {
+    std::fs::create_dir_all(root).unwrap();
+    let connection = persistence_sqlite::open_or_create(&root.join("app.db")).unwrap();
+    persistence_sqlite::runner::run_all(&connection).unwrap();
+    connection
+        .execute("INSERT INTO cases(id,name) VALUES('case','GC source')", [])
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO data_sources(id,case_id,name,kind,source_path)
+             VALUES('source','case','Source','raw','evidence.raw')",
+            [],
+        )
+        .unwrap();
 }
 
 fn generation(source: &SourceStore) -> PathBuf {
@@ -191,6 +208,7 @@ fn reclamation_keeps_the_catalog_generation_referenced_by_the_current_results() 
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-workspaces/gc-catalog");
     std::fs::create_dir_all(&scratch).unwrap();
     let root = tempfile::tempdir_in(scratch).unwrap();
+    register_case(root.path());
     let source_id = DataSourceId("source".into());
     let connection = control::open_source_db(root.path(), &source_id).unwrap();
     let base_name = format!("source.fjall.build.analysis-{}", uuid::Uuid::new_v4());

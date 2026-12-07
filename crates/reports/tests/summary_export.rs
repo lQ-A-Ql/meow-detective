@@ -1,11 +1,9 @@
-use reports::SummaryReportExporter;
-use transport::{
-    commands::ReportScopeDto,
-    dto::{
-        ReportDocumentDto, ReportEntityDto, ReportFormatDto, ReportSourceDto,
-        ReportSourceSummaryDto,
-    },
+use domain::report::{
+    ReportDocument as ReportDocumentDto, ReportEntity as ReportEntityDto,
+    ReportFormat as ReportFormatDto, ReportScope as ReportScopeDto,
+    ReportSource as ReportSourceDto, ReportSourceSummary as ReportSourceSummaryDto,
 };
+use reports::SummaryReportExporter;
 
 #[test]
 fn structured_export_escapes_html_and_preserves_json_data() {
@@ -28,6 +26,22 @@ fn structured_export_escapes_html_and_preserves_json_data() {
             name: "source".into(),
             platform: "windows".into(),
             generation: "analysis-generation".into(),
+            analysis_receipt: domain::evidence_lineage::ReceiptRef::new(
+                domain::evidence_lineage::ReceiptKind::SnapshotAnalysis,
+                domain::evidence_lineage::GenerationRef::new(
+                    domain::structure::SourceRevisionRef {
+                        case_id: "case-1".into(),
+                        source_id: "source-1".into(),
+                        revision: 1,
+                    },
+                    "catalog-generation",
+                )
+                .unwrap(),
+                "receipt-1",
+            )
+            .unwrap(),
+            result_sha256: "a".repeat(64),
+            result_manifest_sha256: "b".repeat(64),
             hash_status: "unavailable".into(),
             summary_available: true,
             summary,

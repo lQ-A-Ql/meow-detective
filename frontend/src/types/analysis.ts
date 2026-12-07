@@ -142,34 +142,14 @@ export type AnalysisWorkStage =
   | 'locatorFlush'
   | 'completion';
 
-export interface AnalysisWorkProgress {
+export type AnalysisWorkProgress = Omit<ProtoWorkProgress, '$typeName' | 'stage'> & {
   stage: AnalysisWorkStage;
-  elapsedMs: number;
-  records: number;
-  bytes: number;
-  complete: boolean;
-}
+};
 
-export interface AnalysisExtractionProgress {
-  runId: string;
-  caseId: string;
-  dataSourceId: string;
-  category: string;
-  label: string;
+export type AnalysisExtractionProgress = Omit<ProtoExtractionProgress, '$typeName' | 'phase' | 'work'> & {
   phase: AnalysisExtractionPhase;
-  totalCandidates: number;
-  processedCandidates: number;
-  structuredCandidates: number;
-  unsupportedCandidates: number;
-  textFallbackCandidates: number;
-  warningCandidates: number;
-  checkpointHitCount: number;
-  artifactCount: number;
-  timelineEventCount: number;
-  currentPath: string | null;
-  detail: string;
   work?: AnalysisWorkProgress;
-}
+};
 
 export interface AnalysisExtractionPageRequest {
   dataSourceId: string;
@@ -270,38 +250,13 @@ export interface AndroidAnalysisRun {
   warnings: string[];
 }
 
-export interface ClassifiedFileRow {
-  fileId: string;
-  name: string;
-  path: string;
-  size: number;
-  magicType?: string;
-  classificationSource: 'magic' | 'metadata' | string;
-}
-
-export interface ClassificationSubcategory {
-  name: string;
-  fileCount: number;
-  totalSize: number;
-  files: ClassifiedFileRow[];
-  truncated: boolean;
-}
-
-export interface ClassificationGroup {
-  category: string;
-  displayName: string;
-  fileCount: number;
-  totalSize: number;
-  subcategories: ClassificationSubcategory[];
-}
-
-export interface FileClassificationBoard {
-  status: AnalysisParseStatus;
-  generatedAt: string;
-  totalFiles: number;
-  totalSize: number;
-  magicClassifiedCount: number;
-  metadataClassifiedCount: number;
-  groups: ClassificationGroup[];
-  warnings?: string[];
-}
+export type {
+  ClassifiedFile as ClassifiedFileRow,
+  ClassificationSubcategory,
+  ClassificationGroup,
+  FileClassificationBoard,
+} from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
+import type {
+  AnalysisExtractionProgress as ProtoExtractionProgress,
+  AnalysisWorkProgress as ProtoWorkProgress,
+} from '@/gen/proto/meow/events/analysis/v1/analysis_pb';

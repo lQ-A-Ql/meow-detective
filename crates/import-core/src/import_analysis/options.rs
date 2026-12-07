@@ -53,8 +53,9 @@ impl JobOutcomeCounts {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SearchIndexPhaseOptions {
+    pub scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     pub publication_lease: Option<source_kernel::source_runtime::SourcePublicationLease>,
     pub case_root: PathBuf,
     pub db_path: PathBuf,

@@ -28,8 +28,8 @@ describe('import progress contract models', () => {
     const partial = {
       kind: 'timelineBuckets',
       scopeId: 'case-1',
-      readyCount: 6,
-      totalEstimate: 12,
+      readyCount: 6n,
+      totalEstimate: 12n,
       queryKey: 'timeline:buckets:case-1',
       freshness: 'partial',
     } satisfies PartialResult;
@@ -42,14 +42,14 @@ describe('import progress contract models', () => {
       percent: 42,
       detail: 'Merging worker output',
       metrics: {
-        elapsedMs: 250,
-        rssMb: 512,
+        elapsedMs: 250n,
+        rssMb: 512n,
         workers: 4,
-        rowsProcessed: 10,
-        rowsTotal: 20,
+        rowsProcessed: 10n,
+        rowsTotal: 20n,
         rowsPerSec: 40,
-        bytesProcessed: 1024,
-        bytesTotal: 2048,
+        bytesProcessed: 1024n,
+        bytesTotal: 2048n,
         mbPerSec: 8.5,
         warnings: 1,
         skipped: 2,
@@ -63,7 +63,7 @@ describe('import progress contract models', () => {
     expect(payload.phase).toBe('mergeAnalysis');
     expect(payload.state).toBe('partial');
     expect(payload.percent).toBe(42);
-    expect(payload.metrics.rssMb).toBe(512);
+    expect(payload.metrics.rssMb).toBe(512n);
     expect(payload.partialResults[0].kind).toBe('timelineBuckets');
     expect(payload.cancelRequested).toBe(false);
   });
@@ -128,16 +128,16 @@ describe('import progress contract models', () => {
     const cache = {
       cacheKey: 'case:files',
       state: 'warming',
-      indexedCount: 12,
-      totalCount: 20,
+      indexedCount: 12n,
+      totalCount: 20n,
       updatedAt: '2026-06-05T00:03:00Z',
     } satisfies IndexCacheStatus;
     const reportSummary = {
       reportId: 'perf-1',
       jobId: 'job-1',
       generatedAt: '2026-06-05T00:04:00Z',
-      elapsedMs: 3000,
-      peakMemoryBytes: 65536,
+      elapsedMs: 3000n,
+      peakMemoryBytes: 65536n,
       summary: 'Import completed within budget',
     } satisfies PerformanceReportSummary;
     const report = {

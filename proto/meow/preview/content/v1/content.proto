@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package meow.preview.content.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/binding.proto";
+
+message PreviewSessionRequest {
+  string handle_id = 1;
+}
+
+message TextPreviewRequest {
+  string handle_id = 1;
+  optional uint32 max_bytes = 2;
+}
+
+message TextPreview {
+  string content = 1;
+  string encoding = 2;
+  bool is_truncated = 3;
+  uint32 line_count = 4;
+  bool is_binary = 5;
+  optional string language = 6;
+  optional string hex_dump = 7;
+  meow.evidence.v1.EvidenceBinding binding = 8;
+}
+
+message TextPreviewResponse {
+  oneof result {
+    TextPreview value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message DocumentRow {
+  repeated string cells = 1;
+}
+
+message DocumentTable {
+  repeated string columns = 1;
+  repeated DocumentRow rows = 2;
+}
+
+message DocumentSection {
+  string title = 1;
+  repeated string lines = 2;
+  optional DocumentTable table = 3;
+}
+
+message DocumentPreview {
+  string kind = 1;
+  string summary = 2;
+  repeated DocumentSection sections = 3;
+  bool truncated = 4;
+  repeated string warnings = 5;
+  meow.evidence.v1.EvidenceBinding binding = 6;
+}
+
+message DocumentPreviewResponse {
+  oneof result {
+    DocumentPreview value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ImagePreview {
+  bytes data = 1;
+  string mime_type = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  uint64 size = 5;
+  meow.evidence.v1.EvidenceBinding binding = 6;
+}
+
+message ImagePreviewResponse {
+  oneof result {
+    ImagePreview value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message MediaUrl {
+  string handle_id = 1;
+  reserved 2;
+  reserved "url";
+  string mime_type = 3;
+  uint64 size = 4;
+  meow.evidence.v1.EvidenceBinding binding = 5;
+}
+
+message MediaUrlResponse {
+  oneof result {
+    MediaUrl value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

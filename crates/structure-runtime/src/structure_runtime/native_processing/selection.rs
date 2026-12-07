@@ -8,6 +8,7 @@ use super::super::{goal_requirements::validate_analysis_profiles, RuntimeError};
 pub enum NativeProcessingSelection {
     All,
     Artifacts,
+    Search,
     Timeline,
 }
 
@@ -16,6 +17,7 @@ impl NativeProcessingSelection {
         match self {
             Self::All => "native-import",
             Self::Artifacts => "native-artifacts",
+            Self::Search => "native-search",
             Self::Timeline => "native-timeline",
         }
     }
@@ -38,6 +40,7 @@ impl NativeProcessingSelection {
                 NativeProcessingKind::Artifacts,
                 NativeProcessingKind::Android,
             ],
+            Self::Search => &[NativeProcessingKind::Search],
             Self::Timeline => &[NativeProcessingKind::Timeline],
         }
     }

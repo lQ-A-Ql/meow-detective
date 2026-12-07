@@ -5,20 +5,27 @@ use crate::file_service::{
     },
     FileServiceError,
 };
+use domain::{
+    evidence_lineage::GenerationRef,
+    file_catalog::{FileChildrenPage, FileTreeNode},
+};
 use domain::{EntryType, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
-use transport::dto::{FileChildrenDto, FileTreeNodeDto};
 
 use crate::partition_query_service::PartitionQueryRepo as PartitionRepo;
-pub fn get_file_tree_real(conn: &Connection) -> Result<Vec<FileTreeNodeDto>, FileServiceError> {
-    get_file_tree_real_with_visibility(conn, false)
+pub fn get_file_tree_real(
+    conn: &Connection,
+    generation: &GenerationRef,
+) -> Result<Vec<FileTreeNode>, FileServiceError> {
+    get_file_tree_real_with_visibility(conn, false, generation)
 }
 
 pub fn get_file_tree_real_with_visibility(
     conn: &Connection,
     show_hidden: bool,
-) -> Result<Vec<FileTreeNodeDto>, FileServiceError> {
+    generation: &GenerationRef,
+) -> Result<Vec<FileTreeNode>, FileServiceError> {
     let repo = FileRepo::new(conn);
     let roots = repo.find_root_directories_visible(show_hidden)?;
 
@@ -44,19 +51,21 @@ pub fn get_file_tree_real_with_visibility(
             if looks_like_raw_fs_root_name(&entry.name) {
                 let mut normalized = entry.clone();
                 normalized.name = normalized_bare_root_name_from_partitions(entry, partitions);
-                Ok(file_entry_to_tree_node_with_partition_hint(
+                file_entry_to_tree_node_with_partition_hint(
                     &normalized,
                     0,
                     Some(has_children),
                     should_mark_root_as_partition(partitions),
-                ))
+                    generation,
+                )
             } else {
-                Ok(file_entry_to_tree_node_with_partition_hint(
+                file_entry_to_tree_node_with_partition_hint(
                     entry,
                     0,
                     Some(has_children),
                     should_mark_root_as_partition(partitions),
-                ))
+                    generation,
+                )
             }
         })
         .collect()
@@ -88,8 +97,9 @@ pub fn get_file_children_lazy(
     parent_id: &str,
     offset: u64,
     limit: u32,
-) -> Result<FileChildrenDto, FileServiceError> {
-    get_file_children_lazy_with_visibility(conn, parent_id, offset, limit, false)
+    generation: &GenerationRef,
+) -> Result<FileChildrenPage, FileServiceError> {
+    get_file_children_lazy_with_visibility(conn, parent_id, offset, limit, false, generation)
 }
 
 pub fn get_file_children_lazy_with_visibility(
@@ -98,17 +108,18 @@ pub fn get_file_children_lazy_with_visibility(
     offset: u64,
     limit: u32,
     show_hidden: bool,
-) -> Result<FileChildrenDto, FileServiceError> {
+    generation: &GenerationRef,
+) -> Result<FileChildrenPage, FileServiceError> {
     let repo = FileRepo::new(conn);
     let parent = match repo.find_by_id(&FileEntryId(parent_id.to_string()))? {
         Some(entry) if entry.entry_type == EntryType::Directory => entry,
         _ => {
-            return Ok(FileChildrenDto {
+            return Ok(FileChildrenPage {
                 children: vec![],
                 total_count: 0,
-                offset: Some(offset),
-                limit: Some(limit),
-                truncated: Some(false),
+                offset,
+                limit,
+                truncated: false,
             })
         }
     };
@@ -127,15 +138,15 @@ pub fn get_file_children_lazy_with_visibility(
         .iter()
         .map(|entry| {
             let has_children = child_counts.get(&entry.id.0).copied().unwrap_or(false);
-            file_entry_to_tree_node(entry, child_depth, Some(has_children))
+            file_entry_to_tree_node(entry, child_depth, Some(has_children), generation)
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
 
-    Ok(FileChildrenDto {
+    Ok(FileChildrenPage {
         children: child_nodes,
         total_count,
-        offset: Some(offset),
-        limit: Some(limit),
-        truncated: Some(offset + (limit as u64) < total_count),
+        offset,
+        limit,
+        truncated: offset + (limit as u64) < total_count,
     })
 }

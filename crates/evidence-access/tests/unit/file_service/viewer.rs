@@ -1681,7 +1681,14 @@ fn prepared_ntfs_session_rejects_source_revision_changes() {
         &connection,
         &root,
         &case_id,
-        "ds:revision-preview:mft:0:6",
+        &crate::file_service::get_file_metadata_for_case(
+            &connection,
+            &root,
+            &case_id,
+            "ds:revision-preview:mft:0:6",
+        )
+        .unwrap()
+        .evidence_ref,
     )
     .unwrap();
     let request = FileRangeRequest {

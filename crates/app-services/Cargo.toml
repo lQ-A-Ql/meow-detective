@@ -10,6 +10,7 @@ chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tempfile.workspace = true
 tracing.workspace = true
 crossbeam-channel.workspace = true
 rayon.workspace = true
@@ -51,7 +52,6 @@ zeroize.workspace = true
 regex.workspace = true
 unicode-normalization = { workspace = true }
 zip.workspace = true
-tempfile.workspace = true
 base64.workspace = true
 libloading.workspace = true
 
@@ -69,7 +69,6 @@ crc32fast.workspace = true
 sha1.workspace = true
 dirs.workspace = true
 rusqlite = { workspace = true, features = ["functions"] }
-tempfile.workspace = true
 sha2.workspace = true
 testing.workspace = true
 winpe-maintenance.workspace = true

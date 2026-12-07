@@ -45,6 +45,18 @@ pub async fn open_case(
     recover_interrupted_jobs(&app_state);
     crate::case_projection_jobs::recover_pending(&app_state.task_manager, &app, &dto.id, &root)?;
     crate::post_import_scheduler::enqueue_case_pending(&app_state, Some(&app), &dto.id, &root)?;
+    app_services::post_import_service::rebuild_invalid_search_indexes(
+        &crate::post_import_scheduler::runtime(&app_state, Some(&app)),
+        &root,
+        &domain::CaseId(dto.id.clone()),
+    )
+    .map_err(CommandError::from_typed_service_error)?;
+    drop(_lifecycle);
+    let snapshot = super::super::command_support::require_active_case(&app_state)?;
+    if snapshot.case_id != dto.id {
+        return Err(CommandError::conflict("案件已经切换"));
+    }
+    crate::mcp_host::recovery::recover_pending(&app_state, &snapshot)?;
     event_bridge::emit_case_opened(&app, &dto.id, &dto.name);
     Ok(dto)
 }

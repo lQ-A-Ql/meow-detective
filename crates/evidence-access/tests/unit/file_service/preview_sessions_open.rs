@@ -1,7 +1,7 @@
 use super::*;
+use crate as evidence;
 use crate::file_service::PreviewPartitionCandidate;
 use domain::DataSourceId;
-use crate as evidence;
 
 #[allow(dead_code)]
 #[path = "../../support/registered_verification.rs"]

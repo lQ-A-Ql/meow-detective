@@ -5,6 +5,8 @@
  * this file. Do not use bare string literals in API modules.
  */
 export const COMMANDS = {
+  events: { SUBSCRIBE: 'subscribe_events', UNSUBSCRIBE: 'unsubscribe_events' },
+  applicationLog: { READ: 'read_application_logs', GET: 'get_application_log', REOPEN: 'reopen_application_log_writer' },
   appUpdate: { INFO: 'get_app_update_info', CHECK: 'check_app_update', INSTALL: 'install_app_update' },
   carving: { SEARCH: 'search_carved_artifacts', READ: 'read_carved_artifact_range', EXPORT: 'export_carved_artifact' },
   evidenceTasks: {
@@ -59,6 +61,7 @@ export const COMMANDS = {
     GET_FILE_TREE_REQUEST: 'get_file_tree_request',
     LIST_LOCAL_DISKS: 'list_local_disks',
     GET_FILE_ROWS_REQUEST: 'get_file_rows_request',
+    GET_FILE_METADATA: 'get_file_metadata',
     IMPORT_DATA_SOURCE: 'import_data_source',
     GET_FILE_CHILDREN_REQUEST: 'get_file_children_request',
     OPEN_FILE_HANDLE_REQUEST: 'open_file_handle_request',
@@ -188,6 +191,7 @@ export const COMMANDS = {
   capability: {
     GET_SOURCE_CAPABILITIES: 'get_source_capabilities',
     RETRY_SOURCE_CAPABILITY: 'retry_source_capability',
+    CANCEL_SOURCE_CAPABILITY: 'cancel_source_capability',
   },
   notebook: {
     LIST_NOTEBOOK_ENTRIES: 'list_notebook_entries',

@@ -7,22 +7,22 @@ use app_services::search_service::{
     clear_source_file_search_cache, search_files_for_case, search_files_for_case_cursor,
     SearchError,
 };
+use domain::{
+    file_catalog::FileSortDirection,
+    file_search::{SearchEntryType, SearchFileResultPage, SearchFilesRequest, SearchSortKey},
+};
 use fixture::{document, SearchCase};
 use persistence_source::fjall::instrumentation::{ProcessMeasurement, StorageCounters};
-use transport::commands::{
-    FileSortDirectionDto, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
-};
-use transport::dto::SearchFileResultPageDto;
 
 fn request(limit: u32) -> SearchFilesRequest {
     SearchFilesRequest {
         query: String::new(),
         match_path: false,
-        entry_type: SearchEntryTypeDto::Any,
+        entry_type: SearchEntryType::Any,
         extensions: Vec::new(),
         data_source_ids: Vec::new(),
-        sort_key: SearchSortKeyDto::Name,
-        sort_direction: FileSortDirectionDto::Asc,
+        sort_key: SearchSortKey::Name,
+        sort_direction: FileSortDirection::Asc,
         offset: 0,
         limit,
         cursor: None,
@@ -32,7 +32,7 @@ fn request(limit: u32) -> SearchFilesRequest {
 fn page(
     case: &SearchCase,
     request: &SearchFilesRequest,
-) -> Result<SearchFileResultPageDto, SearchError> {
+) -> Result<SearchFileResultPage, SearchError> {
     let connection = case.active.connection().unwrap();
     search_files_for_case_cursor(
         &connection,
@@ -45,7 +45,7 @@ fn page(
 fn measured_page(
     case: &SearchCase,
     request: &SearchFilesRequest,
-) -> (SearchFileResultPageDto, StorageCounters) {
+) -> (SearchFileResultPage, StorageCounters) {
     let measurement = ProcessMeasurement::start().unwrap();
     let result = page(case, request).unwrap();
     let counters = measurement.snapshot();
@@ -63,6 +63,8 @@ fn real_source_indexes_reuse_sessions_merge_pages_and_expire_generations() {
     let (first, cold) = measured_page(&case, &current);
     assert_eq!(cold.search_index_opens, 64);
     assert_eq!(cold.query_session_opens, 64);
+    assert_eq!(cold.search_input_resolutions, 64);
+    assert_eq!(cold.search_input_validations, 128);
     assert!(cold.ranked_hits <= 64 * 50);
     assert!(cold.merge_comparisons > 0 && cold.merge_comparisons < 2_000);
     assert!(first.coverage.complete);
@@ -76,6 +78,8 @@ fn real_source_indexes_reuse_sessions_merge_pages_and_expire_generations() {
     let (second, hot) = measured_page(&case, &current);
     assert_eq!(hot.search_index_opens, 0);
     assert_eq!(hot.query_session_opens, 0);
+    assert_eq!(hot.search_input_resolutions, 64);
+    assert_eq!(hot.search_input_validations, 128);
     assert!(hot.ranked_hits <= 64 * 50);
     actual.extend(second.items.into_iter().map(|item| item.file_id));
     current.cursor = second.next_cursor;
@@ -167,4 +171,27 @@ fn real_source_indexes_reuse_sessions_merge_pages_and_expire_generations() {
         page(&case, &stale),
         Err(SearchError::InvalidInput(_))
     ));
+}
+
+#[test]
+fn published_input_resolution_and_validation_are_constant_per_source_and_page() {
+    let case = SearchCase::new();
+    let documents = (0..256).map(document).collect::<Vec<_>>();
+    for source in ["a", "b"] {
+        case.add_source(source, &documents);
+    }
+    page(&case, &request(1)).unwrap();
+    let (small, small_work) = measured_page(&case, &request(1));
+    let (large, large_work) = measured_page(&case, &request(500));
+    assert_eq!(small.items.len(), 1);
+    assert_eq!(large.items.len(), 500);
+    for work in [small_work, large_work] {
+        assert_eq!(work.search_input_resolutions, 2);
+        assert_eq!(work.search_input_validations, 4);
+        assert_eq!(work.search_index_opens, 0);
+        assert_eq!(work.query_session_opens, 0);
+    }
+    assert_eq!(small_work.point_reads, large_work.point_reads);
+    assert_eq!(small_work.scan_calls, large_work.scan_calls);
+    assert_eq!(small_work.scan_entries, large_work.scan_entries);
 }

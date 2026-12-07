@@ -16,34 +16,14 @@ export type ImportPhase =
 export type ImportPhaseState =
   'pending' | 'running' | 'completed' | 'skipped' | 'cancelling' | 'cancelled' | 'failed' | 'partial';
 
-export interface ImportPhaseMetrics {
-  elapsedMs?: number;
-  rssMb: number;
-  workers: number;
-  rowsProcessed: number;
-  rowsTotal?: number;
-  rowsPerSec?: number;
-  bytesProcessed: number;
-  bytesTotal?: number;
-  mbPerSec?: number;
-  warnings: number;
-  skipped: number;
-  failed: number;
-}
+export type ImportPhaseMetrics = Omit<ProtoMetrics, '$typeName'>;
 
-export interface ImportPhaseProgress {
-  jobId: string;
-  caseId: string;
-  dataSourceId?: string;
+export type ImportPhaseProgress = Omit<ProtoPhase, '$typeName' | 'phase' | 'state' | 'metrics' | 'partialResults'> & {
   phase: ImportPhase;
   state: ImportPhaseState;
-  percent: number;
-  detail: string;
   metrics: ImportPhaseMetrics;
   partialResults: PartialResult[];
-  cancellable: boolean;
-  cancelRequested: boolean;
-}
+};
 
 export type PartialResultKind =
   | 'fileTree'
@@ -57,56 +37,29 @@ export type PartialResultKind =
 
 export type ResultFreshness = 'ready' | 'partial' | 'deferred' | 'stale' | 'invalidated';
 
-export interface PartialResult {
+export type PartialResult = Omit<ProtoPartial, '$typeName' | 'kind' | 'freshness'> & {
   kind: PartialResultKind;
-  scopeId: string;
-  readyCount: number;
-  totalEstimate?: number;
-  queryKey: string;
   freshness: ResultFreshness;
-}
+};
 
 export type CancelReason = 'userRequested' | 'caseClosing' | 'memoryLimit' | 'superseded';
 
 export type CancellationState = 'notRequested' | 'requested' | 'acknowledged' | 'draining' | 'cancelled' | 'timedOut';
 
-export interface JobCancellation {
-  jobId: string;
-  requestedAt?: string;
-  acknowledgedAt?: string;
+export type JobCancellation = Omit<ProtoCancellation, '$typeName' | 'state'> & {
   state: CancellationState;
-  safeToClose: boolean;
-  detail: string;
-}
+};
 
-export interface IndexCacheStatus {
-  cacheKey: string;
-  state: string;
-  indexedCount: number;
-  totalCount?: number;
-  updatedAt: string;
-  message?: string;
-}
+export type IndexCacheStatus = Omit<ProtoCache, '$typeName'>;
 
-export interface PerformanceReportSummary {
-  reportId: string;
-  jobId?: string;
-  generatedAt: string;
-  elapsedMs: number;
-  peakMemoryBytes?: number;
-  summary: string;
-}
+export type PerformanceReportSummary = Omit<ProtoPerformanceSummary, '$typeName'>;
 
-export interface PerformanceMetric {
-  key: string;
-  value: number;
-  unit: string;
-}
+export type PerformanceMetric = Omit<ProtoMetric, '$typeName'>;
 
-export interface PerformanceReport {
+export type PerformanceReport = Omit<ProtoPerformance, '$typeName' | 'summary' | 'metrics'> & {
   summary: PerformanceReportSummary;
   metrics: PerformanceMetric[];
-}
+};
 
 export interface WarningItem {
   id: string;
@@ -119,3 +72,13 @@ export interface TraceItem {
   ts: string;
   message: string;
 }
+import type {
+  ImportPhaseMetrics as ProtoMetrics,
+  ImportPhaseProgress as ProtoPhase,
+  PartialResult as ProtoPartial,
+  JobCancellation as ProtoCancellation,
+  IndexCacheStatus as ProtoCache,
+  PerformanceReportSummary as ProtoPerformanceSummary,
+  PerformanceMetric as ProtoMetric,
+  PerformanceReport as ProtoPerformance,
+} from '@/gen/proto/meow/events/imports/v1/import_pb';

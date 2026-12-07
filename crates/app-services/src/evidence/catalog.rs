@@ -1,9 +1,9 @@
+use domain::file_catalog::{
+    FileChildrenPage, FileChildrenRequest, FileJumpContext, FileJumpRequest, FileRowsPage,
+    FileRowsRequest, FileTreeNode, FileTreeRequest,
+};
 use domain::CaseId;
 use evidence_access::file_service;
-use transport::commands::{
-    GetFileChildrenRequest, GetFileJumpContextRequest, GetFileRowsRequest, GetFileTreeRequest,
-};
-use transport::dto::{FileChildrenDto, FileJumpContextDto, FileRowsPageDto, FileTreeNodeDto};
 
 pub struct EvidenceContext<'a> {
     pub connection: &'a rusqlite::Connection,
@@ -13,8 +13,8 @@ pub struct EvidenceContext<'a> {
 
 pub fn children(
     context: &EvidenceContext<'_>,
-    request: &GetFileChildrenRequest,
-) -> Result<FileChildrenDto, file_service::FileServiceError> {
+    request: &FileChildrenRequest,
+) -> Result<FileChildrenPage, file_service::FileServiceError> {
     file_service::get_file_children_for_case(
         context.connection,
         context.case_root,
@@ -28,8 +28,8 @@ pub fn children(
 
 pub fn tree(
     context: &EvidenceContext<'_>,
-    request: &GetFileTreeRequest,
-) -> Result<Vec<FileTreeNodeDto>, file_service::FileServiceError> {
+    request: &FileTreeRequest,
+) -> Result<Vec<FileTreeNode>, file_service::FileServiceError> {
     file_service::get_file_tree_for_case(
         context.connection,
         context.case_root,
@@ -38,10 +38,22 @@ pub fn tree(
     )
 }
 
+pub fn metadata(
+    context: &EvidenceContext<'_>,
+    file_id: &str,
+) -> Result<domain::file_catalog::FileEntryRow, file_service::FileServiceError> {
+    file_service::get_file_metadata_for_case(
+        context.connection,
+        context.case_root,
+        context.case_id,
+        file_id,
+    )
+}
+
 pub fn rows(
     context: &EvidenceContext<'_>,
-    request: &GetFileRowsRequest,
-) -> Result<FileRowsPageDto, file_service::FileServiceError> {
+    request: &FileRowsRequest,
+) -> Result<FileRowsPage, file_service::FileServiceError> {
     file_service::get_file_rows_for_case(
         context.connection,
         context.case_root,
@@ -52,8 +64,8 @@ pub fn rows(
 
 pub fn jump(
     context: &EvidenceContext<'_>,
-    request: &GetFileJumpContextRequest,
-) -> Result<FileJumpContextDto, file_service::FileServiceError> {
+    request: &FileJumpRequest,
+) -> Result<FileJumpContext, file_service::FileServiceError> {
     file_service::get_file_jump_context_for_case(
         context.connection,
         context.case_root,

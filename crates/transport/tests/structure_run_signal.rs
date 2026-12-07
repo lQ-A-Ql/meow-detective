@@ -1,7 +1,4 @@
-use transport::{
-    dto::{StructureRunSignalDto, StructureRunSignalScopeDto},
-    events::EventTopic,
-};
+use transport::dto::{StructureRunSignalDto, StructureRunSignalScopeDto};
 
 #[test]
 fn run_activity_and_target_signals_preserve_exact_persisted_sequences() {
@@ -37,10 +34,6 @@ fn run_activity_and_target_signals_preserve_exact_persisted_sequences() {
         );
         assert!(json.contains("\"sequence\":\"18446744073709551615\""));
     }
-    assert_eq!(
-        EventTopic::StructureRunChanged.as_str(),
-        "structure-run-changed"
-    );
 }
 
 #[test]

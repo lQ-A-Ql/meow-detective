@@ -1,25 +1,22 @@
 use crate::CsvExporter;
+use domain::report::{ReportDocument, ReportFormat, ReportScope, ReportSection};
 use infrastructure::text::html_escape;
 use std::io::{self, Write};
-use transport::{
-    commands::ReportScopeDto,
-    dto::{ReportDocumentDto, ReportFormatDto, ReportSectionDto},
-};
 
 pub struct SummaryReportExporter;
 
 impl SummaryReportExporter {
     pub fn export(
         writer: &mut impl Write,
-        document: &ReportDocumentDto,
-        format: ReportFormatDto,
+        document: &ReportDocument,
+        format: ReportFormat,
     ) -> io::Result<()> {
-        if format == ReportFormatDto::Json {
+        if format == ReportFormat::Json {
             return serde_json::to_writer_pretty(writer, document).map_err(io::Error::other);
         }
         let rows = rows(document, &document.scope);
         match format {
-            ReportFormatDto::Html => {
+            ReportFormat::Html => {
                 writeln!(writer, "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><title>{}</title><body><h1>{}</h1><table><thead><tr><th>来源</th><th>章节</th><th>对象</th><th>字段</th><th>内容</th></tr></thead><tbody>", html_escape(&document.case_name), html_escape(&document.case_name))?;
                 for row in rows {
                     writeln!(
@@ -34,12 +31,12 @@ impl SummaryReportExporter {
                 }
                 writeln!(writer, "</tbody></table></body></html>")
             }
-            ReportFormatDto::Csv => CsvExporter::export_rows(
+            ReportFormat::Csv => CsvExporter::export_rows(
                 writer,
                 &["source", "section", "entity", "field", "value"],
                 &rows,
             ),
-            ReportFormatDto::Markdown => {
+            ReportFormat::Markdown => {
                 writeln!(
                     writer,
                     "# {}\n\n| 来源 | 章节 | 对象 | 字段 | 内容 |\n| --- | --- | --- | --- | --- |",
@@ -57,12 +54,12 @@ impl SummaryReportExporter {
                 }
                 Ok(())
             }
-            ReportFormatDto::Json => unreachable!(),
+            ReportFormat::Json => unreachable!(),
         }
     }
 }
 
-fn rows(document: &ReportDocumentDto, scope: &ReportScopeDto) -> Vec<Vec<String>> {
+fn rows(document: &ReportDocument, scope: &ReportScope) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     for (field, value) in [
         ("案件名称", document.case_name.as_str()),
@@ -111,7 +108,7 @@ fn rows(document: &ReportDocumentDto, scope: &ReportScopeDto) -> Vec<Vec<String>
     rows
 }
 
-fn section_rows(rows: &mut Vec<Vec<String>>, source: &str, name: &str, section: &ReportSectionDto) {
+fn section_rows(rows: &mut Vec<Vec<String>>, source: &str, name: &str, section: &ReportSection) {
     push(
         rows,
         source,

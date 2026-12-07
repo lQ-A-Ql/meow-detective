@@ -27,7 +27,7 @@ export function LogDetailsView({ model }: { model: LogWorkspaceModel }) {
               <dt>{t('logs.module')}</dt>
               <dd>{record.target}</dd>
               <dt>{t('logs.sequence')}</dt>
-              <dd>{record.sequence}</dd>
+              <dd>{record.sequence.toString()}</dd>
               <dt>{t('logs.thread')}</dt>
               <dd>{record.threadName ?? record.threadId}</dd>
               {Object.entries(record.fields).map(([key, value]) => (

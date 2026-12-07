@@ -8,5 +8,5 @@ license.workspace = true
 [dependencies]
 serde_json.workspace = true
 infrastructure.workspace = true
-transport.workspace = true
+domain.workspace = true
 

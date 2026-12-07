@@ -25,6 +25,10 @@ import {
 } from '@/types/models';
 import { COMMANDS } from './commands';
 import { apiClient } from './client';
+import { protobufValue } from './protobuf';
+import {
+  GetFileClassificationBoardRequestSchema, GetFileClassificationBoardResponseSchema,
+} from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
 
 export async function getSystemInfo(dataSourceId: string): Promise<AnalysisSystemInfo> {
   return apiClient.request(COMMANDS.analysis.GET_SYSTEM_INFO, { request: { dataSourceId } });
@@ -34,9 +38,11 @@ export async function getFileClassificationBoard(
   dataSourceId: string,
   magicLimit = 300,
 ): Promise<FileClassificationBoard> {
-  return apiClient.request(COMMANDS.analysis.GET_FILE_CLASSIFICATION_BOARD, {
-    request: { dataSourceId, sampleSize: magicLimit },
-  });
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.GET_FILE_CLASSIFICATION_BOARD, GetFileClassificationBoardRequestSchema,
+    { dataSourceId, sampleSize: magicLimit }, GetFileClassificationBoardResponseSchema,
+  );
+  return protobufValue(response.result);
 }
 
 export async function getEvidenceClassificationSummary(dataSourceId: string): Promise<EvidenceClassificationSummary> {

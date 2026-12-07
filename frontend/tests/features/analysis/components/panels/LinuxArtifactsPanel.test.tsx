@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { LinuxArtifactsPanel } from '@/features/analysis/components/panels/LinuxArtifactsPanel';
 import type { LinuxArtifactSummary } from '@/types/models';
+import { fileReferenceMessage } from '../../../../support/file-reference-message';
 
 function baseSummary(overrides: Partial<LinuxArtifactSummary> = {}): LinuxArtifactSummary {
   return {
@@ -233,6 +234,7 @@ describe('LinuxArtifactsPanel', () => {
         {
           artifactId: 'config-1',
           fileId: 'file-1',
+          evidenceRef: fileReferenceMessage('file-1'),
           sourcePath: '/etc/passwd',
           configKind: 'passwdAccount',
           line: '',

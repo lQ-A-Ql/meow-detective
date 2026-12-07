@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSelectionStore } from '@/stores/selection-store';
 import { useNavigate } from 'react-router';
 import { useCurrentCase, useDataSources } from '@/features/case/hooks';
 import { useCapabilityMatrix } from '@/features/capability/hooks';
@@ -15,6 +16,7 @@ import { useFileExtractionModel } from '@/features/files/hooks/use-file-extracti
 import { useUiStore } from '@/stores/ui-store';
 import { partitionIndexFromRootName } from '@/lib/partition-display';
 import type { DataSourcePartition } from '@/types/models';
+import { CapabilityKind } from '@/types/models';
 import { errorMessage } from '@/lib/errors';
 import { parseSourceScopedFileId } from './source-scoped-file-id';
 import { useNestedEvidenceModel } from './hooks/use-nested-evidence-model';
@@ -50,7 +52,10 @@ export function useFileBrowserModel() {
 
   const { data: capabilityMatrix } = useCapabilityMatrix();
   const browsableDataSources = useMemo(
-    () => (dataSources ?? []).filter((source) => isSourceCapabilityEligible(capabilityMatrix, source.id, 'catalog')),
+    () =>
+      (dataSources ?? []).filter((source) =>
+        isSourceCapabilityEligible(capabilityMatrix, source.id, CapabilityKind.CATALOG),
+      ),
     [dataSources, capabilityMatrix],
   );
 
@@ -104,6 +109,12 @@ export function useFileBrowserModel() {
   });
 
   const selectedFile = pagination.rows?.find((row) => row.id === selectedFileId);
+  useEffect(() => {
+    if (selectedFile)
+      useSelectionStore.setState({
+        selectedFileReference: { id: selectedFile.id, evidenceRef: selectedFile.evidenceRef },
+      });
+  }, [selectedFile]);
 
   const activePartitionContext = useMemo(() => {
     const node = findActivePartitionNode(tree.treeNodes, tree.activeDirectoryId);
@@ -148,8 +159,13 @@ export function useFileBrowserModel() {
     currentCase?.id,
     selectedFile?.id,
     selectedFile?.entryType === 'file',
+    selectedFile?.evidenceRef,
   );
-  const imageSteg = useImageSteg(selectedFile?.entryType === 'file' ? selectedFile.id : undefined, currentCase?.id);
+  const imageSteg = useImageSteg(
+    selectedFile?.entryType === 'file' ? selectedFile.id : undefined,
+    currentCase?.id,
+    selectedFile?.evidenceRef,
+  );
   const digestSource = dataSources?.find(
     (source) =>
       source.id ===

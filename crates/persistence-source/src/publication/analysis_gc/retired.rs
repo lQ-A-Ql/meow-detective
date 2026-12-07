@@ -5,7 +5,10 @@ use super::{
 use crate::control::connections::SourceGenerationGcGuard;
 use domain::DataSourceId;
 use persistence_sqlite::{DbError, DbResult};
-use std::path::Path;
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 struct ClosedTarget {
     _runtime: crate::runtime::SourceStoreCloseGuard,
@@ -35,13 +38,14 @@ pub(super) fn stage(
     current: &Path,
     original: &Path,
     source: &DataSourceId,
+    published: &HashSet<PathBuf>,
 ) -> DbResult<Option<PendingIntent>> {
     if original == current || original.parent() != Some(directory) {
         return Err(DbError::System(
             "cleanup target is not a retired generation".into(),
         ));
     }
-    if required_catalog(current, original)? {
+    if published.contains(original) || required_catalog(current, original)? {
         return Ok(None);
     }
     let Some(_closed) = close(original)? else {
@@ -64,11 +68,12 @@ pub(super) fn start(
     current: &Path,
     original: &Path,
     source: &DataSourceId,
+    published: &HashSet<PathBuf>,
 ) -> DbResult<bool> {
-    let Some(intent) = stage(guard, directory, current, original, source)? else {
+    let Some(intent) = stage(guard, directory, current, original, source, published)? else {
         return Ok(false);
     };
-    resume(guard, directory, current, intent)
+    resume(guard, directory, current, intent, published)
 }
 
 pub(super) fn resume(
@@ -76,10 +81,11 @@ pub(super) fn resume(
     directory: &Path,
     current: &Path,
     intent: PendingIntent,
+    published: &HashSet<PathBuf>,
 ) -> DbResult<bool> {
     let original = intent.original(directory);
     let quarantine = intent.quarantine(directory);
-    if required_catalog(current, &original)? {
+    if published.contains(&original) || required_catalog(current, &original)? {
         return Ok(false);
     }
     if quarantine.try_exists()? {

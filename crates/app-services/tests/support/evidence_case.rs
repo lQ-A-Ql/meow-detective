@@ -12,6 +12,20 @@ pub struct EvidenceCase {
     pub active: source_kernel::active_case::ActiveCase,
 }
 impl EvidenceCase {
+    pub fn file_reference(
+        &self,
+        connection: &rusqlite::Connection,
+        file_id: &str,
+    ) -> domain::evidence_lineage::EvidenceRef {
+        evidence_access::file_service::get_file_metadata_for_case(
+            connection,
+            &self.active.case_root,
+            &self.active.meta.id,
+            file_id,
+        )
+        .unwrap()
+        .evidence_ref
+    }
     pub fn new() -> Self {
         let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../.codex-tmp/evidence-fixtures");

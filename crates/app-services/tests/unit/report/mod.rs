@@ -1,12 +1,13 @@
 use super::*;
-use crate::{analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck};
+use crate::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
+use domain::report::{
+    ReportFormat as ReportFormatDto, ReportScope as ReportScopeDto,
+    ReportStatus as ReportStatusDto, SaveReportRequest,
+};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::sync::Arc;
-use transport::{
-    commands::{ReportScopeDto, SaveReportRequest},
-    dto::{ReportFormatDto, ReportStatusDto},
-};
 
+mod confirmed;
 mod lineage;
 mod process;
 #[path = "../../support/unified_import_fixture.rs"]
@@ -19,7 +20,10 @@ fn imported_case() -> (tempfile::TempDir, source_kernel::active_case::ActiveCase
 fn imported_case_with_sources(
     count: usize,
 ) -> (tempfile::TempDir, source_kernel::active_case::ActiveCase) {
-    let root = tempfile::tempdir().unwrap();
+    let directory =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/report-fixtures");
+    std::fs::create_dir_all(&directory).unwrap();
+    let root = tempfile::tempdir_in(directory).unwrap();
     let active =
         case_service::create_case(&root.path().join("cases"), "report-acceptance", None).unwrap();
     for index in 0..count {
@@ -66,15 +70,15 @@ fn imported_case_with_sources(
             .find(|source| !existing.iter().any(|known| known.id == source.id))
             .unwrap()
             .id;
-        analysis_service::run_source_analysis_extraction_execution_with_cancel(
-            &connection,
-            &active.case_root,
-            &active.meta.id,
-            &source,
-            &["Registry"],
-            Arc::new(AtomicBool::new(false)),
-        )
-        .unwrap();
+        let row =
+            persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
+                &connection,
+            )
+            .get(&active.meta.id.0, &source.0, "artifacts")
+            .unwrap()
+            .unwrap();
+        assert!(row.result_receipt_id.is_some());
+        assert!(row.result_generation_name.is_some());
     }
     (root, active)
 }
@@ -85,6 +89,7 @@ fn request(case: &domain::CaseMeta, format: ReportFormatDto) -> ExportReportRequ
         format,
         scope: ReportScopeDto::default(),
         data_source_id: None,
+        analysis_receipts: Vec::new(),
     }
 }
 

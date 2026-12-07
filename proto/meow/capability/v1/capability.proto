@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package meow.capability.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
+
+enum CapabilityKind {
+  CAPABILITY_KIND_UNSPECIFIED = 0;
+  CAPABILITY_KIND_CATALOG = 1;
+  CAPABILITY_KIND_SEARCH = 2;
+  CAPABILITY_KIND_TIMELINE = 3;
+  CAPABILITY_KIND_GRAPH = 4;
+  CAPABILITY_KIND_PLATFORM_FACTS = 5;
+  CAPABILITY_KIND_ARTIFACTS = 6;
+}
+
+enum CapabilityState {
+  CAPABILITY_STATE_UNSPECIFIED = 0;
+  CAPABILITY_STATE_PENDING = 1;
+  CAPABILITY_STATE_QUEUED = 2;
+  CAPABILITY_STATE_RUNNING = 3;
+  CAPABILITY_STATE_READY = 4;
+  CAPABILITY_STATE_PARTIAL = 5;
+  CAPABILITY_STATE_DEFERRED = 6;
+  CAPABILITY_STATE_FAILED = 7;
+  CAPABILITY_STATE_STALE = 8;
+  CAPABILITY_STATE_CANCELLED = 9;
+  CAPABILITY_STATE_NOT_APPLICABLE = 10;
+}
+
+message CapabilityProgress {
+  uint64 done = 1;
+  optional uint64 total = 2;
+  optional string phase = 3;
+}
+
+message CapabilityAttempt {
+  string run_id = 1;
+  string attempt_id = 2;
+  CapabilityState state = 3;
+  CapabilityProgress progress = 4;
+  optional string detail = 5;
+}
+
+message SourceCapability {
+  string data_source_id = 1;
+  CapabilityKind capability = 2;
+  CapabilityState state = 3;
+  int64 revision = 4;
+  CapabilityProgress progress = 5;
+  optional string detail = 6;
+  optional string error_code = 7;
+  bool derived = 8;
+  string updated_at = 9;
+  CapabilityAttempt active_attempt = 10;
+  meow.evidence.v1.ReceiptRef result_receipt = 11;
+  optional string result_sha256 = 12;
+}
+
+message CapabilityMatrix {
+  repeated SourceCapability sources = 1;
+}
+
+message GetSourceCapabilitiesRequest {
+  string case_id = 1;
+}
+
+message SourceCapabilityRequest {
+  string data_source_id = 1;
+  CapabilityKind capability = 2;
+  string case_id = 3;
+}
+
+message CapabilityMatrixResponse {
+  oneof result {
+    CapabilityMatrix value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message CancelSourceCapabilityResult {}
+
+message CancelSourceCapabilityResponse {
+  oneof result {
+    CancelSourceCapabilityResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

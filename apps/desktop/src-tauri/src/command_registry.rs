@@ -38,6 +38,7 @@ pub(crate) use crate::commands::{
         launch_emulation, list_emulation_sessions, prepare_emulation, release_emulation,
         repair_emulation_fs_journals,
     },
+    event_commands::{subscribe_events, unsubscribe_events},
     evidence_lineage_query::get_evidence_lineage,
     evidence_task_commands::{
         cancel_evidence_task, get_content_index_coverage, get_evidence_task, start_evidence_task,
@@ -46,7 +47,7 @@ pub(crate) use crate::commands::{
         analyze_image_steg, browse_registry_key, cancel_bitlocker_dictionary_attack,
         cancel_hex_search, close_file_handle, export_deleted_recovery, extract_file,
         forget_persisted_bitlocker_key, get_bitlocker_dictionary_attack_status,
-        get_document_preview, get_file_children_request, get_file_jump_context,
+        get_document_preview, get_file_children_request, get_file_jump_context, get_file_metadata,
         get_file_rows_request, get_file_tree_request, get_hex_search_status, get_image_metadata,
         get_image_preview, get_media_url, get_text_preview, import_unlocked_bitlocker_catalog,
         inspect_bitlocker_volume, inspect_ntfs_file, list_deleted_recoveries, list_local_disks,

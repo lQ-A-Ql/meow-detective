@@ -1,11 +1,23 @@
 use crate::file_service::partition_roots::{
     looks_like_partition_root_name, partition_placeholder_status,
 };
+use crate::file_service::FileServiceError;
+use domain::evidence_lineage::{EvidenceRef, GenerationRef};
+use domain::file_catalog::{FileEntryRow, FileTreeNode};
 use domain::{EntryType, FileEntry};
-use transport::dto::{FileEntryRowDto, FileTreeNodeDto};
 
-pub(crate) fn file_entry_to_dto(entry: &FileEntry) -> FileEntryRowDto {
-    FileEntryRowDto {
+pub(crate) fn file_entry_to_row(
+    entry: &FileEntry,
+    generation: &GenerationRef,
+) -> Result<FileEntryRow, FileServiceError> {
+    if entry.data_source_id.0 != generation.source_revision().source_id {
+        return Err(FileServiceError::security(
+            "catalog entry belongs to another source",
+        ));
+    }
+    let evidence_ref = EvidenceRef::file(generation.clone(), entry.id.clone())
+        .map_err(|error| FileServiceError::invalid_input(error.to_string()))?;
+    Ok(FileEntryRow {
         id: entry.id.0.clone(),
         parent_id: entry.parent_id.as_ref().map(|p| p.0.clone()),
         path: entry.path.clone(),
@@ -28,15 +40,17 @@ pub(crate) fn file_entry_to_dto(entry: &FileEntry) -> FileEntryRowDto {
         accessed_at: entry.accessed_at.map(|dt| dt.to_rfc3339()),
         changed_at: entry.changed_at.map(|dt| dt.to_rfc3339()),
         hash_sha256: entry.hash_sha256.clone(),
-    }
+        evidence_ref,
+    })
 }
 
 pub(crate) fn file_entry_to_tree_node(
     entry: &FileEntry,
     depth: u32,
     has_children: Option<bool>,
-) -> FileTreeNodeDto {
-    file_entry_to_tree_node_with_partition_hint(entry, depth, has_children, false)
+    generation: &GenerationRef,
+) -> Result<FileTreeNode, FileServiceError> {
+    file_entry_to_tree_node_with_partition_hint(entry, depth, has_children, false, generation)
 }
 
 pub(crate) fn file_entry_to_tree_node_with_partition_hint(
@@ -44,7 +58,15 @@ pub(crate) fn file_entry_to_tree_node_with_partition_hint(
     depth: u32,
     has_children: Option<bool>,
     force_partition_root: bool,
-) -> FileTreeNodeDto {
+    generation: &GenerationRef,
+) -> Result<FileTreeNode, FileServiceError> {
+    if entry.data_source_id.0 != generation.source_revision().source_id {
+        return Err(FileServiceError::security(
+            "catalog entry belongs to another source",
+        ));
+    }
+    let evidence_ref = EvidenceRef::file(generation.clone(), entry.id.clone())
+        .map_err(|error| FileServiceError::invalid_input(error.to_string()))?;
     let (node_type, status) = if let Some(partition_status) = partition_placeholder_status(entry) {
         ("partition".to_string(), Some(partition_status.to_string()))
     } else if force_partition_root || (depth == 0 && looks_like_partition_root_name(&entry.name)) {
@@ -53,7 +75,7 @@ pub(crate) fn file_entry_to_tree_node_with_partition_hint(
         ("directory".to_string(), None)
     };
 
-    FileTreeNodeDto {
+    Ok(FileTreeNode {
         id: entry.id.0.clone(),
         name: entry.name.clone(),
         depth,
@@ -72,7 +94,8 @@ pub(crate) fn file_entry_to_tree_node_with_partition_hint(
         status,
         expanded: Some(depth == 0),
         active: Some(false),
-    }
+        evidence_ref,
+    })
 }
 
 pub(crate) fn mime_for_entry(entry: &FileEntry) -> Option<String> {

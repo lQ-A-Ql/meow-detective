@@ -385,8 +385,12 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
     let parser = execute_native_processing(NativeProcessingRequest {
         case_conn: &fixture.connection,
         case_root: fixture.root.path(),
-        case_id: &fixture.case_id,
-        source_id: &domain::DataSourceId(capture.source.source_id.clone()),
+        capture: capture.clone(),
+        scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+            fixture.root.path(),
+            &capture.source,
+        )
+        .unwrap(),
         cancel: fixture.cancel.clone(),
         run_budget: source_kernel::resource_budget::current_pool(),
         kind: NativeProcessingKind::Artifacts,

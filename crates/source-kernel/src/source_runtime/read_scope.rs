@@ -18,7 +18,7 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use super::lease::SourceReadLease;
 
 pub use binding::binding_for_scope;
-pub use binding::{require_match, BindingError};
+pub use binding::{require_generation, require_match, BindingError};
 pub use reader::ScopedEvidenceReader;
 
 /// Query native metadata without reading contents. Metadata equality is not
@@ -173,6 +173,15 @@ impl SourceReadScope {
     }
     pub fn generation_identity(&self) -> &str {
         &self.0.manifest_identity
+    }
+
+    pub fn generation_ref(&self) -> io::Result<domain::evidence_lineage::GenerationRef> {
+        self.validate_cached()?;
+        domain::evidence_lineage::GenerationRef::new(
+            self.source().clone(),
+            self.generation_identity(),
+        )
+        .map_err(io::Error::other)
     }
     pub fn host_io_domain(&self) -> io::Result<super::leaf_schedule::HostIoDomainId> {
         self.validate_cached()?;

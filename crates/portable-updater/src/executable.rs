@@ -4,11 +4,11 @@ use std::{
     io::{Read, Seek, SeekFrom},
     path::Path,
 };
-use transport::dto::PortablePackageDto;
+use crate::PortablePackage;
 
 pub const METADATA_MAGIC: &[u8; 16] = b"MEOW-PORTABLE-V1";
 
-pub fn read_metadata(path: &Path) -> Result<PortablePackageDto, UpdateError> {
+pub fn read_metadata(path: &Path) -> Result<PortablePackage, UpdateError> {
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
     if size < 20 {

@@ -136,10 +136,10 @@ export function useFileBrowserCoordinator({
   const activateEntry = useCallback(
     (row: FileEntryRow) => {
       if (row.entryType === 'directory') {
-        setSelectedDirectoryId(row.id);
+        setSelectedDirectoryId(row.id, row.evidenceRef);
         setExpandedDirectoryIds((current) => (current.includes(row.id) ? current : [...current, row.id]));
       } else {
-        setSelectedFileId(row.id);
+        setSelectedFileId(row.id, row.evidenceRef);
       }
     },
     [setExpandedDirectoryIds, setSelectedDirectoryId, setSelectedFileId],

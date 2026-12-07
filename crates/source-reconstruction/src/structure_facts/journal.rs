@@ -43,7 +43,9 @@ impl JournalIdentities {
         }
         let mut evidence = source.clone();
         evidence.artifact_id = Some(artifact.id.0.clone());
-        evidence.file_id = artifact.source_object_id.as_ref().map(|id| id.0.clone());
+        evidence
+            .bind_file(artifact.source_object_id.clone())
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         evidence.parser = "linux.journal".into();
         evidence.parser_version = artifact.extractor_version.clone().unwrap_or_default();
         evidence.locator = artifact.source_attribution.clone();

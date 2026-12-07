@@ -4,12 +4,15 @@ use crate::search_service::record_search_step;
 use test_support::mark_source_projection_complete;
 
 use chrono::Utc;
+use domain::{
+    file_catalog::FileSortDirection,
+    file_search::{SearchEntryType, SearchSortKey},
+};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use search::SearchFileDocument;
 use tempfile::TempDir;
-use transport::commands::{FileSortDirectionDto, SearchEntryTypeDto, SearchSortKeyDto};
 
 fn document(id: &str, name: &str, path: &str, entry_type: &str) -> SearchFileDocument {
     SearchFileDocument {
@@ -35,11 +38,11 @@ fn request(query: &str, offset: u64, limit: u32) -> SearchFilesRequest {
     SearchFilesRequest {
         query: query.to_string(),
         match_path: false,
-        entry_type: SearchEntryTypeDto::Any,
+        entry_type: SearchEntryType::Any,
         extensions: Vec::new(),
         data_source_ids: Vec::new(),
-        sort_key: SearchSortKeyDto::Name,
-        sort_direction: FileSortDirectionDto::Asc,
+        sort_key: SearchSortKey::Name,
+        sort_direction: FileSortDirection::Asc,
         offset,
         limit,
         cursor: None,
@@ -76,6 +79,19 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&case_id, &source, &storage)
         .expect("register data source");
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case_conn)
+            .bind(
+                &case_id.0,
+                &source_id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId(source_id.0.clone()),
+                    0,
+                    None,
+                ),
+                false,
+            )
+            .unwrap();
 
     let source_conn =
         source_kernel::source_db::open_source_db(&case_root, &source_id).expect("open source");
@@ -133,6 +149,19 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
     let mut writer = index.metadata_writer().unwrap();
     writer.add_documents(&documents).unwrap();
     writer.commit().unwrap();
+    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+        &case_root, &reference,
+    )
+    .unwrap();
+    import_core::search_metadata_projection::publish_generation(
+        &source_conn,
+        &scope,
+        &index_dir,
+        &import_core::search_metadata_projection::input_revision(&source_conn).unwrap(),
+        index.generation(),
+        index.schema_version(),
+    )
+    .unwrap();
 
     SearchRequestFixture {
         case_root,

@@ -50,7 +50,7 @@ fn evidence_service_reads_and_closes_one_session() {
                     conn,
                     &case.active.case_root,
                     &case.active.meta.id,
-                    &file_id,
+                    &case.file_reference(conn, &file_id),
                     None,
                 )
                 .unwrap();
@@ -131,7 +131,7 @@ fn session_reuses_its_source_scope_and_rejects_same_size_replacements() {
                     connection,
                     &case.active.case_root,
                     &case.active.meta.id,
-                    "ds:source:note",
+                    &case.file_reference(connection, "ds:source:note"),
                     None,
                 )
                 .unwrap();
@@ -199,7 +199,7 @@ fn logical_session_rejects_rewritten_bytes_without_a_database_change() {
                     connection,
                     &case.active.case_root,
                     &case.active.meta.id,
-                    "ds:source:note",
+                    &case.file_reference(connection, "ds:source:note"),
                     None,
                 )
                 .unwrap();
@@ -237,8 +237,13 @@ fn real_viewer_ranges_round_trip_protobuf_at_three_chunk_sizes() {
     let (service, preview) = evidence_service();
     let connection = case.active.connection().unwrap();
     let request = wire::OpenFileHandleRequest {
-        file_id: "ds:viewer-source:viewer-file".into(),
-        expected_binding: None,
+        file_ref: Some(
+            transport::evidence_reference::to_proto(
+                &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            )
+            .unwrap(),
+        ),
+        expected_session_binding: None,
     };
     let decoded = wire::OpenFileHandleRequest::decode(request.encode_to_vec().as_slice()).unwrap();
     let (file_id, expected) = transport::viewer::open_request(decoded).unwrap();
@@ -314,7 +319,7 @@ fn real_viewer_eof_round_trip_preserves_offsets_above_javascript_integer_precisi
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-source:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
             None,
         )
         .unwrap();
@@ -352,7 +357,7 @@ fn rejected_expected_binding_releases_the_new_session_and_preserves_existing_ses
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-source:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
             None,
         )
         .unwrap();
@@ -368,8 +373,13 @@ fn rejected_expected_binding_releases_the_new_session_and_preserves_existing_ses
     )
     .unwrap();
     let request = wire::OpenFileHandleRequest {
-        file_id: "ds:viewer-source:viewer-file".into(),
-        expected_binding: Some(transport::binding::to_proto(&mismatch).unwrap()),
+        file_ref: Some(
+            transport::evidence_reference::to_proto(
+                &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            )
+            .unwrap(),
+        ),
+        expected_session_binding: Some(transport::binding::to_proto(&mismatch).unwrap()),
     };
     let request = wire::OpenFileHandleRequest::decode(request.encode_to_vec().as_slice()).unwrap();
     let (file_id, expected) = transport::viewer::open_request(request).unwrap();
@@ -419,7 +429,7 @@ fn unchanged_logical_file_reopens_with_its_original_binding() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-source:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
             None,
         )
         .unwrap();
@@ -432,7 +442,7 @@ fn unchanged_logical_file_reopens_with_its_original_binding() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-source:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
             Some(&opened.binding),
         )
         .unwrap();
@@ -468,7 +478,7 @@ fn rewritten_logical_file_rejects_original_binding_after_close_and_restored_mtim
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-source:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
             None,
         )
         .unwrap();
@@ -491,7 +501,7 @@ fn rewritten_logical_file_rejects_original_binding_after_close_and_restored_mtim
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-source:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
             Some(&opened.binding),
         )
         .unwrap_err();
@@ -529,7 +539,7 @@ fn rewritten_archive_rejects_original_binding_after_close_and_restored_mtime() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-archive:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-archive:viewer-file"),
             None,
         )
         .unwrap();
@@ -563,7 +573,7 @@ fn rewritten_archive_rejects_original_binding_after_close_and_restored_mtime() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-archive:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-archive:viewer-file"),
             Some(&opened.binding),
         )
         .unwrap_err();
@@ -584,7 +594,7 @@ fn real_viewer_range_failures_round_trip_without_removing_the_live_session() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-source:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
             None,
         )
         .unwrap();
@@ -650,7 +660,7 @@ fn closing_a_real_session_allows_its_existing_lease_to_finish() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-source:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
             None,
         )
         .unwrap();
@@ -698,7 +708,7 @@ fn idle_real_session_expires_and_ended_status_has_a_bounded_lifetime() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-source:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
             None,
         )
         .unwrap();
@@ -746,7 +756,7 @@ fn real_session_capacity_reclaims_the_old_handle_and_keeps_its_leased_read_valid
                 &connection,
                 &case.active.case_root,
                 &case.active.meta.id,
-                "ds:viewer-source:viewer-file",
+                &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
                 None,
             )
             .unwrap()
@@ -807,7 +817,7 @@ fn real_session_status_does_not_disclose_handles_from_another_case() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            "ds:viewer-source:viewer-file",
+            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
             None,
         )
         .unwrap();

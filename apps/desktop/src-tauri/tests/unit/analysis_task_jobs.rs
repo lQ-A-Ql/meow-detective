@@ -9,11 +9,15 @@ use super::{execute_with_outcome, schedule_projection_best_effort, AnalysisTaskO
 struct Fixture {
     _temp: TempDir,
     db_path: PathBuf,
+    case_id: domain::CaseId,
     job_id: domain::JobId,
 }
 
 fn fixture(name: &str) -> Fixture {
-    let temp = tempfile::tempdir().unwrap();
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../.codex-tmp/analysis-task-jobs");
+    std::fs::create_dir_all(&directory).unwrap();
+    let temp = tempfile::tempdir_in(directory).unwrap();
     let active = app_services::case_service::create_case(temp.path(), name, None).unwrap();
     let db_path = active.db_path();
     let connection = source_kernel::connection::open_existing_case_db(&db_path).unwrap();
@@ -24,6 +28,7 @@ fn fixture(name: &str) -> Fixture {
     Fixture {
         _temp: temp,
         db_path,
+        case_id: active.meta.id.clone(),
         job_id,
     }
 }
@@ -41,6 +46,7 @@ fn committed_operation_marks_job_completed() {
     let value = execute_with_outcome::<_, _>(
         None,
         &fixture.db_path,
+        &fixture.case_id.0,
         &fixture.job_id.0,
         "Analysis test",
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -58,6 +64,7 @@ fn cancelled_operation_keeps_cancelled_terminal_state() {
     let error = execute_with_outcome::<(), _>(
         None,
         &fixture.db_path,
+        &fixture.case_id.0,
         &fixture.job_id.0,
         "Analysis test",
         Arc::new(std::sync::atomic::AtomicBool::new(true)),
@@ -75,6 +82,7 @@ fn failed_operation_marks_job_failed() {
     let error = execute_with_outcome::<(), _>(
         None,
         &fixture.db_path,
+        &fixture.case_id.0,
         &fixture.job_id.0,
         "Analysis test",
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -102,6 +110,7 @@ fn published_partial_result_keeps_its_value_and_marks_job_failed() {
     let value = execute_with_outcome(
         None,
         &fixture.db_path,
+        &fixture.case_id.0,
         &fixture.job_id.0,
         "Analysis test",
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -123,6 +132,7 @@ fn committed_warning_only_result_marks_job_completed_with_counts() {
     execute_with_outcome(
         None,
         &fixture.db_path,
+        &fixture.case_id.0,
         &fixture.job_id.0,
         "Analysis test",
         Arc::new(std::sync::atomic::AtomicBool::new(false)),

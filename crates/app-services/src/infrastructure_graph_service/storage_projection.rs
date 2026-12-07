@@ -1,3 +1,6 @@
+use domain::infrastructure_graph::{
+    InfrastructureEvidence, InfrastructureGraphEdge as Edge, InfrastructureGraphNode as Node,
+};
 use domain::{
     structure::{SourceRevisionRef, StorageObjectVersion},
     CaseId, DataSourceKind,
@@ -11,10 +14,6 @@ use persistence_sqlite::{
     DbResult,
 };
 use std::collections::BTreeMap;
-use transport::dto::{
-    InfrastructureEvidenceDto, InfrastructureGraphEdgeDto as Edge,
-    InfrastructureGraphNodeDto as Node,
-};
 
 pub(super) fn append(
     conn: &rusqlite::Connection,
@@ -310,10 +309,10 @@ fn edge(from: &str, to: &str, relation: &str, source: &str, parser: &str) -> Edg
     }
 }
 
-fn evidence(source: &str, parser: &str) -> InfrastructureEvidenceDto {
-    InfrastructureEvidenceDto {
+fn evidence(source: &str, parser: &str) -> InfrastructureEvidence {
+    InfrastructureEvidence {
         data_source_id: source.into(),
-        file_id: None,
+        evidence_ref: None,
         source_path: None,
         line_number: None,
         parser: parser.into(),

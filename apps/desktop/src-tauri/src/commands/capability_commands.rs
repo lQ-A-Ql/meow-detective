@@ -4,126 +4,143 @@ use crate::commands::command_support::{
 use crate::post_import_scheduler::{cancel_source, retry_admission, Admission, QueuedCapability};
 use crate::state::AppState;
 use app_services::capability_service;
-use tauri::State;
-use transport::dto::CapabilityMatrixDto;
-use transport::CommandError;
+use domain::capability::CapabilityKind;
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::{proto::meow::capability::v1 as wire, CommandError};
 
-/// Read the derived per-source capability matrix for the active case.
-///
-/// L0 is read-only: the matrix is derived from persisted markers; no import
-/// or post-processing state changes.
-#[tauri::command]
-pub async fn get_source_capabilities(
+#[tauri::command(async)]
+pub fn get_source_capabilities(
     state: State<'_, AppState>,
-) -> Result<CapabilityMatrixDto, CommandError> {
-    let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let active = require_active_case(&app_state)?;
-        let conn = get_case_read_connection(&app_state)?;
-        capability_service::derive_capability_matrix(&conn, &active.case_root, &active.meta.id)
-            .map_err(|error| CommandError::internal(error.to_string()))
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded =
+        super::protobuf::decode_body::<wire::GetSourceCapabilitiesRequest>(request.body())
+            .and_then(transport::capability::matrix_request);
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok(case_id) => tauri::async_runtime::spawn_blocking(move || {
+                let active = require_active_case(&state)?;
+                if active.case_id != case_id {
+                    return Err(CommandError::conflict("案件已经切换"));
+                }
+                let connection = get_case_read_connection(&state)?;
+                capability_service::derive_capability_matrix(
+                    &connection,
+                    &active.case_root,
+                    &active.meta.id,
+                )
+                .map_err(CommandError::from_typed_service_error)
+            })
+            .await
+            .map_err(CommandError::from_join_error)
+            .and_then(|value| value),
+            Err(error) => Err(error),
+        };
+        Response::new(transport::capability::matrix_response(result))
+    }
 }
 
-/// Parse the caller-supplied capability wire string into a schedulable kind.
-/// Only `timeline` and `artifacts` are executable by the post-import scheduler;
-/// the other capabilities are derived at read time and have no worker path.
-fn parse_schedulable(wire: &str) -> Result<QueuedCapability, CommandError> {
-    QueuedCapability::parse(wire)
+fn schedulable(kind: CapabilityKind) -> Result<QueuedCapability, CommandError> {
+    QueuedCapability::parse(kind.as_str())
         .ok_or_else(|| CommandError::invalid_input("capability has no executable task"))
 }
 
-/// Map the service-layer source check onto a command error: unknown source →
-/// typed not-found; anything else → internal.
-fn ensure_source(
-    conn: &rusqlite::Connection,
-    active: &crate::commands::command_support::ActiveCaseSnapshot,
-    data_source_id: &str,
-) -> Result<(), CommandError> {
-    capability_service::ensure_source_belongs(conn, &active.meta.id, data_source_id).map_err(
-        |error| match error {
-            app_services::capability_service::CapabilityServiceError::SourceNotFound(_) => {
-                CommandError::not_found("data source")
-            }
-            other => CommandError::internal(other.to_string()),
-        },
-    )
-}
-
-/// P0 user retry: mark the row `queued` and admit a high-priority task.
-///
-/// Already-queued/running dedup returns a typed conflict (RebuildInProgress
-/// semantic); a full per-case P0 slot returns a typed busy conflict instead
-/// of growing the queue without bound. Returns the refreshed matrix.
-#[tauri::command]
-pub async fn retry_source_capability(
+#[tauri::command(async)]
+pub fn retry_source_capability(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
-    data_source_id: String,
-    capability: String,
-) -> Result<CapabilityMatrixDto, CommandError> {
-    let app_state = state.inner().clone();
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let active = require_active_case(&app_state)?;
-        let schedulable = parse_schedulable(&capability)?;
-        let conn = get_case_connection(&app_state)?;
-        ensure_source(&conn, &active, &data_source_id)?;
-        match retry_admission(
-            &app_state,
-            Some(&app),
-            &active.meta.id.0,
-            &active.case_root,
-            &data_source_id,
-            schedulable,
-        )? {
-            Admission::Accepted => {}
-            Admission::AlreadyActive => {
-                return Err(CommandError::conflict(
-                    "capability rebuild already in progress",
-                ));
-            }
-            Admission::Full => {
-                return Err(CommandError::conflict(
-                    "retry queue for this case is full; try again shortly",
-                ));
-            }
-        }
-        let read = get_case_read_connection(&app_state)?;
-        capability_service::derive_capability_matrix(&read, &active.case_root, &active.meta.id)
-            .map_err(|error| CommandError::internal(error.to_string()))
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = super::protobuf::decode_body::<wire::SourceCapabilityRequest>(request.body())
+        .and_then(transport::capability::request);
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok((case_id, source, kind)) => tauri::async_runtime::spawn_blocking(move || {
+                let active = require_active_case(&state)?;
+                if active.case_id != case_id {
+                    return Err(CommandError::conflict("案件已经切换"));
+                }
+                let kind = schedulable(kind)?;
+                let connection = get_case_connection(&state)?;
+                capability_service::ensure_source_belongs(&connection, &active.meta.id, &source)
+                    .map_err(CommandError::from_typed_service_error)?;
+                match retry_admission(
+                    &state,
+                    Some(&app),
+                    &active.meta.id.0,
+                    &active.case_root,
+                    &source,
+                    kind,
+                )? {
+                    Admission::Accepted => {}
+                    Admission::AlreadyActive => {
+                        return Err(CommandError::conflict(
+                            "capability rebuild already in progress",
+                        ))
+                    }
+                    Admission::Full => {
+                        return Err(CommandError::conflict(
+                            "retry queue for this case is full; try again shortly",
+                        ))
+                    }
+                }
+                let read = get_case_read_connection(&state)?;
+                capability_service::derive_capability_matrix(
+                    &read,
+                    &active.case_root,
+                    &active.meta.id,
+                )
+                .map_err(CommandError::from_typed_service_error)
+            })
+            .await
+            .map_err(CommandError::from_join_error)
+            .and_then(|value| value),
+            Err(error) => Err(error),
+        };
+        Response::new(transport::capability::matrix_response(result))
+    }
 }
 
-/// Cancel a queued or running post-processing task. A running task observes
-/// the token at the next chunk boundary; the row is written `cancelled`.
-#[tauri::command]
-pub async fn cancel_source_capability(
+#[tauri::command(async)]
+pub fn cancel_source_capability(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
-    data_source_id: String,
-    capability: String,
-) -> Result<(), CommandError> {
-    let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let active = require_active_case(&app_state)?;
-        let schedulable = parse_schedulable(&capability)?;
-        let conn = get_case_connection(&app_state)?;
-        ensure_source(&conn, &active, &data_source_id)?;
-        cancel_source(
-            &app_state,
-            Some(&app),
-            &active.meta.id.0,
-            &active.case_root,
-            &data_source_id,
-            schedulable,
-        )?;
-        Ok(())
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = super::protobuf::decode_body::<wire::SourceCapabilityRequest>(request.body())
+        .and_then(transport::capability::request);
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok((case_id, source, kind)) => tauri::async_runtime::spawn_blocking(move || {
+                let active = require_active_case(&state)?;
+                if active.case_id != case_id {
+                    return Err(CommandError::conflict("案件已经切换"));
+                }
+                let kind = schedulable(kind)?;
+                let connection = get_case_connection(&state)?;
+                capability_service::ensure_source_belongs(&connection, &active.meta.id, &source)
+                    .map_err(CommandError::from_typed_service_error)?;
+                cancel_source(
+                    &state,
+                    Some(&app),
+                    &active.meta.id.0,
+                    &active.case_root,
+                    &source,
+                    kind,
+                )?;
+                Ok(())
+            })
+            .await
+            .map_err(CommandError::from_join_error)
+            .and_then(|value| value),
+            Err(error) => Err(error),
+        };
+        Response::new(transport::capability::cancel_response(result))
+    }
 }

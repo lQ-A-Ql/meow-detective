@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SearchWorkspace } from '@/features/search/components/SearchWorkspace';
 import type { SearchWorkspaceModel } from '@/features/search/use-search-workspace-model';
 import type { SearchFileHit } from '@/types/search';
+import { fileReference } from '../../../support/evidence-reference';
 
 vi.mock('@/features/search/components/SearchFilePreviewDialog', () => ({
   SearchFilePreviewDialog: ({ model }: { model: { open: boolean } }) => (model.open ? <div>搜索文件预览</div> : null),
@@ -16,12 +17,15 @@ const hit: SearchFileHit = {
   path: 'Users/alice/Downloads/report.7z',
   entryType: 'file',
   extension: '7z',
-  size: 3 * 1024 * 1024,
+  size: 3n * 1024n * 1024n,
   modifiedAt: '2026-07-29T12:00:00Z',
   deleted: false,
   hidden: false,
   system: false,
   encrypted: true,
+  matchSource: 'filename',
+  matchedSources: ['filename'],
+  evidenceRef: fileReference('source-1', 'file-1'),
 };
 
 function createModel(overrides: Partial<SearchWorkspaceModel> = {}) {

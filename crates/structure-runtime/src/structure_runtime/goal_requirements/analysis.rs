@@ -161,6 +161,7 @@ fn required_kinds(
         .flatten()
         .collect(),
         NativeProcessingSelection::Artifacts => guest.into_iter().collect(),
+        NativeProcessingSelection::Search => vec![NativeProcessingKind::Search],
         NativeProcessingSelection::Timeline => vec![NativeProcessingKind::Timeline],
     }
 }

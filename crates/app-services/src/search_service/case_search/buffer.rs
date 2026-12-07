@@ -1,10 +1,10 @@
-use super::{file_hit_to_dto, index_error, SearchSource};
+use super::{file_hit, index_error, SearchSource};
 use crate::search_service::SearchError;
+use domain::file_search::SearchFileHit;
 use persistence_source::fjall::instrumentation;
 use search::{FileSearchAfterKey, FileSearchRankedHit};
 use source_kernel::source_db::encode_source_scoped_id;
 use std::collections::VecDeque;
-use transport::dto::SearchFileHitDto;
 
 struct Hit {
     ranked: FileSearchRankedHit,
@@ -52,10 +52,7 @@ impl SourceBuffer {
             .map(|hit| (hit.ranked.sort_value(), hit.scoped_id.as_str()))
     }
 
-    pub(super) fn take(
-        &mut self,
-        materialize: bool,
-    ) -> Result<Option<SearchFileHitDto>, SearchError> {
+    pub(super) fn take(&mut self, materialize: bool) -> Result<Option<SearchFileHit>, SearchError> {
         let hit = self.hits.pop_front().ok_or_else(|| {
             SearchError::Index("search merge selected an empty source".to_owned())
         })?;
@@ -69,11 +66,11 @@ impl SourceBuffer {
             .session
             .materialize(hit.ranked)
             .map_err(index_error)?;
-        Ok(Some(file_hit_to_dto(
-            hit,
-            &self.source.data_source_id,
-            &self.source.data_source_name,
-        )))
+        Ok(Some(file_hit(hit, &self.source)?))
+    }
+
+    pub(super) fn validate(&self) -> Result<(), SearchError> {
+        self.source.input.validate()
     }
 
     pub(super) fn refill(&mut self) -> Result<(), SearchError> {

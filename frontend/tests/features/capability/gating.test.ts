@@ -1,61 +1,49 @@
 import { describe, expect, it } from 'vitest';
+import { create } from '@bufbuild/protobuf';
+import {
+  CapabilityKind,
+  CapabilityState,
+  CapabilityMatrixSchema,
+} from '@/gen/proto/meow/capability/v1/capability_pb';
 import { capabilityStateFor, findSourceCapability, isSourceCapabilityEligible } from '@/features/capability/gating';
-import type { CapabilityMatrix, SourceCapability } from '@/types/models';
 
-function row(
-  dataSourceId: string,
-  capability: SourceCapability['capability'],
-  state: SourceCapability['state'],
-  extra: Partial<SourceCapability> = {},
-): SourceCapability {
-  return {
-    dataSourceId,
-    capability,
-    state,
-    revision: 1,
-    derived: false,
-    updatedAt: '2026-11-19T00:00:00Z',
-    ...extra,
-  };
+function matrix(state: CapabilityState, source = 'source') {
+  return create(CapabilityMatrixSchema, {
+    sources: [{ dataSourceId: source, capability: CapabilityKind.CATALOG, state, revision: 1n }],
+  });
 }
 
-function matrix(rows: SourceCapability[]): CapabilityMatrix {
-  return { sources: rows };
-}
-
-describe('isSourceCapabilityEligible', () => {
-  it('requires the capability matrix', () => {
-    expect(isSourceCapabilityEligible(undefined, 'source-1', 'catalog')).toBe(false);
+describe('source capability access', () => {
+  it('requires a matching source and catalog row', () => {
+    expect(isSourceCapabilityEligible(undefined, 'source', CapabilityKind.CATALOG)).toBe(false);
+    expect(isSourceCapabilityEligible(create(CapabilityMatrixSchema), 'source', CapabilityKind.CATALOG)).toBe(false);
+    expect(isSourceCapabilityEligible(matrix(CapabilityState.READY, 'other'), 'source', CapabilityKind.CATALOG)).toBe(false);
+    expect(isSourceCapabilityEligible(matrix(CapabilityState.READY), 'source', CapabilityKind.SEARCH)).toBe(false);
   });
 
-  it('rejects a source missing from the capability matrix', () => {
-    const m = matrix([row('source-other', 'catalog', 'ready')]);
-    expect(isSourceCapabilityEligible(m, 'source-1', 'catalog')).toBe(false);
+  it('admits exactly the catalog ready and partial states', () => {
+    for (const state of [
+      CapabilityState.PENDING,
+      CapabilityState.QUEUED,
+      CapabilityState.RUNNING,
+      CapabilityState.READY,
+      CapabilityState.PARTIAL,
+      CapabilityState.DEFERRED,
+      CapabilityState.FAILED,
+      CapabilityState.STALE,
+      CapabilityState.CANCELLED,
+      CapabilityState.NOT_APPLICABLE,
+    ]) {
+      expect(isSourceCapabilityEligible(matrix(state), 'source', CapabilityKind.CATALOG))
+        .toBe(state === CapabilityState.READY || state === CapabilityState.PARTIAL);
+    }
   });
 
-  it('rejects an empty capability matrix', () => {
-    expect(isSourceCapabilityEligible(matrix([]), 'source-1', 'catalog')).toBe(false);
-  });
-
-  it('rejects a pending capability', () => {
-    const m = matrix([row('source-1', 'catalog', 'pending')]);
-    expect(isSourceCapabilityEligible(m, 'source-1', 'catalog')).toBe(false);
-  });
-
-  it('admits catalog ready and partial, rejects failed/deferred/pending', () => {
-    const ready = matrix([row('s-ready', 'catalog', 'ready')]);
-    const partial = matrix([row('s-partial', 'catalog', 'partial')]);
-    const failed = matrix([row('s-failed', 'catalog', 'failed')]);
-    const deferred = matrix([row('s-deferred', 'catalog', 'deferred')]);
-    expect(isSourceCapabilityEligible(ready, 's-ready', 'catalog')).toBe(true);
-    expect(isSourceCapabilityEligible(partial, 's-partial', 'catalog')).toBe(true);
-    expect(isSourceCapabilityEligible(failed, 's-failed', 'catalog')).toBe(false);
-    expect(isSourceCapabilityEligible(deferred, 's-deferred', 'catalog')).toBe(false);
-  });
-
-  it('scopes the lookup to the requested capability kind', () => {
-    const m = matrix([row('source-1', 'search', 'ready'), row('source-1', 'catalog', 'pending')]);
-    expect(findSourceCapability(m, 'source-1', 'catalog')?.state).toBe('pending');
-    expect(capabilityStateFor(m, 'source-1', 'search')).toBe('ready');
+  it('returns the exact generated row without changing its revision', () => {
+    const value = matrix(CapabilityState.READY);
+    value.sources[0].revision = 9_007_199_254_740_993n;
+    expect(findSourceCapability(value, 'source', CapabilityKind.CATALOG)).toBe(value.sources[0]);
+    expect(capabilityStateFor(value, 'source', CapabilityKind.CATALOG)).toBe(CapabilityState.READY);
+    expect(findSourceCapability(value, 'source', CapabilityKind.CATALOG)?.revision).toBe(9_007_199_254_740_993n);
   });
 });

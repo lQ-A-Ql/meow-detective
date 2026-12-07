@@ -19,7 +19,7 @@ const signal: StructureRunSignal = {
   runId: 'run',
   attemptId: 'attempt-2',
   attemptNumber: 2,
-  sequence: '9007199254740994',
+  sequence: 9007199254740994n,
   scope: { kind: 'activity', workKey: 'work', subjectId: 'target', targetId: 'target' },
 };
 
@@ -29,22 +29,22 @@ describe('persisted structure event ordering', () => {
     order.snapshot(summary);
     expect(order.accept(signal)).toBe(true);
     expect(order.accept(signal)).toBe(false);
-    expect(order.accept({ ...signal, sequence: summary.eventSequence })).toBe(false);
+    expect(order.accept({ ...signal, sequence: BigInt(summary.eventSequence) })).toBe(false);
   });
 
   it('rejects old attempts, wrong bindings, and events older than the reconnect snapshot', () => {
     const order = new StructureRunEventOrder('case', 'run');
     order.snapshot({ ...summary, attemptId: 'attempt-3', attemptNumber: 3, eventSequence: '9007199254740996' });
     expect(order.accept(signal)).toBe(false);
-    expect(order.accept({ ...signal, caseId: 'foreign', sequence: '9007199254740998' })).toBe(false);
-    expect(order.accept({ ...signal, runId: 'foreign', sequence: '9007199254740998' })).toBe(false);
-    expect(order.accept({ ...signal, sequence: '9007199254740998' })).toBe(false);
+    expect(order.accept({ ...signal, caseId: 'foreign', sequence: 9007199254740998n })).toBe(false);
+    expect(order.accept({ ...signal, runId: 'foreign', sequence: 9007199254740998n })).toBe(false);
+    expect(order.accept({ ...signal, sequence: 9007199254740998n })).toBe(false);
     expect(
       order.accept({
         ...signal,
         attemptId: 'attempt-3',
         attemptNumber: 3,
-        sequence: '9007199254740997',
+        sequence: 9007199254740997n,
       }),
     ).toBe(true);
   });

@@ -1,12 +1,9 @@
-use super::failure;
+use super::{failure, UpdateInfo, UpdateRelease};
 use crate::state::AppState;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::UpdaterExt;
-use transport::{
-    dto::{AppUpdateInfoDto, AppUpdateReleaseDto},
-    CommandError,
-};
+use transport::CommandError;
 
 pub(super) fn portable_root() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -15,19 +12,19 @@ pub(super) fn portable_root() -> Option<std::path::PathBuf> {
     (inventory.format == 1 && inventory.version == env!("CARGO_PKG_VERSION")).then_some(root)
 }
 
-pub(crate) fn info(app: &AppHandle) -> Result<AppUpdateInfoDto, CommandError> {
+pub(crate) fn info(app: &AppHandle) -> Result<UpdateInfo, CommandError> {
     let state = app.state::<AppState>();
     let pending = state
         .app_update
         .pending
         .lock()
         .map_err(|_| failure("UPDATE_STATE"))?;
-    Ok(AppUpdateInfoDto {
+    Ok(UpdateInfo {
         current_version: app.package_info().version.to_string(),
         configured: cfg!(all(windows, target_arch = "x86_64"))
             && !portable_updater::PUBLIC_KEY.is_empty(),
         portable: portable_root().is_some(),
-        available: pending.as_ref().map(|update| AppUpdateReleaseDto {
+        available: pending.as_ref().map(|update| UpdateRelease {
             version: update.version.clone(),
             notes: update
                 .body
@@ -45,7 +42,7 @@ pub(crate) fn info(app: &AppHandle) -> Result<AppUpdateInfoDto, CommandError> {
     })
 }
 
-pub(crate) async fn check(app: AppHandle) -> Result<AppUpdateInfoDto, CommandError> {
+pub(crate) async fn check(app: AppHandle) -> Result<UpdateInfo, CommandError> {
     let state = app.state::<AppState>();
     let _operation = state
         .app_update

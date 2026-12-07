@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package meow.search.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
+import "meow/evidence/v1/catalog.proto";
+
+enum SearchEntryType {
+  SEARCH_ENTRY_TYPE_UNSPECIFIED = 0;
+  SEARCH_ENTRY_TYPE_ANY = 1;
+  SEARCH_ENTRY_TYPE_FILE = 2;
+  SEARCH_ENTRY_TYPE_DIRECTORY = 3;
+}
+
+enum SearchSortKey {
+  SEARCH_SORT_KEY_UNSPECIFIED = 0;
+  SEARCH_SORT_KEY_NAME = 1;
+  SEARCH_SORT_KEY_PATH = 2;
+  SEARCH_SORT_KEY_SIZE = 3;
+  SEARCH_SORT_KEY_MODIFIED_AT = 4;
+}
+
+message SearchFilesRequest {
+  string query = 1;
+  bool match_path = 2;
+  SearchEntryType entry_type = 3;
+  repeated string extensions = 4;
+  repeated string data_source_ids = 5;
+  SearchSortKey sort_key = 6;
+  meow.evidence.v1.FileSortDirection sort_direction = 7;
+  uint64 offset = 8;
+  optional uint32 limit = 9;
+  optional string cursor = 10;
+}
+
+message SearchFileHit {
+  string file_id = 1;
+  string data_source_id = 2;
+  string data_source_name = 3;
+  string name = 4;
+  string path = 5;
+  string entry_type = 6;
+  optional string extension = 7;
+  optional uint64 size = 8;
+  optional string modified_at = 9;
+  bool deleted = 10;
+  bool hidden = 11;
+  bool system = 12;
+  bool encrypted = 13;
+  string match_source = 14;
+  repeated string matched_sources = 15;
+  optional string snippet = 16;
+  meow.evidence.v1.EvidenceRef evidence_ref = 17;
+}
+
+message SearchCoverage {
+  uint32 ready_source_count = 1;
+  uint32 indexed_source_count = 2;
+  uint64 expected_entry_count = 3;
+  uint64 indexed_entry_count = 4;
+  repeated string missing_source_ids = 5;
+  bool complete = 6;
+}
+
+message SearchFileResultPage {
+  uint64 total = 1;
+  uint64 available = 2;
+  bool truncated = 3;
+  uint64 took_ms = 4;
+  repeated SearchFileHit items = 5;
+  SearchCoverage coverage = 6;
+  optional string next_cursor = 7;
+}
+
+message SearchFilesResponse {
+  oneof result {
+    SearchFileResultPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

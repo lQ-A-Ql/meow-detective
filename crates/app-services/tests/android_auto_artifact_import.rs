@@ -98,7 +98,10 @@ fn android_logical_import_automatically_populates_device_and_package_queries() {
                 },
             )?;
             assert_eq!(outcome.status, "completed");
-            managed_capabilities::assert_states(&active, transport::dto::CapabilityStateDto::Ready);
+            managed_capabilities::assert_states(
+                &active,
+                domain::capability::CapabilityState::Ready,
+            );
             let sources = DataSourceRepo::new(conn).find_by_case(&active.meta.id)?;
             assert_eq!(sources.len(), 1);
             let source_id = &sources[0].id;

@@ -562,7 +562,14 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
         &fixture.case_conn,
         fixture.root.path(),
         &fixture.case_id,
-        &file_id,
+        &evidence_access::file_service::get_file_metadata_for_case(
+            &fixture.case_conn,
+            fixture.root.path(),
+            &fixture.case_id,
+            &file_id,
+        )
+        .unwrap()
+        .evidence_ref,
     )
     .expect("open CephFS preview session");
     assert!(handle.handle_id.starts_with("preview:"));
@@ -591,7 +598,14 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
         &fixture.case_conn,
         fixture.root.path(),
         &fixture.case_id,
-        &file_id,
+        &evidence_access::file_service::get_file_metadata_for_case(
+            &fixture.case_conn,
+            fixture.root.path(),
+            &fixture.case_id,
+            &file_id,
+        )
+        .unwrap()
+        .evidence_ref,
         &destination,
         false,
     )
@@ -669,7 +683,14 @@ fn metadata_browseable_source_keeps_tree_but_rejects_file_preview() {
         &fixture.case_conn,
         fixture.root.path(),
         &fixture.case_id,
-        &file_id,
+        &evidence_access::file_service::get_file_metadata_for_case(
+            &fixture.case_conn,
+            fixture.root.path(),
+            &fixture.case_id,
+            &file_id,
+        )
+        .unwrap()
+        .evidence_ref,
         &destination,
         false,
     )

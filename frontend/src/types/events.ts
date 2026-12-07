@@ -1,27 +1,10 @@
-export type EventTopic =
-  | 'case-opened'
-  | 'case-closed'
-  | 'job-created'
-  | 'job-started'
-  | 'job-progress'
-  | 'job-completed'
-  | 'job-failed'
-  | 'job-cancelled'
-  | 'data-source-imported'
-  | 'artifact-added'
-  | 'timeline-updated'
-  | 'search-index-progress'
-  | 'partition-progress'
-  | 'import-phase-progress'
-  | 'import-partial-result'
-  | 'job-cancellation'
-  | 'cache-index-status'
-  | 'performance-report-ready'
-  | 'analysis-extraction-progress'
-  | 'file-extract-progress'
-  | 'capability-status-changed'
-  | 'capability-progress'
-  | 'structure-run-changed';
+import type { EventFrame } from '@/gen/proto/meow/events/v1/events_pb';
+
+type KebabCase<Value extends string> = Value extends `${infer First}${infer Rest}`
+  ? `${First extends Lowercase<First> ? First : `-${Lowercase<First>}`}${KebabCase<Rest>}`
+  : Value;
+
+export type EventTopic = KebabCase<NonNullable<EventFrame['payload']['case']>>;
 
 export interface EventEnvelope<T = unknown> {
   eventId: string;

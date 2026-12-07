@@ -17,53 +17,6 @@ fn test_text_preview_dto_serialization() {
 }
 
 #[test]
-fn test_image_preview_dto_serialization() {
-    let dto = ImagePreviewDto {
-        data_url: "data:image/png;base64,...".to_string(),
-        mime_type: "image/png".to_string(),
-        width: 1920,
-        height: 1080,
-        size: 1024000,
-    };
-    let json = serde_json::to_string(&dto).unwrap();
-    assert!(json.contains("data:image/png"));
-    assert!(json.contains("1920"));
-}
-
-#[test]
-fn test_media_url_dto_serialization() {
-    let dto = MediaUrlDto {
-        mode: MediaPreviewModeDto::Inline,
-        url: Some("data:video/mp4;base64,AAAA".to_string()),
-        handle_id: None,
-        mime_type: "video/mp4".to_string(),
-        size: 10240000,
-        can_read_ranges: false,
-    };
-    let json = serde_json::to_string(&dto).unwrap();
-    assert!(json.contains("data:video/mp4"));
-    assert!(json.contains("canReadRanges"));
-    assert!(json.contains("\"mode\":\"inline\""));
-}
-
-#[test]
-fn test_media_url_protocol_serialization() {
-    let dto = MediaUrlDto {
-        mode: MediaPreviewModeDto::Protocol,
-        url: Some("evidence-media://handle/file%3Aabc".to_string()),
-        handle_id: Some("file:abc".to_string()),
-        mime_type: "video/mp4".to_string(),
-        size: 10240000,
-        can_read_ranges: true,
-    };
-    let json = serde_json::to_string(&dto).unwrap();
-
-    assert!(json.contains("\"mode\":\"protocol\""));
-    assert!(json.contains("evidence-media://handle/file%3Aabc"));
-    assert!(json.contains("handleId"));
-}
-
-#[test]
 fn test_document_preview_dto_serialization() {
     let dto = DocumentPreviewDto {
         kind: "sqlite".to_string(),

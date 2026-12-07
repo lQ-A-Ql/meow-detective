@@ -12,7 +12,7 @@ const PROCESSING_REQUEST: &str = "json_type(run.request_json,'$.importOptions') 
      AND json_extract(run.request_json,'$.goals[0]')='analyze'
      AND json_array_length(run.request_json,'$.analysisProfiles')=1
      AND json_extract(run.request_json,'$.analysisProfiles[0]')
-         IN ('native-artifacts','native-timeline')";
+        IN ('native-artifacts','native-timeline','native-search')";
 
 impl StructureRunRepo<'_> {
     pub fn list_active_runs_for_source(

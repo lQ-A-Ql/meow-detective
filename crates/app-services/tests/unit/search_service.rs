@@ -4,19 +4,20 @@ use test_support::mark_source_projection_complete;
 
 use chrono::Utc;
 use domain::{
+    file_catalog::FileSortDirection,
+    file_search::{SearchEntryType, SearchFilesRequest, SearchSortKey},
+};
+use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use search::SearchFileDocument;
 use tempfile::TempDir;
-use transport::commands::{
-    FileSortDirectionDto, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
-};
 
 fn setup_case(tmp: &TempDir, source_ids: &[&str]) -> rusqlite::Connection {
     std::fs::create_dir_all(tmp.path().join("artifacts/objects")).unwrap();
-    let connection = persistence_sqlite::connection::open_in_memory().unwrap();
+    let connection = persistence_sqlite::open_or_create(&tmp.path().join("app.db")).unwrap();
     persistence_sqlite::runner::run_all(&connection).unwrap();
     let case = domain::CaseMeta {
         id: CaseId("case-1".to_string()),
@@ -45,6 +46,20 @@ fn setup_case(tmp: &TempDir, source_ids: &[&str]) -> rusqlite::Connection {
         DataSourceRepo::new(&connection)
             .insert_with_storage(&CaseId("case-1".to_string()), &source, &storage)
             .unwrap();
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &connection,
+        )
+        .bind(
+            "case-1",
+            source_id,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId((*source_id).into()),
+                0,
+                None,
+            ),
+            false,
+        )
+        .unwrap();
         source_kernel::source_db::open_source_db(tmp.path(), &id).unwrap();
     }
     connection
@@ -104,17 +119,37 @@ fn insert_entries(tmp: &TempDir, source_id: &str, documents: &[SearchFileDocumen
     let mut writer = index.metadata_writer().unwrap();
     writer.add_documents(documents).unwrap();
     writer.commit().unwrap();
+    let case =
+        persistence_sqlite::open_existing_case_read_only(&tmp.path().join("app.db")).unwrap();
+    let (reference, _) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
+            .current("case-1", source_id)
+            .unwrap();
+    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+        tmp.path(),
+        &reference,
+    )
+    .unwrap();
+    import_core::search_metadata_projection::publish_generation(
+        &connection,
+        &scope,
+        &index_dir,
+        &import_core::search_metadata_projection::input_revision(&connection).unwrap(),
+        index.generation(),
+        index.schema_version(),
+    )
+    .unwrap();
 }
 
 fn request(query: &str, limit: u32) -> SearchFilesRequest {
     SearchFilesRequest {
         query: query.to_string(),
         match_path: false,
-        entry_type: SearchEntryTypeDto::Any,
+        entry_type: SearchEntryType::Any,
         extensions: Vec::new(),
         data_source_ids: Vec::new(),
-        sort_key: SearchSortKeyDto::Name,
-        sort_direction: FileSortDirectionDto::Asc,
+        sort_key: SearchSortKey::Name,
+        sort_direction: FileSortDirection::Asc,
         offset: 0,
         limit,
         cursor: None,
@@ -243,7 +278,7 @@ fn file_search_cursor_keeps_descending_ties_stable_across_sources() {
     );
 
     let mut current = request("", 1);
-    current.sort_direction = FileSortDirectionDto::Desc;
+    current.sort_direction = FileSortDirection::Desc;
     let mut observed = Vec::new();
     loop {
         let page = search_files_for_case_cursor(

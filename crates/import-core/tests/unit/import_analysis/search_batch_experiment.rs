@@ -1,5 +1,6 @@
 use super::*;
-use domain::{DataSourceId, DataSourcePlatform};
+use crate::tests::support::native_processing::Fixture;
+use domain::DataSourcePlatform;
 use std::sync::{atomic::AtomicBool, Arc};
 
 #[test]
@@ -9,22 +10,30 @@ fn disk_search_trial() {
         .unwrap_or_else(|_| "1000".into())
         .parse()
         .unwrap();
-    let temporary = tempfile::tempdir().unwrap();
-    let db_path = temporary.path().join("source.db");
-    let conn = persistence_sqlite::open_or_create_source(&db_path).unwrap();
-    conn.execute_batch("WITH RECURSIVE n(v) AS (VALUES(0) UNION ALL SELECT v+1 FROM n WHERE v<9999)
-        INSERT INTO file_entries(id,data_source_id,path,name,entry_type,size,ext,deleted,hidden,system,encrypted)
-        SELECT printf('mft:%08d',v),'source',printf('[P1]/report%08d.txt',v),printf('report%08d.txt',v),'file',v,'txt',0,0,0,0 FROM n;").unwrap();
-    source_kernel::source_db::checkpoint_source_db(&conn).unwrap();
-    drop(conn);
-    let index_dir = temporary.path().join("search");
+    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    for index in 0..10000 {
+        fixture.write(&format!("report{index:08}.txt"), b"metadata");
+    }
+    fixture.publish();
+    let request = fixture.request(
+        crate::native_processing_service::NativeProcessingKind::Search,
+        crate::import_analysis::ImportAnalysisMode::MetadataOnly,
+    );
+    let db_path = source_kernel::source_db::registered_source_db_path(
+        &fixture.connection,
+        &fixture.case_root,
+        &fixture.source.id,
+    )
+    .unwrap();
+    let index_dir = fixture.case_root.join("search");
     let started = std::time::Instant::now();
     let stats = run_search_index_phase_with_page_size(
         SearchIndexPhaseOptions {
+            scope: request.scope,
             publication_lease: None,
-            case_root: temporary.path().to_path_buf(),
+            case_root: fixture.case_root.clone(),
             db_path,
-            data_source_id: DataSourceId("source".into()),
+            data_source_id: fixture.source.id.clone(),
             platform: DataSourcePlatform::Windows,
             index_dir: index_dir.clone(),
             cancel_token: Arc::new(AtomicBool::new(false)),
@@ -33,10 +42,14 @@ fn disk_search_trial() {
     )
     .unwrap();
     let elapsed = started.elapsed();
-    assert_eq!(stats.indexed_count, 10000);
+    let control = fixture.source_connection();
+    let expected_count = persistence_source::repositories::file_repo::FileRepo::new(&control)
+        .count_by_data_source(&fixture.source.id)
+        .unwrap();
+    assert_eq!(stats.indexed_count, expected_count);
     assert_eq!(stats.failed_count, 0);
     let index = SearchIndex::open(&index_dir).unwrap();
-    assert_eq!(index.document_count().unwrap(), 10000);
+    assert_eq!(index.document_count().unwrap(), expected_count);
     let query = search::FileSearchOptions {
         query: "report".into(),
         ..Default::default()
@@ -50,12 +63,15 @@ fn disk_search_trial() {
         .map(|hit| hit.file_id().to_string())
         .collect::<Vec<_>>();
     identities.sort();
-    assert_eq!(
-        identities,
-        (0..10000)
-            .map(|id| format!("mft:{id:08}"))
-            .collect::<Vec<_>>()
-    );
+    let mut expected = persistence_source::repositories::file_repo::FileRepo::new(&control)
+        .index_page(&fixture.source.id.0, "", 10001)
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.is_file())
+        .map(|entry| entry.id.0)
+        .collect::<Vec<_>>();
+    expected.sort();
+    assert_eq!(identities, expected);
     use sha2::Digest;
     let digest = hex::encode(sha2::Sha256::digest(identities.join("\n")));
     println!(
@@ -68,11 +84,17 @@ fn disk_search_trial() {
 
 #[test]
 fn catalog_revision_changes_are_detected_on_the_bound_connection() {
-    let temporary = tempfile::tempdir().unwrap();
-    let db_path = temporary.path().join("source.db");
-    let writer = persistence_sqlite::open_or_create_source(&db_path).unwrap();
+    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    fixture.publish();
+    let db_path = source_kernel::source_db::registered_source_db_path(
+        &fixture.connection,
+        &fixture.case_root,
+        &fixture.source.id,
+    )
+    .unwrap();
+    let writer = persistence_sqlite::open_existing_source(&db_path).unwrap();
     let reader = persistence_sqlite::open_existing_source_read_only(&db_path).unwrap();
-    let source = DataSourceId("source".into());
+    let source = fixture.source.id.clone();
     let revision_key =
         persistence_sqlite::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY;
     persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&writer)
@@ -84,7 +106,11 @@ fn catalog_revision_changes_are_detected_on_the_bound_connection() {
             .unwrap(),
         0
     );
-    let projection = MetadataProjection::new(&source, "0".to_owned());
+    let request = fixture.request(
+        crate::native_processing_service::NativeProcessingKind::Search,
+        crate::import_analysis::ImportAnalysisMode::MetadataOnly,
+    );
+    let projection = MetadataProjection::new(&request.scope, "0".to_owned()).unwrap();
     persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&writer)
         .bump_revision(revision_key)
         .unwrap();

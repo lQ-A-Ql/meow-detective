@@ -1,0 +1,29 @@
+import {
+  ImportAnalysisMode,
+  type AppSettings as SettingsMessage,
+} from '@/gen/proto/meow/application/settings/v1/settings_pb';
+import type { AppSettings } from '@/types/models';
+
+export const analysisModes = {
+  metadataOnly: ImportAnalysisMode.METADATA_ONLY,
+  budgetedContent: ImportAnalysisMode.BUDGETED_CONTENT,
+  fullContent: ImportAnalysisMode.FULL_CONTENT,
+};
+
+export function settingsValue(value: SettingsMessage): AppSettings {
+  let importAnalysisMode: AppSettings['importAnalysisMode'];
+  switch (value.importAnalysisMode) {
+    case ImportAnalysisMode.METADATA_ONLY:
+      importAnalysisMode = 'metadataOnly';
+      break;
+    case ImportAnalysisMode.BUDGETED_CONTENT:
+      importAnalysisMode = 'budgetedContent';
+      break;
+    case ImportAnalysisMode.FULL_CONTENT:
+      importAnalysisMode = 'fullContent';
+      break;
+    default:
+      throw new Error('Import analysis mode is invalid');
+  }
+  return { ...value, importAnalysisMode };
+}

@@ -1,21 +1,28 @@
 use crate::file_service::{
     metadata::{
-        lookup::file_entry_to_dto,
+        lookup::file_entry_to_row,
         sorting::{file_sort_direction, file_sort_key},
     },
     FileServiceError,
 };
 use domain::FileEntryId;
+use domain::{
+    evidence_lineage::GenerationRef,
+    file_catalog::{FileRowsPage, FileRowsRequest},
+};
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
-use transport::{commands::GetFileRowsRequest, dto::FileRowsPageDto};
 
 pub fn get_file_rows_for_request(
     conn: &Connection,
-    request: &GetFileRowsRequest,
-) -> Result<FileRowsPageDto, FileServiceError> {
-    let mut request = request.clone();
-    request.validate().map_err(FileServiceError::InvalidInput)?;
+    request: &FileRowsRequest,
+    generation: &GenerationRef,
+) -> Result<FileRowsPage, FileServiceError> {
+    if request.limit == 0 || request.limit > 500 {
+        return Err(FileServiceError::invalid_input(
+            "invalid directory page length",
+        ));
+    }
     let repo = FileRepo::new(conn);
 
     let parent_entry = match request.parent_id.as_deref() {
@@ -24,7 +31,7 @@ pub fn get_file_rows_for_request(
             match parent {
                 Some(entry) if entry.entry_type == domain::EntryType::Directory => Some(entry),
                 _ => {
-                    return Ok(FileRowsPageDto {
+                    return Ok(FileRowsPage {
                         rows: Vec::new(),
                         total_count: 0,
                         offset: request.offset,
@@ -47,8 +54,11 @@ pub fn get_file_rows_for_request(
         file_sort_direction(request.sort_direction),
     )?;
 
-    Ok(FileRowsPageDto {
-        rows: page.iter().map(file_entry_to_dto).collect(),
+    Ok(FileRowsPage {
+        rows: page
+            .iter()
+            .map(|entry| file_entry_to_row(entry, generation))
+            .collect::<Result<_, _>>()?,
         total_count,
         offset: request.offset,
         limit: request.limit,

@@ -6,7 +6,6 @@ use persistence_sqlite::repositories::source_capability_repo::{
 use rusqlite::Connection;
 use transport::CommandError;
 
-/// Wire state values shared with `crates/transport/src/dto/capability.rs`.
 pub(crate) const READY: &str = "ready";
 
 /// Write (or upsert) a task-confirmed capability row for one source.
@@ -63,6 +62,7 @@ pub(crate) fn mark_capability(
         result_owner_id: receipt.map(|receipt| receipt.attempt.owner.clone()),
         result_receipt_id: receipt.map(|receipt| receipt.id.clone()),
         result_sha256: receipt.map(|receipt| receipt.output_sha256.clone()),
+        result_generation_name: None,
         updated_at: chrono::Utc::now().to_rfc3339(),
     };
     repo.upsert(&row).map_err(CommandError::from_service_error)

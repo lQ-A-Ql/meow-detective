@@ -7,6 +7,8 @@ import { resetSearchContext } from '@/features/case/hooks/reset-search-context';
 import { useSelectionStore } from '@/stores/selection-store';
 import { useUiStore } from '@/stores/ui-store';
 import type { FileJumpContext } from '@/types/models';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { fileReferenceMessage } from '../../../support/file-reference-message';
 
 const mocks = vi.hoisted(() => ({ resolve: vi.fn(), navigate: vi.fn() }));
 vi.mock('@/lib/api/files', () => ({ getFileJumpContext: mocks.resolve }));
@@ -23,10 +25,12 @@ function context(id: string): FileJumpContext {
     deleted: false,
     readOnly: false,
     archive: false,
+    encrypted: false,
+    evidenceRef: fileReferenceMessage(id),
   };
   return {
     target,
-    directory: { ...target, id: 'parent', entryType: 'directory' },
+    directory: { ...target, id: 'parent', entryType: 'directory', evidenceRef: fileReferenceMessage('parent') },
     ancestorDirectoryIds: ['root', 'parent'],
     ancestorNodes: [],
     ancestorsComplete: true,
@@ -55,15 +59,15 @@ describe('source-owned file navigation', () => {
     mocks.resolve.mockResolvedValue(target);
     const { cache, wrapper } = setup();
     const { result } = renderHook(() => useFileNavigation('case-a'), { wrapper });
-    act(() => result.current.jump(target.target.id));
+    act(() => result.current.jump(target.target.evidenceRef));
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/files'));
-    expect(mocks.resolve).toHaveBeenCalledWith(target.target.id, {
+    expect(mocks.resolve).toHaveBeenCalledWith(target.target.evidenceRef, {
       showHidden: true,
       pageLimit: 500,
       sortKey: 'name',
       sortDirection: 'asc',
     });
-    expect(cache.getQueryData(fileJumpQuery('case-a', target.target.id, true).queryKey)).toEqual(target);
+    expect(cache.getQueryData(fileJumpQuery('case-a', target.target.evidenceRef, true).queryKey)).toEqual(target);
     expect(useSelectionStore.getState()).toMatchObject({
       selectedDirectoryId: 'parent',
       selectedFileId: target.target.id,
@@ -74,11 +78,11 @@ describe('source-owned file navigation', () => {
     mocks.resolve.mockRejectedValueOnce(new Error('source unavailable')).mockResolvedValueOnce(context('file-a'));
     const { wrapper } = setup();
     const { result } = renderHook(() => useFileNavigation('case-a'), { wrapper });
-    act(() => result.current.jump('file-a'));
+    act(() => result.current.jump(fileReferenceMessage('file-a')));
     await waitFor(() => expect(result.current.errorText).toBe('source unavailable'));
     expect(mocks.navigate).not.toHaveBeenCalled();
     expect(useSelectionStore.getState().selectedFileId).toBeUndefined();
-    act(() => result.current.jump('file-a'));
+    act(() => result.current.jump(fileReferenceMessage('file-a')));
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1));
   });
 
@@ -94,7 +98,7 @@ describe('source-owned file navigation', () => {
       initialProps: { id: 'case-a' },
       wrapper,
     });
-    act(() => result.current.jump('old-file'));
+    act(() => result.current.jump(fileReferenceMessage('old-file')));
     await waitFor(() => expect(mocks.resolve).toHaveBeenCalledTimes(1));
     const summary = { name: 'case', createdAt: '', updatedAt: '' };
     act(() => resetSearchContext(cache, { ...summary, id: 'case-b' }));
@@ -109,18 +113,18 @@ describe('source-owned file navigation', () => {
 
   it('publishes only the newest requested target when lookups finish out of order', async () => {
     let finish!: (value: FileJumpContext) => void;
-    mocks.resolve.mockImplementation((id: string) =>
-      id === 'old-file'
+    mocks.resolve.mockImplementation((reference: EvidenceRef) =>
+      reference.target.case === 'file' && reference.target.value.fileEntryId === 'old-file'
         ? new Promise<FileJumpContext>((resolve) => {
             finish = resolve;
           })
-        : Promise.resolve(context(id)),
+        : Promise.resolve(context(reference.target.case === 'file' ? reference.target.value.fileEntryId : '')),
     );
     const { cache, wrapper } = setup();
     const { result } = renderHook(() => useFileNavigation('case-a'), { wrapper });
-    act(() => result.current.jump('old-file'));
+    act(() => result.current.jump(fileReferenceMessage('old-file')));
     await waitFor(() => expect(mocks.resolve).toHaveBeenCalledTimes(1));
-    act(() => result.current.jump('new-file'));
+    act(() => result.current.jump(fileReferenceMessage('new-file')));
     await waitFor(() => expect(useSelectionStore.getState().selectedFileId).toBe('new-file'));
     await act(async () => finish(context('old-file')));
     await waitFor(() => expect(cache.getMutationCache().getAll()[0].state.status).not.toBe('pending'));

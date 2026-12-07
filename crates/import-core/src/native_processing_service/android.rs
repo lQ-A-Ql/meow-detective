@@ -15,8 +15,8 @@ pub(super) fn execute(
     let result = analysis_service::run_source_android_analysis_with_cancel(
         request.case_conn,
         request.case_root,
-        request.case_id,
-        request.source_id,
+        &input.case_id,
+        &input.source_id,
         &runtime,
         &request.cancel,
     )?;

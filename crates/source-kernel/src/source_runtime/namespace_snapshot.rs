@@ -153,6 +153,13 @@ impl FileNamespaceSnapshot {
         self.validate()
     }
 
+    pub fn generation_ref(
+        &self,
+    ) -> Result<domain::evidence_lineage::GenerationRef, NamespaceSnapshotError> {
+        self.validate()?;
+        self.scope.generation_ref().map_err(NamespaceSnapshotError::Scope)
+    }
+
     pub fn verified_catalog_identity(
         &self,
         cancel: &std::sync::atomic::AtomicBool,

@@ -254,10 +254,12 @@ fn preview(
         let preview = evidence_access::file_service::text_preview_for_source_case(case_conn, root, &case, &global, Some(65536));
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("export.bin");
-        match evidence_access::file_service::extract_file_to_destination_for_case(case_conn, root, &case, &global, &path, false) {
+        let reference = evidence_access::file_service::get_file_metadata_for_case(case_conn, root, &case, &global)
+            .expect("read target reference").evidence_ref;
+        match evidence_access::file_service::extract_file_to_destination_for_case(case_conn, root, &case, &reference, &path, false) {
             Ok(_) => {
                 let bytes = std::fs::read(&path).unwrap();
-                assert!(evidence_access::file_service::extract_file_to_destination_for_case(case_conn, root, &case, &global, &path, false).is_err());
+                assert!(evidence_access::file_service::extract_file_to_destination_for_case(case_conn, root, &case, &reference, &path, false).is_err());
                 json!({"id": normalizer.normalize(&id), "bytes": bytes.len(), "sha256": hex::encode(Sha256::digest(&bytes)),
                     "textPreview": preview.ok().map(|p| p.content)})
             }

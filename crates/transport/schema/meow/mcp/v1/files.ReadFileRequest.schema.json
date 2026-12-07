@@ -91,6 +91,67 @@
       "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
       "description": "Raw SHA-256 of the scope fingerprint, not its 64-character hex text."
     },
+    ".meow.evidence.v1.EvidenceRef": {
+      "properties": {
+        "file": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.file"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.EvidenceRef.file": {
+      "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef"
+    },
+    ".meow.evidence.v1.FileEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef.generation"
+        },
+        "fileEntryId": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef.file_entry_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.FileEvidenceRef.file_entry_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.GenerationRef": {
+      "properties": {
+        "sourceRevision": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.source_revision"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.generation"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.GenerationRef.generation": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.GenerationRef.source_revision": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
     ".meow.mcp.v1.FileEncoding": {
       "type": "string",
       "enum": [
@@ -106,7 +167,7 @@
           "oneOf": [
             {
               "required": [
-                "fileId"
+                "fileRef"
               ]
             },
             {
@@ -119,7 +180,7 @@
                 "anyOf": [
                   {
                     "required": [
-                      "fileId"
+                      "fileRef"
                     ]
                   },
                   {
@@ -134,13 +195,13 @@
         }
       ],
       "properties": {
-        "fileId": {
+        "fileRef": {
           "oneOf": [
             {
               "type": "null"
             },
             {
-              "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest.file_id"
+              "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest.file_ref"
             }
           ]
         },
@@ -177,13 +238,13 @@
             }
           ]
         },
-        "expectedBinding": {
+        "expectedSessionBinding": {
           "oneOf": [
             {
               "type": "null"
             },
             {
-              "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest.expected_binding"
+              "$ref": "#/$defs/.meow.mcp.v1.ReadFileRequest.expected_session_binding"
             }
           ]
         }
@@ -196,11 +257,11 @@
     ".meow.mcp.v1.ReadFileRequest.encoding": {
       "$ref": "#/$defs/.meow.mcp.v1.FileEncoding"
     },
-    ".meow.mcp.v1.ReadFileRequest.expected_binding": {
+    ".meow.mcp.v1.ReadFileRequest.expected_session_binding": {
       "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding"
     },
-    ".meow.mcp.v1.ReadFileRequest.file_id": {
-      "type": "string"
+    ".meow.mcp.v1.ReadFileRequest.file_ref": {
+      "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef"
     },
     ".meow.mcp.v1.ReadFileRequest.handle_id": {
       "type": "string"

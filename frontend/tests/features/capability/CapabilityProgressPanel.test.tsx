@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CapabilityProgressPanel } from '@/features/capability/components/CapabilityProgressPanel';
 import type { DataSourceSummary, SourceCapability } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { CapabilityKind, CapabilityState, SourceCapabilitySchema } from '@/gen/proto/meow/capability/v1/capability_pb';
 
 const sources: DataSourceSummary[] = [
   {
@@ -27,25 +29,25 @@ const sources: DataSourceSummary[] = [
 ];
 
 const rows: SourceCapability[] = [
-  {
+  create(SourceCapabilitySchema, {
     dataSourceId: 'derived-a',
-    capability: 'artifacts',
-    state: 'running',
-    revision: 1,
-    progress: { done: 42, total: 100, phase: 'linuxArtifacts' },
+    capability: CapabilityKind.ARTIFACTS,
+    state: CapabilityState.RUNNING,
+    revision: 1n,
+    progress: { done: 42n, total: 100n, phase: 'linuxArtifacts' },
     derived: false,
     updatedAt: '2026-12-01T00:00:00Z',
-  },
-  {
+  }),
+  create(SourceCapabilitySchema, {
     dataSourceId: 'root-a',
-    capability: 'artifacts',
-    state: 'failed',
-    revision: 1,
-    progress: { done: 3 },
+    capability: CapabilityKind.ARTIFACTS,
+    state: CapabilityState.FAILED,
+    revision: 1n,
+    progress: { done: 3n },
     errorCode: 'EXTRACTION_FAILED',
     derived: false,
     updatedAt: '2026-12-01T00:00:00Z',
-  },
+  }),
 ];
 
 describe('CapabilityProgressPanel', () => {

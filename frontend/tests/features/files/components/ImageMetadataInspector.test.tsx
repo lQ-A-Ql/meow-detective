@@ -43,18 +43,18 @@ describe('ImageMetadataInspector', () => {
         metadata={metadata({
           status: 'corrupt',
           format: 'png',
-          warnings: [{ code: 'image.truncated', severity: 'error', message: 'truncated', offset: 10 }],
+          warnings: [{ code: 'image.truncated', severity: 'error', message: 'truncated', offset: 10n }],
           structure: {
-            declaredEnd: 16,
-            trailingBytes: 32,
+            declaredEnd: 16n,
+            trailingBytes: 32n,
             truncated: true,
             segmentCount: 2,
             segments: [
-              { kind: 'png.ihdr', offset: 0, length: 13 },
-              { kind: 'png.idat', offset: 33, length: 64 },
+              { kind: 'png.ihdr', offset: 0n, length: 13n },
+              { kind: 'png.idat', offset: 33n, length: 64n },
             ],
             segmentsTruncated: true,
-            findings: [{ code: 'image.truncated', severity: 'warning', offset: 16 }],
+            findings: [{ code: 'image.truncated', severity: 'warning', offset: 16n }],
             hashes: { wholeFileSha256: 'a'.repeat(64), trailingSha256: 'b'.repeat(64) },
           },
         })}

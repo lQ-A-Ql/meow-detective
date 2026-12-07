@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package meow.events.analysis.v1;
+
+enum AnalysisExtractionPhase {
+  ANALYSIS_EXTRACTION_PHASE_UNSPECIFIED = 0;
+  ANALYSIS_EXTRACTION_PHASE_DISCOVERING = 1;
+  ANALYSIS_EXTRACTION_PHASE_PREPARING = 2;
+  ANALYSIS_EXTRACTION_PHASE_EXTRACTING = 3;
+  ANALYSIS_EXTRACTION_PHASE_PERSISTING = 4;
+  ANALYSIS_EXTRACTION_PHASE_COMPLETED = 5;
+  ANALYSIS_EXTRACTION_PHASE_FAILED = 6;
+}
+
+enum AnalysisWorkStage {
+  ANALYSIS_WORK_STAGE_UNSPECIFIED = 0;
+  ANALYSIS_WORK_STAGE_ADMISSION = 1;
+  ANALYSIS_WORK_STAGE_DISCOVERY = 2;
+  ANALYSIS_WORK_STAGE_CHECKPOINT_VALIDATION = 3;
+  ANALYSIS_WORK_STAGE_REGISTRY_PRELOAD = 4;
+  ANALYSIS_WORK_STAGE_BROWSER_PRELOAD = 5;
+  ANALYSIS_WORK_STAGE_SYSTEMD_PRELOAD = 6;
+  ANALYSIS_WORK_STAGE_TIMEZONE_PRELOAD = 7;
+  ANALYSIS_WORK_STAGE_GENERATION_VERIFY = 8;
+  ANALYSIS_WORK_STAGE_GENERATION_CLONE = 9;
+  ANALYSIS_WORK_STAGE_REPLACEMENT_DELETE = 10;
+  ANALYSIS_WORK_STAGE_PROCESSING = 11;
+  ANALYSIS_WORK_STAGE_COUNT_REBUILD = 12;
+  ANALYSIS_WORK_STAGE_GENERATION_SEAL = 13;
+  ANALYSIS_WORK_STAGE_PUBLICATION = 14;
+  ANALYSIS_WORK_STAGE_RESULT_BUILDING = 15;
+  ANALYSIS_WORK_STAGE_AUDIT = 16;
+  ANALYSIS_WORK_STAGE_LOCATOR_FLUSH = 17;
+  ANALYSIS_WORK_STAGE_COMPLETION = 18;
+}
+
+message AnalysisWorkProgress {
+  AnalysisWorkStage stage = 1;
+  uint64 elapsed_ms = 2;
+  uint64 records = 3;
+  uint64 bytes = 4;
+  bool complete = 5;
+}
+
+message AnalysisExtractionProgress {
+  string run_id = 1;
+  string case_id = 2;
+  string data_source_id = 3;
+  string category = 4;
+  string label = 5;
+  AnalysisExtractionPhase phase = 6;
+  uint64 total_candidates = 7;
+  uint64 processed_candidates = 8;
+  uint64 structured_candidates = 9;
+  uint64 unsupported_candidates = 10;
+  uint64 text_fallback_candidates = 11;
+  uint64 warning_candidates = 12;
+  uint64 checkpoint_hit_count = 13;
+  uint64 artifact_count = 14;
+  uint64 timeline_event_count = 15;
+  optional string current_path = 16;
+  string detail = 17;
+  AnalysisWorkProgress work = 18;
+}
+
+enum FileExtractionPhase {
+  FILE_EXTRACTION_PHASE_UNSPECIFIED = 0;
+  FILE_EXTRACTION_PHASE_PREPARING = 1;
+  FILE_EXTRACTION_PHASE_COPYING = 2;
+  FILE_EXTRACTION_PHASE_FINALIZING = 3;
+  FILE_EXTRACTION_PHASE_COMPLETED = 4;
+  FILE_EXTRACTION_PHASE_COMPLETED_WITH_WARNING = 5;
+  FILE_EXTRACTION_PHASE_FAILED = 6;
+}
+
+message FileExtractionProgress {
+  string operation_id = 1;
+  string file_id = 2;
+  FileExtractionPhase phase = 3;
+  uint64 bytes_written = 4;
+  optional uint64 total_bytes = 5;
+  optional uint32 percent = 6;
+}

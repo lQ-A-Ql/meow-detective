@@ -15,6 +15,19 @@ fn fact(source: &str, kind: &str, subject: &str, value: &str) -> Fact {
         data_source_id: source.into(),
         environment_object_id: format!("os:{source}"),
         file_id: "network".into(),
+        evidence_ref: domain::evidence_lineage::EvidenceRef::file(
+            domain::evidence_lineage::GenerationRef::new(
+                domain::structure::SourceRevisionRef {
+                    case_id: "case".into(),
+                    source_id: source.into(),
+                    revision: 1,
+                },
+                "catalog",
+            )
+            .unwrap(),
+            domain::FileEntryId("network".into()),
+        )
+        .unwrap(),
         source_path: "/etc/network/interfaces".into(),
         line_number: 3,
         fact_kind: kind.into(),

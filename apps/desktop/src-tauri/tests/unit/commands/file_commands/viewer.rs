@@ -1,8 +1,25 @@
-use base64::Engine;
-
 use super::{
-    image_preview_for_file, read_file_range_for_state, support, text_preview_for_file, AppState,
+    read_file_range_for_state, support, AppState,
 };
+
+fn preview(state: &AppState) -> app_services::evidence::EvidenceService {
+    app_services::evidence::EvidenceService::new(
+        state.preview_runtime.clone(), state.bitlocker_runtime.clone(),
+    )
+}
+
+fn open(
+    service: &app_services::evidence::EvidenceService,
+    connection: &rusqlite::Connection,
+    case_root: &std::path::Path,
+    case_id: &str,
+    file_id: &str,
+) -> domain::evidence_io::OpenedFile {
+    let reference = evidence_access::file_service::get_file_metadata_for_case(
+        connection, case_root, &domain::CaseId(case_id.into()), file_id,
+    ).unwrap().evidence_ref;
+    service.open(connection, case_root, &domain::CaseId(case_id.into()), &reference, None).unwrap()
+}
 
 #[test]
 fn read_file_range_requires_active_case_instead_of_empty_hex_fallback() {
@@ -27,18 +44,14 @@ fn image_preview_logical_directory_reads_direct_without_service_fallback() {
         "tiny.png",
         support::PNG_BYTES,
         |connection, case_id, file_id, _, case_root| {
-            let state = support::test_state_with_case(&case_id, case_root);
-            let image = image_preview_for_file(&state, connection, &file_id)
-                .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+            let state = support::test_state_with_case(&case_id, case_root.clone());
+            let service = preview(&state);
+            let handle = open(&service, connection, &case_root, &case_id, &file_id);
+            let image = service.image_preview(connection, &case_root, &domain::CaseId(case_id.clone()), &handle.info.handle_id)
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?.value;
 
             assert_eq!(image.mime_type, "image/png");
-            let (_, encoded) = image.data_url.split_once(',').expect("data URL payload");
-            assert_eq!(
-                base64::engine::general_purpose::STANDARD
-                    .decode(encoded.as_bytes())
-                    .unwrap(),
-                support::PNG_BYTES
-            );
+            assert_eq!(image.data, support::PNG_BYTES);
 
             Ok(())
         },
@@ -51,22 +64,20 @@ fn image_preview_raw_image_reads_via_bytes_only_service_path() {
         "image-raw-inline",
         "png",
         |connection, case_id, file_id, case_root| {
-            let state = support::test_state_with_case(&case_id, case_root);
-            let image = image_preview_for_file(&state, connection, &file_id)
-                .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+            let state = support::test_state_with_case(&case_id, case_root.clone());
+            let service = preview(&state);
+            let handle = open(&service, connection, &case_root, &case_id, &file_id);
+            let image = service.image_preview(connection, &case_root, &domain::CaseId(case_id.clone()), &handle.info.handle_id)
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?.value;
 
             assert_eq!(image.mime_type, "image/png");
-            let (_, encoded) = image.data_url.split_once(',').expect("data URL payload");
-            let decoded = base64::engine::general_purpose::STANDARD
-                .decode(encoded.as_bytes())
-                .unwrap();
-            assert_eq!(decoded.len(), 1536);
-            assert_eq!(&decoded[..support::PNG_BYTES.len()], support::PNG_BYTES);
-            assert!(decoded[support::PNG_BYTES.len()..512]
+            assert_eq!(image.data.len(), 1536);
+            assert_eq!(&image.data[..support::PNG_BYTES.len()], support::PNG_BYTES);
+            assert!(image.data[support::PNG_BYTES.len()..512]
                 .iter()
                 .all(|byte| *byte == b'A'));
-            assert_eq!(&decoded[512..1024], vec![b'B'; 512].as_slice());
-            assert_eq!(&decoded[1024..1536], vec![b'C'; 512].as_slice());
+            assert_eq!(&image.data[512..1024], vec![b'B'; 512].as_slice());
+            assert_eq!(&image.data[1024..1536], vec![b'C'; 512].as_slice());
 
             Ok(())
         },
@@ -79,9 +90,11 @@ fn text_preview_raw_image_header_reads_via_bytes_only_service_path() {
         "text-raw-header",
         "bin",
         |connection, case_id, file_id, case_root| {
-            let state = support::test_state_with_case(&case_id, case_root);
-            let preview = text_preview_for_file(&state, connection, &file_id, Some(16))
-                .map_err(|error| persistence_sqlite::DbError::System(error.message))?;
+            let state = support::test_state_with_case(&case_id, case_root.clone());
+            let service = preview(&state);
+            let handle = open(&service, connection, &case_root, &case_id, &file_id);
+            let preview = service.text_preview(connection, &case_root, &domain::CaseId(case_id.clone()), &handle.info.handle_id, Some(16))
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?.value;
 
             assert_eq!(preview.content, "AAAAAAAAAAAAAAAA");
             assert_eq!(preview.encoding, "UTF-8");

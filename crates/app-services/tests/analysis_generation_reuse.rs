@@ -73,7 +73,10 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
                 "initial analysis must create reusable output"
             );
             assert_eq!(counts.status, "completed");
-            managed_capabilities::assert_states(&active, transport::dto::CapabilityStateDto::Ready);
+            managed_capabilities::assert_states(
+                &active,
+                domain::capability::CapabilityState::Ready,
+            );
             let source_id = DataSourceRepo::new(connection)
                 .find_by_case(&active.meta.id)?
                 .remove(0)

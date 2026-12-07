@@ -1,0 +1,137 @@
+syntax = "proto3";
+
+package meow.report.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
+
+enum ReportFormat {
+  REPORT_FORMAT_UNSPECIFIED = 0;
+  REPORT_FORMAT_HTML = 1;
+  REPORT_FORMAT_CSV = 2;
+  REPORT_FORMAT_JSON = 3;
+  REPORT_FORMAT_MARKDOWN = 4;
+}
+
+enum ReportStatus {
+  REPORT_STATUS_UNSPECIFIED = 0;
+  REPORT_STATUS_RUNNING = 1;
+  REPORT_STATUS_COMPLETED = 2;
+  REPORT_STATUS_FAILED = 3;
+  REPORT_STATUS_CANCELLED = 4;
+}
+
+message ReportScope {
+  bool operating_system = 1;
+  bool hardware = 2;
+  bool browsers = 3;
+  bool email = 4;
+}
+
+message ExportReportRequest {
+  string case_id = 1;
+  ReportFormat format = 2;
+  ReportScope scope = 3;
+  optional string data_source_id = 4;
+  repeated meow.evidence.v1.ReceiptRef analysis_receipts = 5;
+}
+
+message SaveReportRequest {
+  string case_id = 1;
+  string report_id = 2;
+  string destination = 3;
+  bool overwrite = 4;
+}
+
+message GetReportHistoryRequest {
+  string case_id = 1;
+}
+
+message GetAnalysisReportRequest {
+  string data_source_id = 1;
+  repeated meow.evidence.v1.ReceiptRef analysis_receipts = 2;
+}
+
+message ReportHistoryItem {
+  string id = 1;
+  string file_name = 2;
+  string created_by = 3;
+  string created_at = 4;
+  ReportStatus status = 5;
+  optional uint32 progress = 6;
+  ExportReportRequest request = 7;
+  optional string error_code = 8;
+  optional string error_message = 9;
+  optional uint64 file_size = 10;
+  optional string sha256 = 11;
+}
+
+message ReportHistory {
+  repeated ReportHistoryItem items = 1;
+}
+
+message GetReportHistoryResponse {
+  oneof result {
+    ReportHistory value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ExportReportResponse {
+  oneof result {
+    ReportHistoryItem value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message SaveReportResult {}
+
+message SaveReportResponse {
+  oneof result {
+    SaveReportResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ReportEntity {
+  string identity = 1;
+  map<string, string> fields = 2;
+  map<string, uint64> counts = 3;
+}
+
+message ReportSection {
+  uint64 record_count = 1;
+  bool partial = 2;
+  repeated ReportEntity entities = 3;
+  map<string, uint64> counts = 4;
+}
+
+message ReportSourceSummary {
+  ReportSection operating_system = 1;
+  ReportSection hardware = 2;
+  ReportSection browsers = 3;
+  ReportSection email = 4;
+}
+
+message ReportSource {
+  string data_source_id = 1;
+  string name = 2;
+  string platform = 3;
+  string generation = 4;
+  meow.evidence.v1.ReceiptRef analysis_receipt = 5;
+  string result_sha256 = 6;
+  string result_manifest_sha256 = 7;
+  string hash_status = 8;
+  bool summary_available = 9;
+  ReportSourceSummary summary = 10;
+}
+
+message ReportDocument {
+  string case_id = 1;
+  string case_name = 2;
+  optional string case_number = 3;
+  optional string examiner = 4;
+  string generated_at = 5;
+  ReportScope scope = 6;
+  repeated ReportSource sources = 7;
+}

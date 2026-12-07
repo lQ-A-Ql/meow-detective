@@ -17,7 +17,10 @@ pub struct SearchCase {
 
 impl SearchCase {
     pub fn new() -> Self {
-        let temporary = tempfile::tempdir().unwrap();
+        let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-workspaces/search-case");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let temporary = tempfile::tempdir_in(workspace).unwrap();
         let active =
             case_service::create_case(&temporary.path().join("case"), "search pool", None).unwrap();
         Self {
@@ -43,6 +46,19 @@ impl SearchCase {
                     &self.active.meta.id,
                     &source,
                     &storage,
+                )?;
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    connection,
+                )
+                .bind(
+                    &self.active.meta.id.0,
+                    id,
+                    &domain::structure::SourceRevisionContent::observed(
+                        domain::structure::AcquisitionId(id.into()),
+                        0,
+                        None,
+                    ),
+                    false,
                 )?;
                 let local = source_db::open_source_db(&self.active.case_root, &source.id)?;
                 DataSourceRepo::new(&local)
@@ -102,6 +118,25 @@ impl SearchCase {
         let mut writer = index.metadata_writer().unwrap();
         writer.add_documents(documents).unwrap();
         writer.commit().unwrap();
+        let scope = self.active.with_conn(|connection| {
+            let (reference, _) =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+                    .current(&self.active.meta.id.0, id)?;
+            source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+                &self.active.case_root,
+                &reference,
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
+        }).unwrap();
+        import_core::search_metadata_projection::publish_generation(
+            &local,
+            &scope,
+            &self.index_path(id),
+            &import_core::search_metadata_projection::input_revision(&local).unwrap(),
+            index.generation(),
+            index.schema_version(),
+        )
+        .unwrap();
     }
 
     pub fn index_path(&self, source_id: &str) -> PathBuf {

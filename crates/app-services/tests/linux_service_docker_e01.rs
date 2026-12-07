@@ -222,7 +222,14 @@ fn dump_containerd_input(
         drop(file);
         let full_path = output.join(format!("containerd-{index}.full.db"));
         file_service::extract_file_to_destination_for_case(
-            case, root, case_id, &id, &full_path, false,
+            case,
+            root,
+            case_id,
+            &file_service::get_file_metadata_for_case(case, root, case_id, &id)
+                .unwrap()
+                .evidence_ref,
+            &full_path,
+            false,
         )
         .unwrap();
         assert_eq!(std::fs::read(full_path).unwrap(), bytes);

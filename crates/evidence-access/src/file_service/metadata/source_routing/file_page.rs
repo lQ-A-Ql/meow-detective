@@ -1,11 +1,14 @@
 use std::path::Path;
 
+use domain::file_catalog::FileRowsPage;
 use domain::{CaseId, DataSourceId, EntryType, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
-use transport::dto::FileRowsPageDto;
 
-use super::{file_metadata::scoped_row, shared::open_source_for_data_source};
+use super::{
+    file_metadata::scoped_row,
+    shared::{catalog_scope, open_source_for_data_source},
+};
 use crate::{file_service::FileServiceError, source_db::GlobalFileId};
 
 pub fn list_file_entries_page_for_case(
@@ -16,10 +19,12 @@ pub fn list_file_entries_page_for_case(
     parent_id: Option<&str>,
     offset: u64,
     limit: u32,
-) -> Result<FileRowsPageDto, FileServiceError> {
+) -> Result<FileRowsPage, FileServiceError> {
     if limit == 0 || limit > 500 || offset > i64::MAX as u64 {
         return Err(FileServiceError::invalid_input("Invalid file page range"));
     }
+    let scope = catalog_scope(case_conn, case_root, case_id, source_id)?;
+    let generation = scope.generation_ref()?;
     let conn = open_source_for_data_source(case_conn, case_root, case_id, source_id)?;
     let repo = FileRepo::new(&conn);
     let (entries, total_count) = if let Some(parent_id) = parent_id {
@@ -32,7 +37,7 @@ pub fn list_file_entries_page_for_case(
         let entry = repo
             .find_by_id(&parent.local_id)?
             .ok_or_else(|| FileServiceError::not_found("Directory does not exist"))?;
-        scoped_row(&entry, source_id)?;
+        scoped_row(&entry, source_id, &generation)?;
         if entry.entry_type != EntryType::Directory {
             return Err(FileServiceError::invalid_input("Parent is not a directory"));
         }
@@ -48,11 +53,12 @@ pub fn list_file_entries_page_for_case(
     };
     let mut rows = entries
         .iter()
-        .map(|entry| scoped_row(entry, source_id))
+        .map(|entry| scoped_row(entry, source_id, &generation))
         .collect::<Result<Vec<_>, _>>()?;
     super::digests::apply_file_sha256(case_conn, case_root, case_id, source_id, &mut rows)?;
+    scope.validate_cached()?;
     let truncated = offset.saturating_add(rows.len() as u64) < total_count;
-    Ok(FileRowsPageDto {
+    Ok(FileRowsPage {
         rows,
         total_count,
         offset,

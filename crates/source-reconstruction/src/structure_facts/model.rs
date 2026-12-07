@@ -16,6 +16,9 @@ pub(super) struct Evidence {
     pub source_revision: SourceRevisionRef,
     pub acquisition_id: String,
     pub file_id: Option<String>,
+    pub evidence_ref: Option<domain::evidence_lineage::EvidenceRef>,
+    #[serde(skip)]
+    pub catalog_generation: Option<domain::evidence_lineage::GenerationRef>,
     pub artifact_id: Option<String>,
     pub parser: String,
     pub parser_version: String,
@@ -25,6 +28,23 @@ pub(super) struct Evidence {
     pub assertion_kind: String,
     pub observed_at: Option<String>,
     pub request_started_at: Option<String>,
+}
+
+impl Evidence {
+    pub fn bind_file(
+        &mut self,
+        file: Option<domain::FileEntryId>,
+    ) -> Result<(), domain::evidence_lineage::EvidenceLineageError> {
+        self.evidence_ref = file
+            .as_ref()
+            .zip(self.catalog_generation.as_ref())
+            .map(|(file, generation)| {
+                domain::evidence_lineage::EvidenceRef::file(generation.clone(), file.clone())
+            })
+            .transpose()?;
+        self.file_id = file.map(|file| file.0);
+        Ok(())
+    }
 }
 
 #[derive(Default)]

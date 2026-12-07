@@ -19,12 +19,12 @@ pub(super) fn execute(
         &parameters.capture.source,
     )
     .map_err(super::super::proof_state::classify)?;
-    let session = context.snapshot_session(activity, scope)?;
+    let session = context.snapshot_session(activity, scope.clone())?;
     let result = execute_native_processing(NativeProcessingRequest {
         case_conn: &writer,
         case_root: context.case_root,
-        case_id: &domain::CaseId(context.request.case_id.clone()),
-        source_id: &domain::DataSourceId(parameters.capture.source.source_id.clone()),
+        capture: parameters.capture.clone(),
+        scope,
         cancel: Arc::clone(context.cancel),
         run_budget: source_kernel::resource_budget::current_pool(),
         kind: operation.kind,

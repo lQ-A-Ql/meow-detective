@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useUpdateStore, initializeAppUpdates } from './hooks';
 import { UPDATE_RELEASES_URL } from '@/design/app-update';
+import { updateProgressPercent } from './progress';
 
 export function useUpdateStartup() {
   useEffect(() => {
@@ -13,6 +14,7 @@ export function useUpdateModel() {
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
   const pending = ['checking', 'downloading', 'verifying', 'restarting'].includes(state.phase);
+  const progressPercent = updateProgressPercent(state.progress);
   async function copyDownloadLink() {
     try {
       await navigator.clipboard.writeText(UPDATE_RELEASES_URL);
@@ -24,6 +26,7 @@ export function useUpdateModel() {
   return {
     ...state,
     pending,
+    progressPercent,
     confirming,
     setConfirming,
     copied,

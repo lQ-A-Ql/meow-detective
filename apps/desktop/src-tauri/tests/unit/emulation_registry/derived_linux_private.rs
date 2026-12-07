@@ -175,6 +175,16 @@ fn complete_source_search(
     drop(native);
     let stats = app_services::import_analysis::run_search_index_phase(
         app_services::import_analysis::SearchIndexPhaseOptions {
+            scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+                root,
+                &persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    conn,
+                )
+                .current(&case.0, &source.0)
+                .unwrap()
+                .0,
+            )
+            .unwrap(),
             publication_lease: None,
             case_root: root.to_path_buf(),
             db_path: source_kernel::source_db::registered_source_db_path(conn, root, source)

@@ -24,7 +24,9 @@ export function LogPanelView({ level, rows, status, selected, onSelect, scroll }
           <ActionIcon name={level === 'info' ? 'info' : 'warning'} />
           {t(`logs.levels.${level}`)}
         </span>
-        <span className="log-panel-count">{t('logs.count', { count: rows.length, total: status?.emitted ?? 0 })}</span>
+        <span className="log-panel-count">
+          {t('logs.count', { count: rows.length, total: (status?.emitted ?? 0n).toString() })}
+        </span>
         {!scroll.following ? (
           <Button shape="pill" variant="forensicsGhost" size="sm" onClick={scroll.returnToLatest}>
             {t('logs.latest')}
@@ -64,7 +66,11 @@ export function LogPanelView({ level, rows, status, selected, onSelect, scroll }
       </DenseDataTableFrame>
       {status && (status.evicted || status.fileDropped || status.truncated || status.gap) ? (
         <footer className="log-panel-footer">
-          {t('logs.retention', { evicted: status.evicted, dropped: status.fileDropped, truncated: status.truncated })}
+          {t('logs.retention', {
+            evicted: status.evicted.toString(),
+            dropped: status.fileDropped.toString(),
+            truncated: status.truncated.toString(),
+          })}
         </footer>
       ) : null}
     </section>

@@ -7,6 +7,20 @@ export type {
 } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 export type ViewerRangeRequest = MessageInitShape<typeof ReadFileRangeRequestSchema>;
 import type { FileHandle } from '@/gen/proto/meow/viewer/v1/viewer_pb';
+import type { ImagePreview, TextPreview, DocumentPreview } from '@/gen/proto/meow/preview/content/v1/content_pb';
+import type {
+  MetadataWarning as ProtoMetadataWarning,
+  ExifBlock as ProtoExifBlock,
+  Segment as ProtoSegment,
+  StructureFinding as ProtoFinding,
+  StructureHashes as ProtoHashes,
+  ImageStructure as ProtoStructure,
+} from '@/gen/proto/meow/preview/image/v1/image_pb';
+import type {
+  Method as ProtoStegMethod,
+  Assessment as ProtoStegAssessment,
+  Plane as ProtoStegPlane,
+} from '@/gen/proto/meow/preview/steg/v1/steg_pb';
 
 export type HexViewerMode = 'full' | 'chunked';
 
@@ -33,88 +47,51 @@ export interface FileHexViewerState {
 }
 
 export interface MediaUrl {
-  mode: 'inline' | 'protocol' | 'rangeFallback';
-  url?: string;
-  handleId?: string;
+  handleId: string;
+  url: string;
   mimeType: string;
   size: bigint;
-  canReadRanges: boolean;
+  canReadRanges: true;
 }
 
 export interface MediaPreview extends MediaUrl {
-  previewMode: 'inline' | 'protocol' | 'rangeFallback' | 'range';
+  previewMode: 'protocol';
   previewBytes?: number;
 }
 
-export interface TextPreviewResponse {
-  content: string;
-  encoding: string;
-  isTruncated: boolean;
-  isBinary: boolean;
-  lineCount: number;
-  language: string | null;
-  hexDump?: string;
-}
+export type TextPreviewResponse = Omit<TextPreview, '$typeName' | 'binding' | 'language'> & { language: string | null };
 
-export interface ImagePreviewResponse {
-  dataUrl: string;
-  mimeType: string;
-  width: number;
-  height: number;
-  size: number;
-}
+export type ImagePreviewResponse = Omit<ImagePreview, '$typeName' | 'binding'>;
 
 export type ImageMetadataStatus = 'present' | 'absent' | 'unsupported' | 'corrupt' | 'oversized';
 export type ImageIssueSeverity = 'info' | 'warning' | 'error';
 
-export interface ImageMetadataWarning {
-  code: string;
+export type ImageMetadataWarning = Omit<ProtoMetadataWarning, '$typeName' | 'severity'> & {
   severity: ImageIssueSeverity;
-  message: string;
-  offset?: number;
-}
+};
 
-export interface ImageExifBlock {
-  source: string;
-  offset: number;
-  length: number;
-  decoded: boolean;
-  fieldCount: number;
+export type ImageExifBlock = Omit<ProtoExifBlock, '$typeName' | 'warnings'> & {
   warnings?: ImageMetadataWarning[];
-}
+};
 
-export interface ImageSegment {
-  kind: string;
-  offset: number;
-  length: number;
-  detail?: string;
-}
+export type ImageSegment = Omit<ProtoSegment, '$typeName'>;
 
-export interface ImageStructureFinding {
-  code: string;
+export type ImageStructureFinding = Omit<ProtoFinding, '$typeName' | 'severity'> & {
   severity: ImageIssueSeverity;
-  offset?: number;
-  detail?: string;
-}
+};
 
-export interface ImageStructureHashes {
-  wholeFileSha256?: string;
-  trailingSha256?: string;
-  trailingHashedBytes?: number;
-}
+export type ImageStructureHashes = Omit<ProtoHashes, '$typeName'>;
 
-export interface ImageStructure {
-  declaredEnd?: number;
-  trailingBytes?: number;
-  truncated: boolean;
-  segmentCount: number;
+export type ImageStructure = Omit<ProtoStructure, '$typeName' | 'segments' | 'findings' | 'hashes'> & {
   segments?: ImageSegment[];
-  segmentsTruncated: boolean;
   findings?: ImageStructureFinding[];
   hashes: ImageStructureHashes;
-}
+};
 
-export interface ImageMetadata {
+export type ImageMetadata = Omit<
+  import('@/gen/proto/meow/preview/image/v1/image_pb').ImageMetadata,
+  '$typeName' | 'binding' | 'status' | 'warnings' | 'exifBlocks' | 'structure'
+> & {
   status: ImageMetadataStatus;
   format?: string;
   width?: number;
@@ -134,35 +111,24 @@ export interface ImageMetadata {
   warnings?: ImageMetadataWarning[];
   exifBlocks?: ImageExifBlock[];
   structure?: ImageStructure;
-}
+};
 
 export type ImageStegStatus = 'completed' | 'unsupported' | 'oversized' | 'corrupt';
 export type ImageStegBand = 'low' | 'medium' | 'high' | 'inconclusive';
 export type ImageStegMethodKind = 'chiSquare' | 'rs' | 'spa';
 
-export interface ImageStegMethod {
+export type ImageStegMethod = Omit<ProtoStegMethod, '$typeName' | 'method'> & {
   method: ImageStegMethodKind;
-  /** Detector estimate expressed as a ratio from 0 to 1. */
-  estimate?: number;
-  /** Suspicion score in points from 0 to 100. */
-  score?: number;
-  samples: number;
-}
+};
 
-export interface ImageStegAssessment {
-  /** Suspicion score in points from 0 to 100. */
-  score?: number;
+export type ImageStegAssessment = Omit<ProtoStegAssessment, '$typeName' | 'band' | 'methods'> & {
   band: ImageStegBand;
-  methodsUsed: number;
   methods?: ImageStegMethod[];
-}
+};
 
-export interface ImageStegPlane {
-  plane: string;
-  samples: number;
-  uniqueValues: number;
+export type ImageStegPlane = Omit<ProtoStegPlane, '$typeName' | 'assessment'> & {
   assessment?: ImageStegAssessment;
-}
+};
 
 export interface ImageStegBlock {
   x: number;
@@ -197,21 +163,15 @@ export interface ImageStegReport {
   warnings?: ImageStegWarning[];
 }
 
-export interface DocumentTable {
-  columns: string[];
-  rows: string[][];
-}
+export type DocumentTable = Omit<import('@/gen/proto/meow/preview/content/v1/content_pb').DocumentTable, '$typeName'>;
 
-export interface DocumentSection {
+export type DocumentSection = Omit<
+  import('@/gen/proto/meow/preview/content/v1/content_pb').DocumentSection,
+  '$typeName' | 'table'
+> & {
   title: string;
   lines: string[];
   table?: DocumentTable;
-}
+};
 
-export interface DocumentPreviewResponse {
-  kind: string;
-  summary: string;
-  sections: DocumentSection[];
-  truncated: boolean;
-  warnings?: string[];
-}
+export type DocumentPreviewResponse = Omit<DocumentPreview, '$typeName' | 'binding'>;

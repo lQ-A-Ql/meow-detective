@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useCurrentCase } from '@/features/case/hooks';
-import { getTextPreview } from '@/lib/api/files';
+import { textPreviewForReference } from '@/lib/api/reference-preview';
 import type { LinuxSystemConfig } from '@/types/models';
 
 export interface LinuxServicesPanelProps {
@@ -30,8 +30,8 @@ export function useLinuxServicesPanelModel(props: LinuxServicesPanelProps) {
   const preview = useQuery({
     queryKey: ['analysis', 'linux-service-preview', contextKey, selected?.fileId ?? null],
     queryFn: () => {
-      if (!selected?.fileId) throw new Error('A service file must be selected for preview');
-      return getTextPreview(selected.fileId, 1024 * 1024);
+      if (!selected?.evidenceRef) throw new Error('A service file must be selected for preview');
+      return textPreviewForReference(selected.evidenceRef, 1024 * 1024);
     },
     enabled: Boolean(currentCase.data?.id && selected?.fileId),
     retry: false,

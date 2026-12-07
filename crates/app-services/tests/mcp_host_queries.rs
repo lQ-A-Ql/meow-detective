@@ -14,9 +14,16 @@ use persistence_sqlite::repositories::{
 use serde_json::json;
 use transport::dto::mcp_host::McpHostSettingsDto;
 
+fn workspace() -> tempfile::TempDir {
+    let directory =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/mcp-host-queries");
+    std::fs::create_dir_all(&directory).unwrap();
+    tempfile::tempdir_in(directory).unwrap()
+}
+
 #[test]
 fn current_case_sources_and_details_share_real_service_queries_with_no_host_path() {
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Query", None).unwrap();
     let conn = case.connection().unwrap();
     let source = DataSource {
@@ -97,7 +104,6 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
         "forensics.get_file_classification_board",
         "forensics.get_event_log_events",
         "forensics.get_plugin_family_entries",
-        "forensics.get_analysis_report",
         "forensics.get_case_overview",
         "forensics.get_correlation_snapshot",
         "forensics.get_timeline_events",
@@ -206,7 +212,7 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
 
 #[test]
 fn unregistered_task_call_cannot_create_a_job() {
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Task Admission", None).unwrap();
     let connection = case.connection().unwrap();
     assert!(app_services::job_service::get_jobs_from_db(&connection)
@@ -234,7 +240,7 @@ fn unregistered_task_call_cannot_create_a_job() {
 
 #[test]
 fn job_queries_read_exact_case_job_and_redact_host_detail() {
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Jobs", None).unwrap();
     let conn = case.connection().unwrap();
     let job_id = JobRepo::new(&conn)
@@ -284,7 +290,7 @@ fn job_queries_read_exact_case_job_and_redact_host_detail() {
 
 #[test]
 fn timeline_search_and_empty_case_analysis_use_real_read_only_services() {
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Read Models", None).unwrap();
     let conn = case.connection().unwrap();
     let context = || McpHostQueryContext {
@@ -310,10 +316,10 @@ fn timeline_search_and_empty_case_analysis_use_real_read_only_services() {
     let search = execute_tool(
         context(),
         "forensics.search_files",
-        &json!({"query":"","entryType":"file","dataSourceIds":[]}),
+        &json!({"query":"","entryType":"SEARCH_ENTRY_TYPE_FILE","dataSourceIds":[]}),
     )
     .unwrap();
-    assert_eq!(search["total"], 0);
+    assert!(search.get("total").is_none());
     assert_eq!(search["coverage"]["complete"], true);
 
     let runtime = AnalysisSourceReadRuntime::default();
@@ -354,7 +360,7 @@ fn timeline_search_and_empty_case_analysis_use_real_read_only_services() {
 
 #[test]
 fn source_analysis_routes_share_validation_without_accepting_host_paths() {
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Analysis Routes", None).unwrap();
     let conn = case.connection().unwrap();
     let runtime = AnalysisSourceReadRuntime::default();
@@ -381,7 +387,6 @@ fn source_analysis_routes_share_validation_without_accepting_host_paths() {
         "forensics.list_docker_images",
         "forensics.get_android_device_info",
         "forensics.get_android_package_summary",
-        "forensics.get_analysis_report",
     ];
     for name in source_tools {
         let result =
@@ -389,6 +394,13 @@ fn source_analysis_routes_share_validation_without_accepting_host_paths() {
         let error = result.unwrap_err();
         assert!(error.to_string().contains("outside-case"), "{name}");
     }
+    let report = app_services::mcp_host_service::read_analysis_report(
+        &context().query,
+        "outside-case",
+        Vec::new(),
+    )
+    .unwrap_err();
+    assert!(report.to_string().contains("outside-case"));
     let invalid = execute_analysis_tool(
         context(),
         "forensics.get_analysis_system_info",

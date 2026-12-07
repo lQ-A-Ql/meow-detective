@@ -17,14 +17,16 @@ mod search;
 pub mod task_submission;
 mod timeline;
 
-pub use analysis::{execute_analysis_tool, McpHostAnalysisQueryContext};
+pub use analysis::{execute_analysis_tool, read_analysis_report, McpHostAnalysisQueryContext};
 pub use catalog::{is_known_tool, tool_catalog, validate_settings};
 pub use export_destination::resolve_export_destination;
 pub use file_read_types::{
-    McpFileChunk, McpFileContent, McpFileReadEncoding, McpFileReadRequest, McpFileReadTarget,
-    MCP_FILE_READ_MAX_BYTES,
+    McpFileChunk, McpFileContent, McpFileExtractionRequest, McpFileReadEncoding,
+    McpFileReadRequest, McpFileReadTarget, MCP_FILE_READ_MAX_BYTES,
 };
+pub use files::extract_file;
 pub use files::{execute_file_tool, McpHostFileQueryContext};
+pub use list_files::{file_metadata, list_files};
 pub use queries::{execute_tool, McpHostQueryContext};
 pub use read_file::{close_file, read_file};
 

@@ -1,125 +1,133 @@
-use domain::CaseId;
+use domain::{evidence_io::BoundFilePreview, CaseId};
 use evidence_access::file_service;
 use transport::dto::{
-    DocumentPreviewDto, ImageMetadataDto, ImagePreviewDto, ImageStegDto, NtfsTechnicalFileDto,
+    DocumentPreviewDto, ImageMetadataDto, ImageStegDto, NtfsTechnicalFileDto,
     RegistryBrowserKeyDto, TextPreviewDto,
 };
 
 use super::EvidenceService;
 
 impl EvidenceService {
-    pub fn text(
+    pub fn text_preview(
         &self,
         connection: &rusqlite::Connection,
         case_root: &std::path::Path,
         case_id: &CaseId,
-        file_id: &str,
+        handle_id: &str,
         max_bytes: Option<usize>,
-    ) -> Result<TextPreviewDto, file_service::FileServiceError> {
-        file_service::text_preview_for_source_case_with_bitlocker(
+    ) -> Result<BoundFilePreview<TextPreviewDto>, file_service::FileServiceError> {
+        file_service::session_preview::text_preview_for_session(
+            &self.preview,
             &self.bitlocker,
             connection,
             case_root,
             case_id,
-            file_id,
+            handle_id,
             max_bytes,
         )
     }
 
-    pub fn image(
+    pub fn image_preview(
         &self,
         connection: &rusqlite::Connection,
         case_root: &std::path::Path,
         case_id: &CaseId,
-        file_id: &str,
-    ) -> Result<ImagePreviewDto, file_service::FileServiceError> {
-        file_service::image_preview_for_source_case_with_bitlocker(
+        handle_id: &str,
+    ) -> Result<BoundFilePreview<domain::evidence_io::ImagePreview>, file_service::FileServiceError>
+    {
+        file_service::session_preview::image_preview_for_session(
+            &self.preview,
             &self.bitlocker,
             connection,
             case_root,
             case_id,
-            file_id,
+            handle_id,
         )
     }
 
-    pub fn document(
+    pub fn document_preview(
         &self,
         connection: &rusqlite::Connection,
         case_root: &std::path::Path,
         case_id: &CaseId,
-        file_id: &str,
-    ) -> Result<DocumentPreviewDto, file_service::FileServiceError> {
-        file_service::document_preview_for_source_case_with_bitlocker(
+        handle_id: &str,
+    ) -> Result<BoundFilePreview<DocumentPreviewDto>, file_service::FileServiceError> {
+        file_service::session_preview::document_preview_for_session(
+            &self.preview,
             &self.bitlocker,
             connection,
             case_root,
             case_id,
-            file_id,
+            handle_id,
         )
     }
 
-    pub fn image_metadata(
+    pub fn image_metadata_preview(
         &self,
         connection: &rusqlite::Connection,
         case_root: &std::path::Path,
         case_id: &CaseId,
-        file_id: &str,
-    ) -> Result<ImageMetadataDto, file_service::FileServiceError> {
-        file_service::image_metadata_for_source_case_with_bitlocker(
+        handle_id: &str,
+    ) -> Result<BoundFilePreview<ImageMetadataDto>, file_service::FileServiceError> {
+        file_service::session_preview::image_metadata_for_session(
+            &self.preview,
             &self.bitlocker,
             connection,
             case_root,
             case_id,
-            file_id,
+            handle_id,
         )
     }
 
-    pub fn image_steg(
+    pub fn image_steg_preview(
         &self,
         connection: &rusqlite::Connection,
         case_root: &std::path::Path,
         case_id: &CaseId,
-        file_id: &str,
-    ) -> Result<ImageStegDto, file_service::FileServiceError> {
-        file_service::image_steg_for_source_case_with_bitlocker(
+        handle_id: &str,
+    ) -> Result<BoundFilePreview<ImageStegDto>, file_service::FileServiceError> {
+        file_service::session_preview::image_steg_for_session(
+            &self.preview,
             &self.bitlocker,
             connection,
             case_root,
             case_id,
-            file_id,
+            handle_id,
         )
     }
 
-    pub fn ntfs(
+    pub fn ntfs_preview(
         &self,
         connection: &rusqlite::Connection,
         case_root: &std::path::Path,
         case_id: &CaseId,
-        file_id: &str,
-    ) -> Result<NtfsTechnicalFileDto, file_service::FileServiceError> {
-        file_service::inspect_ntfs_file_for_case(
+        handle_id: &str,
+    ) -> Result<BoundFilePreview<NtfsTechnicalFileDto>, file_service::FileServiceError> {
+        file_service::session_preview::ntfs_for_session(
+            &self.preview,
             &self.bitlocker,
             connection,
             case_root,
             case_id,
-            file_id,
+            handle_id,
         )
     }
 
-    pub fn registry(
+    pub fn registry_preview(
         &self,
         connection: &rusqlite::Connection,
         case_root: &std::path::Path,
         case_id: &CaseId,
-        file_id: &str,
+        handle_id: &str,
         key_path: &str,
-    ) -> Result<RegistryBrowserKeyDto, file_service::FileServiceError> {
-        file_service::browse_registry_key_for_case(
+    ) -> Result<BoundFilePreview<RegistryBrowserKeyDto>, file_service::FileServiceError> {
+        file_service::session_preview::registry_for_session(
+            &self.preview,
             &self.bitlocker,
             connection,
             case_root,
             case_id,
-            file_id,
+            handle_id,
             key_path,
         )
     }

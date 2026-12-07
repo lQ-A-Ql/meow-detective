@@ -8,6 +8,8 @@ import type { SourceRevisionRef } from '../../common/v1/identity_pb';
 import { file_meow_common_v1_identity } from '../../common/v1/identity_pb';
 import type { EvidenceBinding } from '../../evidence/v1/binding_pb';
 import { file_meow_evidence_v1_binding } from '../../evidence/v1/binding_pb';
+import type { EvidenceRef } from '../../evidence/v1/reference_pb';
+import { file_meow_evidence_v1_reference } from '../../evidence/v1/reference_pb';
 import type { Message } from '@bufbuild/protobuf';
 
 /**
@@ -16,8 +18,8 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_mcp_v1_files: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'ChdtZW93L21jcC92MS9maWxlcy5wcm90bxILbWVvdy5tY3AudjEiiQIKD1JlYWRGaWxlUmVxdWVzdBIRCgdmaWxlX2lkGAEgASgJSAASEwoJaGFuZGxlX2lkGAIgASgJSAASDgoGb2Zmc2V0GAMgASgEEhMKBmxlbmd0aBgEIAEoDUgBiAEBEjAKCGVuY29kaW5nGAUgASgOMhkubWVvdy5tY3AudjEuRmlsZUVuY29kaW5nSAKIAQESQAoQZXhwZWN0ZWRfYmluZGluZxgGIAEoCzIhLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VCaW5kaW5nSAOIAQFCCAoGdGFyZ2V0QgkKB19sZW5ndGhCCwoJX2VuY29kaW5nQhMKEV9leHBlY3RlZF9iaW5kaW5nIsUCCglGaWxlQ2h1bmsSDwoHZmlsZV9pZBgBIAEoCRIRCgloYW5kbGVfaWQYAiABKAkSOgoPc291cmNlX3JldmlzaW9uGAMgASgLMiEubWVvdy5jb21tb24udjEuU291cmNlUmV2aXNpb25SZWYSDAoEc2l6ZRgEIAEoBBIOCgZvZmZzZXQYBSABKAQSEgoKYnl0ZXNfcmVhZBgGIAEoDRITCgtuZXh0X29mZnNldBgHIAEoBBILCgNlb2YYCCABKAgSDgoEdGV4dBgJIAEoCUgAEg4KBGRhdGEYCiABKAxIABIUCgxjaHVua19zaGEyNTYYCyABKAwSNwoHYmluZGluZxgMIAEoCzIhLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VCaW5kaW5nSAGIAQFCCQoHY29udGVudEIKCghfYmluZGluZyIlChBDbG9zZUZpbGVSZXF1ZXN0EhEKCWhhbmRsZV9pZBgBIAEoCSIjChFDbG9zZUZpbGVSZXNwb25zZRIOCgZjbG9zZWQYASABKAgqdwoMRmlsZUVuY29kaW5nEh0KGUZJTEVfRU5DT0RJTkdfVU5TUEVDSUZJRUQQABIWChJGSUxFX0VOQ09ESU5HX0FVVE8QARIWChJGSUxFX0VOQ09ESU5HX1VURjgQAhIYChRGSUxFX0VOQ09ESU5HX0JBU0U2NBADYgZwcm90bzM',
-    [file_meow_common_v1_identity, file_meow_evidence_v1_binding],
+    'ChdtZW93L21jcC92MS9maWxlcy5wcm90bxILbWVvdy5tY3AudjEiyAIKD1JlYWRGaWxlUmVxdWVzdBIxCghmaWxlX3JlZhgHIAEoCzIdLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VSZWZIABITCgloYW5kbGVfaWQYAiABKAlIABIOCgZvZmZzZXQYAyABKAQSEwoGbGVuZ3RoGAQgASgNSAGIAQESMAoIZW5jb2RpbmcYBSABKA4yGS5tZW93Lm1jcC52MS5GaWxlRW5jb2RpbmdIAogBARJIChhleHBlY3RlZF9zZXNzaW9uX2JpbmRpbmcYBiABKAsyIS5tZW93LmV2aWRlbmNlLnYxLkV2aWRlbmNlQmluZGluZ0gDiAEBQggKBnRhcmdldEIJCgdfbGVuZ3RoQgsKCV9lbmNvZGluZ0IbChlfZXhwZWN0ZWRfc2Vzc2lvbl9iaW5kaW5nSgQIARACUgdmaWxlX2lkIsUCCglGaWxlQ2h1bmsSDwoHZmlsZV9pZBgBIAEoCRIRCgloYW5kbGVfaWQYAiABKAkSOgoPc291cmNlX3JldmlzaW9uGAMgASgLMiEubWVvdy5jb21tb24udjEuU291cmNlUmV2aXNpb25SZWYSDAoEc2l6ZRgEIAEoBBIOCgZvZmZzZXQYBSABKAQSEgoKYnl0ZXNfcmVhZBgGIAEoDRITCgtuZXh0X29mZnNldBgHIAEoBBILCgNlb2YYCCABKAgSDgoEdGV4dBgJIAEoCUgAEg4KBGRhdGEYCiABKAxIABIUCgxjaHVua19zaGEyNTYYCyABKAwSNwoHYmluZGluZxgMIAEoCzIhLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VCaW5kaW5nSAGIAQFCCQoHY29udGVudEIKCghfYmluZGluZyIlChBDbG9zZUZpbGVSZXF1ZXN0EhEKCWhhbmRsZV9pZBgBIAEoCSIjChFDbG9zZUZpbGVSZXNwb25zZRIOCgZjbG9zZWQYASABKAgiwgEKGkV4dHJhY3RFdmlkZW5jZUZpbGVSZXF1ZXN0Ei8KCGZpbGVfcmVmGAEgASgLMh0ubWVvdy5ldmlkZW5jZS52MS5FdmlkZW5jZVJlZhIdChBkZXN0aW5hdGlvbl9wYXRoGAIgASgJSACIAQESGgoNcmVsYXRpdmVfcGF0aBgDIAEoCUgBiAEBEhEKCW92ZXJ3cml0ZRgEIAEoCEITChFfZGVzdGluYXRpb25fcGF0aEIQCg5fcmVsYXRpdmVfcGF0aCp3CgxGaWxlRW5jb2RpbmcSHQoZRklMRV9FTkNPRElOR19VTlNQRUNJRklFRBAAEhYKEkZJTEVfRU5DT0RJTkdfQVVUTxABEhYKEkZJTEVfRU5DT0RJTkdfVVRGOBACEhgKFEZJTEVfRU5DT0RJTkdfQkFTRTY0EANiBnByb3RvMw',
+    [file_meow_common_v1_identity, file_meow_evidence_v1_binding, file_meow_evidence_v1_reference],
   );
 
 /**
@@ -30,10 +32,10 @@ export type ReadFileRequest = Message<'meow.mcp.v1.ReadFileRequest'> & {
   target:
     | {
         /**
-         * @generated from field: string file_id = 1;
+         * @generated from field: meow.evidence.v1.EvidenceRef file_ref = 7;
          */
-        value: string;
-        case: 'fileId';
+        value: EvidenceRef;
+        case: 'fileRef';
       }
     | {
         /**
@@ -60,9 +62,9 @@ export type ReadFileRequest = Message<'meow.mcp.v1.ReadFileRequest'> & {
   encoding?: FileEncoding | undefined;
 
   /**
-   * @generated from field: optional meow.evidence.v1.EvidenceBinding expected_binding = 6;
+   * @generated from field: optional meow.evidence.v1.EvidenceBinding expected_session_binding = 6;
    */
-  expectedBinding?: EvidenceBinding | undefined;
+  expectedSessionBinding?: EvidenceBinding | undefined;
 };
 
 /**
@@ -187,6 +189,39 @@ export type CloseFileResponse = Message<'meow.mcp.v1.CloseFileResponse'> & {
 export const CloseFileResponseSchema: GenMessage<CloseFileResponse> =
   /*@__PURE__*/
   messageDesc(file_meow_mcp_v1_files, 3);
+
+/**
+ * @generated from message meow.mcp.v1.ExtractEvidenceFileRequest
+ */
+export type ExtractEvidenceFileRequest = Message<'meow.mcp.v1.ExtractEvidenceFileRequest'> & {
+  /**
+   * @generated from field: meow.evidence.v1.EvidenceRef file_ref = 1;
+   */
+  fileRef?: EvidenceRef | undefined;
+
+  /**
+   * @generated from field: optional string destination_path = 2;
+   */
+  destinationPath?: string | undefined;
+
+  /**
+   * @generated from field: optional string relative_path = 3;
+   */
+  relativePath?: string | undefined;
+
+  /**
+   * @generated from field: bool overwrite = 4;
+   */
+  overwrite: boolean;
+};
+
+/**
+ * Describes the message meow.mcp.v1.ExtractEvidenceFileRequest.
+ * Use `create(ExtractEvidenceFileRequestSchema)` to create a new message.
+ */
+export const ExtractEvidenceFileRequestSchema: GenMessage<ExtractEvidenceFileRequest> =
+  /*@__PURE__*/
+  messageDesc(file_meow_mcp_v1_files, 4);
 
 /**
  * @generated from enum meow.mcp.v1.FileEncoding

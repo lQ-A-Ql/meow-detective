@@ -23,7 +23,24 @@ pub struct SourceCapabilityRow {
     pub result_owner_id: Option<String>,
     pub result_receipt_id: Option<String>,
     pub result_sha256: Option<String>,
+    pub result_generation_name: Option<String>,
     pub updated_at: String,
+}
+
+impl SourceCapabilityRow {
+    pub fn matches_receipt(&self, receipt: &domain::structure::SnapshotAnalysisReceipt) -> bool {
+        self.derived == 0
+            && self.case_id == receipt.source_revision.case_id
+            && self.data_source_id == receipt.source_revision.source_id
+            && self
+                .result_source_revision
+                .and_then(|revision| u64::try_from(revision).ok())
+                == Some(receipt.source_revision.revision)
+            && self.result_attempt_id.as_deref() == Some(receipt.attempt.attempt_id.as_str())
+            && self.result_owner_id.as_deref() == Some(receipt.attempt.owner.as_str())
+            && self.result_receipt_id.as_deref() == Some(receipt.id.as_str())
+            && self.result_sha256.as_deref() == Some(receipt.output_sha256.as_str())
+    }
 }
 
 impl<'a> SourceCapabilityRepo<'a> {
@@ -37,8 +54,8 @@ impl<'a> SourceCapabilityRepo<'a> {
                 case_id, data_source_id, capability, state, revision,
                 progress_done, progress_total, phase, detail, error_code,
                 derived, result_source_revision, result_attempt_id, result_owner_id,
-                result_receipt_id, result_sha256, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                result_receipt_id, result_sha256, updated_at, result_generation_name
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
              ON CONFLICT(case_id, data_source_id, capability) DO UPDATE SET
                 state = excluded.state,
                 revision = excluded.revision,
@@ -53,6 +70,7 @@ impl<'a> SourceCapabilityRepo<'a> {
                 result_owner_id = excluded.result_owner_id,
                 result_receipt_id = excluded.result_receipt_id,
                 result_sha256 = excluded.result_sha256,
+                result_generation_name = excluded.result_generation_name,
                 updated_at = excluded.updated_at",
             params![
                 row.case_id,
@@ -72,6 +90,7 @@ impl<'a> SourceCapabilityRepo<'a> {
                 row.result_receipt_id,
                 row.result_sha256,
                 row.updated_at,
+                row.result_generation_name,
             ],
         )?;
         Ok(())
@@ -85,8 +104,8 @@ impl<'a> SourceCapabilityRepo<'a> {
                 case_id, data_source_id, capability, state, revision,
                 progress_done, progress_total, phase, detail, error_code,
                 derived, result_source_revision, result_attempt_id, result_owner_id,
-                result_receipt_id, result_sha256, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                result_receipt_id, result_sha256, updated_at, result_generation_name
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
                 row.case_id,
                 row.data_source_id,
@@ -105,6 +124,7 @@ impl<'a> SourceCapabilityRepo<'a> {
                 row.result_receipt_id,
                 row.result_sha256,
                 row.updated_at,
+                row.result_generation_name,
             ],
         )?;
         Ok(())
@@ -120,7 +140,7 @@ impl<'a> SourceCapabilityRepo<'a> {
             "SELECT case_id, data_source_id, capability, state, revision,
                     progress_done, progress_total, phase, detail, error_code,
                     derived, result_source_revision, result_attempt_id, result_owner_id,
-                    result_receipt_id, result_sha256, updated_at
+                    result_receipt_id, result_sha256, updated_at, result_generation_name
              FROM source_capability
              WHERE case_id = ?1 AND data_source_id = ?2 AND capability = ?3",
             params![case_id, data_source_id, capability],
@@ -138,7 +158,7 @@ impl<'a> SourceCapabilityRepo<'a> {
             "SELECT case_id, data_source_id, capability, state, revision,
                     progress_done, progress_total, phase, detail, error_code,
                     derived, result_source_revision, result_attempt_id, result_owner_id,
-                    result_receipt_id, result_sha256, updated_at
+                    result_receipt_id, result_sha256, updated_at, result_generation_name
              FROM source_capability
              WHERE case_id = ?1
              ORDER BY data_source_id ASC, capability ASC",
@@ -153,12 +173,23 @@ impl<'a> SourceCapabilityRepo<'a> {
             "SELECT case_id, data_source_id, capability, state, revision,
                     progress_done, progress_total, phase, detail, error_code,
                     derived, result_source_revision, result_attempt_id, result_owner_id,
-                    result_receipt_id, result_sha256, updated_at
+                    result_receipt_id, result_sha256, updated_at, result_generation_name
              FROM source_capability
              WHERE case_id = ?1 AND state IN ('queued', 'pending')
              ORDER BY data_source_id ASC, capability ASC",
         )?;
         let rows = statement.query_map([case_id], read_row)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn result_generations(&self, case_id: &str, source_id: &str) -> DbResult<Vec<String>> {
+        let mut statement = self.conn.prepare(
+            "SELECT DISTINCT result_generation_name FROM source_capability
+             WHERE case_id=?1 AND data_source_id=?2 AND derived=0
+                AND result_receipt_id IS NOT NULL AND result_generation_name IS NOT NULL
+             ORDER BY result_generation_name",
+        )?;
+        let rows = statement.query_map(params![case_id, source_id], |row| row.get(0))?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 }
@@ -182,5 +213,6 @@ fn read_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SourceCapabilityRow> {
         result_receipt_id: row.get(14)?,
         result_sha256: row.get(15)?,
         updated_at: row.get(16)?,
+        result_generation_name: row.get(17)?,
     })
 }

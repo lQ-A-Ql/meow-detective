@@ -138,7 +138,7 @@ pub(super) fn matches_request(
         || !request.analysis_profiles.iter().any(|profile| {
             matches!(
                 profile.as_str(),
-                "native-import" | "native-artifacts" | "native-timeline"
+                "native-import" | "native-artifacts" | "native-timeline" | "native-search"
             )
         })
     {

@@ -19,7 +19,8 @@ pub async fn import_data_source(
 
     tauri::async_runtime::spawn_blocking(move || {
         let _access = app_state.case_access()?;
-        let settings = super::preparation::load_import_settings(&app_state.app_settings_path);
+        let settings = app_services::settings_service::load(&app_state.app_settings_path)
+            .map_err(CommandError::from_typed_service_error)?;
         let guard = app_state
             .active_case
             .lock()
@@ -30,11 +31,11 @@ pub async fn import_data_source(
             super::preparation::import_request(
                 request,
                 ImportSettings {
-                    analysis_mode: super::preparation::import_analysis_mode_from_settings(
-                        &settings.import_analysis_mode,
-                    ),
-                    max_import_workers: settings.max_import_workers,
-                    max_analysis_workers: settings.max_analysis_workers,
+                    analysis_mode: settings.import_analysis_mode,
+                    max_import_workers: settings.max_import_workers.map(|workers| workers as usize),
+                    max_analysis_workers: settings
+                        .max_analysis_workers
+                        .map(|workers| workers as usize),
                 },
             )?,
         )?;

@@ -70,3 +70,16 @@ pub fn require_match(
     }
     Ok(())
 }
+
+pub fn require_generation(
+    scope: &SourceReadScope,
+    expected: &domain::evidence_lineage::GenerationRef,
+) -> Result<(), BindingError> {
+    scope.validate_full().map_err(BindingError::Scope)?;
+    if expected.source_revision() != scope.source()
+        || expected.generation() != scope.generation_identity()
+    {
+        return Err(BindingError::Changed);
+    }
+    Ok(())
+}

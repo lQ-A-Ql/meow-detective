@@ -5,9 +5,9 @@ mod digest;
 mod files;
 mod import;
 mod platform;
-mod settings;
 mod timeline;
 mod validation;
+pub(crate) use validation::validate_export_destination_path;
 
 pub use crate::dto::PrepareEmulationRequestDto;
 pub use crate::dto::RegistrySearchRequestDto;
@@ -25,16 +25,12 @@ pub use case::{
 };
 pub use digest::CalculateEvidenceDigestRequest;
 pub use files::{
-    ExportDeletedRecoveryRequest, ExtractFileRequest, FileSortDirectionDto, FileSortKeyDto,
-    GetFileChildrenRequest, GetFileJumpContextRequest, GetFileRowsRequest, GetFileTreeRequest,
+    ExportDeletedRecoveryRequest, FileSortDirectionDto, FileSortKeyDto,
     ListDeletedRecoveriesRequest, ReadDeletedRecoveryRangeRequest, RunDeletedRecoveryRequest,
-    SearchDeletedRecoveriesByHashRequest, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
+    SearchDeletedRecoveriesByHashRequest,
 };
 pub use import::{ImportDataSourceRequest, ImportSourceKindDto};
 pub use platform::ImportTargetPlatformDto;
-mod report_export;
-pub use report_export::{ExportReportRequest, ReportScopeDto, SaveReportRequest};
-pub use settings::AppSettingsDto;
 pub use timeline::{
     GetTimelineEventByIdRequest, GetTimelineFacetsRequest, GetTimelineRequest,
     RebuildTimelineProjectionRequest,
@@ -42,8 +38,6 @@ pub use timeline::{
 
 pub use crate::dto::{
     ArtifactRowDto, CaseMetricsDto, CaseSummaryDto, CorrelationSnapshotDto, DataSourceSummaryDto,
-    FileChildrenDto, FileEntryRowDto, FileJumpContextDto, FileRowsPageDto, FileTreeNodeDto,
-    JobSnapshotDto, NestedEvidenceLineageDto, RecentCaseDto, RecentObjectDto, ReportHistoryItemDto,
-    SearchFileResultPageDto, SearchResultPageDto, TimelineEventDto, TraceItemDto,
-    V2GovernanceSnapshotDto, WarningItemDto,
+    JobSnapshotDto, NestedEvidenceLineageDto, RecentCaseDto, RecentObjectDto, TimelineEventDto,
+    TraceItemDto, V2GovernanceSnapshotDto, WarningItemDto,
 };

@@ -22,7 +22,7 @@ use transport::ServiceErrorCategory;
 #[test]
 fn mcp_handle_reads_keep_one_bound_session_across_four_chunks() {
     let fixture = Fixture::new();
-    let mut target = McpFileReadTarget::FileId(fixture.id("binary.bin").into());
+    let mut target = McpFileReadTarget::FileRef(fixture.file_reference("binary.bin"));
     let mut offset = 0;
     let mut handle_id = None;
     let mut source_revision = None;
@@ -76,7 +76,7 @@ fn mcp_file_rewrite_rejects_continuation_before_returning_another_chunk() {
     let fixture = Fixture::new();
     let opened = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
             0,
             4096,
             McpFileReadEncoding::Base64,
@@ -103,7 +103,7 @@ fn mcp_source_revision_change_rejects_continuation_with_unchanged_file_bytes() {
     let fixture = Fixture::new();
     let opened = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
             0,
             4096,
             McpFileReadEncoding::Base64,
@@ -141,7 +141,7 @@ fn mcp_closed_handle_reports_closed_and_close_is_idempotent() {
     let fixture = Fixture::new();
     let opened = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
             0,
             4096,
             McpFileReadEncoding::Base64,
@@ -174,7 +174,7 @@ fn mcp_idle_handle_reports_expired_and_releases_the_session() {
         read_file(
             context,
             request(
-                McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+                McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
                 4096,
             ),
         )
@@ -202,7 +202,7 @@ fn mcp_foreign_case_cannot_read_close_or_observe_ended_handle_state() {
     let other_case = Fixture::new();
     let opened = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
             0,
             4096,
             McpFileReadEncoding::Base64,
@@ -234,7 +234,7 @@ fn mcp_utf8_error_closes_a_new_session_and_preserves_an_existing_session() {
     let fixture = Fixture::new();
     let error = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
             0,
             2,
             McpFileReadEncoding::Utf8,
@@ -244,7 +244,7 @@ fn mcp_utf8_error_closes_a_new_session_and_preserves_an_existing_session() {
     assert_eq!(fixture.registry.stats().unwrap().session_count, 0);
     let opened = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("text.txt").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("text.txt")),
             0,
             6,
             McpFileReadEncoding::Utf8,
@@ -281,7 +281,7 @@ fn mcp_invalid_lengths_are_rejected_before_opening_and_preserve_existing_session
     for length in [0, MCP_FILE_READ_MAX_BYTES + 1, u32::MAX] {
         let error = fixture
             .read_file(
-                McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+                McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
                 0,
                 length,
                 McpFileReadEncoding::Base64,
@@ -294,7 +294,7 @@ fn mcp_invalid_lengths_are_rejected_before_opening_and_preserve_existing_session
     }
     let opened = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
             0,
             4096,
             McpFileReadEncoding::Base64,
@@ -320,7 +320,7 @@ fn mcp_expected_binding_only_applies_to_file_open_and_rejects_rewritten_bytes() 
     let fixture = Fixture::new();
     let opened = fixture
         .read_file(
-            McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+            McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
             0,
             4096,
             McpFileReadEncoding::Base64,
@@ -328,7 +328,7 @@ fn mcp_expected_binding_only_applies_to_file_open_and_rejects_rewritten_bytes() 
         .unwrap();
     let binding = opened.binding.clone().unwrap();
     let mut existing = request(McpFileReadTarget::HandleId(opened.handle_id.clone()), 4096);
-    existing.expected_binding = Some(binding.clone());
+    existing.expected_session_binding = Some(binding.clone());
     let error = with_context(&fixture, &fixture.registry, |context| {
         read_file(context, existing).unwrap_err()
     });
@@ -336,10 +336,10 @@ fn mcp_expected_binding_only_applies_to_file_open_and_rejects_rewritten_bytes() 
     assert_eq!(fixture.registry.stats().unwrap().session_count, 1);
     assert!(fixture.close_file(&opened.handle_id).unwrap());
     let mut reopen = request(
-        McpFileReadTarget::FileId(fixture.id("binary.bin").into()),
+        McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
         4096,
     );
-    reopen.expected_binding = Some(binding.clone());
+    reopen.expected_session_binding = Some(binding.clone());
     let unchanged = with_context(&fixture, &fixture.registry, |context| {
         read_file(context, reopen.clone()).unwrap()
     });
@@ -359,7 +359,7 @@ fn request(target: McpFileReadTarget, length: u32) -> McpFileReadRequest {
         offset: 0,
         length,
         encoding: McpFileReadEncoding::Base64,
-        expected_binding: None,
+        expected_session_binding: None,
     }
 }
 

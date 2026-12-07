@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package meow.application.update.v1;
+
+import "meow/common/v1/error.proto";
+
+message UpdateRelease {
+  string version = 1;
+  string notes = 2;
+  bool schema_compatible = 3;
+}
+
+message UpdateInfo {
+  string current_version = 1;
+  bool configured = 2;
+  bool portable = 3;
+  UpdateRelease available = 4;
+}
+
+enum UpdatePhase {
+  UPDATE_PHASE_UNSPECIFIED = 0;
+  UPDATE_PHASE_DOWNLOADING = 1;
+  UPDATE_PHASE_VERIFYING = 2;
+  UPDATE_PHASE_RESTARTING = 3;
+}
+
+message UpdateProgress {
+  UpdatePhase phase = 1;
+  uint64 downloaded_bytes = 2;
+  optional uint64 total_bytes = 3;
+}
+
+message GetUpdateInfoRequest {}
+
+message CheckUpdateRequest {}
+
+message UpdateInfoResponse {
+  oneof result {
+    UpdateInfo value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message InstallUpdateRequest {
+  string version = 1;
+  uint32 channel_id = 2;
+}
+
+message InstalledUpdate {}
+
+message InstallUpdateResponse {
+  oneof result {
+    InstalledUpdate value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

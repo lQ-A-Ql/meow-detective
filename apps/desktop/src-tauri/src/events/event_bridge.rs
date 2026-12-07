@@ -1,180 +1,115 @@
-use tauri::{AppHandle, Emitter};
-use transport::dto::{
-    AnalysisExtractionProgressDto, DataSourceSummaryDto, FileExtractionProgressDto,
-    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
-    PerformanceReportDto,
-};
-use transport::events::{
-    EventEnvelope, EventTopic, TOPIC_ANALYSIS_EXTRACTION_PROGRESS, TOPIC_ARTIFACT_ADDED,
-    TOPIC_CACHE_INDEX_STATUS, TOPIC_CASE_CLOSED, TOPIC_CASE_OPENED, TOPIC_DATA_SOURCE_IMPORTED,
-    TOPIC_FILE_EXTRACT_PROGRESS, TOPIC_IMPORT_PARTIAL_RESULT, TOPIC_IMPORT_PHASE_PROGRESS,
-    TOPIC_JOB_CANCELLATION, TOPIC_JOB_CANCELLED, TOPIC_JOB_COMPLETED, TOPIC_JOB_CREATED,
-    TOPIC_JOB_FAILED, TOPIC_JOB_PROGRESS, TOPIC_JOB_STARTED, TOPIC_PARTITION_PROGRESS,
-    TOPIC_PERFORMANCE_REPORT_READY,
+use tauri::{AppHandle, Manager};
+use transport::{
+    dto::{
+        AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto, DataSourceSummaryDto,
+        FileExtractionProgressDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
+        PartialResultDto, PerformanceReportDto,
+    },
+    proto::meow::events::{
+        lifecycle::v1 as life,
+        v1::{event_frame::Payload, EventFrame},
+    },
 };
 
-pub fn emit_event<T: serde::Serialize + Clone>(
-    app: &AppHandle,
-    topic: &str,
-    event: &EventEnvelope<T>,
-) -> tauri::Result<()> {
-    app.emit_to("main", topic, event)
+pub(crate) fn emit_event(app: &AppHandle, payload: Payload) -> tauri::Result<()> {
+    app.state::<super::streams::EventStreams>()
+        .send(EventFrame {
+            event_id: uuid::Uuid::new_v4().to_string(),
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            payload: Some(payload),
+        })
 }
 
-fn envelope<T: serde::Serialize>(topic: EventTopic, payload: T) -> EventEnvelope<T> {
-    EventEnvelope {
-        event_id: uuid::Uuid::new_v4().to_string(),
-        topic,
-        ts: chrono::Utc::now(),
-        payload,
+fn publish(app: &AppHandle, payload: Payload) {
+    if let Err(error) = emit_event(app, payload) {
+        tracing::warn!(%error, "Failed to send application event");
     }
 }
 
 pub fn emit_case_opened(app: &AppHandle, case_id: &str, case_name: &str) {
-    let envelope = envelope(
-        EventTopic::CaseOpened,
-        serde_json::json!({
-            "caseId": case_id,
-            "caseName": case_name,
+    publish(
+        app,
+        Payload::CaseOpened(life::CaseOpened {
+            case_id: case_id.into(),
+            case_name: case_name.into(),
         }),
     );
-    if let Err(e) = emit_event(app, TOPIC_CASE_OPENED, &envelope) {
-        tracing::warn!("Failed to emit case opened event for {}: {}", case_id, e);
-    }
 }
 
 pub fn emit_case_closed(app: &AppHandle, case_id: &str) {
-    let envelope = envelope(
-        EventTopic::CaseClosed,
-        serde_json::json!({
-            "caseId": case_id,
+    publish(
+        app,
+        Payload::CaseClosed(life::CaseClosed {
+            case_id: case_id.into(),
         }),
     );
-    if let Err(e) = emit_event(app, TOPIC_CASE_CLOSED, &envelope) {
-        tracing::warn!("Failed to emit case closed event for {}: {}", case_id, e);
+}
+
+fn job(case_id: &str, job_id: &str, detail: &str) -> life::JobMessage {
+    life::JobMessage {
+        job_id: job_id.into(),
+        detail: detail.into(),
+        case_id: case_id.into(),
     }
 }
 
-pub fn emit_job_created(app: &AppHandle, job_id: &str, name: &str) {
-    let envelope = envelope(
-        EventTopic::JobCreated,
-        serde_json::json!({
-            "jobId": job_id,
-            "name": name,
-        }),
-    );
-    if let Err(e) = emit_event(app, TOPIC_JOB_CREATED, &envelope) {
-        tracing::warn!("Failed to emit job created event for {}: {}", job_id, e);
-    }
+pub fn emit_job_created(app: &AppHandle, case_id: &str, job_id: &str, name: &str) {
+    publish(app, Payload::JobCreated(job(case_id, job_id, name)));
 }
 
-pub fn emit_job_started(app: &AppHandle, job_id: &str, detail: &str) {
-    let envelope = envelope(
-        EventTopic::JobStarted,
-        serde_json::json!({
-            "jobId": job_id,
-            "detail": detail,
-        }),
-    );
-    if let Err(e) = emit_event(app, TOPIC_JOB_STARTED, &envelope) {
-        tracing::warn!("Failed to emit job started event for {}: {}", job_id, e);
-    }
+pub fn emit_job_started(app: &AppHandle, case_id: &str, job_id: &str, detail: &str) {
+    publish(app, Payload::JobStarted(job(case_id, job_id, detail)));
 }
 
-pub fn emit_job_progress(app: &AppHandle, job_id: &str, progress: u32, detail: &str) {
-    let envelope = envelope(
-        EventTopic::JobProgress,
-        serde_json::json!({
-            "jobId": job_id,
-            "progress": progress,
-            "detail": detail,
-        }),
-    );
-    if let Err(e) = emit_event(app, TOPIC_JOB_PROGRESS, &envelope) {
-        tracing::warn!("Failed to emit job progress event for {}: {}", job_id, e);
-    }
-}
-
-pub fn emit_job_completed(app: &AppHandle, job_id: &str, message: &str) {
-    let envelope = envelope(
-        EventTopic::JobCompleted,
-        serde_json::json!({
-            "jobId": job_id,
-            "message": message,
-        }),
-    );
-    if let Err(e) = emit_event(app, TOPIC_JOB_COMPLETED, &envelope) {
-        tracing::warn!("Failed to emit job completed event for {}: {}", job_id, e);
-    }
-}
-
-pub fn emit_job_failed(app: &AppHandle, job_id: &str, error: &str) {
-    let envelope = envelope(
-        EventTopic::JobFailed,
-        serde_json::json!({
-            "jobId": job_id,
-            "error": error,
-        }),
-    );
-    if let Err(e) = emit_event(app, TOPIC_JOB_FAILED, &envelope) {
-        tracing::warn!(
-            "Failed to emit job failed event for {}: {} (original error: {})",
-            job_id,
-            e,
-            error
-        );
-    }
-}
-
-pub fn emit_job_cancelled(app: &AppHandle, job_id: &str, reason: &str) {
-    let envelope = envelope(
-        EventTopic::JobCancelled,
-        serde_json::json!({
-            "jobId": job_id,
-            "reason": reason,
-        }),
-    );
-    if let Err(e) = emit_event(app, TOPIC_JOB_CANCELLED, &envelope) {
-        tracing::warn!("Failed to emit job cancelled event for {}: {}", job_id, e);
-    }
-}
-
-pub fn emit_job_cancellation(app: &AppHandle, cancellation: &JobCancellationDto) {
-    let envelope = envelope(EventTopic::JobCancellation, cancellation.clone());
-    if let Err(e) = emit_event(app, TOPIC_JOB_CANCELLATION, &envelope) {
-        tracing::warn!(
-            "Failed to emit job cancellation event for {}: {}",
-            cancellation.job_id,
-            e
-        );
-    }
-}
-
-pub fn emit_analysis_extraction_progress(
+pub fn emit_job_progress(
     app: &AppHandle,
-    progress: &AnalysisExtractionProgressDto,
+    case_id: &str,
+    job_id: &str,
+    progress: u32,
+    detail: &str,
 ) {
-    let envelope = envelope(EventTopic::AnalysisExtractionProgress, progress.clone());
-    if let Err(error) = emit_event(app, TOPIC_ANALYSIS_EXTRACTION_PROGRESS, &envelope) {
-        tracing::warn!(
-            run_id = %progress.run_id,
-            category = %progress.category,
-            error = %error,
-            "Failed to emit analysis extraction progress"
-        );
-    }
+    publish(
+        app,
+        Payload::JobProgress(life::JobProgress {
+            job_id: job_id.into(),
+            progress,
+            detail: detail.into(),
+            case_id: case_id.into(),
+        }),
+    );
 }
 
-pub fn emit_file_extraction_progress(app: &AppHandle, progress: &FileExtractionProgressDto) {
-    let envelope = envelope(EventTopic::FileExtractProgress, progress.clone());
-    if let Err(error) = emit_event(app, TOPIC_FILE_EXTRACT_PROGRESS, &envelope) {
-        tracing::warn!(
-            operation_id = %progress.operation_id,
-            file_id = %progress.file_id,
-            error = %error,
-            "Failed to emit file extraction progress"
-        );
-    }
+pub fn emit_job_completed(app: &AppHandle, case_id: &str, job_id: &str, message: &str) {
+    publish(app, Payload::JobCompleted(job(case_id, job_id, message)));
+}
+
+pub fn emit_job_failed(app: &AppHandle, case_id: &str, job_id: &str, error: &str) {
+    publish(app, Payload::JobFailed(job(case_id, job_id, error)));
+}
+
+pub fn emit_job_cancelled(app: &AppHandle, case_id: &str, job_id: &str, reason: &str) {
+    publish(app, Payload::JobCancelled(job(case_id, job_id, reason)));
+}
+
+pub fn emit_job_cancellation(app: &AppHandle, value: &JobCancellationDto) {
+    publish(
+        app,
+        Payload::JobCancellation(super::imports::cancellation(value)),
+    );
+}
+
+pub fn emit_analysis_extraction_progress(app: &AppHandle, value: &AnalysisExtractionProgressDto) {
+    publish(
+        app,
+        Payload::AnalysisExtractionProgress(super::analysis::extraction(value)),
+    );
+}
+
+pub fn emit_file_extraction_progress(app: &AppHandle, value: &FileExtractionProgressDto) {
+    publish(
+        app,
+        Payload::FileExtractProgress(super::analysis::file(value)),
+    );
 }
 
 pub fn emit_analysis_extraction_failed(
@@ -185,27 +120,29 @@ pub fn emit_analysis_extraction_failed(
     category: &str,
     detail: &str,
 ) {
-    let progress = AnalysisExtractionProgressDto {
-        run_id: run_id.to_string(),
-        case_id: case_id.to_string(),
-        data_source_id: data_source_id.to_string(),
-        category: category.to_string(),
-        label: category.to_string(),
-        phase: transport::dto::AnalysisExtractionPhaseDto::Failed,
-        total_candidates: 0,
-        processed_candidates: 0,
-        structured_candidates: 0,
-        unsupported_candidates: 0,
-        text_fallback_candidates: 0,
-        warning_candidates: 1,
-        checkpoint_hit_count: 0,
-        artifact_count: 0,
-        timeline_event_count: 0,
-        current_path: None,
-        detail: detail.to_string(),
-        work: None,
-    };
-    emit_analysis_extraction_progress(app, &progress);
+    emit_analysis_extraction_progress(
+        app,
+        &AnalysisExtractionProgressDto {
+            run_id: run_id.into(),
+            case_id: case_id.into(),
+            data_source_id: data_source_id.into(),
+            category: category.into(),
+            label: category.into(),
+            phase: AnalysisExtractionPhaseDto::Failed,
+            total_candidates: 0,
+            processed_candidates: 0,
+            structured_candidates: 0,
+            unsupported_candidates: 0,
+            text_fallback_candidates: 0,
+            warning_candidates: 1,
+            checkpoint_hit_count: 0,
+            artifact_count: 0,
+            timeline_event_count: 0,
+            current_path: None,
+            detail: detail.into(),
+            work: None,
+        },
+    );
 }
 
 pub fn emit_data_source_imported(
@@ -214,109 +151,72 @@ pub fn emit_data_source_imported(
     data_source: &DataSourceSummaryDto,
     job_id: &str,
 ) {
-    let envelope = envelope(
-        EventTopic::DataSourceImported,
-        serde_json::json!({
-            "caseId": case_id,
-            "dataSourceId": data_source.id,
-            "name": data_source.name,
-            "kind": data_source.kind,
-            "jobId": job_id,
+    crate::cache_invalidation::clear_preview_caches_for_source(app, case_id, &data_source.id);
+    publish(
+        app,
+        Payload::DataSourceImported(life::SourceImported {
+            case_id: case_id.into(),
+            data_source_id: data_source.id.clone(),
+            name: data_source.name.clone(),
+            kind: data_source.kind.clone(),
+            job_id: job_id.into(),
         }),
     );
-    if let Err(e) = emit_event(app, TOPIC_DATA_SOURCE_IMPORTED, &envelope) {
-        tracing::warn!(
-            "Failed to emit data source imported event for {}: {}",
-            data_source.id,
-            e
-        );
-    }
 }
 
 pub fn emit_artifact_added(app: &AppHandle, artifact_id: &str, artifact_type: &str) {
-    let envelope = envelope(
-        EventTopic::ArtifactAdded,
-        serde_json::json!({
-            "artifactId": artifact_id,
-            "artifactType": artifact_type,
+    publish(
+        app,
+        Payload::ArtifactAdded(life::ArtifactAdded {
+            artifact_id: artifact_id.into(),
+            artifact_type: artifact_type.into(),
         }),
     );
-    if let Err(e) = emit_event(app, TOPIC_ARTIFACT_ADDED, &envelope) {
-        tracing::warn!(
-            "Failed to emit artifact added event for {}: {}",
-            artifact_id,
-            e
-        );
-    }
 }
 
 pub fn emit_partition_progress(
     app: &AppHandle,
+    case_id: &str,
     job_id: &str,
     current_partition: &str,
     completed: u32,
     total: u32,
     partition_pct: u32,
 ) {
-    let envelope = envelope(
-        EventTopic::PartitionProgress,
-        serde_json::json!({
-            "jobId": job_id,
-            "currentPartition": current_partition,
-            "completedPartitions": completed,
-            "totalPartitions": total,
-            "partitionProgress": partition_pct,
+    publish(
+        app,
+        Payload::PartitionProgress(life::PartitionProgress {
+            job_id: job_id.into(),
+            current_partition: current_partition.into(),
+            completed_partitions: completed,
+            total_partitions: total,
+            partition_progress: partition_pct,
+            case_id: case_id.into(),
         }),
     );
-    if let Err(e) = emit_event(app, TOPIC_PARTITION_PROGRESS, &envelope) {
-        tracing::warn!(
-            "Failed to emit partition progress event for job {}: {}",
-            job_id,
-            e
-        );
-    }
 }
 
-pub fn emit_import_phase_progress(app: &AppHandle, progress: &ImportPhaseProgressDto) {
-    let envelope = envelope(EventTopic::ImportPhaseProgress, progress.clone());
-    if let Err(e) = emit_event(app, TOPIC_IMPORT_PHASE_PROGRESS, &envelope) {
-        tracing::warn!(
-            "Failed to emit import phase progress event for job {}: {}",
-            progress.job_id,
-            e
-        );
-    }
+pub fn emit_import_phase_progress(app: &AppHandle, value: &ImportPhaseProgressDto) {
+    publish(
+        app,
+        Payload::ImportPhaseProgress(super::imports::phase(value)),
+    );
 }
 
-pub fn emit_import_partial_result(app: &AppHandle, result: &PartialResultDto) {
-    let envelope = envelope(EventTopic::ImportPartialResult, result.clone());
-    if let Err(e) = emit_event(app, TOPIC_IMPORT_PARTIAL_RESULT, &envelope) {
-        tracing::warn!(
-            "Failed to emit import partial result event for {}: {}",
-            result.scope_id,
-            e
-        );
-    }
+pub fn emit_import_partial_result(app: &AppHandle, value: &PartialResultDto) {
+    publish(
+        app,
+        Payload::ImportPartialResult(super::imports::partial(value)),
+    );
 }
 
-pub fn emit_cache_index_status(app: &AppHandle, status: &IndexCacheStatusDto) {
-    let envelope = envelope(EventTopic::CacheIndexStatus, status.clone());
-    if let Err(e) = emit_event(app, TOPIC_CACHE_INDEX_STATUS, &envelope) {
-        tracing::warn!(
-            "Failed to emit cache index status event for {}: {}",
-            status.cache_key,
-            e
-        );
-    }
+pub fn emit_cache_index_status(app: &AppHandle, value: &IndexCacheStatusDto) {
+    publish(app, Payload::CacheIndexStatus(super::imports::cache(value)));
 }
 
-pub fn emit_performance_report_ready(app: &AppHandle, report: &PerformanceReportDto) {
-    let envelope = envelope(EventTopic::PerformanceReportReady, report.clone());
-    if let Err(e) = emit_event(app, TOPIC_PERFORMANCE_REPORT_READY, &envelope) {
-        tracing::warn!(
-            "Failed to emit performance report ready event for {}: {}",
-            report.summary.report_id,
-            e
-        );
-    }
+pub fn emit_performance_report_ready(app: &AppHandle, value: &PerformanceReportDto) {
+    publish(
+        app,
+        Payload::PerformanceReportReady(super::imports::performance(value)),
+    );
 }

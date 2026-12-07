@@ -1,13 +1,13 @@
-import type { CapabilityKind, CapabilityMatrix, CapabilityState, SourceCapability } from '@/types/models';
+import { CapabilityState, type CapabilityKind, type CapabilityMatrix, type SourceCapability } from '@/types/models';
 
 /**
  * States that let an investigator open the catalog (browse/search/emulation).
  * `partial` shows only committed partitions/rows but stays navigable.
  */
-export const CATALOG_OPEN_STATES: ReadonlySet<CapabilityState> = new Set(['ready', 'partial']);
+export const CATALOG_OPEN_STATES: ReadonlySet<CapabilityState> = new Set([CapabilityState.READY, CapabilityState.PARTIAL]);
 
 /** States that mean a capability task is currently making progress. */
-export const ACTIVE_CAPABILITY_STATES: ReadonlySet<CapabilityState> = new Set(['queued', 'running']);
+export const ACTIVE_CAPABILITY_STATES: ReadonlySet<CapabilityState> = new Set([CapabilityState.QUEUED, CapabilityState.RUNNING]);
 
 /** Find a single capability row for a source; undefined when the matrix has no row. */
 export function findSourceCapability(
@@ -43,13 +43,13 @@ export function isCapabilityActive(state: CapabilityState | undefined): boolean 
 }
 
 export function isCapabilityPartial(state: CapabilityState | undefined): boolean {
-  return state === 'partial';
+  return state === CapabilityState.PARTIAL;
 }
 
 export function isCapabilityDeferred(state: CapabilityState | undefined): boolean {
-  return state === 'deferred';
+  return state === CapabilityState.DEFERRED;
 }
 
 export function isCapabilityFailed(state: CapabilityState | undefined): boolean {
-  return state === 'failed';
+  return state === CapabilityState.FAILED;
 }

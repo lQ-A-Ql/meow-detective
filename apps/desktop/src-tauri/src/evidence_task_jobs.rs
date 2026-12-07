@@ -68,7 +68,7 @@ pub(crate) fn launch(
         Some(source) => TaskScope::data_source(case.0.clone(), source, task.task_id.clone()),
         None => TaskScope::case(case.0.clone(), task.task_id.clone()),
     };
-    crate::events::event_bridge::emit_job_created(&app, &task.task_id, &task.kind);
+    crate::events::event_bridge::emit_job_created(&app, &case.0, &task.task_id, &task.kind);
     let context = worker::TaskContext {
         capabilities: Arc::clone(&state.structure_run_capabilities),
         root: active.case_root,

@@ -15,7 +15,10 @@ export function NtfsStructureFields({
     <div className="space-y-2 font-mono text-[10px]">
       <KeyValueField label={t('fileBrowser.inspector.ntfs.sequence')} value={technical.sequenceNumber} />
       <KeyValueField label={t('fileBrowser.inspector.ntfs.flags')} value={technical.flags} />
-      <KeyValueField label={t('fileBrowser.inspector.ntfs.parentReference')} value={technical.parentReference ?? '-'} />
+      <KeyValueField
+        label={t('fileBrowser.inspector.ntfs.parentReference')}
+        value={technical.parentReference?.toString() ?? '-'}
+      />
       <KeyValueField label={t('fileBrowser.inspector.ntfs.recordSize')} value={technical.recordSize} />
       <Button
         shape="row"
@@ -42,11 +45,17 @@ export function NtfsStructureFields({
               attribute.nonResident ? 'fileBrowser.inspector.ntfs.nonResident' : 'fileBrowser.inspector.ntfs.resident',
             )}
           />
-          <KeyValueField label={t('fileBrowser.inspector.ntfs.allocatedSize')} value={attribute.allocatedSize ?? '-'} />
-          <KeyValueField label={t('fileBrowser.inspector.ntfs.realSize')} value={attribute.realSize ?? '-'} />
+          <KeyValueField
+            label={t('fileBrowser.inspector.ntfs.allocatedSize')}
+            value={attribute.allocatedSize?.toString() ?? '-'}
+          />
+          <KeyValueField
+            label={t('fileBrowser.inspector.ntfs.realSize')}
+            value={attribute.realSize?.toString() ?? '-'}
+          />
           <KeyValueField
             label={t('fileBrowser.inspector.ntfs.initializedSize')}
-            value={attribute.initializedSize ?? '-'}
+            value={attribute.initializedSize?.toString() ?? '-'}
           />
           <KeyValueField label={t('fileBrowser.inspector.ntfs.recordRelativeOffset')} value={attribute.recordOffset} />
           <Button

@@ -3,6 +3,7 @@ import {
   clusterSourceIds,
   clusterGraphView,
   selectedClusterNode,
+  networkFactsForNode,
 } from '@/features/infrastructure/logic/cluster-workspace';
 import type {
   DataSourceSummary,
@@ -10,6 +11,7 @@ import type {
   InfrastructureGraphNode,
   LinuxEvidenceSetSummary,
 } from '@/types/models';
+import { fileReference } from '../../support/evidence-reference';
 
 const source = (id: string, parents: string[] = []): DataSourceSummary => ({
   id,
@@ -35,7 +37,6 @@ const node = (id: string, domain: InfrastructureGraphNode['domain'], sourceId: s
   evidence: [],
   status: 'observed',
   confidence: 'candidate',
-  provenanceJson: '{}',
 });
 
 const graph: InfrastructureGraph = {
@@ -46,13 +47,12 @@ const graph: InfrastructureGraph = {
       targetId: 'interface',
       relationKind: 'contains',
       confidence: 'observed',
-      provenanceJson: '{}',
       evidence: [
         {
           dataSourceId: 'a',
-          fileId: 'network-file',
+          evidenceRef: fileReference('a', 'network-file'),
           sourcePath: '/etc/network/interfaces',
-          lineNumber: 3,
+          lineNumber: 3n,
           parser: 'linux.network.config.v1',
           assertionKind: 'configured',
         },
@@ -122,8 +122,49 @@ describe('cluster workspace projections', () => {
   it('keeps relationship evidence accessible for the same selected object in either view', () => {
     const selected = selectedClusterNode(graph, 'host');
     expect(selected.node?.id).toBe('host');
-    expect(selected.evidence[0].fileId).toBe('network-file');
-    expect(selected.evidence[0].lineNumber).toBe(3);
+    expect(selected.evidence[0].evidenceRef).toEqual(fileReference('a', 'network-file'));
+    expect(selected.evidence[0].lineNumber).toBe(3n);
     expect(selectedClusterNode(graph, 'missing').evidence).toEqual([]);
+  });
+
+  it('compares case, source, revision, catalog and local ID for merged CNI evidence', () => {
+    const evidence = graph.edges[0].evidence[0];
+    const selected = {
+      ...node('cni', 'network', 'a'),
+      kind: 'cni_network',
+      sourceIds: ['a', 'b'],
+      evidence: [evidence],
+    };
+    const base = {
+      id: 'fact',
+      dataSourceId: 'a',
+      environmentObjectId: 'host',
+      fileId: 'network-file',
+      evidenceRef: fileReference('a', 'network-file'),
+      sourcePath: '/etc/cni/net.d/network.conflist',
+      lineNumber: 1n,
+      factKind: 'cni_network',
+      subject: 'plugin',
+      value: 'bridge',
+      assertionKind: 'configured',
+      confidence: 'candidate',
+      parser: 'cni',
+    };
+    expect(networkFactsForNode(selected, [base])).toEqual([base]);
+    for (const reference of [
+      fileReference('b', 'network-file'),
+      fileReference('a', 'network-file', 'another-case'),
+      fileReference('a', 'network-file', 'case', 2n),
+      fileReference('a', 'network-file', 'case', 1n, 'another-catalog'),
+      fileReference('a', 'another-file'),
+    ]) {
+      expect(networkFactsForNode(selected, [{ ...base, evidenceRef: reference }])).toEqual([]);
+      const different = {
+        ...graph,
+        nodes: [{ ...graph.nodes[0], evidence: [evidence] }],
+        edges: [{ ...graph.edges[0], evidence: [{ ...evidence, evidenceRef: reference }] }],
+      };
+      expect(selectedClusterNode(different, 'host').evidence).toHaveLength(2);
+    }
   });
 });

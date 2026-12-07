@@ -3,6 +3,7 @@ use app_services::{
     import_precheck, post_import_service, structure_run_capabilities,
 };
 use domain::DataSourcePlatform;
+use import_core::application_events::ApplicationEvent;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo,
     source_capability_repo::SourceCapabilityRepo,
@@ -15,13 +16,10 @@ use std::time::Duration;
 mod unified_import;
 
 #[derive(Default)]
-struct ProgressEvents(Mutex<Vec<transport::events::EventEnvelope<serde_json::Value>>>);
+struct ProgressEvents(Mutex<Vec<ApplicationEvent>>);
 
 impl post_import_service::ApplicationEventSink for ProgressEvents {
-    fn emit(
-        &self,
-        event: &transport::events::EventEnvelope<serde_json::Value>,
-    ) -> std::io::Result<()> {
+    fn emit(&self, event: &ApplicationEvent) -> std::io::Result<()> {
         self.0.lock().unwrap().push(event.clone());
         Ok(())
     }
@@ -33,8 +31,7 @@ impl import_core::native_processing_service::NativeProcessingProgress for Progre
     fn analysis(&self, progress: transport::dto::AnalysisExtractionProgressDto) {
         import_core::application_events::publish_application_event(
             Some(self),
-            transport::events::EventTopic::AnalysisExtractionProgress,
-            serde_json::to_value(progress).unwrap(),
+            ApplicationEvent::AnalysisExtractionProgress(progress),
         )
         .unwrap();
     }
@@ -146,9 +143,8 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
     assert_eq!(runtime.tasks.task_count(), 0);
     let progress = events.0.lock().unwrap();
     assert!(progress.iter().any(|event| {
-        event.topic == transport::events::EventTopic::AnalysisExtractionProgress
-            && event.payload["dataSourceId"] == source.0
-            && event.payload["warningCandidates"].as_u64().unwrap_or(0) > 0
+        matches!(event, ApplicationEvent::AnalysisExtractionProgress(progress)
+            if progress.data_source_id == source.0 && progress.warning_candidates > 0)
     }));
     drop(progress);
 

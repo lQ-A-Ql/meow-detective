@@ -34,7 +34,7 @@ pub(super) fn analysis_consumers(
         }
         if matches!(
             profile,
-            "native-import" | "native-artifacts" | "native-timeline"
+            "native-import" | "native-artifacts" | "native-timeline" | "native-search"
         ) {
             for entry in context
                 .capabilities

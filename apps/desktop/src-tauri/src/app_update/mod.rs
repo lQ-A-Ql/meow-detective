@@ -2,9 +2,11 @@ mod check;
 mod download;
 mod handoff;
 mod install;
+mod model;
 pub(crate) mod startup;
 pub(crate) use check::{check, info};
 pub(crate) use install::install;
+pub(crate) use model::{UpdateInfo, UpdatePhase, UpdateProgress, UpdateRelease};
 
 #[derive(Default)]
 pub(crate) struct UpdateRuntime {

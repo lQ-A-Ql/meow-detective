@@ -23,6 +23,10 @@ use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::evidence_io::FileRangeRequest;
 use domain::{
+    file_catalog::FileSortDirection,
+    file_search::{SearchEntryType, SearchFilesRequest, SearchSortKey},
+};
+use domain::{
     structure::{RunOwner, RunState},
     CaseId, CaseMeta, DataSource, DataSourceId, EntryType, FileEntryId,
 };
@@ -48,9 +52,6 @@ use structure_runtime::structure_import_service::{
 };
 use structure_runtime::structure_run_service::{execute_structure_run, StructureRunExecution};
 use tempfile::TempDir;
-use transport::commands::{
-    FileSortDirectionDto, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
-};
 
 const PVE_CLUSTER_ROOT_ENV: &str = "FORENSICS_PVE_CLUSTER_ROOT";
 const PVE_CASE_OUTPUT_ROOT_ENV: &str = "FORENSICS_PVE_CASE_OUTPUT_ROOT";
@@ -1309,26 +1310,34 @@ fn assert_derived_rbd_sources(
     let entry_id = find_file_by_linux_suffix(&source_conn, &source.id, "/etc/passwd")
         .expect("find stable derived RBD preview file /etc/passwd");
     let global_id = GlobalFileId::new(source.id.clone(), entry_id).encode();
-    let handle = evidence_access::file_service::open_file_handle_for_case(
+    let reference = evidence_access::file_service::get_file_metadata_for_case(
         case_conn,
         case_root,
         case_id,
         &global_id.0,
     )
-    .expect("open derived RBD preview handle");
-    let response = evidence_access::file_service::read_file_range_for_source_case(
-        case_conn,
-        case_root,
-        case_id,
-        &FileRangeRequest {
-            handle_id: handle.handle_id,
-            offset: 0,
-            length: 512,
-        },
-    )
-    .expect("read derived RBD preview range");
+    .expect("resolve derived RBD catalog reference")
+    .evidence_ref;
+    let preview = app_services::evidence::EvidenceService::new(
+        Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
+        Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+    );
+    let handle = preview
+        .open(case_conn, case_root, case_id, &reference, None)
+        .expect("open derived RBD preview handle");
+    let response = preview
+        .read(
+            case_id,
+            &FileRangeRequest {
+                handle_id: handle.info.handle_id.clone(),
+                offset: 0,
+                length: 512,
+            },
+        )
+        .expect("read derived RBD preview range");
+    preview.close(case_id, &handle.info.handle_id).unwrap();
     assert!(
-        !response.raw_bytes.is_empty(),
+        !response.range.raw_bytes.is_empty(),
         "derived RBD preview must return bytes"
     );
     assert!(
@@ -1431,11 +1440,11 @@ fn assert_derived_rbd_automatic_processing(
         &SearchFilesRequest {
             query: "passwd".to_string(),
             match_path: true,
-            entry_type: SearchEntryTypeDto::File,
+            entry_type: SearchEntryType::File,
             extensions: Vec::new(),
             data_source_ids: vec![source.id.0.clone()],
-            sort_key: SearchSortKeyDto::Path,
-            sort_direction: FileSortDirectionDto::Asc,
+            sort_key: SearchSortKey::Path,
+            sort_direction: FileSortDirection::Asc,
             offset: 0,
             limit: 100,
             cursor: None,
@@ -1817,23 +1826,31 @@ fn assert_file_preview(
     let entry = find_file_by_linux_suffix(source_conn, data_source_id, expected_path)
         .unwrap_or_else(|| panic!("missing imported PVE host file {expected_path}"));
     let global_id = GlobalFileId::new(data_source_id.clone(), entry).encode().0;
-    let handle = evidence_access::file_service::open_file_handle_for_case(
+    let reference = evidence_access::file_service::get_file_metadata_for_case(
         case_conn, case_root, case_id, &global_id,
     )
-    .unwrap_or_else(|error| panic!("open preview handle for {expected_path}: {error}"));
-    let response = evidence_access::file_service::read_file_range_for_source_case(
-        case_conn,
-        case_root,
-        case_id,
-        &FileRangeRequest {
-            handle_id: handle.handle_id,
-            offset: 0,
-            length: 512,
-        },
-    )
-    .unwrap_or_else(|error| panic!("preview {expected_path}: {error}"));
+    .unwrap_or_else(|error| panic!("resolve catalog reference for {expected_path}: {error}"))
+    .evidence_ref;
+    let preview = app_services::evidence::EvidenceService::new(
+        Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
+        Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+    );
+    let handle = preview
+        .open(case_conn, case_root, case_id, &reference, None)
+        .unwrap_or_else(|error| panic!("open preview handle for {expected_path}: {error}"));
+    let response = preview
+        .read(
+            case_id,
+            &FileRangeRequest {
+                handle_id: handle.info.handle_id.clone(),
+                offset: 0,
+                length: 512,
+            },
+        )
+        .unwrap_or_else(|error| panic!("preview {expected_path}: {error}"));
+    preview.close(case_id, &handle.info.handle_id).unwrap();
     assert!(
-        !response.raw_bytes.is_empty(),
+        !response.range.raw_bytes.is_empty(),
         "preview must return bytes for {expected_path}"
     );
 }

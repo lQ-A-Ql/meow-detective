@@ -9,7 +9,9 @@ use schema::{
 use serde_json::{json, Value};
 use transport::dto::mcp_host::{McpHostSettingsDto, McpHostToolDto, MCP_FILE_PAGE_LIMIT};
 use transport::mcp_files::{
-    close_request_schema, close_response_schema, read_request_schema, read_response_schema,
+    close_request_schema, close_response_schema, extraction_request_schema,
+    extraction_response_schema, list_response_schema, metadata_response_schema,
+    read_request_schema, read_response_schema,
 };
 
 static TOOLS: LazyLock<Vec<McpHostToolDto>> = LazyLock::new(|| {
@@ -415,25 +417,23 @@ fn timeline_tools() -> Vec<McpHostToolDto> {
 }
 
 fn index_tools() -> Vec<McpHostToolDto> {
-    [
-        (
-            "forensics.search_files",
-            "搜索当前案件全局文件索引；支持路径匹配、条目类型、扩展名、数据源和排序。空 query 可浏览索引，使用 nextCursor 遍历完整结果集。",
-            json!({"query":{"type":"string","minLength":0,"maxLength":1000}, "matchPath":{"type":"boolean"}, "entryType":{"type":"string","enum":["any","file","directory"]}, "extensions":{"type":"array","maxItems":32,"items":{"type":"string","minLength":1,"maxLength":32}}, "dataSourceIds":{"type":"array","maxItems":64,"items":identifier()}, "sortKey":{"type":"string","enum":["name","path","size","modifiedAt"]}, "sortDirection":{"type":"string","enum":["asc","desc"]}, "offset":non_negative_integer(), "limit":page_limit(500, 50), "cursor":{"type":"string","minLength":1,"maxLength":16384}}),
-            vec!["query"],
-        ),
-        (
+    let mut search = tool(
+        "forensics.search_files",
+        "搜索当前案件全局文件索引；返回完整证据引用，使用 nextCursor 继续读取结果。",
+        json!({}),
+        vec![],
+    );
+    search.input_schema = transport::search::request_schema();
+    search.output_schema = transport::search::page_schema();
+    vec![
+        search,
+        tool(
             "forensics.get_content_index_coverage",
             "读取指定数据源内容索引的构建覆盖度、过期状态和来源修订。",
             source_id(),
             vec!["dataSourceId"],
         ),
     ]
-    .into_iter()
-    .map(|(name, description, properties, required)| {
-        tool(name, description, properties, required)
-    })
-    .collect()
 }
 
 fn tool(name: &str, description: &str, properties: Value, required: Vec<&str>) -> McpHostToolDto {
@@ -454,6 +454,8 @@ fn tool_with_access(
         input_schema: match name {
             "forensics.read_file" => read_request_schema(),
             "forensics.close_file" => close_request_schema(),
+            "forensics.extract_file" => extraction_request_schema(),
+            "forensics.get_analysis_report" => transport::report::analysis_request_schema(),
             _ => json!({
                 "type":"object",
                 "properties":properties,
@@ -470,6 +472,10 @@ fn tool_with_access(
             "forensics.get_mcp_metrics" => metrics_schema(),
             "forensics.read_file" => read_response_schema(),
             "forensics.close_file" => close_response_schema(),
+            "forensics.list_files" => list_response_schema(),
+            "forensics.get_file_metadata" => metadata_response_schema(),
+            "forensics.extract_file" => extraction_response_schema(),
+            "forensics.get_analysis_report" => transport::report::document_schema(),
             _ => output_schema(),
         },
         read_only,

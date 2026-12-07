@@ -1,24 +1,58 @@
-use tauri::{ipc::Channel, AppHandle};
-use transport::{
-    dto::{AppUpdateInfoDto, AppUpdateProgressDto},
-    CommandError,
+use tauri::{
+    ipc::{Request, Response},
+    AppHandle, Webview,
 };
+use transport::{proto::meow::application::update::v1 as wire, CommandError};
+
+mod codec;
 
 #[tauri::command]
-pub fn get_app_update_info(app: AppHandle) -> Result<AppUpdateInfoDto, CommandError> {
-    crate::app_update::info(&app)
+pub fn get_app_update_info(app: AppHandle, request: Request<'_>) -> Response {
+    let result = super::protobuf::decode::<wire::GetUpdateInfoRequest>(&request)
+        .and_then(|_| crate::app_update::info(&app));
+    Response::new(codec::info(result))
 }
 
-#[tauri::command]
-pub async fn check_app_update(app: AppHandle) -> Result<AppUpdateInfoDto, CommandError> {
-    crate::app_update::check(app).await
-}
-
-#[tauri::command]
-pub async fn install_app_update(
+#[tauri::command(async)]
+pub fn check_app_update(
     app: AppHandle,
-    version: String,
-    progress: Channel<AppUpdateProgressDto>,
-) -> Result<(), CommandError> {
-    crate::app_update::install(app, version, progress).await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = super::protobuf::decode::<wire::CheckUpdateRequest>(&request);
+    async move {
+        let result = match decoded {
+            Ok(_) => crate::app_update::check(app).await,
+            Err(error) => Err(error),
+        };
+        Response::new(codec::info(result))
+    }
+}
+
+#[tauri::command(async)]
+pub fn install_app_update(
+    app: AppHandle,
+    webview: Webview,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded =
+        super::protobuf::decode::<wire::InstallUpdateRequest>(&request).and_then(|input| {
+            if input.version.trim().is_empty() {
+                return Err(CommandError::invalid_input("update version is required"));
+            }
+            Ok(input)
+        });
+    async move {
+        let result = match decoded {
+            Ok(input) => {
+                crate::app_update::install(
+                    app,
+                    input.version,
+                    codec::progress_channel(webview, input.channel_id),
+                )
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(codec::installed(result))
+    }
 }

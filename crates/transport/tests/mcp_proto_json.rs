@@ -116,13 +116,13 @@ fn optional_fields_preserve_absence_and_explicit_zero() {
     let explicit = ReadFileRequest {
         length: Some(0),
         encoding: Some(FileEncoding::Unspecified as i32),
-        expected_binding: Some(EvidenceBinding::default()),
+        expected_session_binding: Some(EvidenceBinding::default()),
         ..ReadFileRequest::default()
     };
     let value = to_value(READ_REQUEST, &explicit).unwrap();
     assert_eq!(
         value,
-        json!({"length": 0, "encoding": "FILE_ENCODING_UNSPECIFIED", "expectedBinding": {}})
+        json!({"length": 0, "encoding": "FILE_ENCODING_UNSPECIFIED", "expectedSessionBinding": {}})
     );
     assert_eq!(
         from_value::<ReadFileRequest>(READ_REQUEST, value).unwrap(),
@@ -131,7 +131,7 @@ fn optional_fields_preserve_absence_and_explicit_zero() {
     assert_eq!(
         from_value::<ReadFileRequest>(
             READ_REQUEST,
-            json!({"length": null, "encoding": null, "expectedBinding": null})
+            json!({"length": null, "encoding": null, "expectedSessionBinding": null})
         )
         .unwrap(),
         absent
@@ -140,26 +140,23 @@ fn optional_fields_preserve_absence_and_explicit_zero() {
 
 #[test]
 fn target_oneof_preserves_empty_selection_and_rejects_two_targets() {
-    for (target, field) in [
-        (Target::FileId(String::new()), "fileId"),
-        (Target::HandleId(String::new()), "handleId"),
+    for (target, field, expected) in [
+        (Target::FileRef(Default::default()), "fileRef", json!({})),
+        (Target::HandleId(String::new()), "handleId", json!("")),
     ] {
         let request = ReadFileRequest {
             target: Some(target),
             ..ReadFileRequest::default()
         };
         let value = to_value(READ_REQUEST, &request).unwrap();
-        assert_eq!(value, json!({field: ""}));
+        assert_eq!(value, json!({field: expected}));
         assert_eq!(
             from_value::<ReadFileRequest>(READ_REQUEST, value).unwrap(),
             request
         );
     }
     assert!(matches!(
-        from_value::<ReadFileRequest>(
-            READ_REQUEST,
-            json!({"fileId": "file", "handleId": "handle"})
-        ),
+        from_value::<ReadFileRequest>(READ_REQUEST, json!({"fileRef": {}, "handleId": "handle"})),
         Err(ProtoJsonError::Json(_))
     ));
     assert!(matches!(

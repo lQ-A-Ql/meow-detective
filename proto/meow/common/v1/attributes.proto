@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package meow.common.v1;
+
+message AttributeNull {}
+
+message AttributeList {
+  repeated AttributeValue values = 1;
+}
+
+message AttributeObject {
+  map<string, AttributeValue> fields = 1;
+}
+
+message AttributeValue {
+  oneof value {
+    AttributeNull null_value = 1;
+    string text = 2;
+    bool boolean = 3;
+    uint64 unsigned_integer = 4;
+    sint64 signed_integer = 5;
+    double real = 6;
+    AttributeList list = 7;
+    AttributeObject object = 8;
+  }
+}

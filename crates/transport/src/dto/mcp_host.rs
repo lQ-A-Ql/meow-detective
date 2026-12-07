@@ -134,71 +134,10 @@ fn default_file_page_limit() -> u32 {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct McpHostFileRequestDto {
-    pub file_id: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpHostRegistryBrowseRequestDto {
     pub file_id: String,
     #[serde(default)]
     pub key_path: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct McpHostExtractFileRequestDto {
-    pub file_id: String,
-    #[serde(default)]
-    pub destination_path: Option<String>,
-    #[serde(default)]
-    pub relative_path: Option<String>,
-    #[serde(default)]
-    pub overwrite: bool,
-}
-
-impl McpHostExtractFileRequestDto {
-    pub fn validate(&self) -> Result<(), String> {
-        if self.file_id.trim().is_empty() || self.file_id.len() > 2048 {
-            return Err("fileId is invalid".to_string());
-        }
-        let Some(destination_path) = self.destination_path.as_deref() else {
-            if self.relative_path.as_deref().is_some_and(str::is_empty) {
-                return Err("relativePath is invalid".to_string());
-            }
-            return Ok(());
-        };
-        if destination_path.trim().is_empty() || destination_path.len() > 32_767 {
-            return Err("destinationPath is invalid".to_string());
-        }
-        if destination_path.contains('\0') {
-            return Err("destinationPath contains a null byte".to_string());
-        }
-        let destination = std::path::Path::new(destination_path);
-        if !destination.is_absolute() {
-            return Err("destinationPath must be an absolute path".to_string());
-        }
-        if destination.file_name().is_none() {
-            return Err("destinationPath must include a file name".to_string());
-        }
-        let normalized = destination_path.replace('/', "\\");
-        let upper = normalized.to_ascii_uppercase();
-        if upper.starts_with("\\\\.\\") || upper.starts_with("\\\\?\\") {
-            return Err("device destination paths are not supported".to_string());
-        }
-        #[cfg(windows)]
-        for component in destination.components() {
-            if matches!(component, std::path::Component::Normal(_))
-                && component.as_os_str().to_string_lossy().contains(':')
-            {
-                return Err(
-                    "destinationPath must not use a Windows alternate data stream".to_string(),
-                );
-            }
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

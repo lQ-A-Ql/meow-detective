@@ -90,9 +90,7 @@ impl ParallelArtifactReads {
         let scope = match &prepared_rbd {
             Some(runtime) => runtime.read_scope().clone(),
             None => evidence_access::source_runtime::content::acquire_catalog_scope(
-                conn,
-                root,
-                &reference,
+                conn, root, &reference,
             )?,
         };
         Ok(Self {

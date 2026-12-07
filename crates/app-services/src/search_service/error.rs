@@ -2,6 +2,12 @@
 pub enum SearchError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Storage(#[from] persistence_source::runtime::StorageRuntimeError),
+    #[error("published search input changed")]
+    InputChanged,
     #[error("search index error: {0}")]
     Index(String),
     #[error("not found: {0}")]
@@ -19,9 +25,11 @@ pub enum SearchError {
 impl transport::ServiceErrorCategory for SearchError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
-            Self::Db(_) => transport::ErrorCategory::Io,
+            Self::Db(_) | Self::Io(_) | Self::Storage(_) => transport::ErrorCategory::Io,
             Self::Index(_) => transport::ErrorCategory::Parser,
-            Self::NotFound(_) | Self::InvalidInput(_) => transport::ErrorCategory::Validation,
+            Self::NotFound(_) | Self::InvalidInput(_) | Self::InputChanged => {
+                transport::ErrorCategory::Validation
+            }
             Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
             Self::Resources(error) => transport::ServiceErrorCategory::category(error),
             Self::Other(_) => transport::ErrorCategory::Internal,

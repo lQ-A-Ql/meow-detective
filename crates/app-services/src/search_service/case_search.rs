@@ -1,18 +1,21 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use domain::DataSourceId;
+use super::SearchError;
+use domain::{
+    evidence_lineage::EvidenceRef,
+    file_catalog::FileSortDirection,
+    file_search::{
+        SearchCoverage, SearchEntryType, SearchFileHit, SearchFileResultPage, SearchFilesRequest,
+        SearchSortKey,
+    },
+    DataSourceId, FileEntryId,
+};
 use rusqlite::Connection;
 use search::{
     FileEntryTypeFilter, FileSearchHit, FileSearchOptions, FileSearchSortDirection,
     FileSearchSortField,
 };
-use transport::commands::{
-    FileSortDirectionDto, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
-};
-use transport::dto::{SearchCoverageDto, SearchFileHitDto, SearchFileResultPageDto};
-
-use super::SearchError;
 use source_kernel::source_db::encode_source_scoped_id;
 
 mod buffer;
@@ -30,7 +33,7 @@ pub(super) fn search_files_for_case(
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
-) -> Result<SearchFileResultPageDto, SearchError> {
+) -> Result<SearchFileResultPage, SearchError> {
     offset::query(case_conn, case_root, case_id, request)
 }
 
@@ -39,7 +42,7 @@ pub(super) fn search_files_for_case_cursor(
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
-) -> Result<SearchFileResultPageDto, SearchError> {
+) -> Result<SearchFileResultPage, SearchError> {
     cursor::search_files_for_case_cursor(case_conn, case_root, case_id, request)
 }
 
@@ -47,11 +50,12 @@ pub(super) struct SearchSource {
     pub(super) data_source_id: DataSourceId,
     pub(super) data_source_name: String,
     pub(super) session: Arc<pool::CachedSession>,
+    pub(super) input: super::publication::PublishedSearchInput,
 }
 
 pub(super) struct SearchSourceSet {
     pub(super) sources: Vec<SearchSource>,
-    pub(super) coverage: SearchCoverageDto,
+    pub(super) coverage: SearchCoverage,
 }
 
 pub(super) fn file_search_options(request: &SearchFilesRequest) -> FileSearchOptions {
@@ -59,25 +63,25 @@ pub(super) fn file_search_options(request: &SearchFilesRequest) -> FileSearchOpt
         query: request.query.clone(),
         match_path: request.match_path,
         entry_type: match request.entry_type {
-            SearchEntryTypeDto::Any => FileEntryTypeFilter::Any,
-            SearchEntryTypeDto::File => FileEntryTypeFilter::File,
-            SearchEntryTypeDto::Directory => FileEntryTypeFilter::Directory,
+            SearchEntryType::Any => FileEntryTypeFilter::Any,
+            SearchEntryType::File => FileEntryTypeFilter::File,
+            SearchEntryType::Directory => FileEntryTypeFilter::Directory,
         },
         extensions: request.extensions.clone(),
         sort_field: match request.sort_key {
-            SearchSortKeyDto::Name => FileSearchSortField::Name,
-            SearchSortKeyDto::Path => FileSearchSortField::Path,
-            SearchSortKeyDto::Size => FileSearchSortField::Size,
-            SearchSortKeyDto::ModifiedAt => FileSearchSortField::ModifiedAt,
+            SearchSortKey::Name => FileSearchSortField::Name,
+            SearchSortKey::Path => FileSearchSortField::Path,
+            SearchSortKey::Size => FileSearchSortField::Size,
+            SearchSortKey::ModifiedAt => FileSearchSortField::ModifiedAt,
         },
         sort_direction: sort_direction(request.sort_direction),
     }
 }
 
-pub(super) fn sort_direction(direction: FileSortDirectionDto) -> FileSearchSortDirection {
+pub(super) fn sort_direction(direction: FileSortDirection) -> FileSearchSortDirection {
     match direction {
-        FileSortDirectionDto::Asc => FileSearchSortDirection::Asc,
-        FileSortDirectionDto::Desc => FileSearchSortDirection::Desc,
+        FileSortDirection::Asc => FileSearchSortDirection::Asc,
+        FileSortDirection::Desc => FileSearchSortDirection::Desc,
     }
 }
 
@@ -95,15 +99,19 @@ pub(super) fn search_rank_order(
     primary.then_with(|| left_file_id.cmp(right_file_id))
 }
 
-pub(super) fn file_hit_to_dto(
+pub(super) fn file_hit(
     hit: FileSearchHit,
-    data_source_id: &DataSourceId,
-    data_source_name: &str,
-) -> SearchFileHitDto {
-    SearchFileHitDto {
-        file_id: encode_source_scoped_id(data_source_id, &hit.file_id),
-        data_source_id: data_source_id.0.clone(),
-        data_source_name: data_source_name.to_string(),
+    source: &SearchSource,
+) -> Result<SearchFileHit, SearchError> {
+    let evidence_ref = EvidenceRef::file(
+        source.input.catalog_generation().clone(),
+        FileEntryId(hit.file_id.clone()),
+    )
+    .map_err(|error| SearchError::InvalidInput(error.to_string()))?;
+    Ok(SearchFileHit {
+        file_id: encode_source_scoped_id(&source.data_source_id, &hit.file_id),
+        data_source_id: source.data_source_id.0.clone(),
+        data_source_name: source.data_source_name.clone(),
         name: hit.name,
         path: hit.path,
         entry_type: hit.entry_type,
@@ -120,7 +128,8 @@ pub(super) fn file_hit_to_dto(
         match_source: hit.match_source,
         matched_sources: hit.matched_sources,
         snippet: hit.snippet,
-    }
+        evidence_ref,
+    })
 }
 
 pub(super) fn bounded_scan_end(offset: u64, limit: u32) -> usize {

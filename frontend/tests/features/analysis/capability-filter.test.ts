@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { selectAnalysisCandidates } from '@/features/analysis/capability-filter';
 import type { CapabilityMatrix, DataSourceSummary } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { CapabilityKind, CapabilityState, CapabilityMatrixSchema } from '@/gen/proto/meow/capability/v1/capability_pb';
 
 function source(id: string, overrides: Partial<DataSourceSummary> = {}): DataSourceSummary {
   return {
@@ -16,16 +18,16 @@ function source(id: string, overrides: Partial<DataSourceSummary> = {}): DataSou
 }
 
 function matrix(rows: Array<{ source: string; capability: 'catalog' | 'artifacts'; state: string }>): CapabilityMatrix {
-  return {
+  return create(CapabilityMatrixSchema, {
     sources: rows.map((row, index) => ({
       dataSourceId: row.source,
-      capability: row.capability,
-      state: row.state as CapabilityMatrix['sources'][number]['state'],
-      revision: index + 1,
+      capability: CapabilityKind[row.capability.toUpperCase() as keyof typeof CapabilityKind],
+      state: CapabilityState[row.state.toUpperCase() as keyof typeof CapabilityState],
+      revision: BigInt(index + 1),
       derived: false,
       updatedAt: '2026-11-19T00:00:00Z',
     })),
-  };
+  });
 }
 
 describe('selectAnalysisCandidates', () => {

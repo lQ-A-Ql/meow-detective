@@ -1,11 +1,10 @@
 use super::partition_marker::partition_projection_marker;
-use super::search_marker::SearchProjectionMarker;
+use super::search_marker::{SearchProjectionMarker, SEARCH_PROJECTION_MARKER_SCHEMA_VERSION};
 use super::{ReadOnlySourceStorageHandle, ReadWriteSourceStorageHandle, StorageRuntimeError};
 use persistence_fjall::{
     ArtifactPage, ArtifactRecord, ArtifactRecordStore, CatalogPage, CatalogRecordStore,
     FileEntryRecord, ParserFieldQuery, ParserPage, ParserRecord, ParserRecordStore, PartitionPage,
     PartitionRecord, PartitionRecordStore, PersistMode, ScanDirection, SourceReadSnapshot,
-    TimelineRecord, TimelineRecordStore,
 };
 
 impl ReadOnlySourceStorageHandle {
@@ -51,16 +50,6 @@ impl ReadOnlySourceStorageHandle {
     ) -> Result<PartitionPage, StorageRuntimeError> {
         PartitionRecordStore::from_source_store(self.store().clone())
             .list_by_source(snapshot, source_id, cursor, direction, limit)
-            .map_err(StorageRuntimeError::Source)
-    }
-
-    pub fn timeline_counts_ready(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-    ) -> Result<bool, StorageRuntimeError> {
-        TimelineRecordStore::from_source_store(self.store().clone())
-            .counts_ready(snapshot, source_id)
             .map_err(StorageRuntimeError::Source)
     }
 
@@ -129,31 +118,6 @@ impl ReadOnlySourceStorageHandle {
             }))
     }
 
-    pub fn timeline_count_by_time(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        start: Option<chrono::DateTime<chrono::Utc>>,
-        end: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Result<u64, StorageRuntimeError> {
-        TimelineRecordStore::from_source_store(self.store().clone())
-            .count_by_time(snapshot, source_id, start, end)
-            .map_err(StorageRuntimeError::Source)
-    }
-
-    pub fn timeline_count_by_type(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        event_type: &str,
-        start: Option<chrono::DateTime<chrono::Utc>>,
-        end: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Result<u64, StorageRuntimeError> {
-        TimelineRecordStore::from_source_store(self.store().clone())
-            .count_by_type(snapshot, source_id, event_type, start, end)
-            .map_err(StorageRuntimeError::Source)
-    }
-
     pub fn catalog_list_directories_by_parent(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -207,10 +171,18 @@ impl ReadOnlySourceStorageHandle {
         if envelope.record_kind != "search_projection_generation" {
             return Ok(None);
         }
-        envelope
+        if envelope.schema_version != SEARCH_PROJECTION_MARKER_SCHEMA_VERSION {
+            return Ok(None);
+        }
+        let marker: SearchProjectionMarker = envelope
             .decode_payload()
-            .map(Some)
-            .map_err(StorageRuntimeError::Source)
+            .map_err(StorageRuntimeError::Source)?;
+        if envelope.source_id != source_id
+            || marker.catalog_generation.source_revision().source_id != source_id
+        {
+            return Err(StorageRuntimeError::SourceNotReady(source_id.into()));
+        }
+        Ok(Some(marker))
     }
 
     pub fn search_projection_present(
@@ -218,14 +190,9 @@ impl ReadOnlySourceStorageHandle {
         snapshot: &SourceReadSnapshot,
         source_id: &str,
     ) -> Result<bool, StorageRuntimeError> {
-        let key = persistence_fjall::encode_key(
-            "search",
-            &[persistence_fjall::KeyPart::Text(source_id.to_owned())],
-        )
-        .map_err(StorageRuntimeError::Source)?;
         Ok(self
-            .read_envelope(snapshot, persistence_fjall::KeyspaceName::Meta, &key)?
-            .is_some_and(|envelope| envelope.record_kind == "search_projection_generation"))
+            .search_projection_marker(snapshot, source_id)?
+            .is_some())
     }
 
     pub fn artifact_list_by_source(
@@ -375,28 +342,6 @@ impl ReadWriteSourceStorageHandle {
             .map_err(StorageRuntimeError::Source)
     }
 
-    pub fn timeline_counts_ready(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-    ) -> Result<bool, StorageRuntimeError> {
-        TimelineRecordStore::from_source_store(self.source_store().clone())
-            .counts_ready(snapshot, source_id)
-            .map_err(StorageRuntimeError::Source)
-    }
-
-    pub fn timeline_rebuild_count_indexes_with_control(
-        &self,
-        source_id: &str,
-        mode: PersistMode,
-        cancel: &std::sync::atomic::AtomicBool,
-        progress: impl FnMut(u64),
-    ) -> Result<(), StorageRuntimeError> {
-        TimelineRecordStore::from_source_store(self.source_store().clone())
-            .rebuild_count_indexes_with_control(source_id, mode, cancel, progress)
-            .map_err(StorageRuntimeError::Source)
-    }
-
     pub fn artifact_list_by_source(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -448,27 +393,6 @@ impl ReadWriteSourceStorageHandle {
             .delete_batch(source_id, ids, mode)
             .map_err(StorageRuntimeError::Source)
     }
-    pub fn timeline_upsert_batch(
-        &self,
-        records: &[TimelineRecord],
-        mode: PersistMode,
-    ) -> Result<(), StorageRuntimeError> {
-        TimelineRecordStore::from_source_store(self.source_store().clone())
-            .upsert_batch(records, mode)
-            .map_err(StorageRuntimeError::Source)
-    }
-
-    pub fn timeline_delete_batch(
-        &self,
-        source_id: &str,
-        ids: &[String],
-        mode: PersistMode,
-    ) -> Result<usize, StorageRuntimeError> {
-        TimelineRecordStore::from_source_store(self.source_store().clone())
-            .delete_batch(source_id, ids, mode)
-            .map_err(StorageRuntimeError::Source)
-    }
-
     pub fn catalog_upsert_batch(
         &self,
         records: &[FileEntryRecord],

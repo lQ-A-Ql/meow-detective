@@ -1,9 +1,9 @@
 use domain::structure::{RunOwner, RunState};
+use import_core::application_events::ApplicationEvent;
 use persistence_sqlite::repositories::{
     source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
     structure_run_repo::StructureRunRepo,
 };
-use transport::events::EventTopic;
 
 use super::{worker::Work, PostImportError, PostImportRuntime};
 
@@ -24,14 +24,19 @@ pub(super) fn active(
         .map_or(0, |row| row.revision);
     import_core::application_events::publish_application_event(
         work.runtime.events.as_deref(),
-        EventTopic::CapabilityStatusChanged,
-        serde_json::json!({
-            "caseId": work.owner.key.case_id,
-            "dataSourceId": work.source,
-            "capability": work.kind.wire(),
-            "state": run.state.as_str(),
-            "revision": revision,
-        }),
+        ApplicationEvent::CapabilityStatusChanged {
+            case_id: work.owner.key.case_id.clone(),
+            data_source_id: work.source.clone(),
+            capability: domain::capability::CapabilityKind::from_storage_str(work.kind.wire())
+                .map_err(std::io::Error::other)?,
+            state: if run.state == RunState::Queued {
+                domain::capability::CapabilityState::Queued
+            } else {
+                domain::capability::CapabilityState::Running
+            },
+            revision: u64::try_from(revision).map_err(std::io::Error::other)?,
+            attempt_id: work.owner.attempt_id.clone(),
+        },
     )?;
     Ok(())
 }
@@ -48,15 +53,14 @@ pub(super) fn publish(
         }
         _ => return Err(PostImportError::Interrupted),
     };
-    status(&work.runtime, &row)?;
+    status(&work.runtime, &row, &work.owner.attempt_id)?;
     if row.capability == "timeline" && row.state == "ready" {
         import_core::application_events::publish_application_event(
             work.runtime.events.as_deref(),
-            EventTopic::TimelineUpdated,
-            serde_json::json!({
-                "caseId": row.case_id,
-                "dataSourceId": row.data_source_id,
-            }),
+            ApplicationEvent::TimelineUpdated {
+                case_id: row.case_id.clone(),
+                data_source_id: row.data_source_id.clone(),
+            },
         )?;
     }
     Ok(())
@@ -138,6 +142,7 @@ fn empty_row(owner: &RunOwner, work: &Work) -> SourceCapabilityRow {
         result_owner_id: None,
         result_receipt_id: None,
         result_sha256: None,
+        result_generation_name: None,
         updated_at: chrono::Utc::now().to_rfc3339(),
     }
 }
@@ -153,17 +158,20 @@ fn detail(state: RunState) -> &'static str {
 pub(super) fn status(
     runtime: &PostImportRuntime,
     row: &SourceCapabilityRow,
+    attempt_id: &str,
 ) -> Result<(), PostImportError> {
     import_core::application_events::publish_application_event(
         runtime.events.as_deref(),
-        EventTopic::CapabilityStatusChanged,
-        serde_json::json!({
-            "caseId": row.case_id,
-            "dataSourceId": row.data_source_id,
-            "capability": row.capability,
-            "state": row.state,
-            "revision": row.revision,
-        }),
+        ApplicationEvent::CapabilityStatusChanged {
+            case_id: row.case_id.clone(),
+            data_source_id: row.data_source_id.clone(),
+            capability: domain::capability::CapabilityKind::from_storage_str(&row.capability)
+                .map_err(std::io::Error::other)?,
+            state: domain::capability::CapabilityState::from_storage_str(&row.state)
+                .map_err(std::io::Error::other)?,
+            revision: u64::try_from(row.revision).map_err(std::io::Error::other)?,
+            attempt_id: attempt_id.into(),
+        },
     )?;
     Ok(())
 }

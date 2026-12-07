@@ -2,6 +2,7 @@ mod analysis;
 mod namespace;
 mod native;
 mod native_members;
+pub use analysis::AnalysisRecordSetVerifier;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,8 +28,8 @@ pub struct SnapshotExecutionEvidence {
     pub(super) timelines: BTreeMap<String, Option<String>>,
     pub(super) native_consistency: Option<native::NativeConsistencyEvidence>,
     namespace: Option<namespace::NamespaceEvidence>,
-    analysis: Option<analysis::AnalysisEvidence>,
-    timeline: Option<analysis::AnalysisEvidence>,
+    analysis: Option<AnalysisRecordSetVerifier>,
+    timeline: Option<AnalysisRecordSetVerifier>,
     complete: bool,
 }
 
@@ -72,8 +73,8 @@ impl SnapshotExecutionEvidence {
         let mut value = Self::new(receipt, payload)?;
         value.analysis_profile = Some(profile.into());
         if profile == "native-processing" {
-            value.analysis = analysis::AnalysisEvidence::new(receipt, payload, "artifacts")?;
-            value.timeline = analysis::AnalysisEvidence::new(receipt, payload, "timeline")?;
+            value.analysis = AnalysisRecordSetVerifier::new(receipt, payload, "artifacts")?;
+            value.timeline = AnalysisRecordSetVerifier::new(receipt, payload, "timeline")?;
             value.complete = value.analysis.is_none() && value.timeline.is_none();
         }
         Ok(value)

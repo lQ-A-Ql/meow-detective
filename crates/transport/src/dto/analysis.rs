@@ -12,10 +12,8 @@ pub use crate::dto::analysis_browser::{
     BrowserPasswordDto, BrowserSessionTabDto, BrowserVisitDto,
 };
 pub use crate::dto::analysis_classification::{
-    AnalysisClassifiedFileDto, AnalysisFileClassificationDto, ClassificationGroupDto,
-    ClassificationSubcategoryDto, ClassifiedFileRowDto, EvidenceCategoryDto,
+    AnalysisClassifiedFileDto, AnalysisFileClassificationDto, EvidenceCategoryDto,
     EvidenceClassificationSummaryDto, EvidenceClassificationTotalsDto, EvidenceSourceDto,
-    FileClassificationBoardDto,
 };
 pub use crate::dto::analysis_diagnostics::AnalysisDiagnosticCountsDto;
 pub use crate::dto::analysis_email::{

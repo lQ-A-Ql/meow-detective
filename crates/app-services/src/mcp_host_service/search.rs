@@ -1,17 +1,14 @@
-use serde_json::Value;
-use transport::commands::SearchFilesRequest;
-
-use super::arguments::parse_arguments;
 use super::{McpHostQueryContext, McpHostServiceError};
+use serde_json::Value;
 
 pub(super) fn execute_search_tool(
     context: &McpHostQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let mut request: SearchFilesRequest = parse_arguments(arguments)?;
-    request
-        .validate()
-        .map_err(|_| McpHostServiceError::InvalidInput)?;
+    let request =
+        transport::proto_json::from_value("meow.search.v1.SearchFilesRequest", arguments.clone())?;
+    let request =
+        transport::search::request(request).map_err(|_| McpHostServiceError::InvalidInput)?;
     let result = crate::search_service::search_files_request_for_case(
         context.connection,
         context.case_root,
@@ -20,5 +17,7 @@ pub(super) fn execute_search_tool(
         |_| {},
     )
     .map_err(McpHostServiceError::Search)?;
-    serde_json::to_value(result).map_err(McpHostServiceError::from)
+    let result = transport::search::page(result).map_err(|_| McpHostServiceError::InvalidInput)?;
+    transport::proto_json::to_value("meow.search.v1.SearchFileResultPage", &result)
+        .map_err(Into::into)
 }

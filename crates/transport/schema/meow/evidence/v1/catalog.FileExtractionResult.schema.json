@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.evidence.v1.FileExtractionResult",
+  "$defs": {
+    ".meow.evidence.v1.FileExtractionResult": {
+      "properties": {
+        "fileId": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileExtractionResult.file_id"
+        },
+        "bytesWritten": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileExtractionResult.bytes_written"
+        },
+        "sourceSize": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileExtractionResult.source_size"
+            }
+          ]
+        },
+        "sha256": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileExtractionResult.sha256"
+        },
+        "destinationFileName": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileExtractionResult.destination_file_name"
+        },
+        "sizeVerified": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileExtractionResult.size_verified"
+        },
+        "auditPersisted": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileExtractionResult.audit_persisted"
+        },
+        "warning": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.FileExtractionResult.warning"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.FileExtractionResult.audit_persisted": {
+      "type": "boolean"
+    },
+    ".meow.evidence.v1.FileExtractionResult.bytes_written": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.evidence.v1.FileExtractionResult.destination_file_name": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileExtractionResult.file_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileExtractionResult.sha256": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileExtractionResult.size_verified": {
+      "type": "boolean"
+    },
+    ".meow.evidence.v1.FileExtractionResult.source_size": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.evidence.v1.FileExtractionResult.warning": {
+      "type": "string"
+    }
+  }
+}

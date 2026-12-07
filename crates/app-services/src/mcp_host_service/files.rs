@@ -4,12 +4,12 @@ use std::{
 };
 
 use serde_json::Value;
-use transport::dto::mcp_host::{
-    McpHostExtractFileRequestDto, McpHostFileRequestDto, McpHostListFilesRequestDto,
-    McpHostRegistryBrowseRequestDto,
-};
+use transport::dto::mcp_host::McpHostRegistryBrowseRequestDto;
 
-use super::{arguments::validate_arguments, McpHostQueryContext, McpHostServiceError};
+use super::{
+    arguments::validate_arguments, McpFileExtractionRequest, McpHostQueryContext,
+    McpHostServiceError,
+};
 use crate::{
     bitlocker_runtime::BitLockerUnlockRegistry,
     registry_browser_service::{RegistryBrowserContext, RegistryBrowserRegistry},
@@ -31,38 +31,17 @@ pub fn execute_file_tool(
 ) -> Result<Value, McpHostServiceError> {
     validate_arguments(name, arguments)?;
     match name {
-        "forensics.list_files" => {
-            let request: McpHostListFilesRequestDto = serde_json::from_value(arguments.clone())?;
-            Ok(serde_json::to_value(super::list_files::list_files(
-                &context.query,
-                &request,
-            )?)?)
-        }
-        "forensics.get_file_metadata" => {
-            let request: McpHostFileRequestDto = serde_json::from_value(arguments.clone())?;
-            let metadata = file_service::get_file_metadata_for_case(
-                context.query.connection,
-                context.query.case_root,
-                &context.query.case_meta.id,
-                &request.file_id,
-            )
-            .map_err(|source| McpHostServiceError::FileRead {
-                file_id: request.file_id.clone(),
-                source,
-            })?;
-            Ok(serde_json::to_value(metadata)?)
-        }
         "forensics.analyze_image_steg" => {
-            let request: McpHostFileRequestDto = serde_json::from_value(arguments.clone())?;
+            let file_id = super::arguments::required_string(arguments, "fileId")?;
             let report = file_service::image_steg_for_source_case_with_bitlocker(
                 context.bitlocker_runtime,
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
-                &request.file_id,
+                file_id,
             )
             .map_err(|source| McpHostServiceError::FileRead {
-                file_id: request.file_id.clone(),
+                file_id: file_id.to_owned(),
                 source,
             })?;
             Ok(serde_json::to_value(report)?)
@@ -74,10 +53,6 @@ pub fn execute_file_tool(
         | "forensics.list_registry_values"
         | "forensics.read_registry_value_range"
         | "forensics.close_registry_hive" => execute_registry_tool(&context, name, arguments),
-        "forensics.extract_file" => {
-            let request: McpHostExtractFileRequestDto = serde_json::from_value(arguments.clone())?;
-            extract_file(&context, &request)
-        }
         _ => Err(McpHostServiceError::InvalidInput),
     }
 }
@@ -182,11 +157,10 @@ fn execute_registry_tool(
     }
 }
 
-fn extract_file(
+pub fn extract_file(
     context: &McpHostFileQueryContext<'_>,
-    request: &McpHostExtractFileRequestDto,
-) -> Result<Value, McpHostServiceError> {
-    request.validate().map_err(McpHostServiceError::Invalid)?;
+    request: &McpFileExtractionRequest,
+) -> Result<domain::file_catalog::FileExtractionResult, McpHostServiceError> {
     let (destination, destination_scope) = match context.managed_destination {
         Some(destination) => (
             destination.to_path_buf(),
@@ -210,7 +184,7 @@ fn extract_file(
             case_conn: context.query.connection,
             case_root: context.query.case_root,
             case_id: &context.query.case_meta.id,
-            file_id: &request.file_id,
+            file_ref: &request.file_ref,
             destination_path: &destination,
             overwrite: request.overwrite,
             destination_scope,
@@ -218,5 +192,5 @@ fn extract_file(
         &mut progress,
     )
     .map_err(|error| McpHostServiceError::Extraction(error.message))?;
-    Ok(serde_json::to_value(result)?)
+    Ok(result)
 }

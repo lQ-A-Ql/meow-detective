@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package meow.application.settings.v1;
+
+import "meow/common/v1/error.proto";
+
+enum ImportAnalysisMode {
+  IMPORT_ANALYSIS_MODE_UNSPECIFIED = 0;
+  IMPORT_ANALYSIS_MODE_METADATA_ONLY = 1;
+  IMPORT_ANALYSIS_MODE_BUDGETED_CONTENT = 2;
+  IMPORT_ANALYSIS_MODE_FULL_CONTENT = 3;
+}
+
+message AppSettings {
+  string case_root = 1;
+  repeated string image_search_paths = 2;
+  bool dev_event_trace = 3;
+  optional uint32 max_import_workers = 4;
+  optional uint32 max_analysis_workers = 5;
+  ImportAnalysisMode import_analysis_mode = 6;
+  uint32 hex_chunk_bytes = 7;
+  uint32 max_viewer_range_length = 8;
+  uint64 max_inline_image_preview_bytes = 9;
+  uint64 max_inline_media_preview_bytes = 10;
+}
+
+message GetSettingsRequest {}
+
+message GetSettingsResponse {
+  oneof result {
+    AppSettings value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message SaveSettingsRequest {
+  AppSettings settings = 1;
+}
+
+message SaveSettingsResponse {
+  oneof result {
+    AppSettings value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

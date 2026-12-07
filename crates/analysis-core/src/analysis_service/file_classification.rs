@@ -6,14 +6,14 @@
 
 use super::file_classification_taxonomy::{family_of, file_type_from_ext};
 use crate::analysis_service::error::AnalysisServiceError;
+use domain::evidence_lineage::{EvidenceRef, GenerationRef};
+use domain::file_classification::{
+    ClassificationGroup, ClassificationSubcategory, ClassifiedFile, FileClassificationBoard,
+};
 use domain::{FileEntry, FileEntryId};
 use infrastructure::file_magic::{detect as detect_magic, is_office_extension as is_office_ext};
 use rusqlite::Connection;
 use std::collections::HashMap;
-use transport::dto::{
-    AnalysisParseStatusDto, ClassificationGroupDto, ClassificationSubcategoryDto,
-    ClassifiedFileRowDto, FileClassificationBoardDto,
-};
 
 /// Header bytes read per file for magic classification.
 pub(crate) const MAGIC_HEADER_BYTES: usize = 16;
@@ -49,8 +49,9 @@ struct Classification {
 pub fn build_file_classification_board<E: std::fmt::Display>(
     conn: &Connection,
     magic_read_limit: u32,
+    generation: &GenerationRef,
     mut read_header_fn: impl FnMut(&FileEntryId) -> Result<Vec<u8>, E>,
-) -> Result<FileClassificationBoardDto, AnalysisServiceError> {
+) -> Result<FileClassificationBoard, AnalysisServiceError> {
     let (mut entries, encrypted_files, unknown_encryption_files) = classification_entries(conn)?;
     let total_files = entries.len() as u64;
     let total_size = entries.iter().map(FileEntry::size_or_zero).sum();
@@ -97,13 +98,13 @@ pub fn build_file_classification_board<E: std::fmt::Display>(
         buckets
             .entry((classification.family, classification.subcategory))
             .or_default()
-            .add(&entry, classification);
+            .add(&entry, classification, generation)?;
     }
 
     let status = if total_files > 0 {
-        AnalysisParseStatusDto::Parsed
+        "parsed"
     } else {
-        AnalysisParseStatusDto::NotFound
+        "notFound"
     };
     if header_read_failures > warnings.len() {
         warnings.push(format!(
@@ -121,8 +122,8 @@ pub fn build_file_classification_board<E: std::fmt::Display>(
             "{unknown_encryption_files} file(s) have unknown encryption status; content was classified from metadata only and was not read; re-enumerate the data source before content access"
         ));
     }
-    Ok(FileClassificationBoardDto {
-        status,
+    Ok(FileClassificationBoard {
+        status: status.into(),
         generated_at: chrono::Utc::now().to_rfc3339(),
         total_files,
         total_size,
@@ -155,7 +156,7 @@ fn classification_entries(
 
 fn assemble_groups(
     buckets: &HashMap<(&'static str, &'static str), Bucket>,
-) -> Vec<ClassificationGroupDto> {
+) -> Vec<ClassificationGroup> {
     let mut groups = Vec::new();
     for (category, display_name) in GROUPS {
         let mut subcategories = Vec::new();
@@ -167,7 +168,7 @@ fn assemble_groups(
             }
             group_count += bucket.count;
             group_size += bucket.size;
-            subcategories.push(ClassificationSubcategoryDto {
+            subcategories.push(ClassificationSubcategory {
                 name: name.to_string(),
                 file_count: bucket.count,
                 total_size: bucket.size,
@@ -184,7 +185,7 @@ fn assemble_groups(
                 .cmp(&left.total_size)
                 .then_with(|| left.name.cmp(&right.name))
         });
-        groups.push(ClassificationGroupDto {
+        groups.push(ClassificationGroup {
             category: category.to_string(),
             display_name: display_name.to_string(),
             file_count: group_count,
@@ -200,19 +201,26 @@ fn assemble_groups(
 struct Bucket {
     count: u64,
     size: u64,
-    samples: Vec<ClassifiedFileRowDto>,
+    samples: Vec<ClassifiedFile>,
 }
 
 impl Bucket {
-    fn add(&mut self, entry: &FileEntry, classification: Classification) {
+    fn add(
+        &mut self,
+        entry: &FileEntry,
+        classification: Classification,
+        generation: &GenerationRef,
+    ) -> Result<(), AnalysisServiceError> {
         self.count += 1;
         self.size += entry.size.unwrap_or(0);
         if self.samples.len() < MAX_FILES_PER_SUBCATEGORY {
-            self.samples.push(ClassifiedFileRowDto {
+            self.samples.push(ClassifiedFile {
                 file_id: entry.id.0.clone(),
                 name: entry.name.clone(),
                 path: entry.path.clone(),
                 size: entry.size.unwrap_or(0),
+                evidence_ref: EvidenceRef::file(generation.clone(), entry.id.clone())
+                    .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?,
                 magic_type: classification.file_type.map(str::to_string),
                 classification_source: if classification.via_magic {
                     "magic".to_string()
@@ -221,6 +229,7 @@ impl Bucket {
                 },
             });
         }
+        Ok(())
     }
 }
 

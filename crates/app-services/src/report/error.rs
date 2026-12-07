@@ -1,5 +1,21 @@
 #[derive(Debug, thiserror::Error)]
 pub enum ReportError {
+    #[error("invalid report input: {0}")]
+    InvalidInput(&'static str),
+    #[error("confirmed analysis result is unavailable")]
+    AnalysisUnavailable,
+    #[error("selected analysis result has changed")]
+    AnalysisChanged,
+    #[error(transparent)]
+    Analysis(#[from] persistence_source::analysis_results::AnalysisResultError),
+    #[error(transparent)]
+    Receipt(
+        #[from] persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError,
+    ),
+    #[error(transparent)]
+    Storage(#[from] persistence_source::runtime::StorageRuntimeError),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
     #[error("I/O error: {0}")]
@@ -25,6 +41,24 @@ pub enum ReportError {
 impl transport::ServiceErrorCategory for ReportError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::InvalidInput(_) | Self::AnalysisUnavailable | Self::AnalysisChanged => {
+                transport::ErrorCategory::Validation
+            }
+            Self::Analysis(error) => match error {
+                persistence_source::analysis_results::AnalysisResultError::SourceChanged
+                | persistence_source::analysis_results::AnalysisResultError::DependencyMismatch
+                | persistence_source::analysis_results::AnalysisResultError::GenerationMismatch
+                | persistence_source::analysis_results::AnalysisResultError::Database(
+                    persistence_sqlite::DbError::SourceRevisionChanged,
+                ) => transport::ErrorCategory::Validation,
+                persistence_source::analysis_results::AnalysisResultError::Io(_)
+                | persistence_source::analysis_results::AnalysisResultError::Database(_) => {
+                    transport::ErrorCategory::Io
+                }
+                _ => transport::ErrorCategory::Parser,
+            },
+            Self::Receipt(_) | Self::Json(_) => transport::ErrorCategory::Parser,
+            Self::Storage(_) => transport::ErrorCategory::Io,
             Self::Db(error) => match error.category() {
                 persistence_sqlite::connection::DbErrorCategory::Io => transport::ErrorCategory::Io,
                 persistence_sqlite::connection::DbErrorCategory::Timeout => {
@@ -37,6 +71,13 @@ impl transport::ServiceErrorCategory for ReportError {
                     transport::ErrorCategory::Internal
                 }
             },
+            Self::Io(error)
+                if error.get_ref().is_some_and(|error| {
+                    error.is::<source_kernel::source_runtime::SourceInvalidated>()
+                }) =>
+            {
+                transport::ErrorCategory::Validation
+            }
             Self::Io(_) => transport::ErrorCategory::Io,
             Self::NotFound(_) => transport::ErrorCategory::Validation,
             Self::Unsupported(_) => transport::ErrorCategory::Unsupported,

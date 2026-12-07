@@ -1,18 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { LogWorkspaceView } from '@/features/logs/components/LogWorkspaceView';
+import { ReadLogsResponseSchema } from '@/gen/proto/meow/application/logs/v1/logs_pb';
+import { decodeProto, protobufValue } from '@/lib/api/protobuf';
+import { applicationLogSnapshot } from '@/lib/api/application-log-codec';
 import { emptyLogBuffer, mergeLogSnapshot } from '@/features/logs/log-buffer';
 import type { ApplicationLogSnapshot } from '@/types/applicationLog';
-import type { LogWorkspaceModel } from '@/features/logs/use-log-workspace-model';
 
-const fixturePath = process.env.FORENSICS_LOG_UI_FIXTURE;
+const fixturePath = process.env.FORENSICS_LOG_PROTO_FIXTURE;
 const suite = fixturePath ? describe : describe.skip;
 
 suite('actual Rust application log response', () => {
   function snapshot(): ApplicationLogSnapshot {
-    return JSON.parse(readFileSync(fixturePath!, 'utf8')) as ApplicationLogSnapshot;
+    return applicationLogSnapshot(protobufValue(decodeProto(
+      ReadLogsResponseSchema, new Uint8Array(readFileSync(fixturePath!)),
+    ).result));
   }
 
   it('keeps all three real levels and deduplicates repeated responses', () => {
@@ -26,7 +28,10 @@ suite('actual Rust application log response', () => {
   });
 
   it('keeps query boundaries when the real service returns empty filtered pages', () => {
-    const input = JSON.parse(readFileSync(join(dirname(fixturePath!), 'empty.json'), 'utf8')) as ApplicationLogSnapshot;
+    const input = applicationLogSnapshot(protobufValue(decodeProto(
+      ReadLogsResponseSchema,
+      new Uint8Array(readFileSync(join(dirname(fixturePath!), 'empty.pb'))),
+    ).result));
     const buffer = mergeLogSnapshot(emptyLogBuffer(), input);
     expect(Object.values(buffer.rows).flat()).toHaveLength(0);
     expect(buffer.forward).toEqual(input.pages.map((page) => page.forwardCursor));
@@ -35,38 +40,4 @@ suite('actual Rust application log response', () => {
     expect(mergeLogSnapshot(populated, input).rows).toBe(populated.rows);
   });
 
-  it('renders INFO, WARNING and ERROR in their own panels and routes selection', () => {
-    const input = snapshot();
-    let selected = 0;
-    let paused = false;
-    const model: LogWorkspaceModel = {
-      buffer: mergeLogSnapshot(emptyLogBuffer(), input),
-      filter: { text: '', target: '', caseId: '', dataSourceId: '', jobId: '' },
-      setFilter() {},
-      paused,
-      setPaused(value) {
-        paused = typeof value === 'function' ? value(paused) : value;
-      },
-      selected: undefined,
-      select(record) {
-        selected = record.sequence;
-      },
-      closeDetails() {},
-      clearDisplay() {},
-      loadHistory: async () => {},
-      reopenWriter: async () => {},
-      copySelected: async () => {},
-      copyStatus: undefined,
-      busy: false,
-      error: undefined,
-    };
-    render(<LogWorkspaceView model={model} />);
-    expect(within(screen.getByRole('region', { name: 'INFO' })).getAllByText('service log')).toHaveLength(2);
-    expect(within(screen.getByRole('region', { name: 'WARNING' })).getByText('warning')).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'ERROR' })).getByText('error')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('warning'));
-    expect(selected).toBe(input.pages[1].records[0].sequence);
-    fireEvent.click(screen.getByRole('button', { name: '暂停显示' }));
-    expect(paused).toBe(true);
-  });
 });

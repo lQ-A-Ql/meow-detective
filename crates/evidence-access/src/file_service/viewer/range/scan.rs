@@ -70,13 +70,16 @@ pub fn scan_preview_session_bytes(
             "Search pattern must not be empty",
         ));
     }
+    let file_ref =
+        crate::file_service::get_file_metadata_for_case(case_conn, case_root, case_id, file_id)?
+            .evidence_ref;
     let handle = open_preview_session_for_case_with_bitlocker(
         bitlocker_runtime,
         registry,
         case_conn,
         case_root,
         case_id,
-        file_id,
+        &file_ref,
     )?;
     let _close_guard = SessionCloseGuard {
         registry,

@@ -13,10 +13,10 @@ describe('import event state store', () => {
         percent: 96,
         detail: '',
         metrics: {
-          rssMb: 0,
+          rssMb: 0n,
           workers: 1,
-          rowsProcessed: 0,
-          bytesProcessed: 0,
+          rowsProcessed: 0n,
+          bytesProcessed: 0n,
           warnings: 0,
           skipped: 0,
           failed: 0,
@@ -42,14 +42,14 @@ describe('import event state store', () => {
       percent: 64,
       detail: 'scheduling=draining workerBudget=4',
       metrics: {
-        elapsedMs: 1200,
-        rssMb: 256,
+        elapsedMs: 1200n,
+        rssMb: 256n,
         workers: 2,
-        rowsProcessed: 640,
-        rowsTotal: 1000,
+        rowsProcessed: 640n,
+        rowsTotal: 1000n,
         rowsPerSec: 50,
-        bytesProcessed: 1024,
-        bytesTotal: 4096,
+        bytesProcessed: 1024n,
+        bytesTotal: 4096n,
         mbPerSec: 2,
         warnings: 1,
         skipped: 0,
@@ -59,8 +59,8 @@ describe('import event state store', () => {
         {
           kind: 'searchIndex',
           scopeId: 'ds-9',
-          readyCount: 120,
-          totalEstimate: 400,
+          readyCount: 120n,
+          totalEstimate: 400n,
           queryKey: 'search:index:ds-9',
           freshness: 'partial',
         },
@@ -72,8 +72,8 @@ describe('import event state store', () => {
     store.ingestPartial('2026-06-05T10:01:00Z', {
       kind: 'timelineEvents',
       scopeId: 'ds-9',
-      readyCount: 800,
-      totalEstimate: 1200,
+      readyCount: 800n,
+      totalEstimate: 1200n,
       queryKey: 'timeline:events:ds-9',
       freshness: 'stale',
     });
@@ -90,8 +90,8 @@ describe('import event state store', () => {
     store.ingestCache('2026-06-05T10:03:00Z', {
       cacheKey: 'search:index:ds-9',
       state: 'warming',
-      indexedCount: 300,
-      totalCount: 1000,
+      indexedCount: 300n,
+      totalCount: 1000n,
       updatedAt: '2026-06-05T10:03:00Z',
       message: 'Index warming',
     });
@@ -101,8 +101,8 @@ describe('import event state store', () => {
         reportId: 'perf-1',
         jobId: 'job-42',
         generatedAt: '2026-06-05T10:04:00Z',
-        elapsedMs: 842,
-        peakMemoryBytes: 1048576,
+        elapsedMs: 842n,
+        peakMemoryBytes: 1048576n,
         summary: 'Timeline query stayed within bounded metrics.',
       },
       metrics: [
@@ -126,7 +126,7 @@ describe('import event state store', () => {
     );
     expect(snapshot.latestReport).toEqual(
       expect.objectContaining({
-        summary: expect.objectContaining({ reportId: 'perf-1', elapsedMs: 842 }),
+        summary: expect.objectContaining({ reportId: 'perf-1', elapsedMs: 842n }),
         metrics: [expect.objectContaining({ key: 'timeline.query.elapsedMs', value: 842, unit: 'ms' })],
       }),
     );
@@ -138,8 +138,8 @@ describe('import event state store', () => {
         {
           kind: 'evidenceHash',
           scopeId: 'ds-ready',
-          readyCount: 1,
-          totalEstimate: 1,
+          readyCount: 1n,
+          totalEstimate: 1n,
           queryKey: 'evidence:hash:ds-ready',
           freshness: 'ready',
         },
@@ -151,8 +151,8 @@ describe('import event state store', () => {
         {
           kind: 'evidenceHash',
           scopeId: 'ds-pending',
-          readyCount: 0,
-          totalEstimate: 1,
+          readyCount: 0n,
+          totalEstimate: 1n,
           queryKey: 'evidence:hash:ds-pending',
           freshness: 'partial',
         },
@@ -183,8 +183,8 @@ describe('import event state store', () => {
           {
             kind: 'evidenceHash',
             scopeId: 'ds-ready',
-            readyCount: 1,
-            totalEstimate: 1,
+            readyCount: 1n,
+            totalEstimate: 1n,
             queryKey: 'evidence:hash:ds-ready',
             freshness: 'ready',
           },

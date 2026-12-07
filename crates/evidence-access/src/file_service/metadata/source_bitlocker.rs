@@ -2,9 +2,7 @@ use std::{path::Path, sync::Arc};
 
 use domain::evidence_io::{FileRange, FileRangeRequest};
 use domain::{CaseId, DataSourceId};
-use transport::dto::{
-    DocumentPreviewDto, ImageMetadataDto, ImagePreviewDto, ImageStegDto, TextPreviewDto,
-};
+use transport::dto::{DocumentPreviewDto, ImageMetadataDto, ImageStegDto, TextPreviewDto};
 
 use crate::{
     bitlocker_runtime::BitLockerUnlockRegistry,
@@ -13,7 +11,6 @@ use crate::{
         viewer::document_preview_for_file, viewer::image_metadata_for_file,
         viewer::image_steg_for_file, FileServiceError, SourceReadContext,
     },
-    source_db::GlobalFileId,
 };
 
 use super::source_routing::open_source_for_file_id;
@@ -125,7 +122,7 @@ pub fn image_preview_for_source_case_with_bitlocker(
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<ImagePreviewDto, FileServiceError> {
+) -> Result<domain::evidence_io::ImagePreview, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     image_preview_for_file(
         context(
@@ -169,12 +166,7 @@ pub fn media_preview_plan_for_source_case_with_bitlocker(
     file_id: &str,
 ) -> Result<crate::file_service::MediaPreviewPlan, FileServiceError> {
     let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
-    let local_file_id = global_id.local_id.0.clone();
-    let global_file_id =
-        GlobalFileId::new(global_id.data_source_id.clone(), global_id.local_id.clone())
-            .encode()
-            .0;
-    let mut plan = crate::file_service::media_preview_plan_for_file(
+    crate::file_service::media_preview_plan_for_file(
         context(
             &source_conn,
             case_conn,
@@ -183,10 +175,6 @@ pub fn media_preview_plan_for_source_case_with_bitlocker(
             &global_id.data_source_id,
             bitlocker_runtime,
         ),
-        &local_file_id,
-    )?;
-    if let crate::file_service::MediaPreviewPlan::Inline(dto) = &mut plan {
-        dto.handle_id = Some(format!("file:{global_file_id}"));
-    }
-    Ok(plan)
+        &global_id.local_id.0,
+    )
 }

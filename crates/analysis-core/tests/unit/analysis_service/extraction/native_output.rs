@@ -312,7 +312,7 @@ fn streaming_summary_tracks_relevant_insertions_and_removals() {
     assert_eq!(read_summary(&generation.store).browsers.record_count, 0);
 }
 
-fn read_summary(store: &SourceStore) -> transport::dto::ReportSourceSummaryDto {
+fn read_summary(store: &SourceStore) -> domain::report::ReportSourceSummary {
     store
         .read_envelope(
             &store.database().read_snapshot(),

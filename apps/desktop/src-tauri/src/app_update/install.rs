@@ -1,12 +1,14 @@
-use super::{check::portable_root, download::download, failure, handoff};
+use super::{
+    check::portable_root, download::download, failure, handoff, UpdatePhase, UpdateProgress,
+};
 use crate::state::AppState;
-use tauri::{ipc::Channel, AppHandle, Manager};
-use transport::{dto::AppUpdateProgressDto, CommandError};
+use tauri::{AppHandle, Manager};
+use transport::CommandError;
 
 pub(crate) async fn install(
     app: AppHandle,
     version: String,
-    progress: Channel<AppUpdateProgressDto>,
+    progress: impl Fn(UpdateProgress) + Send + Sync,
 ) -> Result<(), CommandError> {
     let state = app.state::<AppState>();
     let _operation = state
@@ -77,8 +79,8 @@ pub(crate) async fn install(
         cleanup_failed_download(&workspace);
     }
     result?;
-    let _ = progress.send(AppUpdateProgressDto {
-        phase: "restarting".into(),
+    progress(UpdateProgress {
+        phase: UpdatePhase::Restarting,
         downloaded_bytes: 0,
         total_bytes: None,
     });
@@ -91,7 +93,7 @@ pub(crate) async fn install(
 async fn prepare(
     root: &std::path::Path,
     update: &tauri_plugin_updater::Update,
-    progress: &Channel<AppUpdateProgressDto>,
+    progress: &(impl Fn(UpdateProgress) + Send + Sync),
 ) -> Result<(), CommandError> {
     let workspace = root.join(".meow-update");
     let archive = workspace.join("update.exe");

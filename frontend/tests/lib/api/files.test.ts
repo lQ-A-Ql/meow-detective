@@ -2,6 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/lib/api/client';
 import { COMMANDS } from '@/lib/api/commands';
 import { create } from '@bufbuild/protobuf';
+import { fileReferenceMessage } from '../../support/file-reference-message';
+import {
+  GetFileTreeRequestSchema, GetFileTreeResponseSchema, GetFileRowsRequestSchema, GetFileRowsResponseSchema,
+  GetFileChildrenRequestSchema, GetFileChildrenResponseSchema, GetFileJumpContextRequestSchema, GetFileJumpContextResponseSchema,
+  FileSortKey, FileSortDirection,
+} from '@/gen/proto/meow/evidence/v1/catalog_pb';
+
+function jumpResponse(fileId: string) {
+  const row = { id: fileId, entryType: 'file', evidenceRef: fileReferenceMessage(fileId) };
+  return create(GetFileJumpContextResponseSchema, {
+    result: { case: 'value', value: { target: row, directory: { ...row, entryType: 'directory' } } },
+  });
+}
 import {
   OpenFileHandleRequestSchema,
   OpenFileHandleResponseSchema,
@@ -63,49 +76,43 @@ describe('files API', () => {
   });
 
   it('getFileTree sends showHidden in request', async () => {
-    requestMock.mockResolvedValueOnce([] as never);
+    protoMock.mockResolvedValueOnce(create(GetFileTreeResponseSchema, { result: { case: 'value', value: {} } }));
     await getFileTree(true);
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_TREE_REQUEST, {
-      request: { showHidden: true },
-    });
+    expect(protoMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_TREE_REQUEST, GetFileTreeRequestSchema,
+      { showHidden: true }, GetFileTreeResponseSchema);
   });
 
   it('getFileTree defaults showHidden to false', async () => {
-    requestMock.mockResolvedValueOnce([] as never);
+    protoMock.mockResolvedValueOnce(create(GetFileTreeResponseSchema, { result: { case: 'value', value: {} } }));
     await getFileTree();
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_TREE_REQUEST, {
-      request: { showHidden: false },
-    });
+    expect(protoMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_TREE_REQUEST, GetFileTreeRequestSchema,
+      { showHidden: false }, GetFileTreeResponseSchema);
   });
 
   it('getFileRowsPage sends all paging parameters', async () => {
-    requestMock.mockResolvedValueOnce({ rows: [], total: 0 } as never);
+    protoMock.mockResolvedValueOnce(create(GetFileRowsResponseSchema, { result: { case: 'value', value: {} } }));
     await getFileRowsPage('parent-1', 10, 20, true, 'size', 'desc');
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_ROWS_REQUEST, {
-      request: {
+    expect(protoMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_ROWS_REQUEST, GetFileRowsRequestSchema, {
         parentId: 'parent-1',
-        offset: 10,
+        offset: 10n,
         limit: 20,
         showHidden: true,
-        sortKey: 'size',
-        sortDirection: 'desc',
-      },
-    });
+        sortKey: FileSortKey.SIZE,
+        sortDirection: FileSortDirection.DESC,
+    }, GetFileRowsResponseSchema);
   });
 
-  it('getFileRowsPage defaults parentId to null when undefined', async () => {
-    requestMock.mockResolvedValueOnce({ rows: [], total: 0 } as never);
+  it('getFileRowsPage preserves an absent parent', async () => {
+    protoMock.mockResolvedValueOnce(create(GetFileRowsResponseSchema, { result: { case: 'value', value: {} } }));
     await getFileRowsPage();
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_ROWS_REQUEST, {
-      request: {
-        parentId: null,
-        offset: 0,
+    expect(protoMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_ROWS_REQUEST, GetFileRowsRequestSchema, {
+        parentId: undefined,
+        offset: 0n,
         limit: 500,
         showHidden: false,
-        sortKey: 'name',
-        sortDirection: 'asc',
-      },
-    });
+        sortKey: FileSortKey.NAME,
+        sortDirection: FileSortDirection.ASC,
+    }, GetFileRowsResponseSchema);
   });
 
   it('importDataSource sends the required Windows platform in the request', async () => {
@@ -160,22 +167,22 @@ describe('files API', () => {
   });
 
   it('getFileChildrenPage sends paging parameters', async () => {
-    requestMock.mockResolvedValueOnce({ children: [], total: 0 } as never);
+    protoMock.mockResolvedValueOnce(create(GetFileChildrenResponseSchema, { result: { case: 'value', value: {} } }));
     await getFileChildrenPage('parent-2', 5, 50, false);
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_CHILDREN_REQUEST, {
-      request: { parentId: 'parent-2', offset: 5, limit: 50, showHidden: false },
-    });
+    expect(protoMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_CHILDREN_REQUEST, GetFileChildrenRequestSchema,
+      { parentId: 'parent-2', offset: 5n, limit: 50, showHidden: false }, GetFileChildrenResponseSchema);
   });
 
-  it('openFileHandle sends fileId in request', async () => {
+  it('openFileHandle sends the catalog file reference', async () => {
     protoMock.mockResolvedValueOnce(
       create(OpenFileHandleResponseSchema, { result: { case: 'value', value: { handleId: 'h-1', size: 12n } } }),
     );
-    await openFileHandle('file-1');
+    const fileRef = fileReferenceMessage('file-1');
+    await openFileHandle(fileRef);
     expect(protoMock).toHaveBeenCalledWith(
       COMMANDS.files.OPEN_FILE_HANDLE_REQUEST,
       OpenFileHandleRequestSchema,
-      { fileId: 'file-1', expectedBinding: undefined },
+      { fileRef, expectedSessionBinding: undefined },
       OpenFileHandleResponseSchema,
     );
   });
@@ -346,37 +353,35 @@ describe('files API', () => {
     });
   });
 
-  it('getFileJumpContext sends fileId and options', async () => {
-    requestMock.mockResolvedValueOnce({} as never);
-    await getFileJumpContext('file-4', {
+  it('getFileJumpContext sends the file reference and options', async () => {
+    protoMock.mockResolvedValueOnce(jumpResponse('file-4'));
+    const fileRef = fileReferenceMessage('file-4');
+    await getFileJumpContext(fileRef, {
       showHidden: true,
       pageLimit: 100,
       sortKey: 'size',
       sortDirection: 'desc',
     });
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_JUMP_CONTEXT, {
-      request: {
-        fileId: 'file-4',
+    expect(protoMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_JUMP_CONTEXT, GetFileJumpContextRequestSchema, {
+        fileRef,
         showHidden: true,
         pageLimit: 100,
-        sortKey: 'size',
-        sortDirection: 'desc',
-      },
-    });
+        sortKey: FileSortKey.SIZE,
+        sortDirection: FileSortDirection.DESC,
+    }, GetFileJumpContextResponseSchema);
   });
 
   it('getFileJumpContext defaults options', async () => {
-    requestMock.mockResolvedValueOnce({} as never);
-    await getFileJumpContext('file-5');
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_JUMP_CONTEXT, {
-      request: {
-        fileId: 'file-5',
+    protoMock.mockResolvedValueOnce(jumpResponse('file-5'));
+    const fileRef = fileReferenceMessage('file-5');
+    await getFileJumpContext(fileRef);
+    expect(protoMock).toHaveBeenCalledWith(COMMANDS.files.GET_FILE_JUMP_CONTEXT, GetFileJumpContextRequestSchema, {
+        fileRef,
         showHidden: false,
         pageLimit: 500,
-        sortKey: 'name',
-        sortDirection: 'asc',
-      },
-    });
+        sortKey: FileSortKey.NAME,
+        sortDirection: FileSortDirection.ASC,
+    }, GetFileJumpContextResponseSchema);
   });
 
   it('lists persisted deleted recoveries for one source partition', async () => {

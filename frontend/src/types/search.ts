@@ -1,34 +1,20 @@
+import type {
+  SearchCoverage as Coverage,
+  SearchFileHit as Hit,
+  SearchFileResultPage as Page,
+} from '@/gen/proto/meow/search/v1/search_pb';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+
 export type SearchEntryType = 'any' | 'file' | 'directory';
 export type SearchSortKey = 'name' | 'path' | 'size' | 'modifiedAt';
 export type SearchSortDirection = 'asc' | 'desc';
 
-export interface SearchCoverage {
-  readySourceCount: number;
-  indexedSourceCount: number;
+export type SearchCoverage = Omit<Coverage, '$typeName' | 'expectedEntryCount' | 'indexedEntryCount'> & {
   expectedEntryCount: number;
   indexedEntryCount: number;
-  missingSourceIds?: string[];
-  complete: boolean;
-}
+};
 
-export interface SearchFileHit {
-  fileId: string;
-  dataSourceId: string;
-  dataSourceName: string;
-  name: string;
-  path: string;
-  entryType: string;
-  extension?: string;
-  size?: number;
-  modifiedAt?: string;
-  deleted: boolean;
-  hidden: boolean;
-  system: boolean;
-  encrypted: boolean;
-  matchSource?: string;
-  matchedSources?: string[];
-  snippet?: string;
-}
+export type SearchFileHit = Omit<Hit, '$typeName' | 'evidenceRef'> & { evidenceRef: EvidenceRef };
 
 export interface SearchRequestOptions {
   matchPath: boolean;
@@ -39,12 +25,10 @@ export interface SearchRequestOptions {
   sortDirection: SearchSortDirection;
 }
 
-export interface SearchFileResultPage {
+export type SearchFileResultPage = Omit<Page, '$typeName' | 'total' | 'available' | 'tookMs' | 'items' | 'coverage'> & {
   total: number;
   available: number;
-  truncated: boolean;
   tookMs: number;
   items: SearchFileHit[];
   coverage: SearchCoverage;
-  nextCursor?: string;
-}
+};

@@ -24,6 +24,7 @@ vi.mock('@/features/files/hooks/use-file-preview', () => ({
 }));
 
 import { useSearchPreviewModel } from '@/features/search/use-search-preview-model';
+import { fileReference } from '../../support/evidence-reference';
 
 const textHit = {
   fileId: 'file-1',
@@ -33,12 +34,15 @@ const textHit = {
   path: 'Users/alice/report.txt',
   entryType: 'file',
   extension: 'txt',
-  size: 12,
+  size: 12n,
   modifiedAt: '2026-07-29T12:00:00Z',
   deleted: false,
   hidden: false,
   system: false,
   encrypted: false,
+  matchSource: 'filename',
+  matchedSources: ['filename'],
+  evidenceRef: fileReference('source-1', 'file-1'),
 };
 
 describe('useSearchPreviewModel', () => {

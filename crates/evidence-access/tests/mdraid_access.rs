@@ -141,8 +141,9 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
     );
     drop(factory);
     let mut tampered = plans[0].clone();
-    let evidence_access::source_runtime::collection_input::CollectionInput::PhysicalManifest(content) =
-        &mut tampered.source_content[0]
+    let evidence_access::source_runtime::collection_input::CollectionInput::PhysicalManifest(
+        content,
+    ) = &mut tampered.source_content[0]
     else {
         panic!("the public MD fixture uses physical members");
     };

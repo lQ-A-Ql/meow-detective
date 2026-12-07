@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { useCurrentCase, useDataSources } from '@/features/case/hooks';
-import { useSelectionStore } from '@/stores/selection-store';
+import { useFileNavigation } from '@/features/files/hooks/use-file-navigation';
 import { getInfrastructureGraph } from '@/lib/api/infrastructure';
 import { getLinuxEvidenceSetSummary, listLinuxEvidenceSets } from '@/lib/api/analysis';
 import { dataSourceQualifiedName, sourceKindLabel } from '@/lib/data-source-utils';
@@ -12,6 +12,7 @@ import {
   clusterGraphView,
   selectedClusterNode,
   clusterNodeForSource,
+  networkFactsForNode,
   type ClusterGraphView,
 } from '../logic/cluster-workspace';
 import type { InfrastructureEvidence } from '@/types/models';
@@ -20,7 +21,6 @@ export function useClusterWorkspaceModel() {
   const currentCase = useCurrentCase();
   const sources = useDataSources();
   const navigate = useNavigate();
-  const setFile = useSelectionStore((state) => state.setSelectedFileId);
   const [setId, setSetId] = useState('');
   const [view, setView] = useState<ClusterGraphView>('structure');
   const [query, setQuery] = useState('');
@@ -28,6 +28,7 @@ export function useClusterWorkspaceModel() {
   const [selectedId, setSelectedId] = useState<string>();
   const [zoom, setZoom] = useState(1);
   const caseId = currentCase.data?.id;
+  const fileNavigation = useFileNavigation(caseId);
   const sets = useQuery({
     queryKey: ['linux-evidence-sets', caseId ?? null],
     queryFn: listLinuxEvidenceSets,
@@ -71,7 +72,7 @@ export function useClusterWorkspaceModel() {
     hasCase: Boolean(caseId),
     caseName: currentCase.data?.name,
     loading: currentCase.isLoading || graph.isLoading || sets.isLoading || Boolean(selectedSetId && summary.isLoading),
-    error: [graph.error, sets.error, summary.error]
+    error: [graph.error, sets.error, summary.error, fileNavigation.errorText]
       .filter(Boolean)
       .map((error) => errorMessage(error))
       .join(' · '),
@@ -111,22 +112,11 @@ export function useClusterWorkspaceModel() {
     selectedEdges: selected.edges,
     evidence,
     nodeNames,
-    selectedNetworkFacts: selected.node
-      ? (graph.data?.networkFacts ?? []).filter(
-          (fact) =>
-            selected.node!.sourceIds.includes(fact.dataSourceId) &&
-            (fact.subject === selected.node!.name ||
-              fact.environmentObjectId === selected.node!.id ||
-              (selected.node!.kind === 'cni_network' &&
-                selected.node!.evidence.some((item) => item.fileId === fact.fileId))),
-        )
-      : [],
+    selectedNetworkFacts: networkFactsForNode(selected.node, graph.data?.networkFacts ?? []),
     diagnostics: [...(summary.data?.diagnostics ?? []), ...(graph.data?.networkDiagnostics ?? [])],
     selectSource: (id: string) => setSelectedId(clusterNodeForSource(graph.data?.nodes ?? [], id)?.id),
     openEvidence: (item: InfrastructureEvidence) => {
-      if (!item.fileId) return;
-      setFile(item.fileId.startsWith('ds:') ? item.fileId : `ds:${item.dataSourceId}:${item.fileId}`);
-      navigate('/files');
+      if (item.evidenceRef) fileNavigation.jump(item.evidenceRef);
     },
     openTimeline: () =>
       navigate(selectedSetId ? `/timeline?scope=importSet&id=${encodeURIComponent(selectedSetId)}` : '/timeline'),

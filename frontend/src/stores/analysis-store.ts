@@ -11,17 +11,17 @@ import {
 function emptyProgress(): Omit<AnalysisExtractionProgressInfo, 'label'> {
   return {
     status: 'idle',
-    scannedCount: 0,
-    artifactCount: 0,
-    timelineEventCount: 0,
+    scannedCount: 0n,
+    artifactCount: 0n,
+    timelineEventCount: 0n,
     warnings: [],
-    totalCandidateCount: 0,
-    processedCandidateCount: 0,
-    structuredCandidateCount: 0,
-    unsupportedCandidateCount: 0,
-    textFallbackCandidateCount: 0,
-    warningCandidateCount: 0,
-    checkpointHitCount: 0,
+    totalCandidateCount: 0n,
+    processedCandidateCount: 0n,
+    structuredCandidateCount: 0n,
+    unsupportedCandidateCount: 0n,
+    textFallbackCandidateCount: 0n,
+    warningCandidateCount: 0n,
+    checkpointHitCount: 0n,
   };
 }
 

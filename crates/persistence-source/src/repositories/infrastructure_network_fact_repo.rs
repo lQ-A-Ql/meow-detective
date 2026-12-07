@@ -9,6 +9,7 @@ pub struct InfrastructureNetworkFactRecord {
     pub data_source_id: String,
     pub environment_object_id: String,
     pub file_id: String,
+    pub evidence_ref: domain::evidence_lineage::EvidenceRef,
     pub source_path: String,
     pub line_number: u64,
     pub fact_kind: String,
@@ -24,6 +25,7 @@ pub struct InfrastructureNetworkFactRecord {
 pub struct InfrastructureNetworkConfigRow {
     pub artifact_id: String,
     pub file_id: String,
+    pub evidence_ref: domain::evidence_lineage::EvidenceRef,
     pub source_path: String,
     pub line_number: u64,
     pub line: String,
@@ -56,11 +58,20 @@ impl<'a> InfrastructureNetworkFactRepo<'a> {
             ));
         }
         let mut checked_hosts = HashSet::new();
+        let mut checked_revisions = HashSet::new();
         for fact in facts {
             if fact.case_id != case_id || fact.data_source_id != data_source_id {
                 return Err(DbError::System(
                     "network fact is outside the source or host scope".to_string(),
                 ));
+            }
+            validate_reference(fact)?;
+            let reference = fact.evidence_ref.source().expect("checked file evidence");
+            if checked_revisions.insert(reference.revision) {
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    &transaction,
+                )
+                .require_current(reference)?;
             }
             if !checked_hosts.insert(fact.environment_object_id.as_str()) {
                 continue;
@@ -91,8 +102,8 @@ impl<'a> InfrastructureNetworkFactRepo<'a> {
                 "INSERT INTO infrastructure_network_facts (
                     id, case_id, data_source_id, environment_object_id, file_id,
                     source_path, line_number, fact_kind, subject, value, assertion_kind,
-                    confidence, parser, source_artifact_id
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                    confidence, parser, source_artifact_id, evidence_ref_json
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     fact.id,
                     fact.case_id,
@@ -108,6 +119,8 @@ impl<'a> InfrastructureNetworkFactRepo<'a> {
                     fact.confidence,
                     fact.parser,
                     fact.source_artifact_id,
+                    serde_json::to_string(&fact.evidence_ref)
+                        .map_err(|error| DbError::System(error.to_string()))?,
                 ],
             )?;
         }
@@ -119,8 +132,11 @@ impl<'a> InfrastructureNetworkFactRepo<'a> {
         let mut statement = self.conn.prepare(
             "SELECT id, case_id, data_source_id, environment_object_id, file_id,
                     source_path, line_number, fact_kind, subject, value, assertion_kind,
-                    confidence, parser, source_artifact_id
+                    confidence, parser, source_artifact_id, evidence_ref_json
              FROM infrastructure_network_facts WHERE case_id = ?1
+               AND json_extract(evidence_ref_json, '$.generation.sourceRevision.revision') =
+                   (SELECT MAX(revision) FROM source_revisions
+                    WHERE source_id = infrastructure_network_facts.data_source_id)
                AND environment_object_id IN (
                    SELECT id FROM environment_objects
                    WHERE case_id = ?1 AND object_kind = 'os_instance'
@@ -146,10 +162,22 @@ impl<'a> InfrastructureNetworkFactRepo<'a> {
                 confidence: row.get(11)?,
                 parser: row.get(12)?,
                 source_artifact_id: row.get(13)?,
+                evidence_ref: serde_json::from_str(&row.get::<_, String>(14)?).map_err(
+                    |error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            14,
+                            rusqlite::types::Type::Text,
+                            Box::new(error),
+                        )
+                    },
+                )?,
             })
         })?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(Into::into)
+        let facts = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+        for fact in &facts {
+            validate_reference(fact)?;
+        }
+        Ok(facts)
     }
 
     pub fn list_host_sources(&self, case_id: &str) -> DbResult<Vec<(String, String)>> {
@@ -171,6 +199,7 @@ impl<'a> InfrastructureNetworkFactRepo<'a> {
 
     pub fn list_source_config_rows(
         source_conn: &Connection,
+        generation: &domain::evidence_lineage::GenerationRef,
         limit: usize,
     ) -> DbResult<Vec<InfrastructureNetworkConfigRow>> {
         if crate::detail::source_id(source_conn)?.is_none() {
@@ -178,15 +207,21 @@ impl<'a> InfrastructureNetworkFactRepo<'a> {
                 "source identity is missing".into(),
             ));
         }
-        Self::list_native_source_config_rows(source_conn, limit)
+        Self::list_native_source_config_rows(source_conn, generation, limit)
     }
 
     fn list_native_source_config_rows(
         source_conn: &Connection,
+        generation: &domain::evidence_lineage::GenerationRef,
         limit: usize,
     ) -> DbResult<Vec<InfrastructureNetworkConfigRow>> {
         let source_id = crate::detail::source_id(source_conn)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
+        if generation.source_revision().source_id != source_id {
+            return Err(DbError::System(
+                "network catalog generation belongs to another source".into(),
+            ));
+        }
         let store = crate::detail::require_source_store(source_conn)?;
         let repository =
             persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone());
@@ -227,6 +262,11 @@ impl<'a> InfrastructureNetworkFactRepo<'a> {
                 }
                 rows.push(InfrastructureNetworkConfigRow {
                     artifact_id: artifact.id.0,
+                    evidence_ref: domain::evidence_lineage::EvidenceRef::file(
+                        generation.clone(),
+                        domain::FileEntryId(file_id.clone()),
+                    )
+                    .map_err(|error| DbError::System(error.to_string()))?,
                     file_id,
                     source_path: source_path.to_owned(),
                     line_number: artifact
@@ -267,6 +307,22 @@ fn network_config_path(path: &str) -> bool {
     ]
     .iter()
     .any(|suffix| path == *suffix || path.ends_with(suffix))
+}
+
+fn validate_reference(fact: &InfrastructureNetworkFactRecord) -> DbResult<()> {
+    if fact.evidence_ref.kind() != domain::evidence_lineage::EvidenceKind::File
+        || fact.evidence_ref.case_id() != fact.case_id
+        || fact
+            .evidence_ref
+            .source()
+            .is_none_or(|source| source.source_id != fact.data_source_id)
+        || fact.evidence_ref.local_id() != Some(fact.file_id.as_str())
+    {
+        return Err(DbError::System(
+            "network evidence reference is outside its source".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn fact_key(fact: &InfrastructureNetworkFactRecord) -> (&str, &str, &str, u64, &str, &str, &str) {

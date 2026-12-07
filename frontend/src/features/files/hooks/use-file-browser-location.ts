@@ -4,6 +4,7 @@ import { useSelectionStore } from '@/stores/selection-store';
 import type { FileSortDirection, FileSortKey } from '@/lib/file-sort';
 import { useFileJumpContext } from '@/features/files/hooks';
 import { isDataSourceTreeNodeId } from '../file-tree-utils';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
 interface FileBrowserLocationOptions {
   caseId?: string;
@@ -22,6 +23,7 @@ export function useFileBrowserLocation({
 }: FileBrowserLocationOptions) {
   const selectedDirectoryId = useSelectionStore((state) => state.selectedDirectoryId);
   const selectedFileId = useSelectionStore((state) => state.selectedFileId);
+  const directoryReference = useSelectionStore((state) => state.selectedDirectoryReference);
   const request = useFileNavigationStore((state) => state.request);
   const pending = useFileNavigationStore((state) => state.pending);
   const owner = useRef({ caseId, initialized: false });
@@ -31,14 +33,15 @@ export function useFileBrowserLocation({
     if (!caseId || owner.current.caseId !== caseId || owner.current.initialized) return;
     owner.current.initialized = true;
     const fileId = useSelectionStore.getState().selectedFileId;
-    if (fileId && !useFileNavigationStore.getState().request) {
-      useFileNavigationStore.getState().begin(caseId, fileId, 'restore');
+    const file = useSelectionStore.getState().selectedFileReference;
+    if (fileId && file?.id === fileId && !useFileNavigationStore.getState().request) {
+      useFileNavigationStore.getState().begin(caseId, file.evidenceRef, 'restore');
     }
   }, [caseId, selectedFileId]);
 
   const restoring = Boolean(request && caseId && request.caseId === caseId && request.origin === 'restore' && !pending);
   const restoration = useFileJumpContext(
-    restoring ? request?.fileId : undefined,
+    restoring ? request?.fileRef : undefined,
     true,
     pageLimit,
     sortKey,
@@ -52,7 +55,8 @@ export function useFileBrowserLocation({
   }, [request, restoration.data, restoring]);
 
   const directory = useFileJumpContext(
-    isDataSourceTreeNodeId(selectedDirectoryId) ? undefined : selectedDirectoryId,
+    isDataSourceTreeNodeId(selectedDirectoryId) || directoryReference?.id !== selectedDirectoryId
+      ? undefined : directoryReference?.evidenceRef,
     showHidden,
     pageLimit,
     sortKey,
@@ -72,16 +76,23 @@ export function useFileBrowserLocation({
     useFileNavigationStore.getState().cancel();
   }, []);
   const selectDirectory = useCallback(
-    (id?: string) => {
+    (id?: string, evidenceRef?: EvidenceRef) => {
       cancelNavigation();
-      useSelectionStore.setState({ selectedDirectoryId: id, selectedFileId: undefined });
+      const previous = useSelectionStore.getState().selectedDirectoryReference;
+      useSelectionStore.setState({
+        selectedDirectoryId: id,
+        selectedDirectoryReference: id && evidenceRef ? { id, evidenceRef } : previous?.id === id ? previous : undefined,
+        selectedFileId: undefined,
+        selectedFileReference: undefined,
+      });
     },
     [cancelNavigation],
   );
   const selectFile = useCallback(
-    (id?: string) => {
+    (id?: string, evidenceRef?: EvidenceRef) => {
       cancelNavigation();
       useSelectionStore.getState().setSelectedFileId(id);
+      if (id && evidenceRef) useSelectionStore.setState({ selectedFileReference: { id, evidenceRef } });
     },
     [cancelNavigation],
   );

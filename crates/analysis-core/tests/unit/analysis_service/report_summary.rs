@@ -40,7 +40,7 @@ fn registry_fixture_projection_uses_extracted_system_fields() {
         )
         .unwrap()
         .unwrap();
-    let summary: ReportSourceSummaryDto = envelope.decode_payload().unwrap();
+    let summary: ReportSourceSummary = envelope.decode_payload().unwrap();
     assert_eq!(summary.operating_system.record_count, 6);
     assert!(summary.operating_system.entities.iter().any(|entity| entity
         .fields
@@ -101,7 +101,7 @@ fn unchanged_summary_is_initialized_once_and_reused_without_writing() {
         .read_envelope(&store.database().read_snapshot(), KeyspaceName::Meta, &key)
         .unwrap()
         .unwrap();
-    let summary: ReportSourceSummaryDto = envelope.decode_payload().unwrap();
+    let summary: ReportSourceSummary = envelope.decode_payload().unwrap();
     assert_eq!(summary.operating_system.record_count, 0);
     let before = store.catalog_update_sequence().unwrap();
     rebuild_if_needed(&store, "source-1", false, &cancel).unwrap();

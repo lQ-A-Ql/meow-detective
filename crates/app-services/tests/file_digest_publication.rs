@@ -2,6 +2,7 @@ use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use app_services::{
     case_service, digest_service, import_analysis::ImportAnalysisMode, import_precheck,
 };
+use domain::file_catalog::FileRowsRequest;
 use domain::DataSourcePlatform;
 use evidence_access::file_service;
 use persistence_source::{detail, repositories::file_repo::FileRepo};
@@ -10,10 +11,7 @@ use persistence_sqlite::repositories::{
 };
 use source_kernel::source_db;
 use std::sync::{atomic::AtomicBool, Arc};
-use transport::{
-    commands::GetFileRowsRequest,
-    dto::{DigestAlgorithmDto, DigestResultsRequestDto, DigestScopeDto},
-};
+use transport::dto::{DigestAlgorithmDto, DigestResultsRequestDto, DigestScopeDto};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
@@ -124,7 +122,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 connection,
                 &active.case_root,
                 &active.meta.id,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some(parent),
                     show_hidden: true,
                     ..Default::default()

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.report.v1.GetAnalysisReportRequest",
+  "$defs": {
+    ".meow.common.v1.SourceRevisionRef": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.case_id"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.source_id"
+        },
+        "revision": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.revision"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Case-scoped source revision. This is the wire form of domain SourceRevisionRef."
+    },
+    ".meow.common.v1.SourceRevisionRef.case_id": {
+      "type": "string"
+    },
+    ".meow.common.v1.SourceRevisionRef.revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.SourceRevisionRef.source_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.GenerationRef": {
+      "properties": {
+        "sourceRevision": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.source_revision"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.generation"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.GenerationRef.generation": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.GenerationRef.source_revision": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
+    ".meow.evidence.v1.ReceiptKind": {
+      "type": "string",
+      "enum": [
+        "RECEIPT_KIND_UNSPECIFIED",
+        "RECEIPT_KIND_READ_VERIFICATION",
+        "RECEIPT_KIND_SNAPSHOT_ANALYSIS",
+        "RECEIPT_KIND_SOURCE_PUBLICATION",
+        "RECEIPT_KIND_OBSERVATION_PUBLICATION"
+      ]
+    },
+    ".meow.evidence.v1.ReceiptRef": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef.kind"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef.generation"
+        },
+        "id": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef.id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.ReceiptRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.ReceiptRef.id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.ReceiptRef.kind": {
+      "$ref": "#/$defs/.meow.evidence.v1.ReceiptKind"
+    },
+    ".meow.report.v1.GetAnalysisReportRequest": {
+      "properties": {
+        "dataSourceId": {
+          "$ref": "#/$defs/.meow.report.v1.GetAnalysisReportRequest.data_source_id"
+        },
+        "analysisReceipts": {
+          "$ref": "#/$defs/.meow.report.v1.GetAnalysisReportRequest.analysis_receipts"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.report.v1.GetAnalysisReportRequest.analysis_receipts": {
+      "items": {
+        "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef"
+      },
+      "type": "array"
+    },
+    ".meow.report.v1.GetAnalysisReportRequest.data_source_id": {
+      "type": "string"
+    }
+  }
+}

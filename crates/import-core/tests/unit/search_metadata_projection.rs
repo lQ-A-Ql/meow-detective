@@ -1,9 +1,26 @@
 use super::{MetadataProjection, SearchProjectionMarker};
 use domain::{DataSourceId, FileEntry};
 
-fn entry() -> FileEntry {
+fn projection() -> (
+    crate::tests::support::native_processing::Fixture,
+    MetadataProjection,
+) {
+    let fixture = crate::tests::support::native_processing::Fixture::directory(
+        domain::DataSourcePlatform::Windows,
+    );
+    fixture.write("report.txt", b"metadata");
+    fixture.publish();
+    let request = fixture.request(
+        crate::native_processing_service::NativeProcessingKind::Search,
+        crate::import_analysis::ImportAnalysisMode::MetadataOnly,
+    );
+    let projection = MetadataProjection::new(&request.scope, "revision-1".into()).unwrap();
+    (fixture, projection)
+}
+
+fn entry(source: &DataSourceId) -> FileEntry {
     serde_json::from_value(serde_json::json!({
-        "id":"mft:1:42", "data_source_id":"source", "path":"[P1]/report.txt", "name":"report.txt",
+        "id":"mft:1:42", "data_source_id":source.0, "path":"[P1]/report.txt", "name":"report.txt",
         "entry_type":"File", "size":42, "ext":"txt", "deleted":true, "hidden":true,
         "system":false, "encrypted":true, "modified_at":"2026-10-18T08:30:00+08:00"
     }))
@@ -12,29 +29,28 @@ fn entry() -> FileEntry {
 
 #[test]
 fn native_catalog_adapter_preserves_metadata() {
-    let source = DataSourceId("source".into());
-    let projection = MetadataProjection::new(&source, "revision-1".into());
-    let actual = projection.entry(&entry()).unwrap();
+    let (fixture, projection) = projection();
+    let actual = projection.entry(&entry(&fixture.source.id)).unwrap();
     assert_eq!(actual.file_id, "mft:1:42");
     assert!(actual.deleted && actual.encrypted && actual.hidden);
 }
 
 #[test]
 fn foreign_source_and_replaced_revision_are_rejected() {
-    let source = DataSourceId("source".into());
-    let projection = MetadataProjection::new(&source, "revision-1".into());
-    assert!(projection.validate(&source, "revision-2").is_err());
-    assert!(projection.validate(&source, "").is_err());
-    let mut wrong = entry();
+    let (fixture, projection) = projection();
+    assert!(projection
+        .validate(&fixture.source.id, "revision-2")
+        .is_err());
+    assert!(projection.validate(&fixture.source.id, "").is_err());
+    let mut wrong = entry(&fixture.source.id);
     wrong.data_source_id = DataSourceId("other".into());
     assert!(projection.entry(&wrong).is_err());
 }
 
 #[test]
 fn nullable_metadata_and_partition_identity_are_retained() {
-    let source = DataSourceId("source".into());
-    let projection = MetadataProjection::new(&source, "revision-1".into());
-    let mut entry = entry();
+    let (fixture, projection) = projection();
+    let mut entry = entry(&fixture.source.id);
     entry.id.0 = "mft:2:42".into();
     entry.path = "[P2]/report".into();
     entry.name = "report".into();
@@ -51,9 +67,45 @@ fn nullable_metadata_and_partition_identity_are_retained() {
 }
 
 #[test]
+fn publication_rejects_a_replaced_input_revision_before_writing_a_marker() {
+    let (fixture, _) = projection();
+    let connection =
+        source_kernel::source_db::open_source_db(&fixture.case_root, &fixture.source.id).unwrap();
+    let request = fixture.request(
+        crate::native_processing_service::NativeProcessingKind::Search,
+        crate::import_analysis::ImportAnalysisMode::MetadataOnly,
+    );
+    persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&connection)
+        .write(
+            persistence_sqlite::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
+            "7",
+        )
+        .unwrap();
+    assert!(super::publish_generation(
+        &connection,
+        &request.scope,
+        &fixture.case_root.join("index"),
+        "6",
+        "generation",
+        5,
+    )
+    .is_err());
+    let store = persistence_source::runtime::open_source_read_only(
+        &fixture.case_root,
+        &fixture.source.id.0,
+    )
+    .unwrap();
+    assert!(store
+        .search_projection_marker(&store.snapshot(), &fixture.source.id.0)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
 fn search_projection_marker_round_trips_generation_and_revision() {
+    let (_fixture, projection) = projection();
     let marker = SearchProjectionMarker {
-        source_id: "source".into(),
+        catalog_generation: projection.catalog_generation().clone(),
         input_revision: "17".into(),
         generation: "generation-1".into(),
         schema_version: 5,

@@ -1,4 +1,5 @@
 use app_services::case_service;
+use domain::file_catalog::{FileJumpContext, FileJumpRequest, FileRowsPage, FileRowsRequest};
 use domain::{CaseId, DataSourceId, EntryType};
 use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
@@ -6,7 +7,6 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 use source_kernel::source_db;
 use std::{collections::BTreeSet, io::Write, path::Path};
-use transport::commands::{GetFileJumpContextRequest, GetFileRowsRequest};
 
 fn scoped(source: &DataSourceId, local: &str) -> String {
     source_db::GlobalFileId::new(source.clone(), domain::FileEntryId(local.into()))
@@ -21,12 +21,12 @@ fn rows(
     parent: &str,
     offset: u64,
     hidden: bool,
-) -> transport::dto::FileRowsPageDto {
+) -> FileRowsPage {
     file_service::get_file_rows_for_case(
         conn,
         root,
         case,
-        &GetFileRowsRequest {
+        &FileRowsRequest {
             parent_id: Some(parent.into()),
             offset,
             show_hidden: hidden,
@@ -42,13 +42,15 @@ fn context(
     case: &CaseId,
     id: &str,
     hidden: bool,
-) -> transport::dto::FileJumpContextDto {
+) -> FileJumpContext {
     file_service::get_file_jump_context_for_case(
         conn,
         root,
         case,
-        &GetFileJumpContextRequest {
-            file_id: id.into(),
+        &FileJumpRequest {
+            file_ref: file_service::get_file_metadata_for_case(conn, root, case, id)
+                .unwrap()
+                .evidence_ref,
             show_hidden: hidden,
             page_limit: 500,
             sort_key: Default::default(),
@@ -119,9 +121,22 @@ fn snapshot(conn: &Connection, root: &Path, case: &CaseId) -> Value {
     let mut queries = Vec::new();
     for hidden in [false, true] {
         let roots = file_service::get_file_tree_for_case(conn, root, case, hidden).unwrap();
+        let roots = transport::proto::meow::evidence::v1::FileTree {
+            nodes: roots
+                .into_iter()
+                .map(transport::catalog::node)
+                .collect::<Result<_, _>>()
+                .unwrap(),
+        };
+        let roots = transport::proto_json::to_value("meow.evidence.v1.FileTree", &roots).unwrap();
         queries.push(json!({"key":["files","tree",case.0,hidden],"data":roots}));
         for id in &ids {
             let location = context(conn, root, case, id, hidden);
+            let location = transport::proto_json::to_value(
+                "meow.evidence.v1.FileJumpContext",
+                &transport::catalog::jump(location).unwrap(),
+            )
+            .unwrap();
             queries.push(json!({"key":["files","jump-context",case.0,id,hidden,500,"name","asc"],"data":location}));
             let entry = repo
                 .find_by_id(
@@ -141,10 +156,15 @@ fn snapshot(conn: &Connection, root: &Path, case: &CaseId) -> Value {
             } {
                 queries.push(
                     json!({"key":["files","rows-page",case.0,id,offset,500,hidden,"name","asc"],
-                    "data":rows(conn,root,case,id,offset,hidden)}),
+                    "data":transport::proto_json::to_value("meow.evidence.v1.FileRowsPage",
+                        &transport::catalog::page(rows(conn,root,case,id,offset,hidden)).unwrap()).unwrap()}),
                 );
-                queries.push(json!({"key":["files","children-page",case.0,id,offset,500,hidden],
-                    "data":file_service::get_file_children_for_case(conn,root,case,id,offset,500,hidden).unwrap()}));
+                queries.push(
+                    json!({"key":["files","children-page",case.0,id,offset,500,hidden],
+                    "data":transport::proto_json::to_value("meow.evidence.v1.FileChildrenPage",
+                        &transport::catalog::children_page(file_service::get_file_children_for_case(
+                            conn,root,case,id,offset,500,hidden).unwrap()).unwrap()).unwrap()}),
+                );
             }
         }
     }

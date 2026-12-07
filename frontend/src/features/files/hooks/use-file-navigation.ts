@@ -6,6 +6,7 @@ import { useUiStore } from '@/stores/ui-store';
 import { errorMessage } from '@/lib/errors';
 import { fileJumpQuery } from './file-jump-query';
 import type { CaseSummary } from '@/types/models';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
 /** Resolve the source-owned target before changing the browser's selection. */
 export function useFileNavigation(caseId?: string) {
@@ -18,12 +19,12 @@ export function useFileNavigation(caseId?: string) {
     mutationFn: async (operation: {
       owner: typeof owner.current;
       attempt: number;
-      fileId: string;
+      fileRef: EvidenceRef;
       request: FileNavigationRequest;
     }) => {
       const { fileSortKey, fileSortDirection } = useUiStore.getState();
       const context = await cache.fetchQuery(
-        fileJumpQuery(operation.owner.caseId, operation.fileId, true, 500, fileSortKey, fileSortDirection),
+        fileJumpQuery(operation.owner.caseId, operation.fileRef, true, 500, fileSortKey, fileSortDirection),
       );
       return { operation, context };
     },
@@ -41,10 +42,10 @@ export function useFileNavigation(caseId?: string) {
   return {
     pending: current && mutation.isPending,
     errorText: current && mutation.error ? errorMessage(mutation.error) : undefined,
-    jump(fileId: string) {
+    jump(fileRef: EvidenceRef) {
       if (!caseId) return;
-      const request = useFileNavigationStore.getState().begin(caseId, fileId, 'external');
-      mutation.mutate({ owner: owner.current, attempt: ++owner.current.attempt, fileId, request });
+      const request = useFileNavigationStore.getState().begin(caseId, fileRef, 'external');
+      mutation.mutate({ owner: owner.current, attempt: ++owner.current.attempt, fileRef, request });
     },
   };
 }

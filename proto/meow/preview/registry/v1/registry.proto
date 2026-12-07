@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package meow.preview.registry.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/binding.proto";
+
+message RegistryPreviewRequest {
+  string handle_id = 1;
+  string key_path = 2;
+}
+
+enum OverlaySource {
+  OVERLAY_SOURCE_UNSPECIFIED = 0;
+  OVERLAY_SOURCE_BASE = 1;
+  OVERLAY_SOURCE_RECOVERED = 2;
+  OVERLAY_SOURCE_MERGED = 3;
+}
+
+message RegistryValue {
+  string name = 1;
+  string value_type = 2;
+  string decoded = 3;
+  string raw_hex = 4;
+  uint32 cell_offset = 5;
+}
+
+message RegistryKey {
+  OverlaySource overlay_source = 1;
+  optional string overlay_warning = 2;
+  string path = 3;
+  string name = 4;
+  uint32 cell_offset = 5;
+  optional uint64 last_write_time = 6;
+  uint32 subkey_count = 7;
+  uint32 value_count = 8;
+  repeated RegistryValue values = 9;
+  repeated string subkeys = 10;
+  meow.evidence.v1.EvidenceBinding binding = 11;
+}
+
+message RegistryPreviewResponse {
+  oneof result {
+    RegistryKey value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

@@ -3,7 +3,7 @@ use std::io::{BufReader, Seek, SeekFrom, Write};
 use domain::{
     evidence_lineage::{
         AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
-        GenerationRef, LineageRelationKind,
+        GenerationRef, LineageRelationKind, ReceiptRef,
     },
     structure::{canonical_identity, StorageObjectVersion},
 };
@@ -13,7 +13,7 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
 };
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 
-use super::{ReportError, ReportExportContext};
+use super::{selection::SelectedAnalysis, ReportError, ReportExportContext};
 
 pub(super) struct ReportLineage {
     pages: tempfile::NamedTempFile,
@@ -23,6 +23,9 @@ pub(super) struct ReportLineage {
 
 struct SourceInputs {
     generation: GenerationRef,
+    receipt: ReceiptRef,
+    result: persistence_source::analysis_results::AnalysisResultRef,
+    artifact_generation: String,
     object: Option<StorageObjectVersion>,
     last: Option<EvidenceRef>,
     pages: u64,
@@ -44,9 +47,13 @@ impl ReportLineage {
         &mut self,
         scope: SourceReadScope,
         object: Option<StorageObjectVersion>,
+        analysis: &SelectedAnalysis,
     ) -> Result<(), ReportError> {
         self.sources.push(SourceInputs {
             generation: GenerationRef::new(scope.source().clone(), scope.generation_identity())?,
+            receipt: ReceiptRef::from_snapshot(&analysis.receipt)?,
+            result: analysis.reference.clone(),
+            artifact_generation: analysis.processing.manifest.generation.clone(),
             object,
             last: None,
             pages: 0,
@@ -64,7 +71,7 @@ impl ReportLineage {
             .sources
             .last_mut()
             .ok_or_else(|| ReportError::Other("report source inputs are missing".into()))?;
-        let mut inputs = Vec::new();
+        let mut inputs = vec![EvidenceRef::receipt(source.receipt.clone())?];
         let mut witnesses = Vec::new();
         for record in records {
             inputs.push(EvidenceRef::artifact(
@@ -91,7 +98,11 @@ impl ReportLineage {
             "report-input-page",
             source.pages,
             inputs,
-            serde_json::json!({"records":witnesses}),
+            serde_json::json!({
+                "records":witnesses,
+                "analysisGeneration":source.artifact_generation,
+                "analysisOutputSha256":source.result.output_sha256,
+            }),
             source.object.as_ref(),
         )?;
         serde_json::to_writer(self.pages.as_file_mut(), &version).map_err(std::io::Error::other)?;
@@ -109,8 +120,18 @@ impl ReportLineage {
         report_id: &str,
         size: u64,
         hash: &str,
-        document: &transport::dto::ReportDocumentDto,
+        document: &domain::report::ReportDocument,
     ) -> Result<Vec<EvidenceRef>, ReportError> {
+        for source in &self.sources {
+            let receipt = persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(tx)
+                .confirmed_snapshot(&context.case.id.0, source.receipt.id())?
+                .ok_or(ReportError::AnalysisUnavailable)?;
+            if ReceiptRef::from_snapshot(&receipt)? != source.receipt
+                || receipt.output_sha256 != source.result.output_sha256
+            {
+                return Err(ReportError::AnalysisChanged);
+            }
+        }
         let repo = EvidenceLineageRepo::new(tx);
         self.pages.as_file_mut().seek(SeekFrom::Start(0))?;
         let stream =
@@ -157,6 +178,7 @@ impl ReportLineage {
             let mut inputs = vec![EvidenceRef::source_revision(
                 source.generation.source_revision().clone(),
             )?];
+            inputs.push(EvidenceRef::receipt(source.receipt.clone())?);
             inputs.extend(source.last.iter().cloned());
             inputs.extend(last);
             let group = version(
@@ -164,7 +186,12 @@ impl ReportLineage {
                 "report-source-inputs",
                 0,
                 inputs,
-                serde_json::json!({"inputPages":source.pages,"inputRecords":source.records}),
+                serde_json::json!({
+                    "inputPages":source.pages,
+                    "inputRecords":source.records,
+                    "analysisResult":source.result,
+                    "analysisGeneration":source.artifact_generation,
+                }),
                 source.object.as_ref(),
             )?;
             publish(tx, repo, &group)?;

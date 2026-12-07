@@ -17,8 +17,8 @@ pub(super) fn execute(
     let extraction = ImportSourceExtractionRequest {
         case_conn: request.case_conn,
         case_root: request.case_root,
-        case_id: request.case_id,
-        source: request.source_id,
+        case_id: &input.case_id,
+        source: &input.source_id,
         categories: &[],
         runtime: &runtime,
         cancel_token: request.cancel.clone(),
@@ -69,14 +69,14 @@ pub(super) fn execute(
         let facts = analysis_core::linux_evidence_facts::collect_linux_evidence_facts(
             request.case_conn,
             request.case_root,
-            request.case_id,
-            request.source_id,
+            &input.case_id,
+            &input.source_id,
         );
         super::admission::check_cancel(&request.cancel)?;
         input.publication.validate()?;
         analysis_core::linux_evidence_facts::persist_linux_evidence_facts(
             &input.source,
-            request.source_id,
+            &input.source_id,
             &facts,
         )?;
         output.diagnostics.extend(facts.diagnostics);

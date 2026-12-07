@@ -1,4 +1,5 @@
 use super::{digest_writer::DigestWriter, ReportError};
+use domain::report::SaveReportRequest;
 use domain::CaseId;
 use persistence_sqlite::repositories::report_repo::ReportRepo;
 use rusqlite::Connection;
@@ -7,7 +8,6 @@ use std::{
     io::{Read, Write},
     path::{Component, Path},
 };
-use transport::commands::SaveReportRequest;
 
 pub fn save_report_for_case(
     connection: &Connection,

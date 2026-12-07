@@ -16,6 +16,10 @@ import { FileListPanel } from '@/features/files/components/FileListPanel';
 import { FileVisibilityToggle } from '@/features/files/components/FileVisibilityToggle';
 import { DENSE_TABLE_ROW_HEIGHT } from '@/components/tables/dense-table-metrics';
 import type { DataSourceSummary, FileJumpContext, FileRowsPage } from '@/types/models';
+import { fromJson, type JsonValue } from '@bufbuild/protobuf';
+import { FileTreeSchema, FileRowsPageSchema, FileChildrenPageSchema, FileJumpContextSchema } from '@/gen/proto/meow/evidence/v1/catalog_pb';
+import { catalogNode, catalogPage, catalogChildren, catalogJump } from '@/lib/api/catalog';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 
 interface ServiceSnapshot {
   caseId: string;
@@ -32,7 +36,20 @@ interface ServiceSnapshot {
 }
 
 const fixturePath = process.env.FORENSICS_FILE_BROWSER_RESPONSES;
-const responses: ServiceSnapshot[] = fixturePath ? JSON.parse(readFileSync(fixturePath, 'utf8')) : [];
+const responses: ServiceSnapshot[] = fixturePath
+  ? (JSON.parse(readFileSync(fixturePath, 'utf8')) as ServiceSnapshot[]).map((snapshot) => ({
+      ...snapshot,
+      queries: snapshot.queries.map((query) => {
+        const input = query.data as JsonValue;
+        const kind = query.key[1];
+        if (kind === 'tree') return { ...query, data: fromJson(FileTreeSchema, input).nodes.map(catalogNode) };
+        if (kind === 'rows-page') return { ...query, data: catalogPage(fromJson(FileRowsPageSchema, input)) };
+        if (kind === 'children-page') return { ...query, data: catalogChildren(fromJson(FileChildrenPageSchema, input)) };
+        if (kind === 'jump-context') return { ...query, data: catalogJump(fromJson(FileJumpContextSchema, input)) };
+        throw new Error(`Unexpected catalog fixture query: ${String(kind)}`);
+      }),
+    }))
+  : [];
 const errors: unknown[] = [];
 let client: QueryClient;
 
@@ -148,7 +165,17 @@ function open(source: ServiceSnapshot, directory = source.listingId, fileId?: st
   errors.length = 0;
   resetFileTreeExpansion();
   useFileNavigationStore.getState().cancel();
-  useSelectionStore.setState({ selectedDirectoryId: directory, selectedFileId: fileId });
+  const contextFor = (id: string) => source.queries.find(
+    (query) => query.key[1] === 'jump-context' && query.key[3] === id,
+  )?.data as FileJumpContext | undefined;
+  useSelectionStore.setState({
+    selectedDirectoryId: directory,
+    selectedFileId: fileId,
+    selectedDirectoryReference: contextFor(directory)
+      ? { id: directory, evidenceRef: contextFor(directory)!.target.evidenceRef } : undefined,
+    selectedFileReference: fileId && contextFor(fileId)
+      ? { id: fileId, evidenceRef: contextFor(fileId)!.target.evidenceRef } : undefined,
+  });
   useUiStore.setState({ fileSortKey: 'name', fileSortDirection: 'asc' });
   client = new QueryClient({
     queryCache: new QueryCache({ onError: (error, query) => errors.push({ error, key: query.queryKey }) }),
@@ -162,7 +189,11 @@ function open(source: ServiceSnapshot, directory = source.listingId, fileId?: st
       },
     },
   });
-  for (const query of source.queries) client.setQueryData(query.key, query.data);
+  for (const query of source.queries) {
+    const key = [...query.key];
+    if (key[1] === 'jump-context') key[3] = fileReferenceKey((query.data as FileJumpContext).target.evidenceRef);
+    client.setQueryData(key, query.data);
+  }
   render(
     <QueryClientProvider client={client}>
       <Browser source={source} />
@@ -259,7 +290,7 @@ describe.skipIf(!fixturePath)('file browser with real source-service responses',
       )!.data as FileJumpContext;
       act(() => {
         const store = useFileNavigationStore.getState();
-        const request = store.begin(source.caseId, source.fileId, 'external');
+        const request = store.begin(source.caseId, context.target.evidenceRef, 'external');
         expect(store.resolve(request, context)).toBe(true);
       });
       await waitFor(() => expect(useFileNavigationStore.getState().pending).toBeUndefined());
@@ -277,7 +308,7 @@ describe.skipIf(!fixturePath)('file browser with real source-service responses',
       expect(context.rowOffset).toBe(500);
       act(() => {
         const store = useFileNavigationStore.getState();
-        expect(store.resolve(store.begin(source.caseId, source.farFileId, 'external'), context)).toBe(true);
+        expect(store.resolve(store.begin(source.caseId, context.target.evidenceRef, 'external'), context)).toBe(true);
       });
       await waitFor(() => expect(useFileNavigationStore.getState().pending).toBeUndefined());
       expect(location()).toMatchObject({
@@ -341,7 +372,10 @@ describe.skipIf(!fixturePath)('file browser with real source-service responses',
     errors.length = 0;
     const source = responses[0];
     const store = useFileNavigationStore.getState();
-    const request = store.begin(source.caseId, source.fileId, 'external');
+    const fileContext = source.queries.find(
+      (query) => query.key[1] === 'jump-context' && query.key[3] === source.fileId,
+    )!.data as FileJumpContext;
+    const request = store.begin(source.caseId, fileContext.target.evidenceRef, 'external');
     store.cancel();
     useSelectionStore.setState({ selectedDirectoryId: source.directoryId, selectedFileId: undefined });
     const context = source.queries.find((query) => query.key[1] === 'jump-context' && query.key[3] === source.fileId)!
@@ -353,12 +387,12 @@ describe.skipIf(!fixturePath)('file browser with real source-service responses',
   it('rejects an older case request after a newer case owns navigation', () => {
     errors.length = 0;
     const store = useFileNavigationStore.getState();
-    const oldRequest = store.begin(responses[0].caseId, responses[0].fileId, 'external');
-    const newRequest = store.begin(responses[1].caseId, responses[1].fileId, 'external');
     const contextFor = (source: ServiceSnapshot) =>
       source.queries.find(
         (query) => query.key[1] === 'jump-context' && query.key[3] === source.fileId && query.key[4] === true,
       )!.data as FileJumpContext;
+    const oldRequest = store.begin(responses[0].caseId, contextFor(responses[0]).target.evidenceRef, 'external');
+    const newRequest = store.begin(responses[1].caseId, contextFor(responses[1]).target.evidenceRef, 'external');
     expect(store.resolve(oldRequest, contextFor(responses[0]))).toBe(false);
     expect(store.resolve(newRequest, contextFor(responses[1]))).toBe(true);
     expect(useSelectionStore.getState().selectedFileId).toBe(responses[1].fileId);

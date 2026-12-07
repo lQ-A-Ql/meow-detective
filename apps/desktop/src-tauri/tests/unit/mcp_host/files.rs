@@ -244,7 +244,20 @@ fn open_evidence_handle(
         state.bitlocker_runtime.clone(),
     );
     let opened = evidence
-        .open(&connection, &case_root, &case_meta.id, file_id, None)
+        .open(
+            &connection,
+            &case_root,
+            &case_meta.id,
+            &evidence_access::file_service::get_file_metadata_for_case(
+                &connection,
+                &case_root,
+                &case_meta.id,
+                file_id,
+            )
+            .unwrap()
+            .evidence_ref,
+            None,
+        )
         .unwrap();
     (evidence, case_meta.id, opened.info.handle_id)
 }

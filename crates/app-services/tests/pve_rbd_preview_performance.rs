@@ -270,7 +270,14 @@ fn retained_pve_rbd_preview_performance() {
         &case_conn,
         &case_root,
         &case_id,
-        &targets[0].file_id,
+        &evidence_access::file_service::get_file_metadata_for_case(
+            &case_conn,
+            &case_root,
+            &case_id,
+            &targets[0].file_id,
+        )
+        .expect("read export reference")
+        .evidence_ref,
         &destination,
         false,
     )
@@ -819,7 +826,14 @@ fn assert_retired_scope_rejects_open(context: &PreviewReadContext<'_>, target: &
         context.case_conn,
         context.case_root,
         context.case_id,
-        &target.file_id,
+        &evidence_access::file_service::get_file_metadata_for_case(
+            context.case_conn,
+            context.case_root,
+            context.case_id,
+            &target.file_id,
+        )
+        .expect("read target reference")
+        .evidence_ref,
     )
     .expect_err("retired preview scope must reject new sessions");
     assert!(
@@ -977,14 +991,26 @@ fn open_target(
     case_id: &CaseId,
     target: &TargetFile,
 ) -> String {
-    let handle =
-        open_preview_session_for_case(registry, case_conn, case_root, case_id, &target.file_id)
-            .unwrap_or_else(|error| {
-                panic!(
-                    "open preview target '{}' ({}): {error}",
-                    target.label, target.path
-                )
-            });
+    let handle = open_preview_session_for_case(
+        registry,
+        case_conn,
+        case_root,
+        case_id,
+        &evidence_access::file_service::get_file_metadata_for_case(
+            case_conn,
+            case_root,
+            case_id,
+            &target.file_id,
+        )
+        .expect("read target reference")
+        .evidence_ref,
+    )
+    .unwrap_or_else(|error| {
+        panic!(
+            "open preview target '{}' ({}): {error}",
+            target.label, target.path
+        )
+    });
     assert_eq!(handle.size, target.size);
     assert!(handle.handle_id.starts_with("preview:"));
     assert!(!handle.handle_id.contains(&target.file_id));

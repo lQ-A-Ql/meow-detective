@@ -1,4 +1,5 @@
 use crate::state::{AppState, TaskScope};
+use domain::report::ExportReportRequest;
 use persistence_sqlite::repositories::{
     job_repo::JobRepo, mcp_task_binding_repo::McpTaskBindingRepo,
 };
@@ -6,7 +7,7 @@ use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
 };
-use transport::{commands::ExportReportRequest, CommandError};
+use transport::CommandError;
 
 pub(crate) fn start_existing(
     state: &AppState,

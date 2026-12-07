@@ -118,7 +118,7 @@ fn case_aggregators_ignore_sources_until_import_is_ready() {
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
-                &transport::commands::SearchFilesRequest {
+                &domain::file_search::SearchFilesRequest {
                     query: "fixture".to_string(),
                     match_path: false,
                     entry_type: Default::default(),
@@ -494,7 +494,7 @@ fn case_metrics_and_search_coverage_use_published_fjall_counts() {
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
-                &transport::commands::SearchFilesRequest {
+                &domain::file_search::SearchFilesRequest {
                     query: "fixture".to_string(),
                     match_path: false,
                     entry_type: Default::default(),

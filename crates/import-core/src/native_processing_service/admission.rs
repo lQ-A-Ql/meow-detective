@@ -1,15 +1,15 @@
 use std::sync::atomic::Ordering;
 
-use domain::{structure::SourceRevisionRef, DataSourcePlatform};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use domain::{structure::SourceRevisionRef, CaseId, DataSourceId, DataSourcePlatform};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use source_kernel::source_runtime::{lease::SourcePublicationLease, read_scope::SourceReadScope};
 
 use super::{NativeProcessingError, NativeProcessingKind, NativeProcessingRequest};
 
 pub(super) struct ProcessingInput {
     pub source: rusqlite::Connection,
+    pub case_id: CaseId,
+    pub source_id: DataSourceId,
     pub revision: SourceRevisionRef,
     pub platform: DataSourcePlatform,
     pub scope: SourceReadScope,
@@ -50,32 +50,42 @@ pub(super) fn open(
     {
         return Err(NativeProcessingError::SourceScope);
     }
+    request
+        .capture
+        .validate()
+        .map_err(|_| NativeProcessingError::InvalidRequest("capture"))?;
+    let actual = source_kernel::source_runtime::read_scope::binding_for_scope(&request.scope);
+    if actual.capture() != &request.capture {
+        return Err(NativeProcessingError::SourceScope);
+    }
+    let case_id = CaseId(request.capture.source.case_id.clone());
+    let source_id = DataSourceId(request.capture.source.source_id.clone());
     let sources = DataSourceRepo::new(request.case_conn);
-    if sources.case_id(request.source_id)? != *request.case_id {
+    if sources.case_id(&source_id)? != case_id {
         return Err(NativeProcessingError::SourceScope);
     }
     let storage = sources
-        .find_storage(request.source_id)?
+        .find_storage(&source_id)?
         .ok_or(NativeProcessingError::CatalogUnavailable)?;
     if storage.import_state != "ready" {
         return Err(NativeProcessingError::CatalogUnavailable);
     }
     let platform = DataSourcePlatform::from_storage_str(Some(&storage.platform))?;
     admit_kind(request.kind, platform)?;
-    let revision = SourceRevisionRepo::new(request.case_conn)
-        .current(&request.case_id.0, &request.source_id.0)?
-        .0;
-    let scope = SourceReadScope::acquire(request.case_root, &revision)?;
+    let revision = request.capture.source.clone();
+    let scope = request.scope.clone();
     let source = source_kernel::source_db::open_registered_source_db(
         request.case_conn,
         request.case_root,
-        request.source_id,
+        &source_id,
     )?;
     let publication = SourcePublicationLease::acquire_verified_scope(scope.clone())?;
     publication.bind_pool(request.run_budget.clone());
     check_cancel(&request.cancel)?;
     Ok(ProcessingInput {
         source,
+        case_id,
+        source_id,
         revision,
         platform,
         scope,

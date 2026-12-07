@@ -46,3 +46,75 @@ plugins:
       - output_file_suffix=.CloseFileResponse.schema.json
       - protojson_mode=Canonical
       - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=ExtractEvidenceFileRequest
+      - output_file_suffix=.ExtractEvidenceFileRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=FileRowsPage
+      - output_file_suffix=.FileRowsPage.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=FileEntryRow
+      - output_file_suffix=.FileEntryRow.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=FileExtractionResult
+      - output_file_suffix=.FileExtractionResult.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=SearchFilesRequest
+      - output_file_suffix=.SearchFilesRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=SearchFileResultPage
+      - output_file_suffix=.SearchFileResultPage.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=GetAnalysisReportRequest
+      - output_file_suffix=.GetAnalysisReportRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=ReportDocument
+      - output_file_suffix=.ReportDocument.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse

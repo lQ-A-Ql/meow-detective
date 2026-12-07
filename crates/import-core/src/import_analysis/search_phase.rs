@@ -4,9 +4,10 @@ use std::{
     sync::atomic::Ordering,
 };
 
-use crate::search_metadata_projection::MetadataProjection;
+use crate::search_metadata_projection::{
+    input_revision as search_input_revision, MetadataProjection,
+};
 use persistence_source::fjall::{CatalogEntryType, ScanDirection};
-use rusqlite::Connection;
 use search::{SearchIndex, SearchMetadataWriter};
 
 use super::{
@@ -44,8 +45,11 @@ fn run_search_index_phase_with_page_size(
     ensure_not_cancelled(&options)?;
     let connection =
         persistence_source::control::opening::open_source_database_read_only(&options.db_path)?;
-    let projection =
-        MetadataProjection::new(&options.data_source_id, search_input_revision(&connection)?);
+    options.scope.validate_full()?;
+    let projection = MetadataProjection::new(&options.scope, search_input_revision(&connection)?)?;
+    projection
+        .validate(&options.data_source_id, projection.revision())
+        .map_err(|error| ImportAnalysisError::Other(error.to_string()))?;
     let next_index_dir = next_index_dir(&options.index_dir);
     let mut build = IndexBuildGuard::prepare(next_index_dir.clone())?;
     let index = SearchIndex::create(&next_index_dir)
@@ -84,6 +88,7 @@ fn run_search_index_phase_with_page_size(
     if let Some(lease) = &options.publication_lease {
         lease.validate()?;
     }
+    options.scope.validate_full()?;
     ensure_not_cancelled(&options)?;
     replace_index_generation(&next_index_dir, &options.index_dir)?;
     build.mark_published();
@@ -99,33 +104,20 @@ fn write_search_marker(
 ) -> Result<(), ImportAnalysisError> {
     let connection =
         persistence_source::control::opening::open_source_database_read_only(&options.db_path)?;
-    if search_input_revision(&connection)? != input_revision {
-        return Err(ImportAnalysisError::Other(
-            "Search projection input changed".into(),
-        ));
-    }
     crate::search_metadata_projection::publish_generation(
         &connection,
-        &options.data_source_id,
+        &options.scope,
         &options.index_dir,
+        input_revision,
         generation,
         schema_version,
     )
 }
 
-fn search_input_revision(conn: &Connection) -> Result<String, ImportAnalysisError> {
-    persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(conn)
-        .read_revision(
-            persistence_sqlite::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
-        )
-        .map(|revision| revision.to_string())
-        .map_err(|error| ImportAnalysisError::Other(error.to_string()))
-}
-
 fn index_fjall_metadata_rows(
     source: &source_kernel::storage_runtime::ReadOnlySourceStorageHandle,
     options: &SearchIndexPhaseOptions,
-    projection: &MetadataProjection<'_>,
+    projection: &MetadataProjection,
     page_size: u64,
     writer: &mut SearchMetadataWriter,
     stats: &mut SearchIndexPhaseStats,
@@ -176,13 +168,11 @@ fn index_fjall_metadata_rows(
                 changed_at: record.changed,
                 hash_sha256: record.hash_sha256,
             };
-            match projection.entry(&entry) {
-                Ok(document) => documents.push(document),
-                Err(error) => {
-                    stats.failed_count = stats.failed_count.saturating_add(1);
-                    tracing::warn!(error = %error, "Skipping malformed Fjall file metadata during search indexing");
-                }
-            }
+            documents.push(
+                projection
+                    .entry(&entry)
+                    .map_err(|error| ImportAnalysisError::Other(error.to_string()))?,
+            );
         }
         stats.indexed_count =
             stats

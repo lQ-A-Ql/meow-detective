@@ -1,0 +1,362 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.report.v1.ReportDocument",
+  "$defs": {
+    ".meow.common.v1.SourceRevisionRef": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.case_id"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.source_id"
+        },
+        "revision": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.revision"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Case-scoped source revision. This is the wire form of domain SourceRevisionRef."
+    },
+    ".meow.common.v1.SourceRevisionRef.case_id": {
+      "type": "string"
+    },
+    ".meow.common.v1.SourceRevisionRef.revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.SourceRevisionRef.source_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.GenerationRef": {
+      "properties": {
+        "sourceRevision": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.source_revision"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.generation"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.GenerationRef.generation": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.GenerationRef.source_revision": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
+    ".meow.evidence.v1.ReceiptKind": {
+      "type": "string",
+      "enum": [
+        "RECEIPT_KIND_UNSPECIFIED",
+        "RECEIPT_KIND_READ_VERIFICATION",
+        "RECEIPT_KIND_SNAPSHOT_ANALYSIS",
+        "RECEIPT_KIND_SOURCE_PUBLICATION",
+        "RECEIPT_KIND_OBSERVATION_PUBLICATION"
+      ]
+    },
+    ".meow.evidence.v1.ReceiptRef": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef.kind"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef.generation"
+        },
+        "id": {
+          "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef.id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.ReceiptRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.ReceiptRef.id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.ReceiptRef.kind": {
+      "$ref": "#/$defs/.meow.evidence.v1.ReceiptKind"
+    },
+    ".meow.report.v1.ReportDocument": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.report.v1.ReportDocument.case_id"
+        },
+        "caseName": {
+          "$ref": "#/$defs/.meow.report.v1.ReportDocument.case_name"
+        },
+        "caseNumber": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.report.v1.ReportDocument.case_number"
+            }
+          ]
+        },
+        "examiner": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.report.v1.ReportDocument.examiner"
+            }
+          ]
+        },
+        "generatedAt": {
+          "$ref": "#/$defs/.meow.report.v1.ReportDocument.generated_at"
+        },
+        "scope": {
+          "$ref": "#/$defs/.meow.report.v1.ReportDocument.scope"
+        },
+        "sources": {
+          "$ref": "#/$defs/.meow.report.v1.ReportDocument.sources"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.report.v1.ReportDocument.case_id": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportDocument.case_name": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportDocument.case_number": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportDocument.examiner": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportDocument.generated_at": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportDocument.scope": {
+      "$ref": "#/$defs/.meow.report.v1.ReportScope"
+    },
+    ".meow.report.v1.ReportDocument.sources": {
+      "items": {
+        "$ref": "#/$defs/.meow.report.v1.ReportSource"
+      },
+      "type": "array"
+    },
+    ".meow.report.v1.ReportEntity": {
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/.meow.report.v1.ReportEntity.identity"
+        },
+        "fields": {
+          "$ref": "#/$defs/.meow.report.v1.ReportEntity.fields"
+        },
+        "counts": {
+          "$ref": "#/$defs/.meow.report.v1.ReportEntity.counts"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.report.v1.ReportEntity.counts": {
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]*)$"
+      },
+      "type": "object"
+    },
+    ".meow.report.v1.ReportEntity.fields": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    ".meow.report.v1.ReportEntity.identity": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportScope": {
+      "properties": {
+        "operatingSystem": {
+          "$ref": "#/$defs/.meow.report.v1.ReportScope.operating_system"
+        },
+        "hardware": {
+          "$ref": "#/$defs/.meow.report.v1.ReportScope.hardware"
+        },
+        "browsers": {
+          "$ref": "#/$defs/.meow.report.v1.ReportScope.browsers"
+        },
+        "email": {
+          "$ref": "#/$defs/.meow.report.v1.ReportScope.email"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.report.v1.ReportScope.browsers": {
+      "type": "boolean"
+    },
+    ".meow.report.v1.ReportScope.email": {
+      "type": "boolean"
+    },
+    ".meow.report.v1.ReportScope.hardware": {
+      "type": "boolean"
+    },
+    ".meow.report.v1.ReportScope.operating_system": {
+      "type": "boolean"
+    },
+    ".meow.report.v1.ReportSection": {
+      "properties": {
+        "recordCount": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSection.record_count"
+        },
+        "partial": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSection.partial"
+        },
+        "entities": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSection.entities"
+        },
+        "counts": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSection.counts"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.report.v1.ReportSection.counts": {
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]*)$"
+      },
+      "type": "object"
+    },
+    ".meow.report.v1.ReportSection.entities": {
+      "items": {
+        "$ref": "#/$defs/.meow.report.v1.ReportEntity"
+      },
+      "type": "array"
+    },
+    ".meow.report.v1.ReportSection.partial": {
+      "type": "boolean"
+    },
+    ".meow.report.v1.ReportSection.record_count": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.report.v1.ReportSource": {
+      "properties": {
+        "dataSourceId": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.data_source_id"
+        },
+        "name": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.name"
+        },
+        "platform": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.platform"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.generation"
+        },
+        "analysisReceipt": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.analysis_receipt"
+        },
+        "resultSha256": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.result_sha256"
+        },
+        "resultManifestSha256": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.result_manifest_sha256"
+        },
+        "hashStatus": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.hash_status"
+        },
+        "summaryAvailable": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.summary_available"
+        },
+        "summary": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.summary"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.report.v1.ReportSource.analysis_receipt": {
+      "$ref": "#/$defs/.meow.evidence.v1.ReceiptRef"
+    },
+    ".meow.report.v1.ReportSource.data_source_id": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportSource.generation": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportSource.hash_status": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportSource.name": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportSource.platform": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportSource.result_manifest_sha256": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportSource.result_sha256": {
+      "type": "string"
+    },
+    ".meow.report.v1.ReportSource.summary": {
+      "$ref": "#/$defs/.meow.report.v1.ReportSourceSummary"
+    },
+    ".meow.report.v1.ReportSource.summary_available": {
+      "type": "boolean"
+    },
+    ".meow.report.v1.ReportSourceSummary": {
+      "properties": {
+        "operatingSystem": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSourceSummary.operating_system"
+        },
+        "hardware": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSourceSummary.hardware"
+        },
+        "browsers": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSourceSummary.browsers"
+        },
+        "email": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSourceSummary.email"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.report.v1.ReportSourceSummary.browsers": {
+      "$ref": "#/$defs/.meow.report.v1.ReportSection"
+    },
+    ".meow.report.v1.ReportSourceSummary.email": {
+      "$ref": "#/$defs/.meow.report.v1.ReportSection"
+    },
+    ".meow.report.v1.ReportSourceSummary.hardware": {
+      "$ref": "#/$defs/.meow.report.v1.ReportSection"
+    },
+    ".meow.report.v1.ReportSourceSummary.operating_system": {
+      "$ref": "#/$defs/.meow.report.v1.ReportSection"
+    }
+  }
+}

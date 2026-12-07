@@ -7,7 +7,9 @@ use ::ceph_reconstruction::ceph_reconstruction::open_cephfs_file_reader;
 
 use crate::{
     file_service::{
-        metadata::source_routing::open_source_for_file_id,
+        metadata::source_routing::{
+            bind_catalog_file_scope, open_source_for_file_id, resolve_catalog_file_reference,
+        },
         preview_runtime::{PreparedFile, PreparedSourceFile, PreviewScopeToken, PreviewSession},
         viewer::{
             detect_preview_for_file, exact_partition_candidate, mft_file_locator_from_entry_id,
@@ -24,9 +26,9 @@ pub fn open_preview_session_for_case(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
     case_id: &CaseId,
-    file_id: &str,
+    file_ref: &domain::evidence_lineage::EvidenceRef,
 ) -> Result<FileHandleInfo, FileServiceError> {
-    open_preview_session_internal(registry, case_conn, case_root, case_id, file_id, None)
+    open_preview_session_internal(registry, case_conn, case_root, case_id, file_ref, None)
 }
 
 pub fn open_preview_session_for_case_with_bitlocker(
@@ -35,14 +37,14 @@ pub fn open_preview_session_for_case_with_bitlocker(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
     case_id: &CaseId,
-    file_id: &str,
+    file_ref: &domain::evidence_lineage::EvidenceRef,
 ) -> Result<FileHandleInfo, FileServiceError> {
     open_preview_session_internal(
         registry,
         case_conn,
         case_root,
         case_id,
-        file_id,
+        file_ref,
         Some(bitlocker_runtime),
     )
 }
@@ -61,16 +63,13 @@ fn open_preview_session_internal(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
     case_id: &CaseId,
-    file_id: &str,
+    file_ref: &domain::evidence_lineage::EvidenceRef,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
 ) -> Result<FileHandleInfo, FileServiceError> {
-    let (global_id, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
-            .current(&case_id.0, &global_id.data_source_id.0)?
-            .0;
-    let read_scope =
-        crate::source_runtime::content::acquire_catalog_scope(case_conn, case_root, &reference)?;
+    let (global_id, read_scope) =
+        resolve_catalog_file_reference(case_conn, case_root, case_id, file_ref)?;
+    let (_, source_conn) =
+        open_source_for_file_id(case_conn, case_root, case_id, &global_id.encode().0)?;
     let scope = registry.begin_session(case_id, &global_id.data_source_id)?;
     let opened = resolve_opened_preview(
         &source_conn,
@@ -123,28 +122,15 @@ fn resolve_opened_preview(
     read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<OpenedPreview, FileServiceError> {
     let descriptor = preview_descriptor_for_case(source_conn, &case_id.0, &global_id.local_id)?;
-    let logical_path = match descriptor.source_kind.as_str() {
-        "logical_directory" => {
-            let context = SourceReadContext::new(
-                source_conn,
-                case_conn,
-                case_root,
-                case_id,
-                &global_id.data_source_id,
-            )
-            .with_read_scope(read_scope.clone())?;
-            Some(crate::file_service::get_file_path_for_entry(
-                context,
-                &global_id.local_id.0,
-            )?)
-        }
-        "logical_archive" => Some(std::path::PathBuf::from(&descriptor.source_path)),
-        _ => None,
-    };
-    let read_scope = match logical_path {
-        Some(path) => read_scope.with_backing_files(&[path])?,
-        None => read_scope,
-    };
+    let read_scope = bind_catalog_file_scope(
+        read_scope,
+        source_conn,
+        case_conn,
+        case_root,
+        case_id,
+        &global_id,
+        &descriptor,
+    )?;
     let detected = detect_preview(
         source_conn,
         case_conn,

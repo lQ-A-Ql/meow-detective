@@ -5,6 +5,7 @@ use app_services::{
     import_precheck,
     registry_browser_service::{self, RegistryBrowserContext, RegistryBrowserRegistry},
 };
+use domain::file_catalog::FileRowsRequest;
 use evidence_access::file_service::{self, PreviewRuntimeRegistry};
 use persistence_source::{
     fjall::instrumentation::ProcessMeasurement, repositories::file_repo::FileRepo,
@@ -17,7 +18,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
     time::{Instant, UNIX_EPOCH},
 };
-use transport::{commands::GetFileRowsRequest, dto::RegistryHiveListRequestDto};
+use transport::dto::RegistryHiveListRequestDto;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
@@ -165,18 +166,27 @@ fn run_fresh(build_timeline: bool) {
     verify_pages(&case_root, &output.join("pages.json"));
     logs.flush().unwrap();
     let snapshot = app_services::application_log_service::ApplicationLogService::new(logs)
-        .read(transport::dto::ApplicationLogRequestDto {
-            direction: transport::dto::ApplicationLogDirectionDto::Latest,
-            cursors: Vec::new(),
-            filter: Default::default(),
-            limit_per_level: 100,
-        })
+        .read(
+            app_services::application_log_service::ApplicationLogRequest {
+                direction: infrastructure::logging::LogDirection::Latest,
+                cursors: Vec::new(),
+                filter: Default::default(),
+                limit_per_level: 100,
+            },
+        )
         .unwrap();
-    assert!(snapshot.pages.iter().any(|page| page.emitted > 0));
+    assert!(snapshot.pages.iter().any(|page| page.data.emitted > 0));
     assert!(snapshot.writer.failure.is_none());
     std::fs::write(
         output.join("application-logs.json"),
-        serde_json::to_vec_pretty(&snapshot).unwrap(),
+        serde_json::to_vec_pretty(
+            &snapshot
+                .pages
+                .iter()
+                .flat_map(|page| page.data.records.iter().map(std::sync::Arc::as_ref))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap(),
     )
     .unwrap();
 }
@@ -244,7 +254,7 @@ fn verify_pages(case_root: &Path, report_path: &Path) {
     let tree_reads = measurement.snapshot();
     drop(measurement);
     eprintln!("FRESH_WINDOWS_STAGE root-rows");
-    let request = GetFileRowsRequest {
+    let request = FileRowsRequest {
         parent_id: Some(root.id.clone()),
         limit: 500,
         show_hidden: true,

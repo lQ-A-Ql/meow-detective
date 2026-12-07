@@ -109,8 +109,15 @@ function isImportAnalysisMode(value: unknown): value is ImportAnalysisMode {
 export interface PreviewSettings {
   hexChunkBytes: number;
   maxViewerRangeLength: number;
-  maxInlineImagePreviewBytes: number;
-  maxInlineMediaPreviewBytes: number;
+  maxInlineImagePreviewBytes: bigint;
+  maxInlineMediaPreviewBytes: bigint;
+}
+
+export function parsePositiveByteLimit(value: string): bigint | null {
+  const input = value.trim();
+  if (!/^[0-9]+$/.test(input)) return null;
+  const parsed = BigInt(input);
+  return parsed > 0n && parsed <= 18_446_744_073_709_551_615n ? parsed : null;
 }
 
 export function getPreviewSettings(): PreviewSettings {
@@ -121,12 +128,17 @@ export function getPreviewSettings(): PreviewSettings {
     const parsed = Number(trimmed);
     return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
   };
+  const maxInlineImagePreviewBytes = parsePositiveByteLimit(local.maxInlineImagePreviewBytes);
+  const maxInlineMediaPreviewBytes = parsePositiveByteLimit(local.maxInlineMediaPreviewBytes);
+  if (maxInlineImagePreviewBytes === null || maxInlineMediaPreviewBytes === null) {
+    throw new RangeError('Preview byte limits are invalid');
+  }
   return {
     // Clamp to the transport contract: an oversized value would be silently truncated
     // by the backend while the viewer recorded the full requested length as loaded.
     hexChunkBytes: clampHexChunkBytes(parse(local.hexChunkBytes, 64 * 1024)),
     maxViewerRangeLength: clampPreviewRangeLength(parse(local.maxViewerRangeLength, 1024 * 1024)),
-    maxInlineImagePreviewBytes: parse(local.maxInlineImagePreviewBytes, 5 * 1024 * 1024),
-    maxInlineMediaPreviewBytes: parse(local.maxInlineMediaPreviewBytes, 20 * 1024 * 1024),
+    maxInlineImagePreviewBytes,
+    maxInlineMediaPreviewBytes,
   };
 }

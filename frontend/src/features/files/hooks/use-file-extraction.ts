@@ -119,7 +119,7 @@ export function useFileExtractionModel() {
     try {
       await mutateAsync({
         operationId,
-        fileId: file.id,
+        fileRef: file.evidenceRef,
         destinationPath: destinationPath.trim(),
         overwrite: false,
       });

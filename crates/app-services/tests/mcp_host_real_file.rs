@@ -4,15 +4,14 @@ use std::{path::PathBuf, sync::Arc};
 use app_services::{
     bitlocker_runtime::BitLockerUnlockRegistry,
     mcp_host_service::{
-        close_file, execute_file_tool, read_file, McpFileContent, McpFileReadEncoding,
-        McpFileReadRequest, McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
+        close_file, read_file, McpFileContent, McpFileReadEncoding, McpFileReadRequest,
+        McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
     },
     registry_browser_service::RegistryBrowserRegistry,
 };
 use domain::{CaseMeta, FileEntryId};
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use source_kernel::source_db::GlobalFileId;
 
@@ -51,26 +50,10 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
     let registry = Arc::new(PreviewRuntimeRegistry::default());
     let bitlocker = Arc::new(BitLockerUnlockRegistry::default());
     let registry_browser = RegistryBrowserRegistry::default();
-    let call = |name, args: Value| {
-        execute_file_tool(
-            McpHostFileQueryContext {
-                query: McpHostQueryContext {
-                    connection: &conn,
-                    case_root: &root,
-                    case_meta: &meta,
-                },
-                preview_runtime: &registry,
-                bitlocker_runtime: &bitlocker,
-                registry_browser: &registry_browser,
-                managed_destination: None,
-            },
-            name,
-            &args,
-        )
-        .unwrap()
-    };
-    let metadata = call("forensics.get_file_metadata", json!({"fileId":file_id}));
-    let size = metadata["size"].as_u64().unwrap();
+    let metadata =
+        evidence_access::file_service::get_file_metadata_for_case(&conn, &root, &meta.id, &file_id)
+            .unwrap();
+    let size = metadata.size.unwrap();
     assert!(
         size > 0 && size <= 8 * 1024 * 1024,
         "Select a nonempty file up to 8 MiB"
@@ -78,7 +61,7 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
     let mut content = Vec::new();
     let mut chunks = 0;
     let mut offset = 0u64;
-    let mut target = McpFileReadTarget::FileId(file_id.clone());
+    let mut target = McpFileReadTarget::FileRef(metadata.evidence_ref.clone());
     let context = McpHostFileQueryContext {
         query: McpHostQueryContext {
             connection: &conn,
@@ -98,7 +81,7 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
                 offset,
                 length: 65_536,
                 encoding: McpFileReadEncoding::Base64,
-                expected_binding: None,
+                expected_session_binding: None,
             },
         )
         .unwrap();
@@ -129,11 +112,11 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
     let eof = read_file(
         &context,
         McpFileReadRequest {
-            target: McpFileReadTarget::FileId(file_id.clone()),
+            target: McpFileReadTarget::FileRef(metadata.evidence_ref),
             offset: size,
             length: 65_536,
             encoding: McpFileReadEncoding::Base64,
-            expected_binding: None,
+            expected_session_binding: None,
         },
     )
     .unwrap();
@@ -141,7 +124,7 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
     assert!(eof.eof);
     assert!(close_file(&context, &eof.handle_id).unwrap());
     let digest = hex::encode(Sha256::digest(&content));
-    if let Some(expected) = metadata["hashSha256"].as_str() {
+    if let Some(expected) = metadata.hash_sha256.as_deref() {
         assert_eq!(digest, expected.to_lowercase());
     }
     let after = std::fs::metadata(&source.source_path).unwrap();
@@ -173,7 +156,10 @@ fn imported_wof_file_matches_independent_plaintext_oracle() {
     let mut plaintext = Vec::new();
     let mut blocks = 0;
     let mut offset = 0u64;
-    let mut target = McpFileReadTarget::FileId(file_id.clone());
+    let metadata =
+        evidence_access::file_service::get_file_metadata_for_case(&conn, &root, &meta.id, &file_id)
+            .unwrap();
+    let mut target = McpFileReadTarget::FileRef(metadata.evidence_ref);
     let context = McpHostFileQueryContext {
         query: McpHostQueryContext {
             connection: &conn,
@@ -193,7 +179,7 @@ fn imported_wof_file_matches_independent_plaintext_oracle() {
                 offset,
                 length: 65_536,
                 encoding: McpFileReadEncoding::Base64,
-                expected_binding: None,
+                expected_session_binding: None,
             },
         )
         .unwrap();

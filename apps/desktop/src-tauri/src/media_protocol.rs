@@ -34,13 +34,6 @@ impl RangeError {
     }
 }
 
-pub fn media_protocol_url(handle_id: &str) -> String {
-    format!(
-        "{EVIDENCE_MEDIA_SCHEME}://handle/{}",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(handle_id)
-    )
-}
-
 pub fn resolve_media_handle_from_uri(uri: &http::Uri) -> Result<String, String> {
     let path = uri.path().trim_start_matches('/');
     let encoded = path

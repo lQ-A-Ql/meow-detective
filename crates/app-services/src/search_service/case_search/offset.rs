@@ -1,6 +1,6 @@
+use domain::file_search::{SearchFileResultPage, SearchFilesRequest};
 use rusqlite::Connection;
 use std::path::Path;
-use transport::{commands::SearchFilesRequest, dto::SearchFileResultPageDto};
 
 use super::{
     bounded_scan_end, buffer::SourceBuffer, current_sources, merge::MergeHeap, MAX_OFFSET_WINDOW,
@@ -12,7 +12,7 @@ pub(super) fn query(
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
-) -> Result<SearchFileResultPageDto, SearchError> {
+) -> Result<SearchFileResultPage, SearchError> {
     if request.limit > 0 && request.offset >= MAX_OFFSET_WINDOW {
         return Err(SearchError::InvalidInput(format!(
             "offset {0} 超过无游标分页窗口，请使用 nextCursor 继续",
@@ -53,7 +53,10 @@ pub(super) fn query(
             heap.push(index, sort, id);
         }
     }
-    Ok(SearchFileResultPageDto {
+    for source in &sources {
+        source.validate()?;
+    }
+    Ok(SearchFileResultPage {
         total,
         available,
         truncated: available < total,

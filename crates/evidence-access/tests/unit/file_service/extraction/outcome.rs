@@ -8,8 +8,8 @@ use persistence_sqlite::repositories::{
 };
 use tempfile::TempDir;
 
-fn extraction() -> FileExtractionResultDto {
-    FileExtractionResultDto {
+fn extraction() -> FileExtractionResult {
+    FileExtractionResult {
         file_id: "ds:source:file".to_string(),
         bytes_written: 10,
         source_size: Some(10),
@@ -83,8 +83,7 @@ fn outcome_audit_records_success_payload() {
 fn outcome_audit_records_failure_payload_with_command_error_identity() {
     let connection = persistence_sqlite::open_in_memory().expect("open audit database");
     persistence_sqlite::runner::run_all(&connection).expect("run audit schema migrations");
-    let outcome: Result<FileExtractionResultDto, CommandError> =
-        Err(CommandError::io("write failed"));
+    let outcome: Result<FileExtractionResult, CommandError> = Err(CommandError::io("write failed"));
 
     audit_extraction_outcome(
         &connection,
@@ -215,7 +214,14 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                     case_conn: connection,
                     case_root: &active.case_root,
                     case_id: &active.meta.id,
-                    file_id: &file_id,
+                    file_ref: &crate::file_service::get_file_metadata_for_case(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &file_id,
+                    )
+                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
+                    .evidence_ref,
                     destination_path: &destination,
                     overwrite: false,
                     destination_scope:

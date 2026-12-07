@@ -376,30 +376,28 @@ fn assert_preview_smoke(
         let global_file_id = GlobalFileId::new(data_source_id.clone(), local_file_id.clone())
             .encode()
             .0;
-        let handle = match evidence_access::file_service::open_file_handle_for_case(
-            case_conn,
-            case_root,
-            case_id,
-            &global_file_id,
-        ) {
+        let service = app_services::evidence::EvidenceService::new(
+            std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default()),
+            std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        );
+        let reference = evidence_access::file_service::get_file_metadata_for_case(
+            case_conn, case_root, case_id, &global_file_id,
+        ).expect("file metadata").evidence_ref;
+        let handle = match service.open(case_conn, case_root, case_id, &reference, None) {
             Ok(handle) => handle,
             Err(error) => {
                 failures.push(format!("{}: open: {error}", local_file_id.0));
                 continue;
             }
         };
-        assert!(handle.handle_id.starts_with("file:ds:"));
-
         let mut request = FileRangeRequest {
-            handle_id: handle.handle_id,
+            handle_id: handle.info.handle_id,
             offset: 0,
             length: 16,
         };
         request.validate().expect("viewer range request is valid");
-        match evidence_access::file_service::read_file_range_for_source_case(
-            case_conn, case_root, case_id, &request,
-        ) {
-            Ok(response) if !response.raw_bytes.is_empty() => return,
+        match service.read(case_id, &request) {
+            Ok(response) if !response.range.raw_bytes.is_empty() => return,
             Ok(_) => failures.push(format!("{}: empty preview response", local_file_id.0)),
             Err(error) => failures.push(format!("{}: range: {error}", local_file_id.0)),
         }

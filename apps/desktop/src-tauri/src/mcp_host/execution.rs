@@ -19,6 +19,7 @@ use transport::{
     CommandError,
 };
 mod files_codec;
+mod report_codec;
 mod tasks;
 
 use tasks::{cancel_job, start_content_index, start_report_export};
@@ -270,6 +271,10 @@ fn dispatch_extract_file(
     request: &McpHostToolCallRequestDto,
     invocation: &Invocation,
 ) -> Result<McpHostToolCallResultDto, CommandError> {
+    let _scope = invocation.reads.enter();
+    invocation.check()?;
+    let file_request = files_codec::extraction_request(&request.arguments)
+        .map_err(CommandError::from_typed_service_error)?;
     let conn = source_kernel::connection::open_existing_case_db(&active.db_path())
         .map_err(source_kernel::connection::command_error_from_db)?;
     let destination = if invocation.http {
@@ -278,24 +283,29 @@ fn dispatch_extract_file(
                 &conn,
                 &active.case_root,
                 &active.meta.id,
-                &request.arguments,
+                &file_request,
             )
             .map_err(CommandError::from_typed_service_error)?,
         )
     } else {
         None
     };
-    Ok(tool_response(dispatch_tool(
-        state,
-        McpHostQueryContext {
-            connection: &conn,
-            case_root: &active.case_root,
-            case_meta: &active.meta,
+    let result = files_codec::extract_file(
+        McpHostFileQueryContext {
+            query: McpHostQueryContext {
+                connection: &conn,
+                case_root: &active.case_root,
+                case_meta: &active.meta,
+            },
+            preview_runtime: &state.preview_runtime,
+            bitlocker_runtime: &state.bitlocker_runtime,
+            registry_browser: &state.registry_browser,
+            managed_destination: destination.as_deref(),
         },
-        request,
-        destination.as_deref(),
-        invocation,
-    )))
+        &file_request,
+    );
+    invocation.check()?;
+    Ok(tool_response(result))
 }
 
 struct CallMetricsGuard {
@@ -340,9 +350,16 @@ fn dispatch_tool(
     managed_destination: Option<&std::path::Path>,
     invocation: &Invocation,
 ) -> Result<serde_json::Value, app_services::mcp_host_service::McpHostServiceError> {
+    if request.name == "forensics.get_analysis_report" {
+        return report_codec::execute(&context, &request.arguments);
+    }
     if matches!(
         request.name.as_str(),
-        "forensics.read_file" | "forensics.close_file"
+        "forensics.read_file"
+            | "forensics.close_file"
+            | "forensics.list_files"
+            | "forensics.get_file_metadata"
+            | "forensics.get_file_classification_board"
     ) {
         return files_codec::execute(
             McpHostFileQueryContext {
@@ -359,9 +376,7 @@ fn dispatch_tool(
     }
     if matches!(
         request.name.as_str(),
-        "forensics.list_files"
-            | "forensics.get_file_metadata"
-            | "forensics.analyze_image_steg"
+        "forensics.analyze_image_steg"
             | "forensics.browse_registry_key"
             | "forensics.open_registry_hive"
             | "forensics.resolve_registry_key"
@@ -369,7 +384,6 @@ fn dispatch_tool(
             | "forensics.list_registry_values"
             | "forensics.read_registry_value_range"
             | "forensics.close_registry_hive"
-            | "forensics.extract_file"
     ) {
         return execute_file_tool(
             McpHostFileQueryContext {

@@ -251,6 +251,7 @@ pub struct LinuxSudoEventDto {
 pub struct LinuxSystemConfigDto {
     pub artifact_id: String,
     pub file_id: String,
+    pub evidence_ref: domain::evidence_lineage::EvidenceRef,
     pub source_path: String,
     pub config_kind: String,
     pub line: String,

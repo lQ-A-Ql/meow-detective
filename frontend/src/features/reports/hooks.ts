@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import i18n from '@/i18n';
 import { exportReport, getReportHistory, saveReport } from '@/lib/api/reports';
 import { saveDialog } from '@/lib/platform/dialog';
-import type { ExportReportRequest, ReportHistoryItem } from '@/types/models';
+import { ReportStatus, type ExportReportRequest, type ReportHistoryItem } from '@/types/models';
 
 export function useReportHistory(caseId?: string) {
   const exporting = useIsMutating({ mutationKey: ['reports', 'export'] });
@@ -12,7 +12,7 @@ export function useReportHistory(caseId?: string) {
     queryFn: () => getReportHistory(caseId!),
     enabled: Boolean(caseId),
     refetchInterval: (query) =>
-      exporting > 0 || query.state.data?.some((item) => item.status === 'running') ? 1000 : false,
+      exporting > 0 || query.state.data?.some((item) => item.status === ReportStatus.RUNNING) ? 1000 : false,
   });
 }
 

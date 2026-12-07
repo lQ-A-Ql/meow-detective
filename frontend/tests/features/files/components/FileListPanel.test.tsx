@@ -2,18 +2,21 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileEntryRow } from '@/types/models';
 import { FileListPanel, formatEntryAttributes } from '@/features/files/components/FileListPanel';
+import { fileReferenceMessage } from '../../../support/file-reference-message';
 
 const FILE: FileEntryRow = {
   id: 'file-1',
   name: 'evidence.bin',
   path: '/evidence.bin',
   entryType: 'file',
-  size: 128,
+  size: 128n,
   deleted: false,
   hidden: false,
   system: false,
   readOnly: false,
   archive: false,
+  encrypted: false,
+  evidenceRef: fileReferenceMessage('file-1'),
 };
 
 const DIRECTORY: FileEntryRow = {

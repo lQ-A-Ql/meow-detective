@@ -14,6 +14,19 @@ fn fact(id: &str, kind: &str) -> InfrastructureNetworkFactRecord {
         data_source_id: "source-network".to_string(),
         environment_object_id: "source:source-network@1".to_string(),
         file_id: "file-network".to_string(),
+        evidence_ref: domain::evidence_lineage::EvidenceRef::file(
+            domain::evidence_lineage::GenerationRef::new(
+                domain::structure::SourceRevisionRef {
+                    case_id: "case-network".into(),
+                    source_id: "source-network".into(),
+                    revision: 1,
+                },
+                "catalog-generation",
+            )
+            .unwrap(),
+            domain::FileEntryId("file-network".into()),
+        )
+        .unwrap(),
         source_path: "/etc/pve/.version".to_string(),
         line_number: 1,
         fact_kind: kind.to_string(),
@@ -70,6 +83,15 @@ fn replacement_deduplicates_exact_facts_and_accepts_platform_kinds() {
     let facts = repo.list_for_case("case-network").unwrap();
     assert_eq!(facts.len(), 1);
     assert_eq!(facts[0].id, "fact-1");
+    assert_eq!(
+        facts[0].evidence_ref,
+        fact("fact-1", "platform_version").evidence_ref
+    );
+    let mut wrong_reference = facts[0].clone();
+    wrong_reference.file_id = "another-file".into();
+    assert!(repo
+        .replace_for_source("case-network", "source-network", &[wrong_reference])
+        .is_err());
     let mut outside = fact("outside", "platform_version");
     outside.data_source_id = "another-source".into();
     assert!(repo

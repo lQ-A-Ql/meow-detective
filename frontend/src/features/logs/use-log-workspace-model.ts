@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { getApplicationLog, readApplicationLogs, reopenApplicationLogWriter } from '@/lib/api/applicationLog';
+import { applicationLogJson } from '@/lib/api/application-log-codec';
 import { emptyLogBuffer, mergeLogSnapshot, type LogBuffer } from './log-buffer';
 import { errorMessage } from '@/lib/errors';
 import type { ApplicationLogFilter, ApplicationLogRecord } from '@/types/applicationLog';
@@ -163,7 +164,7 @@ export function useLogWorkspaceModel() {
   async function copySelected() {
     if (!selected) return;
     try {
-      await navigator.clipboard.writeText(JSON.stringify(selected, null, 2));
+      await navigator.clipboard.writeText(applicationLogJson(selected));
       setCopyStatus(t('logs.copied'));
     } catch (failure) {
       setError(errorMessage(failure));

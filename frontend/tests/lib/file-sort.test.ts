@@ -65,9 +65,9 @@ describe('sortFileEntries', () => {
 
   it('sorts by size descending within files', () => {
     const rows = [
-      row({ id: '1', name: 'small.bin', size: 10 }),
-      row({ id: '2', name: 'big.bin', size: 9000 }),
-      row({ id: '3', name: 'mid.bin', size: 500 }),
+      row({ id: '1', name: 'small.bin', size: 10n }),
+      row({ id: '2', name: 'big.bin', size: 9000n }),
+      row({ id: '3', name: 'mid.bin', size: 500n }),
     ];
     const ordered = sortFileEntries(rows, 'size', 'desc').map((r) => r.name);
     expect(ordered).toEqual(['big.bin', 'mid.bin', 'small.bin']);

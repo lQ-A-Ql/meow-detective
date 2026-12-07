@@ -1,4 +1,5 @@
 use crate::evidence_tasks::{self, EvidenceTaskPlan};
+use domain::report::{ExportReportRequest, ReportFormat};
 use domain::{CaseId, JobId};
 use infrastructure::hashing::sha256_bytes;
 use persistence_sqlite::repositories::{
@@ -8,8 +9,7 @@ use persistence_sqlite::repositories::{
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::path::Path;
 use transport::{
-    commands::ExportReportRequest,
-    dto::{mcp_host::McpHostStartReportExportRequestDto, EvidenceTaskRequestDto, ReportFormatDto},
+    dto::{mcp_host::McpHostStartReportExportRequestDto, EvidenceTaskRequestDto},
     CommandError,
 };
 
@@ -73,7 +73,7 @@ pub fn report(
     if input.template_id != "report-summary" {
         return Err(CommandError::invalid_input("报告模板无效"));
     }
-    let format: ReportFormatDto = serde_json::from_value(serde_json::json!(input.format))
+    let format: ReportFormat = serde_json::from_value(serde_json::json!(input.format))
         .map_err(|_| CommandError::invalid_input("报告格式无效"))?;
     let hash = sha256_bytes(
         &serde_json::to_vec(&serde_json::json!({
@@ -106,6 +106,7 @@ pub fn report(
         format,
         scope: Default::default(),
         data_source_id: None,
+        analysis_receipts: Vec::new(),
     };
     let job_id = JobRepo::new(&transaction)
         .create(&context.case_id.0, "Report export")

@@ -1,0 +1,139 @@
+syntax = "proto3";
+
+package meow.events.imports.v1;
+
+enum ImportPhase {
+  IMPORT_PHASE_UNSPECIFIED = 0;
+  IMPORT_PHASE_QUEUED = 1;
+  IMPORT_PHASE_ATTACH = 2;
+  IMPORT_PHASE_PROBE = 3;
+  IMPORT_PHASE_ENUMERATE = 4;
+  IMPORT_PHASE_MERGE_ENUMERATION = 5;
+  IMPORT_PHASE_ANALYZE = 6;
+  IMPORT_PHASE_MERGE_ANALYSIS = 7;
+  IMPORT_PHASE_HASH_EVIDENCE = 8;
+  IMPORT_PHASE_BUILD_INDEXES = 9;
+  IMPORT_PHASE_TIMELINE = 10;
+  IMPORT_PHASE_CHECKPOINT = 11;
+  IMPORT_PHASE_POST_READY = 12;
+  IMPORT_PHASE_FINALIZE = 13;
+}
+
+enum ImportPhaseState {
+  IMPORT_PHASE_STATE_UNSPECIFIED = 0;
+  IMPORT_PHASE_STATE_PENDING = 1;
+  IMPORT_PHASE_STATE_RUNNING = 2;
+  IMPORT_PHASE_STATE_COMPLETED = 3;
+  IMPORT_PHASE_STATE_SKIPPED = 4;
+  IMPORT_PHASE_STATE_CANCELLING = 5;
+  IMPORT_PHASE_STATE_CANCELLED = 6;
+  IMPORT_PHASE_STATE_FAILED = 7;
+  IMPORT_PHASE_STATE_PARTIAL = 8;
+}
+
+enum PartialResultKind {
+  PARTIAL_RESULT_KIND_UNSPECIFIED = 0;
+  PARTIAL_RESULT_KIND_FILE_TREE = 1;
+  PARTIAL_RESULT_KIND_FILE_ROWS = 2;
+  PARTIAL_RESULT_KIND_PARTITION = 3;
+  PARTIAL_RESULT_KIND_TIMELINE_EVENTS = 4;
+  PARTIAL_RESULT_KIND_TIMELINE_BUCKETS = 5;
+  PARTIAL_RESULT_KIND_ARTIFACT_FAMILY = 6;
+  PARTIAL_RESULT_KIND_SEARCH_INDEX = 7;
+  PARTIAL_RESULT_KIND_EVIDENCE_HASH = 8;
+}
+
+enum ResultFreshness {
+  RESULT_FRESHNESS_UNSPECIFIED = 0;
+  RESULT_FRESHNESS_READY = 1;
+  RESULT_FRESHNESS_PARTIAL = 2;
+  RESULT_FRESHNESS_DEFERRED = 3;
+  RESULT_FRESHNESS_STALE = 4;
+  RESULT_FRESHNESS_INVALIDATED = 5;
+}
+
+enum CancellationState {
+  CANCELLATION_STATE_UNSPECIFIED = 0;
+  CANCELLATION_STATE_NOT_REQUESTED = 1;
+  CANCELLATION_STATE_REQUESTED = 2;
+  CANCELLATION_STATE_ACKNOWLEDGED = 3;
+  CANCELLATION_STATE_DRAINING = 4;
+  CANCELLATION_STATE_CANCELLED = 5;
+  CANCELLATION_STATE_TIMED_OUT = 6;
+}
+
+message ImportPhaseMetrics {
+  optional uint64 elapsed_ms = 1;
+  uint64 rss_mb = 2;
+  uint32 workers = 3;
+  uint64 rows_processed = 4;
+  optional uint64 rows_total = 5;
+  optional double rows_per_sec = 6;
+  uint64 bytes_processed = 7;
+  optional uint64 bytes_total = 8;
+  optional double mb_per_sec = 9;
+  uint32 warnings = 10;
+  uint32 skipped = 11;
+  uint32 failed = 12;
+}
+
+message PartialResult {
+  PartialResultKind kind = 1;
+  string scope_id = 2;
+  uint64 ready_count = 3;
+  optional uint64 total_estimate = 4;
+  string query_key = 5;
+  ResultFreshness freshness = 6;
+}
+
+message ImportPhaseProgress {
+  string job_id = 1;
+  string case_id = 2;
+  optional string data_source_id = 3;
+  ImportPhase phase = 4;
+  ImportPhaseState state = 5;
+  uint32 percent = 6;
+  string detail = 7;
+  ImportPhaseMetrics metrics = 8;
+  repeated PartialResult partial_results = 9;
+  bool cancellable = 10;
+  bool cancel_requested = 11;
+}
+
+message JobCancellation {
+  string job_id = 1;
+  optional string requested_at = 2;
+  optional string acknowledged_at = 3;
+  CancellationState state = 4;
+  bool safe_to_close = 5;
+  string detail = 6;
+}
+
+message IndexCacheStatus {
+  string cache_key = 1;
+  string state = 2;
+  uint64 indexed_count = 3;
+  optional uint64 total_count = 4;
+  string updated_at = 5;
+  optional string message = 6;
+}
+
+message PerformanceReportSummary {
+  string report_id = 1;
+  optional string job_id = 2;
+  string generated_at = 3;
+  uint64 elapsed_ms = 4;
+  optional uint64 peak_memory_bytes = 5;
+  string summary = 6;
+}
+
+message PerformanceMetric {
+  string key = 1;
+  double value = 2;
+  string unit = 3;
+}
+
+message PerformanceReport {
+  PerformanceReportSummary summary = 1;
+  repeated PerformanceMetric metrics = 2;
+}

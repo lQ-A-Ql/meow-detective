@@ -46,9 +46,11 @@ offset、length、scannedBytes、bytesWritten 跨 IPC 使用规范十进制字�
 任务摘要最多附带 128 个完整结果和 64 个拒绝样本，其余通过分页查询读取。
 已校验批次可保留于取消/失败后；任务失败或取消不会发布 completed，也不更改导入 Ready。
 
-本文档列出后端到前端的全部 20 个 Tauri 事件 topic，及其 payload 类型来源。事件契约没有代码生成，Rust 端 `crates/transport/src/events/mod.rs` 与前端 `frontend/src/types/events.ts` 的 `EventTopic` 联合类型必须手工保持一致——`scripts/check-event-topic-drift.ps1` 在 CI 中校验两者一一对应。
+事件的唯一 Schema 位于 `proto/meow/events/`。`EventFrame` 包含 `event_id`、`timestamp` 和互斥 `payload`，Rust 与 TypeScript 类型由同一份 Schema 生成。
 
-发送侧统一走 `apps/desktop/src-tauri/src/events/event_bridge.rs` 中的 `emit_*` 辅助函数，每个函数构造一个 `EventEnvelope<T>`（`eventId`/`topic`/`ts`/`payload`）并通过 `app.emit_to("main", topic, event)` 发出。接收侧统一走前端 `frontend/src/lib/events/bus.ts` 的 `EventBus`，按 `EventTopic` 字符串订阅。
+前端通过 `subscribe_events` 注册一个 `Channel<ArrayBuffer>`，后端 `EventStreams` 持有订阅所有者并发送 Protobuf Binary。`unsubscribe_events`、订阅替换、应用退出及发送失败都会释放原订阅。事件回调解码或订阅者发生错误时结束当前订阅并交付原错误，避免消息序号停止推进。现有 `EventBus` 继续负责进程内分发；`EventTopic` 从生成的 payload 名称派生。
+
+案件、任务、来源与 attempt 身份由对应生成消息显式携带。`uint64` 在 TypeScript 中保持 `bigint`，任务缓存按案件和任务标识共同隔离。
 
 ## Topic 一览
 
@@ -77,23 +79,13 @@ offset、length、scannedBytes、bytesWritten 跨 IPC 使用规范十进制字�
 
 `file-extract-progress.phase` 依次使用 `preparing`、`copying`、`finalizing` 和终态。`finalizing` 表示证据字节复制完成，但仍在执行目标文件 flush、持久化同步和原子发布；终态为 `completed`、`completedWithWarning` 或 `failed`。进度事件按字节与时间双重节流，终态和阶段切换不丢弃。
 
-## 两类 payload
+## 修改事件消息
 
-- **匿名 JSON payload**（大多数 topic）：直接用 `serde_json::json!({...})` 构造，字段名在发送处手写为 camelCase 字符串常量。这类 topic 没有专门的 Rust struct，因此 `check-dto-drift.ps1` 无法覆盖它们——修改字段时必须同时手动更新消费该事件的前端订阅代码，并检查 `frontend/src/lib/events/bus.ts` 或具体 hook 里的字段访问。
-- **DTO payload**（`job-cancellation`、`import-phase-progress`、`import-partial-result`、`cache-index-status`、`performance-report-ready`、`analysis-extraction-progress`、`file-extract-progress`）：直接 clone 一个已有的 `crates/transport/src/dto/*.rs` 类型作为 payload。这类 topic 的字段契约由 `scripts/check-dto-drift.ps1` 间接覆盖（只要该 DTO 与其对应 TS interface 配对成功）。
-
-## 修改事件契约时的步骤
-
-1. 在 `crates/transport/src/events/mod.rs` 新增/修改 `TOPIC_*` 常量与 `EventTopic` 枚举变体（保持 `#[serde(rename_all = "kebab-case")]` 或显式 `#[serde(rename = "...")]`）。
-2. 在 `frontend/src/types/events.ts` 的 `EventTopic` 联合类型中添加/修改对应字符串字面量。
-3. 在 `apps/desktop/src-tauri/src/events/event_bridge.rs` 添加/修改 `emit_*` 函数。
-4. 若 payload 是匿名 JSON，在消费方（`frontend/src/lib/events/bus.ts` 订阅者或具体 feature hook）同步字段名；若 payload 是 DTO，同时更新 `frontend/src/types/*.ts` 对应 interface。
-5. 运行 `powershell -File scripts/check-event-topic-drift.ps1` 确认 topic 集合同步；如涉及 DTO payload，同时运行 `powershell -File scripts/check-dto-drift.ps1`。
+修改所属业务 Schema，运行 `scripts/generate-proto.ps1`，同步更新桌面转换与消费方。生成代码和描述符一并提交，使用生成一致性检查验证输出。
 
 ## 注册表浏览会话契约
 
-注册表页的“原始键值”Tab 使用案件和数据源绑定的只读 Hive 会话。旧的
-`browse_registry_key` 入口和旧 DTO 保持兼容；文件预览仍可调用旧接口。
+注册表页的“原始键值”Tab 使用案件和数据源绑定的只读 Hive 会话。
 浏览器支持基础 Hive 与 LOG1/LOG2 恢复视图；已删除 cell 不参与这两个视图。
 
 权威 DTO 位于 `crates/transport/src/dto/registry_browser/`；手工镜像位于

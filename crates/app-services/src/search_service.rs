@@ -1,11 +1,11 @@
+use domain::file_search::{SearchFileResultPage, SearchFilesRequest};
 use rusqlite::Connection;
 use std::path::Path;
-use transport::commands::SearchFilesRequest;
-use transport::dto::SearchFileResultPageDto;
 
 mod case_search;
 mod error;
 mod instrumented;
+pub mod publication;
 mod search_request;
 pub use case_search::pool::{clear_case_file_search_cache, clear_source_file_search_cache};
 pub use error::SearchError;
@@ -20,7 +20,7 @@ pub fn search_files_for_case(
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
-) -> Result<SearchFileResultPageDto, SearchError> {
+) -> Result<SearchFileResultPage, SearchError> {
     case_search::search_files_for_case(case_conn, case_root, case_id, request)
 }
 
@@ -29,7 +29,7 @@ pub fn search_files_for_case_cursor(
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
-) -> Result<SearchFileResultPageDto, SearchError> {
+) -> Result<SearchFileResultPage, SearchError> {
     case_search::search_files_for_case_cursor(case_conn, case_root, case_id, request)
 }
 

@@ -10,6 +10,11 @@ use app_services::timeline_service::{
 };
 use chrono::{TimeZone, Utc};
 use domain::evidence_io::FileRangeRequest;
+use domain::file_catalog::FileRowsRequest;
+use domain::{
+    file_catalog::FileSortDirection,
+    file_search::{SearchEntryType, SearchFilesRequest, SearchSortKey},
+};
 use domain::{CaseId, DataSourceId, FileEntryId};
 use evidence_access::file_service::{
     get_file_rows_for_case as file_rows, get_file_tree_for_case as file_roots,
@@ -24,10 +29,6 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use source_kernel::source_db;
 use std::{collections::BTreeSet, path::Path, time::Instant};
-use transport::commands::{
-    FileSortDirectionDto, GetFileRowsRequest, SearchEntryTypeDto, SearchFilesRequest,
-    SearchSortKeyDto,
-};
 
 type State = (String, u64, u64, u64, u64, u64, u64, u64, String);
 
@@ -139,7 +140,7 @@ fn browse(
     let Some(parent) = selected.iter().find(|node| node.has_children) else {
         return json!({"status": "empty", "roots": selected.len(), "listedRows": 0});
     };
-    let mut request = GetFileRowsRequest {
+    let mut request = FileRowsRequest {
         parent_id: Some(parent.id.clone()),
         limit: 50,
         show_hidden: true,
@@ -337,11 +338,11 @@ fn search(
     let mut request = SearchFilesRequest {
         query: String::new(),
         match_path: false,
-        entry_type: SearchEntryTypeDto::Any,
+        entry_type: SearchEntryType::Any,
         extensions: Vec::new(),
         data_source_ids: Vec::new(),
-        sort_key: SearchSortKeyDto::Name,
-        sort_direction: FileSortDirectionDto::Asc,
+        sort_key: SearchSortKey::Name,
+        sort_direction: FileSortDirection::Asc,
         offset: 0,
         limit: 50,
         cursor: None,
@@ -379,7 +380,14 @@ fn search(
         }
     }
     json!({"status": if first.total == 0 {"empty"} else {"verified"}, "total": first.total,
-        "checkedRows": checked, "coverage": first.coverage})
+    "checkedRows": checked, "coverage": {
+        "readySourceCount": first.coverage.ready_source_count,
+        "indexedSourceCount": first.coverage.indexed_source_count,
+        "expectedEntryCount": first.coverage.expected_entry_count,
+        "indexedEntryCount": first.coverage.indexed_entry_count,
+        "missingSourceIds": first.coverage.missing_source_ids,
+        "complete": first.coverage.complete,
+    }})
 }
 
 fn header(

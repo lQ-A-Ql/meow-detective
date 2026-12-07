@@ -10,12 +10,11 @@ use domain::DataSourcePlatform;
 use import_core::{
     import_analysis::ImportAnalysisMode,
     native_processing_service::{
-        execute_native_processing, publish_processing_capability, NativeProcessingError,
-        NativeProcessingKind, NativeProcessingResult,
+        execute_native_processing, NativeProcessingError, NativeProcessingKind,
+        NativeProcessingResult,
     },
 };
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
-use persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo;
 
 use fixture::Fixture;
 
@@ -30,7 +29,6 @@ fn unknown_guest_runs_graph_search_and_file_timeline_from_the_actual_catalog() {
     assert!(graph.counts.graph_nodes > 0);
     assert_eq!(graph.counts.artifact_records, 0);
     assert_eq!(graph.counts.timeline_records, 0);
-    assert_capability_publication(&fixture, &graph, "graph", "ready");
     let search = fixture.run(NativeProcessingKind::Search).unwrap();
     assert_eq!(
         search.counts.indexed_documents,
@@ -48,7 +46,6 @@ fn unknown_guest_runs_graph_search_and_file_timeline_from_the_actual_catalog() {
         index.document_count().unwrap(),
         search.counts.indexed_documents
     );
-    assert_capability_publication(&fixture, &search, "search", "ready");
     let timeline = fixture.run(NativeProcessingKind::Timeline).unwrap();
     assert_eq!(
         timeline.details["projectionPolicy"]["workspaceKiB"],
@@ -64,10 +61,8 @@ fn unknown_guest_runs_graph_search_and_file_timeline_from_the_actual_catalog() {
         graph.manifest.catalog.immutable_data_digest,
         timeline.manifest.catalog.immutable_data_digest
     );
-    assert_capability_publication(&fixture, &timeline, "timeline", "ready");
     fixture.assert_no_phase_records();
 }
-
 #[test]
 fn platform_reads_registered_unknown_without_claiming_a_detected_guest() {
     let mut fixture = Fixture::new();
@@ -81,10 +76,8 @@ fn platform_reads_registered_unknown_without_claiming_a_detected_guest() {
     assert!(result.is_complete());
     assert_eq!(result.counts.artifact_records, 0);
     assert_eq!(result.counts.timeline_records, 0);
-    assert_capability_publication(&fixture, &result, "platformFacts", "notApplicable");
     fixture.assert_no_phase_records();
 }
-
 #[test]
 fn unknown_guest_rejects_host_artifacts_email_and_android_independently() {
     let mut fixture = Fixture::new();
@@ -102,7 +95,6 @@ fn unknown_guest_rejects_host_artifacts_email_and_android_independently() {
     }
     fixture.assert_no_phase_records();
 }
-
 #[test]
 fn linux_artifacts_persist_real_system_and_command_parser_records_without_search() {
     let mut fixture = Fixture::new();
@@ -287,7 +279,7 @@ fn cross_case_and_foreign_database_roots_are_rejected_before_processing() {
     fixture.import(DataSourcePlatform::Linux);
     let foreign = domain::CaseId("other-case".into());
     let mut request = fixture.request(NativeProcessingKind::Graph);
-    request.case_id = &foreign;
+    request.capture.source.case_id = foreign.0;
     assert!(matches!(
         execute_native_processing(request),
         Err(NativeProcessingError::SourceScope)
@@ -309,6 +301,69 @@ fn a_caller_transaction_cannot_capture_independent_processing_writes() {
         Err(NativeProcessingError::ActiveTransaction)
     ));
     tx.rollback().unwrap();
+    fixture.assert_no_phase_records();
+}
+
+#[test]
+fn processing_rejects_a_different_real_capture_before_graph_writes() {
+    let mut fixture = Fixture::new();
+    fixture.write("readme.txt", b"first source\n");
+    fixture.import(DataSourcePlatform::Linux);
+    let mut other = Fixture::new();
+    other.write("readme.txt", b"other source\n");
+    other.import(DataSourcePlatform::Linux);
+    let foreign = other.request(NativeProcessingKind::Graph).capture;
+    for source_mismatch in [false, true] {
+        let mut request = fixture.request(NativeProcessingKind::Graph);
+        if source_mismatch {
+            request.capture = foreign.clone();
+        } else {
+            request.capture.acquisition_id = foreign.acquisition_id.clone();
+        }
+        assert!(matches!(
+            execute_native_processing(request),
+            Err(NativeProcessingError::SourceScope)
+        ));
+        let source = fixture.source_connection();
+        let count: u64 = source
+            .query_row("SELECT count(*) FROM graph_nodes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+    fixture.assert_no_phase_records();
+}
+
+#[test]
+fn resolved_processing_scope_rejects_a_later_database_revision_before_graph_writes() {
+    let mut fixture = Fixture::new();
+    fixture.write("readme.txt", b"fixed processing source\n");
+    fixture.import(DataSourcePlatform::Linux);
+    let request = fixture.request(NativeProcessingKind::Graph);
+    let revision = request.capture.source.clone();
+    let writer = persistence_sqlite::open_existing(&fixture.case_root.join("app.db")).unwrap();
+    let revisions =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&writer);
+    let (_, mut content) = revisions
+        .current(&fixture.case_id.0, &fixture.source().id.0)
+        .unwrap();
+    content.acquisition_id =
+        domain::structure::AcquisitionId::new(uuid::Uuid::new_v4().to_string()).unwrap();
+    let replacement = revisions
+        .bind(&fixture.case_id.0, &fixture.source().id.0, &content, true)
+        .unwrap();
+    assert_ne!(replacement, revision);
+    let error = execute_native_processing(request).unwrap_err();
+    assert!(matches!(
+        error,
+        NativeProcessingError::Io(error)
+            if error.get_ref().is_some_and(|error|
+                error.is::<source_kernel::source_runtime::SourceInvalidated>())
+    ));
+    let source = fixture.source_connection();
+    let count: u64 = source
+        .query_row("SELECT count(*) FROM graph_nodes", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 0);
     fixture.assert_no_phase_records();
 }
 
@@ -360,7 +415,6 @@ fn corrupt_wtmp_preserves_real_diagnostics_and_has_incomplete_processing() {
     let source = fixture.source_connection();
     let records = ArtifactRepo::new(&source).list_by_family(None).unwrap();
     assert!(serde_json::to_string(&records).unwrap().contains("whoami"));
-    assert_capability_publication(&fixture, &result, "artifacts", "partial");
     fixture.assert_no_phase_records();
 }
 
@@ -372,7 +426,6 @@ fn binary_search_skip_and_no_artifact_candidates_keep_processing_complete() {
     let artifacts = fixture.run(NativeProcessingKind::Artifacts).unwrap();
     assert!(artifacts.is_complete());
     assert_eq!(artifacts.counts.scanned_inputs, 0);
-    assert_capability_publication(&fixture, &artifacts, "artifacts", "ready");
     let mut request = fixture.request(NativeProcessingKind::Search);
     request.analysis_mode = ImportAnalysisMode::FullContent;
     let result = execute_native_processing(request).unwrap();
@@ -383,7 +436,6 @@ fn binary_search_skip_and_no_artifact_candidates_keep_processing_complete() {
         serde_json::from_value(serde_json::to_value(&result).unwrap()).unwrap();
     assert!(stored.is_complete());
     assert_eq!(stored.platform, DataSourcePlatform::Windows);
-    assert_capability_publication(&fixture, &result, "search", "ready");
     fixture.assert_no_phase_records();
 }
 
@@ -405,16 +457,6 @@ fn actual_processing_results_deserialize_only_canonical_platform_strings() {
         assert_eq!(stored.platform, platform);
         assert!(stored.is_complete());
         assert_eq!(stored.details["detector"], "registered-source-platform");
-        assert_capability_publication(
-            &fixture,
-            &stored,
-            "platformFacts",
-            if platform == DataSourcePlatform::Unknown {
-                "notApplicable"
-            } else {
-                "ready"
-            },
-        );
     }
     let result = fixture.run(NativeProcessingKind::Platform).unwrap();
     for invalid in ["", "Linux", " linux ", "macos"] {
@@ -423,50 +465,4 @@ fn actual_processing_results_deserialize_only_canonical_platform_strings() {
         assert!(serde_json::from_value::<NativeProcessingResult>(value).is_err());
     }
     fixture.assert_no_phase_records();
-}
-
-fn assert_capability_publication(
-    fixture: &Fixture,
-    result: &NativeProcessingResult,
-    capability: &str,
-    state: &str,
-) {
-    let repository = SourceCapabilityRepo::new(&fixture.conn);
-    let case_id = &result.source_revision.case_id;
-    let source_id = &result.source_revision.source_id;
-    let previous = repository.get(case_id, source_id, capability).unwrap();
-    for commit in [false, true] {
-        let transaction = fixture.conn.unchecked_transaction().unwrap();
-        publish_processing_capability(&transaction, result, None).unwrap();
-        let published = SourceCapabilityRepo::new(&transaction)
-            .get(case_id, source_id, capability)
-            .unwrap()
-            .unwrap();
-        assert_eq!(published.case_id, fixture.case_id.0);
-        assert_eq!(published.data_source_id, fixture.source().id.0);
-        assert_eq!(published.capability, capability);
-        assert_eq!(published.state, state);
-        assert_eq!(published.derived, 0);
-        assert_eq!(published.phase.as_deref(), Some("done"));
-        assert_eq!(
-            published.progress_done,
-            i64::try_from(result.counts.scanned_inputs).unwrap()
-        );
-        assert_eq!(published.progress_total, Some(published.progress_done));
-        assert_eq!(published.detail, None);
-        assert_eq!(published.error_code, None);
-        if commit {
-            transaction.commit().unwrap();
-            assert_eq!(
-                repository.get(case_id, source_id, capability).unwrap(),
-                Some(published)
-            );
-        } else {
-            transaction.rollback().unwrap();
-            assert_eq!(
-                repository.get(case_id, source_id, capability).unwrap(),
-                previous
-            );
-        }
-    }
 }

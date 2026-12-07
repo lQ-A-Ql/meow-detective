@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package meow.preview.steg.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/binding.proto";
+import "meow/preview/image/v1/image.proto";
+
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_COMPLETED = 1;
+  STATUS_UNSUPPORTED = 2;
+  STATUS_OVERSIZED = 3;
+  STATUS_CORRUPT = 4;
+}
+
+enum Band {
+  BAND_UNSPECIFIED = 0;
+  BAND_LOW = 1;
+  BAND_MEDIUM = 2;
+  BAND_HIGH = 3;
+  BAND_INCONCLUSIVE = 4;
+}
+
+enum MethodKind {
+  METHOD_KIND_UNSPECIFIED = 0;
+  METHOD_KIND_CHI_SQUARE = 1;
+  METHOD_KIND_RS = 2;
+  METHOD_KIND_SPA = 3;
+}
+
+message Method {
+  MethodKind method = 1;
+  optional double estimate = 2;
+  optional double score = 3;
+  uint64 samples = 4;
+}
+
+message Assessment {
+  optional double score = 1;
+  Band band = 2;
+  uint32 methods_used = 3;
+  repeated Method methods = 4;
+}
+
+message Plane {
+  string plane = 1;
+  uint64 samples = 2;
+  uint32 unique_values = 3;
+  optional Assessment assessment = 4;
+}
+
+message Block {
+  uint32 x = 1;
+  uint32 y = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  string plane = 5;
+  double score = 6;
+  Band band = 7;
+  uint32 methods_used = 8;
+}
+
+message Warning {
+  string code = 1;
+  meow.preview.image.v1.IssueSeverity severity = 2;
+  string message = 3;
+}
+
+message ImageSteg {
+  Status status = 1;
+  optional string format = 2;
+  optional uint32 width = 3;
+  optional uint32 height = 4;
+  optional string reason = 5;
+  optional Assessment global = 6;
+  optional string dominant_plane = 7;
+  repeated Plane planes = 8;
+  repeated Block blocks = 9;
+  uint32 blocks_scored = 10;
+  uint32 blocks_total = 11;
+  repeated Warning warnings = 12;
+  meow.evidence.v1.EvidenceBinding binding = 13;
+}
+
+message ImageStegResponse {
+  oneof result {
+    ImageSteg value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

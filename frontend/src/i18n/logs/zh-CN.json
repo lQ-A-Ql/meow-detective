@@ -26,7 +26,7 @@
   "truncated": "记录内容已达到长度上限",
   "retention": "已淘汰 {{evicted}} 条 · 文件遗漏 {{dropped}} 条 · 截断 {{truncated}} 条",
   "writerFailed": "日志文件写入失败",
-  "failedRecords": "累计 {{count}} 条日志文件写入失败",
+  "failedRecords": "累计 {{records}} 条日志文件写入失败",
   "retry": "重试文件写入",
   "resizeColumns": "调整日志左右区域",
   "resizeRows": "调整告警与错误区域"

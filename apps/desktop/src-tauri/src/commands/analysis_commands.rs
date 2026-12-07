@@ -21,7 +21,3 @@ pub use queries::{
     get_android_device_info, get_android_package_summary, get_evidence_classification_summary,
     get_kubernetes_cluster_summary, get_system_info,
 };
-
-#[cfg(test)]
-#[path = "../../tests/unit/commands/analysis_commands_test.rs"]
-mod tests;

@@ -32,6 +32,14 @@ pub fn build(
         connection, root, case, &source_id,
     )
     .map_err(CommandError::from_service_error)?;
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+            .current(&case.0, &source_id.0)
+            .map_err(CommandError::from_service_error)?
+            .0;
+    let scope =
+        source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(root, &reference)
+            .map_err(CommandError::from_service_error)?;
     let current =
         source_kernel::source_db::registered_source_index_dir(connection, root, &source_id)
             .map_err(CommandError::from_service_error)?;
@@ -46,7 +54,12 @@ pub fn build(
         root,
         case,
         source: &source_id,
+        scope: &scope,
         revision: &revision,
+        search_revision: import_core::search_metadata_projection::input_revision(
+            &source.connection,
+        )
+        .map_err(CommandError::from_service_error)?,
         current: &current,
         key: &key,
     };
@@ -58,6 +71,24 @@ pub fn build(
         &next,
         expected,
     )?;
+    build_prepared(
+        prepared,
+        &source.connection,
+        &publication,
+        &next,
+        cancel,
+        progress,
+    )
+}
+
+fn build_prepared(
+    prepared: workspace::Prepared,
+    source: &rusqlite::Connection,
+    publication: &Publication<'_>,
+    next: &Path,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(u64, u64) + Sync),
+) -> Result<ContentIndexSummaryDto, CommandError> {
     if let workspace::Prepared::Published { index, summary } = prepared {
         publication.finish(&index)?;
         return Ok(summary);
@@ -71,17 +102,20 @@ pub fn build(
     else {
         unreachable!()
     };
-    let projection =
-        crate::search_metadata_projection::MetadataProjection::new(&source_id, revision.clone());
+    let projection = crate::search_metadata_projection::MetadataProjection::new(
+        publication.scope,
+        publication.search_revision.clone(),
+    )
+    .map_err(CommandError::from_service_error)?;
     let opstamp = index_source(
-        &source.connection,
-        &publication,
+        source,
+        publication,
         &index,
         IndexPageContext {
-            source_id: &source_id.0,
+            source_id: &publication.source.0,
             projection: &projection,
-            repository: ContentIndexRepo::new(connection),
-            key: &key,
+            repository: ContentIndexRepo::new(publication.connection),
+            key: publication.key,
             cancel,
             progress,
         },
@@ -90,16 +124,21 @@ pub fn build(
     )?;
     ensure_active(cancel)?;
     projection.validate(
-        &source_id,
-        &crate::evidence_tasks::revision(connection, root, case, &request)?,
+        publication.source,
+        &crate::search_metadata_projection::input_revision(source)
+            .map_err(CommandError::from_service_error)?,
     )?;
+    publication
+        .scope
+        .validate_full()
+        .map_err(CommandError::from_service_error)?;
     let summary = seal_build(
-        &repository,
-        &key,
-        &next,
+        &ContentIndexRepo::new(publication.connection),
+        publication.key,
+        next,
         &index,
         manifest::Manifest {
-            source_revision: revision.clone(),
+            source_revision: publication.revision.into(),
             summary,
             index_generation: index.generation().into(),
             build_id,
@@ -107,12 +146,7 @@ pub fn build(
         },
     )?;
     drop(index);
-    crate::search_service::clear_source_file_search_cache(root, &source_id.0)
-        .map_err(CommandError::from_service_error)?;
-    crate::import_analysis::replace_index_generation(&next, &current)
-        .map_err(CommandError::from_service_error)?;
-    let index = SearchIndex::open(&current).map_err(index_error)?;
-    publication.finish(&index)?;
+    publication.replace(next)?;
     Ok(summary)
 }
 
@@ -121,12 +155,23 @@ struct Publication<'a> {
     root: &'a Path,
     case: &'a CaseId,
     source: &'a DataSourceId,
+    scope: &'a source_kernel::source_runtime::read_scope::SourceReadScope,
     revision: &'a str,
+    search_revision: String,
     current: &'a Path,
     key: &'a str,
 }
 
 impl Publication<'_> {
+    fn replace(&self, next: &Path) -> Result<(), CommandError> {
+        crate::search_service::clear_source_file_search_cache(self.root, &self.source.0)
+            .map_err(CommandError::from_service_error)?;
+        crate::import_analysis::replace_index_generation(next, self.current)
+            .map_err(CommandError::from_service_error)?;
+        let index = SearchIndex::open(self.current).map_err(index_error)?;
+        self.finish(&index)
+    }
+
     fn finish(&self, index: &SearchIndex) -> Result<(), CommandError> {
         let request = EvidenceTaskRequestDto::ContentIndex {
             data_source_id: self.source.0.clone(),
@@ -146,8 +191,9 @@ impl Publication<'_> {
         .map_err(CommandError::from_service_error)?;
         import_core::search_metadata_projection::publish_generation(
             &control,
-            self.source,
+            self.scope,
             self.current,
+            &self.search_revision,
             index.generation(),
             index.schema_version(),
         )
@@ -196,7 +242,7 @@ fn index_error(error: search::indexer::tantivy_writer::IndexError) -> CommandErr
 
 struct IndexPageContext<'a> {
     source_id: &'a str,
-    projection: &'a crate::search_metadata_projection::MetadataProjection<'a>,
+    projection: &'a crate::search_metadata_projection::MetadataProjection,
     repository: ContentIndexRepo<'a>,
     key: &'a str,
     cancel: &'a AtomicBool,
@@ -217,7 +263,9 @@ fn index_source(
         publication.root,
         publication.case,
         publication.source,
-    );
+    )
+    .with_read_scope(publication.scope.clone())
+    .map_err(CommandError::from_service_error)?;
     let mut writer = index.metadata_writer().map_err(index_error)?;
     index_remaining(&mut context, &mut writer, run, summary, after)?;
     writer.commit().map_err(index_error)

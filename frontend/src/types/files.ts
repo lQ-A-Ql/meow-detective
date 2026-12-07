@@ -1,73 +1,24 @@
-export interface FileTreeNode {
-  id: string;
-  name: string;
-  depth: number;
-  hasChildren: boolean;
-  dataSourceId?: string;
-  entryType?: 'file' | 'directory';
-  size?: number;
-  deleted: boolean;
-  hidden: boolean;
-  system: boolean;
-  encrypted?: boolean;
-  nodeType?: string;
-  status?: string;
-  expanded?: boolean;
-  active?: boolean;
-}
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import type { ExtractFileRequestSchema } from '@/gen/proto/meow/evidence/v1/catalog_pb';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import type { FileExtractionProgress as ProtoFileProgress } from '@/gen/proto/meow/events/analysis/v1/analysis_pb';
+import type { TechnicalFile } from '@/gen/proto/meow/preview/ntfs/v1/ntfs_pb';
 
-export interface FileChildrenPage {
-  children: FileTreeNode[];
-  totalCount: number;
-  offset?: number;
-  limit?: number;
-  truncated?: boolean;
-}
-
-export interface FileEntryRow {
-  id: string;
-  parentId?: string;
-  path: string;
-  name: string;
-  entryType: 'file' | 'directory';
-  size?: number;
-  ext?: string;
-  deleted: boolean;
-  hidden: boolean;
-  system: boolean;
-  readOnly: boolean;
-  archive: boolean;
-  unixMode?: number;
-  encrypted?: boolean;
-  createdAt?: string;
-  modifiedAt?: string;
-  accessedAt?: string;
-  changedAt?: string;
-  hashSha256?: string;
-}
+export type {
+  FileTreeNode,
+  FileChildrenPage,
+  FileEntryRow,
+  FileRowsPage,
+  FileJumpContext,
+  FileExtractionResult,
+} from '@/features/files/model/catalog';
 
 export type FileExtractionPhase =
   'preparing' | 'copying' | 'finalizing' | 'completed' | 'completedWithWarning' | 'failed';
 
-export interface FileExtractionProgress {
-  operationId: string;
-  fileId: string;
+export type FileExtractionProgress = Omit<ProtoFileProgress, '$typeName' | 'phase'> & {
   phase: FileExtractionPhase;
-  bytesWritten: number;
-  totalBytes?: number;
-  percent?: number;
-}
-
-export interface FileExtractionResult {
-  fileId: string;
-  bytesWritten: number;
-  sourceSize?: number;
-  sha256: string;
-  destinationFileName: string;
-  sizeVerified: boolean;
-  auditPersisted: boolean;
-  warning?: string;
-}
+};
 
 export type BitLockerDictionaryBackend = 'cpu' | 'gpu';
 export type BitLockerDictionaryAttackPhase =
@@ -115,75 +66,11 @@ export interface HexSearchStatus {
   error?: string;
 }
 
-export interface ExtractFileRequest {
-  operationId: string;
-  fileId: string;
-  destinationPath: string;
-  overwrite: boolean;
-}
+export type ExtractFileRequest = Omit<MessageInitShape<typeof ExtractFileRequestSchema>, 'fileRef'> & {
+  fileRef: EvidenceRef;
+};
 
-export interface FileRowsPage {
-  rows: FileEntryRow[];
-  totalCount: number;
-  offset: number;
-  limit: number;
-  truncated: boolean;
-}
-
-export interface FileJumpContext {
-  target: FileEntryRow;
-  directory: FileEntryRow;
-  ancestorDirectoryIds: string[];
-  ancestorNodes: FileTreeNode[];
-  ancestorsComplete: boolean;
-  rowOffset: number;
-  requiresShowHidden: boolean;
-}
-
-export interface ForensicDataRun {
-  header: number;
-  lengthFieldSize: number;
-  offsetFieldSize: number;
-  clusterCount: number;
-  /** Supplied as `null` when the run has no relative LCN (Rust Option without skip_serializing_if). */
-  relativeLcn?: number | null;
-  absoluteLcn?: number | null;
-  logicalOffset: number;
-  raw: number[];
-  physicalOffset?: number | null;
-}
-
-export interface NtfsTechnicalAttribute {
-  recordOffset: number;
-  attributeType: number;
-  name?: string;
-  instance: number;
-  nonResident: boolean;
-  allocatedSize?: number;
-  realSize?: number;
-  initializedSize?: number;
-  raw: number[];
-  dataRuns: ForensicDataRun[];
-}
-
-export interface NtfsTechnicalFile {
-  inode: number;
-  sequenceNumber: number;
-  flags: number;
-  parentReference?: number;
-  recordOffset: number;
-  recordSize: number;
-  recordRaw: number[];
-  recordDecoded: number[];
-  sourceRanges: NtfsRecordSourceRange[];
-  attributes: NtfsTechnicalAttribute[];
-}
-
-export interface NtfsRecordSourceRange {
-  recordOffset: number;
-  sourceOffset: number;
-  length: number;
-}
+export type NtfsTechnicalFile = TechnicalFile;
 
 export type ImportTargetPlatform = 'windows' | 'linux' | 'android';
 export type ImportSourceKind = 'auto' | 'linuxEvidenceSet' | 'localDisk';

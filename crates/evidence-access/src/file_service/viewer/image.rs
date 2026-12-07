@@ -1,7 +1,5 @@
-use base64::Engine;
-use domain::evidence_io::FilePreviewKind;
+use domain::evidence_io::{FilePreviewKind, ImagePreview};
 use std::sync::atomic::AtomicBool;
-use transport::dto::ImagePreviewDto;
 
 use crate::file_service::FileServiceError;
 
@@ -13,7 +11,7 @@ use super::{
 pub fn image_preview_for_file<C>(
     mut context: C,
     file_id: &str,
-) -> Result<ImagePreviewDto, FileServiceError>
+) -> Result<ImagePreview, FileServiceError>
 where
     C: PreviewReadContext,
 {
@@ -40,9 +38,8 @@ where
     };
     validate_dimensions(dimensions)?;
     let (width, height) = dimensions;
-    let base64 = base64::engine::general_purpose::STANDARD.encode(&content_bytes);
-    Ok(ImagePreviewDto {
-        data_url: format!("data:{};base64,{}", mime, base64),
+    Ok(ImagePreview {
+        data: content_bytes,
         mime_type: mime.to_string(),
         width,
         height,

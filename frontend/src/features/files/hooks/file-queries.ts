@@ -2,6 +2,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { getFileChildren, getFileChildrenPage, getFileRows, getFileRowsPage, getFileTree } from '@/lib/api/files';
 import type { FileSortKey, FileSortDirection } from '@/lib/file-sort';
 import { fileJumpQuery } from './file-jump-query';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
 export function useFileTree(showHidden = false, caseId?: string) {
   return useQuery({
@@ -47,14 +48,14 @@ export function useFileRowsPage(
 }
 
 export function useFileJumpContext(
-  fileId?: string,
+  fileRef?: EvidenceRef,
   showHidden = false,
   pageLimit = 500,
   sortKey: FileSortKey = 'name',
   sortDirection: FileSortDirection = 'asc',
   caseId?: string,
 ) {
-  return useQuery(fileJumpQuery(caseId, fileId, showHidden, pageLimit, sortKey, sortDirection));
+  return useQuery(fileJumpQuery(caseId, fileRef, showHidden, pageLimit, sortKey, sortDirection));
 }
 
 export function useFileChildren(parentId?: string, showHidden = false, caseId?: string) {

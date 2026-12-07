@@ -1,8 +1,6 @@
 pub(super) const MAX_PAGE_LIMIT: u32 = 500;
 pub(super) const DEFAULT_PAGE_LIMIT: u32 = 100;
 
-const APP_CODE_NAME: &str = "Meow_Detective";
-
 pub(super) fn validate_required_data_source_id(data_source_id: &str) -> Result<(), String> {
     if data_source_id.trim().is_empty() {
         return Err("dataSourceId is required".to_string());
@@ -76,7 +74,7 @@ pub(super) fn validate_local_disk_source_path(path: &str) -> Result<(), String> 
     Ok(())
 }
 
-pub(super) fn validate_export_destination_path(path: &str) -> Result<(), String> {
+pub(crate) fn validate_export_destination_path(path: &str) -> Result<(), String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
         return Err("destinationPath is required".to_string());
@@ -90,36 +88,4 @@ pub(super) fn validate_export_destination_path(path: &str) -> Result<(), String>
         return Err("device destination paths are not supported".to_string());
     }
     Ok(())
-}
-
-pub(super) fn validate_config_directory_path(
-    field: &str,
-    path: &str,
-    must_exist: bool,
-) -> Result<(), String> {
-    validate_import_source_path(path)?;
-    let metadata =
-        std::fs::metadata(path).map_err(|_| format!("{field} must exist and be accessible"))?;
-    if !metadata.is_dir() {
-        return Err(format!("{field} must point to a directory"));
-    }
-    if must_exist {
-        std::fs::read_dir(path).map_err(|_| format!("{field} must be a readable directory"))?;
-    }
-    Ok(())
-}
-
-pub(super) fn default_case_root() -> String {
-    #[cfg(target_os = "windows")]
-    {
-        std::env::var("APPDATA")
-            .map(|root| format!("{root}\\{APP_CODE_NAME}\\cases"))
-            .unwrap_or_else(|_| format!("C:\\{APP_CODE_NAME}\\cases"))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        std::env::var("HOME")
-            .map(|root| format!("{root}/.{APP_CODE_NAME}/cases"))
-            .unwrap_or_else(|_| format!("/tmp/.{APP_CODE_NAME}/cases"))
-    }
 }

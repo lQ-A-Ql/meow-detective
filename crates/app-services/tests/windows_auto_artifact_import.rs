@@ -78,7 +78,7 @@ fn windows_import_automatically_extracts_native_artifacts() {
             assert!(outcome.job.partial);
             managed_capabilities::assert_states(
                 &active,
-                transport::dto::CapabilityStateDto::Partial,
+                domain::capability::CapabilityState::Partial,
             );
             let sources = DataSourceRepo::new(conn).find_by_case(&active.meta.id)?;
             assert_eq!(sources.len(), 1);

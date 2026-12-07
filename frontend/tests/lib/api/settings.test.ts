@@ -1,44 +1,60 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiClient } from '@/lib/api/client';
-import { COMMANDS } from '@/lib/api/commands';
-import { getAppSettings, saveAppSettings } from '@/lib/api/settings';
+import { create } from '@bufbuild/protobuf';
+import { describe, expect, it } from 'vitest';
+import {
+  AppSettingsSchema,
+  ImportAnalysisMode,
+  GetSettingsResponseSchema,
+  SaveSettingsRequestSchema,
+} from '@/gen/proto/meow/application/settings/v1/settings_pb';
+import { ErrorCategory } from '@/gen/proto/meow/common/v1/error_pb';
+import { decodeProto, encodeProto, protobufValue } from '@/lib/api/protobuf';
+import { analysisModes, settingsValue } from '@/lib/api/settings-codec';
+import { parsePositiveByteLimit } from '@/lib/settings';
 
-vi.mock('@/lib/api/client', () => ({
-  apiClient: {
-    request: vi.fn(),
-  },
-}));
-
-const requestMock = vi.mocked(apiClient.request);
-
-describe('settings API', () => {
-  beforeEach(() => {
-    requestMock.mockReset();
+describe('settings Protobuf boundary', () => {
+  it('preserves uint64 byte limits and explicit optional worker counts', () => {
+    const message = create(AppSettingsSchema, {
+      caseRoot: 'D:/cases',
+      importAnalysisMode: ImportAnalysisMode.BUDGETED_CONTENT,
+      maxInlineImagePreviewBytes: 9_007_199_254_740_993n,
+      maxInlineMediaPreviewBytes: 18_446_744_073_709_551_615n,
+      maxImportWorkers: 4,
+    });
+    const encoded = encodeProto(GetSettingsResponseSchema, { result: { case: 'value', value: message } });
+    const settings = settingsValue(protobufValue(decodeProto(GetSettingsResponseSchema, encoded).result));
+    expect(settings.maxInlineImagePreviewBytes).toBe(9_007_199_254_740_993n);
+    expect(settings.maxInlineMediaPreviewBytes).toBe(18_446_744_073_709_551_615n);
+    expect(settings.maxImportWorkers).toBe(4);
+    expect(settings.maxAnalysisWorkers).toBeUndefined();
+    expect(settings.importAnalysisMode).toBe('budgetedContent');
+    const input = encodeProto(SaveSettingsRequestSchema, {
+      settings: { ...settings, importAnalysisMode: analysisModes[settings.importAnalysisMode] },
+    });
+    expect(decodeProto(SaveSettingsRequestSchema, input).settings).toEqual(message);
   });
 
-  it('getAppSettings calls the correct command with no payload', async () => {
-    requestMock.mockResolvedValueOnce({
-      language: 'en',
-      recentCases: [],
-    } as never);
-    const result = await getAppSettings();
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.settings.GET_APP_SETTINGS);
-    expect(result).toEqual({
-      language: 'en',
-      recentCases: [],
-    });
+  it('requires a known analysis mode and preserves typed protocol failures', () => {
+    expect(() => settingsValue(create(AppSettingsSchema))).toThrow('mode');
+    expect(() => settingsValue(create(AppSettingsSchema, { importAnalysisMode: 999 as ImportAnalysisMode }))).toThrow(
+      'mode',
+    );
+    const response = decodeProto(
+      GetSettingsResponseSchema,
+      encodeProto(GetSettingsResponseSchema, {
+        result: {
+          case: 'error',
+          value: { code: 'INVALID_INPUT', category: ErrorCategory.VALIDATION, message: 'invalid directory' },
+        },
+      }),
+    );
+    expect(() => protobufValue(response.result)).toThrow();
   });
 
-  it('saveAppSettings sends settings in payload', async () => {
-    const settings = {
-      language: 'zh' as const,
-      recentCases: ['/cases/test'],
-    };
-    requestMock.mockResolvedValueOnce(settings as never);
-    const result = await saveAppSettings(settings as never);
-    expect(requestMock).toHaveBeenCalledWith(COMMANDS.settings.SAVE_APP_SETTINGS, {
-      settings,
-    });
-    expect(result).toEqual(settings);
+  it('parses byte limits without passing through JavaScript numbers', () => {
+    expect(parsePositiveByteLimit('9007199254740993')).toBe(9_007_199_254_740_993n);
+    expect(parsePositiveByteLimit('18446744073709551615')).toBe(18_446_744_073_709_551_615n);
+    for (const value of ['', '0', '-1', '1.5', '1e10', '18446744073709551616']) {
+      expect(parsePositiveByteLimit(value)).toBeNull();
+    }
   });
 });

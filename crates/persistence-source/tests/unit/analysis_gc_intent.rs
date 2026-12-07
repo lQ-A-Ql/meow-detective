@@ -12,6 +12,19 @@ fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
     std::fs::create_dir_all(&scratch).unwrap();
     let root = tempfile::tempdir_in(scratch).unwrap();
     let case = root.path().join("case");
+    std::fs::create_dir_all(&case).unwrap();
+    let case_connection = persistence_sqlite::open_or_create(&case.join("app.db")).unwrap();
+    persistence_sqlite::runner::run_all(&case_connection).unwrap();
+    case_connection
+        .execute("INSERT INTO cases(id,name) VALUES('case','GC intent')", [])
+        .unwrap();
+    case_connection
+        .execute(
+            "INSERT INTO data_sources(id,case_id,name,kind,source_path)
+             VALUES('source','case','Source','raw','evidence.raw')",
+            [],
+        )
+        .unwrap();
     let connection = crate::control::open_source_db(&case, &DataSourceId("source".into())).unwrap();
     let source = crate::detail::open_store_for_write(&connection)
         .unwrap()
@@ -74,6 +87,7 @@ fn persisted_authorization_resumes_after_real_partial_directory_removal() {
         source.database().path(),
         &old,
         &DataSourceId("source".into()),
+        &HashSet::new(),
     )
     .unwrap()
     .unwrap();
@@ -113,7 +127,8 @@ fn authorization_never_deletes_a_replacement_or_the_current_directory() {
         &directory,
         source.database().path(),
         source.database().path(),
-        &DataSourceId("source".into())
+        &DataSourceId("source".into()),
+        &HashSet::new()
     )
     .is_err());
     let intent = retired::stage(
@@ -122,6 +137,7 @@ fn authorization_never_deletes_a_replacement_or_the_current_directory() {
         source.database().path(),
         &old,
         &DataSourceId("source".into()),
+        &HashSet::new(),
     )
     .unwrap()
     .unwrap();
@@ -173,6 +189,7 @@ fn a_modified_foreign_intent_cannot_authorize_directory_deletion() {
         source.database().path(),
         &old,
         &DataSourceId("source".into()),
+        &HashSet::new(),
     )
     .unwrap()
     .unwrap();

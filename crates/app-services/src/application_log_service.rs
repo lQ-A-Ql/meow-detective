@@ -2,12 +2,11 @@ use infrastructure::logging::{LogDirection, LogFilter, LogLevel, LogRuntime};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use transport::{
-    dto::*,
     paging::{decode_opaque_cursor, encode_opaque_cursor},
     CommandError,
 };
-
-mod mapping;
+mod model;
+pub use model::{ApplicationLogPage, ApplicationLogRequest, ApplicationLogSnapshot};
 
 #[derive(Clone)]
 pub struct ApplicationLogService {
@@ -18,9 +17,9 @@ pub struct ApplicationLogService {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LogCursor {
     session_id: String,
-    level: ApplicationLogLevelDto,
+    level: u8,
     filter_digest: String,
-    direction: ApplicationLogDirectionDto,
+    direction: u8,
     sequence: u64,
 }
 
@@ -31,23 +30,19 @@ impl ApplicationLogService {
 
     pub fn read(
         &self,
-        request: ApplicationLogRequestDto,
-    ) -> Result<ApplicationLogSnapshotDto, CommandError> {
+        request: ApplicationLogRequest,
+    ) -> Result<ApplicationLogSnapshot, CommandError> {
         validate(&request)?;
         let filter_digest = filter_digest(&request.filter);
         let mut positions = [None; 3];
         for value in &request.cursors {
             let cursor: LogCursor = decode_opaque_cursor(value)
                 .map_err(|_| CommandError::invalid_input("invalid application log cursor"))?;
-            let index = match cursor.level {
-                ApplicationLogLevelDto::Info => 0,
-                ApplicationLogLevelDto::Warning => 1,
-                ApplicationLogLevelDto::Error => 2,
-            };
+            let index = usize::from(cursor.level);
             if cursor.session_id != self.runtime.session_id()
                 || cursor.filter_digest != filter_digest
-                || cursor.direction != request.direction
-                || positions[index].is_some()
+                || cursor.direction != direction_id(request.direction)
+                || positions.get(index).is_none_or(Option::is_some)
             {
                 return Err(CommandError::invalid_input(
                     "application log cursor context changed",
@@ -55,7 +50,7 @@ impl ApplicationLogService {
             }
             positions[index] = Some(cursor.sequence);
         }
-        if request.direction != ApplicationLogDirectionDto::Latest && positions.contains(&None) {
+        if request.direction != LogDirection::Latest && positions.contains(&None) {
             return Err(CommandError::invalid_input(
                 "each log level requires a cursor",
             ));
@@ -63,19 +58,9 @@ impl ApplicationLogService {
         let snapshot = self
             .runtime
             .read(infrastructure::logging::LogQuery {
-                direction: match request.direction {
-                    ApplicationLogDirectionDto::Latest => LogDirection::Latest,
-                    ApplicationLogDirectionDto::Forward => LogDirection::Forward,
-                    ApplicationLogDirectionDto::Backward => LogDirection::Backward,
-                },
+                direction: request.direction,
                 positions,
-                filter: LogFilter {
-                    text: request.filter.text.clone(),
-                    target: request.filter.target.clone(),
-                    case_id: request.filter.case_id.clone(),
-                    data_source_id: request.filter.data_source_id.clone(),
-                    job_id: request.filter.job_id.clone(),
-                },
+                filter: request.filter,
                 limit_per_level: request.limit_per_level as usize,
             })
             .map_err(|error| CommandError::invalid_input(error.to_string()))?;
@@ -84,39 +69,29 @@ impl ApplicationLogService {
             .into_iter()
             .enumerate()
             .map(|(index, page)| {
-                Ok(ApplicationLogPageDto {
-                    level: mapping::level_dto(page.level),
-                    records: page
-                        .records
-                        .iter()
-                        .map(|record| mapping::record(record))
-                        .collect(),
+                Ok(ApplicationLogPage {
                     forward_cursor: self.cursor(
                         page.level,
                         page.forward,
                         &filter_digest,
-                        ApplicationLogDirectionDto::Forward,
+                        LogDirection::Forward,
                     )?,
                     backward_cursor: self.cursor(
                         page.level,
                         page.backward,
                         &filter_digest,
-                        ApplicationLogDirectionDto::Backward,
+                        LogDirection::Backward,
                     )?,
-                    has_more: page.has_more,
-                    gap: page.gap,
-                    emitted: page.emitted,
-                    evicted: page.evicted,
-                    truncated: page.truncated,
                     file_dropped: snapshot.writer.dropped[index],
+                    data: page,
                 })
             })
             .collect::<Result<Vec<_>, CommandError>>()?;
-        Ok(ApplicationLogSnapshotDto {
+        Ok(ApplicationLogSnapshot {
             session_id: snapshot.session_id,
             upper_sequence: snapshot.upper_sequence,
             pages,
-            writer: mapping::writer(snapshot.writer),
+            writer: snapshot.writer,
         })
     }
 
@@ -124,7 +99,7 @@ impl ApplicationLogService {
         &self,
         session_id: &str,
         sequence: u64,
-    ) -> Result<ApplicationLogRecordDto, CommandError> {
+    ) -> Result<std::sync::Arc<infrastructure::logging::LogRecord>, CommandError> {
         if session_id != self.runtime.session_id() {
             return Err(CommandError::invalid_input(
                 "application log session changed",
@@ -132,15 +107,14 @@ impl ApplicationLogService {
         }
         self.runtime
             .record(sequence)
-            .map(|record| mapping::record(&record))
             .map_err(|_| CommandError::invalid_input("application log record has expired"))
     }
 
-    pub fn reopen_writer(&self) -> Result<ApplicationLogWriterDto, CommandError> {
+    pub fn reopen_writer(&self) -> Result<infrastructure::logging::WriterHealth, CommandError> {
         self.runtime
             .reopen_writer()
             .map_err(|_| CommandError::internal("application log writer could not reopen"))?;
-        Ok(mapping::writer(self.runtime.health()))
+        Ok(self.runtime.health())
     }
 
     fn cursor(
@@ -148,25 +122,44 @@ impl ApplicationLogService {
         level: LogLevel,
         sequence: u64,
         filter_digest: &str,
-        direction: ApplicationLogDirectionDto,
+        direction: LogDirection,
     ) -> Result<String, CommandError> {
         encode_opaque_cursor(&LogCursor {
             session_id: self.runtime.session_id().to_owned(),
-            level: mapping::level_dto(level),
+            level: match level {
+                LogLevel::Info => 0,
+                LogLevel::Warning => 1,
+                LogLevel::Error => 2,
+            },
             filter_digest: filter_digest.to_owned(),
-            direction,
+            direction: direction_id(direction),
             sequence,
         })
         .map_err(|_| CommandError::internal("application log cursor could not be encoded"))
     }
 }
 
-fn filter_digest(filter: &ApplicationLogFilterDto) -> String {
-    let bytes = serde_json::to_vec(filter).expect("application log filter serialization");
+fn filter_digest(filter: &LogFilter) -> String {
+    let bytes = serde_json::to_vec(&(
+        &filter.text,
+        &filter.target,
+        &filter.case_id,
+        &filter.data_source_id,
+        &filter.job_id,
+    ))
+    .expect("application log filter serialization");
     hex::encode(Sha256::digest(bytes))
 }
 
-fn validate(request: &ApplicationLogRequestDto) -> Result<(), CommandError> {
+fn direction_id(direction: LogDirection) -> u8 {
+    match direction {
+        LogDirection::Latest => 0,
+        LogDirection::Forward => 1,
+        LogDirection::Backward => 2,
+    }
+}
+
+fn validate(request: &ApplicationLogRequest) -> Result<(), CommandError> {
     if request.limit_per_level == 0
         || request.limit_per_level > 100
         || request.cursors.len() > 3

@@ -2,6 +2,7 @@ use app_services::{
     analysis_service, artifact_service, case_service, correlation, datasource_service,
     parallel_enum, staging, timeline_service, v2_governance_service,
 };
+use domain::file_catalog::FileRowsRequest;
 use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
@@ -13,7 +14,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 use tempfile::TempDir;
-use transport::commands::GetFileRowsRequest;
 
 #[path = "support/ntfs_catalog.rs"]
 mod ntfs_catalog;
@@ -945,7 +945,7 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
 
             let visible_rows = file_service::get_file_rows_for_request(
                 conn,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some("mft:5".to_string()),
                     offset: 0,
                     limit: 500,
@@ -964,7 +964,7 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
 
             let all_rows = file_service::get_file_rows_for_request(
                 conn,
-                &GetFileRowsRequest {
+                &FileRowsRequest {
                     parent_id: Some("mft:5".to_string()),
                     offset: 0,
                     limit: 500,

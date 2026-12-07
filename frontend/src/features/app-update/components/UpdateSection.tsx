@@ -33,11 +33,7 @@ export function UpdateSection({ model }: { model: ReturnType<typeof useUpdateMod
       </p>
       {['downloading', 'verifying', 'restarting'].includes(phase) && (
         <div className="max-w-xl space-y-1">
-          <Progress
-            aria-label={t('appUpdate.progress')}
-            value={total ? Math.min(100, ((progress?.downloadedBytes ?? 0) / total) * 100) : undefined}
-            indeterminate={!total}
-          />
+          <Progress aria-label={t('appUpdate.progress')} value={model.progressPercent} indeterminate={!total} />
           {progress && (
             <p className="font-mono text-[12px]">
               {t('appUpdate.bytes', { bytes: progress.downloadedBytes.toLocaleString() })}

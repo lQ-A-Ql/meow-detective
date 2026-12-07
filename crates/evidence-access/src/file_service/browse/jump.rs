@@ -1,11 +1,14 @@
+use domain::{
+    evidence_lineage::GenerationRef,
+    file_catalog::{FileJumpContext, FileJumpRequest},
+};
 use domain::{EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
-use transport::{commands::GetFileJumpContextRequest, dto::FileJumpContextDto};
 
 use crate::file_service::{
     metadata::{
-        lookup::{file_entry_to_dto, file_entry_to_tree_node},
+        lookup::{file_entry_to_row, file_entry_to_tree_node},
         sorting::{file_sort_direction, file_sort_key},
     },
     FileServiceError,
@@ -15,13 +18,23 @@ const JUMP_CONTEXT_MAX_ANCESTOR_DEPTH: usize = 256;
 
 pub fn get_file_jump_context(
     conn: &Connection,
-    request: &GetFileJumpContextRequest,
-) -> Result<FileJumpContextDto, FileServiceError> {
-    let mut request = request.clone();
-    request.validate().map_err(FileServiceError::InvalidInput)?;
+    request: &FileJumpRequest,
+    generation: &GenerationRef,
+) -> Result<FileJumpContext, FileServiceError> {
+    if request.page_limit == 0 || request.page_limit > 500 {
+        return Err(FileServiceError::invalid_input(
+            "invalid directory page length",
+        ));
+    }
     let repo = FileRepo::new(conn);
     let target = repo
-        .find_by_id(&FileEntryId(request.file_id.clone()))?
+        .find_by_id(&FileEntryId(
+            request
+                .file_ref
+                .local_id()
+                .ok_or_else(|| FileServiceError::invalid_input("file entry is missing"))?
+                .to_owned(),
+        ))?
         .ok_or_else(|| FileServiceError::not_found("file not found"))?;
     let directory = resolve_jump_directory(&repo, &target)?
         .ok_or_else(|| FileServiceError::not_found("directory not found"))?;
@@ -38,8 +51,8 @@ pub fn get_file_jump_context(
     let ancestor_nodes = ancestor_directories
         .iter()
         .enumerate()
-        .map(|(depth, entry)| file_entry_to_tree_node(entry, depth as u32, Some(true)))
-        .collect::<Vec<_>>();
+        .map(|(depth, entry)| file_entry_to_tree_node(entry, depth as u32, Some(true), generation))
+        .collect::<Result<Vec<_>, _>>()?;
     let index = repo
         .find_entry_position(
             &target,
@@ -50,9 +63,9 @@ pub fn get_file_jump_context(
         .ok_or_else(|| FileServiceError::not_found("target is absent from the directory"))?;
     let row_offset = (index / request.page_limit as u64) * request.page_limit as u64;
 
-    Ok(FileJumpContextDto {
-        target: file_entry_to_dto(&target),
-        directory: file_entry_to_dto(&directory),
+    Ok(FileJumpContext {
+        target: file_entry_to_row(&target, generation)?,
+        directory: file_entry_to_row(&directory, generation)?,
         ancestor_directory_ids,
         ancestor_nodes,
         ancestors_complete,

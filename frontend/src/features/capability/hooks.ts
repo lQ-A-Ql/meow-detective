@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSourceCapabilities, retrySourceCapability } from '@/lib/api/capability';
 import { useCurrentCase } from '@/features/case/hooks';
 import { CAPABILITY_MATRIX_QUERY_KEY } from '@/features/cache-invalidation';
-import type { CapabilityKind, SourceCapability } from '@/types/models';
+import { CapabilityKind, type SourceCapability } from '@/types/models';
 
 export { CAPABILITY_MATRIX_QUERY_KEY };
 
@@ -12,8 +12,13 @@ export function useRetrySourceCapability() {
   const caseId = currentCase.data?.id;
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (request: { dataSourceId: string; capability: 'timeline' | 'artifacts' }) =>
-      retrySourceCapability(request.dataSourceId, request.capability),
+    mutationFn: (request: {
+      dataSourceId: string;
+      capability: CapabilityKind.TIMELINE | CapabilityKind.ARTIFACTS | CapabilityKind.SEARCH;
+    }) => {
+      if (!caseId) throw new Error('No active case');
+      return retrySourceCapability(caseId, request.dataSourceId, request.capability);
+    },
     onMutate: () => ({ caseId }),
     onSettled: (_data, _error, _request, context) => {
       if (context?.caseId) {
@@ -35,7 +40,7 @@ export function useCapabilityMatrix() {
 
   const query = useQuery({
     queryKey: [...CAPABILITY_MATRIX_QUERY_KEY, caseId ?? null],
-    queryFn: getSourceCapabilities,
+    queryFn: () => getSourceCapabilities(caseId!),
     enabled: currentCase.isSuccess && Boolean(caseId),
     staleTime: 15_000,
     retry: false,

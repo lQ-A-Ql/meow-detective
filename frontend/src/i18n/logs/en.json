@@ -26,7 +26,7 @@
   "truncated": "Record reached its length limit",
   "retention": "{{evicted}} evicted · {{dropped}} omitted from files · {{truncated}} truncated",
   "writerFailed": "Log file writer failed",
-  "failedRecords": "{{count}} records failed to write to log files",
+  "failedRecords": "{{records}} records failed to write to log files",
   "retry": "Retry file writer",
   "resizeColumns": "Resize log columns",
   "resizeRows": "Resize warning and error panels"

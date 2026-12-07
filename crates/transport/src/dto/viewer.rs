@@ -66,22 +66,6 @@ pub struct DocumentPreviewDto {
     pub warnings: Vec<String>,
 }
 
-/// Image preview DTO
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImagePreviewDto {
-    /// Data URL (data:mime;base64,...)
-    pub data_url: String,
-    /// MIME type
-    pub mime_type: String,
-    /// Image width (0 if unknown)
-    pub width: u32,
-    /// Image height (0 if unknown)
-    pub height: u32,
-    /// File size in bytes
-    pub size: u64,
-}
-
 /// Bounded image metadata extracted from the evidence bytes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -213,34 +197,6 @@ pub struct ImageStructureHashesDto {
     pub trailing_sha256: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trailing_hashed_bytes: Option<u64>,
-}
-
-/// Media URL DTO
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MediaUrlDto {
-    /// Preview delivery mode.
-    pub mode: MediaPreviewModeDto,
-    /// Media URL. Present for bounded inline previews and scoped protocol previews.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    /// Opaque viewer handle for command-scoped range reads.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub handle_id: Option<String>,
-    /// MIME type
-    pub mime_type: String,
-    /// File size in bytes
-    pub size: u64,
-    /// Whether the frontend can request bounded byte ranges for this media.
-    pub can_read_ranges: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MediaPreviewModeDto {
-    Inline,
-    Protocol,
-    RangeFallback,
 }
 
 pub const DEFAULT_HEX_SEARCH_MAX_MATCHES: u32 = 1_000;

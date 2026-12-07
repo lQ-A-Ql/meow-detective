@@ -1,24 +1,26 @@
-use super::McpHostServiceError;
-use domain::{CaseId, FileEntryId};
+use super::{McpFileExtractionRequest, McpHostServiceError};
+use domain::CaseId;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
 use std::path::{Component, Path, PathBuf};
-use transport::dto::mcp_host::McpHostExtractFileRequestDto;
 
 pub fn resolve_export_destination(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
-    arguments: &serde_json::Value,
+    request: &McpFileExtractionRequest,
 ) -> Result<PathBuf, McpHostServiceError> {
-    let request: McpHostExtractFileRequestDto =
-        serde_json::from_value(arguments.clone()).map_err(|_| McpHostServiceError::InvalidInput)?;
     if request.destination_path.is_some() {
         return Err(McpHostServiceError::InvalidInput);
     }
-    let global = source_kernel::source_db::GlobalFileId::parse(&FileEntryId(request.file_id))
-        .map_err(|_| McpHostServiceError::InvalidInput)?;
+    let (global, scope) = evidence_access::file_service::resolve_catalog_file_reference(
+        case_conn,
+        case_root,
+        case_id,
+        &request.file_ref,
+    )
+    .map_err(McpHostServiceError::File)?;
     if DataSourceRepo::new(case_conn)
         .case_id(&global.data_source_id)
         .map_err(|error| McpHostServiceError::Extraction(error.to_string()))?
@@ -60,6 +62,10 @@ pub fn resolve_export_destination(
         .join("exports")
         .join("mcp")
         .join(&global.data_source_id.0);
+    scope
+        .validate_cached()
+        .map_err(evidence_access::file_service::FileServiceError::from)
+        .map_err(McpHostServiceError::File)?;
     let destination = evidence_access::file_service::prepare_case_managed_export_destination(
         case_conn,
         case_root,

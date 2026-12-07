@@ -2,6 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiErrorDto } from '@/types/models';
 import { FilePreviewKind } from '@/gen/proto/meow/viewer/v1/viewer_pb';
+import { fileReferenceMessage } from '../../../support/file-reference-message';
 
 const mocks = vi.hoisted(() => ({
   useFileHandle: vi.fn(),
@@ -35,12 +36,14 @@ const selectedFile: FileEntryRow = {
   path: '/evidence/picture.tif',
   name: 'picture.tif',
   entryType: 'file',
-  size: 1024,
+  size: 1024n,
   deleted: false,
   hidden: false,
   system: false,
   readOnly: false,
   archive: false,
+  encrypted: false,
+  evidenceRef: fileReferenceMessage('file-1', 'case-1'),
 };
 
 const error: ApiErrorDto = { code: 'E', message: 'boom', category: 'internal', recoverable: true };
@@ -89,7 +92,7 @@ describe('useFilePreview image gating', () => {
     setQueries({ previewKind: 'image', size: 6 * 1024 * 1024 });
     const { result } = renderHook(() =>
       useFilePreview({
-        selectedFile: { ...selectedFile, size: 6 * 1024 * 1024 },
+        selectedFile: { ...selectedFile, size: 6n * 1024n * 1024n },
         viewerTab: 'preview',
         caseId: 'case-1',
       }),

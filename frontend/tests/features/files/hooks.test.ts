@@ -8,6 +8,7 @@ import { create } from '@bufbuild/protobuf';
 import { FileRangeSchema } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 import { SourceRevisionRefSchema } from '@/gen/proto/meow/common/v1/identity_pb';
 import { EvidenceBindingSchema } from '@/gen/proto/meow/evidence/v1/binding_pb';
+import { fileReferenceMessage } from '../../support/file-reference-message';
 
 const viewerSource = create(SourceRevisionRefSchema, {
   caseId: 'viewer-case',
@@ -303,10 +304,10 @@ describe('files hooks', () => {
 
   describe('preview hook gating', () => {
     it('keeps handle and hex range calls idle when disabled', () => {
-      const { result: handleResult } = renderHook(() => useFileHandle('file-disabled', false), {
+      const { result: handleResult } = renderHook(() => useFileHandle(fileReferenceMessage('file-disabled'), false), {
         wrapper: createWrapper(),
       });
-      const { result: viewerResult } = renderHook(() => useFileViewer('file-disabled', false), {
+      const { result: viewerResult } = renderHook(() => useFileViewer(fileReferenceMessage('file-disabled'), false), {
         wrapper: createWrapper(),
       });
 
@@ -352,7 +353,7 @@ describe('files hooks', () => {
         data: new Uint8Array([0x41]),
       });
 
-      const { result, rerender, unmount } = renderHook(({ enabled }) => useFileViewer('file-tab-toggle', enabled), {
+      const { result, rerender, unmount } = renderHook(({ enabled }) => useFileViewer(fileReferenceMessage('file-tab-toggle'), enabled), {
         initialProps: { enabled: true },
         wrapper: createWrapper(),
       });
@@ -384,7 +385,7 @@ describe('files hooks', () => {
         data: Uint8Array.from({ length: 4096 }, (_, index) => index % 256),
       });
 
-      const { result } = renderHook(() => useFileViewer('file-small'), {
+      const { result } = renderHook(() => useFileViewer(fileReferenceMessage('file-small')), {
         wrapper: createWrapper(),
       });
 
@@ -419,7 +420,7 @@ describe('files hooks', () => {
           data: new Uint8Array([0x45, 0x46, 0x47, 0x48]),
         });
 
-      const { result } = renderHook(() => useFileViewer('file-large'), {
+      const { result } = renderHook(() => useFileViewer(fileReferenceMessage('file-large')), {
         wrapper: createWrapper(),
       });
 
@@ -466,7 +467,7 @@ describe('files hooks', () => {
         data: new Uint8Array([0x4d, 0x5a, 0x00, 0xff]),
       });
 
-      const { result } = renderHook(() => useFileViewer('file-raw-only'), {
+      const { result } = renderHook(() => useFileViewer(fileReferenceMessage('file-raw-only')), {
         wrapper: createWrapper(),
       });
 
@@ -506,7 +507,7 @@ describe('files hooks', () => {
         )
         .mockReturnValueOnce(nextRange.promise);
 
-      const { result } = renderHook(() => useFileViewer('file-range-dedupe'), {
+      const { result } = renderHook(() => useFileViewer(fileReferenceMessage('file-range-dedupe')), {
         wrapper: createWrapper(),
       });
 
@@ -537,7 +538,7 @@ describe('files hooks', () => {
         data: Uint8Array.from({ length: 100 }, (_, index) => index & 0xff),
       });
 
-      const { result } = renderHook(() => useFileViewer('file:short-read'), {
+      const { result } = renderHook(() => useFileViewer(fileReferenceMessage('file:short-read')), {
         wrapper: createWrapper(),
       });
 
@@ -570,7 +571,7 @@ describe('files hooks', () => {
           create(FileRangeSchema, { sourceRevision: viewerSource, offset: 0n, data: new Uint8Array([0x41]) }),
         );
 
-        const { result } = renderHook(() => useFileViewer('file:oversized-window'), {
+        const { result } = renderHook(() => useFileViewer(fileReferenceMessage('file:oversized-window')), {
           wrapper: createWrapper(),
         });
 
@@ -625,7 +626,7 @@ describe('files hooks', () => {
             }),
           );
 
-        const { result } = renderHook(() => useFileViewer('file:stale'), {
+        const { result } = renderHook(() => useFileViewer(fileReferenceMessage('file:stale')), {
           wrapper: createWrapper(),
         });
 
@@ -674,7 +675,7 @@ describe('files hooks', () => {
           recoverable: true,
         });
 
-      const { result } = renderHook(() => useFileViewer('file:range-error'), {
+      const { result } = renderHook(() => useFileViewer(fileReferenceMessage('file:range-error')), {
         wrapper: createWrapper(),
       });
 
@@ -694,7 +695,7 @@ describe('files hooks', () => {
       });
       mocks.readFileRange.mockRejectedValue(new Error('range failed'));
 
-      const { result } = renderHook(() => useFileViewer('file-range-failed'), {
+      const { result } = renderHook(() => useFileViewer(fileReferenceMessage('file-range-failed')), {
         wrapper: createWrapper(),
       });
 
@@ -717,7 +718,7 @@ describe('files hooks', () => {
           mime: 'application/octet-stream',
         });
 
-      const { result, unmount } = renderHook(() => useFileHandle('file-strict'), {
+      const { result, unmount } = renderHook(() => useFileHandle(fileReferenceMessage('file-strict')), {
         wrapper: createStrictWrapper(),
       });
 
@@ -733,7 +734,7 @@ describe('files hooks', () => {
       const pending = deferred<{ handleId: string; size: bigint; mime: string }>();
       mocks.openFileHandle.mockReturnValue(pending.promise);
 
-      const { unmount } = renderHook(() => useFileHandle('file-pending'), {
+      const { unmount } = renderHook(() => useFileHandle(fileReferenceMessage('file-pending')), {
         wrapper: createWrapper(),
       });
       unmount();

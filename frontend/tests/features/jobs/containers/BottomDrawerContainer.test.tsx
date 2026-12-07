@@ -30,7 +30,7 @@ const publishingPhase: ImportPhaseProgress = {
   state: 'running',
   percent: 99,
   detail: 'Publishing',
-  metrics: { rssMb: 0, workers: 1, rowsProcessed: 0, bytesProcessed: 0, warnings: 0, skipped: 0, failed: 0 },
+  metrics: { rssMb: 0n, workers: 1, rowsProcessed: 0n, bytesProcessed: 0n, warnings: 0, skipped: 0, failed: 0 },
   partialResults: [],
   cancellable: false,
   cancelRequested: false,

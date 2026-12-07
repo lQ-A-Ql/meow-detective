@@ -22,7 +22,7 @@ pub fn inspect_ntfs_file_for_case(
     file_id: &str,
 ) -> Result<NtfsTechnicalFileDto, FileServiceError> {
     let (global, source_conn) = open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
-    let mut context = SourceReadContext::new(
+    let context = SourceReadContext::new(
         &source_conn,
         case_conn,
         case_root,
@@ -30,7 +30,15 @@ pub fn inspect_ntfs_file_for_case(
         &global.data_source_id,
     )
     .with_bitlocker_runtime(bitlocker_runtime.clone());
-    let descriptor = descriptor_for_file_with_cache(&mut context, &global.local_id)?;
+    inspect_ntfs_for_context(context, &global.local_id.0)
+}
+
+pub fn inspect_ntfs_for_context(
+    mut context: SourceReadContext<'_>,
+    file_id: &str,
+) -> Result<NtfsTechnicalFileDto, FileServiceError> {
+    let file_id = domain::FileEntryId(file_id.into());
+    let descriptor = descriptor_for_file_with_cache(&mut context, &file_id)?;
     let candidate = descriptor.partition_candidates.first().ok_or_else(|| {
         FileServiceError::Unsupported(
             "NTFS inspection requires an image-backed NTFS file".to_string(),
@@ -49,7 +57,7 @@ pub fn inspect_ntfs_file_for_case(
         ));
     }
     let ntfs = NtfsReader::open(reader, offset).map_err(FileServiceError::Io)?;
-    let inode = parse_mft_inode(&global.local_id.0, candidate.partition_index)?;
+    let inode = parse_mft_inode(&file_id.0, candidate.partition_index)?;
     ntfs.inspect_file_by_inode(inode)
         .map(convert_file)
         .map_err(FileServiceError::Io)

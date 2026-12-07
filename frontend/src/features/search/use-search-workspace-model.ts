@@ -9,7 +9,9 @@ import { useSearchSelection } from '@/features/search/use-search-page-model';
 import { useSearchPreviewModel } from '@/features/search/use-search-preview-model';
 import { useCapabilityMatrix } from '@/features/capability/hooks';
 import { isSourceCapabilityEligible } from '@/features/capability/gating';
+import { CapabilityKind } from '@/types/models';
 import type { SearchFileHit, SearchRequestOptions, SearchSortDirection, SearchSortKey } from '@/types/models';
+import { fileReferenceKey, requireFileReference } from '@/lib/evidence-reference';
 
 /**
  * A single click opens the preview dialog, a double click locates the file in the
@@ -49,7 +51,10 @@ export function useSearchWorkspaceModel() {
   }
   const { data: capabilityMatrix } = useCapabilityMatrix();
   const indexSources = useMemo(
-    () => (dataSources ?? []).filter((source) => isSourceCapabilityEligible(capabilityMatrix, source.id, 'catalog')),
+    () =>
+      (dataSources ?? []).filter((source) =>
+        isSourceCapabilityEligible(capabilityMatrix, source.id, CapabilityKind.CATALOG),
+      ),
     [dataSources, capabilityMatrix],
   );
   const [indexTarget, setIndexTarget] = useState<{ caseId?: string; sourceId?: string }>({ caseId });
@@ -64,7 +69,9 @@ export function useSearchWorkspaceModel() {
     () =>
       Array.from(
         new Map(
-          searchQuery.data?.pages.flatMap((page) => page.items).map((hit) => [hit.fileId, hit] as const) ?? [],
+          searchQuery.data?.pages
+            .flatMap((page) => page.items)
+            .map((hit) => [fileReferenceKey(hit.evidenceRef), hit] as const) ?? [],
         ).values(),
       ),
     [searchQuery.data],
@@ -139,7 +146,7 @@ export function useSearchWorkspaceModel() {
       cancelPendingPreview();
       setSelectedSearchHitId(hit.fileId);
       preview.onOpenChange(false);
-      fileNavigation.jump(hit.fileId);
+      fileNavigation.jump(requireFileReference(hit.evidenceRef));
     },
     [cancelPendingPreview, fileNavigation, preview, setSelectedSearchHitId],
   );

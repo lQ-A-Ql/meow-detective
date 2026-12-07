@@ -1,7 +1,6 @@
 import type { QueryClient, QueryFilters } from '@tanstack/react-query';
 import type {
   CapabilityEventPayload,
-  CapabilityKind,
   CapabilityMatrix,
   CapabilityStatusChangedPayload,
   EventTopic,
@@ -9,6 +8,9 @@ import type {
   PartialResult,
   PartialResultKind,
 } from '@/types/models';
+import { CapabilityKind, CapabilityState } from '@/types/models';
+import { create } from '@bufbuild/protobuf';
+import { CapabilityProgressSchema } from '@/gen/proto/meow/capability/v1/capability_pb';
 
 export const CAPABILITY_MATRIX_QUERY_KEY = ['capability', 'matrix'] as const;
 
@@ -180,19 +182,20 @@ export function invalidateCacheStatusQueries(
 }
 
 const capabilityProjectionKeys: Record<CapabilityKind, ProjectionKey[]> = {
-  catalog: ['files', 'caseDataSources', 'caseMetrics', 'emulationPreflight'],
-  search: ['search'],
-  timeline: ['timeline', 'graph', 'analysis', 'caseMetrics', 'caseRecentObjects'],
-  graph: ['graph'],
-  platformFacts: ['analysis', 'caseDataSources', 'caseMetrics'],
-  artifacts: ['artifacts', 'analysis', 'timeline', 'graph', 'caseMetrics', 'caseRecentObjects'],
+  [CapabilityKind.UNSPECIFIED]: [],
+  [CapabilityKind.CATALOG]: ['files', 'caseDataSources', 'caseMetrics', 'emulationPreflight'],
+  [CapabilityKind.SEARCH]: ['search'],
+  [CapabilityKind.TIMELINE]: ['timeline', 'graph', 'analysis', 'caseMetrics', 'caseRecentObjects'],
+  [CapabilityKind.GRAPH]: ['graph'],
+  [CapabilityKind.PLATFORM_FACTS]: ['analysis', 'caseDataSources', 'caseMetrics'],
+  [CapabilityKind.ARTIFACTS]: ['artifacts', 'analysis', 'timeline', 'graph', 'caseMetrics', 'caseRecentObjects'],
 };
 
 function invalidateCapabilityPublication(queryClient: QueryInvalidator, payload: CapabilityStatusChangedPayload) {
   const { caseId, dataSourceId, capability, state } = payload;
   if (!caseId) return;
   void queryClient.invalidateQueries({ queryKey: [...CAPABILITY_MATRIX_QUERY_KEY, caseId] });
-  if (!capability || !state || ['pending', 'queued', 'running'].includes(state)) return;
+  if (!capability || !state || [CapabilityState.PENDING, CapabilityState.QUEUED, CapabilityState.RUNNING].includes(state)) return;
   void queryClient.invalidateQueries({ queryKey: projectionQueryKeys.infrastructure });
   const roots = new Set<string>(capabilityProjectionKeys[capability].map((key) => projectionQueryKeys[key][0]));
   const filters: QueryFilters = {
@@ -209,17 +212,30 @@ function invalidateCapabilityPublication(queryClient: QueryInvalidator, payload:
 }
 
 function updateCapabilityProgress(queryClient: QueryInvalidator, payload: CapabilityEventPayload) {
-  const { caseId, dataSourceId, capability, done, total, phase } = payload;
-  if (!caseId || !dataSourceId || !capability || done === undefined) return;
+  const { caseId, dataSourceId, capability, done, total, phase, attemptId } = payload;
+  if (!caseId || !dataSourceId || !capability || !attemptId || done === undefined) return;
   const queryKey = [...CAPABILITY_MATRIX_QUERY_KEY, caseId];
   queryClient.setQueryData<CapabilityMatrix>(queryKey, (current) =>
     current
       ? {
-          sources: current.sources.map((row) =>
-            row.dataSourceId === dataSourceId && row.capability === capability
-              ? { ...row, progress: { done, ...(total === undefined ? {} : { total }), ...(phase ? { phase } : {}) } }
-              : row,
-          ),
+          ...current,
+          sources: current.sources.map((row) => {
+            const attempt = row.activeAttempt;
+            if (
+              row.dataSourceId !== dataSourceId ||
+              row.capability !== capability ||
+              attempt?.attemptId !== attemptId
+            ) {
+              return row;
+            }
+            return {
+              ...row,
+              activeAttempt: {
+                ...attempt,
+                progress: create(CapabilityProgressSchema, { done, total, phase }),
+              },
+            };
+          }),
         }
       : current,
   );
@@ -237,7 +253,7 @@ export function invalidateEventProjectionQueries(
       return;
     case 'timeline-updated':
       if (payload.caseId) {
-        invalidateCapabilityPublication(queryClient, { ...payload, capability: 'timeline', state: 'ready' });
+        invalidateCapabilityPublication(queryClient, { ...payload, capability: CapabilityKind.TIMELINE, state: CapabilityState.READY });
       } else {
         scheduleProjectionInvalidation(queryClient, ['timeline', 'capabilities']);
       }

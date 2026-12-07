@@ -12,6 +12,9 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+#[path = "support/evidence_case.rs"]
+mod evidence_case;
+
 const ROWS: &[&str] = &[
     "Windows/System32/config/SYSTEM",
     "Windows/System32/config/SAM",
@@ -48,27 +51,34 @@ fn liuyang_classification_board_uses_magic_bytes() {
     let fs = open_ntfs(&fixture);
 
     let mut paths = HashMap::new();
-    let conn = rusqlite::Connection::open_in_memory().expect("in-memory db");
-    conn.execute_batch(
-        "CREATE TABLE file_entries(
-            id TEXT PRIMARY KEY, parent_id TEXT, data_source_id TEXT, path TEXT, name TEXT,
-            entry_type TEXT, size INTEGER, ext TEXT, deleted INTEGER, hidden INTEGER,
-            system INTEGER, created_at TEXT, modified_at TEXT, accessed_at TEXT,
-            changed_at TEXT, hash_sha256 TEXT
-        );",
-    )
-    .expect("create file_entries");
+    let case = evidence_case::EvidenceCase::new();
+    let connection = case.active.connection().unwrap();
+    let conn = case.source(
+        &connection,
+        "classification",
+        &fixture,
+        domain::DataSourceKind::E01,
+    );
     for (index, path) in ROWS.iter().enumerate() {
-        let name = path.rsplit('/').next().unwrap();
-        let ext = name.rsplit('.').next().filter(|e| *e != name).unwrap_or("");
+        let (parent, name) = path.rsplit_once('/').unwrap();
+        let node = fs
+            .list_children(parent)
+            .unwrap()
+            .into_iter()
+            .find(|node| node.name == name)
+            .expect("selected file metadata");
         let id = format!("file:{index}");
         paths.insert(id.clone(), *path);
-        conn.execute(
-            "INSERT INTO file_entries VALUES (?1, NULL, 'ds-1', ?2, ?3, 'file', 4096, ?4, 0, 0, 0, '', '', '', '', '')",
-            rusqlite::params![id, format!("[P3]/{path}"), name, ext],
-        )
-        .expect("insert file row");
+        evidence_case::entry(
+            &conn,
+            "classification",
+            &id,
+            &format!("[P3]/{path}"),
+            node.size,
+        );
     }
+    let reference = case.file_reference(&connection, "ds:classification:file:0");
+    let generation = reference.generation().unwrap();
 
     let mut reader = |file_id: &FileEntryId| -> Result<Vec<u8>, String> {
         let path = paths
@@ -90,7 +100,8 @@ fn liuyang_classification_board_uses_magic_bytes() {
         Ok(header)
     };
 
-    let board = build_file_classification_board(&conn, 300, &mut reader).expect("build board");
+    let board =
+        build_file_classification_board(&conn, 300, generation, &mut reader).expect("build board");
     eprintln!(
         "board: files={} magic={} groups={}",
         board.total_files,

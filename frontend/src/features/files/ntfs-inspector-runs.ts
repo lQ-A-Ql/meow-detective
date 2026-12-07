@@ -5,11 +5,11 @@ const DISPLAYED_RUN_LIMIT = 32;
 /** Produce a bounded display projection and retain the full run count. */
 export function ntfsInspectorRuns(technical?: NtfsTechnicalFile, page = 0) {
   const rows: {
-    logicalOffset: number;
-    absoluteLcn?: number | null;
-    relativeLcn?: number | null;
-    physicalOffset?: number | null;
-    clusterCount: number;
+    logicalOffset: bigint;
+    absoluteLcn?: bigint;
+    relativeLcn?: bigint;
+    physicalOffset?: bigint;
+    clusterCount: bigint;
     header: number;
     lengthFieldSize: number;
     offsetFieldSize: number;
@@ -34,7 +34,7 @@ export function ntfsInspectorRuns(technical?: NtfsTechnicalFile, page = 0) {
           logicalOffset: run.logicalOffset,
           absoluteLcn: run.absoluteLcn,
           clusterCount: run.clusterCount,
-          rawHex: run.raw.map((value) => value.toString(16).padStart(2, '0')).join(' '),
+          rawHex: Array.from(run.raw, (value) => value.toString(16).padStart(2, '0')).join(' '),
         });
       recordOffset += run.raw.length;
     }

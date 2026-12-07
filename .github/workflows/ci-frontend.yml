@@ -52,7 +52,6 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/check-dto-drift.ps1
-          ./scripts/check-event-topic-drift.ps1
       - name: Media protocol guard
         shell: pwsh
         run: ./scripts/check-media-protocol-guard.ps1

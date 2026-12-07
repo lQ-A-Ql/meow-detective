@@ -54,6 +54,7 @@ vi.mock('@/features/files/hooks/use-file-navigation', () => ({
 }));
 
 import { useSearchWorkspaceModel } from '@/features/search/use-search-workspace-model';
+import { fileReference } from '../../support/evidence-reference';
 
 function wrapper(initialEntry = '/search') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -145,6 +146,9 @@ describe('useSearchWorkspaceModel', () => {
     });
     const hit = {
       fileId: 'file-1',
+      evidenceRef: fileReference('source-1', 'file-1'),
+      matchSource: 'filename',
+      matchedSources: ['filename'],
       dataSourceId: 'source-1',
       dataSourceName: '检材2.E01',
       name: 'report.txt',
@@ -174,6 +178,9 @@ describe('useSearchWorkspaceModel', () => {
     });
     const hit = {
       fileId: 'file-2',
+      evidenceRef: fileReference('source-1', 'file-2'),
+      matchSource: 'filename',
+      matchedSources: ['filename'],
       dataSourceId: 'source-1',
       dataSourceName: '检材2.E01',
       name: 'secret.txt',
@@ -192,6 +199,6 @@ describe('useSearchWorkspaceModel', () => {
 
     expect(mocks.openPreview).not.toHaveBeenCalled();
     expect(mocks.closePreview).toHaveBeenCalledWith(false);
-    expect(mocks.jump).toHaveBeenCalledWith('file-2');
+    expect(mocks.jump).toHaveBeenCalledWith(hit.evidenceRef);
   });
 });

@@ -1,14 +1,34 @@
+use serde_json::json;
 use transport::commands::{
-    AppSettingsDto, ClassifyFilesRequest, ExportDeletedRecoveryRequest, ExtractFileRequest,
-    FileSortDirectionDto, FileSortKeyDto, GetArtifactByIdRequest, GetArtifactRowsRequest,
-    GetEvtxEventSummaryRequest, GetFileChildrenRequest, GetFileJumpContextRequest,
-    GetFileRowsRequest, GetFileTreeRequest, GetTimelineEventByIdRequest, GetTimelineFacetsRequest,
-    GetTimelineRequest, ImportDataSourceRequest, ImportSourceKindDto, ImportTargetPlatformDto,
-    ListDeletedRecoveriesRequest, ReadDeletedRecoveryRangeRequest,
+    ClassifyFilesRequest, ExportDeletedRecoveryRequest, GetArtifactByIdRequest,
+    GetArtifactRowsRequest, GetEvtxEventSummaryRequest, GetTimelineEventByIdRequest,
+    GetTimelineFacetsRequest, GetTimelineRequest, ImportDataSourceRequest, ImportSourceKindDto,
+    ImportTargetPlatformDto, ListDeletedRecoveriesRequest, ReadDeletedRecoveryRangeRequest,
     RebuildTimelineProjectionRequest, RunDeletedRecoveryRequest,
-    SearchDeletedRecoveriesByHashRequest, SearchFilesRequest,
+    SearchDeletedRecoveriesByHashRequest,
 };
 use transport::dto::{EvtxEventViewDto, LocalDiskDto};
+use transport::proto::meow::evidence::v1 as wire;
+use transport::proto_json::from_value;
+
+fn file_reference() -> wire::EvidenceRef {
+    transport::evidence_reference::to_proto(
+        &domain::evidence_lineage::EvidenceRef::file(
+            domain::evidence_lineage::GenerationRef::new(
+                domain::structure::SourceRevisionRef {
+                    case_id: "case".into(),
+                    source_id: "source".into(),
+                    revision: 1,
+                },
+                "catalog",
+            )
+            .unwrap(),
+            domain::FileEntryId("file-1".into()),
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
 
 #[test]
 fn classify_files_request_deserializes_sample_size() {
@@ -61,26 +81,26 @@ fn import_source_rejects_reserved_device_names() {
 
 #[test]
 fn extract_file_request_rejects_device_destination() {
-    let request = ExtractFileRequest {
+    let request = wire::ExtractFileRequest {
         operation_id: "extract-operation-1".to_string(),
-        file_id: "file-1".to_string(),
+        file_ref: Some(file_reference()),
         destination_path: r"\\.\PhysicalDrive0".to_string(),
         overwrite: false,
     };
 
-    assert!(request.validate().is_err());
+    assert!(transport::catalog::extraction_request(request).is_err());
 }
 
 #[test]
 fn extract_file_request_rejects_invalid_operation_id() {
-    let request = ExtractFileRequest {
+    let request = wire::ExtractFileRequest {
         operation_id: "invalid operation id".to_string(),
-        file_id: "file-1".to_string(),
+        file_ref: Some(file_reference()),
         destination_path: r"C:\exports\file.bin".to_string(),
         overwrite: false,
     };
 
-    assert!(request.validate().is_err());
+    assert!(transport::catalog::extraction_request(request).is_err());
 }
 
 #[test]
@@ -243,68 +263,8 @@ fn timeline_requests_normalize_rfc3339_boundaries_and_bound_facets() {
 }
 
 #[test]
-fn app_settings_rejects_missing_case_root() {
-    let settings = AppSettingsDto {
-        case_root: "Z:/definitely/missing/forensics/path".to_string(),
-        ..Default::default()
-    };
-
-    assert!(settings.validate().is_err());
-}
-
-#[test]
-fn app_settings_rejects_zero_import_workers() {
-    let settings = AppSettingsDto {
-        case_root: std::env::temp_dir().display().to_string(),
-        max_import_workers: Some(0),
-        ..Default::default()
-    };
-
-    assert!(settings.validate().is_err());
-}
-
-#[test]
-fn app_settings_rejects_zero_analysis_workers() {
-    let settings = AppSettingsDto {
-        case_root: std::env::temp_dir().display().to_string(),
-        max_analysis_workers: Some(0),
-        ..Default::default()
-    };
-
-    assert!(settings.validate().is_err());
-}
-
-#[test]
-fn app_settings_defaults_to_metadata_only_import_analysis() {
-    let settings: AppSettingsDto = serde_json::from_str(&format!(
-        r#"{{"caseRoot":"{}","imageSearchPaths":[],"devEventTrace":false}}"#,
-        std::env::temp_dir()
-            .display()
-            .to_string()
-            .replace('\\', "\\\\")
-    ))
-    .unwrap();
-
-    assert_eq!(settings.import_analysis_mode, "metadataOnly");
-    settings.validate().unwrap();
-}
-
-#[test]
-fn app_settings_rejects_unknown_import_analysis_mode() {
-    let settings = AppSettingsDto {
-        case_root: std::env::temp_dir().display().to_string(),
-        import_analysis_mode: "deepMagic".to_string(),
-        ..Default::default()
-    };
-
-    assert!(settings.validate().is_err());
-}
-
-#[test]
 fn report_scope_defaults_include_structured_sections() {
-    let request: transport::commands::ExportReportRequest =
-        serde_json::from_str(r#"{"caseId":"case-1","format":"json"}"#).unwrap();
-    let scope = request.scope;
+    let scope = domain::report::ReportScope::default();
     assert!(scope.operating_system);
     assert!(scope.hardware);
     assert!(scope.browsers);
@@ -317,19 +277,18 @@ fn report_scope_defaults_include_structured_sections() {
             .len(),
         4
     );
-    assert!(
-        serde_json::from_str::<transport::commands::ExportReportRequest>(
-            r#"{"caseId":"case-1","format":"json","scope":{"fullTimeline":true}}"#
-        )
-        .is_err()
-    );
 }
 
 #[test]
-fn file_rows_request_deserializes_show_hidden_camel_case() {
-    let request: GetFileRowsRequest =
-        serde_json::from_str(r#"{"parentId":"root","offset":10,"limit":50,"showHidden":true}"#)
-            .unwrap();
+fn file_rows_request_preserves_show_hidden_and_page_range() {
+    let request = transport::catalog::rows_request(
+        from_value(
+            "meow.evidence.v1.GetFileRowsRequest",
+            json!({"parentId":"root","offset":"10","limit":50,"showHidden":true}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
 
     assert_eq!(request.parent_id.as_deref(), Some("root"));
     assert_eq!(request.offset, 10);
@@ -339,31 +298,47 @@ fn file_rows_request_deserializes_show_hidden_camel_case() {
 
 #[test]
 fn file_tree_request_defaults_show_hidden_to_false() {
-    let request: GetFileTreeRequest = serde_json::from_str("{}").unwrap();
+    let request = wire::GetFileTreeRequest::default();
     assert!(!request.show_hidden);
 }
 
 #[test]
-fn file_children_request_deserializes_show_hidden_camel_case() {
-    let request: GetFileChildrenRequest =
-        serde_json::from_str(r#"{"parentId":"root","showHidden":true}"#).unwrap();
+fn file_children_request_preserves_show_hidden() {
+    let request = transport::catalog::children_request(
+        from_value(
+            "meow.evidence.v1.GetFileChildrenRequest",
+            json!({"parentId":"root","showHidden":true}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
 
     assert_eq!(request.parent_id, "root");
     assert!(request.show_hidden);
 }
 
 #[test]
-fn file_jump_context_request_deserializes_sort_and_limit() {
-    let request: GetFileJumpContextRequest = serde_json::from_str(
-        r#"{"fileId":"file-1","showHidden":true,"pageLimit":250,"sortKey":"modifiedAt","sortDirection":"desc"}"#,
-    )
+fn file_jump_context_request_preserves_file_reference_sort_and_limit() {
+    let request = transport::catalog::jump_request(wire::GetFileJumpContextRequest {
+        file_ref: Some(file_reference()),
+        show_hidden: true,
+        page_limit: Some(250),
+        sort_key: wire::FileSortKey::ModifiedAt as i32,
+        sort_direction: wire::FileSortDirection::Desc as i32,
+    })
     .unwrap();
 
-    assert_eq!(request.file_id, "file-1");
+    assert_eq!(request.file_ref.local_id(), Some("file-1"));
     assert!(request.show_hidden);
     assert_eq!(request.page_limit, 250);
-    assert_eq!(request.sort_key, FileSortKeyDto::ModifiedAt);
-    assert_eq!(request.sort_direction, FileSortDirectionDto::Desc);
+    assert!(matches!(
+        request.sort_key,
+        domain::file_catalog::FileSortKey::ModifiedAt
+    ));
+    assert!(matches!(
+        request.sort_direction,
+        domain::file_catalog::FileSortDirection::Desc
+    ));
 }
 
 #[test]
@@ -506,7 +481,7 @@ fn artifact_cursor_rejects_offset_and_oversized_values() {
 
 #[test]
 fn search_cursor_rejects_offset_and_oversized_values() {
-    let mut with_offset = SearchFilesRequest {
+    let with_offset = transport::proto::meow::search::v1::SearchFilesRequest {
         query: "evidence".to_string(),
         match_path: false,
         entry_type: Default::default(),
@@ -515,12 +490,12 @@ fn search_cursor_rejects_offset_and_oversized_values() {
         sort_key: Default::default(),
         sort_direction: Default::default(),
         offset: 1,
-        limit: 50,
+        limit: Some(50),
         cursor: Some("v1.payload.digest".to_string()),
     };
-    assert!(with_offset.validate().is_err());
+    assert!(transport::search::request(with_offset).is_err());
 
-    let mut oversized = SearchFilesRequest {
+    let oversized = transport::proto::meow::search::v1::SearchFilesRequest {
         query: "evidence".to_string(),
         match_path: false,
         entry_type: Default::default(),
@@ -529,10 +504,10 @@ fn search_cursor_rejects_offset_and_oversized_values() {
         sort_key: Default::default(),
         sort_direction: Default::default(),
         offset: 0,
-        limit: 50,
+        limit: Some(50),
         cursor: Some("x".repeat(transport::paging::MAX_OPAQUE_CURSOR_LENGTH + 1)),
     };
-    assert!(oversized.validate().is_err());
+    assert!(transport::search::request(oversized).is_err());
 }
 
 #[test]

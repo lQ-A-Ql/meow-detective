@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
+use domain::file_catalog::FileExtractionResult;
 use domain::FileEntryId;
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
-use transport::dto::FileExtractionResultDto;
 
 use crate::file_service::{source_read::SourceExtractionMode, FileServiceError, SourceReadContext};
 
@@ -16,7 +16,7 @@ pub fn extract_file_to_destination(
     file_id: &str,
     destination_path: &Path,
     overwrite: bool,
-) -> Result<FileExtractionResultDto, FileServiceError> {
+) -> Result<FileExtractionResult, FileServiceError> {
     let entry = FileRepo::new(conn)
         .find_by_id(&FileEntryId(file_id.to_string()))?
         .ok_or_else(|| FileServiceError::not_found("File not found"))?;
@@ -48,7 +48,7 @@ pub(crate) struct SourceExtractionRequest<'a, 'progress> {
 pub(crate) fn extract_source_file(
     context: &mut SourceReadContext<'_>,
     request: SourceExtractionRequest<'_, '_>,
-) -> Result<FileExtractionResultDto, FileServiceError> {
+) -> Result<FileExtractionResult, FileServiceError> {
     let plan = context.extraction_plan_by_id(request.local_file_id)?;
     let destination = policy::prepare_destination(
         request.destination_path,
@@ -104,12 +104,12 @@ fn extraction_result(
     source_size: Option<u64>,
     destination: &Path,
     copied: copy::StreamCopyResult,
-) -> FileExtractionResultDto {
+) -> FileExtractionResult {
     let destination_file_name = destination
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "extracted-file".to_string());
-    FileExtractionResultDto {
+    FileExtractionResult {
         file_id: file_id.to_string(),
         bytes_written: copied.bytes_written,
         source_size,

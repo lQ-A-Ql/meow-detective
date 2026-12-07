@@ -12,6 +12,9 @@ import type { ApiErrorDto, FileEntryRow } from '@/types/models';
 import type { FilePreviewKind, PreviewViewerTab } from '@/components/preview/FilePreviewTabs';
 import { errorMessage, isApiErrorDto } from '@/lib/errors';
 import { FilePreviewKind as ProtoPreviewKind } from '@/gen/proto/meow/viewer/v1/viewer_pb';
+import { useMemo, useRef, useState } from 'react';
+import { getFileMetadata } from '@/lib/api/files';
+import { fileReferenceKey, sameFileReference } from '@/lib/evidence-reference';
 
 interface UseFilePreviewOptions {
   selectedFile: FileEntryRow | undefined;
@@ -49,10 +52,17 @@ function normalizePreviewError(error: unknown): ApiErrorDto | null {
   };
 }
 
-export function useFilePreview({ selectedFile, viewerTab, caseId }: UseFilePreviewOptions) {
+export function useFilePreview({ selectedFile: inputFile, viewerTab, caseId }: UseFilePreviewOptions) {
+  const inputKey = `${caseId ?? ''}:${inputFile?.id ?? ''}:${fileReferenceKey(inputFile?.evidenceRef)}`;
+  const owner = useMemo(() => ({ key: inputKey }), [inputKey]);
+  const activeOwner = useRef(owner);
+  activeOwner.current = owner;
+  const [refreshed, setRefreshed] = useState<{ owner: typeof owner; file: FileEntryRow }>();
+  const [refreshError, setRefreshError] = useState<{ owner: typeof owner; error: unknown }>();
+  const selectedFile = refreshed?.owner === owner ? refreshed.file : inputFile;
   const needsPreviewHandle = viewerTab === 'preview' && Boolean(selectedFile?.id);
   const needsMetadataHandle = viewerTab === 'metadata' && Boolean(selectedFile?.id);
-  const handleQuery = useFileHandle(selectedFile?.id, needsPreviewHandle || needsMetadataHandle, caseId);
+  const handleQuery = useFileHandle(selectedFile?.evidenceRef, needsPreviewHandle || needsMetadataHandle, caseId);
   const fileHandle = handleQuery.data;
   const detectedPreviewKind = getPreviewKindFromHandle(fileHandle?.previewKind);
   const previewKind = detectedPreviewKind;
@@ -65,17 +75,23 @@ export function useFilePreview({ selectedFile, viewerTab, caseId }: UseFilePrevi
   const mediaPreviewEnabled =
     viewerTab === 'preview' && (previewKind === 'video' || previewKind === 'audio') && Boolean(selectedFile?.id);
   const documentPreviewEnabled = viewerTab === 'preview' && previewKind === 'document' && Boolean(selectedFile?.id);
-  const viewerQuery = useFileViewer(selectedFile?.id, hexPreviewEnabled, caseId);
+  const viewerQuery = useFileViewer(selectedFile?.evidenceRef, hexPreviewEnabled, caseId);
   const { data: viewer, setJumpOffsetInput, jumpToOffset, loadNextRange, loadPreviousRange } = viewerQuery;
-  const textQuery = useTextPreview(selectedFile?.id, textPreviewEnabled, caseId);
-  const imageQuery = useImagePreview(selectedFile?.id, imagePreviewEnabled, caseId);
+  const textQuery = useTextPreview(fileHandle?.handleId, textPreviewEnabled, caseId, selectedFile?.evidenceRef);
+  const imageQuery = useImagePreview(fileHandle?.handleId, imagePreviewEnabled, caseId, selectedFile?.evidenceRef);
   const imageMetadataQuery = useImageMetadata(
-    selectedFile?.id,
+    fileHandle?.handleId,
     Boolean(selectedFile?.id) && (detectedPreviewKind === 'image' || detectedPreviewKind === 'imageMetadataOnly'),
     caseId,
+    selectedFile?.evidenceRef,
   );
-  const mediaQuery = useMediaUrl(selectedFile?.id, mediaPreviewEnabled, caseId);
-  const documentQuery = useDocumentPreview(selectedFile?.id, documentPreviewEnabled, caseId);
+  const mediaQuery = useMediaUrl(fileHandle?.handleId, mediaPreviewEnabled, caseId, selectedFile?.evidenceRef);
+  const documentQuery = useDocumentPreview(
+    fileHandle?.handleId,
+    documentPreviewEnabled,
+    caseId,
+    selectedFile?.evidenceRef,
+  );
   const activePreviewQuery =
     viewerTab === 'hex'
       ? viewerQuery
@@ -88,11 +104,26 @@ export function useFilePreview({ selectedFile, viewerTab, caseId }: UseFilePrevi
             : previewKind === 'video' || previewKind === 'audio'
               ? mediaQuery
               : documentQuery;
-  const previewError = normalizePreviewError(activePreviewQuery.error);
+  const previewError = normalizePreviewError(
+    refreshError?.owner === owner ? refreshError.error : activePreviewQuery.error,
+  );
   const onRetryPreview =
     activePreviewQuery.isError && (viewerTab === 'hex' || previewError?.recoverable)
       ? () => {
-          void activePreviewQuery.refetch();
+          if (!selectedFile) return;
+          if (viewerTab === 'hex') viewerQuery.clearRanges();
+          setRefreshError(undefined);
+          void getFileMetadata(selectedFile.id)
+            .then((file) => {
+              if (activeOwner.current !== owner) return;
+              setRefreshed({ owner, file });
+              if (sameFileReference(file.evidenceRef, selectedFile.evidenceRef)) {
+                void activePreviewQuery.refetch();
+              }
+            })
+            .catch((error: unknown) => {
+              if (activeOwner.current === owner) setRefreshError({ owner, error });
+            });
         }
       : undefined;
 

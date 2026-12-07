@@ -93,11 +93,13 @@ where
     let worker_kind = request.kind.to_string();
     let worker_db_path = db_path.clone();
     let worker_job_id = task_id.clone();
+    let worker_case_id = request.case_id.to_owned();
     let manager = state.task_manager.clone();
     let registration = manager.spawn_scoped(task_id.clone(), scope, token, move || {
         let result = execute_with_outcome(
             Some(&worker_app),
             &worker_db_path,
+            &worker_case_id,
             &worker_job_id,
             &worker_kind,
             worker_token,
@@ -112,7 +114,7 @@ where
         return Err(registration_error(error));
     }
 
-    event_bridge::emit_job_created(app, &task_id, request.kind);
+    event_bridge::emit_job_created(app, request.case_id, &task_id, request.kind);
     let result = result_rx
         .recv()
         .map_err(|_| CommandError::internal("Analysis task ended without a result"))??;
@@ -135,6 +137,7 @@ where
 fn execute_with_outcome<T, F>(
     app: Option<&AppHandle>,
     db_path: &Path,
+    case_id: &str,
     job_id: &str,
     kind: &str,
     cancel_token: Arc<AtomicBool>,
@@ -164,13 +167,13 @@ where
     repo.update_progress(&job, 2, "Analysis task admitted")
         .map_err(source_kernel::connection::command_error_from_db)?;
     if let Some(app) = app {
-        event_bridge::emit_job_started(app, job_id, &format!("{kind} started"));
-        event_bridge::emit_job_progress(app, job_id, 2, "Analysis task admitted");
+        event_bridge::emit_job_started(app, case_id, job_id, &format!("{kind} started"));
+        event_bridge::emit_job_progress(app, case_id, job_id, 2, "Analysis task admitted");
     }
 
     match operation(&connection, cancel_token) {
         Ok(result) => {
-            outcome::settle(&repo, &job, kind, app, &result)?;
+            outcome::settle(&repo, case_id, &job, kind, app, &result)?;
             Ok(result.value)
         }
         Err(error) if error.category == "cancelled" => {
@@ -178,7 +181,7 @@ where
             repo.cancel(&job, &detail)
                 .map_err(source_kernel::connection::command_error_from_db)?;
             if let Some(app) = app {
-                event_bridge::emit_job_cancelled(app, job_id, &detail);
+                event_bridge::emit_job_cancelled(app, case_id, job_id, &detail);
             }
             Err(error)
         }
@@ -187,17 +190,17 @@ where
             repo.fail(&job, &detail)
                 .map_err(source_kernel::connection::command_error_from_db)?;
             if let Some(app) = app {
-                event_bridge::emit_job_failed(app, job_id, &detail);
+                event_bridge::emit_job_failed(app, case_id, job_id, &detail);
             }
             Err(error)
         }
     }
 }
 
-fn emit_completed(app: Option<&AppHandle>, job_id: &str, detail: &str) {
+fn emit_completed(app: Option<&AppHandle>, case_id: &str, job_id: &str, detail: &str) {
     if let Some(app) = app {
-        event_bridge::emit_job_progress(app, job_id, 100, detail);
-        event_bridge::emit_job_completed(app, job_id, detail);
+        event_bridge::emit_job_progress(app, case_id, job_id, 100, detail);
+        event_bridge::emit_job_completed(app, case_id, job_id, detail);
     }
 }
 

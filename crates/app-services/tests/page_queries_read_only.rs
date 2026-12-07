@@ -21,6 +21,12 @@ use std::sync::atomic::AtomicBool;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
+fn workspace() -> tempfile::TempDir {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/read-only-queries");
+    std::fs::create_dir_all(&path).unwrap();
+    tempfile::tempdir_in(path).unwrap()
+}
+
 fn source(
     case: &Connection,
     root: &Path,
@@ -163,7 +169,7 @@ fn assert_source_unchanged(root: &Path, id: &DataSourceId, read: impl FnOnce()) 
 
 #[test]
 fn windows_analysis_queries_preserve_source_database_and_evidence() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let active = case_service::create_case(temp.path(), "read", None).unwrap();
     let id = active
         .with_conn(|db| {
@@ -186,13 +192,14 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
         analysis::get_file_classification_board(&case, root, key, &id, 10, &runtime).unwrap();
         analysis::get_source_evidence_summary(&case, root, key, &id).unwrap();
         analysis::get_source_system_info(&case, root, key, &id, &runtime).unwrap();
-        let request = transport::commands::ExportReportRequest {
+        let request = domain::report::ExportReportRequest {
             case_id: key.0.clone(),
-            format: transport::dto::ReportFormatDto::Json,
+            format: domain::report::ReportFormat::Json,
             scope: Default::default(),
             data_source_id: Some(id.0.clone()),
+            analysis_receipts: Vec::new(),
         };
-        app_services::report::read_report_document_for_case(
+        let report = app_services::report::read_report_document_for_case(
             &app_services::report::ReportExportContext {
                 connection: &case,
                 case: &active.meta,
@@ -200,8 +207,11 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
                 request: &request,
                 cancel: &std::sync::atomic::AtomicBool::new(false),
             },
-        )
-        .unwrap();
+        );
+        assert!(matches!(
+            report,
+            Err(app_services::report::ReportError::AnalysisUnavailable)
+        ));
         analysis::get_source_registry_summary(&case, root, key, &id, 0, 10).unwrap();
         analysis::get_source_registry_structured_summary(&case, root, key, &id).unwrap();
         analysis::get_source_browser_summary(&case, root, key, &id, 0, 10).unwrap();
@@ -216,7 +226,7 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
 
 #[test]
 fn linux_and_android_summary_queries_do_not_open_writers() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let active = case_service::create_case(temp.path(), "read-platforms", None).unwrap();
     let ids = active
         .with_conn(|db| {
@@ -261,7 +271,7 @@ fn linux_and_android_summary_queries_do_not_open_writers() {
 
 #[test]
 fn timeline_pages_facets_and_detail_are_read_only() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let active = case_service::create_case(temp.path(), "timeline-read", None).unwrap();
     let id = active
         .with_conn(|db| {
@@ -309,7 +319,7 @@ fn timeline_pages_facets_and_detail_are_read_only() {
 
 #[test]
 fn dashboard_graph_correlation_and_infrastructure_queries_do_not_build_or_replace() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let active = case_service::create_case(temp.path(), "dashboard-read", None).unwrap();
     let id = active
         .with_conn(|db| {
@@ -401,7 +411,7 @@ fn dashboard_graph_correlation_and_infrastructure_queries_do_not_build_or_replac
 
 #[test]
 fn projection_builder_publishes_ready_then_reports_stale_generation() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let active = case_service::create_case(temp.path(), "projection-builder", None).unwrap();
     let id = active
         .with_conn(|db| {
@@ -459,7 +469,7 @@ fn projection_builder_publishes_ready_then_reports_stale_generation() {
 
 #[test]
 fn projection_builder_honors_pre_cancelled_work() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let active = case_service::create_case(temp.path(), "projection-cancel", None).unwrap();
     let case_path = active.db_path();
     let connection = source_kernel::connection::open_existing_case_db(&case_path).unwrap();

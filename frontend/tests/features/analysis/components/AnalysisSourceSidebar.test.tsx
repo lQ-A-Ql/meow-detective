@@ -56,9 +56,9 @@ function idleProgress(): Record<ExtractionCategory, AnalysisExtractionProgressIn
   const entry: AnalysisExtractionProgressInfo = {
     label: '',
     status: 'idle',
-    scannedCount: 0,
-    artifactCount: 0,
-    timelineEventCount: 0,
+    scannedCount: 0n,
+    artifactCount: 0n,
+    timelineEventCount: 0n,
     warnings: [],
   };
   return Object.fromEntries(ANALYSIS_EXTRACTION_CATEGORIES.map((category) => [category, entry])) as Record<
@@ -97,7 +97,7 @@ describe('AnalysisSourceSidebar plugin group', () => {
 
   it('uses published results after an extraction completes with zero session counters', () => {
     const progress = idleProgress();
-    progress.Registry = { ...progress.Registry, status: 'success', artifactCount: 0 };
+    progress.Registry = { ...progress.Registry, status: 'success', artifactCount: 0n };
     renderSidebar({ progress, windowsNodeCounts: { registry: 71 } });
     expect(screen.getByText(/注册表\(71\)/)).toBeInTheDocument();
   });

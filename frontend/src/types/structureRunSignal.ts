@@ -8,7 +8,6 @@ export interface StructureRunSignal {
   runId: string;
   attemptId: string;
   attemptNumber: number;
-  /** The existing persisted run-event sequence as decimal u64 text. */
-  sequence: string;
+  sequence: bigint;
   scope: StructureRunSignalScope;
 }

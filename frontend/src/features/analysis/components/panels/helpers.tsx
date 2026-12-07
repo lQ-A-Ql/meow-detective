@@ -20,6 +20,7 @@ import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
 import i18n from '@/i18n';
 import { AnalysisFieldProvenance, AnalysisProvenance } from '@/types/models';
 import type { AnalysisExtractionProgressInfo, AnalysisExtractionProgressState } from '@/features/analysis/types';
+import { formatBytes } from '@/lib/format-bytes';
 
 export const CATEGORY_ICONS: Record<string, typeof Monitor> = {
   Executables: Shield,
@@ -75,7 +76,8 @@ export const CATEGORY_COLORS: Record<string, string> = {
   Other: 'var(--forensics-muted)',
 };
 
-export function formatSize(bytes: number) {
+export function formatSize(bytes: number | bigint) {
+  if (typeof bytes === 'bigint') return formatBytes(bytes);
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -123,11 +125,13 @@ export function AnalysisExtractionProgress({ progress }: { progress?: AnalysisEx
   if (!progress) {
     return null;
   }
-  const totalCandidates = progress.totalCandidateCount ?? 0;
+  const totalCandidates = progress.totalCandidateCount ?? 0n;
   const processedCandidates = progress.processedCandidateCount ?? progress.scannedCount;
   const value =
     totalCandidates > 0
-      ? Math.min(100, Math.round((processedCandidates / totalCandidates) * 100))
+      ? processedCandidates >= totalCandidates
+        ? 100
+        : Number((processedCandidates * 100n + totalCandidates / 2n) / totalCandidates)
       : progress.status === 'success'
         ? 100
         : 0;
@@ -151,16 +155,20 @@ export function AnalysisExtractionProgress({ progress }: { progress?: AnalysisEx
       </div>
       <Progress value={value} className="h-1.5 rounded-none bg-forensics-surface" />
       <div className="mt-2 flex flex-wrap gap-3 font-mono text-[10px]">
-        <span>scanned={progress.scannedCount}</span>
+        <span>scanned={progress.scannedCount.toString()}</span>
         {totalCandidates > 0 ? (
           <span>
-            candidates={processedCandidates}/{totalCandidates}
+            candidates={processedCandidates.toString()}/{totalCandidates.toString()}
           </span>
         ) : null}
-        <span>artifacts={progress.artifactCount}</span>
-        <span>timeline={progress.timelineEventCount}</span>
-        {progress.unsupportedCandidateCount ? <span>unsupported={progress.unsupportedCandidateCount}</span> : null}
-        {progress.textFallbackCandidateCount ? <span>fallback={progress.textFallbackCandidateCount}</span> : null}
+        <span>artifacts={progress.artifactCount.toString()}</span>
+        <span>timeline={progress.timelineEventCount.toString()}</span>
+        {progress.unsupportedCandidateCount ? (
+          <span>unsupported={progress.unsupportedCandidateCount.toString()}</span>
+        ) : null}
+        {progress.textFallbackCandidateCount ? (
+          <span>fallback={progress.textFallbackCandidateCount.toString()}</span>
+        ) : null}
       </div>
       {progress.detail ? (
         <div className="mt-1 break-words text-[11px] text-forensics-muted">{progress.detail}</div>

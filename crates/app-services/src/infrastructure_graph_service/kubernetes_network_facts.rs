@@ -1,13 +1,13 @@
+use super::network_input::{NetworkFile, NetworkInput};
 use domain::{CaseId, DataSourceId, FileEntry};
 use persistence_source::repositories::infrastructure_network_fact_repo::{
     InfrastructureNetworkConfigRow as ConfigRow, InfrastructureNetworkFactRecord as Fact,
 };
-use rusqlite::Connection;
+use persistence_sqlite::DbResult;
 
 use crate::cluster_service::{
     parse_kubernetes_network_resources, parse_static_pod_manifests, KubernetesNetworkResource,
 };
-use evidence_access::file_service::{read_file_bytes_for_case, SourceReadContext};
 
 const MAX_RESOURCE_FILES: usize = 256;
 const MAX_RESOURCE_BYTES: u64 = 1024 * 1024;
@@ -15,14 +15,12 @@ const PARSER_ID: &str = "kubernetes.network.resources.v1";
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn extract(
-    case_conn: &Connection,
-    case_root: &std::path::Path,
     case_id: &CaseId,
     source: &DataSourceId,
-    source_conn: &Connection,
+    input: &mut NetworkInput,
     host_id: &str,
     entries: &[FileEntry],
-) -> (Vec<Fact>, Vec<String>) {
+) -> DbResult<(Vec<Fact>, Vec<String>)> {
     let candidates = entries
         .iter()
         .filter(|entry| is_resource_candidate(&entry.path))
@@ -31,21 +29,19 @@ pub(super) fn extract(
     let mut diagnostics = Vec::new();
     for entry in candidates {
         extract_file(
-            case_conn,
-            case_root,
             case_id,
             source,
-            source_conn,
+            input,
             host_id,
             entry,
             &mut facts,
             &mut diagnostics,
-        );
+        )?;
     }
-    (facts, diagnostics)
+    Ok((facts, diagnostics))
 }
 
-fn is_resource_candidate(path: &str) -> bool {
+pub(super) fn is_resource_candidate(path: &str) -> bool {
     let normalized = path.replace('\\', "/").to_ascii_lowercase();
     let in_kubernetes_root = [
         "/etc/kubernetes/",
@@ -60,30 +56,21 @@ fn is_resource_candidate(path: &str) -> bool {
 
 #[allow(clippy::too_many_arguments)]
 fn extract_file(
-    case_conn: &Connection,
-    case_root: &std::path::Path,
     case_id: &CaseId,
     source: &DataSourceId,
-    source_conn: &Connection,
+    input: &mut NetworkInput,
     host_id: &str,
     entry: &FileEntry,
     facts: &mut Vec<Fact>,
     diagnostics: &mut Vec<String>,
-) {
-    let mut context = SourceReadContext::new(source_conn, case_conn, case_root, case_id, source);
-    let size = entry.size.unwrap_or_default().min(MAX_RESOURCE_BYTES) as u32;
-    let Ok(bytes) = read_file_bytes_for_case(&mut context, &entry.id, 0, size) else {
-        diagnostics.push(format!(
-            "Kubernetes network evidence could not be read for {}",
-            entry.path
-        ));
-        return;
-    };
+) -> DbResult<()> {
+    let entry = input.file(entry)?;
+    let bytes = input.read(&entry, MAX_RESOURCE_BYTES as u32)?;
     let Ok(text) = std::str::from_utf8(&bytes) else {
-        return;
+        return Ok(());
     };
     match parse_kubernetes_network_resources(text) {
-        Ok(resources) => append_resources(facts, case_id, source, host_id, entry, resources),
+        Ok(resources) => append_resources(facts, case_id, source, host_id, &entry, resources),
         Err(error) => diagnostics.push(format!(
             "Kubernetes network evidence could not be parsed for {}: {error}",
             entry.path
@@ -91,9 +78,10 @@ fn extract_file(
     }
     if is_static_manifest(&entry.path) {
         if let Ok(manifests) = parse_static_pod_manifests(text) {
-            append_manifest_versions(facts, case_id, source, host_id, entry, manifests);
+            append_manifest_versions(facts, case_id, source, host_id, &entry, manifests);
         }
     }
+    Ok(())
 }
 
 fn is_static_manifest(path: &str) -> bool {
@@ -107,7 +95,7 @@ fn append_manifest_versions(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     manifests: Vec<crate::cluster_service::StaticPodManifestSummary>,
 ) {
     for manifest in manifests {
@@ -148,7 +136,7 @@ fn append_resources(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     resources: Vec<KubernetesNetworkResource>,
 ) {
     for resource in resources {
@@ -177,7 +165,7 @@ fn append_node(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     node: crate::cluster_service::KubernetesNodeNetworkSummary,
 ) {
     let subject = node.name.as_deref().unwrap_or("unknown");
@@ -212,7 +200,7 @@ fn append_service(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     service: crate::cluster_service::KubernetesServiceNetworkSummary,
 ) {
     let subject = namespaced_subject(service.namespace.as_deref(), service.name.as_deref());
@@ -267,7 +255,7 @@ fn append_endpoint_slice(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     slice: crate::cluster_service::KubernetesEndpointSliceSummary,
 ) {
     let subject = namespaced_subject(slice.namespace.as_deref(), slice.name.as_deref());
@@ -322,7 +310,7 @@ fn append_ingress(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     ingress: crate::cluster_service::KubernetesIngressSummary,
 ) {
     let subject = namespaced_subject(ingress.namespace.as_deref(), ingress.name.as_deref());
@@ -355,7 +343,7 @@ fn append_network_policy(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     policy: crate::cluster_service::KubernetesNetworkPolicySummary,
 ) {
     let subject = namespaced_subject(policy.namespace.as_deref(), policy.name.as_deref());
@@ -389,7 +377,7 @@ fn append_optional_fact(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     kind: &str,
     subject: &str,
     label: &str,
@@ -423,7 +411,7 @@ fn append_values(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     kind: &str,
     subject: &str,
     label: &str,
@@ -449,7 +437,7 @@ fn push_resource_fact(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     kind: &str,
     subject: &str,
     value: &str,
@@ -457,6 +445,7 @@ fn push_resource_fact(
     let row = ConfigRow {
         artifact_id: entry.id.0.clone(),
         file_id: entry.id.0.clone(),
+        evidence_ref: entry.evidence_ref.clone(),
         source_path: entry.path.clone(),
         line_number: 1,
         line: value.to_string(),

@@ -134,7 +134,7 @@ export function FileListPanel({
         sortable: true,
         sortKey: 'size',
         render: (row) =>
-          row.entryType === 'directory' ? '-' : row.size ? `${Math.round(row.size / 1000)} KB` : '0 KB',
+          row.entryType === 'directory' ? '-' : row.size ? `${(row.size + 500n) / 1000n} KB` : '0 KB',
       },
       {
         key: 'modifiedAt',

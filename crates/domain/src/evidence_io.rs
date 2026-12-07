@@ -66,3 +66,25 @@ pub struct BoundFileRange {
     pub file_id: String,
     pub size: u64,
 }
+
+#[derive(Debug, Clone)]
+pub struct BoundFilePreview<T> {
+    pub value: T,
+    pub binding: crate::structure::SourceBinding,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImagePreview {
+    pub data: Vec<u8>,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct MediaPreview {
+    pub handle_id: String,
+    pub mime_type: String,
+    pub size: u64,
+}

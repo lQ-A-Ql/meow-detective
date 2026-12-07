@@ -23,22 +23,31 @@ fn retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes() {
         source_db::open_registered_source_db_read_only(&case_conn, &root, &source.id).unwrap();
     let file = super::find_file_by_linux_suffix(&control, &source.id, "/etc/passwd").unwrap();
     let global = source_db::GlobalFileId::new(source.id.clone(), file.clone()).encode();
-    let handle = evidence_access::file_service::open_file_handle_for_case(
+    let reference = evidence_access::file_service::get_file_metadata_for_case(
         &case_conn, &root, &case.id, &global.0,
     )
-    .unwrap();
-    let expected = evidence_access::file_service::read_file_range_for_source_case(
-        &case_conn,
-        &root,
-        &case.id,
-        &domain::evidence_io::FileRangeRequest {
-            handle_id: handle.handle_id,
-            offset: 0,
-            length: 1_048_576,
-        },
-    )
     .unwrap()
-    .raw_bytes;
+    .evidence_ref;
+    let preview = app_services::evidence::EvidenceService::new(
+        Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
+        Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+    );
+    let handle = preview
+        .open(&case_conn, &root, &case.id, &reference, None)
+        .unwrap();
+    let expected = preview
+        .read(
+            &case.id,
+            &domain::evidence_io::FileRangeRequest {
+                handle_id: handle.info.handle_id.clone(),
+                offset: 0,
+                length: 1_048_576,
+            },
+        )
+        .unwrap()
+        .range
+        .raw_bytes;
+    preview.close(&case.id, &handle.info.handle_id).unwrap();
     assert!(expected.windows(5).any(|bytes| bytes == b"root:"));
     let runtime =
         Arc::new(build_derived_rbd_runtime(&case_conn, &root, &case.id, &source.id).unwrap());

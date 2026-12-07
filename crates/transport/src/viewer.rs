@@ -1,13 +1,11 @@
+use crate::rpc::error as rpc_error;
 use domain::{
     evidence_io::{BoundFileRange, FilePreviewKind, FileRangeRequest, OpenedFile},
     structure::SourceBinding,
 };
 use prost::Message;
 
-use crate::{
-    proto::meow::{common::v1 as common, viewer::v1 as wire},
-    CommandError,
-};
+use crate::{proto::meow::viewer::v1 as wire, CommandError};
 
 pub fn invalid_request(message: impl Into<String>) -> CommandError {
     let mut error = CommandError::invalid_input(message);
@@ -17,17 +15,20 @@ pub fn invalid_request(message: impl Into<String>) -> CommandError {
 
 pub fn open_request(
     request: wire::OpenFileHandleRequest,
-) -> Result<(String, Option<SourceBinding>), CommandError> {
-    if request.file_id.trim().is_empty() {
-        return Err(invalid_request("fileId is required"));
-    }
+) -> Result<(domain::evidence_lineage::EvidenceRef, Option<SourceBinding>), CommandError> {
+    let file_ref = request
+        .file_ref
+        .as_ref()
+        .ok_or_else(|| invalid_request("fileRef is required"))?;
+    let file_ref = crate::evidence_reference::from_proto(file_ref)
+        .map_err(|error| invalid_request(error.to_string()))?;
     let expected = request
-        .expected_binding
+        .expected_session_binding
         .as_ref()
         .map(crate::binding::from_proto)
         .transpose()
         .map_err(|error| invalid_request(error.to_string()))?;
-    Ok((request.file_id, expected))
+    Ok((file_ref, expected))
 }
 
 pub fn range_request(request: wire::ReadFileRangeRequest) -> FileRangeRequest {
@@ -94,24 +95,4 @@ fn file_handle(value: OpenedFile) -> Result<wire::FileHandle, CommandError> {
                 .map_err(|error| CommandError::internal(error.to_string()))?,
         ),
     })
-}
-
-fn rpc_error(error: CommandError) -> common::RpcError {
-    let category = match error.category.as_str() {
-        "validation" => common::ErrorCategory::Validation,
-        "unsupported" => common::ErrorCategory::Unsupported,
-        "io" => common::ErrorCategory::Io,
-        "parser" => common::ErrorCategory::Parser,
-        "security" => common::ErrorCategory::Security,
-        "external" => common::ErrorCategory::External,
-        "timeout" => common::ErrorCategory::Timeout,
-        "cancelled" => common::ErrorCategory::Cancelled,
-        _ => common::ErrorCategory::Internal,
-    };
-    common::RpcError {
-        category: category as i32,
-        code: error.code,
-        message: error.message,
-        retryable: error.recoverable == Some(true),
-    }
 }

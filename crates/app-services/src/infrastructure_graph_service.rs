@@ -1,13 +1,14 @@
+use domain::infrastructure_graph::{
+    InfrastructureGraph, InfrastructureGraphEdge, InfrastructureGraphNode,
+    InfrastructureNetworkFact,
+};
 use domain::CaseId;
 use persistence_sqlite::repositories::infrastructure_graph_repo::InfrastructureGraphRepo;
 use std::sync::atomic::{AtomicBool, Ordering};
-use transport::dto::{
-    InfrastructureGraphDto, InfrastructureGraphEdgeDto, InfrastructureGraphNodeDto,
-    InfrastructureNetworkFactDto,
-};
 
 mod kubernetes_network_facts;
 mod network_facts;
+mod network_input;
 mod network_projection;
 mod network_relations;
 mod platform_facts;
@@ -55,13 +56,13 @@ pub fn get_infrastructure_graph(
     connection: &rusqlite::Connection,
     case_root: &std::path::Path,
     case_id: &CaseId,
-) -> Result<InfrastructureGraphDto, persistence_sqlite::DbError> {
+) -> Result<InfrastructureGraph, persistence_sqlite::DbError> {
     let mut network_diagnostics = Vec::new();
     let repo = InfrastructureGraphRepo::new(connection);
     let mut nodes = repo
         .list_nodes(&case_id.0)?
         .into_iter()
-        .map(|node| InfrastructureGraphNodeDto {
+        .map(|node| InfrastructureGraphNode {
             id: node.id,
             domain: node.domain,
             kind: node.kind,
@@ -77,7 +78,7 @@ pub fn get_infrastructure_graph(
     let mut edges = repo
         .list_edges(&case_id.0)?
         .into_iter()
-        .map(|edge| InfrastructureGraphEdgeDto {
+        .map(|edge| InfrastructureGraphEdge {
             source_id: edge.source_id,
             target_id: edge.target_id,
             relation_kind: edge.relation_kind,
@@ -89,11 +90,12 @@ pub fn get_infrastructure_graph(
     let network_facts = persistence_source::repositories::infrastructure_network_fact_repo::InfrastructureNetworkFactRepo::new(connection)
         .list_for_case(&case_id.0)?
         .into_iter()
-        .map(|fact| InfrastructureNetworkFactDto {
+        .map(|fact| InfrastructureNetworkFact {
             id: fact.id,
             data_source_id: fact.data_source_id,
             environment_object_id: fact.environment_object_id,
             file_id: fact.file_id,
+            evidence_ref: fact.evidence_ref,
             source_path: fact.source_path,
             line_number: fact.line_number,
             fact_kind: fact.fact_kind,
@@ -106,7 +108,7 @@ pub fn get_infrastructure_graph(
         .collect::<Vec<_>>();
     structure_facts::append(connection, case_root, case_id, &mut nodes, &mut edges)?;
     storage_projection::append(connection, case_root, case_id, &mut nodes, &mut edges)?;
-    provenance::enrich(&mut nodes, &mut edges)?;
+    provenance::enrich(&case_id.0, &mut nodes, &mut edges)?;
     network_projection::append(
         connection,
         case_id,
@@ -116,7 +118,7 @@ pub fn get_infrastructure_graph(
         &mut network_diagnostics,
     )?;
     provenance::normalize(&mut nodes, &mut edges)?;
-    Ok(InfrastructureGraphDto {
+    Ok(InfrastructureGraph {
         nodes,
         edges,
         network_facts,

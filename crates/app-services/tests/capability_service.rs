@@ -1,10 +1,12 @@
 use app_services::capability_service;
+use domain::capability::{
+    CapabilityKind as CapabilityKindDto, CapabilityState as CapabilityStateDto,
+};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
 };
-use transport::dto::{CapabilityKindDto, CapabilityStateDto};
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
@@ -60,7 +62,7 @@ fn fixture(import_state: &str, platform: Option<&str>) -> Fixture {
     }
 }
 
-fn derive(fixture: &Fixture) -> transport::dto::CapabilityMatrixDto {
+fn derive(fixture: &Fixture) -> domain::capability::CapabilityMatrix {
     fixture
         .case
         .with_conn(|conn| {
@@ -170,6 +172,7 @@ fn confirmed_processing_states_remain_independent_of_catalog_and_timeline() {
                     result_owner_id: None,
                     result_receipt_id: None,
                     result_sha256: None,
+                    result_generation_name: None,
                     updated_at: chrono::Utc::now().to_rfc3339(),
                 })?;
             }

@@ -1,12 +1,12 @@
 use super::digest_writer::DigestWriter;
 use super::{ReportError, ReportExportContext};
+use domain::report::ReportHistoryItem;
 use persistence_sqlite::repositories::report_repo::{ReportRecord, ReportRepo};
 use std::io::Write;
-use transport::dto::ReportHistoryItemDto;
 
 pub fn export_report_for_case(
     context: ReportExportContext<'_>,
-) -> Result<ReportHistoryItemDto, ReportError> {
+) -> Result<ReportHistoryItem, ReportError> {
     let id = uuid::Uuid::new_v4().to_string();
     let record = ReportRecord {
         id: id.clone(),
@@ -39,7 +39,7 @@ pub fn export_report_for_case(
     let record = repo
         .find_by_id(&context.case.id.0, &id)?
         .ok_or_else(|| ReportError::NotFound("report history record is missing".into()))?;
-    super::history::to_dto(record)
+    super::history::from_record(record)
 }
 
 fn failure_details(error: &ReportError) -> (&'static str, &'static str, &'static str) {
@@ -105,7 +105,7 @@ fn generate(context: &ReportExportContext<'_>, record: &ReportRecord) -> Result<
 fn complete(
     context: &ReportExportContext<'_>,
     record: &ReportRecord,
-    document: &transport::dto::ReportDocumentDto,
+    document: &domain::report::ReportDocument,
     lineage: &mut super::lineage::ReportLineage,
     size: u64,
     hash: &str,

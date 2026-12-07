@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package meow.analysis.classification.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
+
+message ClassifiedFile {
+  string file_id = 1;
+  meow.evidence.v1.EvidenceRef evidence_ref = 2;
+  string name = 3;
+  string path = 4;
+  uint64 size = 5;
+  optional string magic_type = 6;
+  string classification_source = 7;
+}
+
+message ClassificationSubcategory {
+  string name = 1;
+  uint64 file_count = 2;
+  uint64 total_size = 3;
+  repeated ClassifiedFile files = 4;
+  bool truncated = 5;
+}
+
+message ClassificationGroup {
+  string category = 1;
+  string display_name = 2;
+  uint64 file_count = 3;
+  uint64 total_size = 4;
+  repeated ClassificationSubcategory subcategories = 5;
+}
+
+message FileClassificationBoard {
+  string status = 1;
+  string generated_at = 2;
+  uint64 total_files = 3;
+  uint64 total_size = 4;
+  uint64 magic_classified_count = 5;
+  uint64 metadata_classified_count = 6;
+  repeated ClassificationGroup groups = 7;
+  repeated string warnings = 8;
+}
+
+message GetFileClassificationBoardRequest {
+  string data_source_id = 1;
+  optional uint32 sample_size = 2;
+}
+
+message GetFileClassificationBoardResponse {
+  oneof result {
+    FileClassificationBoard value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

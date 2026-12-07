@@ -1,16 +1,17 @@
-import type { CapabilityKind, CapabilityMatrix, CapabilityState, SourceCapability } from '@/types/models';
+import { CapabilityState, type CapabilityKind, type CapabilityMatrix, type SourceCapability } from '@/types/models';
 
 const statePriority: Record<CapabilityState, number> = {
-  failed: 0,
-  cancelled: 1,
-  running: 2,
-  queued: 2,
-  partial: 3,
-  deferred: 4,
-  stale: 5,
-  pending: 6,
-  ready: 7,
-  notApplicable: 8,
+  [CapabilityState.UNSPECIFIED]: 9,
+  [CapabilityState.FAILED]: 0,
+  [CapabilityState.CANCELLED]: 1,
+  [CapabilityState.RUNNING]: 2,
+  [CapabilityState.QUEUED]: 2,
+  [CapabilityState.PARTIAL]: 3,
+  [CapabilityState.DEFERRED]: 4,
+  [CapabilityState.STALE]: 5,
+  [CapabilityState.PENDING]: 6,
+  [CapabilityState.READY]: 7,
+  [CapabilityState.NOT_APPLICABLE]: 8,
 };
 
 export function selectCapabilityProgressRows(
@@ -19,7 +20,21 @@ export function selectCapabilityProgressRows(
   selectedDataSourceId?: string,
 ): SourceCapability[] {
   return (matrix?.sources ?? [])
-    .filter((row) => row.capability === capability && row.state !== 'ready' && row.state !== 'notApplicable')
+    .filter(
+      (row) =>
+        row.capability === capability &&
+        (row.activeAttempt || (row.state !== CapabilityState.READY && row.state !== CapabilityState.NOT_APPLICABLE)),
+    )
+    .map((row) =>
+      row.activeAttempt
+        ? {
+            ...row,
+            state: row.activeAttempt.state,
+            progress: row.activeAttempt.progress,
+            detail: row.activeAttempt.detail,
+          }
+        : row,
+    )
     .sort((left, right) => {
       if (left.dataSourceId === selectedDataSourceId) return -1;
       if (right.dataSourceId === selectedDataSourceId) return 1;

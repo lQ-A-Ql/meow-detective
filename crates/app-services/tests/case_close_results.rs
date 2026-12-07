@@ -63,6 +63,28 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
         max_analysis_workers: Some(1),
     })
     .unwrap();
+    JobRepo::new(&connection)
+        .update_progress(&job, 35, "Queued rebuild")
+        .unwrap();
+    let matrix = app_services::capability_service::derive_capability_matrix(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+    )
+    .unwrap();
+    let artifacts = matrix
+        .sources
+        .iter()
+        .find(|row| row.capability == domain::capability::CapabilityKind::Artifacts)
+        .unwrap();
+    assert_eq!(artifacts.state, domain::capability::CapabilityState::Ready);
+    let attempt = artifacts.active_attempt.as_ref().unwrap();
+    assert_eq!(attempt.run_id, created.run.key().run_id);
+    assert_eq!(
+        attempt.attempt_id,
+        created.run.registration.owner.attempt_id
+    );
+    assert_eq!(attempt.progress.as_ref().unwrap().done, 35);
     assert_eq!(
         case_service::mark_open_capabilities_cancelled(&connection, &case.meta.id.0).unwrap(),
         1
@@ -89,4 +111,17 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
             .unwrap(),
         before
     );
+    let matrix = app_services::capability_service::derive_capability_matrix(
+        &connection,
+        &case.case_root,
+        &case.meta.id,
+    )
+    .unwrap();
+    let artifacts = matrix
+        .sources
+        .iter()
+        .find(|row| row.capability == domain::capability::CapabilityKind::Artifacts)
+        .unwrap();
+    assert_eq!(artifacts.state, domain::capability::CapabilityState::Ready);
+    assert!(artifacts.active_attempt.is_none());
 }

@@ -46,10 +46,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
     set({ phase: 'downloading', progress: undefined, errorKey: undefined });
     try {
       await installAppUpdate(info.available.version, (progress) => {
-        const phase = ['verifying', 'restarting'].includes(progress.phase)
-          ? (progress.phase as 'verifying' | 'restarting')
-          : 'downloading';
-        set({ phase, progress });
+        set({ phase: progress.phase, progress });
       });
       set({ phase: 'restarting' });
     } catch (error) {

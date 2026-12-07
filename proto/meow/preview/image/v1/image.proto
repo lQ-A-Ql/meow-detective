@@ -1,0 +1,99 @@
+syntax = "proto3";
+
+package meow.preview.image.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/binding.proto";
+
+enum MetadataStatus {
+  METADATA_STATUS_UNSPECIFIED = 0;
+  METADATA_STATUS_PRESENT = 1;
+  METADATA_STATUS_ABSENT = 2;
+  METADATA_STATUS_UNSUPPORTED = 3;
+  METADATA_STATUS_CORRUPT = 4;
+  METADATA_STATUS_OVERSIZED = 5;
+}
+
+enum IssueSeverity {
+  ISSUE_SEVERITY_UNSPECIFIED = 0;
+  ISSUE_SEVERITY_INFO = 1;
+  ISSUE_SEVERITY_WARNING = 2;
+  ISSUE_SEVERITY_ERROR = 3;
+}
+
+message MetadataWarning {
+  string code = 1;
+  IssueSeverity severity = 2;
+  string message = 3;
+  optional uint64 offset = 4;
+}
+
+message ExifBlock {
+  string source = 1;
+  uint64 offset = 2;
+  uint64 length = 3;
+  bool decoded = 4;
+  uint32 field_count = 5;
+  repeated MetadataWarning warnings = 6;
+}
+
+message Segment {
+  string kind = 1;
+  uint64 offset = 2;
+  uint64 length = 3;
+  optional string detail = 4;
+}
+
+message StructureFinding {
+  string code = 1;
+  IssueSeverity severity = 2;
+  optional uint64 offset = 3;
+  optional string detail = 4;
+}
+
+message StructureHashes {
+  optional string whole_file_sha256 = 1;
+  optional string trailing_sha256 = 2;
+  optional uint64 trailing_hashed_bytes = 3;
+}
+
+message ImageStructure {
+  optional uint64 declared_end = 1;
+  optional uint64 trailing_bytes = 2;
+  bool truncated = 3;
+  uint32 segment_count = 4;
+  repeated Segment segments = 5;
+  bool segments_truncated = 6;
+  repeated StructureFinding findings = 7;
+  StructureHashes hashes = 8;
+}
+
+message ImageMetadata {
+  MetadataStatus status = 1;
+  optional string format = 2;
+  optional uint32 width = 3;
+  optional uint32 height = 4;
+  optional uint32 orientation = 5;
+  optional string make = 6;
+  optional string model = 7;
+  optional string software = 8;
+  optional string date_time_original = 9;
+  optional string create_date = 10;
+  optional string modify_date = 11;
+  optional string lens_model = 12;
+  optional double latitude = 13;
+  optional double longitude = 14;
+  optional double altitude = 15;
+  optional string gps_date_time = 16;
+  repeated MetadataWarning warnings = 17;
+  repeated ExifBlock exif_blocks = 18;
+  optional ImageStructure structure = 19;
+  meow.evidence.v1.EvidenceBinding binding = 20;
+}
+
+message ImageMetadataResponse {
+  oneof result {
+    ImageMetadata value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

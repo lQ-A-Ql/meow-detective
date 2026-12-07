@@ -9,10 +9,8 @@ use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
+use super::network_input::{is_cni_candidate, NetworkFile, NetworkInput};
 use crate::cluster_service::parse_cni_config;
-use evidence_access::file_service::{read_file_bytes_for_case, SourceReadContext};
-use persistence_source::repositories::file_repo::FileRepo;
-use source_kernel::source_db;
 
 const MAX_NETWORK_CONFIG_ROWS: usize = 8_192;
 const PARSER_ID: &str = "linux.network.config.v1";
@@ -24,45 +22,59 @@ pub(super) fn refresh_network_facts(
     case_root: &std::path::Path,
     case_id: &CaseId,
 ) -> DbResult<Vec<String>> {
-    let (facts, diagnostics) = collect_network_facts(case_conn, case_root, case_id)?;
+    let collected = collect_network_facts(case_conn, case_root, case_id)?;
     let repo = InfrastructureNetworkFactRepo::new(case_conn);
     let mut by_source = repo
         .list_host_sources(&case_id.0)?
         .into_iter()
         .map(|(_, source)| (source, Vec::new()))
         .collect::<std::collections::BTreeMap<String, Vec<Fact>>>();
-    for fact in facts {
+    for fact in collected.facts {
         by_source
             .entry(fact.data_source_id.clone())
             .or_default()
             .push(fact);
     }
     for (source_id, facts) in by_source {
+        if let Some(scope) = collected.inputs.get(&source_id) {
+            scope
+                .validate_full()
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+        }
         repo.replace_for_source(&case_id.0, &source_id, &facts)?;
+        if let Some(scope) = collected.inputs.get(&source_id) {
+            scope
+                .validate_full()
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+        }
     }
-    Ok(diagnostics)
+    Ok(collected.diagnostics)
 }
 
-pub(super) fn collect_network_facts(
+struct CollectedNetworkFacts {
+    facts: Vec<Fact>,
+    diagnostics: Vec<String>,
+    inputs: std::collections::BTreeMap<
+        String,
+        source_kernel::source_runtime::read_scope::SourceReadScope,
+    >,
+}
+
+fn collect_network_facts(
     case_conn: &Connection,
     case_root: &std::path::Path,
     case_id: &CaseId,
-) -> DbResult<(Vec<Fact>, Vec<String>)> {
+) -> DbResult<CollectedNetworkFacts> {
     let mut all_facts = Vec::new();
     let mut diagnostics = Vec::new();
+    let mut inputs = std::collections::BTreeMap::new();
     let repo = InfrastructureNetworkFactRepo::new(case_conn);
     for (host_id, source_id) in repo.list_host_sources(&case_id.0)? {
         let source = DataSourceId(source_id.clone());
-        let source_conn =
-            match source_db::open_registered_source_db_read_only(case_conn, case_root, &source) {
-                Ok(connection) => connection,
-                Err(_) => {
-                    diagnostics.push(format!("network facts unavailable for source {source_id}"));
-                    continue;
-                }
-            };
+        let mut input = NetworkInput::open(case_conn, case_root, case_id, &source)?;
         let mut rows = InfrastructureNetworkFactRepo::list_source_config_rows(
-            &source_conn,
+            &input.connection,
+            &input.generation,
             MAX_NETWORK_CONFIG_ROWS + 1,
         )?;
         if rows.len() > MAX_NETWORK_CONFIG_ROWS {
@@ -81,92 +93,70 @@ pub(super) fn collect_network_facts(
         facts.extend(super::platform_facts::extract(
             case_id, &source, &host_id, &rows,
         ));
-        let entries = FileRepo::new(&source_conn).find_by_data_source(&source)?;
+        let entries = input.candidate_files()?;
         extract_cni_facts(
-            case_conn,
-            case_root,
             case_id,
             &source,
-            &source_conn,
+            &mut input,
             &host_id,
             &entries,
             &mut facts,
             &mut diagnostics,
-        );
+        )?;
         let (kubernetes_facts, kubernetes_diagnostics) = super::kubernetes_network_facts::extract(
-            case_conn,
-            case_root,
-            case_id,
-            &source,
-            &source_conn,
-            &host_id,
-            &entries,
-        );
+            case_id, &source, &mut input, &host_id, &entries,
+        )?;
         facts.extend(kubernetes_facts);
         diagnostics.extend(kubernetes_diagnostics);
+        input.validate()?;
         all_facts.extend(facts);
+        inputs.insert(source_id, input.scope());
     }
-    Ok((all_facts, diagnostics))
+    Ok(CollectedNetworkFacts {
+        facts: all_facts,
+        diagnostics,
+        inputs,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
 fn extract_cni_facts(
-    case_conn: &Connection,
-    case_root: &std::path::Path,
     case_id: &CaseId,
     source: &DataSourceId,
-    source_conn: &Connection,
+    input: &mut NetworkInput,
     host_id: &str,
     entries: &[FileEntry],
     facts: &mut Vec<Fact>,
     diagnostics: &mut Vec<String>,
-) {
-    let candidates = entries.iter().filter(|entry| {
-        let path = entry.path.replace('\\', "/").to_ascii_lowercase();
-        path.contains("/etc/cni/net.d/")
-            && (path.ends_with(".json") || path.ends_with(".conf") || path.ends_with(".conflist"))
-    });
+) -> DbResult<()> {
+    let candidates = entries.iter().filter(|entry| is_cni_candidate(&entry.path));
     for entry in candidates.take(128) {
-        extract_cni_entry(
-            case_conn,
-            case_root,
-            case_id,
-            source,
-            source_conn,
-            host_id,
-            entry,
-            facts,
-            diagnostics,
-        );
+        extract_cni_entry(case_id, source, input, host_id, entry, facts, diagnostics)?;
     }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
 fn extract_cni_entry(
-    case_conn: &Connection,
-    case_root: &std::path::Path,
     case_id: &CaseId,
     source: &DataSourceId,
-    source_conn: &Connection,
+    input: &mut NetworkInput,
     host_id: &str,
     entry: &FileEntry,
     facts: &mut Vec<Fact>,
     diagnostics: &mut Vec<String>,
-) {
-    let mut context = SourceReadContext::new(source_conn, case_conn, case_root, case_id, source);
-    let size = entry.size.unwrap_or(0).min(MAX_CNI_BYTES as u64) as u32;
-    let Ok(bytes) = read_file_bytes_for_case(&mut context, &entry.id, 0, size) else {
-        diagnostics.push(format!("CNI evidence could not be read for {}", entry.path));
-        return;
-    };
+) -> DbResult<()> {
+    let entry = input.file(entry)?;
+    let bytes = input.read(&entry, MAX_CNI_BYTES)?;
     let Ok(summary) = parse_cni_config(&bytes) else {
         diagnostics.push(format!(
             "CNI evidence could not be parsed for {}",
             entry.path
         ));
-        return;
+        return Ok(());
     };
-    append_cni_facts(facts, case_id, source, host_id, entry, summary);
+    append_cni_facts(facts, case_id, source, host_id, &entry, summary);
+    Ok(())
 }
 
 fn append_cni_facts(
@@ -174,7 +164,7 @@ fn append_cni_facts(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     summary: crate::cluster_service::CniNetworkSummary,
 ) {
     if let Some(name) = summary.name.as_deref() {
@@ -210,13 +200,14 @@ fn push_cni_fact(
     case_id: &CaseId,
     source: &DataSourceId,
     host_id: &str,
-    entry: &FileEntry,
+    entry: &NetworkFile<'_>,
     subject: &str,
     value: &str,
 ) {
     let row = ConfigRow {
         artifact_id: entry.id.0.clone(),
         file_id: entry.id.0.clone(),
+        evidence_ref: entry.evidence_ref.clone(),
         source_path: entry.path.clone(),
         line_number: 1,
         line: value.to_string(),
@@ -476,6 +467,7 @@ pub(super) fn push_fact_with_parser(
         data_source_id: source_id.to_string(),
         environment_object_id: host_id.to_string(),
         file_id: row.file_id.clone(),
+        evidence_ref: row.evidence_ref.clone(),
         source_path: row.source_path.clone(),
         line_number: row.line_number,
         fact_kind: kind.to_string(),

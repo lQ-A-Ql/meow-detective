@@ -3,9 +3,10 @@
 use crate::state::AppState;
 use app_services::post_import_service::{self, ApplicationEventSink, PostImportRuntime};
 use domain::CaseId;
+use import_core::application_events::ApplicationEvent;
 use std::{path::Path, sync::Arc};
 use tauri::AppHandle;
-use transport::{events::EventEnvelope, CommandError};
+use transport::CommandError;
 
 pub(crate) use post_import_service::{
     ExecutableCapability as QueuedCapability, RetryOutcome as Admission,
@@ -13,8 +14,8 @@ pub(crate) use post_import_service::{
 
 struct DesktopCapabilityEvents(AppHandle);
 impl ApplicationEventSink for DesktopCapabilityEvents {
-    fn emit(&self, event: &EventEnvelope<serde_json::Value>) -> std::io::Result<()> {
-        crate::events::event_bridge::emit_event(&self.0, event.topic.as_str(), event)
+    fn emit(&self, event: &ApplicationEvent) -> std::io::Result<()> {
+        crate::events::event_bridge::emit_event(&self.0, crate::events::codec::application(event))
             .map_err(std::io::Error::other)
     }
 }

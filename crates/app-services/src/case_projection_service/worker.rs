@@ -1,6 +1,7 @@
 use super::scheduler::{emit, CaseProjectionRuntime, CaseProjectionScheduleError, Requests};
 use super::{CaseProjectionBuildReport, CaseProjectionError, CaseProjectionJobOutcome};
 use crate::post_import_service::CAPABILITY_TASK_GROUP_PREFIX;
+use import_core::application_events::JobChange;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use std::{
     path::Path,
@@ -9,7 +10,6 @@ use std::{
         Mutex,
     },
 };
-use transport::events::EventTopic;
 
 pub(super) fn run(
     runtime: &CaseProjectionRuntime,
@@ -29,20 +29,13 @@ pub(super) fn run(
             runtime,
             case_id,
             &job.0,
-            EventTopic::JobStarted,
-            serde_json::json!({"detail":"Building case projections"}),
+            JobChange::Started("Building case projections".into()),
         )?;
         build_latest(runtime, &conn, case_id, root, job, requests, cancel)
     })();
     match super::finish_case_projection_job(&conn, job, result)? {
         CaseProjectionJobOutcome::Completed(detail) => {
-            emit(
-                runtime,
-                case_id,
-                &job.0,
-                EventTopic::JobCompleted,
-                serde_json::json!({"message": detail}),
-            )?;
+            emit(runtime, case_id, &job.0, JobChange::Completed(detail))?;
             Ok(())
         }
         CaseProjectionJobOutcome::Cancelled => {
@@ -50,8 +43,7 @@ pub(super) fn run(
                 runtime,
                 case_id,
                 &job.0,
-                EventTopic::JobCancelled,
-                serde_json::json!({"reason": "Case projection build cancelled"}),
+                JobChange::Cancelled("Case projection build cancelled".into()),
             )?;
             Err(
                 std::io::Error::new(std::io::ErrorKind::Interrupted, "case projection cancelled")
@@ -59,13 +51,7 @@ pub(super) fn run(
             )
         }
         CaseProjectionJobOutcome::Failed(detail) => {
-            emit(
-                runtime,
-                case_id,
-                &job.0,
-                EventTopic::JobFailed,
-                serde_json::json!({"error": detail}),
-            )?;
+            emit(runtime, case_id, &job.0, JobChange::Failed(detail))?;
             Err(std::io::Error::other("case projection build failed").into())
         }
     }

@@ -8,6 +8,7 @@ import {
 import { useArtifactsSelectionModel } from '@/features/artifacts/use-artifacts-page-model';
 import { useCapabilityMatrix, useRetrySourceCapability } from '@/features/capability/hooks';
 import { selectCapabilityProgressRows } from '@/features/capability/capability-progress-model';
+import { CapabilityKind } from '@/types/models';
 import { useDataSources } from '@/features/case/hooks';
 import { errorMessage } from '@/lib/errors';
 import type { ArtifactRow } from '@/types/models';
@@ -51,13 +52,13 @@ export function useArtifactsWorkspaceModel() {
   const { data: capabilityMatrix } = useCapabilityMatrix();
   const capabilityRetry = useRetrySourceCapability();
   const artifactsCapabilities = useMemo(
-    () => selectCapabilityProgressRows(capabilityMatrix, 'artifacts'),
+    () => selectCapabilityProgressRows(capabilityMatrix, CapabilityKind.ARTIFACTS),
     [capabilityMatrix],
   );
   const retryArtifactsCapability = useCallback(
     (dataSourceId: string) => {
       if (capabilityRetry.isPending) return;
-      capabilityRetry.mutate({ dataSourceId, capability: 'artifacts' });
+      capabilityRetry.mutate({ dataSourceId, capability: CapabilityKind.ARTIFACTS });
     },
     [capabilityRetry],
   );

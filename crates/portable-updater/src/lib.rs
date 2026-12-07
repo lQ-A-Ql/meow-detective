@@ -2,12 +2,14 @@
 mod error;
 mod executable;
 mod helper;
+mod metadata;
 mod process;
 mod transaction;
 mod verification;
 pub use error::UpdateError;
 pub use executable::{read_metadata, validate_candidate, METADATA_MAGIC};
 pub use helper::run_if_requested;
+pub use metadata::PortablePackage;
 pub use transaction::reject_links;
 pub use transaction::{apply, clean_workspace, recover, rollback_pending};
 pub use verification::{hash_file, verify_signature};

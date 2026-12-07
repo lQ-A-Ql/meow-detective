@@ -7,8 +7,9 @@ use sha2::{Digest, Sha256};
 
 use super::super::{LineageRepoError, LineageRepoResult};
 
-pub(super) struct AnalysisEvidence {
+pub struct AnalysisRecordSetVerifier {
     collection: String,
+    source: SourceRevisionRef,
     expected_count: u64,
     expected_digest: String,
     count: u64,
@@ -53,7 +54,29 @@ pub(super) fn record_bytes(payload: &Value) -> LineageRepoResult<Vec<u8>> {
     >(payload.clone())?)?)
 }
 
-impl AnalysisEvidence {
+impl AnalysisRecordSetVerifier {
+    pub fn artifacts(
+        receipt: &SnapshotAnalysisReceipt,
+        payload: &Value,
+    ) -> LineageRepoResult<Self> {
+        receipt
+            .validate()
+            .map_err(|_| LineageRepoError::Binding("snapshot lineage receipt"))?;
+        if hex::encode(Sha256::digest(serde_json::to_vec(payload)?)) != receipt.output_sha256 {
+            return Err(LineageRepoError::Binding("snapshot lineage payload digest"));
+        }
+        Self::new(receipt, payload, "artifacts")?
+            .ok_or(LineageRepoError::Binding("artifact lineage record set"))
+    }
+
+    pub fn record_artifact(&mut self, payload: &Value) -> LineageRepoResult<()> {
+        let record: ArtifactRecord = serde_json::from_value(payload.clone())?;
+        if record.data_source_id != self.source.source_id {
+            return Err(LineageRepoError::Binding("analysis record membership"));
+        }
+        self.push_bytes(&serde_json::to_vec(&record)?)
+    }
+
     pub(super) fn new(
         receipt: &SnapshotAnalysisReceipt,
         payload: &Value,
@@ -73,6 +96,7 @@ impl AnalysisEvidence {
             [] => Ok(None),
             [record] => Ok(Some(Self {
                 collection: collection.into(),
+                source: receipt.source_revision.clone(),
                 expected_count: record.record_count,
                 expected_digest: record.records_sha256.clone(),
                 count: 0,
@@ -113,6 +137,10 @@ impl AnalysisEvidence {
         if source_id != source.source_id || records.insert(id, parent).is_some() {
             return Err(LineageRepoError::Binding("analysis record membership"));
         }
+        self.push_bytes(&bytes)
+    }
+
+    fn push_bytes(&mut self, bytes: &[u8]) -> LineageRepoResult<()> {
         self.digest.update((bytes.len() as u64).to_le_bytes());
         self.digest.update(bytes);
         self.count = self
@@ -122,7 +150,7 @@ impl AnalysisEvidence {
         Ok(())
     }
 
-    pub(super) fn finish(&self) -> LineageRepoResult<()> {
+    pub fn finish(&self) -> LineageRepoResult<()> {
         if self.count != self.expected_count
             || hex::encode(self.digest.clone().finalize()) != self.expected_digest
         {

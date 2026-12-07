@@ -16,7 +16,9 @@ pub(super) fn project(
     }
     let mut evidence = source.clone();
     evidence.artifact_id = Some(artifact.id.0.clone());
-    evidence.file_id = artifact.source_object_id.as_ref().map(|id| id.0.clone());
+    evidence
+        .bind_file(artifact.source_object_id.clone())
+        .map_err(|error| StructureFactError::Graph(error.to_string()))?;
     evidence.parser = parser.expect("selected parser").into();
     evidence.parser_version = artifact.extractor_version.clone().unwrap_or_default();
     evidence.projection_sha256 = Some(hex::encode(Sha256::digest(serde_json::to_vec(

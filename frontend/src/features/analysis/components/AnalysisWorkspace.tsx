@@ -7,7 +7,7 @@ import { AndroidAnalysisView } from '@/features/analysis/components/AndroidAnaly
 import { LinuxAnalysisView } from '@/features/analysis/components/LinuxAnalysisView';
 import { WindowsAnalysisView } from '@/features/analysis/components/WindowsAnalysisView';
 import type { AnalysisWorkspaceModel } from '@/features/analysis/use-analysis-workspace-model';
-import type { CapabilityProgress } from '@/types/models';
+import { CapabilityState, type CapabilityProgress } from '@/types/models';
 import { Progress } from '@/app/components/ui/progress';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
@@ -26,15 +26,16 @@ function AnalysisCapabilityHint({
   artifactsProgress,
   artifactsDetail,
 }: {
-  artifactsState: string;
+  artifactsState: CapabilityState;
   artifactsProgress?: CapabilityProgress;
   artifactsDetail?: string;
 }) {
   const { t } = useTranslation();
   const progressText = formatArtifactProgress(artifactsProgress);
-  if (artifactsState === 'running' || artifactsState === 'queued') {
-    const total = artifactsProgress?.total ?? 0;
-    const done = artifactsProgress?.done ?? 0;
+  if (artifactsState === CapabilityState.RUNNING || artifactsState === CapabilityState.QUEUED) {
+    const total = artifactsProgress?.total ?? 0n;
+    const done = artifactsProgress?.done ?? 0n;
+    const ratio = total > 0n ? (done * 100n + total / 2n) / total : 0n;
     return (
       <div className="border-b border-forensics-warning-border bg-forensics-warning-bg px-4 py-2 text-[11px] text-forensics-warning-text">
         <div className="flex items-center gap-2">
@@ -47,14 +48,14 @@ function AnalysisCapabilityHint({
         </div>
         <Progress
           className="mt-2 h-1"
-          value={total > 0 ? Math.min(100, Math.round((done / total) * 100)) : undefined}
-          indeterminate={total <= 0}
+          value={total > 0n ? Number(ratio > 100n ? 100n : ratio) : undefined}
+          indeterminate={total <= 0n}
           aria-label={t('analysis.capability.artifactsRunning')}
         />
       </div>
     );
   }
-  if (artifactsState === 'partial') {
+  if (artifactsState === CapabilityState.PARTIAL) {
     return (
       <div className="flex items-center gap-2 border-b border-forensics-border bg-forensics-panel px-4 py-2 text-[11px] text-forensics-muted">
         <CircleAlert size={12} className="shrink-0" />
@@ -62,7 +63,7 @@ function AnalysisCapabilityHint({
       </div>
     );
   }
-  if (artifactsState === 'deferred') {
+  if (artifactsState === CapabilityState.DEFERRED) {
     return (
       <div className="flex items-center gap-2 border-b border-forensics-warning-border bg-forensics-warning-bg px-4 py-2 text-[11px] text-forensics-warning-text">
         <CircleAlert size={12} className="shrink-0" />
@@ -73,7 +74,7 @@ function AnalysisCapabilityHint({
       </div>
     );
   }
-  if (artifactsState === 'failed') {
+  if (artifactsState === CapabilityState.FAILED) {
     return (
       <div className="flex items-center gap-2 border-b border-forensics-error-border bg-forensics-error-bg px-4 py-2 text-[11px] text-forensics-error-text">
         <CircleAlert size={12} className="shrink-0" />

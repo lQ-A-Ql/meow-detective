@@ -1,7 +1,7 @@
+use domain::file_search::{SearchFileResultPage, SearchFilesRequest};
 use rusqlite::Connection;
 use std::path::Path;
-use transport::commands::SearchFilesRequest;
-use transport::dto::{PerformanceReportDto, SearchFileResultPageDto};
+use transport::dto::PerformanceReportDto;
 
 use source_kernel::performance::{measure_rows, metric, report, PerfSample};
 
@@ -9,7 +9,7 @@ use super::{search_files_for_case, search_files_for_case_cursor, SearchError};
 
 #[derive(Debug, Clone)]
 pub struct InstrumentedFileSearchResult {
-    pub page: SearchFileResultPageDto,
+    pub page: SearchFileResultPage,
     pub performance_report: PerformanceReportDto,
 }
 

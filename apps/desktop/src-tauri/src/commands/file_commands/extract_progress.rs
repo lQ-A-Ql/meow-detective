@@ -1,11 +1,12 @@
 use app_services::evidence::{FileExtractionProgressPhase, FileExtractionProgressUpdate};
 use tauri::AppHandle;
 use transport::{
-    dto::{FileExtractionPhaseDto, FileExtractionProgressDto, FileExtractionResultDto},
+    dto::{FileExtractionPhaseDto, FileExtractionProgressDto},
     CommandError,
 };
 
 use crate::events::event_bridge;
+use domain::file_catalog::FileExtractionResult;
 
 pub(super) fn emit_preparing(app: &AppHandle, operation_id: &str, file_id: &str) {
     emit(
@@ -42,7 +43,7 @@ pub(super) fn emit_terminal(
     app: &AppHandle,
     operation_id: &str,
     file_id: &str,
-    result: &Result<FileExtractionResultDto, CommandError>,
+    result: &Result<FileExtractionResult, CommandError>,
     last_bytes_written: u64,
     last_total_bytes: Option<u64>,
 ) {

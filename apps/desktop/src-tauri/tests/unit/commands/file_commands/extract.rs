@@ -68,7 +68,14 @@ fn extract_file_uses_entry_reader_and_writes_destination() {
                 connection,
                 &active.case_root,
                 &active.meta.id,
-                &file_id,
+                &file_service::get_file_metadata_for_case(
+                    connection,
+                    &active.case_root,
+                    &active.meta.id,
+                    &file_id,
+                )
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
+                .evidence_ref,
                 &destination,
                 false,
             )
@@ -136,8 +143,15 @@ fn raw_source_extraction_uses_the_global_file_route() {
             let extraction = file_service::extract_file_to_destination_for_case(
                 connection,
                 &case_root,
-                &domain::CaseId(case_id),
-                &file_id,
+                &domain::CaseId(case_id.clone()),
+                &file_service::get_file_metadata_for_case(
+                    connection,
+                    &case_root,
+                    &domain::CaseId(case_id),
+                    &file_id,
+                )
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
+                .evidence_ref,
                 &destination,
                 false,
             )

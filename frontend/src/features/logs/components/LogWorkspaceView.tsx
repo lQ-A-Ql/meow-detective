@@ -64,7 +64,7 @@ export function LogWorkspaceView({ model }: { model: LogWorkspaceModel }) {
       ) : null}
       {model.buffer.latest?.writer.failedRecords ? (
         <div role="status" className="log-failure">
-          {t('logs.failedRecords', { count: model.buffer.latest.writer.failedRecords })}
+          {t('logs.failedRecords', { records: model.buffer.latest.writer.failedRecords.toString() })}
         </div>
       ) : null}
       <div className="log-panels">

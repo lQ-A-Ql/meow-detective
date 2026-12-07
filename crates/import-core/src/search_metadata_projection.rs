@@ -1,35 +1,40 @@
 //! Source and generation scoped metadata conversion. Evidence content is never read here.
-use domain::{DataSourceId, FileEntry};
+use domain::{evidence_lineage::GenerationRef, DataSourceId, FileEntry};
 use search::SearchFileDocument;
+use source_kernel::source_runtime::read_scope::SourceReadScope;
 use transport::CommandError;
 
-pub use persistence_source::runtime::search_marker::SearchProjectionMarker;
+pub use persistence_source::runtime::search_marker::{
+    SearchProjectionMarker, SEARCH_PROJECTION_MARKER_SCHEMA_VERSION,
+};
 
 pub fn publish_generation(
     connection: &rusqlite::Connection,
-    source_id: &DataSourceId,
+    scope: &SourceReadScope,
     index_path: &std::path::Path,
-    generation: &str,
+    input_revision: &str,
+    index_generation: &str,
     schema_version: u32,
 ) -> Result<(), crate::import_analysis::ImportAnalysisError> {
     use persistence_source::fjall::{
         encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope,
     };
-    let revision =
-        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(connection)
-            .read_revision(
-                persistence_sqlite::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
-            )?;
+    scope.validate_full()?;
+    let source_id = DataSourceId(scope.source().source_id.clone());
+    let projection = MetadataProjection::new(scope, input_revision.to_owned())?;
+    projection
+        .validate(&source_id, &self::input_revision(connection)?)
+        .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
     let marker = SearchProjectionMarker {
-        source_id: source_id.0.clone(),
-        input_revision: revision.to_string(),
-        generation: generation.into(),
+        catalog_generation: projection.catalog_generation,
+        input_revision: input_revision.into(),
+        generation: index_generation.into(),
         schema_version,
         index_path: index_path.to_string_lossy().into_owned(),
     };
     let envelope = VersionedEnvelope::from_serializable(
         "search_projection_generation",
-        1,
+        SEARCH_PROJECTION_MARKER_SCHEMA_VERSION,
         format!("search:{}", source_id.0),
         &source_id.0,
         1,
@@ -38,35 +43,56 @@ pub fn publish_generation(
     .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
     let key = encode_key("search", &[KeyPart::Text(source_id.0.clone())])
         .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
-    source_kernel::source_db::open_fjall_source_for_build(connection, source_id)?
+    source_kernel::source_db::open_fjall_source_for_build(connection, &source_id)?
         .write_envelope(KeyspaceName::Meta, key, &envelope, PersistMode::SyncAll)
         .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
+    scope.validate_full()?;
     Ok(())
 }
 
-pub struct MetadataProjection<'a> {
-    source: &'a DataSourceId,
-    revision: String,
+pub fn input_revision(
+    connection: &rusqlite::Connection,
+) -> Result<String, persistence_sqlite::DbError> {
+    use persistence_sqlite::repositories::source_meta_repo::{
+        SourceMetaRepo, SEARCH_INPUT_REVISION_KEY,
+    };
+    SourceMetaRepo::new(connection)
+        .read_revision(SEARCH_INPUT_REVISION_KEY)
+        .map(|revision| revision.to_string())
 }
 
-impl<'a> MetadataProjection<'a> {
-    pub fn new(source: &'a DataSourceId, revision: String) -> Self {
-        Self { source, revision }
+pub struct MetadataProjection {
+    catalog_generation: GenerationRef,
+    input_revision: String,
+}
+
+impl MetadataProjection {
+    pub fn new(scope: &SourceReadScope, input_revision: String) -> std::io::Result<Self> {
+        Ok(Self {
+            catalog_generation: scope.generation_ref()?,
+            input_revision,
+        })
+    }
+
+    pub fn catalog_generation(&self) -> &GenerationRef {
+        &self.catalog_generation
     }
 
     pub fn revision(&self) -> &str {
-        &self.revision
+        &self.input_revision
     }
 
     pub fn validate(&self, source: &DataSourceId, revision: &str) -> Result<(), CommandError> {
-        if source != self.source || revision != self.revision || revision.is_empty() {
+        if source.0 != self.catalog_generation.source_revision().source_id
+            || revision != self.input_revision
+        {
             return Err(CommandError::security("Search projection input changed"));
         }
         Ok(())
     }
 
     pub fn entry(&self, entry: &FileEntry) -> Result<SearchFileDocument, CommandError> {
-        self.validate(&entry.data_source_id, &self.revision)?;
+        self.validate(&entry.data_source_id, &self.input_revision)?;
         Ok(SearchFileDocument {
             file_id: entry.id.0.clone(),
             path: entry.path.clone(),

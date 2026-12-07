@@ -15,7 +15,6 @@ const node = (id: string, kind: string): InfrastructureGraphNode => ({
   name: id,
   status: 'ready',
   confidence: 'candidate',
-  provenanceJson: '{}',
   sourceIds: [],
   evidence: [],
 });

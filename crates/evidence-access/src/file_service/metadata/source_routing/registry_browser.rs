@@ -31,15 +31,23 @@ pub fn browse_registry_key_for_case(
         &global.data_source_id,
     )
     .with_bitlocker_runtime(bitlocker_runtime.clone());
-    let handle =
-        crate::file_service::viewer::open_file_handle_real(&mut context, &global.local_id.0)?;
+    browse_registry_for_context(&mut context, &global.local_id.0, key_path)
+}
+
+pub fn browse_registry_for_context(
+    context: &mut SourceReadContext<'_>,
+    file_id: &str,
+    key_path: &str,
+) -> Result<RegistryBrowserKeyDto, FileServiceError> {
+    let file_id = domain::FileEntryId(file_id.into());
+    let handle = crate::file_service::viewer::open_file_handle_real(&mut *context, &file_id.0)?;
     if handle.size > MAX_REGISTRY_HIVE_BYTES as u64 {
         return Err(FileServiceError::Unsupported(
             "registry hive exceeds the bounded browser read limit".to_string(),
         ));
     }
-    let bytes = context.read_file_header_by_id(&global.local_id, MAX_REGISTRY_HIVE_BYTES)?;
-    let overlay_warning = registry_overlay_warning(&source_conn, &global.local_id.0);
+    let bytes = context.read_file_header_by_id(&file_id, MAX_REGISTRY_HIVE_BYTES)?;
+    let overlay_warning = registry_overlay_warning(context.source_connection(), &file_id.0);
     let key = artifacts_windows::browse_registry_hive(&bytes, key_path)
         .map_err(FileServiceError::integrity)?;
     Ok(RegistryBrowserKeyDto {

@@ -9,7 +9,8 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { ActionBar } from '@/components/layout/ActionBar';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
-import { REPORT_ACTIONS, REPORT_FORMATS, REPORT_SECTIONS } from '../report-config';
+import { ReportStatus } from '@/types/models';
+import { REPORT_ACTIONS, REPORT_FORMATS, REPORT_SECTIONS, REPORT_STATUS_NAMES } from '../report-config';
 import type { ReportsWorkspaceModel } from '../use-reports-workspace-model';
 
 export function ReportsWorkspace({ model }: { model: ReportsWorkspaceModel }) {
@@ -31,14 +32,14 @@ export function ReportsWorkspace({ model }: { model: ReportsWorkspaceModel }) {
               </label>
             ))}
           </div>
-          <Select value={model.selectedFormat} onValueChange={model.selectFormat}>
+          <Select value={model.selectedFormat.toString()} onValueChange={model.selectFormat}>
             <SelectTrigger variant="mono" size="sm" className="w-64" aria-label={t('reports.format')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {REPORT_FORMATS.map((format) => (
-                <SelectItem key={format} value={format}>
-                  {t(`reports.formats.${format}`)}
+                <SelectItem key={format.value} value={format.value.toString()}>
+                  {t(`reports.formats.${format.name}`)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -71,12 +72,12 @@ export function ReportsWorkspace({ model }: { model: ReportsWorkspaceModel }) {
             <div key={report.id} className="space-y-2 p-3">
               <div className="flex justify-between gap-3 text-[12px] text-forensics-text">
                 <span className="min-w-0 truncate">{report.fileName}</span>
-                <span className="shrink-0">{t(`reports.status.${report.status}`)}</span>
+                <span className="shrink-0">{t(`reports.status.${REPORT_STATUS_NAMES[report.status]}`)}</span>
               </div>
               <div className="text-[11px] text-forensics-muted">
                 {t('reports.generatedBy', { author: report.createdBy, time: report.createdAt })}
               </div>
-              {report.status === 'running' ? <Progress value={report.progress ?? 0} /> : null}
+              {report.status === ReportStatus.RUNNING ? <Progress value={report.progress ?? 0} /> : null}
               {report.errorMessage ? (
                 <div className="text-[11px] text-forensics-error-text">{report.errorMessage}</div>
               ) : null}

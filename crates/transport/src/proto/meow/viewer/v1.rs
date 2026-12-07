@@ -2,10 +2,11 @@
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OpenFileHandleRequest {
-    #[prost(string, tag = "1")]
-    pub file_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
-    pub expected_binding: ::core::option::Option<super::super::evidence::v1::EvidenceBinding>,
+    pub expected_session_binding:
+        ::core::option::Option<super::super::evidence::v1::EvidenceBinding>,
+    #[prost(message, optional, tag = "3")]
+    pub file_ref: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

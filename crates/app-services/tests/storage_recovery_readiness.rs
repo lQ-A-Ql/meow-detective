@@ -58,7 +58,15 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
         .unwrap();
     let index = search::SearchIndex::create(&index_path).unwrap();
     let marker = SearchProjectionMarker {
-        source_id: source.0.clone(),
+        catalog_generation: domain::evidence_lineage::GenerationRef::new(
+            domain::structure::SourceRevisionRef {
+                case_id: case.meta.id.0.clone(),
+                source_id: source.0.clone(),
+                revision: 1,
+            },
+            "recovery-attempt",
+        )
+        .unwrap(),
         input_revision: input_revision.to_string(),
         generation: index.generation().into(),
         schema_version: index.schema_version(),
@@ -66,7 +74,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
     };
     let marker = VersionedEnvelope::from_serializable(
         "search_projection_generation",
-        1,
+        persistence_source::runtime::search_marker::SEARCH_PROJECTION_MARKER_SCHEMA_VERSION,
         "search",
         &source.0,
         1,

@@ -3,19 +3,27 @@ use std::sync::Arc;
 
 use domain::{DataSourcePlatform, EntryType};
 
-use super::{insert_file_with_options, seal_source_fixture, setup_source_db, workspace};
+use super::{
+    insert_file_with_options, seal_source_fixture, setup_source_db, source_scope, workspace,
+};
 use crate::import_analysis::{run_search_index_phase, SearchIndexPhaseOptions};
 
 #[test]
 fn dedicated_search_phase_never_creates_a_missing_source_database() {
-    let tmp = workspace();
-    let db_path = tmp.path().join("missing-source.db");
-    let index_dir = tmp.path().join("search-index");
+    let fixture = super::Fixture::directory(DataSourcePlatform::Linux);
+    fixture.publish();
+    let request = fixture.request(
+        super::NativeProcessingKind::Search,
+        super::ImportAnalysisMode::MetadataOnly,
+    );
+    let db_path = fixture.case_root.join("missing-source.db");
+    let index_dir = fixture.case_root.join("search-index");
     let error = run_search_index_phase(SearchIndexPhaseOptions {
+        scope: request.scope,
         publication_lease: None,
-        case_root: tmp.path().to_path_buf(),
+        case_root: fixture.case_root.clone(),
         db_path: db_path.clone(),
-        data_source_id: domain::DataSourceId("missing-source".to_string()),
+        data_source_id: fixture.source.id.clone(),
         platform: DataSourcePlatform::Linux,
         index_dir: index_dir.clone(),
         cancel_token: Arc::new(AtomicBool::new(false)),
@@ -72,6 +80,7 @@ fn dedicated_search_phase_indexes_every_metadata_row_without_evidence_reads() {
 
     let index_dir = tmp.path().join("search-index");
     let stats = run_search_index_phase(SearchIndexPhaseOptions {
+        scope: source_scope(tmp.path(), &data_source_id),
         publication_lease: None,
         case_root: tmp.path().to_path_buf(),
         db_path,

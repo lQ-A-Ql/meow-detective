@@ -28,6 +28,14 @@ pub struct PreviewSession {
 }
 
 impl PreviewSession {
+    pub(crate) fn read_scope(
+        &self,
+    ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, FileServiceError> {
+        self.read_scope
+            .clone()
+            .ok_or_else(|| FileServiceError::other("Preview session has no source binding"))
+    }
+
     pub(crate) fn source_revision(
         &self,
     ) -> Result<domain::structure::SourceRevisionRef, FileServiceError> {

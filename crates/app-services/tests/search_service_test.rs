@@ -1,6 +1,7 @@
 use app_services::{case_service, search_service};
-use transport::commands::{
-    FileSortDirectionDto, SearchEntryTypeDto, SearchFilesRequest, SearchSortKeyDto,
+use domain::{
+    file_catalog::FileSortDirection,
+    file_search::{SearchEntryType, SearchFilesRequest, SearchSortKey},
 };
 
 #[test]
@@ -13,11 +14,11 @@ fn deep_search_offsets_require_a_cursor() {
     let request = SearchFilesRequest {
         query: String::new(),
         match_path: false,
-        entry_type: SearchEntryTypeDto::Any,
+        entry_type: SearchEntryType::Any,
         extensions: Vec::new(),
         data_source_ids: Vec::new(),
-        sort_key: SearchSortKeyDto::Name,
-        sort_direction: FileSortDirectionDto::Asc,
+        sort_key: SearchSortKey::Name,
+        sort_direction: FileSortDirection::Asc,
         offset: 100_001,
         limit: 50,
         cursor: None,

@@ -45,11 +45,26 @@ pub(super) fn run(
     let events = &ctx.app;
     let id = &ctx.plan.task.task_id;
     if success {
-        crate::events::event_bridge::emit_job_completed(events, id, "Evidence task completed");
+        crate::events::event_bridge::emit_job_completed(
+            events,
+            &ctx.case.0,
+            id,
+            "Evidence task completed",
+        );
     } else if cancelled {
-        crate::events::event_bridge::emit_job_cancelled(events, id, "Evidence task cancelled");
+        crate::events::event_bridge::emit_job_cancelled(
+            events,
+            &ctx.case.0,
+            id,
+            "Evidence task cancelled",
+        );
     } else {
-        crate::events::event_bridge::emit_job_failed(events, id, "Evidence task failed");
+        crate::events::event_bridge::emit_job_failed(
+            events,
+            &ctx.case.0,
+            id,
+            "Evidence task failed",
+        );
     }
     Ok(())
 }
@@ -90,6 +105,7 @@ fn execute(
             {
                 crate::events::event_bridge::emit_job_progress(
                     &ctx.app,
+                    &ctx.case.0,
                     &ctx.plan.task.task_id,
                     percent,
                     "Processing evidence",
@@ -233,6 +249,7 @@ fn execute_nested(
     let job = domain::JobId(ctx.plan.task.task_id.clone());
     let events = Arc::new(crate::commands::import::events::TauriImportEventSink::new(
         &ctx.app,
+        &ctx.case.0,
     ));
     let capabilities: Arc<dyn structure_runtime::structure_runtime::RuntimeCapabilityPort> =
         Arc::new(

@@ -1,41 +1,13 @@
-//! Backend-side cache invalidation listeners.
-//!
-//! Listens for lifecycle events that can make ephemeral preview caches stale
-//! (for example, after a data source finishes importing) and clears the
-//! source preview runtime and E01 reader cache for the affected case.
-
 use std::time::Duration;
-use tauri::{AppHandle, Listener, Manager};
-use transport::events::{EventEnvelope, TOPIC_DATA_SOURCE_IMPORTED};
+use tauri::{AppHandle, Manager};
 
 use crate::state::AppState;
 
-/// Payload emitted with `data-source-imported` events.
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DataSourceImportedPayload {
-    case_id: String,
-    data_source_id: String,
-}
-
-/// Register backend listeners that invalidate preview caches on lifecycle events.
-pub fn register(app: AppHandle) {
-    let app_clone = app.clone();
-    app.listen(TOPIC_DATA_SOURCE_IMPORTED, move |event| {
-        let envelope: EventEnvelope<DataSourceImportedPayload> =
-            match serde_json::from_str(event.payload()) {
-                Ok(envelope) => envelope,
-                Err(error) => {
-                    tracing::warn!(%error, "Ignoring malformed data-source-imported event");
-                    return;
-                }
-            };
-        let payload = envelope.payload;
-        clear_preview_caches_for_source(&app_clone, &payload.case_id, &payload.data_source_id);
-    });
-}
-
-fn clear_preview_caches_for_source(app: &AppHandle, case_id: &str, data_source_id: &str) {
+pub(crate) fn clear_preview_caches_for_source(
+    app: &AppHandle,
+    case_id: &str,
+    data_source_id: &str,
+) {
     let state = app.state::<AppState>();
 
     // Only clear caches if the imported case is currently active. Import jobs
@@ -108,7 +80,3 @@ fn clear_preview_caches_for_source(app: &AppHandle, case_id: &str, data_source_i
         "Cleared preview caches after import"
     );
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/cache_invalidation.rs"]
-mod tests;

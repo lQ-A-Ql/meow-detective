@@ -1,5 +1,6 @@
 mod binding;
 mod body;
+mod confirmed;
 mod pagination;
 mod query;
 mod receipt;

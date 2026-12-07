@@ -4,11 +4,11 @@ import { Button } from '@/app/components/ui/button';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { KeyValueField } from '@/components/data-display';
-import type { NtfsRecordSourceRange } from '@/types/files';
+import type { SourceRange } from '@/gen/proto/meow/preview/ntfs/v1/ntfs_pb';
 
 export interface NtfsStructureHexProps {
   hex?: { bytes: Uint8Array; offset: number; length: number; decoded: boolean };
-  sourceRanges: NtfsRecordSourceRange[];
+  sourceRanges: SourceRange[];
   onDecodedChange?: (decoded: boolean) => void;
 }
 
@@ -42,7 +42,7 @@ export function NtfsStructureHex({ hex, sourceRanges, onDecodedChange }: NtfsStr
         <KeyValueField
           key={range.recordOffset}
           label={t('fileBrowser.inspector.ntfs.sourceRange', { offset: range.recordOffset, length: range.length })}
-          value={range.sourceOffset}
+          value={range.sourceOffset.toString()}
         />
       ))}
       <div className="h-56 overflow-auto">

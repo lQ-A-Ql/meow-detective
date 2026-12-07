@@ -43,7 +43,12 @@ export function importProgressMetrics(metrics: ImportPhaseMetrics, t: TFunction,
   if (metrics.elapsedMs !== undefined) {
     values.push({
       label: t('taskProgress.stageElapsed'),
-      value: t('taskProgress.seconds', { amount: number.format(metrics.elapsedMs / 1000) }),
+      value: t('taskProgress.seconds', {
+        amount:
+          metrics.elapsedMs % 1000n === 0n
+            ? number.format(metrics.elapsedMs / 1000n)
+            : `${number.format(metrics.elapsedMs / 1000n)}.${((metrics.elapsedMs % 1000n) / 100n).toString()}`,
+      }),
     });
   }
   return values;

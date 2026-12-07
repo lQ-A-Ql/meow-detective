@@ -6,12 +6,13 @@ mod history;
 mod lineage;
 mod recovery;
 mod saving;
+mod selection;
 
+use domain::report::ExportReportRequest;
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
-use transport::commands::ExportReportRequest;
 
 pub use error::ReportError;
 pub use export::export_report_for_case;
@@ -36,7 +37,7 @@ fn ensure_active(cancel: &AtomicBool) -> Result<(), ReportError> {
 
 pub fn read_report_document_for_case(
     context: &ReportExportContext<'_>,
-) -> Result<transport::dto::ReportDocumentDto, ReportError> {
+) -> Result<domain::report::ReportDocument, ReportError> {
     if context.request.case_id != context.case.id.0 {
         return Err(ReportError::NotFound(
             "report case does not match its context".into(),

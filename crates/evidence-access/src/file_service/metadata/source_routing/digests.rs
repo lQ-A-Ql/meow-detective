@@ -1,17 +1,17 @@
 use crate::digest_service::{identity, DigestServiceError};
 use crate::file_service::FileServiceError;
+use domain::file_catalog::FileEntryRow;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::evidence_digest_repo::EvidenceDigestRepo;
 use rusqlite::Connection;
 use std::{collections::BTreeMap, path::Path};
-use transport::dto::FileEntryRowDto;
 
 pub(super) fn apply_file_sha256(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,
-    rows: &mut [FileEntryRowDto],
+    rows: &mut [FileEntryRow],
 ) -> Result<(), FileServiceError> {
     for page in rows.chunks_mut(500) {
         let ids = page.iter().map(|row| row.id.as_str()).collect::<Vec<_>>();

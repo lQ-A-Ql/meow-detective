@@ -1,53 +1,48 @@
-//! Application settings commands.
+mod codec;
 
-use std::path::PathBuf;
-
-use tauri::State;
-use transport::{commands::AppSettingsDto, CommandError};
+use app_services::settings_service;
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::{proto::meow::application::settings::v1 as wire, CommandError};
 
 use crate::state::AppState;
 
-/// Get persisted application settings.
-#[tauri::command]
-pub async fn get_app_settings(state: State<'_, AppState>) -> Result<AppSettingsDto, CommandError> {
-    let path = state.inner().app_settings_path.clone();
-    tauri::async_runtime::spawn_blocking(move || load_app_settings(&path))
-        .await
-        .map_err(CommandError::from_join_error)?
-}
-
-/// Validate and persist application settings.
-#[tauri::command]
-pub async fn save_app_settings(
+#[tauri::command(async)]
+pub fn get_app_settings(
     state: State<'_, AppState>,
-    settings: AppSettingsDto,
-) -> Result<AppSettingsDto, CommandError> {
-    settings.validate().map_err(CommandError::invalid_input)?;
-    let path = state.inner().app_settings_path.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(CommandError::from_typed_service_error)?;
-        }
-        let content = serde_json::to_string_pretty(&settings)
-            .map_err(CommandError::from_typed_service_error)?;
-        std::fs::write(&path, content).map_err(CommandError::from_typed_service_error)?;
-        Ok(settings)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
-}
-
-pub(crate) fn load_app_settings(path: &PathBuf) -> Result<AppSettingsDto, CommandError> {
-    if !path.exists() {
-        return Ok(AppSettingsDto::default());
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let request = super::protobuf::decode::<wire::GetSettingsRequest>(&request);
+    let path = state.app_settings_path.clone();
+    async move {
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            request?;
+            settings_service::load(&path).map_err(CommandError::from_typed_service_error)
+        })
+        .await
+        .map_err(CommandError::from_join_error)
+        .and_then(|result| result);
+        Response::new(codec::get_response(result))
     }
-    let content = std::fs::read_to_string(path).map_err(CommandError::from_typed_service_error)?;
-    let settings: AppSettingsDto =
-        serde_json::from_str(&content).map_err(CommandError::from_typed_service_error)?;
-    settings.validate().map_err(CommandError::invalid_input)?;
-    Ok(settings)
 }
 
-#[cfg(test)]
-#[path = "../../tests/unit/commands/settings_commands.rs"]
-mod tests;
+#[tauri::command(async)]
+pub fn save_app_settings(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let settings = super::protobuf::decode::<wire::SaveSettingsRequest>(&request)
+        .and_then(codec::save_request);
+    let path = state.app_settings_path.clone();
+    async move {
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            settings_service::save(&path, settings?).map_err(CommandError::from_typed_service_error)
+        })
+        .await
+        .map_err(CommandError::from_join_error)
+        .and_then(|result| result);
+        Response::new(codec::save_response(result))
+    }
+}

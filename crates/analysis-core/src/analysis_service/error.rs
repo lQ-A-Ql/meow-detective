@@ -8,6 +8,8 @@ pub enum AnalysisServiceError {
     Db(#[from] persistence_sqlite::DbError),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("source scope error: {0}")]
+    Scope(#[from] evidence_access::source_runtime::content::ContentError),
     #[error("read error: {0}")]
     Read(String),
     #[error("artifact extraction error: {0}")]
@@ -81,7 +83,9 @@ impl transport::ServiceErrorCategory for AnalysisServiceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
             Self::Bolt(error) => error.category(),
-            Self::Db(_) | Self::Io(_) | Self::Read(_) => transport::ErrorCategory::Io,
+            Self::Db(_) | Self::Io(_) | Self::Read(_) | Self::Scope(_) => {
+                transport::ErrorCategory::Io
+            }
             Self::Extraction(_) | Self::CorruptInput(_) => transport::ErrorCategory::Parser,
             Self::NotFound(_, _) | Self::InvalidInput(_) => transport::ErrorCategory::Validation,
             Self::Unsupported(_) => transport::ErrorCategory::Unsupported,

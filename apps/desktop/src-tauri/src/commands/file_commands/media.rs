@@ -1,47 +1,34 @@
-use app_services::evidence::EvidenceService;
-use tauri::State;
-use transport::{
-    dto::{MediaPreviewModeDto, MediaUrlDto},
-    CommandError,
-};
-
 use crate::state::AppState;
+use app_services::evidence::EvidenceService;
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::CommandError;
 
-/// Get a bounded media URL for video/audio playback.
-#[tauri::command]
-pub async fn get_media_url(
+#[tauri::command(async)]
+pub fn get_media_url(
     state: State<'_, AppState>,
-    file_id: String,
-) -> Result<MediaUrlDto, CommandError> {
-    let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let connection = crate::commands::command_support::get_case_read_connection(&app_state)?;
-        media_data_url_for_file(&app_state, &connection, &file_id)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
-}
-
-pub(super) fn media_data_url_for_file(
-    state: &AppState,
-    connection: &rusqlite::Connection,
-    file_id: &str,
-) -> Result<MediaUrlDto, CommandError> {
-    let active = crate::commands::command_support::require_active_case(state)?;
-    let url = EvidenceService::new(
-        state.preview_runtime.clone(),
-        state.bitlocker_runtime.clone(),
-    )
-    .media_url(connection, &active.case_root, &active.meta.id, file_id)
-    .map_err(CommandError::from_typed_service_error)?;
-    if url.mode != MediaPreviewModeDto::Protocol {
-        return Ok(url);
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = super::preview::execution::request(&request);
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok(handle) => tauri::async_runtime::spawn_blocking(move || {
+                let active = crate::commands::command_support::require_active_case(&state)?;
+                EvidenceService::new(
+                    state.preview_runtime.clone(),
+                    state.bitlocker_runtime.clone(),
+                )
+                .media_preview(&active.meta.id, &handle)
+                .map_err(CommandError::from_typed_service_error)
+            })
+            .await
+            .map_err(CommandError::from_join_error)
+            .and_then(|result| result),
+            Err(error) => Err(error),
+        };
+        Response::new(transport::preview::content::media_response(result))
     }
-    Ok(MediaUrlDto {
-        url: url
-            .handle_id
-            .as_deref()
-            .map(crate::media_protocol::media_protocol_url),
-        ..url
-    })
 }

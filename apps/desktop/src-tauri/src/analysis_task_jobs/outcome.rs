@@ -39,6 +39,7 @@ impl AnalysisTaskOutcome<AnalysisExtractionRunDto> {
 
 pub(super) fn settle<T>(
     repo: &JobRepo<'_>,
+    case_id: &str,
     job: &JobId,
     kind: &str,
     app: Option<&AppHandle>,
@@ -60,13 +61,13 @@ pub(super) fn settle<T>(
         repo.fail_interrupted(job, &detail)
             .map_err(source_kernel::connection::command_error_from_db)?;
         if let Some(app) = app {
-            crate::events::event_bridge::emit_job_failed(app, &job.0, &detail);
+            crate::events::event_bridge::emit_job_failed(app, case_id, &job.0, &detail);
         }
     } else {
         let detail = format!("{kind} completed");
         repo.complete_committed(job, &detail)
             .map_err(source_kernel::connection::command_error_from_db)?;
-        super::emit_completed(app, &job.0, &detail);
+        super::emit_completed(app, case_id, &job.0, &detail);
     }
     Ok(())
 }

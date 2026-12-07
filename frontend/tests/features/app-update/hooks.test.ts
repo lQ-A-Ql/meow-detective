@@ -280,18 +280,16 @@ describe('app-update hooks', () => {
         info: availableInfo,
         phase: 'available',
         errorKey: 'stale',
-        progress: { phase: 'stale', downloadedBytes: 1 },
+        progress: { phase: 'downloading', downloadedBytes: 1n },
       });
       mocks.installAppUpdate.mockImplementation(
         async (_version: string, onProgress: (progress: AppUpdateProgress) => void) => {
           progressBeforeFirstEvent = useUpdateStore.getState().progress;
-          onProgress({ phase: 'downloading', downloadedBytes: 10, totalBytes: 100 });
+          onProgress({ phase: 'downloading', downloadedBytes: 10n, totalBytes: 100n });
           phases.push(useUpdateStore.getState().phase);
-          onProgress({ phase: 'verifying', downloadedBytes: 50, totalBytes: 100 });
+          onProgress({ phase: 'verifying', downloadedBytes: 50n, totalBytes: 100n });
           phases.push(useUpdateStore.getState().phase);
-          onProgress({ phase: 'restarting', downloadedBytes: 100, totalBytes: 100 });
-          phases.push(useUpdateStore.getState().phase);
-          onProgress({ phase: 'extracting', downloadedBytes: 100, totalBytes: 100 });
+          onProgress({ phase: 'restarting', downloadedBytes: 100n, totalBytes: 100n });
           phases.push(useUpdateStore.getState().phase);
         },
       );
@@ -300,11 +298,11 @@ describe('app-update hooks', () => {
 
       expect(mocks.installAppUpdate).toHaveBeenCalledWith('0.2.0', expect.any(Function));
       expect(progressBeforeFirstEvent).toBeUndefined();
-      expect(phases).toEqual(['downloading', 'verifying', 'restarting', 'downloading']);
+      expect(phases).toEqual(['downloading', 'verifying', 'restarting']);
       expect(useUpdateStore.getState()).toMatchObject({
         phase: 'restarting',
         errorKey: undefined,
-        progress: { phase: 'extracting', downloadedBytes: 100, totalBytes: 100 },
+        progress: { phase: 'restarting', downloadedBytes: 100n, totalBytes: 100n },
       });
     });
 

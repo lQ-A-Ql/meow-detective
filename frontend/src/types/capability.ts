@@ -1,60 +1,33 @@
-/** Mirrors `CapabilityKindDto` (camelCase) from the transport contract. */
-export type CapabilityKind = 'catalog' | 'search' | 'timeline' | 'graph' | 'platformFacts' | 'artifacts';
+import type { CapabilityKind, CapabilityState } from '@/gen/proto/meow/capability/v1/capability_pb';
 
-/** Mirrors `CapabilityStateDto` (camelCase) from the transport contract. */
-export type CapabilityState =
-  | 'pending'
-  | 'queued'
-  | 'running'
-  | 'ready'
-  | 'partial'
-  | 'deferred'
-  | 'failed'
-  | 'stale'
-  | 'cancelled'
-  | 'notApplicable';
-
-/** Mirrors `CapabilityProgressDto` (camelCase; optional fields skip when none). */
-export interface CapabilityProgress {
-  done: number;
-  total?: number;
-  phase?: string;
-}
-
-/** Mirrors `SourceCapabilityDto` (camelCase; optional fields skip when none). */
-export interface SourceCapability {
-  dataSourceId: string;
-  capability: CapabilityKind;
-  state: CapabilityState;
-  revision: number;
-  progress?: CapabilityProgress;
-  detail?: string;
-  errorCode?: string;
-  /** True = derived from markers at read time, not task-confirmed. */
-  derived: boolean;
-  updatedAt: string;
-}
-
-/** Mirrors `CapabilityMatrixDto` (camelCase). */
-export interface CapabilityMatrix {
-  sources: SourceCapability[];
-}
+export {
+  CapabilityKind,
+  CapabilityState,
+} from '@/gen/proto/meow/capability/v1/capability_pb';
+export type {
+  CapabilityProgress,
+  CapabilityAttempt,
+  SourceCapability,
+  CapabilityMatrix,
+} from '@/gen/proto/meow/capability/v1/capability_pb';
 
 export interface CapabilityStatusChangedPayload {
   caseId?: string;
   dataSourceId?: string;
   capability?: CapabilityKind;
   state?: CapabilityState;
-  revision?: number;
+  revision?: bigint;
+  attemptId?: string;
 }
 
 export interface CapabilityProgressPayload {
   caseId: string;
   dataSourceId: string;
   capability: CapabilityKind;
-  done: number;
-  total?: number;
+  done: bigint;
+  total?: bigint;
   phase?: string;
+  attemptId?: string;
 }
 
 export type CapabilityEventPayload = CapabilityStatusChangedPayload & Partial<CapabilityProgressPayload>;

@@ -4,6 +4,7 @@ package meow.mcp.v1;
 
 import "meow/common/v1/identity.proto";
 import "meow/evidence/v1/binding.proto";
+import "meow/evidence/v1/reference.proto";
 
 enum FileEncoding {
   FILE_ENCODING_UNSPECIFIED = 0;
@@ -13,14 +14,16 @@ enum FileEncoding {
 }
 
 message ReadFileRequest {
+  reserved 1;
+  reserved "file_id";
   oneof target {
-    string file_id = 1;
+    meow.evidence.v1.EvidenceRef file_ref = 7;
     string handle_id = 2;
   }
   uint64 offset = 3;
   optional uint32 length = 4;
   optional FileEncoding encoding = 5;
-  optional meow.evidence.v1.EvidenceBinding expected_binding = 6;
+  optional meow.evidence.v1.EvidenceBinding expected_session_binding = 6;
 }
 
 message FileChunk {
@@ -46,4 +49,11 @@ message CloseFileRequest {
 
 message CloseFileResponse {
   bool closed = 1;
+}
+
+message ExtractEvidenceFileRequest {
+  meow.evidence.v1.EvidenceRef file_ref = 1;
+  optional string destination_path = 2;
+  optional string relative_path = 3;
+  bool overwrite = 4;
 }

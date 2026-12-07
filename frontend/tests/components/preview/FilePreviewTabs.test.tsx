@@ -5,6 +5,8 @@ import { FilePreviewTabs } from '@/components/preview/FilePreviewTabs';
 import type { FileHexViewerState, ImageMetadata } from '@/types/viewer';
 import { create } from '@bufbuild/protobuf';
 import { FileHandleSchema, FilePreviewKind } from '@/gen/proto/meow/viewer/v1/viewer_pb';
+import { DocumentPreviewSchema } from '@/gen/proto/meow/preview/content/v1/content_pb';
+import { fileReferenceMessage } from '../../support/file-reference-message';
 
 const metadata: ImageMetadata = {
   status: 'present',
@@ -72,7 +74,7 @@ describe('FilePreviewTabs', () => {
           textPreview={null}
           imagePreview={null}
           mediaUrl={null}
-          documentPreview={{
+          documentPreview={create(DocumentPreviewSchema, {
             kind: 'spreadsheet',
             summary: 'Sheet1',
             sections: [
@@ -81,15 +83,12 @@ describe('FilePreviewTabs', () => {
                 lines: [],
                 table: {
                   columns: ['Name', 'Value'],
-                  rows: [
-                    ['alpha', '1'],
-                    ['beta', '2'],
-                  ],
+                  rows: [{ cells: ['alpha', '1'] }, { cells: ['beta', '2'] }],
                 },
               },
             ],
             truncated: false,
-          }}
+          })}
           selectedFile={undefined}
         />
       </div>,
@@ -122,12 +121,14 @@ describe('FilePreviewTabs', () => {
           path: '/evidence/empty.txt',
           name: 'empty.txt',
           entryType: 'file',
-          size: 0,
+          size: 0n,
           deleted: false,
           hidden: false,
           system: false,
           readOnly: false,
           archive: false,
+          encrypted: false,
+          evidenceRef: fileReferenceMessage('empty'),
         }}
       />,
     );
@@ -144,12 +145,14 @@ describe('FilePreviewTabs', () => {
         path: '/evidence/page.tif',
         name: 'page.tif',
         entryType: 'file',
-        size: 1024,
+        size: 1024n,
         deleted: false,
         hidden: false,
         system: false,
         readOnly: false,
         archive: false,
+        encrypted: false,
+        evidenceRef: fileReferenceMessage('tiff'),
       },
     });
 

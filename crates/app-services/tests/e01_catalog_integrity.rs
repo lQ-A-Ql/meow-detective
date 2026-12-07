@@ -524,7 +524,9 @@ fn assert_source_file_extraction(
             case_conn,
             case_root,
             case_id,
-            &global_id,
+            &file_service::get_file_metadata_for_case(case_conn, case_root, case_id, &global_id)
+                .expect("read export reference")
+                .evidence_ref,
             &destination,
             false,
         ) {

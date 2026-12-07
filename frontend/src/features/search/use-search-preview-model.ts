@@ -3,6 +3,7 @@ import type { PreviewViewerTab } from '@/components/preview/FilePreviewTabs';
 import { useFilePreview } from '@/features/files/hooks/use-file-preview';
 import { getDefaultFilePreviewTab } from '@/features/files/preview-file-kind';
 import type { FileEntryRow, SearchFileHit } from '@/types/models';
+import { requireFileReference } from '@/lib/evidence-reference';
 
 function toFileEntryRow(hit: SearchFileHit): FileEntryRow {
   return {
@@ -20,6 +21,7 @@ function toFileEntryRow(hit: SearchFileHit): FileEntryRow {
     readOnly: false,
     archive: false,
     encrypted: hit.encrypted,
+    evidenceRef: requireFileReference(hit.evidenceRef),
   };
 }
 

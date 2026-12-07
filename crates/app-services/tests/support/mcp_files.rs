@@ -146,24 +146,91 @@ impl Fixture {
         &self.ids[name]
     }
 
+    pub fn file_reference(&self, name: &str) -> domain::evidence_lineage::EvidenceRef {
+        let connection = self.case.connection().unwrap();
+        evidence_access::file_service::get_file_metadata_for_case(
+            &connection,
+            &self.case.case_root,
+            &self.case.meta.id,
+            self.id(name),
+        )
+        .unwrap()
+        .evidence_ref
+    }
+
+    pub fn file_reference_json(&self, name: &str) -> Value {
+        transport::proto_json::to_value(
+            "meow.evidence.v1.EvidenceRef",
+            &transport::evidence_reference::to_proto(&self.file_reference(name)).unwrap(),
+        )
+        .unwrap()
+    }
+
     pub fn call(&self, name: &str, args: Value) -> Result<Value, McpHostServiceError> {
         let sessions = self.registry.stats().unwrap().session_count;
         let conn = self.case.connection().unwrap();
-        let result = execute_file_tool(
-            McpHostFileQueryContext {
-                query: McpHostQueryContext {
-                    connection: &conn,
-                    case_root: &self.case.case_root,
-                    case_meta: &self.case.meta,
-                },
-                preview_runtime: &self.registry,
-                bitlocker_runtime: &self.bitlocker,
-                registry_browser: &self.registry_browser,
-                managed_destination: None,
+        let context = McpHostFileQueryContext {
+            query: McpHostQueryContext {
+                connection: &conn,
+                case_root: &self.case.case_root,
+                case_meta: &self.case.meta,
             },
-            name,
-            &args,
-        );
+            preview_runtime: &self.registry,
+            bitlocker_runtime: &self.bitlocker,
+            registry_browser: &self.registry_browser,
+            managed_destination: None,
+        };
+        let result = match name {
+            "forensics.list_files" => {
+                let request =
+                    serde_json::from_value(args).map_err(|_| McpHostServiceError::InvalidInput)?;
+                let page = app_services::mcp_host_service::list_files(&context.query, &request)?;
+                let page = transport::catalog::page(page)
+                    .map_err(|error| McpHostServiceError::Invalid(error.message))?;
+                transport::proto_json::to_value("meow.evidence.v1.FileRowsPage", &page)
+                    .map_err(Into::into)
+            }
+            "forensics.get_file_metadata" => {
+                let request: transport::proto::meow::evidence::v1::GetFileMetadataRequest =
+                    transport::proto_json::from_value(
+                        "meow.evidence.v1.GetFileMetadataRequest",
+                        args,
+                    )
+                    .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
+                let row = app_services::mcp_host_service::file_metadata(
+                    &context.query,
+                    &request.file_id,
+                )?;
+                let row = transport::catalog::row(row)
+                    .map_err(|error| McpHostServiceError::Invalid(error.message))?;
+                transport::proto_json::to_value("meow.evidence.v1.FileEntryRow", &row)
+                    .map_err(Into::into)
+            }
+            "forensics.extract_file" => {
+                let request: transport::proto::meow::mcp::v1::ExtractEvidenceFileRequest =
+                    transport::proto_json::from_value(
+                        "meow.mcp.v1.ExtractEvidenceFileRequest",
+                        args,
+                    )
+                    .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
+                let request = app_services::mcp_host_service::McpFileExtractionRequest {
+                    file_ref: transport::evidence_reference::from_proto(
+                        &request.file_ref.ok_or(McpHostServiceError::InvalidInput)?,
+                    )
+                    .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?,
+                    destination_path: request.destination_path.map(Into::into),
+                    relative_path: request.relative_path,
+                    overwrite: request.overwrite,
+                };
+                let result = app_services::mcp_host_service::extract_file(&context, &request)?;
+                transport::proto_json::to_value(
+                    "meow.evidence.v1.FileExtractionResult",
+                    &transport::catalog::extraction(result),
+                )
+                .map_err(Into::into)
+            }
+            _ => execute_file_tool(context, name, &args),
+        };
         assert_eq!(
             self.registry.stats().unwrap().session_count,
             sessions,
@@ -197,7 +264,7 @@ impl Fixture {
                 offset,
                 length,
                 encoding,
-                expected_binding: None,
+                expected_session_binding: None,
             },
         )
     }

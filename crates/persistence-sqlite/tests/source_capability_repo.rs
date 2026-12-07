@@ -33,6 +33,7 @@ fn row(
         result_owner_id: None,
         result_receipt_id: None,
         result_sha256: None,
+        result_generation_name: None,
         updated_at: "2026-11-19T00:00:00Z".to_string(),
     }
 }
@@ -117,4 +118,39 @@ fn insert_if_missing_never_overwrites_existing_row() {
         .expect("row exists");
     assert_eq!(stored.state, "ready");
     assert_eq!(stored.derived, 0);
+}
+
+#[test]
+fn result_generation_is_persisted_and_queried_within_its_case_and_source() {
+    let conn = setup_case_db();
+    let repo = SourceCapabilityRepo::new(&conn);
+    let mut first = row(CASE_ID, SOURCE_ID, "artifacts", "ready", 0);
+    first.result_generation_name = Some("source.fjall.build.analysis-first".into());
+    first.result_receipt_id = Some("receipt-first".into());
+    repo.upsert(&first).unwrap();
+    assert_eq!(
+        repo.get(CASE_ID, SOURCE_ID, "artifacts").unwrap(),
+        Some(first.clone())
+    );
+    assert_eq!(repo.list_for_case(CASE_ID).unwrap(), vec![first]);
+    assert_eq!(
+        repo.result_generations(CASE_ID, SOURCE_ID).unwrap(),
+        vec!["source.fjall.build.analysis-first"]
+    );
+    assert!(repo
+        .result_generations(OTHER_CASE_ID, SOURCE_ID)
+        .unwrap()
+        .is_empty());
+    assert!(repo
+        .result_generations(CASE_ID, OTHER_SOURCE_ID)
+        .unwrap()
+        .is_empty());
+    let mut pending = row(CASE_ID, SOURCE_ID, "graph", "pending", 1);
+    pending.result_generation_name = Some("source.fjall.build.analysis-derived".into());
+    pending.result_receipt_id = Some("receipt-derived".into());
+    repo.upsert(&pending).unwrap();
+    assert_eq!(
+        repo.result_generations(CASE_ID, SOURCE_ID).unwrap(),
+        vec!["source.fjall.build.analysis-first"]
+    );
 }

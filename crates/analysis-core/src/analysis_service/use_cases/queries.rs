@@ -112,7 +112,25 @@ pub fn get_source_linux_summary(
         "LinuxArtifacts",
     )?;
     let _storage = open_linux_storage(case_root, data_source_id)?;
-    get_linux_artifact_summary(&source.connection, offset, limit)
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+            .current(&case_id.0, &data_source_id.0)?
+            .0;
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        case_conn, case_root, &reference,
+    )?;
+    let generation = scope.generation_ref()?;
+    let mut summary = get_linux_artifact_summary(&source.connection, offset, limit)?;
+    for record in &mut summary.system_configs {
+        let global = source_kernel::source_db::GlobalFileId::parse(&domain::FileEntryId(
+            record.file_id.clone(),
+        ))?;
+        record.evidence_ref =
+            domain::evidence_lineage::EvidenceRef::file(generation.clone(), global.local_id)
+                .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?;
+    }
+    scope.validate_cached()?;
+    Ok(summary)
 }
 
 pub fn materialize_source_linux_summary(

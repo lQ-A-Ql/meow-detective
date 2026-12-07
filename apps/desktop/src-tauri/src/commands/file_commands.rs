@@ -21,8 +21,8 @@ pub use bitlocker::{
     unlock_bitlocker_with_password, unlock_bitlocker_with_recovery_password,
 };
 pub use browse::{
-    get_file_children_request, get_file_jump_context, get_file_rows_request, get_file_tree_request,
-    list_local_disks,
+    get_file_children_request, get_file_jump_context, get_file_metadata, get_file_rows_request,
+    get_file_tree_request, list_local_disks,
 };
 pub use extract::extract_file;
 pub use hex_search::{cancel_hex_search, get_hex_search_status, start_hex_search};

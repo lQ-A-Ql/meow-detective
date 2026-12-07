@@ -8,7 +8,7 @@ import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { ViewerTabFrame } from '@/components/tabs/ViewerTabFrame';
 
 import { TextViewer } from '@/components/viewers/TextViewer';
-import { ImageViewer } from '@/components/viewers/ImageViewer';
+import { BinaryImageViewer } from './BinaryImageViewer';
 import { VideoViewer } from '@/components/viewers/VideoViewer';
 import { AudioViewer } from '@/components/viewers/AudioViewer';
 import { ViewerError } from '@/components/viewers/ViewerError';
@@ -92,7 +92,7 @@ function DocumentSectionBody({ section }: { section: DocumentSection }) {
       title,
       render: (row) => row.cells[index] ?? '',
     }));
-    const rows = section.table.rows.map((cells, index) => ({ key: String(index), cells }));
+    const rows = section.table.rows.map((row, index) => ({ key: String(index), cells: row.cells }));
     return { columns, rows };
   }, [section.table]);
 
@@ -171,16 +171,6 @@ function MediaPreviewContent({
   const Viewer = mediaType === 'video' ? VideoViewer : AudioViewer;
   if (mediaUrl?.url) {
     const player = <Viewer src={mediaUrl.url} mimeType={mediaUrl.mimeType} fileName={fileName} />;
-    if (mediaUrl.previewMode === 'rangeFallback' || mediaUrl.previewMode === 'range') {
-      return (
-        <div className="flex h-full flex-col">
-          <div className="min-h-0 flex-1">{player}</div>
-          <div className="border-t border-forensics-border bg-forensics-panel px-3 py-1 text-[10px] text-forensics-muted">
-            {t('preview.media.rangeBanner', { bytes: formatBytes(mediaUrl.previewBytes ?? 0) })}
-          </div>
-        </div>
-      );
-    }
     if (mediaUrl.previewMode === 'protocol') {
       return (
         <div className="flex h-full flex-col">
@@ -223,8 +213,8 @@ function KindPreviewContent({
 >) {
   const { t } = useTranslation();
   if (previewKind === 'image') {
-    if (imagePreview?.dataUrl) {
-      return <ImageViewer src={imagePreview.dataUrl} mimeType={imagePreview.mimeType} fileName={selectedFile?.name} />;
+    if (imagePreview) {
+      return <BinaryImageViewer image={imagePreview} fileName={selectedFile?.name} />;
     }
     if (imagePreviewOversized) {
       return (

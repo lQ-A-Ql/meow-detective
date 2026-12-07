@@ -9,8 +9,9 @@ pub struct ReadFileRequest {
     #[prost(enumeration = "FileEncoding", optional, tag = "5")]
     pub encoding: ::core::option::Option<i32>,
     #[prost(message, optional, tag = "6")]
-    pub expected_binding: ::core::option::Option<super::super::evidence::v1::EvidenceBinding>,
-    #[prost(oneof = "read_file_request::Target", tags = "1, 2")]
+    pub expected_session_binding:
+        ::core::option::Option<super::super::evidence::v1::EvidenceBinding>,
+    #[prost(oneof = "read_file_request::Target", tags = "7, 2")]
     pub target: ::core::option::Option<read_file_request::Target>,
 }
 /// Nested message and enum types in `ReadFileRequest`.
@@ -18,8 +19,8 @@ pub mod read_file_request {
     #[allow(clippy::derive_partial_eq_without_eq)]
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Target {
-        #[prost(string, tag = "1")]
-        FileId(::prost::alloc::string::String),
+        #[prost(message, tag = "7")]
+        FileRef(super::super::super::evidence::v1::EvidenceRef),
         #[prost(string, tag = "2")]
         HandleId(::prost::alloc::string::String),
     }
@@ -72,6 +73,18 @@ pub struct CloseFileRequest {
 pub struct CloseFileResponse {
     #[prost(bool, tag = "1")]
     pub closed: bool,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ExtractEvidenceFileRequest {
+    #[prost(message, optional, tag = "1")]
+    pub file_ref: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
+    #[prost(string, optional, tag = "2")]
+    pub destination_path: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub relative_path: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, tag = "4")]
+    pub overwrite: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]

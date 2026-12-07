@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package meow.events.lifecycle.v1;
+
+import "meow/capability/v1/capability.proto";
+
+message CaseOpened {
+  string case_id = 1;
+  string case_name = 2;
+}
+
+message CaseClosed {
+  string case_id = 1;
+}
+
+message JobMessage {
+  string job_id = 1;
+  string detail = 2;
+  string case_id = 3;
+}
+
+message JobProgress {
+  string job_id = 1;
+  uint32 progress = 2;
+  string detail = 3;
+  string case_id = 4;
+}
+
+message SourceImported {
+  string case_id = 1;
+  string data_source_id = 2;
+  string name = 3;
+  string kind = 4;
+  string job_id = 5;
+}
+
+message ArtifactAdded {
+  string artifact_id = 1;
+  string artifact_type = 2;
+}
+
+message SourceProjection {
+  string case_id = 1;
+  string data_source_id = 2;
+}
+
+message SearchIndexProgress {
+  string case_id = 1;
+  string data_source_id = 2;
+  uint64 indexed_count = 3;
+  optional uint64 total_count = 4;
+}
+
+message PartitionProgress {
+  string job_id = 1;
+  string current_partition = 2;
+  uint32 completed_partitions = 3;
+  uint32 total_partitions = 4;
+  uint32 partition_progress = 5;
+  string case_id = 6;
+}
+
+message CapabilityStatusChanged {
+  string case_id = 1;
+  string data_source_id = 2;
+  meow.capability.v1.CapabilityKind capability = 3;
+  meow.capability.v1.CapabilityState state = 4;
+  uint64 revision = 5;
+  string attempt_id = 6;
+}
+
+message CapabilityProgress {
+  string case_id = 1;
+  string data_source_id = 2;
+  meow.capability.v1.CapabilityKind capability = 3;
+  string attempt_id = 4;
+  uint64 done = 5;
+  optional uint64 total = 6;
+  string phase = 7;
+}
+
+message StructureRunActivity {
+  string work_key = 1;
+  string subject_id = 2;
+  optional string target_id = 3;
+}
+
+message StructureRunTarget {
+  string target_id = 1;
+}
+
+message StructureRunRoot {}
+
+message StructureRunChanged {
+  string case_id = 1;
+  string run_id = 2;
+  string attempt_id = 3;
+  uint32 attempt_number = 4;
+  uint64 sequence = 5;
+  oneof scope {
+    StructureRunRoot run = 6;
+    StructureRunActivity activity = 7;
+    StructureRunTarget target = 8;
+  }
+}

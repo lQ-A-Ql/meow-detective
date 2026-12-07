@@ -1,0 +1,184 @@
+syntax = "proto3";
+
+package meow.evidence.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
+
+enum FileSortKey {
+  FILE_SORT_KEY_UNSPECIFIED = 0;
+  FILE_SORT_KEY_NAME = 1;
+  FILE_SORT_KEY_SIZE = 2;
+  FILE_SORT_KEY_MODIFIED_AT = 3;
+  FILE_SORT_KEY_EXT = 4;
+}
+
+enum FileSortDirection {
+  FILE_SORT_DIRECTION_UNSPECIFIED = 0;
+  FILE_SORT_DIRECTION_ASC = 1;
+  FILE_SORT_DIRECTION_DESC = 2;
+}
+
+message FileTreeNode {
+  string id = 1;
+  string name = 2;
+  uint32 depth = 3;
+  bool has_children = 4;
+  optional string data_source_id = 5;
+  optional string entry_type = 6;
+  optional uint64 size = 7;
+  bool deleted = 8;
+  bool hidden = 9;
+  bool system = 10;
+  bool encrypted = 11;
+  optional string node_type = 12;
+  optional string status = 13;
+  optional bool expanded = 14;
+  optional bool active = 15;
+  EvidenceRef evidence_ref = 16;
+}
+
+message FileEntryRow {
+  string id = 1;
+  optional string parent_id = 2;
+  string path = 3;
+  string name = 4;
+  string entry_type = 5;
+  optional uint64 size = 6;
+  optional string ext = 7;
+  bool deleted = 8;
+  bool hidden = 9;
+  bool system = 10;
+  bool read_only = 11;
+  bool archive = 12;
+  optional uint32 unix_mode = 13;
+  bool encrypted = 14;
+  optional string created_at = 15;
+  optional string modified_at = 16;
+  optional string accessed_at = 17;
+  optional string changed_at = 18;
+  optional string hash_sha256 = 19;
+  EvidenceRef evidence_ref = 20;
+}
+
+message FileTree {
+  repeated FileTreeNode nodes = 1;
+}
+
+message FileChildrenPage {
+  repeated FileTreeNode children = 1;
+  uint64 total_count = 2;
+  uint64 offset = 3;
+  uint32 limit = 4;
+  bool truncated = 5;
+}
+
+message FileRowsPage {
+  repeated FileEntryRow rows = 1;
+  uint64 total_count = 2;
+  uint64 offset = 3;
+  uint32 limit = 4;
+  bool truncated = 5;
+}
+
+message FileJumpContext {
+  FileEntryRow target = 1;
+  FileEntryRow directory = 2;
+  repeated string ancestor_directory_ids = 3;
+  repeated FileTreeNode ancestor_nodes = 4;
+  bool ancestors_complete = 5;
+  uint64 row_offset = 6;
+  bool requires_show_hidden = 7;
+}
+
+message GetFileTreeRequest {
+  bool show_hidden = 1;
+}
+
+message GetFileMetadataRequest {
+  string file_id = 1;
+}
+
+message GetFileMetadataResponse {
+  oneof result {
+    FileEntryRow value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetFileChildrenRequest {
+  string parent_id = 1;
+  uint64 offset = 2;
+  optional uint32 limit = 3;
+  bool show_hidden = 4;
+}
+
+message GetFileRowsRequest {
+  optional string parent_id = 1;
+  uint64 offset = 2;
+  optional uint32 limit = 3;
+  bool show_hidden = 4;
+  FileSortKey sort_key = 5;
+  FileSortDirection sort_direction = 6;
+}
+
+message GetFileJumpContextRequest {
+  EvidenceRef file_ref = 1;
+  bool show_hidden = 2;
+  optional uint32 page_limit = 3;
+  FileSortKey sort_key = 4;
+  FileSortDirection sort_direction = 5;
+}
+
+message GetFileTreeResponse {
+  oneof result {
+    FileTree value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetFileChildrenResponse {
+  oneof result {
+    FileChildrenPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetFileRowsResponse {
+  oneof result {
+    FileRowsPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetFileJumpContextResponse {
+  oneof result {
+    FileJumpContext value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message ExtractFileRequest {
+  string operation_id = 1;
+  EvidenceRef file_ref = 2;
+  string destination_path = 3;
+  bool overwrite = 4;
+}
+
+message FileExtractionResult {
+  string file_id = 1;
+  uint64 bytes_written = 2;
+  optional uint64 source_size = 3;
+  string sha256 = 4;
+  string destination_file_name = 5;
+  bool size_verified = 6;
+  bool audit_persisted = 7;
+  optional string warning = 8;
+}
+
+message ExtractFileResponse {
+  oneof result {
+    FileExtractionResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

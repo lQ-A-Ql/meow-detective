@@ -1,11 +1,14 @@
 use std::path::Path;
 
+use domain::{
+    file_catalog::FileSortDirection,
+    file_search::{SearchFileHit, SearchFileResultPage, SearchFilesRequest},
+    structure::canonical_identity_digest,
+};
 use rusqlite::Connection;
 use search::FileSearchAfterKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use transport::commands::SearchFilesRequest;
-use transport::dto::SearchFileResultPageDto;
 use transport::paging::{decode_opaque_cursor, encode_opaque_cursor};
 
 use super::{
@@ -13,18 +16,17 @@ use super::{
 };
 use crate::search_service::SearchError;
 
-const CURSOR_KIND: &str = "case-file-search-v3";
+const CURSOR_KIND: &str = "case-file-search-v5";
 const MAX_CURSOR_SOURCES: usize = 128;
 const MAX_CURSOR_FILE_ID_BYTES: usize = 2048;
 const MAX_CURSOR_SORT_VALUE_BYTES: usize = 4096;
-const MAX_INDEX_GENERATION_BYTES: usize = 64;
 
 pub(super) fn search_files_for_case_cursor(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
-) -> Result<SearchFileResultPageDto, SearchError> {
+) -> Result<SearchFileResultPage, SearchError> {
     let start = std::time::Instant::now();
     let decoded = request
         .cursor
@@ -34,7 +36,7 @@ pub(super) fn search_files_for_case_cursor(
         .map(|payload| validate_cursor(payload, case_id, request))
         .transpose()?;
     let source_set = current_sources(case_conn, case_root, case_id, request)?;
-    validate_source_set(decoded.as_ref(), &source_set.sources)?;
+    let sources_sha256 = validate_source_set(decoded.as_ref(), &source_set.sources)?;
     let options = file_search_options(request);
     let fetch_limit = request.limit as usize;
     let mut sessions = open_source_sessions(source_set.sources, decoded.as_ref(), fetch_limit)?;
@@ -64,11 +66,15 @@ pub(super) fn search_files_for_case_cursor(
         }
     }
     let next_consumed = consumed.saturating_add(items.len() as u64);
+    for source in &sessions {
+        source.buffer.validate()?;
+    }
     let next_cursor = if next_consumed < available {
         Some(encode_cursor(SearchCursorPayload {
             kind: CURSOR_KIND.to_string(),
             case_id: case_id.0.clone(),
             request_hash: request_hash(request),
+            sources_sha256,
             consumed: next_consumed,
             total,
             available,
@@ -77,7 +83,7 @@ pub(super) fn search_files_for_case_cursor(
     } else {
         None
     };
-    Ok(SearchFileResultPageDto {
+    Ok(SearchFileResultPage {
         total,
         available,
         truncated: available < total,
@@ -94,6 +100,7 @@ struct SearchCursorPayload {
     kind: String,
     case_id: String,
     request_hash: String,
+    sources_sha256: String,
     consumed: u64,
     total: u64,
     available: u64,
@@ -101,14 +108,23 @@ struct SearchCursorPayload {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct SearchSourceCursor {
-    data_source_id: String,
-    index_generation: String,
+    #[serde(rename = "n")]
+    total_count: u64,
+    #[serde(rename = "a", skip_serializing_if = "Option::is_none")]
+    after: Option<(String, String)>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct SourceIdentity<'a> {
+    case_id: &'a str,
+    source_id: &'a str,
+    revision: u64,
+    catalog_generation: &'a str,
+    index_generation: &'a str,
     schema_version: u32,
     snapshot_opstamp: u64,
-    total_count: u64,
-    after: Option<FileSearchAfterKey>,
 }
 
 struct SourceCursorSession {
@@ -126,25 +142,19 @@ fn open_source_sessions(
         .enumerate()
         .map(|(index, source)| {
             let expected = cursor.map(|payload| &payload.sources[index]);
-            let session = &source.session;
-            if expected.is_some_and(|state| {
-                state.index_generation != session.index_generation()
-                    || state.schema_version != session.schema_version()
-                    || state.snapshot_opstamp != session.snapshot_opstamp()
-            }) {
-                return Err(stale_cursor("a source file index changed"));
-            }
             let mut state = SearchSourceCursor {
-                data_source_id: source.data_source_id.0.clone(),
-                index_generation: session.index_generation().to_string(),
-                schema_version: session.schema_version(),
-                snapshot_opstamp: session.snapshot_opstamp(),
                 total_count: 0,
                 after: expected.and_then(|state| state.after.clone()),
             };
             let buffer = SourceBuffer::new(
                 source,
-                state.after.clone(),
+                state
+                    .after
+                    .as_ref()
+                    .map(|(sort_value, file_id)| FileSearchAfterKey {
+                        sort_value: sort_value.clone(),
+                        file_id: file_id.clone(),
+                    }),
                 expected.map(|state| state.total_count),
                 limit,
             )?;
@@ -162,11 +172,15 @@ impl SourceCursorSession {
         self.buffer.front_key()
     }
 
-    fn pop_materialized(&mut self) -> Result<transport::dto::SearchFileHitDto, SearchError> {
+    fn pop_materialized(&mut self) -> Result<SearchFileHit, SearchError> {
         let hit = self.buffer.take(true)?.ok_or_else(|| {
             SearchError::Index("search merge selected an empty source cursor".to_owned())
         })?;
-        self.state.after = self.buffer.after.clone();
+        self.state.after = self
+            .buffer
+            .after
+            .as_ref()
+            .map(|after| (after.sort_value.clone(), after.file_id.clone()));
         Ok(hit)
     }
 }
@@ -184,17 +198,18 @@ fn validate_cursor(
             "the cursor does not match this search request",
         ));
     }
-    if payload.sources.len() > MAX_CURSOR_SOURCES
+    if payload.sources_sha256.len() != 64
+        || !payload
+            .sources_sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
+        || payload.sources.len() > MAX_CURSOR_SOURCES
         || payload.sources.iter().any(|source| {
-            source.data_source_id.is_empty()
-                || source.index_generation.is_empty()
-                || source.index_generation.len() > MAX_INDEX_GENERATION_BYTES
-                || source.schema_version == 0
-                || source.after.as_ref().is_some_and(|after| {
-                    after.file_id.is_empty()
-                        || after.file_id.len() > MAX_CURSOR_FILE_ID_BYTES
-                        || after.sort_value.len() > MAX_CURSOR_SORT_VALUE_BYTES
-                })
+            source.after.as_ref().is_some_and(|(sort_value, file_id)| {
+                file_id.is_empty()
+                    || file_id.len() > MAX_CURSOR_FILE_ID_BYTES
+                    || sort_value.len() > MAX_CURSOR_SORT_VALUE_BYTES
+            })
         })
     {
         return Err(SearchError::InvalidInput(
@@ -207,23 +222,40 @@ fn validate_cursor(
 fn validate_source_set(
     cursor: Option<&SearchCursorPayload>,
     sources: &[SearchSource],
-) -> Result<(), SearchError> {
-    let Some(cursor) = cursor else {
-        return Ok(());
-    };
-    let current_ids = sources
-        .iter()
-        .map(|source| source.data_source_id.0.as_str())
-        .collect::<Vec<_>>();
-    let cursor_ids = cursor
-        .sources
-        .iter()
-        .map(|source| source.data_source_id.as_str())
-        .collect::<Vec<_>>();
-    if current_ids != cursor_ids {
-        return Err(stale_cursor("the set of searchable data sources changed"));
+) -> Result<String, SearchError> {
+    if sources.len() > MAX_CURSOR_SOURCES {
+        return Err(SearchError::InvalidInput(
+            "search cursor source limit exceeded".into(),
+        ));
     }
-    Ok(())
+    let identities = sources
+        .iter()
+        .map(|source| {
+            let generation = source.input.catalog_generation();
+            let revision = generation.source_revision();
+            SourceIdentity {
+                case_id: &revision.case_id,
+                source_id: &source.data_source_id.0,
+                revision: revision.revision,
+                catalog_generation: generation.generation(),
+                index_generation: source.session.index_generation(),
+                schema_version: source.session.schema_version(),
+                snapshot_opstamp: source.session.snapshot_opstamp(),
+            }
+        })
+        .collect::<Vec<_>>();
+    let digest = identity_digest(&identities)?;
+    if cursor.is_some_and(|cursor| {
+        cursor.sources.len() != sources.len() || cursor.sources_sha256 != digest
+    }) {
+        return Err(stale_cursor("the searchable source identities changed"));
+    }
+    Ok(digest)
+}
+
+fn identity_digest(identities: &[SourceIdentity<'_>]) -> Result<String, SearchError> {
+    canonical_identity_digest("case-file-search-source-set-v1", identities)
+        .map_err(|error| SearchError::Other(error.to_string()))
 }
 
 fn validate_window(
@@ -244,11 +276,11 @@ fn request_hash(request: &SearchFilesRequest) -> String {
     let payload = serde_json::json!({
         "query": request.query,
         "matchPath": request.match_path,
-        "entryType": request.entry_type,
+        "entryType": request.entry_type.as_str(),
         "extensions": request.extensions,
         "dataSourceIds": request.data_source_ids,
-        "sortKey": request.sort_key,
-        "sortDirection": request.sort_direction,
+        "sortKey": request.sort_key.as_str(),
+        "sortDirection": match request.sort_direction { FileSortDirection::Asc => "asc", FileSortDirection::Desc => "desc" },
     });
     hex::encode(Sha256::digest(payload.to_string().as_bytes()))
 }

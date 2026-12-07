@@ -1,10 +1,10 @@
 #[path = "support/evidence_case.rs"]
 mod fixture;
 use app_services::{content_index_service, search_service};
+use domain::file_search::SearchFilesRequest;
 use domain::{Artifact, ArtifactId, EntryType, FileEntryId};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use std::sync::atomic::{AtomicBool, Ordering};
-use transport::commands::SearchFilesRequest;
 fn setup() -> fixture::EvidenceCase {
     let case = fixture::EvidenceCase::new();
     let evidence = case.temp.path().join("content-source");
@@ -92,15 +92,28 @@ fn setup() -> fixture::EvidenceCase {
                 }])
                 .unwrap();
             writer.commit().unwrap();
+            let reference =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    conn,
+                )
+                .current(&case.active.meta.id.0, "source")
+                .unwrap()
+                .0;
+            let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+                &case.active.case_root,
+                &reference,
+            )
+            .unwrap();
             import_core::search_metadata_projection::publish_generation(
                 &source,
-                &domain::DataSourceId("source".into()),
+                &scope,
                 &source_kernel::source_db::registered_source_index_dir(
                     conn,
                     &case.active.case_root,
                     &domain::DataSourceId("source".into()),
                 )
                 .unwrap(),
+                &import_core::search_metadata_projection::input_revision(&source).unwrap(),
                 index.generation(),
                 index.schema_version(),
             )
@@ -114,7 +127,7 @@ fn search(
     conn: &rusqlite::Connection,
     case: &fixture::EvidenceCase,
     query: &str,
-) -> Vec<transport::dto::SearchFileHitDto> {
+) -> Vec<domain::file_search::SearchFileHit> {
     search_service::search_files_for_case(
         conn,
         &case.active.case_root,

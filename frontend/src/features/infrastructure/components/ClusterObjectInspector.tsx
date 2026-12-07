@@ -6,6 +6,7 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { kindLabel, relationLabel, stateLabel } from '../logic/labels';
 import type { ClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
 import { MdRaidEvidencePanel } from './MdRaidEvidencePanel';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 
 export function ClusterObjectInspector({ model }: { model: ClusterWorkspaceModel }) {
   const { t } = useTranslation();
@@ -62,20 +63,18 @@ export function ClusterObjectInspector({ model }: { model: ClusterWorkspaceModel
               <h2 className="text-[11px] font-medium">{t('clusterWorkspace.evidence')}</h2>
               {model.evidence.map((evidence, index) => (
                 <div
-                  key={`${evidence.dataSourceId}:${evidence.fileId}:${evidence.lineNumber}:${index}`}
+                  key={`${evidence.dataSourceId}:${fileReferenceKey(evidence.evidenceRef)}:${evidence.lineNumber}:${index}`}
                   className="space-y-1 border border-forensics-border p-2"
                 >
                   <div className="text-forensics-text">{evidence.sourceName}</div>
-                  <div className="break-all font-mono text-[10px] text-forensics-muted">
-                    {evidence.sourcePath ?? evidence.fileId}
-                  </div>
+                  <div className="break-all font-mono text-[10px] text-forensics-muted">{evidence.sourcePath}</div>
                   {evidence.lineNumber !== undefined ? (
-                    <div>{t('clusterWorkspace.line', { line: evidence.lineNumber })}</div>
+                    <div>{t('clusterWorkspace.line', { line: evidence.lineNumber.toString() })}</div>
                   ) : null}
                   <div className="break-all text-[10px] text-forensics-muted">
                     {evidence.parser} · {evidence.assertionKind}
                   </div>
-                  {evidence.fileId ? (
+                  {evidence.evidenceRef ? (
                     <Button
                       shape="pill"
                       size="xs"

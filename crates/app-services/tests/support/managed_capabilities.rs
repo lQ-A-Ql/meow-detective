@@ -1,6 +1,6 @@
 use source_kernel::active_case::ActiveCase;
 
-pub fn assert_states(active: &ActiveCase, artifacts: transport::dto::CapabilityStateDto) {
+pub fn assert_states(active: &ActiveCase, artifacts: domain::capability::CapabilityState) {
     let connection = persistence_sqlite::open_existing(&active.db_path()).unwrap();
     let matrix = app_services::capability_service::derive_capability_matrix(
         &connection,
@@ -11,14 +11,14 @@ pub fn assert_states(active: &ActiveCase, artifacts: transport::dto::CapabilityS
     for row in matrix.sources.iter().filter(|row| {
         matches!(
             row.capability,
-            transport::dto::CapabilityKindDto::Artifacts
-                | transport::dto::CapabilityKindDto::Timeline
+            domain::capability::CapabilityKind::Artifacts
+                | domain::capability::CapabilityKind::Timeline
         )
     }) {
-        let expected = if row.capability == transport::dto::CapabilityKindDto::Artifacts {
+        let expected = if row.capability == domain::capability::CapabilityKind::Artifacts {
             artifacts
         } else {
-            transport::dto::CapabilityStateDto::Ready
+            domain::capability::CapabilityState::Ready
         };
         assert_eq!(row.state, expected, "{row:?}");
     }

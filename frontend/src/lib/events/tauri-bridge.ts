@@ -1,51 +1,80 @@
-import { listen } from '@tauri-apps/api/event';
+import {
+  EventFrameSchema,
+  SubscribeEventsRequestSchema,
+  SubscribeEventsResponseSchema,
+  UnsubscribeEventsRequestSchema,
+  UnsubscribeEventsResponseSchema,
+} from '@/gen/proto/meow/events/v1/events_pb';
+import { apiClient, Channel } from '@/lib/api/client';
+import { COMMANDS } from '@/lib/api/commands';
+import { decodeProto, protobufValue } from '@/lib/api/protobuf';
 import { eventBus } from './bus';
-import type { EventEnvelope, EventTopic } from '@/types/models';
+import { applicationEvent } from './event-codec';
 
-let started = false;
+interface Subscription {
+  ready: Promise<string>;
+}
 
-/**
- * Start listening to Tauri backend events and bridge them to the frontend EventBus.
- * Safe to call multiple times (idempotent).
- */
+let subscription: Subscription | undefined;
+
 export async function startTauriEventBridge(): Promise<void> {
-  if (started) {
+  if (subscription) {
+    await subscription.ready;
     return;
   }
-  started = true;
+  const channel = new Channel<ArrayBuffer>();
+  const owner: Subscription = {
+    ready: apiClient
+      .requestProto(
+        COMMANDS.events.SUBSCRIBE,
+        SubscribeEventsRequestSchema,
+        { channelId: channel.id },
+        SubscribeEventsResponseSchema,
+      )
+      .then((response) => protobufValue(response.result).subscriptionId),
+  };
+  channel.onmessage = (bytes) => {
+    if (subscription === owner) {
+      try {
+        eventBus.publishEvent(applicationEvent(decodeProto(EventFrameSchema, new Uint8Array(bytes))));
+      } catch (error) {
+        void stopTauriEventBridge().catch((releaseError: unknown) => {
+          queueMicrotask(() => {
+            throw releaseError;
+          });
+        });
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
+  };
+  subscription = owner;
+  try {
+    await owner.ready;
+    if (subscription === owner) window.dispatchEvent(new Event('structure-events-ready'));
+  } catch (error) {
+    if (subscription === owner) subscription = undefined;
+    throw error;
+  }
+}
 
-  const topics: EventTopic[] = [
-    'case-opened',
-    'case-closed',
-    'job-created',
-    'job-started',
-    'job-progress',
-    'job-completed',
-    'job-failed',
-    'job-cancelled',
-    'data-source-imported',
-    'artifact-added',
-    'timeline-updated',
-    'search-index-progress',
-    'partition-progress',
-    'import-phase-progress',
-    'import-partial-result',
-    'job-cancellation',
-    'cache-index-status',
-    'performance-report-ready',
-    'analysis-extraction-progress',
-    'file-extract-progress',
-    'capability-status-changed',
-    'capability-progress',
-    'structure-run-changed',
-  ];
-
-  await Promise.all(
-    topics.map((topic) =>
-      listen<EventEnvelope>(topic, (event) => {
-        eventBus.publishEvent(event.payload);
-      }),
-    ),
+export async function stopTauriEventBridge(): Promise<void> {
+  const owner = subscription;
+  if (!owner) return;
+  subscription = undefined;
+  const subscriptionId = await owner.ready;
+  const response = await apiClient.requestProto(
+    COMMANDS.events.UNSUBSCRIBE,
+    UnsubscribeEventsRequestSchema,
+    { subscriptionId },
+    UnsubscribeEventsResponseSchema,
   );
-  window.dispatchEvent(new Event('structure-events-ready'));
+  protobufValue(response.result);
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    void stopTauriEventBridge();
+  });
 }

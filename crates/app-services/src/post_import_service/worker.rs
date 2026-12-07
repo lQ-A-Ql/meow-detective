@@ -38,6 +38,7 @@ impl Work {
         let kind = match submission.analysis_profiles.first().map(String::as_str) {
             Some("native-artifacts") => ExecutableCapability::Artifacts,
             Some("native-timeline") => ExecutableCapability::Timeline,
+            Some("native-search") => ExecutableCapability::Search,
             _ => return Err(PostImportError::Interrupted),
         };
         Ok(Self {
@@ -106,10 +107,6 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
         return Err(error.into());
     }
     if matches!(state, RunState::Succeeded | RunState::Partial) {
-        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
-            &conn,
-        )
-        .enqueue_followup(&work.owner, "case-graph", 1)?;
         crate::case_projection_service::schedule_case_projection(
             &crate::case_projection_service::CaseProjectionRuntime {
                 tasks: work.runtime.tasks.clone(),

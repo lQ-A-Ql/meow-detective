@@ -105,6 +105,7 @@ impl From<AnalysisServiceError> for ArtifactServiceError {
             AnalysisServiceError::Bolt(error) => Self::Bolt(error),
             AnalysisServiceError::Db(error) => Self::Db(error),
             AnalysisServiceError::Io(error) => Self::Io(error),
+            AnalysisServiceError::Scope(error) => Self::Other(error.to_string()),
             AnalysisServiceError::CorruptInput(message) => Self::Extractor(message),
             AnalysisServiceError::Read(message)
             | AnalysisServiceError::Extraction(message)

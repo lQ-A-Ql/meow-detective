@@ -26,17 +26,17 @@ describe('analysis-store', () => {
     for (const category of ANALYSIS_EXTRACTION_CATEGORIES) {
       expect(extractionProgress[category]).toEqual({
         status: 'idle',
-        scannedCount: 0,
-        artifactCount: 0,
-        timelineEventCount: 0,
+        scannedCount: 0n,
+        artifactCount: 0n,
+        timelineEventCount: 0n,
         warnings: [],
-        totalCandidateCount: 0,
-        processedCandidateCount: 0,
-        structuredCandidateCount: 0,
-        unsupportedCandidateCount: 0,
-        textFallbackCandidateCount: 0,
-        warningCandidateCount: 0,
-        checkpointHitCount: 0,
+        totalCandidateCount: 0n,
+        processedCandidateCount: 0n,
+        structuredCandidateCount: 0n,
+        unsupportedCandidateCount: 0n,
+        textFallbackCandidateCount: 0n,
+        warningCandidateCount: 0n,
+        checkpointHitCount: 0n,
       });
     }
   });
@@ -45,14 +45,14 @@ describe('analysis-store', () => {
     const current = useAnalysisStore.getState().extractionProgress;
     const next = {
       ...current,
-      Registry: { ...current.Registry, status: 'running' as const, scannedCount: 7 },
+      Registry: { ...current.Registry, status: 'running' as const, scannedCount: 7n },
     };
 
     useAnalysisStore.getState().setExtractionProgress(next);
 
     expect(useAnalysisStore.getState().extractionProgress.Registry).toMatchObject({
       status: 'running',
-      scannedCount: 7,
+      scannedCount: 7n,
     });
     expect(useAnalysisStore.getState().extractionProgress.BrowserHistory.status).toBe('idle');
   });
@@ -60,31 +60,31 @@ describe('analysis-store', () => {
   it('merges a partial patch into one category without dropping defaults', () => {
     useAnalysisStore.getState().updateExtractionProgress('Registry', {
       status: 'running',
-      scannedCount: 12,
+      scannedCount: 12n,
       warnings: ['unreadable hive'],
     });
 
     const registry = useAnalysisStore.getState().extractionProgress.Registry;
     expect(registry).toMatchObject({
       status: 'running',
-      scannedCount: 12,
+      scannedCount: 12n,
       warnings: ['unreadable hive'],
-      artifactCount: 0,
-      timelineEventCount: 0,
+      artifactCount: 0n,
+      timelineEventCount: 0n,
     });
     expect(useAnalysisStore.getState().extractionProgress.BrowserHistory).toEqual({
       status: 'idle',
-      scannedCount: 0,
-      artifactCount: 0,
-      timelineEventCount: 0,
+      scannedCount: 0n,
+      artifactCount: 0n,
+      timelineEventCount: 0n,
       warnings: [],
-      totalCandidateCount: 0,
-      processedCandidateCount: 0,
-      structuredCandidateCount: 0,
-      unsupportedCandidateCount: 0,
-      textFallbackCandidateCount: 0,
-      warningCandidateCount: 0,
-      checkpointHitCount: 0,
+      totalCandidateCount: 0n,
+      processedCandidateCount: 0n,
+      structuredCandidateCount: 0n,
+      unsupportedCandidateCount: 0n,
+      textFallbackCandidateCount: 0n,
+      warningCandidateCount: 0n,
+      checkpointHitCount: 0n,
     });
   });
 
@@ -105,7 +105,7 @@ describe('analysis-store', () => {
   it('resets extraction progress without touching unrelated UI state', () => {
     useAnalysisStore.getState().updateExtractionProgress('Email', {
       status: 'success',
-      artifactCount: 4,
+      artifactCount: 4n,
     });
     useAnalysisStore.getState().setExtractionRunning(true);
     useAnalysisStore.getState().setActiveTab('email');
@@ -114,7 +114,7 @@ describe('analysis-store', () => {
 
     const state = useAnalysisStore.getState();
     expect(state.extractionProgress.Email.status).toBe('idle');
-    expect(state.extractionProgress.Email.artifactCount).toBe(0);
+    expect(state.extractionProgress.Email.artifactCount).toBe(0n);
     expect(state.extractionRunning).toBe(true);
     expect(state.activeTab).toBe('email');
   });
@@ -225,12 +225,12 @@ describe('analysis-store', () => {
     const store = useAnalysisStore.getState();
 
     for (const category of categories) {
-      store.updateExtractionProgress(category, { scannedCount: 3 });
+      store.updateExtractionProgress(category, { scannedCount: 3n });
     }
 
     const progress = useAnalysisStore.getState().extractionProgress;
     for (const category of categories) {
-      expect(progress[category].scannedCount).toBe(3);
+      expect(progress[category].scannedCount).toBe(3n);
       expect(progress[category].status).toBe('idle');
     }
   });

@@ -1,11 +1,18 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { create } from '@bufbuild/protobuf';
 import { invalidateEventProjectionQueries } from '@/features/cache-invalidation';
 import { ANALYSIS_QUERY_OPTIONS } from '@/features/analysis/query-options';
 import type { CapabilityMatrix } from '@/types/models';
+import {
+  CapabilityKind,
+  CapabilityState,
+  CapabilityMatrixSchema,
+  CapabilityProgressSchema,
+} from '@/gen/proto/meow/capability/v1/capability_pb';
 
 describe('published analysis cache', () => {
-  it.each(['ready', 'partial'] as const)('refreshes an inactive zero result after %s publication', async (state) => {
+  it.each([CapabilityState.READY, CapabilityState.PARTIAL])('refreshes an inactive zero result after %s publication', async (state) => {
     const client = new QueryClient();
     const queryKey = ['analysis', 'browser-history', 'case-a', 'source-a', 'windows', 0, 200];
     const foreignKey = ['analysis', 'browser-history', 'case-a', 'source-b', 'windows', 0, 200];
@@ -22,7 +29,7 @@ describe('published analysis cache', () => {
     invalidateEventProjectionQueries(client, 'capability-status-changed', {
       caseId: 'case-a',
       dataSourceId: 'source-a',
-      capability: 'artifacts',
+      capability: CapabilityKind.ARTIFACTS,
       state,
     });
     expect(client.getQueryData(queryKey)).toBe(0);
@@ -82,8 +89,8 @@ describe('published analysis cache', () => {
     invalidateEventProjectionQueries(client, 'capability-status-changed', {
       caseId: 'case-a',
       dataSourceId: 'source-a',
-      capability: 'artifacts',
-      state: 'partial',
+      capability: CapabilityKind.ARTIFACTS,
+      state: CapabilityState.PARTIAL,
     });
     finishPrevious?.(0);
     await previous;
@@ -97,35 +104,56 @@ describe('published analysis cache', () => {
   it('patches source-specific capability progress without invalidating the matrix on every frame', () => {
     const client = new QueryClient();
     const queryKey = ['capability', 'matrix', 'case-a'];
-    client.setQueryData<CapabilityMatrix>(queryKey, {
+    const matrix = create(CapabilityMatrixSchema, {
       sources: [
         {
           dataSourceId: 'derived-a',
-          capability: 'timeline',
-          state: 'running',
-          revision: 2,
+          capability: CapabilityKind.TIMELINE,
+          state: CapabilityState.RUNNING,
+          revision: 2n,
           derived: false,
           updatedAt: '2026-12-01T00:00:00Z',
+          activeAttempt: { runId: 'run-a', attemptId: 'attempt-a', state: CapabilityState.RUNNING },
         },
       ],
     });
-    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    client.setQueryData(queryKey, matrix);
+    let reads = 0;
+    const observer = new QueryObserver(client, {
+      queryKey,
+      staleTime: Infinity,
+      queryFn: async () => {
+        reads += 1;
+        return matrix;
+      },
+    });
+    const unsubscribe = observer.subscribe(() => {});
 
     invalidateEventProjectionQueries(client, 'capability-progress', {
       caseId: 'case-a',
       dataSourceId: 'derived-a',
-      capability: 'timeline',
-      done: 8,
-      total: 20,
+      capability: CapabilityKind.TIMELINE,
+      done: 8n,
+      total: 20n,
       phase: 'events',
+      attemptId: 'attempt-a',
     });
 
-    expect(client.getQueryData<CapabilityMatrix>(queryKey)?.sources[0].progress).toEqual({
-      done: 8,
-      total: 20,
-      phase: 'events',
+    expect(client.getQueryData<CapabilityMatrix>(queryKey)?.sources[0].activeAttempt?.progress).toEqual(
+      create(CapabilityProgressSchema, { done: 8n, total: 20n, phase: 'events' }),
+    );
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(false);
+    expect(reads).toBe(0);
+    invalidateEventProjectionQueries(client, 'capability-progress', {
+      caseId: 'case-a',
+      dataSourceId: 'derived-a',
+      capability: CapabilityKind.TIMELINE,
+      done: 99n,
+      attemptId: 'previous-attempt',
     });
-    expect(invalidate).not.toHaveBeenCalled();
+    expect(client.getQueryData<CapabilityMatrix>(queryKey)?.sources[0].activeAttempt?.progress?.done).toBe(8n);
+    expect(reads).toBe(0);
+    unsubscribe();
     client.clear();
   });
 });

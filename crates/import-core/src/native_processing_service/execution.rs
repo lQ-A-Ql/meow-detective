@@ -11,38 +11,34 @@ pub fn execute_native_processing(
 ) -> Result<NativeProcessingResult, NativeProcessingError> {
     let _budget = request.run_budget.enter();
     let input = admission::open(&request)?;
-    let native = persistence_source::runtime::open_source_read_only(
-        request.case_root,
-        &request.source_id.0,
-    )?;
-    let before = native.verified_catalog_manifest(&request.source_id.0, &request.cancel)?;
+    let native =
+        persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
+    let before = native.verified_catalog_manifest(&input.source_id.0, &request.cancel)?;
     drop(native);
     let output = execute_kind(&request, &input);
     admission::check_cancel(&request.cancel)?;
     let mut output = output?;
     input.publication.validate()?;
-    let native = persistence_source::runtime::open_source_read_only(
-        request.case_root,
-        &request.source_id.0,
-    )?;
-    let catalog = native.verified_catalog_manifest(&request.source_id.0, &request.cancel)?;
+    let native =
+        persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
+    let catalog = native.verified_catalog_manifest(&input.source_id.0, &request.cancel)?;
     if catalog.immutable_data_digest != before.immutable_data_digest {
         return Err(NativeProcessingError::GenerationChanged);
     }
     let snapshot = native.snapshot();
-    output.counts.catalog_records = native.catalog_count(&snapshot, &request.source_id.0)?;
-    output.counts.artifact_records = native.artifact_count(&snapshot, &request.source_id.0)?;
+    output.counts.catalog_records = native.catalog_count(&snapshot, &input.source_id.0)?;
+    output.counts.artifact_records = native.artifact_count(&snapshot, &input.source_id.0)?;
     output.counts.timeline_records =
-        native.timeline_count_by_time(&snapshot, &request.source_id.0, None, None)?;
+        native.timeline_count_by_time(&snapshot, &input.source_id.0, None, None)?;
     let artifact_revision = native.artifact_cursor_revision(&snapshot)?;
     let timeline_revision = native.timeline_cursor_revision(&snapshot)?;
-    let record_sets = record_sets::collect(&request, &native, &snapshot)?;
+    let record_sets = record_sets::collect(&request, &input, &native, &snapshot)?;
     if request.kind == NativeProcessingKind::Android {
         output.counts.parser_records = record_sets[0].record_count;
     }
     let generation = persistence_source::detail::generation_name(&input.source)?;
     let bound_root =
-        persistence_source::runtime::source_storage_root(request.case_root, &request.source_id.0)?;
+        persistence_source::runtime::source_storage_root(request.case_root, &input.source_id.0)?;
     if bound_root.canonicalize()? != native.source_root().canonicalize()? {
         return Err(NativeProcessingError::GenerationChanged);
     }
@@ -86,7 +82,7 @@ fn execute_kind(
     match request.kind {
         NativeProcessingKind::Graph => {
             let _fence = input.publication.fence_connection(&input.source);
-            graph::project(&input.source, request.source_id, &request.cancel)
+            graph::project(&input.source, &input.source_id, &request.cancel)
         }
         NativeProcessingKind::Platform => Ok(platform::inspect(input.platform)),
         NativeProcessingKind::Artifacts | NativeProcessingKind::Email => {
@@ -97,7 +93,7 @@ fn execute_kind(
             let _fence = input.publication.fence_connection(&input.source);
             let progress = |work, done, total| {
                 if let Some(progress) = request.progress {
-                    progress.timeline(&request.case_id.0, &request.source_id.0, work, done, total);
+                    progress.timeline(&input.case_id.0, &input.source_id.0, work, done, total);
                 }
             };
             timeline::project(
